@@ -1,0 +1,13 @@
+ada got lobby: hi
+[1, 9, 9]
+eve got side: psst
+eve is called Eva
+1
+fay got welcome
+1 7
+12
+left 3
+right 2
+left 1
+right 0
+--- errors

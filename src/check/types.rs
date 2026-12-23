@@ -1,6 +1,7 @@
+use super::marks;
 use super::tree::*;
 use crate::syntax::{Loc, Str, N};
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
@@ -346,6 +347,35 @@ pub fn same_type(a: Ty, b: Ty) -> bool {
     a.head == b.head && a.args.len() == b.args.len() && a.args.iter().zip(&b.args).all(|(a, b)| same_type(a, b))
 }
 
+thread_local! {
+    /// What is being compared, as protocols can mention each other.
+    static COMPARED: RefCell<Vec<(Ref<Actor>, Ref<Actor>)>> = const { RefCell::new(vec![]) };
+}
+
+/// Why an actor does not keep a protocol, if it does not. It may accept more than that.
+pub fn lacks(a: Ref<Actor>, protocol: Ref<Actor>) -> Option<String> {
+    if a == protocol || COMPARED.with_borrow(|all| all.contains(&(a, protocol))) { return None }
+    if a.is_supervisor() { return Some(format!("{} is a supervisor and takes no messages", a.name)) }
+    COMPARED.with_borrow_mut(|all| all.push((a, protocol)));
+    let missing = protocol.handlers.all().iter().find_map(|m| {
+        let own = a.handlers.all().iter().find(|h| h.func.name == m.func.name);
+        // Values are not converted on their way: what arrives is what was sent.
+        let is_same = own.is_some_and(|h| {
+            let (given, taken) = (&m.func.params, &h.func.params);
+            h.is_call == m.is_call && given.len() == taken.len()
+                && given.iter().zip(taken).all(|(g, t)| fits(t.ty, g.ty)) && fits(m.func.ret, h.func.ret)
+        });
+        if is_same { return None }
+        let wanted = marks::Thing::Handler(*m).show();
+        Some(match own {
+            None => format!("{} has no `{wanted}`", a.name),
+            Some(h) => format!("{} has `{}`, not `{wanted}`", a.name, marks::Thing::Handler(*h).show()),
+        })
+    });
+    COMPARED.with_borrow_mut(|all| all.pop());
+    missing
+}
+
 /// Whether a value of the type got can go where want is written. Finds out what
 /// variables stand for on the way. Numbers are not widened here.
 pub fn fits(want: Ty, got: Ty) -> bool {
@@ -357,7 +387,12 @@ pub fn fits(want: Ty, got: Ty) -> bool {
         v.to.set(Some(other));
         return true;
     }
-    if let (Head::Address(w), Head::Address(g)) = (want.head, got.head) { return w.is_none() || w == g }
+    if let (Head::Address(w), Head::Address(g)) = (want.head, got.head) {
+        return match (w, g) {
+            (Some(w), Some(g)) => w == g || w.is_protocol() && lacks(g, w).is_none(),
+            (w, _) => w.is_none(),
+        };
+    }
     if want.head != got.head || want.args.len() != got.args.len() { return false }
     let last = want.args.len().wrapping_sub(1);
     want.args.iter().zip(&got.args).enumerate().all(|(i, (w, g))| {

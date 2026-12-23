@@ -87,6 +87,7 @@ impl Thing {
             Thing::Field(f, _, ty) => format!("{}: {ty}", f.name),
             Thing::Actor(a) => {
                 let lines = a.handlers.all().iter().map(|h| format!("\n  {}", Thing::Handler(*h).show())).collect::<String>();
+                if a.is_protocol() { return format!("protocol {}{lines}", a.name) }
                 format!("{} {}{}{lines}", if a.is_supervisor() { "supervisor" } else { "server" }, a.name, in_parens(a.params.all()))
             }
             Thing::Handler(h) => format!("{} {}", if h.is_call { "call" } else { "cast" }, signature(&h.func)),
@@ -138,10 +139,10 @@ impl Module {
         None
     }
 
-    /// The lines of comment right above a declaration.
+    /// The lines that start with `##` right above a declaration.
     pub fn comment(&self, loc: Loc) -> String {
         let above: Vec<&str> = self.code.split('\n').take((loc.line as usize).saturating_sub(1)).collect();
-        let lines: Vec<&str> = above.iter().rev().map_while(|l| l.strip_prefix('#')).map(|l| l.strip_prefix(' ').unwrap_or(l)).collect();
+        let lines: Vec<&str> = above.iter().rev().map_while(|l| l.strip_prefix("##")).map(|l| l.strip_prefix(' ').unwrap_or(l)).collect();
         lines.into_iter().rev().collect::<Vec<_>>().join("\n")
     }
 }
@@ -180,7 +181,6 @@ impl Checker {
     }
 
     pub fn offer_members(&mut self, t: Ty) {
-        if let Some(m) = builtins::home(t).and_then(|m| self.library(m)) { self.offer_module(m, true) }
         let Some(def) = t.def() else { return };
         let Some(shape) = def.shapes.all().first() else { return };
         for f in def.shared.all() { self.offers.push((f.name, Thing::Field(*f, *shape, f.ty.fill(&def.params, &t.now().args)))) }

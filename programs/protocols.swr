@@ -1,0 +1,96 @@
+# Protocols: one address type for every server that accepts the same messages.
+
+## Whoever wants to hear what arrives.
+protocol Receiver do
+  cast Received(data: String)
+  call Seen() Int
+end
+
+# Mentions itself, and another one that mentions it.
+protocol Ball do
+  cast Hit(from: Address[Ball], left: Int)
+end
+
+registry receivers: Receiver
+registry printers: Printer
+
+# Has more than the protocol asks for, and in another order.
+server Printer(name: String) do
+  state seen: Int = 0
+
+  cast Rename(to: String), do: io.print(name, "is called", to)
+
+  call Seen() Int, do: seen
+
+  cast Received(data: String) do
+    next seen = seen + 1
+    io.print(name, "got", data)
+  end
+end
+
+server Counter do
+  state letters: Int = 0
+
+  cast Received(data: String) do
+    next letters = letters + strings.length(data)
+  end
+
+  call Seen() Int, do: letters
+end
+
+server Player(name: String) do
+  cast Hit(from: Address[Ball], left: Int) do
+    io.print(name, left)
+    if left > 0 do
+      from ! Hit(self, left - 1)
+    end
+  end
+end
+
+struct Room do
+  name: String
+  members: List[Address[Receiver]]
+end
+
+fn tell_all(room: Room, data: String) do
+  for m in room.members do
+    m ! Received("#{room.name}: #{data}")
+  end
+end
+
+## Starts what the caller wants to have started.
+fn start(name: String, make: fn(String) Address[Receiver]) Int do
+  made = make(name)
+  made ! Received("welcome")
+  made !? Seen()
+end
+
+supervisor App do
+  restart one
+  child Printer("ada") as receivers("ada")
+  child Counter() as receivers("count")
+end
+
+fn main() do
+  spawn App()
+  room = Room(name: "lobby", members: [receivers("ada"), receivers("count"), spawn Counter()])
+  tell_all(room, "hi")
+  io.print(room.members |> lists.map(m => m !? Seen()))
+
+  # The registry of another kind of actor fits as well.
+  spawn Printer("eve") as printers("eve")
+  tell_all(Room(name: "side", members: [printers("eve")]), "psst")
+  printers("eve") ! Rename("Eva")
+  io.print(printers("eve") !? Seen())
+
+  io.print(start("fay", name => spawn Printer(name)), start("", _ => spawn Counter()))
+
+  # Later, and through a protocol.
+  receivers("count") ! Received("abc") after 5
+  time.sleep(20)
+  io.print(receivers("count") !? Seen())
+
+  left: Address[Ball] = spawn Player("left")
+  left ! Hit(spawn Player("right"), 3)
+  time.sleep(20)
+end

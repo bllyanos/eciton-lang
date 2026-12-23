@@ -184,6 +184,7 @@ impl Checker {
         let hint = match (want.head(), e.ty.head()) {
             (Head::Address(_), Head::Text) => format!(". {}", self.ask_registry()),
             (Head::Address(_), Head::Address(None)) => ", which can be any actor".into(),
+            (Head::Address(Some(p)), Head::Address(Some(a))) if p.is_protocol() => lacks(a, p).map_or(String::new(), |why| format!(". {why}")),
             _ => String::new(),
         };
         self.report(e.loc, format!("{what} expects {w}, got {g}{hint}"))

@@ -1,0 +1,67 @@
+## What a text in JSON or YAML can hold.
+pub type Json =
+  | Null
+  | Flag(value: Bool)
+  | Whole(value: Int)
+  | Number(value: Float)
+  | Text(value: String)
+  | Array(items: List[Json])
+  | Object(fields: Map[String, Json])
+
+## Reads a text in JSON. The error says where the mistake is.
+pub extern fn parse(text: String) Result[Json, String]
+
+## Any value as Json: a struct becomes an Object, a list an Array, and None is Null.
+pub extern fn from[A](value: A) Json
+
+## Any value as a text in JSON, on one line.
+pub extern fn write[A](value: A) String
+
+## Any value as a text in JSON, on many lines for people to read.
+pub extern fn pretty[A](value: A) String
+
+## What an Object has at a key, if there is something.
+pub fn get(value: Json, key: String) Option[Json]
+pub fn get(Object(fields:), key), do: maps.get(fields, key)
+pub fn get(_, _), do: None
+
+## What an Array has at a position, if there is something.
+pub fn at(value: Json, position: Int) Option[Json]
+pub fn at(Array(items:), position), do: lists.get(items, position)
+pub fn at(_, _), do: None
+
+## Whether this is Null.
+pub fn is_null(value: Json) Bool
+pub fn is_null(Null), do: true
+pub fn is_null(_), do: false
+
+## The text, if this is one.
+pub fn as_string(value: Json) Option[String]
+pub fn as_string(Text(value:)), do: Some(value)
+pub fn as_string(_), do: None
+
+## The whole number, if this is one.
+pub fn as_int(value: Json) Option[Int]
+pub fn as_int(Whole(value:)), do: Some(value)
+pub fn as_int(_), do: None
+
+## The number, if this is one. Whole numbers count too.
+pub fn as_float(value: Json) Option[Float]
+pub fn as_float(Number(value:)), do: Some(value)
+pub fn as_float(Whole(value:)), do: Some(math.to_float(value))
+pub fn as_float(_), do: None
+
+## The truth value, if this is one.
+pub fn as_bool(value: Json) Option[Bool]
+pub fn as_bool(Flag(value:)), do: Some(value)
+pub fn as_bool(_), do: None
+
+## The items, if this is an Array.
+pub fn as_list(value: Json) Option[List[Json]]
+pub fn as_list(Array(items:)), do: Some(items)
+pub fn as_list(_), do: None
+
+## The fields, if this is an Object.
+pub fn as_map(value: Json) Option[Map[String, Json]]
+pub fn as_map(Object(fields:)), do: Some(fields)
+pub fn as_map(_), do: None

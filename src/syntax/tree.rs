@@ -33,6 +33,7 @@ pub enum Kind {
     Registry(Str, Option<Type>),
     Server(Server),
     Supervisor(Supervisor),
+    Protocol(Protocol),
     Test(Str, Body),
 
     // ---- statements
@@ -176,6 +177,13 @@ pub struct StateVar {
 pub struct Handler {
     pub is_call: bool,
     pub f: Fn,
+}
+
+/// Messages that a server has to accept, whatever else it does.
+pub struct Protocol {
+    pub name: Str,
+    pub is_pub: bool,
+    pub messages: Vec<Handler>, // without bodies
 }
 
 pub struct Supervisor {

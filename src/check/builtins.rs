@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "lists" "maps" "math" "options" "results" "strings" "time"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "time" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str) -> Str {
@@ -18,7 +18,14 @@ fn name_in_rust(module: &str, name: Str) -> Str {
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
         ("http", "get") => "http_get",
+        ("json", "parse") => "json_parse",
+        ("json", "from") => "json_from",
+        ("json", "write") => "json_write",
+        ("json", "pretty") => "json_pretty",
         ("strings", "from") => "str",
+        ("yaml", "parse") => "yaml_parse",
+        ("yaml", "parse_all") => "yaml_parse_all",
+        ("yaml", "write") => "yaml_write",
         _ => name,
     }
 }
@@ -55,7 +62,7 @@ pub struct Builtin {
     ret: Ty,
 }
 
-/// The module that has the functions for a kind of value, so `list.length()` works.
+/// The module that has the functions for a kind of value.
 pub fn home(t: Ty) -> Option<&'static str> {
     Some(match t.head() {
         Head::Text => "strings",
@@ -65,6 +72,7 @@ pub fn home(t: Ty) -> Option<&'static str> {
         Head::Result => "results",
         Head::File => "files",
         Head::Address(_) => "actors",
+        Head::Def(def) if def.module.is_library => def.module.name,
         _ if t.is_number() => "math",
         _ => return None,
     })
@@ -210,6 +218,7 @@ impl Checker {
     pub fn look_closer(&mut self, name: Str, args: &[Expr], ty: Ty, loc: Loc) {
         let Some(first) = args.first().map(|a| a.ty.now()) else { return };
         match name {
+            "json_from" | "json_write" | "json_pretty" | "yaml_write" => self.needs_data(loc, first),
             "assert_equal" => self.needs_equality(loc, first, "what `equal` looks at"),
             "to_int" => { first.fix(); }
             "round" if matches!(first.head, Head::Sized(_)) => { self.report(loc, format!("`round` works on numbers with a decimal point, not {first}")); }
@@ -220,6 +229,14 @@ impl Checker {
         }
     }
 
+    fn needs_data(&mut self, loc: Loc, t: Ty) {
+        self.later(move |c| {
+            let Some(part) = no_data(t, &mut vec![]) else { return };
+            let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t}") };
+            c.report(loc, format!("{part}{whole}, cannot be written as data").replacen(", cannot", if whole.is_empty() { " cannot" } else { ", cannot" }, 1));
+        });
+    }
+
     fn needs(&mut self, name: Str, t: Ty, ability: Ability, loc: Loc) {
         self.later(move |c| {
             if t.can(ability) { return }
@@ -228,6 +245,31 @@ impl Checker {
                 _ => format!("`{name}` needs a type that can {}, and {t} cannot", ability.does()),
             });
         });
+    }
+}
+
+/// Finds what has no place in JSON or YAML: functions, addresses, open files, a Result, and
+/// maps whose keys are no texts or whole numbers.
+fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
+    let t = t.now();
+    match t.head {
+        Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Result | Head::Down => return Some(t),
+        Head::Map if !is_key(t.args[0]) => return Some(t),
+        Head::Def(def) if !seen.contains(&def) => {
+            seen.push(def);
+            let fields = def.shapes.all().iter().flat_map(|s| &s.fields);
+            if let Some(found) = fields.map(|f| f.ty.fill(&def.params, &t.args)).find_map(|f| no_data(f, seen)) { return Some(found) }
+        }
+        _ => {}
+    }
+    t.args.iter().find_map(|a| no_data(a, seen))
+}
+
+fn is_key(t: Ty) -> bool {
+    match t.now().head {
+        Head::Def(def) if def.is_new() => def.shapes.all().first().is_none_or(|s| is_key(s.fields[0].ty)),
+        Head::Text | Head::Param(_) | Head::Invalid | Head::Open => true,
+        _ => t.is_whole(),
     }
 }
 

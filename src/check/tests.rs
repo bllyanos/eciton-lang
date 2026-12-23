@@ -2,9 +2,13 @@ use super::*;
 
 /// The code goes into main.
 fn mistakes(name: &str, code: &str) -> Vec<Problem> {
+    mistakes_in(name, &format!("fn main() do\n {code}\nend\n"))
+}
+
+fn mistakes_in(name: &str, code: &str) -> Vec<Problem> {
     let root = std::env::temp_dir().join(format!("swarm-check-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("a.swr"), format!("fn main() do\n {code}\nend\n")).unwrap();
+    std::fs::write(root.join("a.swr"), code).unwrap();
     let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("a.swr".into()), ..Default::default() });
     std::fs::remove_dir_all(root).unwrap();
     out.err().unwrap_or_default()
@@ -38,13 +42,13 @@ fn finds_mistakes() {
         ("x = []\n io.print(lists.length(lists.append(x, 1)))", fine),
         ("io.print(lists.sort_by([\"b\", \"a\"], strings.length))", fine),
         ("io.print(sort_with([1], [2]))", "`sort_with` is not defined"),
-        ("io.print(lists.map([\"b\", \"a\"], strings.upper).length())", fine),
+        ("io.print(lists.map([\"b\", \"a\"], strings.upper) |> lists.length)", fine),
         ("io.print(lists.map([1, 2], strings.from))", fine),
         ("io.print(lists.sort([Some(1)]))", "`sort` needs a type that can be compared, and Option[Int] cannot"),
-        ("io.print(strings.parse_int(\"4\").unwrap_or(\"a\"))", "`other` in `unwrap_or` expects Int, got String"),
+        ("io.print(strings.parse_int(\"4\") |> options.unwrap_or(\"a\"))", "`other` in `unwrap_or` expects Int, got String"),
         ("x = files.open(\"a\")?\n files.close(x)", "`?` leaves `main` with the error, so `main` has to return a Result, not nothing"),
         ("a, b = (1, \"x\")\n io.print(a, b)", fine),
-        ("io.print({\"a\": 1}[\"a\"], {\"a\": 1}.get(\"b\"))", fine),
+        ("io.print({\"a\": 1}[\"a\"], maps.get({\"a\": 1}, \"b\"))", fine),
         ("time.sleep(time.infinity)\n time.sleep(1.5)", "a time is a whole number of milliseconds, not Float"),
         ("return 1", "`main` gives nothing back, so `return` stands alone"),
         ("io.print(math.max(1, 2.5), math.min(\"a\", \"b\"), math.abs(-3), lists.sum([1.5]), math.to_int(2.7), math.round(2.5))", fine),
@@ -61,13 +65,51 @@ fn finds_mistakes() {
         ("files = [1]\n _ = files.open(\"a\")", "List[Int] has no method `open`. `files` is a value here and hides the module `files`, so give it another name"),
         ("io.print(lists.sort_by([\"a\"], lists.length))", "`list` in `length` expects List[_], got String"),
         ("io.print(maps.put({}, x => 1, 2))", "a key has to be comparable, and functions are not"),
-        ("io.print(maps.from([(\"a\", 1)]).keys().join(\"\"), \"a\".length(), 2.5.round(), Some(1).unwrap(), lists.sum([]))", fine),
+        ("io.print(maps.from([(\"a\", 1)]) |> maps.keys |> lists.join(\"\"), options.unwrap(Some(1)), lists.sum([]))", fine),
         ("[1, 2] |> lists.for_each(io.print)\n math.min(1)", "`min` takes 2 arguments, got 1"),
+        ("x = json.parse(\"1\") |> results.unwrap\n io.print(json.as_int(x), json.get(x, \"a\"), yaml.write(x), json.write([Some(1)]))", fine),
+        ("io.print(json.write(x => 1))", "fn(Unit) Int cannot be written as data"),
+        ("io.print(yaml.write({\"a\": [Ok(1), Err(\"x\")]}))", "Result[Int, String], which is in Map[String, List[Result[Int, String]]], cannot be written as data"),
+        ("io.print(json.write({1.5: 1}))", "Map[Float, Int] cannot be written as data"),
+        ("x = json.from(1)\n io.print(x.nope())", "Json has no method `nope`"),
+        ("match json.from(1) do\n Null -> io.print(1)\n Text(value:) -> io.print(value)\n end", "match is not exhaustive: `Flag(..)`"),
+        ("io.print([1].length())", "List[Int] has no method `length`. Functions of the library stand in modules: write `lists.length(...)`"),
+        ("x = json.from(1)\n io.print(x.as_int())", "Json has no method `as_int`. Functions of the library stand in modules: write `json.as_int(...)`"),
+        ("x = lists.map([json.from(1)], v => do\n w = v |> json.get(\"a\")? |> json.get(\"b\")?\n Some(w)\n end)\n io.print(x)", fine),
+        ("x = \"a\" |> strings.parse_int?\n io.print(x)", "`?` leaves `main` with None, so `main` has to return an Option, not nothing"),
         ("for _ in 1..2 do\n defer break\n end", "`break` only works inside a loop"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
         let found = mistakes(&i.to_string(), code);
         let good = if *want == fine { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
+fn compares_servers_with_protocols() {
+    let start = "protocol Heard do\n cast Heard(text: String)\n call Count() Int\nend\nregistry all: Heard\nregistry others: Other\nfn tell(to: Address[Heard]) do\n to ! Heard(\"hi\")\nend\n";
+    let good = "server Other do\n call Count() Int, do: 1\n cast Heard(text: String), do: io.print(text)\n cast More() do\n stop\n end\nend\n";
+    let main = |code: &str| format!("{good}fn main() do\n {code}\nend\n");
+    let other = |body: &str| format!("server Other do\n {body}\nend\nfn main() do\n tell(others(\"x\"))\nend\n");
+    let cases = [
+        (main("tell(others(\"x\"))\n spawn Other() as all(\"x\")\n tell(all(\"x\"))\n io.print(all(\"x\") !? Count())"), ""),
+        (main("start: fn(Int) Address[Heard] = _ => spawn Other()\n tell(start(1))"), ""),
+        (main("all(\"x\") ! More()"), "Heard does not accept More. It accepts Heard, Count"),
+        (main("x: Address[Other] = all(\"x\")\n x ! More()"), "`x` expects Address[Other], got Address[Heard]"),
+        (main("spawn Heard()"), "Heard is a protocol, which nothing can start. Start a server that accepts its messages"),
+        (main("x: Heard = 1\n io.print(x)"), "`Heard` is a protocol. What leads to it is an Address[Heard]"),
+        (other("call Count() Int, do: 1"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has no `cast Heard(text: String)`"),
+        (other("call Count() String, do: \"\"\n cast Heard(text: String), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `call Count() String`, not `call Count() Int`"),
+        (other("call Count() Int, do: 1\n cast Heard(text: Int), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `cast Heard(text: Int)`, not"),
+        (format!("{}server Not do\n cast Go(), do: io.print(1)\nend\nfn main() do\n spawn Not() as all(\"x\")\nend\n", good), "this registry holds what keeps the protocol Heard. Not has no `cast Heard(text: String)`"),
+        (format!("protocol A do\n cast X()\n cast X()\nend\n{}", main("tell(all(\"x\"))")), "A lists X twice"),
+        (format!("protocol A do\n cast X(n)\nend\n{}", main("tell(all(\"x\"))")), "`n` in `X` needs a type"),
+        (format!("protocol A do\n cast X() do\n stop\n end\nend\n{}", main("tell(all(\"x\"))")), "a protocol only names its messages"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("protocol-{i}"), &format!("{start}{code}"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
         assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
     }
 }

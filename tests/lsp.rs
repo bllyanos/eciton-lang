@@ -121,7 +121,7 @@ impl Editor {
 
 const MAIN: &str = r#"import hello.users
 
-# How many there are.
+## How many there are.
 LIMIT = 3
 
 type Shape = Circle(radius: Float) | Dot
@@ -154,8 +154,8 @@ const USERS: &str = r#"pub struct User do
   age: Int
 end
 
-# Looks somebody up.
-# There is always one.
+## Looks somebody up.
+## There is always one.
 pub fn find(name: String, age: Int) User, do: User(name:, age:)
 
 fn hidden() Int, do: 1
@@ -233,8 +233,8 @@ fn offers_what_fits() {
     assert_eq!(e.offers("src/main.swr", 22, 17), ["age", "name"]);
     e.change("src/main.swr", &with("time."));
     assert_eq!(e.offers("src/main.swr", 22, 7), ["infinity", "sleep"]);
-    e.change("src/main.swr", &with("io.print(user.name.up)"));
-    let list = e.offers("src/main.swr", 22, 22);
+    e.change("src/main.swr", &with("user.name |> strings.up"));
+    let list = e.offers("src/main.swr", 22, 25);
     assert!(has(&list, "upper") && !has(&list, "sort"), "{list:?}");
     e.change("src/main.swr", &with("counter ! "));
     assert!(has(&e.offers("src/main.swr", 22, 12), "Add"));
@@ -260,5 +260,19 @@ fn survives_nonsense() {
         e.hover("src/main.swr", 9999, 9999);
     }
     assert_eq!(e.ask("swarm/unknown", json!({})), Value::Null);
+    e.leave();
+}
+
+#[test]
+fn knows_protocols() {
+    let code = "protocol Heard do\n  cast Heard(text: String)\n  call Count() Int\nend\n\nfn tell(to: Address[Heard]) do\n  to ! He\nend\n\nfn main() do\nend\n";
+    let mut e = Editor::new("protocols", &[("a.swr", code)]);
+    e.open("a.swr");
+    let shown = "protocol Heard\n  cast Heard(text: String)\n  call Count() Int";
+    assert_eq!(e.hover("a.swr", 0, 11), shown);
+    assert_eq!(e.hover("a.swr", 5, 21), shown);
+    assert_eq!(e.definition("a.swr", 5, 21), ("a.swr".into(), 0, 9));
+    let list = e.offers("a.swr", 6, 9);
+    assert!(list[0] == "Heard" && !list.contains(&"Count".into()), "{list:?}");
     e.leave();
 }

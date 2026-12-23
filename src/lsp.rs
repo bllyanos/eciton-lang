@@ -322,7 +322,7 @@ fn kind_of(thing: &Thing) -> u32 {
         Thing::Func(_) | Thing::Builtin(_) => 3,
         Thing::Field(..) => 5,
         Thing::Var(_) | Thing::State(_) => 6,
-        Thing::Actor(_) => 7,
+        Thing::Actor(a) => if a.is_protocol() { 8 } else { 7 },
         Thing::Module(_) => 9,
         Thing::Shape(_) => 20,
         Thing::Global(..) => 21,
@@ -393,6 +393,10 @@ fn symbols(p: &syntax::Program, code: &str) -> Vec<Value> {
             let ends = s.handlers.iter().skip(1).map(|h| h.f.loc.line).chain([end]);
             let handlers = s.handlers.iter().zip(ends).map(|(h, end)| one(h.f.name, 6, h.f.loc, end, vec![]));
             one(s.name, 5, n.loc, end, state.chain(handlers).collect())
+        }
+        Kind::Protocol(p) => {
+            let messages = p.messages.iter().map(|h| one(h.f.name, 6, h.f.loc, h.f.loc.line + 1, vec![])).collect();
+            one(p.name, 11, n.loc, end, messages)
         }
         Kind::Supervisor(s) => one(s.name, 5, n.loc, end, vec![]),
         Kind::Test(name, _) => one(if name.is_empty() { "test" } else { name }, 6, n.loc, end, vec![]),

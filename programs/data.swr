@@ -1,0 +1,108 @@
+# JSON and YAML: reading them, looking inside, and writing values.
+
+pub newtype UserId = Int
+
+pub struct User do
+  id: UserId
+  name: String
+  email: Option[String] = None
+  tags: List[String] = []
+end
+
+pub type Event =
+  | Started
+  | Paid(by: User, amount: Decimal)
+
+config_text = """
+  services:
+    web:
+      image: nginx:1.27
+      ports: [80, 443]
+      env: &env
+        DEBUG: no
+        TIMEOUT: 2.5
+    worker:
+      replicas: 3
+      env: *env
+  notes: |
+    first line
+    second line
+  """
+
+fn describe(value: Json) String
+fn describe(Null), do: "nothing"
+fn describe(Flag(value:)), do: "flag #{value}"
+fn describe(Whole(value:)), do: "whole #{value}"
+fn describe(Number(value:)), do: "number #{value}"
+fn describe(Text(value:)), do: "text #{value}"
+fn describe(Array(items:)), do: "#{lists.length(items)} items"
+fn describe(Object(fields:)), do: "keys #{maps.keys(fields) |> lists.join(", ")}"
+
+fn image_of(config: Json, service: String) Option[String] do
+  config
+    |> json.get("services")?
+    |> json.get(service)?
+    |> json.get("image")?
+    |> json.as_string
+end
+
+fn part(value: Json, key: String) Json, do: json.get(value, key) |> options.unwrap
+
+fn nested(n: Int, inside: Json) Json
+fn nested(0, inside), do: inside
+fn nested(n, inside), do: nested(n - 1, Array(items: [inside]))
+
+server Store do
+  state docs: List[Json] = []
+
+  cast Add(doc: Json) do
+    next docs = lists.append(docs, doc)
+  end
+
+  call All() List[Json], do: docs
+end
+
+fn main() do
+  match json.parse("{\"name\": \"Ada\", \"age\": 36, \"tags\": [\"x\", null, true, 1.5], \"sm\\u00f8rrebr\\u00f8d\": {}}") do
+    Ok(doc) -> do
+      io.print(doc)
+      for key, value in json.as_map(doc) |> options.unwrap do
+        io.print(key, "is", describe(value))
+      end
+      age = part(doc, "age")
+      io.print(json.as_int(age), json.as_float(age), part(doc, "name") |> json.as_int, json.get(doc, "nope"))
+      tags = part(doc, "tags")
+      io.print(json.at(tags, 3), json.at(tags, 9), json.at(doc, 0))
+      io.print(json.write(doc))
+    end
+    Err(reason) -> io.print("bad", reason)
+  end
+  io.print(json.parse("[1, 2,\n 3 4]"))
+  io.print(json.parse("{\"id\": 99999999999999999999}"))
+
+  config = yaml.parse(config_text) |> results.unwrap
+  io.print(image_of(config, "web"), image_of(config, "worker"))
+  io.print(json.pretty(config))
+  io.print(yaml.write(config))
+  io.print(yaml.parse("a: 1\na: 2"))
+  io.print(yaml.parse("a: 1\n---\nb: 2"))
+  io.print(yaml.parse_all("a: 1\n---\nb: 2\n"))
+  io.print(yaml.parse(""), yaml.parse("a: 1\r\nb: [x,\r\n  y]\r\n"))
+
+  ada = User(id: UserId(1), name: "Ada", tags: ["admin", "no"])
+  io.print(json.write(ada))
+  io.print(json.write([Started, Paid(by: ada, amount: Decimal("19.90"))]))
+  io.print(yaml.write({"users": [ada, ada with (email: Some("ada@example.com"))]}))
+  io.print(json.write((1, "two", 3.0, None == Some(1))), json.write({1: U64(9223372036854775807) + 1}), json.write("a\"b"))
+  io.print(json.from(ada) |> json.get("tags"), Ok(json.from(ada)) == json.parse(json.write(ada)))
+  io.print(json.write(Array(items: [json.from(1), json.from("a"), Null])))
+
+  store = spawn Store()
+  store ! Add(config)
+  store ! Add(json.from([1, 2]))
+  io.print(lists.map(store !? All(), describe))
+
+  io.print(strings.length(json.write(nested(120, Null))))
+  io.print(nested(128, Null) |> json.write |> json.parse |> results.is_ok)
+  io.print(json.write(nested(100000, Null)))
+end

@@ -46,10 +46,11 @@ pub struct Ctx {
 pub type Entry = extern "C" fn(*mut Ctx, *const i64) -> i64;
 
 pub struct Handler {
+    pub name: &'static str,
     pub down: bool,
     pub params: Vec<usize>,
     pub ret: usize,
-    pub run: Entry,
+    pub run: Entry, // means nothing in a protocol
 }
 
 pub struct Super {
@@ -58,6 +59,7 @@ pub struct Super {
     pub per: u64,
 }
 
+/// A server, a supervisor or a protocol.
 pub struct Spec {
     pub name: String,
     pub params: Vec<usize>,
@@ -138,7 +140,8 @@ enum Job {
 }
 
 struct Message {
-    tag: usize, // which handler it is for
+    spec: u32, // what the sender knew the receiver as: itself, or a protocol it keeps
+    tag: u32, // which handler of that
     args: Parcel,
     caller: Option<(usize, u64)>,
 }
@@ -566,6 +569,10 @@ impl Parcel {
     }
 }
 
+fn message(spec: usize, tag: usize, args: &[i64], caller: Option<(usize, u64)>) -> Message {
+    Message { spec: spec as u32, tag: tag as u32, args: pack(&handler(spec, tag).params, args), caller }
+}
+
 fn handler(spec: usize, tag: usize) -> &'static Handler {
     &program().specs[spec].handlers[tag]
 }
@@ -604,7 +611,7 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
 pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
     let at = if delay > 0 { moment(delay) } else { None };
     if delay > 0 && at.is_none() { return }
-    let message = Message { tag, args: pack(&handler(spec, tag).params, args), caller: None };
+    let message = message(spec, tag, args, None);
     match at {
         None => { deliver(to, message, None); }
         Some(at) => {
@@ -627,7 +634,7 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
     let limit = limit.unwrap_or(PATIENCE);
     let until = moment(limit);
     let h = handler(spec, tag);
-    match deliver(to, Message { tag, args: pack(&h.params, args), caller: Some((now, call)) }, until) {
+    match deliver(to, message(spec, tag, args, Some((now, call))), until) {
         Sent::Yes => {}
         Sent::Nobody => crash(format!("{name} has stopped")),
         Sent::TooLate => crash(format!("{name} did not answer within {limit} ms")),
@@ -690,8 +697,8 @@ const WORK: &str = "work";
 const NEWS: &str = "a message";
 
 /// Works until the mailbox is empty.
-fn serve(spec: usize) {
-    let spec = &program().specs[spec];
+fn serve(own: usize) {
+    let spec = &program().specs[own];
     let a = me();
     let c: *mut Ctx = &mut a.ctx;
     if !std::mem::replace(&mut a.has_begun, true) {
@@ -701,7 +708,8 @@ fn serve(spec: usize) {
     while let Some(news) = next_news(None, WORK) {
         let (h, args, caller) = match news {
             News::Message(m) => {
-                let h = &spec.handlers[m.tag];
+                let mut h = handler(m.spec as usize, m.tag as usize);
+                if m.spec as usize != own { h = spec.handlers.iter().find(|o| o.name == h.name).unwrap() }
                 (h, m.args.open(&h.params), m.caller)
             }
             News::Down { who, reason } => {

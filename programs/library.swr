@@ -63,7 +63,7 @@ fn main() do
   io.print(limit, names, Meters(2.5), Meters(2.5).value)
   m = {"a": 1, "b": 2}
   n = maps.put(m, "c", 3)
-  io.print(m, n, maps.remove(n, "a"), maps.keys(n), maps.values(n), n.get("z"), n.get("b"))
+  io.print(m, n, maps.remove(n, "a"), maps.keys(n), maps.values(n), maps.get(n, "z"), maps.get(n, "b"))
   for k, v in n do
     io.print(k, v)
   end
@@ -92,6 +92,6 @@ fn main() do
     io.print("x", x)
   end
   io.print(i, options.unwrap_or(None, 5), "q\"uote", ["q\"uote\n"])
-  io.print(options.is_some(Some(1)), results.is_ok(safe_div(1, 0)), results.unwrap_err(safe_div(1, 0)), results.map_err(safe_div(1, 0), e => strings.length(e)), options.ok_or(None, "none").unwrap_or(9))
+  io.print(options.is_some(Some(1)), results.is_ok(safe_div(1, 0)), results.unwrap_err(safe_div(1, 0)), results.map_err(safe_div(1, 0), e => strings.length(e)), options.ok_or(None, "none") |> results.unwrap_or(9))
   io.print(strings.bytes("é"), strings.from_bytes(strings.bytes("é")), strings.starts_with("hello", "he"), lists.contains([1, 2], 2), strings.contains("abc", "bc"), lists.is_empty([]))
 end

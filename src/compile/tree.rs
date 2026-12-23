@@ -21,16 +21,17 @@ pub struct Actor {
     pub name: Str,
     pub params: Vec<usize>,
     pub state: Vec<usize>,
-    pub init: usize, // gives the state its first values, or plans a supervisor
+    pub init: Option<usize>, // gives the state its first values, or plans a supervisor. Not for protocols
     pub handlers: Vec<Handler>,
     pub sup: Option<Super>,
 }
 
 pub struct Handler {
+    pub name: Str,
     pub is_down: bool,
     pub params: Vec<usize>,
     pub ret: usize,
-    pub func: usize,
+    pub func: Option<usize>, // not for protocols
 }
 
 pub struct Super {

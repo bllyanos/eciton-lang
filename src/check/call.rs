@@ -151,7 +151,7 @@ impl Checker {
         let t = object.ty.now();
         if t.is_silent() { return object }
         if is_here(name) { self.offer_members(t) }
-        if let Some(def) = t.def() {
+        if let Some(def) = t.def().filter(|d| !d.module.is_library) {
             if def.shared.all().iter().any(|f| f.name == *name) {
                 let f = self.field_of(object, name, loc);
                 return self.call_value(f, nodes(list), loc);
@@ -160,13 +160,12 @@ impl Checker {
             return self.report(loc, format!("{} has no method `{name}`{hint}", def.name));
         }
         let home = builtins::home(t).and_then(|m| self.library(m)).filter(|m| m.funcs.borrow().get(name).is_some_and(|all| all[0].is_pub));
-        let Some(m) = home else {
-            let hint = self.hides(node, name);
-            return self.report(loc, format!("{t} has no method `{name}`{hint}"));
+        let hint = match home {
+            Some(m) => format!(". Functions of the library stand in modules: write `{}.{name}(...)`", m.name),
+            None => self.hides(node, name),
         };
-        let mut args = vec![Arg::Done(object)];
-        args.extend(nodes(list));
-        self.call_named(Some(m), name, args, loc, want)
+        for a in list { self.value(a, None); }
+        self.report(loc, format!("{t} has no method `{name}`{hint}"))
     }
 
     // ---- values of declared types
@@ -370,6 +369,9 @@ impl Checker {
         let name = actor.name;
         self.mark(value.loc, name, Thing::Actor(actor));
         if let Some(m) = m.filter(|_| !actor.is_pub) { return Err(self.report(loc, format!("`{name}` is private to module `{}`", m.name))) }
+        if actor.is_protocol() {
+            return Err(self.report(loc, format!("{name} is a protocol, which nothing can start. Start a server that accepts its messages")));
+        }
         let names: Vec<Str> = actor.params.all().iter().map(|p| p.name).collect();
         let types: Vec<Ty> = actor.params.all().iter().map(|p| p.ty).collect();
         let Some(args) = self.args(name, &names, &types, nodes(args), loc) else { return Err(self.nothing(loc)) };
@@ -377,6 +379,9 @@ impl Checker {
         let problem = match address.as_ref().map(|e| e.ty.head()) {
             None | Some(Head::Invalid | Head::Address(None)) => None,
             Some(Head::Address(Some(a))) if a == actor => None,
+            Some(Head::Address(Some(p))) if p.is_protocol() => {
+                lacks(actor, p).map(|why| format!("this registry holds what keeps the protocol {}. {why}", p.name))
+            }
             Some(Head::Address(Some(a))) => Some(format!("this registry holds {}, not {name}", a.name)),
             Some(Head::Text) => Some(format!("a String is no address. {}", self.ask_registry())),
             Some(_) => Some(format!("an actor is filed under an address, not {}", address.as_ref().unwrap().ty)),

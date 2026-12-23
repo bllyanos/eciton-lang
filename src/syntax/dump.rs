@@ -122,6 +122,13 @@ fn node(n: N) -> Value {
                 object(fields)
             })),
         ]),
+        Kind::Protocol(p) => ("ProtocolDecl", vec![
+            ("name", p.name.into()), ("vis", vis(p.is_pub)),
+            ("messages", all(&p.messages, |h| {
+                let kind = if h.is_call { "call" } else { "cast" };
+                object(vec![("kind", kind.into()), ("name", h.f.name.into()), ("params", params(&h.f.params)), ("ret", ann(&h.f.ret)), ("loc", at(h.f.loc))])
+            })),
+        ]),
         Kind::Supervisor(s) => ("SupervisorDecl", vec![
             ("name", s.name.into()), ("vis", vis(s.is_pub)), ("params", params(&s.params)), ("strategy", s.strategy.into()),
             ("limit", s.limit.map_or(Value::Null, |(count, per)| json!({ "count": count, "per": per }))),

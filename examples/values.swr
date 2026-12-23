@@ -41,5 +41,5 @@ fn main() do
   sale = tea with (price: 3)
   io.print(price_tag(sale, "€"))
   io.print("Larger:", larger(3, 5))
-  io.print("Note:", read_note("notes.txt").unwrap_or("none"))
+  io.print("Note:", results.unwrap_or(read_note("notes.txt"), "none"))
 end

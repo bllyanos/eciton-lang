@@ -107,6 +107,7 @@ Files end in `.swr`. Generated with PL Studio.
 | How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
+| An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
 | Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
 | How long a call waits | Five seconds | A single call can set its own limit. GenServer. |
 | When a call gets no answer | The caller crashes too | Its own supervisor deals with it. GenServer. |
@@ -147,6 +148,7 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- | --- |
 | What comes with the language | Files and network too | Most programs need no packages. Go, Python. |
 | Where its functions stand | In modules that are always there | io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang. |
+| Calling them on a value | Only as functions | length(list), or list \|\> length(). A dot stands before a field or after a module, and nowhere else. Elixir, Gleam, F#. |
 | Calling C | Declared with extern | Then a C function is called like any other. Rust, Zig. |
 | Code that writes code | Not possible | Code does what it says. Go, Gleam. |
 | When the language changes | Never breaks | Whatever compiles today always will. Go, C. |
@@ -323,7 +325,9 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Functions and types can be used before the line that declares them. Variables cannot.
 - A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.
 - Functions of the library stand in modules that are always there, without an import. A module of the program cannot have the name of one, and a variable with such a name hides it.
-- A value finds the module of its type by itself: `value.length()`.
+- Values have no methods from the library. A dot stands before a field, or after a module.
+- `|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.
+- `?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.
 - Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.
 - The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.
 - The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.
@@ -357,6 +361,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - An actor handles one message at a time.
 - A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.
 - The handlers of a server are all it accepts, so no message arrives that nobody handles.
+- A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.
+- A protocol starts nothing and has no state. It is no type of a value either: only addresses lead to it.
 - A registry is a function from names to addresses, and works wherever a function does. `address.name` gives the name back. Two addresses are equal if registry and name are.
 - A registry holds one kind of actor, so whatever `users` gives is of the type `Address[User]`.
 - An actor that monitors others has to handle `Down`.
@@ -495,7 +501,7 @@ fn main() do
   sale = tea with (price: 3)
   io.print(price_tag(sale, "€"))
   io.print("Larger:", larger(3, 5))
-  io.print("Note:", read_note("notes.txt").unwrap_or("none"))
+  io.print("Note:", results.unwrap_or(read_note("notes.txt"), "none"))
 end
 ```
 
@@ -703,7 +709,7 @@ compound      = if | match | loop | receive ;
 
 (* Declarations *)
 declaration   = function | extern | struct | variants | alias | newtype | server |
-                supervisor | registry ;
+                protocol | supervisor | registry ;
 visibility    = "pub" ;
 signature     = [ visibility ] , "fn" , identifier , [ type_params ] , "(" , [ params ] ,
                 ")" , [ type ] ;
@@ -740,6 +746,9 @@ accepts       = "call" , type_name , [ "(" , [ params ] , ")" ] , [ type ]
                 | "cast" , type_name , [ "(" , [ params ] , ")" ] ;
 answer        = ( "call" | "cast" ) , type_name , [ "(" , [ patterns ] , ")" ] , [
                 condition ] , body ;
+protocol      = [ visibility ] , "protocol" , type_name , "do" , { promised } , "end" ;
+promised      = ( "call" , type_name , [ "(" , [ params ] , ")" ] , [ type ] | "cast" ,
+                type_name , [ "(" , [ params ] , ")" ] ) , terminator ;
 supervisor    = [ visibility ] , "supervisor" , type_name , [ "(" , [ params ] , ")" ] ,
                 "do" , { ( strategy | limit | child ) , terminator } , "end" ;
 strategy      = "restart" , ( "one" | "all" | "rest" ) ;

@@ -1,29 +1,29 @@
-# Whether it worked.
+## Whether it worked.
 pub fn is_ok[A, B](result: Result[A, B]) Bool
 pub fn is_ok(Ok(_)), do: true
 pub fn is_ok(Err(_)), do: false
 
-# Whether it failed.
+## Whether it failed.
 pub fn is_err[A, B](result: Result[A, B]) Bool
 pub fn is_err(Ok(_)), do: false
 pub fn is_err(Err(_)), do: true
 
-# The value inside. Crashes if there is an error.
+## The value inside. Crashes if there is an error.
 pub fn unwrap[A, B](result: Result[A, B]) A
 pub fn unwrap(Ok(value)), do: value
 pub fn unwrap(other), do: panic("called unwrap on #{other}")
 
-# The value inside, or another one.
+## The value inside, or another one.
 pub fn unwrap_or[A, B](result: Result[A, B], other: A) A
 pub fn unwrap_or(Ok(value), _), do: value
 pub fn unwrap_or(Err(_), other), do: other
 
-# The error inside. Crashes if there is none.
+## The error inside. Crashes if there is none.
 pub fn unwrap_err[A, B](result: Result[A, B]) B
 pub fn unwrap_err(Err(error)), do: error
 pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 
-# Turns the error into another kind of error.
+## Turns the error into another kind of error.
 pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
 pub fn map_err(Ok(value), _), do: Ok(value)
 pub fn map_err(Err(error), f), do: Err(f(error))

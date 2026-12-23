@@ -27,6 +27,7 @@ lim cargo build --release          # about 30 s; the first time, with Cranelift,
 lim cargo test --release           # everything
 lim cargo test --release check::   # only the checker
 lim cargo test --release --test run library   # one whole program
+YAML_SUITE=folder lim cargo test --release yaml::   # also the suite of yaml.org: github.com/yaml/yaml-test-suite, branch data
 target/release/swarm run file.swr --time      # --ir shows what Cranelift is given, --threads=4 sets the threads
 ```
 
@@ -43,7 +44,7 @@ Always use `--release`, for tests too.
 | `src/compile/lower.rs` | one copy of a function for each set of types |
 | `src/compile/tree.rs` | the tree machine code is made of, and last uses |
 | `src/compile/code.rs` | machine code |
-| `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, network) |
+| `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, network), `data.rs` with `json.rs` and `yaml.rs` |
 | `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
 | `src/lsp.rs`, `editors/` | the language server, and how editors start it |
 | `tests/lsp.rs` | talks to it as an editor does |
@@ -61,9 +62,13 @@ Always use `--release`, for tests too.
 - An actor can go on in another thread after any pause. So variables of a thread are only read through functions that are not inlined (see `heap::heap`).
 - A server that waits for work has no stack (`Life::Rests`). It borrows one from its thread when a message comes. So nothing may stay on the stack at the bottom of `serve`.
 - Stacks start with 128 KB of addresses and go on in one of 16 MB (`grow` and `with_room` in `rt/actors.rs`). A function of the runtime has 32 KB for sure. One that calls itself has to do so inside `with_room`.
+- A protocol is an `Actor` without code: `is_protocol()`. `lacks` in `check/types.rs` says whether a server keeps it. A message remembers what its sender knew the receiver as (`Message::spec`), and `serve` looks the handler up by name if that was a protocol.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
-- A new function of the library goes into its file in `src/library/`, with a comment above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
-- A function belongs to the module of its first argument (`lists`, `strings`, ...), as `value.name()` looks there. Nothing new goes to the top level.
+- A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
+- The shapes of `Json` in `src/library/json.swr` have numbers in `rt/data.rs`: keep them in the same order.
+- Types of the library need no module in front, like those of an import. A type of the program with the same name goes first.
+- A function belongs to the module of its first argument (`lists`, `strings`, ...), so it can stand after `|>`. Nothing new goes to the top level.
+- Values have no methods, and the main style is `|>`. Examples, docs and tests are written that way.
 - A change to what programs print means new files in `tests/expected`. Look at the difference before accepting it.
 - Every mistake that gets fixed gets a test: `src/check/tests.rs` for messages, `tests/run.rs` for behaviour.

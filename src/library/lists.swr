@@ -1,39 +1,39 @@
-# What calls a function of the program is written in swarm, so it takes turns and can
-# crash like the rest. Lists grow in place as long as nobody else holds them.
+## What calls a function of the program is written in swarm, so it takes turns and can
+## crash like the rest. Lists grow in place as long as nobody else holds them.
 
-# How many items there are.
+## How many items there are.
 pub extern fn length[A](list: List[A]) Int
 
-# Whether there are no items.
+## Whether there are no items.
 pub extern fn is_empty[A](list: List[A]) Bool
 
-# The item at a position, if there is one.
+## The item at a position, if there is one.
 pub extern fn get[A](list: List[A], position: Int) Option[A]
 
-# Whether an item is in the list.
+## Whether an item is in the list.
 pub extern fn contains[A](list: List[A], item: A) Bool
 
-# A new list with one more item.
+## A new list with one more item.
 pub extern fn append[A](list: List[A], item: A) List[A]
 
-# The other way round.
+## The other way round.
 pub extern fn reverse[A](list: List[A]) List[A]
 
-# One text from a list, with a separator.
+## One text from a list, with a separator.
 pub extern fn join[A](list: List[A], separator: String) String
 
-# All items added up.
+## All items added up.
 pub extern fn sum[A: Num](list: List[A]) A
 
-# From small to large. Equal items keep their order.
+## From small to large. Equal items keep their order.
 pub extern fn sort[A: Ord](list: List[A]) List[A]
 
-# Sorts by what the function returns for each item.
+## Sorts by what the function returns for each item.
 pub fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A], do: sort_with(list, map(list, f))
 
 extern fn sort_with[A, B](list: List[A], keys: List[B]) List[A]
 
-# Applies a function to every item.
+## Applies a function to every item.
 pub fn map[A, B](list: List[A], f: fn(A) B) List[B], do: map_from(list, f, 0, [])
 
 fn map_from[A, B](list: List[A], f: fn(A) B, i: Int, done: List[B]) List[B] do
@@ -44,7 +44,7 @@ fn map_from[A, B](list: List[A], f: fn(A) B, i: Int, done: List[B]) List[B] do
   end
 end
 
-# Keeps the items for which the function is true.
+## Keeps the items for which the function is true.
 pub fn filter[A](list: List[A], f: fn(A) Bool) List[A], do: filter_from(list, f, 0, [])
 
 fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] do
@@ -59,7 +59,7 @@ fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] d
   end
 end
 
-# Combines all items into one value, starting with the second argument.
+## Combines all items into one value, starting with the second argument.
 pub fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B, do: reduce_from(list, first, f, 0)
 
 fn reduce_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int) B do
@@ -70,14 +70,14 @@ fn reduce_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int) B do
   end
 end
 
-# Calls a function for every item.
+## Calls a function for every item.
 pub fn for_each[A](list: List[A], f: fn(A)) do
   for item in list do
     f(item)
   end
 end
 
-# Pairs of a position and an item.
+## Pairs of a position and an item.
 pub fn enumerate[A](list: List[A]) List[(Int, A)], do: enumerate_from(list, 0, [])
 
 fn enumerate_from[A](list: List[A], i: Int, done: List[(Int, A)]) List[(Int, A)] do

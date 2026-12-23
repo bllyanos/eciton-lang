@@ -1,2 +1,2 @@
-# Fetches a page.
+## Fetches a page.
 pub extern fn get(url: String) Response

@@ -1,14 +1,14 @@
-# Opens a file.
+## Opens a file.
 pub extern fn open(path: String) Result[File, String]
 
-# Everything in an open file.
+## Everything in an open file.
 pub extern fn read_all(file: File) String
 
-# The next line, if there is one.
+## The next line, if there is one.
 pub extern fn read_line(file: File) Option[String]
 
-# Adds a line at the end.
+## Adds a line at the end.
 pub extern fn write_line(file: File, line: String)
 
-# Closes a file.
+## Closes a file.
 pub extern fn close(file: File)

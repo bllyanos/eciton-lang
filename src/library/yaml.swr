@@ -1,0 +1,8 @@
+## Reads a text in YAML 1.2. The error says where the mistake is.
+pub extern fn parse(text: String) Result[Json, String]
+
+## Reads a text with several documents, which `---` keeps apart.
+pub extern fn parse_all(text: String) Result[List[Json], String]
+
+## Any value as a text in YAML.
+pub extern fn write[A](value: A) String

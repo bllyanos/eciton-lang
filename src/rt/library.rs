@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{list, map, text, world};
+use crate::rt::{data, json, list, map, text, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -131,7 +131,7 @@ fn add(a: i64, b: i64, t: usize) -> i64 {
 
 // ---- values with parts
 
-extern "C" fn make(n: i64, t: i64, tag: i64) -> i64 {
+pub extern "C" fn make(n: i64, t: i64, tag: i64) -> i64 {
     new(Kind::Parts, t as usize, tag as usize, n as usize * 8)
 }
 
@@ -319,6 +319,20 @@ fn texts<'a>(parts: impl Iterator<Item = &'a str>, t: i64) -> i64 {
     list::make(t as usize, &parts.map(text::make).collect::<Vec<_>>())
 }
 
+/// Reads a text and makes a Result of it.
+fn parsed(s: i64, r: i64, make: impl Fn(&str, usize) -> Result<i64, String>) -> i64 {
+    let s = text::str(s);
+    let plain = if s.contains('\r') { s.replace("\r\n", "\n").replace('\r', "\n").into() } else { std::borrow::Cow::Borrowed(s) };
+    result(actors::with_room(|| make(&plain, shapes(r as usize)[0].fields[0].1)), r)
+}
+
+/// Any value as a text.
+fn written(v: i64, t: i64, write: impl Fn(&data::Data, &mut String) -> Result<(), String>) -> i64 {
+    let mut out = String::new();
+    or_crash(actors::with_room(|| data::read(v, t as usize).and_then(|d| write(&d, &mut out))));
+    text::make(&out)
+}
+
 macro_rules! library {
     ($($name:literal ($a:pat, $b:pat, $c:pat, $r:pat, $t:pat) $body:block)*) => {
         /// The functions that are written here and not in swarm, by their name.
@@ -486,6 +500,25 @@ library! {
         let bytes: Vec<u8> = list::items(l).iter().map(|b| *b as u8).collect();
         text::make(std::str::from_utf8(&bytes).unwrap_or_else(|_| crash("these bytes are no text in UTF-8")))
     }
+
+    "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t)) }
+    "json_from" (v, _, _, r, t) { or_crash(actors::with_room(|| data::build(&data::read(v, t as usize)?, r as usize))) }
+    "json_write" (v, _, _, _, t) { written(v, t, |d, out| json::write(d, None, out)) }
+    "json_pretty" (v, _, _, _, t) { written(v, t, |d, out| json::write(d, Some(0), out)) }
+    "yaml_parse" (s, _, _, r, _) {
+        parsed(s, r, |s, t| {
+            let all = yaml::parse(s).map_err(|e| e.shown(s))?;
+            if all.len() > 1 { return Err(format!("there are {} documents in this text, and `yaml.parse_all` reads them", all.len())) }
+            data::build(all.first().unwrap_or(&data::Data::Null), t)
+        })
+    }
+    "yaml_parse_all" (s, _, _, r, _) {
+        parsed(s, r, |s, t| {
+            let all = yaml::parse(s).map_err(|e| e.shown(s))?;
+            Ok(list::make(t, &all.iter().map(|d| data::build(d, list::item_type(t))).collect::<Result<Vec<_>, _>>()?))
+        })
+    }
+    "yaml_write" (v, _, _, _, t) { written(v, t, |d, out| { yaml::write(d, 0, out); Ok(()) }) }
 
     "sleep" (ms, _, _, _, _) { actors::sleep(ms); 0 }
     "alive" (who, _, _, _, _) { actors::alive(who) as i64 }

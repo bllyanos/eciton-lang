@@ -16,21 +16,28 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Memory: counted values, reuse in place, a heap for each actor
 - [x] Actors: preemptive scheduler, servers, supervisors, registries, links, monitors, timers, bounded mailboxes, deadlock reports
 - [x] Library: numbers, Decimal, text, lists, maps, bytes, files, `http_get`
+- [x] `json` and `yaml`: one type for both, reading, looking inside, and writing any value. The YAML test suite passes, except for the cases about unknown tags, which are mistakes here
 - [x] `swarm run`, `test`, `check`, `parse`
 - [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
 - [x] Every function of the library stands in a module (`io.print`). Only `panic` and what makes a value are without one
 - [x] The spec says so too: PL Studio has the choice "Where its functions stand", and the files here were exported with it
+- [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-34 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+44 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
+
+- [ ] TCP as two servers of the library: `Listener(port, start)` and `Socket`. The server of the program gets `cast Received(data: String)`, and `Down` when the connection ends. It needs servers in library modules, and epoll in the scheduler
+- [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
+- [ ] Reading JSON right into a type of the program, like `user: Result[User, String] = json.read(text)`
+- [ ] The spec does not know `json` and `yaml` yet. They have to get into PL Studio
 
 - [ ] Measure several threads on several real cores (`programs/parallel.swr`). So far everything ran on one core only, also with `--threads=8`
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
@@ -62,6 +69,10 @@ To choose from:
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.
 - **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.
 - **Modules of the library are always there**, without an import. A file of the program cannot have the name of one. Plural names (`lists`, `files`) leave the singular to variables.
+- **Values have no methods, and `|>` is the main style.** `value.name()` was a second way to say the same, so it is gone. `?` after a step counts for the whole step: `x |> f(y)?` is `f(x, y)?`. Both are choices or rules in PL Studio, and the design `swarm` saved there has them.
+- **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.
+- **Comments in `##` describe what follows**, as the spec says. Editors show those and no others.
+- **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value in the same block.
 

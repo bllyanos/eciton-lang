@@ -412,12 +412,19 @@ impl Lowerer {
     }
 
     fn actor(&mut self, a: Ref<check::Actor>) -> Actor {
+        if a.is_protocol() {
+            let handlers = a.handlers.all().iter().map(|h| {
+                let params = h.func.params.iter().map(|p| self.ty(p.ty)).collect();
+                Handler { name: h.func.name, is_down: false, params, ret: self.ty(h.func.ret), func: None }
+            }).collect();
+            return Actor { name: a.name, params: vec![], state: vec![], init: None, handlers, sup: None };
+        }
         let c = self.new_function(a.name, a.module.file, a.loc.line);
         let init = c.at;
         self.stack.push(c);
         let mut params = vec![];
         for p in a.params.all() { params.push(self.ty(p.ty)) }
-        let mut out = Actor { name: a.name, params, state: vec![], init, handlers: vec![], sup: None };
+        let mut out = Actor { name: a.name, params, state: vec![], init: Some(init), handlers: vec![], sup: None };
         if let Some(sup) = a.sup.get() {
             a.params.all().iter().for_each(|p| self.param(*p));
             let children = sup.children.iter().map(|k| {
@@ -450,7 +457,7 @@ impl Lowerer {
             let (params, ret) = (self.top().kinds.clone(), self.ty(f.ret));
             let body = self.block(f.body.get().unwrap());
             self.finish(f.ret, body);
-            out.handlers.push(Handler { is_down: h.is_down, params, ret, func });
+            out.handlers.push(Handler { name: f.name, is_down: h.is_down, params, ret, func: Some(func) });
         }
         out
     }

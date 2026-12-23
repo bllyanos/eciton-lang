@@ -54,6 +54,11 @@ pub fn outline(p: &Program) -> Vec<String> {
                 for h in &s.handlers { add(h.f.loc, format!("  {} {}", if h.is_call { "call" } else { "cast" }, whole(&h.f))) }
                 continue;
             }
+            Kind::Protocol(p) => {
+                add(n.loc, format!("protocol {}", p.name));
+                for h in &p.messages { add(h.f.loc, format!("  {} {}", if h.is_call { "call" } else { "cast" }, whole(&h.f))) }
+                continue;
+            }
             Kind::Supervisor(s) => {
                 add(n.loc, format!("supervisor {}, restart {}", signature(s.name, &s.params, &None), s.strategy));
                 for c in &s.children {

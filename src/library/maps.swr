@@ -1,4 +1,4 @@
-# A map made from a list of pairs.
+## A map made from a list of pairs.
 pub fn from[K, V](pairs: List[(K, V)]) Map[K, V], do: add_from(pairs, 0, {})
 
 fn add_from[K, V](pairs: List[(K, V)], i: Int, done: Map[K, V]) Map[K, V] do
@@ -10,26 +10,26 @@ fn add_from[K, V](pairs: List[(K, V)], i: Int, done: Map[K, V]) Map[K, V] do
   end
 end
 
-# How many entries there are.
+## How many entries there are.
 pub extern fn length[K, V](map: Map[K, V]) Int
 
-# Whether there are no entries.
+## Whether there are no entries.
 pub extern fn is_empty[K, V](map: Map[K, V]) Bool
 
-# The value at a key, if there is one.
+## The value at a key, if there is one.
 pub extern fn get[K, V](map: Map[K, V], key: K) Option[V]
 
-# A new map with one entry added or replaced.
+## A new map with one entry added or replaced.
 pub extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
 
-# A new map without this key.
+## A new map without this key.
 pub extern fn remove[K, V](map: Map[K, V], key: K) Map[K, V]
 
-# Whether the key is there.
+## Whether the key is there.
 pub extern fn has_key[K, V](map: Map[K, V], key: K) Bool
 
-# All keys, in the order they were added.
+## All keys, in the order they were added.
 pub extern fn keys[K, V](map: Map[K, V]) List[K]
 
-# All values, in the same order.
+## All values, in the same order.
 pub extern fn values[K, V](map: Map[K, V]) List[V]

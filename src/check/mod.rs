@@ -261,6 +261,7 @@ impl Checker {
             }
             Syntax::Server(s) => (s.name, s.is_pub),
             Syntax::Supervisor(s) => (s.name, s.is_pub),
+            Syntax::Protocol(p) => (p.name, p.is_pub),
             _ => return,
         };
         if !self.is_taken(name, loc) {
@@ -422,6 +423,7 @@ impl Checker {
                 self.registries.push(r);
             }
             Syntax::Server(s) => if let Some(a) = self.own_actor(s.name, n) { self.messages(a, s) },
+            Syntax::Protocol(p) => if let Some(a) = self.own_actor(p.name, n) { self.promised(a, p) },
             Syntax::Supervisor(s) => if let Some(a) = self.own_actor(s.name, n) {
                 a.params.set(self.params(s.name, loc, &s.params, &[], false));
             },
@@ -474,6 +476,26 @@ impl Checker {
         a.handlers.set(handlers);
     }
 
+    fn promised(&mut self, a: Ref<Actor>, p: &'static syntax::Protocol) {
+        let mut messages: Vec<Ref<Handler>> = vec![];
+        for h in &p.messages {
+            if h.f.name == "Down" {
+                self.report(h.f.loc, "Down comes from `monitor`, so no protocol lists it");
+                continue;
+            }
+            if messages.iter().any(|o| o.func.name == h.f.name) {
+                self.report(h.f.loc, format!("{} lists {} twice", a.name, h.f.name));
+                continue;
+            }
+            let handler = Ref::new(Handler { func: Ref::new(self.signature(&h.f)), is_call: h.is_call, is_down: false });
+            self.mark(h.f.loc, h.f.name, Thing::Handler(handler));
+            messages.push(handler);
+        }
+        a.params.set(vec![]);
+        a.state.set(vec![]);
+        a.handlers.set(messages);
+    }
+
     fn check_registries(&mut self) {
         for r in self.registries.clone() {
             for m in self.modules.clone().into_iter().filter(|m| !m.is_library) {
@@ -494,7 +516,7 @@ impl Checker {
         let mut found = None;
         let mut hidden: Option<(Str, bool)> = None;
         for m in self.modules.clone() {
-            let Some((x, is_pub)) = find(m) else { continue };
+            let Some((x, is_pub)) = find(m).filter(|_| !m.is_library) else { continue };
             let is_imported = self.m.imports.borrow().get(m.name) == Some(&m);
             if is_imported && is_pub {
                 if found.is_some() { return Err(self.report(loc, format!("`{what}` could come from more than one module"))) }
@@ -502,6 +524,11 @@ impl Checker {
             } else if is_imported || hidden.is_none() {
                 hidden = Some((m.name, is_imported));
             }
+        }
+        // The types of the library come last, so a program can have its own with the same name.
+        if found.is_none() && !matches!(hidden, Some((_, true))) {
+            let library = self.modules.iter().filter(|m| m.is_library).find_map(|m| find(*m));
+            if let Some((x, _)) = library.filter(|l| l.1) { return Ok(Some(x)) }
         }
         match hidden {
             Some((name, true)) if found.is_none() => Err(self.report(loc, format!("`{what}` is private to module `{name}`"))),
@@ -556,7 +583,8 @@ impl Checker {
                         }
                         Err(e) => return e.ty,
                         Ok(None) if self.m.actors.borrow().contains_key(name) => {
-                            return self.report(loc, format!("`{name}` is an actor. What leads to it is an Address[{name}]")).ty;
+                            let what = if self.m.actors.borrow()[name].is_protocol() { "a protocol" } else { "an actor" };
+                            return self.report(loc, format!("`{name}` is {what}. What leads to it is an Address[{name}]")).ty;
                         }
                         Ok(None) => return self.report(loc, format!("there is no type called `{name}`")).ty,
                     }

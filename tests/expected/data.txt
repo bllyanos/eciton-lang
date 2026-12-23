@@ -1,0 +1,81 @@
+Object({"name": Text("Ada"), "age": Whole(36), "tags": Array([Text("x"), Null, Flag(true), Number(1.5)]), "smørrebrød": Object({})})
+name is text Ada
+age is whole 36
+tags is 4 items
+smørrebrød is keys 
+Some(36) Some(36.0) None None
+Some(Number(1.5)) None None
+{"name":"Ada","age":36,"tags":["x",null,true,1.5],"smørrebrød":{}}
+Err("line 2, column 4: expected `,` or `]`, got `4`")
+Err("line 1, column 8: 99999999999999999999 does not fit in an Int, which has 64 bits")
+Some("nginx:1.27") None
+{
+  "services": {
+    "web": {
+      "image": "nginx:1.27",
+      "ports": [
+        80,
+        443
+      ],
+      "env": {
+        "DEBUG": "no",
+        "TIMEOUT": 2.5
+      }
+    },
+    "worker": {
+      "replicas": 3,
+      "env": {
+        "DEBUG": "no",
+        "TIMEOUT": 2.5
+      }
+    }
+  },
+  "notes": "first line\nsecond line\n"
+}
+services:
+  web:
+    image: nginx:1.27
+    ports:
+      - 80
+      - 443
+    env:
+      DEBUG: "no"
+      TIMEOUT: 2.5
+  worker:
+    replicas: 3
+    env:
+      DEBUG: "no"
+      TIMEOUT: 2.5
+notes: |
+  first line
+  second line
+
+Err("line 2, column 1: the key `a` is there twice")
+Err("there are 2 documents in this text, and `yaml.parse_all` reads them")
+Ok([Object({"a": Whole(1)}), Object({"b": Whole(2)})])
+Ok(Null) Ok(Object({"a": Whole(1), "b": Array([Text("x"), Text("y")])}))
+{"id":1,"name":"Ada","email":null,"tags":["admin","no"]}
+["Started",{"type":"Paid","by":{"id":1,"name":"Ada","email":null,"tags":["admin","no"]},"amount":19.90}]
+users:
+  - id: 1
+    name: Ada
+    email: null
+    tags:
+      - admin
+      - "no"
+  - id: 1
+    name: Ada
+    email: ada@example.com
+    tags:
+      - admin
+      - "no"
+
+[1,"two",3.0,false] {"1":9223372036854775808} "a\"b"
+Some(Array([Text("admin"), Text("no")])) true
+[1,"a",null]
+["keys services, notes", "2 items"]
+244
+true
+--- errors
+main crashed: this goes deeper than 128 levels
+  at data.swr:107

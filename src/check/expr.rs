@@ -44,6 +44,11 @@ impl Checker {
                 let ends = vec![self.range_end(a), self.range_end(b)];
                 Expr { loc, ty: list_of(basic(Head::Int)), kind: Kind::Builtin("range", ends) }
             }
+            // `x |> f()?` is `f(x)?`: the value goes in first.
+            Syntax::Pipe(left, syntax::Node { kind: Syntax::Try(step), loc: at }) => {
+                let whole = Box::leak(Box::new(syntax::Node { loc, kind: Syntax::Pipe(left, step) }));
+                self.try_out(whole, *at)
+            }
             Syntax::Pipe(left, right) => {
                 let mut args = vec![Arg::Node(left)];
                 match &right.kind {
@@ -113,7 +118,7 @@ impl Checker {
                 made(if cond.is_none() && !breaks { Head::Never } else { Head::Unit }, Kind::While(cond, body))
             }
             Syntax::For { index, name, over, body } => self.for_in(*index, name, over, body, loc),
-            Syntax::Import(_) | Syntax::Test(..) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Server(_) | Syntax::Supervisor(_)
+            Syntax::Import(_) | Syntax::Test(..) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Server(_) | Syntax::Supervisor(_) | Syntax::Protocol(_)
             | Syntax::Registry(..) | Syntax::Extern(_) => self.report(loc, "declarations stand at the top level of a file"),
             Syntax::Fn(f) => self.report(loc, format!("functions with a name stand at the top level of a file. Write `{} = x => ...` here", f.name)),
             Syntax::Block(_) | Syntax::Versions(..) => unreachable!("only stands in a function"),

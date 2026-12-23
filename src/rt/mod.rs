@@ -2,8 +2,10 @@
 //! It all runs in one thread, so it keeps its state in plain statics.
 
 pub mod actors;
+mod data;
 pub mod decimal;
 pub mod heap;
+mod json;
 pub mod library;
 pub mod list;
 mod map;
@@ -11,3 +13,4 @@ mod stack;
 pub mod text;
 pub mod values;
 mod world;
+mod yaml;

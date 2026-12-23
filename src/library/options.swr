@@ -1,24 +1,24 @@
-# Whether there is a value.
+## Whether there is a value.
 pub fn is_some[A](option: Option[A]) Bool
 pub fn is_some(Some(_)), do: true
 pub fn is_some(None), do: false
 
-# Whether there is no value.
+## Whether there is no value.
 pub fn is_none[A](option: Option[A]) Bool
 pub fn is_none(Some(_)), do: false
 pub fn is_none(None), do: true
 
-# The value inside. Crashes if there is none.
+## The value inside. Crashes if there is none.
 pub fn unwrap[A](option: Option[A]) A
 pub fn unwrap(Some(value)), do: value
 pub fn unwrap(None), do: panic("called unwrap on None")
 
-# The value inside, or another one.
+## The value inside, or another one.
 pub fn unwrap_or[A](option: Option[A], other: A) A
 pub fn unwrap_or(Some(value), _), do: value
 pub fn unwrap_or(None, other), do: other
 
-# The value as Ok, or this error if it is None.
+## The value as Ok, or this error if it is None.
 pub fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
 pub fn ok_or(Some(value), _), do: Ok(value)
 pub fn ok_or(None, error), do: Err(error)

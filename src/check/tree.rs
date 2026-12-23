@@ -101,6 +101,12 @@ impl Actor {
         matches!(self.node.kind, syntax::Kind::Supervisor(_))
     }
 
+    /// Whether it only names messages. Nothing starts it, but addresses lead to it, and
+    /// behind them is some server that accepts the same.
+    pub fn is_protocol(&self) -> bool {
+        matches!(self.node.kind, syntax::Kind::Protocol(_))
+    }
+
     /// Whether a function is a handler of it, and no first value of the state.
     pub fn handles(&self, f: Ref<Func>) -> bool {
         self.handlers.all().iter().any(|h| h.func == f)

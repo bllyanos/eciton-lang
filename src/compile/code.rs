@@ -103,7 +103,7 @@ impl Compiler {
     }
 
     fn compile(mut self, p: Program) -> Compiled {
-        self.supervisors = p.actors.iter().enumerate().filter(|(_, a)| a.sup.is_some()).map(|(i, a)| (i, a.init)).collect();
+        self.supervisors = p.actors.iter().enumerate().filter(|(_, a)| a.sup.is_some()).map(|(i, a)| (i, a.init.unwrap())).collect();
         self.funcs = p.functions;
         self.ids = (0..self.funcs.len()).map(|i| {
             let f = &self.funcs[i];
@@ -122,9 +122,10 @@ impl Compiler {
         let main = p.main.map(|i| entry(&mut self, i));
         let tests: Vec<_> = p.tests.into_iter().map(|(name, file, i)| (name, file, entry(&mut self, i))).collect();
         let actors: Vec<_> = p.actors.iter().map(|a| {
-            // A supervisor plans what to start, and compiled code calls that itself.
-            let init = if a.sup.is_none() { entry(&mut self, a.init) } else { constants };
-            (init, a.handlers.iter().map(|h| entry(&mut self, h.func)).collect::<Vec<_>>())
+            // A supervisor plans what to start, and compiled code calls that itself. Nothing
+            // ever runs in a protocol.
+            let init = a.init.filter(|_| a.sup.is_none()).map_or(constants, |i| entry(&mut self, i));
+            (init, a.handlers.iter().map(|h| h.func.map_or(constants, |i| entry(&mut self, i))).collect::<Vec<_>>())
         }).collect();
         let invoke = self.entry(None, &mut again);
         self.module.finalize_definitions().unwrap();
@@ -133,7 +134,7 @@ impl Compiler {
         for (w, id) in self.wraps.values() { heap::set(*w, 0, self.module.get_finalized_function(*id) as i64) }
         let specs = p.actors.into_iter().zip(actors).map(|(a, (init, handlers))| Spec {
             name: a.name.into(), params: a.params, state: a.state, init: get(init),
-            handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { down: h.is_down, params: h.params, ret: h.ret, run: get(id) }).collect(),
+            handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { name: h.name, down: h.is_down, params: h.params, ret: h.ret, run: get(id) }).collect(),
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
         }).collect();
         actors::set_program(actors::Program {

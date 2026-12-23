@@ -18,18 +18,76 @@ given, and `swarm parse --json` the tree of a file.
 ## The library
 
 Every function stands in a module, and the modules are always there without an import:
-`actors`, `assert`, `files`, `http`, `io`, `lists`, `maps`, `math`, `options`, `results`,
-`strings` and `time`. Their files in `src/library/` say what is in them.
+`actors`, `assert`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
+`results`, `strings`, `time` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
 fn main() do
   ["b", "a"] |> lists.sort |> lists.map(strings.upper) |> io.print
-  io.print([3, 1].sort().length())   # a value finds the module of its type
 end
 ```
 
+A value has no methods: a dot stands before a field or after a module. `|>` hands a value to
+the next function, as its first argument, and `?` after a step leaves with the error or with
+`None`: `x |> f(y)?` is `f(x, y)?`.
+
 Only `panic` and what makes a value need no module: `Some`, `None`, `Ok`, `Err`,
 `Decimal` and the sizes of numbers, like `U8`.
+
+### Protocols
+
+A protocol names messages. Every server that accepts them all has an address that fits,
+without saying so, like an interface in TypeScript. It may accept more, but not through
+the protocol.
+
+```swarm
+protocol Receiver do
+  cast Received(data: String)
+  call Seen() Int
+end
+
+fn greet(to: Address[Receiver]) Int do
+  to ! Received("hello")
+  to !? Seen()
+end
+```
+
+A registry can hold a protocol too: `registry receivers: Receiver`. There is a longer
+example in `programs/protocols.swr`.
+
+### JSON and YAML
+
+Both give the same type, `Json`, so a program looks into them in the same way. Every value
+can be written, but functions, addresses, open files and a `Result` cannot.
+
+```swarm
+fn port_of(config: Json) Option[Int] do
+  config |> json.get("server")? |> json.get("port")? |> json.as_int
+end
+
+fn describe(value: Json) String
+fn describe(Text(value:)), do: value
+fn describe(Array(items:)), do: "#{lists.length(items)} items"
+fn describe(other), do: json.write(other)
+
+struct User do
+  name: String
+  email: Option[String] = None
+end
+
+fn main() do
+  match yaml.parse("server: {port: 8080}") do
+    Ok(config) -> io.print(port_of(config))   # Some(8080)
+    Err(reason) -> io.print(reason)           # line 1, column 9: ...
+  end
+  io.print(json.write(User(name: "Ada")))     # {"name":"Ada","email":null}
+end
+```
+
+- The shapes of `Json` are `Null`, `Flag`, `Whole`, `Number`, `Text`, `Array` and `Object`.
+- A type with several shapes is written with a `type`: `{"type":"Paid","amount":5}`. One without fields is only its name.
+- YAML is version 1.2, so `no` is a text. `<<` works too. Tags of your own, like `!Ref`, and lists or objects as keys are mistakes.
+- A whole number that does not fit in an `Int` is a mistake, and so is a text that goes deeper than 128 levels.
 
 ## Where things are
 

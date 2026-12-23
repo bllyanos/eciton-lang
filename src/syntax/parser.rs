@@ -192,7 +192,7 @@ impl Parser {
         while !self.at_block_end() {
             let n = self.statement()?;
             // After an `end` another statement can follow at once.
-            let has_end = matches!(n.kind, Kind::Fn(_) | Kind::Type(_) | Kind::Server(_) | Kind::Supervisor(_) | Kind::If(..) | Kind::Match(..)
+            let has_end = matches!(n.kind, Kind::Fn(_) | Kind::Type(_) | Kind::Server(_) | Kind::Supervisor(_) | Kind::Protocol(_) | Kind::If(..) | Kind::Match(..)
                 | Kind::For { .. } | Kind::While(..) | Kind::Receive(..) | Kind::Test(..));
             self.terminate(has_end && self.unclosed != Some(n.loc))?;
             body.push(n);
@@ -243,7 +243,7 @@ impl Parser {
                     let f = self.function(false, t, false)?;
                     return made(Kind::Fn(f));
                 }
-                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "server" | "supervisor" => return self.declaration(),
+                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "server" | "supervisor" | "protocol" => return self.declaration(),
                 "return" => {
                     self.next();
                     if self.tok().kind == Tok::NewLine || self.at(";") || self.at_block_end() { return made(Kind::Return(None)) }
@@ -557,7 +557,7 @@ impl Parser {
             return Ok(node(f.loc, Kind::Extern(f)));
         }
         let word = self.tok();
-        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "server", "supervisor"]) {
+        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "server", "supervisor", "protocol"]) {
             return self.expected("a declaration");
         }
         self.next();
@@ -565,6 +565,7 @@ impl Parser {
         match word.value {
             "server" => return self.server(t, name, is_pub),
             "supervisor" => return self.supervisor(t, name, is_pub),
+            "protocol" => return self.protocol(t, name, is_pub),
             _ => {}
         }
         let params = self.type_params()?;
@@ -658,6 +659,30 @@ impl Parser {
         self.close(opener)?;
         let handlers = join_versions(handlers, |h| Some(&h.f), |h, f| Handler { is_call: h.is_call, f }, false)?;
         Ok(node(t.loc, Kind::Server(Server { name, is_pub, params, state, handlers })))
+    }
+
+    fn protocol(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {
+        let opener = self.open()?;
+        self.skip_lines();
+        let mut messages = vec![];
+        while !self.at_block_end() {
+            let at = self.tok();
+            if at.kind != Tok::Keyword || !at.is_one(&["call", "cast"]) {
+                return self.fail(format!("a protocol lists messages with `call` / `cast`, found {}", at.describe()));
+            }
+            self.next();
+            let message = self.name("a message name")?;
+            if !message.is_upper() { return self.fail_at(message, "message names start with a capital letter") }
+            let is_call = at.value == "call";
+            let params = if self.at("(") { self.params(false)? } else { vec![] };
+            let ret = if is_call { self.return_type()? } else { None };
+            if self.at_word("do") || self.at(",") { return self.fail("a protocol only names its messages. What happens stands in the server") }
+            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params: vec![], params, ret, when: None, body: vec![], no_body: true };
+            self.terminate(false)?;
+            messages.push(Handler { is_call, f });
+        }
+        self.close(opener)?;
+        Ok(node(t.loc, Kind::Protocol(Protocol { name, is_pub, messages })))
     }
 
     fn supervisor(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {

@@ -1,41 +1,41 @@
-# Any value as text.
+## Any value as text.
 pub extern fn from[A](value: A) String
 
-# How many characters there are.
+## How many characters there are.
 pub extern fn length(text: String) Int
 
-# Whether there are no characters.
+## Whether there are no characters.
 pub extern fn is_empty(text: String) Bool
 
-# Whether a text is part of another.
+## Whether a text is part of another.
 pub extern fn contains(text: String, part: String) Bool
 
-# Whether a text begins with another.
+## Whether a text begins with another.
 pub extern fn starts_with(text: String, start: String) Bool
 
-# Cuts a text at every separator.
+## Cuts a text at every separator.
 pub extern fn split(text: String, separator: String) List[String]
 
-# Without spaces at both ends.
+## Without spaces at both ends.
 pub extern fn trim(text: String) String
 
-# Replaces every occurrence.
+## Replaces every occurrence.
 pub extern fn replace(text: String, old: String, by: String) String
 
-# In capital letters.
+## In capital letters.
 pub extern fn upper(text: String) String
 
-# In small letters.
+## In small letters.
 pub extern fn lower(text: String) String
 
-# The number a text spells, if it does.
+## The number a text spells, if it does.
 pub extern fn parse_int(text: String) Option[Int]
 
-# The characters of a text as a list.
+## The characters of a text as a list.
 pub extern fn chars(text: String) List[String]
 
-# The bytes of a text in UTF-8.
+## The bytes of a text in UTF-8.
 pub extern fn bytes(text: String) List[U8]
 
-# The text in some bytes. Crashes if they are no text.
+## The text in some bytes. Crashes if they are no text.
 pub extern fn from_bytes(bytes: List[U8]) String

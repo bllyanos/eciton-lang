@@ -1,0 +1,57 @@
+# swarm
+
+A small language with actors built in. One Rust program, `swarm`, reads, checks,
+compiles (Cranelift, in memory) and runs `.swr` files.
+
+Progress, open work and decisions are in @context.md. Read it before starting, and
+update it in the same change whenever something gets done, decided or found out.
+
+## Rules
+
+- `swarm-spec.md` decides what the language does. It is exported from PL Studio (`~/projects/plstudio`), so do not edit it by hand: say what should change. Where it says that swarm compiles to Go, it is out of date (see context.md).
+- Rust only. No Go, and no other language as output.
+- The scheduler stays our own and preemptive, like Erlang's. `corosensei` only switches stacks.
+- Few dependencies. Ask before adding one.
+- Code, comments, error messages and docs are in English. Replies to the user are in Indonesian and short.
+- Commit and push only when the user asks. GitHub account: `bllyanos`, over SSH.
+
+## Commands
+
+The user works on the same machine, so builds and tests get 1 core and 2 GB, one at a time:
+
+```sh
+lim() { systemd-run --user --scope --quiet -p CPUQuota=100% -p MemoryMax=2G -p MemorySwapMax=0 nice -n 10 taskset -c 0 "$@"; }
+export CARGO_BUILD_JOBS=1
+
+lim cargo build --release          # about 30 s; the first time, with Cranelift, takes minutes
+lim cargo test --release           # everything
+lim cargo test --release check::   # only the checker
+lim cargo test --release --test run library   # one whole program
+target/release/swarm run file.swr --time      # --ir shows what Cranelift is given
+```
+
+Always use `--release`, for tests too.
+
+## Where things are
+
+| Path | What it does |
+| --- | --- |
+| `src/main.rs` | the command line, and finding projects |
+| `src/syntax/` | text to tree |
+| `src/check/` | modules, types, exhaustive matches. `builtins.rs` has the signatures of the library, `prelude.swr` the part written in swarm |
+| `src/compile/lower.rs` | one copy of a function for each set of types |
+| `src/compile/tree.rs` | the tree machine code is made of, and last uses |
+| `src/compile/code.rs` | machine code |
+| `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, network) |
+| `tests/run.rs`, `tests/expected/` | whole programs and what they print |
+| `tests/oracle.json` | what the parser of PL Studio makes of many programs |
+| `experiments/cranelift/` | the first try. Not part of the build |
+
+## Good to know
+
+- Everything the compiler makes is leaked on purpose (`&'static`), so trees can point at each other.
+- Every value is one 64-bit word. Counted values start with a 16-byte head. An expression gives a value that is owned or borrowed. Functions own their arguments, and the last use of a name hands its value over, so lists and maps can change in place.
+- Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied. The runtime keeps its state in `static mut`, because there is only one thread.
+- A new function of the library needs a signature in `check/builtins.rs`, and code in `rt/library.rs` or `prelude.swr`. One that calls a function of the program belongs in `prelude.swr`, so it can be interrupted.
+- A change to what programs print means new files in `tests/expected`. Look at the difference before accepting it.
+- Every mistake that gets fixed gets a test: `src/check/tests.rs` for messages, `tests/run.rs` for behaviour.

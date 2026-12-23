@@ -19,7 +19,7 @@ fn swarm(args: &[&str]) -> Ran {
 fn run_code(name: &str, code: &str) -> Ran {
     let file = std::env::temp_dir().join(format!("swarm-run-{}-{name}.swr", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let ran = swarm(&["run", file.to_str().unwrap()]);
+    let ran = swarm(&["run", "--time", file.to_str().unwrap()]);
     std::fs::remove_file(file).unwrap();
     ran
 }
@@ -90,6 +90,32 @@ fn survives_chaos() {
 fn shares_work_between_threads() {
     let ran = swarm(&["run", "programs/parallel.swr", "--threads=4"]);
     assert_eq!((ran.code, ran.out.as_str()), (0, "230209 primes\n"), "{}", ran.err);
+}
+
+/// Programs with very many actors are normal, so an idle one has to be small.
+#[test]
+fn keeps_idle_servers_small() {
+    let used = |count: usize| {
+        let code = format!("
+server Idle(n: Int) do
+  state count: Int = n
+
+  call Get() Int, do: count
+end
+
+fn main() do
+  for i in 1..{count} do
+    spawn Idle(i)
+  end
+  sleep(1)
+end
+");
+        let ran = run_code(&format!("idle{count}"), &code);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse::<usize>().unwrap()
+    };
+    let bytes = (used(100_000) - used(1)) * 1024 * 1024 / 100_000;
+    assert!(bytes < 1000, "{bytes} bytes for each");
 }
 
 /// An endless loop in one actor leaves time for the others.

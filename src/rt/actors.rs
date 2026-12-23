@@ -14,12 +14,12 @@ use crate::rt::stack::Own;
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::{text, world};
 use corosensei::{Coroutine, CoroutineResult, Yielder};
-use std::borrow::Cow;
 use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -117,7 +117,7 @@ pub enum Restart {
 
 /// Values on their way from one heap to another, in memory of their own.
 struct Parcel {
-    words: Vec<i64>,
+    words: Box<[i64]>,
     _heap: Option<Box<Heap>>, // none if there is nothing but numbers
 }
 
@@ -162,6 +162,36 @@ enum Reply {
     Failed(String),
 }
 
+/// A list that most actors never have, so it takes only one word until then. Changing
+/// it makes it, so look first whether there is anything in it.
+struct Rare<T>(Option<Box<T>>);
+
+impl<T> Default for Rare<T> {
+    fn default() -> Self { Rare(None) }
+}
+
+impl<T: Default> Rare<T> {
+    fn take(&mut self) -> T {
+        self.0.take().map_or_else(T::default, |all| *all)
+    }
+}
+
+impl<T> Deref for Rare<Vec<T>> {
+    type Target = Vec<T>;
+    fn deref(&self) -> &Vec<T> { self.0.as_deref().unwrap_or(const { &Vec::new() }) }
+}
+
+impl<T> Deref for Rare<VecDeque<T>> {
+    type Target = VecDeque<T>;
+    fn deref(&self) -> &VecDeque<T> { self.0.as_deref().unwrap_or(const { &VecDeque::new() }) }
+}
+
+impl<T: Default> DerefMut for Rare<T> where Rare<T>: Deref<Target = T> {
+    fn deref_mut(&mut self) -> &mut T { self.0.get_or_insert_default() }
+}
+
+// There can be very many actors, so the size of these two counts.
+
 /// What only the actor itself uses, or whoever ends it.
 struct Mine {
     id: usize,
@@ -170,20 +200,20 @@ struct Mine {
     args: Parcel,
     ctx: Ctx,
     heap: Heap,
-    state: Vec<i64>,
-    next: Vec<Option<i64>>,
+    state: Box<[i64]>,
+    next: Vec<(usize, i64)>, // the state after this message, where it changes
     yielder: *const Yielder<(), Pause>,
     later: Vec<i64>, // functions that were put off
-    files: Vec<i64>,
+    files: Rare<Vec<i64>>,
     serving: Option<(usize, u64)>,
-    ending: Option<(String, bool)>,
-    crash: Option<(String, String)>,
+    ending: Option<Box<(String, bool)>>,
+    crash: Option<Box<(String, String)>>,
     has_begun: bool,
     is_done: bool, // it said its last word
 }
 
 struct Actor {
-    name: String,
+    name: &'static str,
     // Whoever decides about it, and how.
     parent: Option<usize>,
     restart: Restart,
@@ -195,24 +225,27 @@ struct Actor {
     is_ready: bool, // it is in the queue
     dormant: bool,  // it only starts again along with its supervisor
     // What it waits for, or is about to.
-    waits: Option<Cow<'static, str>>,
-    going: Option<Cow<'static, str>>,
+    waits: Option<Wait>,
+    asleep: bool,
     woken: bool, // something came before it was asleep
     until: Option<Instant>,
     alarm: Option<Instant>, // when a timer looks at it
     // Messages.
     mailbox: VecDeque<News>,
-    senders: VecDeque<usize>, // they wait for room
+    senders: Rare<VecDeque<usize>>, // they wait for room
     calls: u64,
     reply: Option<Reply>,
-    fetched: Option<Result<(i64, String), String>>,
+    fetched: Option<Box<Result<(i64, String), String>>>,
     // Who else cares.
-    watchers: Vec<(usize, Who)>,
-    links: Vec<usize>,
+    watchers: Rare<Vec<(usize, Who)>>,
+    links: Rare<Vec<usize>>,
     // Only for supervisors.
-    children: Vec<usize>,
-    recent: Vec<Instant>,
+    children: Rare<Vec<usize>>,
+    recent: Rare<Vec<Instant>>,
 }
+
+/// What somebody waits for, and from whom.
+type Wait = (&'static str, &'static str);
 
 /// An actor that said its last word.
 struct End {
@@ -327,7 +360,7 @@ fn pause(why: Pause) {
 
 /// It was told to end: what it put off still runs, and then it is gone.
 fn give_up() -> ! {
-    let (reason, failed) = me().ending.take().unwrap();
+    let (reason, failed) = *me().ending.take().unwrap();
     run_later(0);
     end(reason, failed, String::new())
 }
@@ -343,11 +376,11 @@ pub fn crash(message: impl Into<String>) -> ! {
     let file = &program().files[(at >> 32) as usize];
     let place = if file.is_empty() { String::new() } else { format!("{file}:{}", at as u32) };
     if me().crash.is_none() {
-        me().crash = Some((message.into(), place));
+        me().crash = Some(Box::new((message.into(), place)));
         ctx().stack_limit -= RESERVE / 2; // there has to be room again for what was put off
     }
     run_later(0);
-    let (reason, place) = me().crash.take().unwrap(); // the first one counts
+    let (reason, place) = *me().crash.take().unwrap(); // the first one counts
     end(reason, true, place)
 }
 
@@ -396,7 +429,7 @@ pub fn sleep(ms: i64) {
     let until = moment(ms);
     if until.is_none() && me().id == 0 && locked(|w| w.is_test) { crash("this test would sleep forever") }
     while !is_over(until) {
-        locked(|w| w.will_wait(until, "the end of time".into()));
+        locked(|w| w.will_wait(until, ("the end of time", "")));
         pause(Pause::Wait);
     }
 }
@@ -452,7 +485,7 @@ fn shown(who: &Who) -> String {
             show_place(place, &mut out);
             out
         }
-        Who::Id(id) => format!("{}#{id}", actor(*id).map_or("an actor", |a| &a.name)),
+        Who::Id(id) => format!("{}#{id}", actor(*id).map_or("an actor", |a| a.name)),
     }
 }
 
@@ -496,7 +529,7 @@ pub fn registered(reg: usize) -> Vec<i64> {
 // ---- messages
 
 fn pack(params: &[usize], args: &[i64]) -> Parcel {
-    if !params.iter().any(|t| ty(*t).counted) { return Parcel { words: args.to_vec(), _heap: None } }
+    if !params.iter().any(|t| ty(*t).counted) { return Parcel { words: args.into(), _heap: None } }
     let mut heap = Box::new(Heap::new());
     let words = with_heap(&mut *heap, || args.iter().zip(params).map(|(v, t)| copy(*v, *t)).collect());
     Parcel { words, _heap: Some(heap) }
@@ -533,7 +566,7 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
             }
             if is_over(until) { return Some(Sent::TooLate) }
             a.senders.push_back(me);
-            w.will_wait(until, format!("room in the mailbox of {}", a.name).into());
+            w.will_wait(until, ("room in the mailbox of ", a.name));
             None
         });
         if let Some(sent) = sent { return sent }
@@ -563,7 +596,7 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
         let a = actor(now).unwrap();
         a.calls += 1;
         a.reply = None;
-        Ok((id, actor(id).unwrap().name.clone(), a.calls))
+        Ok((id, actor(id).unwrap().name, a.calls))
     }));
     if id == now { crash("an actor that waits for its own reply would wait forever") }
     let limit = limit.unwrap_or(PATIENCE);
@@ -582,7 +615,7 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
                 a.calls += 1; // an answer that still comes is for nobody
                 return Some(Reply::Failed(format!("{name} did not answer within {limit} ms")));
             }
-            w.will_wait(until, format!("an answer from {name}").into());
+            w.will_wait(until, ("an answer from ", name));
             None
         });
         match reply {
@@ -600,12 +633,12 @@ fn next_news(until: Option<Instant>, what: &'static str) -> Option<News> {
     locked(|w| {
         let a = actor(id).unwrap();
         if let Some(m) = a.mailbox.pop_front() {
-            while let Some(sender) = a.senders.pop_front() {
-                if w.wake(sender) { break }
+            while !a.senders.is_empty() {
+                if a.senders.pop_front().is_some_and(|s| w.wake(s)) { break }
             }
             return Some(m);
         }
-        w.will_wait(until, what.into());
+        w.will_wait(until, (what, ""));
         None
     })
 }
@@ -655,11 +688,9 @@ fn serve(spec: usize) {
         let value = (h.run)(c, args.as_ptr());
         let a = me();
         let params = spec.params.len();
-        for (i, next) in a.next.iter_mut().enumerate() {
-            if let Some(v) = next.take() {
-                if ty(spec.state[i - params]).counted { release(a.state[i]) }
-                a.state[i] = v;
-            }
+        for (i, v) in a.next.drain(..) {
+            if ty(spec.state[i - params]).counted { release(a.state[i]) }
+            a.state[i] = v;
         }
         if let Some(caller) = a.serving.take() {
             let reply = Reply::Value(pack(&[h.ret], &[value]));
@@ -671,11 +702,12 @@ fn serve(spec: usize) {
 
 /// The state after this message. Takes the value.
 pub extern "C" fn next_state(i: i64, v: i64) {
-    if let Some(old) = me().next[i as usize].replace(v) {
-        let Job::Server(spec) = me().job else { unreachable!() };
-        let spec = &program().specs[spec];
-        if ty(spec.state[i as usize - spec.params.len()]).counted { release(old) }
-    }
+    let (a, i) = (me(), i as usize);
+    let Some(old) = a.next.iter_mut().find(|n| n.0 == i) else { return a.next.push((i, v)) };
+    let old = std::mem::replace(&mut old.1, v);
+    let Job::Server(spec) = a.job else { unreachable!() };
+    let spec = &program().specs[spec];
+    if ty(spec.state[i - spec.params.len()]).counted { release(old) }
 }
 
 // ---- starting and watching
@@ -699,8 +731,8 @@ pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>) -> i64 {
         let mut wanted = vec![];
         collect(&plan, &at, &mut wanted);
         for (i, (reg, name)) in wanted.iter().enumerate() {
-            let taken = w.names[*reg].get(name).map(|id| actor(*id).unwrap().name.clone())
-                .or_else(|| wanted[..i].contains(&(*reg, name.clone())).then(|| "another actor".into()));
+            let taken = w.names[*reg].get(name).map(|id| actor(*id).unwrap().name)
+                .or_else(|| wanted[..i].contains(&(*reg, name.clone())).then_some("another actor"));
             if let Some(holder) = taken { return Err(format!("{holder} is already registered as {}", shown(&Who::Name((*reg, name.clone()))))) }
         }
         let id = w.add(plan, at.clone(), boss, Restart::OnCrash);
@@ -720,11 +752,11 @@ fn collect(plan: &Plan, at: &Option<Place>, out: &mut Vec<Place>) {
 }
 
 /// Runs a function on its own. Takes it.
-pub fn spawn_function(f: i64, name: &str) -> i64 {
+pub fn spawn_function(f: i64, name: &'static str) -> i64 {
     let theirs = pack(&[head(f).ty as usize], &[f]);
     release(f);
     let id = locked(|w| {
-        let id = w.insert(name.into(), None, Job::Task, theirs, None, Restart::Never);
+        let id = w.insert(name, None, Job::Task, theirs, None, Restart::Never);
         w.start(id);
         id
     });
@@ -767,10 +799,10 @@ pub fn fetch(url: &str) -> Result<(i64, String), String> {
     loop {
         let page = locked(|w| {
             let page = actor(id).unwrap().fetched.take();
-            if page.is_none() { w.will_wait(None, "a page".into()) }
+            if page.is_none() { w.will_wait(None, ("a page", "")) }
             page
         });
-        if let Some(page) = page { return page }
+        if let Some(page) = page { return *page }
         pause(Pause::Wait);
     }
 }
@@ -816,7 +848,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
         }))
     }
     let w = world();
-    let id = w.insert("main".into(), None, Job::Main(main), Parcel { words: vec![], _heap: None }, None, Restart::Never);
+    let id = w.insert("main", None, Job::Main(main), Parcel { words: [].into(), _heap: None }, None, Restart::Never);
     w.start(id);
     let workers: Vec<_> = (0..threads.max(1)).map(|_| std::thread::spawn(work)).collect();
     while w.over.is_none() { held = OVER.wait(held).unwrap_or_else(|e| e.into_inner()) }
@@ -868,7 +900,7 @@ fn work() {
                 match out {
                     Pause::Turn => w.is_now_ready(id),
                     Pause::Wait | Pause::Rest => {
-                        a.waits = a.going.take();
+                        a.asleep = true;
                         if a.woken { w.wake(id); }
                     }
                     Pause::End { reason, failed, place } => {
@@ -968,8 +1000,9 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
                 main(c, std::ptr::null());
             }
             Job::Task => {
+                // It never starts again, so it can have the memory that its function came in.
+                if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
                 let f = mine.args.words[0];
-                let f = copy(f, head(f).ty as usize);
                 (program().invoke)(c, &f);
             }
             Job::Server(spec) => {
@@ -986,10 +1019,10 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
 /// Throws away a life, wherever it stands.
 fn cut_off(a: &mut Actor) {
     if let Some(Life::Stands(mut life)) = a.life.take() { unsafe { life.force_reset() } }
-    a.mine.files.drain(..).for_each(world::forget);
+    a.mine.files.take().into_iter().for_each(world::forget);
     a.mine.later.clear();
     a.mine.heap = Heap::new();
-    (a.waits, a.going) = (None, None);
+    (a.waits, a.asleep) = (None, false);
 }
 
 impl World {
@@ -1010,17 +1043,17 @@ impl World {
         self.timers.push(Reverse(Timer(at, self.timer_count, what)));
     }
 
-    fn insert(&mut self, name: String, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> usize {
+    fn insert(&mut self, name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> usize {
         let id = self.actors.len();
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
         let mine = Box::new(Mine {
-            id, job, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: vec![],
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: vec![], serving: None, ending: None, crash: None, has_begun: false, is_done: false,
+            id, job, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), serving: None, ending: None, crash: None, has_begun: false, is_done: false,
         });
         self.actors.push(Some(Box::new(Actor {
-            name, parent, restart, joined: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, going: None,
-            woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: VecDeque::new(), calls: 0, reply: None, fetched: None,
-            watchers: vec![], links: vec![], children: vec![], recent: vec![],
+            name, parent, restart, joined: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
+            woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, fetched: None,
+            watchers: Rare::default(), links: Rare::default(), children: Rare::default(), recent: Rare::default(),
         })));
         id
     }
@@ -1028,15 +1061,15 @@ impl World {
     fn add(&mut self, plan: Plan, place: Option<Place>, parent: Option<usize>, restart: Restart) -> usize {
         let spec = &program().specs[plan.spec];
         let job = if spec.sup.is_some() { Job::Super(plan.spec) } else { Job::Server(plan.spec) };
-        let id = self.insert(spec.name.clone(), place, job, plan.args, parent, restart);
-        let children = plan.children.into_iter().map(|(p, at, restart)| self.add(p, at, Some(id), restart)).collect();
-        actor(id).unwrap().children = children;
+        let id = self.insert(&spec.name, place, job, plan.args, parent, restart);
+        let children: Vec<usize> = plan.children.into_iter().map(|(p, at, restart)| self.add(p, at, Some(id), restart)).collect();
+        if !children.is_empty() { *actor(id).unwrap().children = children }
         id
     }
 
     fn start(&mut self, id: usize) {
         let a = actor(id).unwrap();
-        a.waits = None;
+        (a.waits, a.asleep) = (None, false);
         if std::mem::take(&mut a.dormant) && let Some((reg, name)) = &a.mine.place {
             // Somebody else may have its name by now.
             if self.names[*reg].contains_key(name) { return a.dormant = true }
@@ -1047,15 +1080,15 @@ impl World {
             a.recent.clear();
             // Those who joined its last life do not come back.
             let (joined, own): (Vec<usize>, Vec<usize>) = a.children.iter().partition(|c| actor(**c).is_none_or(|a| a.joined));
-            a.children = own.clone();
+            *a.children = own.clone();
             joined.into_iter().filter(|c| awake(*c)).for_each(|c| self.gone(c, "stopped before it answered", false));
             return own.into_iter().for_each(|c| self.start(c));
         }
         if let Job::Server(spec) = job {
             let spec = &program().specs[spec];
             let slots = spec.params.len() + spec.state.len();
-            a.mine.state = vec![0; slots];
-            a.mine.next = vec![None; slots];
+            a.mine.state = vec![0; slots].into();
+            a.mine.next.clear();
         }
         let mine = &mut *a.mine;
         mine.ctx.state = mine.state.as_mut_ptr();
@@ -1077,11 +1110,11 @@ impl World {
 
     /// Says what the running actor is going to wait for. Whatever wakes it from here on
     /// counts, also before it is asleep.
-    fn will_wait(&mut self, until: Option<Instant>, what: Cow<'static, str>) {
+    fn will_wait(&mut self, until: Option<Instant>, what: Wait) {
         let id = me().id;
         let a = actor(id).unwrap();
         a.woken = false;
-        a.going = Some(what);
+        a.waits = Some(what);
         a.until = until;
         if let Some(at) = until && a.alarm.is_none_or(|old| old > at) {
             a.alarm = Some(at);
@@ -1093,14 +1126,17 @@ impl World {
     fn wake(&mut self, id: usize) -> bool {
         let Some(a) = actor(id) else { return false };
         a.woken = true;
-        if a.waits.take().is_none() { return a.going.is_some() }
-        self.is_now_ready(id);
-        true
+        let waited = a.waits.is_some();
+        if std::mem::take(&mut a.asleep) {
+            a.waits = None;
+            self.is_now_ready(id);
+        }
+        waited
     }
 
     /// Something is in the mailbox. One that waits for an answer is not disturbed.
     fn tell(&mut self, id: usize) {
-        if actor(id).is_some_and(|a| a.waits.as_deref().is_none_or(|w| w == WORK || w == NEWS)) { self.wake(id); }
+        if actor(id).is_some_and(|a| !a.asleep || a.waits.is_some_and(|w| w.0 == WORK || w.0 == NEWS)) { self.wake(id); }
     }
 
     fn answer(&mut self, (id, call): (usize, u64), reply: Reply) {
@@ -1118,7 +1154,7 @@ impl World {
                 Alarm::Look(id) => {
                     let Some(a) = actor(id) else { continue };
                     a.alarm = None;
-                    if a.waits.is_none() && a.going.is_none() { continue }
+                    if a.waits.is_none() { continue }
                     match a.until {
                         Some(at) if at <= now => { self.wake(id); }
                         // It waits for something else by now, and longer.
@@ -1145,8 +1181,8 @@ impl World {
 
     fn arrived(&mut self, id: usize, page: Result<(i64, String), String>) {
         self.fetching -= 1;
-        if let Some(a) = actor(id) && a.waits.as_ref().or(a.going.as_ref()).is_some_and(|w| w == "a page") {
-            a.fetched = Some(page);
+        if let Some(a) = actor(id) && a.waits.is_some_and(|w| w.0 == "a page") {
+            a.fetched = Some(Box::new(page));
             self.wake(id);
         }
     }
@@ -1154,10 +1190,10 @@ impl World {
     /// Nothing runs and nothing is ready. If nothing can ever come, the program is over.
     fn is_stuck(&mut self) -> bool {
         // A main that sleeps for ever is a service, until somebody stops it.
-        if !self.timers.is_empty() || self.fetching > 0 || actor(0).is_some_and(|a| a.waits.as_deref() == Some("the end of time")) { return false }
+        if !self.timers.is_empty() || self.fetching > 0 || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
         let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
         for a in self.actors.iter().flatten() {
-            if let Some(what) = a.waits.as_ref().filter(|w| *w != WORK) { write!(report, "\n  {} waits for {what}", a.name).unwrap() }
+            if let Some((what, whom)) = a.waits.filter(|w| w.0 != WORK) { write!(report, "\n  {} waits for {what}{whom}", a.name).unwrap() }
         }
         self.over = Some((1, report));
         true
@@ -1230,7 +1266,7 @@ impl World {
             if actor(*c).unwrap().restart == Restart::Never { gone.push(*c) }
         }
         let starting: Vec<usize> = affected.iter().copied().filter(|c| awake(*c) && !gone.contains(c)).collect();
-        let names: Vec<&str> = starting.iter().map(|c| &*actor(*c).unwrap().name).collect();
+        let names: Vec<&str> = starting.iter().map(|c| actor(*c).unwrap().name).collect();
         let who = if names.len() == 1 { "it".to_string() } else { names.join(", ") };
         self.say(format!("[{} {what}. {} restarted {who}]{place}", a.name, b.name));
         starting.iter().for_each(|c| self.start(*c));
@@ -1252,7 +1288,7 @@ impl World {
     fn last_words(&mut self, id: usize, reason: String, failed: bool) {
         let a = actor(id).unwrap();
         if a.mine.is_done { return cut_off(a) }
-        a.mine.ending = Some((reason, failed));
+        a.mine.ending = Some(Box::new((reason, failed)));
         let Some(Life::Stands(mut life)) = a.life.take() else { return cut_off(a) };
         let mine: *mut Mine = &mut *a.mine;
         // Whoever waits for something here is not waited for.
@@ -1282,13 +1318,13 @@ impl World {
         let mut linked = vec![];
         for (id, reason, failed) in &news {
             let a = actor(*id).unwrap();
-            let name = a.name.clone();
+            let name = a.name;
             let how = match (failed, reason.as_str()) {
                 (true, _) => format!("crashed while answering: {reason}"),
                 (_, "shutdown") => "was shut down before it answered".into(),
                 _ => "stopped before it answered".into(),
             };
-            let (caller, watchers, links) = (a.mine.serving.take(), std::mem::take(&mut a.watchers), std::mem::take(&mut a.links));
+            let (caller, watchers, links) = (a.mine.serving.take(), a.watchers.take(), a.links.take());
             if let Some(c) = caller { self.answer(c, Reply::Failed(format!("{name} {how}"))) }
             if gone.contains(id) { self.gone(*id, &format!("{name} {how}"), true) }
             for (watcher, who) in watchers {
@@ -1298,7 +1334,7 @@ impl World {
                 }
             }
             for l in links {
-                if let Some(l) = actor(l) { l.links.retain(|x| x != id) }
+                if let Some(l) = actor(l).filter(|l| !l.links.is_empty()) { l.links.retain(|x| x != id) }
                 if *failed || reason == "shutdown" {
                     let why = if *failed { format!("crashed: {reason}") } else { "was shut down".into() };
                     linked.push((l, format!("its link {name} {why}")));
@@ -1326,7 +1362,7 @@ impl World {
         for m in a.mailbox.drain(..) {
             if let News::Message(Message { caller: Some(c), .. }) = m { self.answer(c, Reply::Failed(how.into())) }
         }
-        a.senders.drain(..).for_each(|s| { self.wake(s); });
+        a.senders.take().into_iter().for_each(|s| { self.wake(s); });
         if stays {
             a.dormant = true;
             self.actors[id] = Some(a);

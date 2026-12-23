@@ -40,6 +40,7 @@ pub const FOREVER: i64 = i64::MIN / 2;
 
 const STEP: usize = 16;
 const CLASSES: usize = 33;
+const FIRST_CHUNK: usize = 256;
 const LARGEST_CHUNK: usize = 64 << 10;
 
 struct Large {
@@ -49,11 +50,18 @@ struct Large {
     _pad: usize,
 }
 
+/// What stands before the objects in a chunk.
+struct Chunk {
+    next: *mut Chunk,
+    size: usize,
+}
+
+/// Every actor has one, and most hold little. So it is small, and starts with nothing.
 pub struct Heap {
-    free: [*mut u8; CLASSES],
+    free: Vec<*mut u8>, // by class, as far as somebody gave something back
     at: *mut u8,
     left: usize,
-    chunks: Vec<(*mut u8, usize)>,
+    chunks: *mut Chunk,
     large: *mut Large,
 }
 
@@ -69,24 +77,18 @@ fn take(size: usize) -> *mut u8 {
 
 impl Heap {
     pub const fn new() -> Heap {
-        Heap { free: [std::ptr::null_mut(); CLASSES], at: std::ptr::null_mut(), left: 0, chunks: Vec::new(), large: std::ptr::null_mut() }
+        Heap { free: Vec::new(), at: std::ptr::null_mut(), left: 0, chunks: std::ptr::null_mut(), large: std::ptr::null_mut() }
     }
 
     fn alloc(&mut self, size: usize) -> (*mut u8, u8) {
         let class = size.div_ceil(STEP);
         if class < CLASSES {
-            let p = self.free[class];
-            if !p.is_null() {
+            if let Some(&p) = self.free.get(class) && !p.is_null() {
                 self.free[class] = unsafe { *(p as *mut *mut u8) };
                 return (p, class as u8);
             }
             let size = class * STEP;
-            if self.left < size {
-                let chunk = self.chunks.last().map_or(1024, |c| (c.1 * 2).min(LARGEST_CHUNK));
-                self.at = take(chunk);
-                self.left = chunk;
-                self.chunks.push((self.at, chunk));
-            }
+            if self.left < size { self.add_chunk(size) }
             let p = self.at;
             self.at = unsafe { p.add(size) };
             self.left -= size;
@@ -102,11 +104,27 @@ impl Heap {
         }
     }
 
+    #[cold]
+    fn add_chunk(&mut self, needed: usize) {
+        let before = if self.chunks.is_null() { FIRST_CHUNK / 2 } else { unsafe { (*self.chunks).size + STEP } };
+        // The allocator puts something of its own before it, and the sum is round.
+        let whole = (before * 2).min(LARGEST_CHUNK).max((needed + 2 * STEP).next_power_of_two()) - STEP;
+        let chunk = take(whole) as *mut Chunk;
+        unsafe {
+            chunk.write(Chunk { next: self.chunks, size: whole });
+            self.at = chunk.add(1) as *mut u8;
+        }
+        self.left = whole - size_of::<Chunk>();
+        self.chunks = chunk;
+    }
+
     fn give_back(&mut self, p: *mut u8, class: u8) {
         unsafe {
             if class > 0 {
-                *(p as *mut *mut u8) = self.free[class as usize];
-                self.free[class as usize] = p;
+                let class = class as usize;
+                if self.free.len() <= class { self.free.resize(class + 1, std::ptr::null_mut()) }
+                *(p as *mut *mut u8) = self.free[class];
+                self.free[class] = p;
                 return;
             }
             let l = (p as *mut Large).sub(1);
@@ -127,8 +145,12 @@ impl Drop for Heap {
                 self.large = next;
             }
         }
-        for (p, size) in self.chunks.drain(..) {
-            unsafe { dealloc(p, layout(size)) }
+        while !self.chunks.is_null() {
+            unsafe {
+                let Chunk { next, size } = *self.chunks;
+                dealloc(self.chunks as *mut u8, layout(size));
+                self.chunks = next;
+            }
         }
     }
 }

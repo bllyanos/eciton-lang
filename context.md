@@ -19,6 +19,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `swarm run`, `test`, `check`, `parse`
 - [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
 - [x] Every function of the library stands in a module (`io.print`). Only `panic` and what makes a value are without one
+- [x] The spec says so too: PL Studio has the choice "Where its functions stand", and the files here were exported with it
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)

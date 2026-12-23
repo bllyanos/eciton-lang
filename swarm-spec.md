@@ -146,121 +146,147 @@ Files end in `.swr`. Generated with PL Studio.
 | Decision | Choice | What it means |
 | --- | --- | --- |
 | What comes with the language | Files and network too | Most programs need no packages. Go, Python. |
+| Where its functions stand | In modules that are always there | io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang. |
 | Calling C | Declared with extern | Then a C function is called like any other. Rust, Zig. |
 | Code that writes code | Not possible | Code does what it says. Go, Gleam. |
 | When the language changes | Never breaks | Whatever compiles today always will. Go, C. |
 
-### Basics
+### Without a module
 
 | Function | What it does |
 | --- | --- |
-| `print(A)` | Writes its arguments on one line, with spaces between them |
-| `str(A) -> String` | Any value as text |
-| `assert(Bool)` | Crashes if it is false |
-| `assert_equal(A, A)` | Crashes if the values differ |
 | `panic(A)` | Crashes with a message |
-
-### Numbers
-
-| Function | What it does |
-| --- | --- |
-| `to_float(Int) -> Float` | The same number with a decimal point |
-| `to_int(Float) -> Int` | Drops everything after the decimal point |
-| `round(Float) -> Int` | The nearest whole number |
-| `sqrt(Float) -> Float` | The square root |
-| `parse_int(String) -> Option[Int]` | The number a text spells, if it does |
-| `abs(A) -> A` | A number without its sign |
-| `min(A, A) -> A` | The smaller of two values |
-| `max(A, A) -> A` | The larger of two values |
 | `Decimal(String) -> Decimal` | An exact decimal number from a text like "1.10", or from a whole number |
 | `U8(Int) -> U8` | The same number in another size. Crashes if it does not fit. There is one for every size |
 
-### Lists
+### io
 
 | Function | What it does |
 | --- | --- |
-| `length(List[A]) -> Int` | How many items there are. Also counts entries and characters |
-| `is_empty(List[A]) -> Bool` | Whether there are no items, entries or characters |
-| `enumerate(List[A]) -> List[(Int, A)]` | Pairs of a position and an item |
-| `map(List[A], fn(A) B) -> List[B]` | Applies a function to every item |
-| `filter(List[A], fn(A) Bool) -> List[A]` | Keeps the items for which the function is true |
-| `reduce(List[A], B, fn(B, A) B) -> B` | Combines all items into one value, starting with the second argument |
-| `for_each(List[A], fn(A))` | Calls a function for every item |
-| `sum(List[A]) -> A` | All items added up |
-| `sort(List[A]) -> List[A]` | From small to large. Equal items keep their order |
-| `sort_by(List[A], fn(A) B) -> List[A]` | Sorts by what the function returns for each item |
-| `reverse(List[A]) -> List[A]` | The other way round |
-| `append(List[A], A) -> List[A]` | A new list with one more item |
-| `contains(List[A], A) -> Bool` | Whether an item is in a list. Also finds a text in a text |
+| `io.print(A)` | Writes its arguments on one line, with spaces between them |
 
-### Maps
+### lists
 
 | Function | What it does |
 | --- | --- |
-| `dict(List[(K, V)]) -> Map[K, V]` | A map made from a list of pairs |
-| `get(Map[K, V], K) -> Option[V]` | The value at a key, if there is one. Works on lists with a position |
-| `put(Map[K, V], K, V) -> Map[K, V]` | A new map with one entry added or replaced |
-| `remove(Map[K, V], K) -> Map[K, V]` | A new map without this key |
-| `has_key(Map[K, V], K) -> Bool` | Whether the key is there |
-| `keys(Map[K, V]) -> List[K]` | All keys, in the order they were added |
-| `values(Map[K, V]) -> List[V]` | All values, in the same order |
+| `lists.length(List[A]) -> Int` | How many items there are |
+| `lists.is_empty(List[A]) -> Bool` | Whether there are no items |
+| `lists.get(List[A], Int) -> Option[A]` | The item at a position, if there is one |
+| `lists.contains(List[A], A) -> Bool` | Whether an item is in a list |
+| `lists.append(List[A], A) -> List[A]` | A new list with one more item |
+| `lists.reverse(List[A]) -> List[A]` | The other way round |
+| `lists.join(List[A], String) -> String` | One text from a list, with a separator |
+| `lists.sum(List[A]) -> A` | All items added up |
+| `lists.sort(List[A]) -> List[A]` | From small to large. Equal items keep their order |
+| `lists.sort_by(List[A], fn(A) B) -> List[A]` | Sorts by what the function returns for each item |
+| `lists.map(List[A], fn(A) B) -> List[B]` | Applies a function to every item |
+| `lists.filter(List[A], fn(A) Bool) -> List[A]` | Keeps the items for which the function is true |
+| `lists.reduce(List[A], B, fn(B, A) B) -> B` | Combines all items into one value, starting with the second argument |
+| `lists.for_each(List[A], fn(A))` | Calls a function for every item |
+| `lists.enumerate(List[A]) -> List[(Int, A)]` | Pairs of a position and an item |
 
-### Text
-
-| Function | What it does |
-| --- | --- |
-| `join(List[A], String) -> String` | One text from a list, with a separator |
-| `split(String, String) -> List[String]` | Cuts a text at every separator |
-| `trim(String) -> String` | Without spaces at both ends |
-| `replace(String, String, String) -> String` | Replaces every occurrence |
-| `starts_with(String, String) -> Bool` | Whether a text begins with another |
-| `upper(String) -> String` | In capital letters |
-| `lower(String) -> String` | In small letters |
-| `chars(String) -> List[String]` | The characters of a text as a list |
-
-### Bytes
+### maps
 
 | Function | What it does |
 | --- | --- |
-| `bytes(String) -> List[U8]` | The bytes of a text in UTF-8 |
-| `from_bytes(List[U8]) -> String` | The text in some bytes. Crashes if they are no text |
+| `maps.from(List[(K, V)]) -> Map[K, V]` | A map made from a list of pairs |
+| `maps.length(Map[K, V]) -> Int` | How many entries there are |
+| `maps.is_empty(Map[K, V]) -> Bool` | Whether there are no entries |
+| `maps.get(Map[K, V], K) -> Option[V]` | The value at a key, if there is one |
+| `maps.remove(Map[K, V], K) -> Map[K, V]` | A new map without this key |
+| `maps.put(Map[K, V], K, V) -> Map[K, V]` | A new map with one entry added or replaced |
+| `maps.has_key(Map[K, V], K) -> Bool` | Whether the key is there |
+| `maps.keys(Map[K, V]) -> List[K]` | All keys, in the order they were added |
+| `maps.values(Map[K, V]) -> List[V]` | All values, in the same order |
 
-### Absence and errors
-
-| Function | What it does |
-| --- | --- |
-| `is_some(Option[A]) -> Bool` | Whether there is a value |
-| `is_ok(Result[A, B]) -> Bool` | Whether it worked |
-| `unwrap(Option[A]) -> A` | The value inside. Crashes if there is none |
-| `unwrap_or(Option[A], A) -> A` | The value inside, or another one |
-| `unwrap_err(Result[A, B]) -> B` | The error inside. Crashes if there is none |
-| `map_err(Result[A, B], fn(B) V) -> Result[A, V]` | Turns the error into another kind of error |
-| `ok_or(Option[A], B) -> Result[A, B]` | The value as Ok, or this error if it is None |
-
-### Tasks
+### strings
 
 | Function | What it does |
 | --- | --- |
-| `sleep(Int)` | Waits this many milliseconds, or forever with infinity |
-| `infinity` | A time that never ends, wherever a number of milliseconds goes |
-| `alive(Address[A]) -> Bool` | Whether an actor still runs |
-| `registered(registry) -> List[Address[A]]` | The addresses in a registry |
+| `strings.from(A) -> String` | Any value as text |
+| `strings.length(String) -> Int` | How many characters there are |
+| `strings.is_empty(String) -> Bool` | Whether there are no characters |
+| `strings.contains(String, String) -> Bool` | Whether a text is part of another |
+| `strings.starts_with(String, String) -> Bool` | Whether a text begins with another |
+| `strings.split(String, String) -> List[String]` | Cuts a text at every separator |
+| `strings.trim(String) -> String` | Without spaces at both ends |
+| `strings.replace(String, String, String) -> String` | Replaces every occurrence |
+| `strings.upper(String) -> String` | In capital letters |
+| `strings.lower(String) -> String` | In small letters |
+| `strings.parse_int(String) -> Option[Int]` | The number a text spells, if it does |
+| `strings.chars(String) -> List[String]` | The characters of a text as a list |
+| `strings.bytes(String) -> List[U8]` | The bytes of a text in UTF-8 |
+| `strings.from_bytes(List[U8]) -> String` | The text in some bytes. Crashes if they are no text |
 
-### Network
+### math
 
 | Function | What it does |
 | --- | --- |
-| `http_get(String) -> Response` | Fetches a page |
+| `math.to_float(Int) -> Float` | The same number with a decimal point |
+| `math.to_int(Float) -> Int` | Drops everything after the decimal point |
+| `math.round(Float) -> Int` | The nearest whole number |
+| `math.sqrt(Float) -> Float` | The square root |
+| `math.abs(A) -> A` | A number without its sign |
+| `math.min(A, A) -> A` | The smaller of two values |
+| `math.max(A, A) -> A` | The larger of two values |
 
-### Files
+### options
 
 | Function | What it does |
 | --- | --- |
-| `open(String) -> Result[File, String]` | Opens a file |
-| `read_all(File) -> String` | Everything in an open file |
-| `read_line(File) -> Option[String]` | The next line, if there is one |
-| `write_line(File, String)` | Adds a line at the end |
-| `close(File)` | Closes a file |
+| `options.is_some(Option[A]) -> Bool` | Whether there is a value |
+| `options.is_none(Option[A]) -> Bool` | Whether there is no value |
+| `options.unwrap(Option[A]) -> A` | The value inside. Crashes if there is none |
+| `options.unwrap_or(Option[A], A) -> A` | The value inside, or another one |
+| `options.ok_or(Option[A], B) -> Result[A, B]` | The value as Ok, or this error if it is None |
+
+### results
+
+| Function | What it does |
+| --- | --- |
+| `results.is_ok(Result[A, B]) -> Bool` | Whether it worked |
+| `results.is_err(Result[A, B]) -> Bool` | Whether it failed |
+| `results.unwrap(Result[A, B]) -> A` | The value inside. Crashes if there is none |
+| `results.unwrap_or(Result[A, B], A) -> A` | The value inside, or another one |
+| `results.unwrap_err(Result[A, B]) -> B` | The error inside. Crashes if there is none |
+| `results.map_err(Result[A, B], fn(B) V) -> Result[A, V]` | Turns the error into another kind of error |
+
+### files
+
+| Function | What it does |
+| --- | --- |
+| `files.open(String) -> Result[File, String]` | Opens a file |
+| `files.read_all(File) -> String` | Everything in an open file |
+| `files.read_line(File) -> Option[String]` | The next line, if there is one |
+| `files.write_line(File, String)` | Adds a line at the end |
+| `files.close(File)` | Closes a file |
+
+### http
+
+| Function | What it does |
+| --- | --- |
+| `http.get(String) -> Response` | Fetches a page |
+
+### time
+
+| Function | What it does |
+| --- | --- |
+| `time.sleep(Int)` | Waits this many milliseconds, or forever with infinity |
+| `time.infinity` | A time that never ends, wherever a number of milliseconds goes |
+
+### actors
+
+| Function | What it does |
+| --- | --- |
+| `actors.alive(Address[A]) -> Bool` | Whether an actor still runs |
+| `actors.registered(registry) -> List[Address[A]]` | The addresses in a registry |
+
+### assert
+
+| Function | What it does |
+| --- | --- |
+| `assert.is_true(Bool)` | Crashes if it is false |
+| `assert.equal(A, A)` | Crashes if the values differ |
 
 ## 8. Rules That Always Hold
 
@@ -270,7 +296,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 - `==` compares contents, never identity.
 - Comparing two types that can never be equal does not compile.
-- Only Int turns into Float or Decimal by itself, and they are compared by value. Every other conversion is written out, as in `to_int(x)` or `str(x)`.
+- Only Int turns into Float or Decimal by itself, and they are compared by value. Every other conversion is written out, as in `math.to_int(x)` or `strings.from(x)`.
 - Int has 64 bits and a sign. Float is a 64-bit IEEE 754 number.
 - I8 to I64 and U8 to U64 have exactly that many bits. A result that does not fit is a crash, and converting a number that does not fit is always one. They mix neither with Int nor with each other.
 - Decimal keeps every digit, so 1.10 stays 1.10 and equals 1.1. Only a division that never ends is cut off, after 28 digits. It is made from a text or a whole number, never from a Float in passing.
@@ -285,7 +311,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 ### Data types
 
 - Fields that every variant has can be read directly. Others need a look at the variant first.
-- Only numbers and texts have an order. Sorting anything else needs `sort_by`.
+- Only numbers and texts have an order. Sorting anything else needs `lists.sort_by`.
 - A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.
 - Fields can be given in any order.
 - What a message carries is given and taken apart in order, like the arguments of a function.
@@ -296,6 +322,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 - Functions and types can be used before the line that declares them. Variables cannot.
 - A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.
+- Functions of the library stand in modules that are always there, without an import. A module of the program cannot have the name of one, and a variable with such a name hides it.
+- A value finds the module of its type by itself: `value.length()`.
 - Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.
 - The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.
 - The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.
@@ -319,7 +347,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 - A crash ends the actor it happens in. In `main` it ends the program with exit code 1.
 - A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.
-- `?` works in functions that return a Result with the same kind of error, or an Option. `map_err` turns one error into another.
+- `?` works in functions that return a Result with the same kind of error, or an Option. `results.map_err` turns one error into another.
 - Files are also closed when a function leaves early, fails or crashes.
 - What was put off last runs first.
 
@@ -339,8 +367,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - It gives up after more than 3 restarts in 5 seconds, unless it says otherwise. An actor is always restarted, unless its line says otherwise.
 - An address belongs to one actor at a time. Taking one that is in use is a crash.
 - When every task waits for another one, the program stops and says so.
-- `sleep(infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.
-- `infinity` goes wherever a number of milliseconds goes, so it also takes the limit off a call. It is no number, so nothing can be calculated with it.
+- `time.sleep(time.infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.
+- `time.infinity` goes wherever a number of milliseconds goes, so it also takes the limit off a call. It is no number, so nothing can be calculated with it.
 
 ### Tests
 
@@ -409,8 +437,8 @@ end
 fn report(id: Int) do
   greeting = "Hello"
   match greet_user(id, greeting) do
-    Ok(message) -> print(message)
-    Err(reason) -> print("Error:", reason)
+    Ok(message) -> io.print(message)
+    Err(reason) -> io.print("Error:", reason)
   end
 end
 
@@ -444,30 +472,30 @@ end
 
 ## What a file says. It is closed again in any case
 fn read_note(path: String) Result[String, String] do
-  file = open(path)?
-  defer close(file)
-  Ok(read_all(file))
+  file = files.open(path)?
+  defer files.close(file)
+  Ok(files.read_all(file))
 end
 
 fn main() do
-  print("7 / 2 =", 7 / 2)
-  print("-7 % 2 =", -7 % 2)
-  print("0.1 + 0.2 =", Decimal("0.1") + Decimal("0.2"))
+  io.print("7 / 2 =", 7 / 2)
+  io.print("-7 % 2 =", -7 % 2)
+  io.print("0.1 + 0.2 =", Decimal("0.1") + Decimal("0.2"))
   hours = 3
-  print("Pay:", hours * 12.5)
-  print("One byte:", U8(250) + 5)
+  io.print("Pay:", hours * 12.5)
+  io.print("One byte:", U8(250) + 5)
   greeting = "Zoë 👋🏽"
-  print("Characters:", length(greeting), "First:", chars(greeting)[0])
-  print("Joined:", "tea" + "pot")
-  print("Bytes:", length(bytes("Noël")))
+  io.print("Characters:", strings.length(greeting), "First:", strings.chars(greeting)[0])
+  io.print("Joined:", "tea" + "pot")
+  io.print("Bytes:", lists.length(strings.bytes("Noël")))
   stock = {"tea": 3, "jam": 0}
-  print("Tea:", stock["tea"], "Milk:", has_key(stock, "milk"))
+  io.print("Tea:", stock["tea"], "Milk:", maps.has_key(stock, "milk"))
   tea = Item(name: "tea", price: 4)
-  print(price_tag(tea, "$"))
+  io.print(price_tag(tea, "$"))
   sale = tea with (price: 3)
-  print(price_tag(sale, "€"))
-  print("Larger:", larger(3, 5))
-  print("Note:", read_note("notes.txt").unwrap_or("none"))
+  io.print(price_tag(sale, "€"))
+  io.print("Larger:", larger(3, 5))
+  io.print("Note:", read_note("notes.txt").unwrap_or("none"))
 end
 ```
 
@@ -505,18 +533,18 @@ fn describe(Voucher(name:, ..)), do: "voucher #{name}"
 
 fn main() do
   first = Ticket(id: TicketId(7), guest: "Ada")
-  print("Ticket:", first.id, first.guest, first.seats)
+  io.print("Ticket:", first.id, first.guest, first.seats)
   same = Ticket(id: TicketId(7), guest: "Ada")
-  print("Equal:", first == same)
+  io.print("Equal:", first == same)
   second = first with (seats: 4)
-  print("Seats:", second.seats)
-  print("Smaller:", same.seats < second.seats)
+  io.print("Seats:", second.seats)
+  io.print("Smaller:", same.seats < second.seats)
   Ticket(guest:, seats:, ..) = second
-  print("Taken apart:", guest, seats)
-  print("Paid with", describe(Cash))
+  io.print("Taken apart:", guest, seats)
+  io.print("Paid with", describe(Cash))
   card = Card(name: "Visa")
-  print("Paid with", describe(ByCard(card:)))
-  print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
+  io.print("Paid with", describe(ByCard(card:)))
+  io.print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
 end
 ```
 
@@ -550,7 +578,7 @@ fn find_six() do
   for row in 1..3 do
     for col in 1..3 do
       if row * col == 6 do
-        print("Found", row, col)
+        io.print("Found", row, col)
         return
       end
     end
@@ -558,20 +586,20 @@ fn find_six() do
 end
 
 fn main() do
-  print(grade(95), grade(60), grade(-1))
+  io.print(grade(95), grade(60), grade(-1))
   names = ["Ada", "Linus"]
   for i, name in names do
-    print(i, name)
+    io.print(i, name)
   end
-  even = 1..3 |> map(n => n * 2)
-  print(even)
+  even = 1..3 |> lists.map(n => n * 2)
+  io.print(even)
   times = doublings(3, 0)
   pace = if times > 9 do
     "slow"
   else
     "fast"
   end
-  print(times, pace)
+  io.print(times, pace)
   find_six()
 end
 ```
@@ -585,10 +613,10 @@ pub server HealthChecker do
   state watched: List[String] = []
 
   cast Watch(url: String) do
-    next watched = append(watched, url)
+    next watched = lists.append(watched, url)
   end
 
-  call Report() List[String], do: watched |> map(check)
+  call Report() List[String], do: watched |> lists.map(check)
 end
 
 pub supervisor App do
@@ -597,7 +625,7 @@ pub supervisor App do
 end
 
 fn check(url: String) String do
-  res = http_get(url)
+  res = http.get(url)
   line = "#{url} #{res.status}"
   line
 end
@@ -610,10 +638,10 @@ fn main() do
   checker ! Watch("/api/v1/ready")
   report = checker !? Report()
   for line in report do
-    print(line)
+    io.print(line)
   end
   # The program ends with main, so a service keeps main asleep
-  sleep(infinity)
+  time.sleep(time.infinity)
 end
 ```
 
@@ -645,14 +673,14 @@ fn main() do
   counter = counters("counter:1")
   monitor counter
   counter ! Add(5)
-  print("Total", counter !? Total())
+  io.print("Total", counter !? Total())
   counter ! Add(-1)
   # Whoever monitors an actor is told how it ended
   receive do
-    Down(_, reason) -> print("Down:", reason)
+    Down(_, reason) -> io.print("Down:", reason)
   end
   # It started over with its first state
-  print("Total", counter !? Total())
+  io.print("Total", counter !? Total())
 end
 ```
 

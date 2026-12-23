@@ -128,6 +128,7 @@
     "editor": "lsp",
     "docComments": "lines",
     "stdlib": "large",
+    "stdlibNames": "modules",
     "ffi": "extern",
     "metaprogramming": "none",
     "evolution": "stable"
@@ -573,6 +574,10 @@
       "label": "What comes with the language",
       "value": "Files and network too"
     },
+    "stdlibNames": {
+      "label": "Where its functions stand",
+      "value": "In modules that are always there"
+    },
     "ffi": {
       "label": "Calling C",
       "value": "Declared with extern"
@@ -654,7 +659,7 @@
       "rules": [
         "`==` compares contents, never identity.",
         "Comparing two types that can never be equal does not compile.",
-        "Only Int turns into Float or Decimal by itself, and they are compared by value. Every other conversion is written out, as in `to_int(x)` or `str(x)`.",
+        "Only Int turns into Float or Decimal by itself, and they are compared by value. Every other conversion is written out, as in `math.to_int(x)` or `strings.from(x)`.",
         "Int has 64 bits and a sign. Float is a 64-bit IEEE 754 number.",
         "I8 to I64 and U8 to U64 have exactly that many bits. A result that does not fit is a crash, and converting a number that does not fit is always one. They mix neither with Int nor with each other.",
         "Decimal keeps every digit, so 1.10 stays 1.10 and equals 1.1. Only a division that never ends is cut off, after 28 digits. It is made from a text or a whole number, never from a Float in passing.",
@@ -671,7 +676,7 @@
       "title": "Data types",
       "rules": [
         "Fields that every variant has can be read directly. Others need a look at the variant first.",
-        "Only numbers and texts have an order. Sorting anything else needs `sort_by`.",
+        "Only numbers and texts have an order. Sorting anything else needs `lists.sort_by`.",
         "A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.",
         "Fields can be given in any order.",
         "What a message carries is given and taken apart in order, like the arguments of a function.",
@@ -684,6 +689,8 @@
       "rules": [
         "Functions and types can be used before the line that declares them. Variables cannot.",
         "A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.",
+        "Functions of the library stand in modules that are always there, without an import. A module of the program cannot have the name of one, and a variable with such a name hides it.",
+        "A value finds the module of its type by itself: `value.length()`.",
         "Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.",
         "The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.",
         "The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.",
@@ -709,7 +716,7 @@
       "rules": [
         "A crash ends the actor it happens in. In `main` it ends the program with exit code 1.",
         "A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.",
-        "`?` works in functions that return a Result with the same kind of error, or an Option. `map_err` turns one error into another.",
+        "`?` works in functions that return a Result with the same kind of error, or an Option. `results.map_err` turns one error into another.",
         "Files are also closed when a function leaves early, fails or crashes.",
         "What was put off last runs first."
       ]
@@ -731,8 +738,8 @@
         "It gives up after more than 3 restarts in 5 seconds, unless it says otherwise. An actor is always restarted, unless its line says otherwise.",
         "An address belongs to one actor at a time. Taking one that is in use is a crash.",
         "When every task waits for another one, the program stops and says so.",
-        "`sleep(infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.",
-        "`infinity` goes wherever a number of milliseconds goes, so it also takes the limit off a call. It is no number, so nothing can be calculated with it."
+        "`time.sleep(time.infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.",
+        "`time.infinity` goes wherever a number of milliseconds goes, so it also takes the limit off a call. It is no number, so nothing can be calculated with it."
       ]
     },
     {
@@ -746,66 +753,12 @@
   ],
   "standardLibrary": [
     {
-      "title": "Basics",
+      "title": "Without a module",
       "pack": null,
       "rows": [
-        {
-          "text": "print(A)",
-          "about": "Writes its arguments on one line, with spaces between them"
-        },
-        {
-          "text": "str(A) -> String",
-          "about": "Any value as text"
-        },
-        {
-          "text": "assert(Bool)",
-          "about": "Crashes if it is false"
-        },
-        {
-          "text": "assert_equal(A, A)",
-          "about": "Crashes if the values differ"
-        },
         {
           "text": "panic(A)",
           "about": "Crashes with a message"
-        }
-      ]
-    },
-    {
-      "title": "Numbers",
-      "pack": null,
-      "rows": [
-        {
-          "text": "to_float(Int) -> Float",
-          "about": "The same number with a decimal point"
-        },
-        {
-          "text": "to_int(Float) -> Int",
-          "about": "Drops everything after the decimal point"
-        },
-        {
-          "text": "round(Float) -> Int",
-          "about": "The nearest whole number"
-        },
-        {
-          "text": "sqrt(Float) -> Float",
-          "about": "The square root"
-        },
-        {
-          "text": "parse_int(String) -> Option[Int]",
-          "about": "The number a text spells, if it does"
-        },
-        {
-          "text": "abs(A) -> A",
-          "about": "A number without its sign"
-        },
-        {
-          "text": "min(A, A) -> A",
-          "about": "The smaller of two values"
-        },
-        {
-          "text": "max(A, A) -> A",
-          "about": "The larger of two values"
         },
         {
           "text": "Decimal(String) -> Decimal",
@@ -818,261 +771,373 @@
       ]
     },
     {
-      "title": "Lists",
+      "title": "io",
       "pack": null,
       "rows": [
         {
-          "text": "length(List[A]) -> Int",
-          "about": "How many items there are. Also counts entries and characters"
-        },
-        {
-          "text": "is_empty(List[A]) -> Bool",
-          "about": "Whether there are no items, entries or characters"
-        },
-        {
-          "text": "enumerate(List[A]) -> List[(Int, A)]",
-          "about": "Pairs of a position and an item"
-        },
-        {
-          "text": "map(List[A], fn(A) B) -> List[B]",
-          "about": "Applies a function to every item"
-        },
-        {
-          "text": "filter(List[A], fn(A) Bool) -> List[A]",
-          "about": "Keeps the items for which the function is true"
-        },
-        {
-          "text": "reduce(List[A], B, fn(B, A) B) -> B",
-          "about": "Combines all items into one value, starting with the second argument"
-        },
-        {
-          "text": "for_each(List[A], fn(A))",
-          "about": "Calls a function for every item"
-        },
-        {
-          "text": "sum(List[A]) -> A",
-          "about": "All items added up"
-        },
-        {
-          "text": "sort(List[A]) -> List[A]",
-          "about": "From small to large. Equal items keep their order"
-        },
-        {
-          "text": "sort_by(List[A], fn(A) B) -> List[A]",
-          "about": "Sorts by what the function returns for each item"
-        },
-        {
-          "text": "reverse(List[A]) -> List[A]",
-          "about": "The other way round"
-        },
-        {
-          "text": "append(List[A], A) -> List[A]",
-          "about": "A new list with one more item"
-        },
-        {
-          "text": "contains(List[A], A) -> Bool",
-          "about": "Whether an item is in a list. Also finds a text in a text"
+          "text": "io.print(A)",
+          "about": "Writes its arguments on one line, with spaces between them"
         }
       ]
     },
     {
-      "title": "Maps",
+      "title": "lists",
       "pack": null,
       "rows": [
         {
-          "text": "dict(List[(K, V)]) -> Map[K, V]",
+          "text": "lists.length(List[A]) -> Int",
+          "about": "How many items there are"
+        },
+        {
+          "text": "lists.is_empty(List[A]) -> Bool",
+          "about": "Whether there are no items"
+        },
+        {
+          "text": "lists.get(List[A], Int) -> Option[A]",
+          "about": "The item at a position, if there is one"
+        },
+        {
+          "text": "lists.contains(List[A], A) -> Bool",
+          "about": "Whether an item is in a list"
+        },
+        {
+          "text": "lists.append(List[A], A) -> List[A]",
+          "about": "A new list with one more item"
+        },
+        {
+          "text": "lists.reverse(List[A]) -> List[A]",
+          "about": "The other way round"
+        },
+        {
+          "text": "lists.join(List[A], String) -> String",
+          "about": "One text from a list, with a separator"
+        },
+        {
+          "text": "lists.sum(List[A]) -> A",
+          "about": "All items added up"
+        },
+        {
+          "text": "lists.sort(List[A]) -> List[A]",
+          "about": "From small to large. Equal items keep their order"
+        },
+        {
+          "text": "lists.sort_by(List[A], fn(A) B) -> List[A]",
+          "about": "Sorts by what the function returns for each item"
+        },
+        {
+          "text": "lists.map(List[A], fn(A) B) -> List[B]",
+          "about": "Applies a function to every item"
+        },
+        {
+          "text": "lists.filter(List[A], fn(A) Bool) -> List[A]",
+          "about": "Keeps the items for which the function is true"
+        },
+        {
+          "text": "lists.reduce(List[A], B, fn(B, A) B) -> B",
+          "about": "Combines all items into one value, starting with the second argument"
+        },
+        {
+          "text": "lists.for_each(List[A], fn(A))",
+          "about": "Calls a function for every item"
+        },
+        {
+          "text": "lists.enumerate(List[A]) -> List[(Int, A)]",
+          "about": "Pairs of a position and an item"
+        }
+      ]
+    },
+    {
+      "title": "maps",
+      "pack": null,
+      "rows": [
+        {
+          "text": "maps.from(List[(K, V)]) -> Map[K, V]",
           "about": "A map made from a list of pairs"
         },
         {
-          "text": "get(Map[K, V], K) -> Option[V]",
-          "about": "The value at a key, if there is one. Works on lists with a position"
+          "text": "maps.length(Map[K, V]) -> Int",
+          "about": "How many entries there are"
         },
         {
-          "text": "put(Map[K, V], K, V) -> Map[K, V]",
-          "about": "A new map with one entry added or replaced"
+          "text": "maps.is_empty(Map[K, V]) -> Bool",
+          "about": "Whether there are no entries"
         },
         {
-          "text": "remove(Map[K, V], K) -> Map[K, V]",
+          "text": "maps.get(Map[K, V], K) -> Option[V]",
+          "about": "The value at a key, if there is one"
+        },
+        {
+          "text": "maps.remove(Map[K, V], K) -> Map[K, V]",
           "about": "A new map without this key"
         },
         {
-          "text": "has_key(Map[K, V], K) -> Bool",
+          "text": "maps.put(Map[K, V], K, V) -> Map[K, V]",
+          "about": "A new map with one entry added or replaced"
+        },
+        {
+          "text": "maps.has_key(Map[K, V], K) -> Bool",
           "about": "Whether the key is there"
         },
         {
-          "text": "keys(Map[K, V]) -> List[K]",
+          "text": "maps.keys(Map[K, V]) -> List[K]",
           "about": "All keys, in the order they were added"
         },
         {
-          "text": "values(Map[K, V]) -> List[V]",
+          "text": "maps.values(Map[K, V]) -> List[V]",
           "about": "All values, in the same order"
         }
       ]
     },
     {
-      "title": "Text",
+      "title": "strings",
       "pack": null,
       "rows": [
         {
-          "text": "join(List[A], String) -> String",
-          "about": "One text from a list, with a separator"
+          "text": "strings.from(A) -> String",
+          "about": "Any value as text"
         },
         {
-          "text": "split(String, String) -> List[String]",
-          "about": "Cuts a text at every separator"
+          "text": "strings.length(String) -> Int",
+          "about": "How many characters there are"
         },
         {
-          "text": "trim(String) -> String",
-          "about": "Without spaces at both ends"
+          "text": "strings.is_empty(String) -> Bool",
+          "about": "Whether there are no characters"
         },
         {
-          "text": "replace(String, String, String) -> String",
-          "about": "Replaces every occurrence"
+          "text": "strings.contains(String, String) -> Bool",
+          "about": "Whether a text is part of another"
         },
         {
-          "text": "starts_with(String, String) -> Bool",
+          "text": "strings.starts_with(String, String) -> Bool",
           "about": "Whether a text begins with another"
         },
         {
-          "text": "upper(String) -> String",
+          "text": "strings.split(String, String) -> List[String]",
+          "about": "Cuts a text at every separator"
+        },
+        {
+          "text": "strings.trim(String) -> String",
+          "about": "Without spaces at both ends"
+        },
+        {
+          "text": "strings.replace(String, String, String) -> String",
+          "about": "Replaces every occurrence"
+        },
+        {
+          "text": "strings.upper(String) -> String",
           "about": "In capital letters"
         },
         {
-          "text": "lower(String) -> String",
+          "text": "strings.lower(String) -> String",
           "about": "In small letters"
         },
         {
-          "text": "chars(String) -> List[String]",
-          "about": "The characters of a text as a list"
-        }
-      ]
-    },
-    {
-      "title": "Bytes",
-      "pack": null,
-      "rows": [
+          "text": "strings.parse_int(String) -> Option[Int]",
+          "about": "The number a text spells, if it does"
+        },
         {
-          "text": "bytes(String) -> List[U8]",
+          "text": "strings.chars(String) -> List[String]",
+          "about": "The characters of a text as a list"
+        },
+        {
+          "text": "strings.bytes(String) -> List[U8]",
           "about": "The bytes of a text in UTF-8"
         },
         {
-          "text": "from_bytes(List[U8]) -> String",
+          "text": "strings.from_bytes(List[U8]) -> String",
           "about": "The text in some bytes. Crashes if they are no text"
         }
       ]
     },
     {
-      "title": "Absence and errors",
+      "title": "math",
       "pack": null,
       "rows": [
         {
-          "text": "is_some(Option[A]) -> Bool",
+          "text": "math.to_float(Int) -> Float",
+          "about": "The same number with a decimal point"
+        },
+        {
+          "text": "math.to_int(Float) -> Int",
+          "about": "Drops everything after the decimal point"
+        },
+        {
+          "text": "math.round(Float) -> Int",
+          "about": "The nearest whole number"
+        },
+        {
+          "text": "math.sqrt(Float) -> Float",
+          "about": "The square root"
+        },
+        {
+          "text": "math.abs(A) -> A",
+          "about": "A number without its sign"
+        },
+        {
+          "text": "math.min(A, A) -> A",
+          "about": "The smaller of two values"
+        },
+        {
+          "text": "math.max(A, A) -> A",
+          "about": "The larger of two values"
+        }
+      ]
+    },
+    {
+      "title": "options",
+      "pack": null,
+      "rows": [
+        {
+          "text": "options.is_some(Option[A]) -> Bool",
           "about": "Whether there is a value"
         },
         {
-          "text": "is_ok(Result[A, B]) -> Bool",
-          "about": "Whether it worked"
+          "text": "options.is_none(Option[A]) -> Bool",
+          "about": "Whether there is no value"
         },
         {
-          "text": "unwrap(Option[A]) -> A",
+          "text": "options.unwrap(Option[A]) -> A",
           "about": "The value inside. Crashes if there is none"
         },
         {
-          "text": "unwrap_or(Option[A], A) -> A",
+          "text": "options.unwrap_or(Option[A], A) -> A",
           "about": "The value inside, or another one"
         },
         {
-          "text": "unwrap_err(Result[A, B]) -> B",
-          "about": "The error inside. Crashes if there is none"
-        },
-        {
-          "text": "map_err(Result[A, B], fn(B) V) -> Result[A, V]",
-          "about": "Turns the error into another kind of error"
-        },
-        {
-          "text": "ok_or(Option[A], B) -> Result[A, B]",
+          "text": "options.ok_or(Option[A], B) -> Result[A, B]",
           "about": "The value as Ok, or this error if it is None"
         }
       ]
     },
     {
-      "title": "Tasks",
+      "title": "results",
       "pack": null,
       "rows": [
         {
-          "text": "sleep(Int)",
-          "about": "Waits this many milliseconds, or forever with infinity"
+          "text": "results.is_ok(Result[A, B]) -> Bool",
+          "about": "Whether it worked"
         },
         {
-          "text": "infinity",
-          "about": "A time that never ends, wherever a number of milliseconds goes"
+          "text": "results.is_err(Result[A, B]) -> Bool",
+          "about": "Whether it failed"
         },
         {
-          "text": "alive(Address[A]) -> Bool",
-          "about": "Whether an actor still runs"
+          "text": "results.unwrap(Result[A, B]) -> A",
+          "about": "The value inside. Crashes if there is none"
         },
         {
-          "text": "registered(registry) -> List[Address[A]]",
-          "about": "The addresses in a registry"
+          "text": "results.unwrap_or(Result[A, B], A) -> A",
+          "about": "The value inside, or another one"
+        },
+        {
+          "text": "results.unwrap_err(Result[A, B]) -> B",
+          "about": "The error inside. Crashes if there is none"
+        },
+        {
+          "text": "results.map_err(Result[A, B], fn(B) V) -> Result[A, V]",
+          "about": "Turns the error into another kind of error"
         }
       ]
     },
     {
-      "title": "Network",
+      "title": "files",
       "pack": null,
       "rows": [
         {
-          "text": "http_get(String) -> Response",
+          "text": "files.open(String) -> Result[File, String]",
+          "about": "Opens a file"
+        },
+        {
+          "text": "files.read_all(File) -> String",
+          "about": "Everything in an open file"
+        },
+        {
+          "text": "files.read_line(File) -> Option[String]",
+          "about": "The next line, if there is one"
+        },
+        {
+          "text": "files.write_line(File, String)",
+          "about": "Adds a line at the end"
+        },
+        {
+          "text": "files.close(File)",
+          "about": "Closes a file"
+        }
+      ]
+    },
+    {
+      "title": "http",
+      "pack": null,
+      "rows": [
+        {
+          "text": "http.get(String) -> Response",
           "about": "Fetches a page"
         }
       ]
     },
     {
-      "title": "Files",
+      "title": "time",
       "pack": null,
       "rows": [
         {
-          "text": "open(String) -> Result[File, String]",
-          "about": "Opens a file"
+          "text": "time.sleep(Int)",
+          "about": "Waits this many milliseconds, or forever with infinity"
         },
         {
-          "text": "read_all(File) -> String",
-          "about": "Everything in an open file"
+          "text": "time.infinity",
+          "about": "A time that never ends, wherever a number of milliseconds goes"
+        }
+      ]
+    },
+    {
+      "title": "actors",
+      "pack": null,
+      "rows": [
+        {
+          "text": "actors.alive(Address[A]) -> Bool",
+          "about": "Whether an actor still runs"
         },
         {
-          "text": "read_line(File) -> Option[String]",
-          "about": "The next line, if there is one"
+          "text": "actors.registered(registry) -> List[Address[A]]",
+          "about": "The addresses in a registry"
+        }
+      ]
+    },
+    {
+      "title": "assert",
+      "pack": null,
+      "rows": [
+        {
+          "text": "assert.is_true(Bool)",
+          "about": "Crashes if it is false"
         },
         {
-          "text": "write_line(File, String)",
-          "about": "Adds a line at the end"
-        },
-        {
-          "text": "close(File)",
-          "about": "Closes a file"
+          "text": "assert.equal(A, A)",
+          "about": "Crashes if the values differ"
         }
       ]
     }
   ],
   "grammar": "(* swarm grammar, ISO-style EBNF *)\n\n(* Structure *)\nprogram       = { import | declaration | test | binding , terminator } ;\nimport        = \"import\" , source , terminator ;\nsource        = string | identifier , { \".\" , identifier } ;\ntest          = \"test\" , string , block ;\nblock         = \"do\" , { statement } , \"end\"   (* value: last expression *) ;\nstatement     = simple , terminator | compound ;\nterminator    = \";\" | NEWLINE ;\nsimple        = defer | binding | return | leave | send | next | watch | \"stop\" |\n                expression ;\ncompound      = if | match | loop | receive ;\n\n(* Declarations *)\ndeclaration   = function | extern | struct | variants | alias | newtype | server |\n                supervisor | registry ;\nvisibility    = \"pub\" ;\nsignature     = [ visibility ] , \"fn\" , identifier , [ type_params ] , \"(\" , [ params ] ,\n                \")\" , [ type ] ;\nfunction      = signature , body\n                | [ signature , terminator ] , version , { version }   (* one name, one\n                number of parameters *) ;\nversion       = [ visibility ] , \"fn\" , identifier , \"(\" , [ patterns ] , \")\" , [\n                condition ] , body ;\npatterns      = pattern , { \",\" , pattern } ;\nbody          = block | \",\" , \"do\" , \":\" , statement ;\nextern        = \"extern\" , signature , terminator ;\ntype_params   = \"[\" , type_param , { \",\" , type_param } , \"]\" ;\ntype_param    = type_name , [ \":\" , type_name , { \"+\" , type_name } ] ;\nparams        = param , { \",\" , param } ;\nparam         = typed_name | \"self\" ;\ntyped_name    = identifier , [ \":\" , type ] ;\nstruct        = [ visibility ] , \"struct\" , type_name , [ type_params ] , \"do\" , {\n                field_decl , ( \",\" | \";\" | NEWLINE ) } , \"end\" ;\nvariants      = [ visibility ] , \"type\" , type_name , [ type_params ] , \"=\" , [ \"|\" ] ,\n                variant , { \"|\" , variant } , terminator ;\nvariant       = type_name , [ fields ] ;\nfields        = \"(\" , [ field_decl , { \",\" , field_decl } ] , \")\" ;\nfield_decl    = typed_name , [ \"=\" , expression ] ;\nalias         = [ visibility ] , \"alias\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* the same type *) ;\nnewtype       = [ visibility ] , \"newtype\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* a type of its own *) ;\nserver        = [ visibility ] , \"server\" , type_name , [ \"(\" , [ params ] , \")\" ] , \"do\" ,\n                { state } , { handler } , \"end\" ;\nstate         = \"state\" , typed_name , \"=\" , expression , terminator ;\nhandler       = accepts , body\n                | [ accepts , terminator ] , answer , { answer }   (* one message *) ;\naccepts       = \"call\" , type_name , [ \"(\" , [ params ] , \")\" ] , [ type ]\n                | \"cast\" , type_name , [ \"(\" , [ params ] , \")\" ] ;\nanswer        = ( \"call\" | \"cast\" ) , type_name , [ \"(\" , [ patterns ] , \")\" ] , [\n                condition ] , body ;\nsupervisor    = [ visibility ] , \"supervisor\" , type_name , [ \"(\" , [ params ] , \")\" ] ,\n                \"do\" , { ( strategy | limit | child ) , terminator } , \"end\" ;\nstrategy      = \"restart\" , ( \"one\" | \"all\" | \"rest\" ) ;\nlimit         = \"limit\" , number , \"per\" , number   (* milliseconds *) ;\nchild         = \"child\" , postfix , [ \"as\" , address ] , [ \"always\" | \"on_crash\" |\n                \"never\" ] ;\nregistry      = \"registry\" , typed_name , terminator ;\naddress       = or   (* registry(name), or anything else that gives an address *) ;\ntype          = type_name , [ \"[\" , type , { \",\" , type } , \"]\" ]\n                | \"(\" , type , { \",\" , type } , \")\"\n                | \"fn\" , \"(\" , [ type , { \",\" , type } ] , \")\" , [ type ]   (* a function\n                *) ;\n\n(* Statements *)\nbinding       = typed_name , { \",\" , identifier } , \"=\" , expression\n                | pattern , \"=\" , expression   (* a value with one shape, taken apart *) ;\nreturn        = \"return\" , [ expression , { \",\" , expression } ] ;\ndefer         = \"defer\" , expression ;\nif            = \"if\" , expression , \"do\" , { statement } ,\n                { \"elsif\" , expression , \"do\" , { statement } } ,\n                [ \"else\" , { statement } ] , \"end\" ;\nmatch         = \"match\" , expression , \"do\" , arm , { arm } , \"end\" ;\narm           = pattern , [ condition ] , \"->\" , ( block | simple ) , ( \",\" | \";\" |\n                NEWLINE ) ;\nloop          = ( for | while | \"loop\" , block ) ;\nfor           = \"for\" , identifier , [ \",\" , identifier ] , \"in\" , expression , block ;\nwhile         = \"while\" , expression , block ;\nleave         = ( \"break\" | \"continue\" ) ;\nsend          = expression , \"!\" , expression , [ \"after\" , sum ] ;\nnext          = \"next\" , identifier , \"=\" , expression ;\nwatch         = ( \"monitor\" | \"link\" ) , expression ;\nreceive       = \"receive\" , \"do\" , arm , { arm } , [ \"after\" , expression , \"->\" , simple\n                ] , \"end\" ;\nfield_pattern = identifier , \":\" , [ pattern ] ;\npattern       = \"_\" | literal | identifier\n                | type_name , [ \"(\" , pattern , { \",\" , pattern } , \")\" ]\n                | type_name , \"(\" , [ field_pattern , { \",\" , field_pattern } ] , [ [ \",\"\n                ] , \"..\" ] , \")\"\n                | \"(\" , pattern , { \",\" , pattern } , \")\"\n                | \"[\" , [ pattern , { \",\" , pattern } , [ \"|\" , pattern ] ] , \"]\" ;\ncondition     = \"when\" , or ;\n\n(* Expressions, loosest binding first *)\nexpression    = lambda | request , { \"|>\" , or } ;\nrequest       = or , [ \"!?\" , or , [ \"within\" , sum ] ] ;\nlambda        = ( identifier | \"(\" , [ identifier , { \",\" , identifier } ] , \")\" ) , \"=>\" ,\n                ( expression | block ) ;\nor            = and , { ( \"||\" | \"or\" ) , and } ;\nand           = equality , { ( \"&&\" | \"and\" ) , equality } ;\nequality      = comparison , { ( \"==\" | \"!=\" ) , comparison } ;\ncomparison    = range , { ( \"<\" | \">\" | \"<=\" | \">=\" ) , range } ;\nrange         = sum , [ \"..\" , sum ] ;\nsum           = product , { ( \"+\" | \"-\" ) , product } ;\nproduct       = unary , { ( \"*\" | \"/\" | \"%\" ) , unary } ;\nunary         = ( \"-\" | \"!\" | \"not\" ) , unary | postfix | \"spawn\" , unary , [ \"as\" ,\n                address ] , [ \"under\" , unary ] ;\npostfix       = primary , { arguments | update |  \"[\" , expression , \"]\" | \".\" ,\n                identifier | \"?\" } ;\narguments     = \"(\" , [ argument , { \",\" , argument } ] , \")\" ;\nargument      = expression ;\nupdate        = \"with\" , \"(\" , change , { \",\" , change } , \")\" ;\nprimary       = literal | identifier | \"self\" | construct | list | map | \"(\" , expression ,\n                { \",\" , expression } , \")\" | if | match ;\nconstruct     = type_name , [ \"(\" , [ field , { \",\" , field } ] , \")\" ] ;\nfield         = identifier , \":\" , [ expression ] ;\nchange        = identifier , \":\" , expression ;\nlist          = \"[\" , [ expression , { \",\" , expression } , [ \"|\" , expression ] ] , \"]\" ;\nmap           = \"{\" , [ entry , { \",\" , entry } ] , \"}\" ;\nentry         = expression , \":\" , expression ;\nliteral       = number | string | boolean | \"None\" ;\n\n(* Lexical *)\nidentifier    = ( letter | \"_\" ) , { letter | digit | \"_\" } ;\ntype_name     = uppercase , { letter | digit } ;\nnumber        = digits , [ \".\" , digits ] , [ ( \"e\" | \"E\" ) , [ \"+\" | \"-\" ] , digits ]\n                | \"0x\" , hex , { hex | \"_\" } | \"0b\" , bit , { bit | \"_\" } ;\ndigits        = digit , { digit | \"_\" } ;\nstring        = '\"' , { character | hole } , '\"' | \"'\" , { character } , \"'\"\n                | '\"\"\"' , { character | newline | hole } , '\"\"\"'   (* loses its\n                indentation *) ;\nhole          = \"#{\" , expression , \"}\" ;\ncharacter     = any , except quotes and \"\\\" | \"\\\" , ( \"n\" | \"t\" | \"r\" | \"0\" | \"u{\" , hex ,\n                { hex } , \"}\" | any ) ;\nboolean       = \"true\" | \"false\" ;\ncomment       = \"#\" , { any } , newline ;\ndoc_comment   = \"##\" , { any } , newline   (* describes what follows *) ;",
   "samples": {
-    "user_service.swr": "pub type User =\n  | Admin(name: String, email: Option[String])\n  | Member(name: String, email: Option[String])\n\n# An absent email is None, never null\nfn contact_line(user: User) String do\n  match user.email do\n    Some(email) -> email\n    None -> \"no email\"\n  end\nend\n\nfn find_user(id: Int) Result[User, String] do\n  match id do\n    1 -> Ok(Admin(name: \"Ada\", email: Some(\"ada@example.dev\")))\n    2 -> Ok(Member(name: \"Linus\", email: None))\n    _ -> Err(\"user not found\")\n  end\nend\n\n# Errors are values, ? hands them to the caller\npub fn greet_user(id: Int, greeting: String) Result[String, String] do\n  user = find_user(id)?\n  contact = contact_line(user)\n  message = \"#{greeting}, #{user.name} <#{contact}>\"\n  Ok(message)\nend\n\nfn report(id: Int) do\n  greeting = \"Hello\"\n  match greet_user(id, greeting) do\n    Ok(message) -> print(message)\n    Err(reason) -> print(\"Error:\", reason)\n  end\nend\n\nfn main() do\n  for id in 1..3 do\n    report(id)\n  end\nend\n",
-    "recursion.swr": "pub fn fibonacci(n: Int) Int\nfn fibonacci(0), do: 0\nfn fibonacci(1), do: 1\nfn fibonacci(n), do: fibonacci(n - 1) + fibonacci(n - 2)\n\n## Looks at the first item, and calls itself with the rest\nfn largest(items: List[Int], best: Int) Int\nfn largest([], best), do: best\nfn largest([first | rest], best) when first > best, do: largest(rest, first)\nfn largest([_ | rest], best), do: largest(rest, best)\n\nfn main() do\n  result = fibonacci(10)\n  print(\"fibonacci(10) =\", result)\n  print(\"largest =\", largest([3, 9, 4], 0))\nend\n",
-    "values.swr": "pub struct Item do\n  name: String\n  price: Int\nend\n\n## The name and price of an item, ready to print\nfn price_tag(item: Item, sign: String) String do\n  \"#{item.name}: #{sign}#{item.price}\"\nend\n\nfn larger[T: Ord](a: T, b: T) T do\n  if a > b do\n    a\n  else\n    b\n  end\nend\n\n## What a file says. It is closed again in any case\nfn read_note(path: String) Result[String, String] do\n  file = open(path)?\n  defer close(file)\n  Ok(read_all(file))\nend\n\nfn main() do\n  print(\"7 / 2 =\", 7 / 2)\n  print(\"-7 % 2 =\", -7 % 2)\n  print(\"0.1 + 0.2 =\", Decimal(\"0.1\") + Decimal(\"0.2\"))\n  hours = 3\n  print(\"Pay:\", hours * 12.5)\n  print(\"One byte:\", U8(250) + 5)\n  greeting = \"Zoë 👋🏽\"\n  print(\"Characters:\", length(greeting), \"First:\", chars(greeting)[0])\n  print(\"Joined:\", \"tea\" + \"pot\")\n  print(\"Bytes:\", length(bytes(\"Noël\")))\n  stock = {\"tea\": 3, \"jam\": 0}\n  print(\"Tea:\", stock[\"tea\"], \"Milk:\", has_key(stock, \"milk\"))\n  tea = Item(name: \"tea\", price: 4)\n  print(price_tag(tea, \"$\"))\n  sale = tea with (price: 3)\n  print(price_tag(sale, \"€\"))\n  print(\"Larger:\", larger(3, 5))\n  print(\"Note:\", read_note(\"notes.txt\").unwrap_or(\"none\"))\nend\n",
-    "data_types.swr": "## Another name for a type that exists\npub alias Seats = Int\n\n## A type of its own: no other Int is a ticket number\npub newtype TicketId = Int\n\n## One shape, with everything in it\npub struct Ticket do\n  id: TicketId\n  guest: String\n  seats: Seats = 1\nend\n\n## A type by itself, and a part of the next one\npub struct Card do\n  name: String\nend\n\n## Several shapes, and one of them has a whole Card in it\npub type Payment =\n  | Cash\n  | ByCard(card: Card)\n  | Voucher(name: String, amount: Int)\n\nfn describe(payment: Payment) String\nfn describe(Cash), do: \"cash\"\nfn describe(ByCard(card:)), do: card.name\nfn describe(Voucher(name:, ..)), do: \"voucher #{name}\"\n\nfn main() do\n  first = Ticket(id: TicketId(7), guest: \"Ada\")\n  print(\"Ticket:\", first.id, first.guest, first.seats)\n  same = Ticket(id: TicketId(7), guest: \"Ada\")\n  print(\"Equal:\", first == same)\n  second = first with (seats: 4)\n  print(\"Seats:\", second.seats)\n  print(\"Smaller:\", same.seats < second.seats)\n  Ticket(guest:, seats:, ..) = second\n  print(\"Taken apart:\", guest, seats)\n  print(\"Paid with\", describe(Cash))\n  card = Card(name: \"Visa\")\n  print(\"Paid with\", describe(ByCard(card:)))\n  print(\"Paid with\", describe(Voucher(name: \"TEA\", amount: 5)))\nend\n",
-    "data_pipeline.swr": "# Keep passing scores, add 5 points up to 100, add them up\nfn main() do\n  scores = [62, 71, 88, 97, 54, 79]\n  curved = scores\n    |> filter(score => score >= 70)\n    |> map(score => do\n      raised = score + 5\n      min(raised, 100)\n    end)\n  for score in curved do\n    print(score)\n  end\n  total = curved |> reduce(0, (acc, score) => acc + score)\n  print(\"Total:\", total)\nend\n",
-    "control_flow.swr": "fn grade(score: Int) String do\n  if score < 0 do\n    return \"invalid\"\n  end\n  if score >= 90 do\n    \"A\"\n  elsif score >= 75 do\n    \"B\"\n  else\n    \"C\"\n  end\nend\n\n## Nothing can be reassigned, so a function calls itself\nfn doublings(size: Int, times: Int) Int do\n  if size > 100 do\n    times\n  else\n    doublings(size * 2, times + 1)\n  end\nend\n\n## Returns to leave both loops at once\nfn find_six() do\n  for row in 1..3 do\n    for col in 1..3 do\n      if row * col == 6 do\n        print(\"Found\", row, col)\n        return\n      end\n    end\n  end\nend\n\nfn main() do\n  print(grade(95), grade(60), grade(-1))\n  names = [\"Ada\", \"Linus\"]\n  for i, name in names do\n    print(i, name)\n  end\n  even = 1..3 |> map(n => n * 2)\n  print(even)\n  times = doublings(3, 0)\n  pace = if times > 9 do\n    \"slow\"\n  else\n    \"fast\"\n  end\n  print(times, pace)\n  find_six()\nend\n",
-    "health_check.swr": "registry checkers: HealthChecker\n\npub server HealthChecker do\n  state watched: List[String] = []\n\n  cast Watch(url: String) do\n    next watched = append(watched, url)\n  end\n\n  call Report() List[String], do: watched |> map(check)\nend\n\npub supervisor App do\n  restart one\n  child HealthChecker() as checkers(\"checker:1\")\nend\n\nfn check(url: String) String do\n  res = http_get(url)\n  line = \"#{url} #{res.status}\"\n  line\nend\n\nfn main() do\n  spawn App()\n  checker = checkers(\"checker:1\")\n  # Watch is sent and forgotten; Report waits for its reply\n  checker ! Watch(\"/api/v1/health\")\n  checker ! Watch(\"/api/v1/ready\")\n  report = checker !? Report()\n  for line in report do\n    print(line)\n  end\n  # The program ends with main, so a service keeps main asleep\n  sleep(infinity)\nend\n",
-    "crashes.swr": "registry counters: Counter\n\npub server Counter do\n  state count: Int = 0\n\n  cast Add(n: Int) do\n    if n < 0 do\n      panic(\"negative amount\")\n    end\n    next count = count + n\n  end\n\n  call Total() Int, do: count\nend\n\npub supervisor App do\n  restart one\n  child Counter() as counters(\"counter:1\")\nend\n\nfn main() do\n  spawn App()\n  counter = counters(\"counter:1\")\n  monitor counter\n  counter ! Add(5)\n  print(\"Total\", counter !? Total())\n  counter ! Add(-1)\n  # Whoever monitors an actor is told how it ended\n  receive do\n    Down(_, reason) -> print(\"Down:\", reason)\n  end\n  # It started over with its first state\n  print(\"Total\", counter !? Total())\nend\n"
+    "user_service.swr": "pub type User =\n  | Admin(name: String, email: Option[String])\n  | Member(name: String, email: Option[String])\n\n# An absent email is None, never null\nfn contact_line(user: User) String do\n  match user.email do\n    Some(email) -> email\n    None -> \"no email\"\n  end\nend\n\nfn find_user(id: Int) Result[User, String] do\n  match id do\n    1 -> Ok(Admin(name: \"Ada\", email: Some(\"ada@example.dev\")))\n    2 -> Ok(Member(name: \"Linus\", email: None))\n    _ -> Err(\"user not found\")\n  end\nend\n\n# Errors are values, ? hands them to the caller\npub fn greet_user(id: Int, greeting: String) Result[String, String] do\n  user = find_user(id)?\n  contact = contact_line(user)\n  message = \"#{greeting}, #{user.name} <#{contact}>\"\n  Ok(message)\nend\n\nfn report(id: Int) do\n  greeting = \"Hello\"\n  match greet_user(id, greeting) do\n    Ok(message) -> io.print(message)\n    Err(reason) -> io.print(\"Error:\", reason)\n  end\nend\n\nfn main() do\n  for id in 1..3 do\n    report(id)\n  end\nend\n",
+    "recursion.swr": "pub fn fibonacci(n: Int) Int\nfn fibonacci(0), do: 0\nfn fibonacci(1), do: 1\nfn fibonacci(n), do: fibonacci(n - 1) + fibonacci(n - 2)\n\n## Looks at the first item, and calls itself with the rest\nfn largest(items: List[Int], best: Int) Int\nfn largest([], best), do: best\nfn largest([first | rest], best) when first > best, do: largest(rest, first)\nfn largest([_ | rest], best), do: largest(rest, best)\n\nfn main() do\n  result = fibonacci(10)\n  io.print(\"fibonacci(10) =\", result)\n  io.print(\"largest =\", largest([3, 9, 4], 0))\nend\n",
+    "values.swr": "pub struct Item do\n  name: String\n  price: Int\nend\n\n## The name and price of an item, ready to print\nfn price_tag(item: Item, sign: String) String do\n  \"#{item.name}: #{sign}#{item.price}\"\nend\n\nfn larger[T: Ord](a: T, b: T) T do\n  if a > b do\n    a\n  else\n    b\n  end\nend\n\n## What a file says. It is closed again in any case\nfn read_note(path: String) Result[String, String] do\n  file = files.open(path)?\n  defer files.close(file)\n  Ok(files.read_all(file))\nend\n\nfn main() do\n  io.print(\"7 / 2 =\", 7 / 2)\n  io.print(\"-7 % 2 =\", -7 % 2)\n  io.print(\"0.1 + 0.2 =\", Decimal(\"0.1\") + Decimal(\"0.2\"))\n  hours = 3\n  io.print(\"Pay:\", hours * 12.5)\n  io.print(\"One byte:\", U8(250) + 5)\n  greeting = \"Zoë 👋🏽\"\n  io.print(\"Characters:\", strings.length(greeting), \"First:\", strings.chars(greeting)[0])\n  io.print(\"Joined:\", \"tea\" + \"pot\")\n  io.print(\"Bytes:\", lists.length(strings.bytes(\"Noël\")))\n  stock = {\"tea\": 3, \"jam\": 0}\n  io.print(\"Tea:\", stock[\"tea\"], \"Milk:\", maps.has_key(stock, \"milk\"))\n  tea = Item(name: \"tea\", price: 4)\n  io.print(price_tag(tea, \"$\"))\n  sale = tea with (price: 3)\n  io.print(price_tag(sale, \"€\"))\n  io.print(\"Larger:\", larger(3, 5))\n  io.print(\"Note:\", read_note(\"notes.txt\").unwrap_or(\"none\"))\nend\n",
+    "data_types.swr": "## Another name for a type that exists\npub alias Seats = Int\n\n## A type of its own: no other Int is a ticket number\npub newtype TicketId = Int\n\n## One shape, with everything in it\npub struct Ticket do\n  id: TicketId\n  guest: String\n  seats: Seats = 1\nend\n\n## A type by itself, and a part of the next one\npub struct Card do\n  name: String\nend\n\n## Several shapes, and one of them has a whole Card in it\npub type Payment =\n  | Cash\n  | ByCard(card: Card)\n  | Voucher(name: String, amount: Int)\n\nfn describe(payment: Payment) String\nfn describe(Cash), do: \"cash\"\nfn describe(ByCard(card:)), do: card.name\nfn describe(Voucher(name:, ..)), do: \"voucher #{name}\"\n\nfn main() do\n  first = Ticket(id: TicketId(7), guest: \"Ada\")\n  io.print(\"Ticket:\", first.id, first.guest, first.seats)\n  same = Ticket(id: TicketId(7), guest: \"Ada\")\n  io.print(\"Equal:\", first == same)\n  second = first with (seats: 4)\n  io.print(\"Seats:\", second.seats)\n  io.print(\"Smaller:\", same.seats < second.seats)\n  Ticket(guest:, seats:, ..) = second\n  io.print(\"Taken apart:\", guest, seats)\n  io.print(\"Paid with\", describe(Cash))\n  card = Card(name: \"Visa\")\n  io.print(\"Paid with\", describe(ByCard(card:)))\n  io.print(\"Paid with\", describe(Voucher(name: \"TEA\", amount: 5)))\nend\n",
+    "data_pipeline.swr": "# Keep passing scores, add 5 points up to 100, add them up\nfn main() do\n  scores = [62, 71, 88, 97, 54, 79]\n  curved = scores\n    |> lists.filter(score => score >= 70)\n    |> lists.map(score => do\n      raised = score + 5\n      math.min(raised, 100)\n    end)\n  for score in curved do\n    io.print(score)\n  end\n  total = curved |> lists.reduce(0, (acc, score) => acc + score)\n  io.print(\"Total:\", total)\nend\n",
+    "control_flow.swr": "fn grade(score: Int) String do\n  if score < 0 do\n    return \"invalid\"\n  end\n  if score >= 90 do\n    \"A\"\n  elsif score >= 75 do\n    \"B\"\n  else\n    \"C\"\n  end\nend\n\n## Nothing can be reassigned, so a function calls itself\nfn doublings(size: Int, times: Int) Int do\n  if size > 100 do\n    times\n  else\n    doublings(size * 2, times + 1)\n  end\nend\n\n## Returns to leave both loops at once\nfn find_six() do\n  for row in 1..3 do\n    for col in 1..3 do\n      if row * col == 6 do\n        io.print(\"Found\", row, col)\n        return\n      end\n    end\n  end\nend\n\nfn main() do\n  io.print(grade(95), grade(60), grade(-1))\n  names = [\"Ada\", \"Linus\"]\n  for i, name in names do\n    io.print(i, name)\n  end\n  even = 1..3 |> lists.map(n => n * 2)\n  io.print(even)\n  times = doublings(3, 0)\n  pace = if times > 9 do\n    \"slow\"\n  else\n    \"fast\"\n  end\n  io.print(times, pace)\n  find_six()\nend\n",
+    "health_check.swr": "registry checkers: HealthChecker\n\npub server HealthChecker do\n  state watched: List[String] = []\n\n  cast Watch(url: String) do\n    next watched = lists.append(watched, url)\n  end\n\n  call Report() List[String], do: watched |> lists.map(check)\nend\n\npub supervisor App do\n  restart one\n  child HealthChecker() as checkers(\"checker:1\")\nend\n\nfn check(url: String) String do\n  res = http.get(url)\n  line = \"#{url} #{res.status}\"\n  line\nend\n\nfn main() do\n  spawn App()\n  checker = checkers(\"checker:1\")\n  # Watch is sent and forgotten; Report waits for its reply\n  checker ! Watch(\"/api/v1/health\")\n  checker ! Watch(\"/api/v1/ready\")\n  report = checker !? Report()\n  for line in report do\n    io.print(line)\n  end\n  # The program ends with main, so a service keeps main asleep\n  time.sleep(time.infinity)\nend\n",
+    "crashes.swr": "registry counters: Counter\n\npub server Counter do\n  state count: Int = 0\n\n  cast Add(n: Int) do\n    if n < 0 do\n      panic(\"negative amount\")\n    end\n    next count = count + n\n  end\n\n  call Total() Int, do: count\nend\n\npub supervisor App do\n  restart one\n  child Counter() as counters(\"counter:1\")\nend\n\nfn main() do\n  spawn App()\n  counter = counters(\"counter:1\")\n  monitor counter\n  counter ! Add(5)\n  io.print(\"Total\", counter !? Total())\n  counter ! Add(-1)\n  # Whoever monitors an actor is told how it ended\n  receive do\n    Down(_, reason) -> io.print(\"Down:\", reason)\n  end\n  # It started over with its first state\n  io.print(\"Total\", counter !? Total())\nend\n"
   },
   "project": {
-    "swarm.toml": "[package]\nname = \"hello\"\nversion = \"0.1.0\"\n\n[dependencies]\ngreetings = { git = \"github.com/ana/greetings\", version = \"1.4.0\" }\nstrings = { git = \"github.com/ito/strings\", version = \"2.0.0\" }",
-    "swarm.lock": "greetings 1.5.1 c876f8a46ca25a6e\nstrings 2.3.4 74ecceb68b612348",
-    "src/main.swr": "import hello.users\nimport greetings\nimport strings\n\nfn main() do\n  print(greetings.greet(users.name_of(1)))\n  print(greetings.greet(users.name_of(2)))\n  print(greetings.greet(users.name_of(3)))\n  print(strings.exclaim(\"Done\"))\nend",
+    "swarm.toml": "[package]\nname = \"hello\"\nversion = \"0.1.0\"\n\n[dependencies]\ngreetings = { git = \"github.com/ana/greetings\", version = \"1.4.0\" }\nshouting = { git = \"github.com/ito/shouting\", version = \"2.0.0\" }",
+    "swarm.lock": "greetings 1.5.1 c876f8a46ca25a6e\nshouting 2.3.4 036e89998b589e93",
+    "src/main.swr": "import hello.users\nimport greetings\nimport shouting\n\nfn main() do\n  io.print(greetings.greet(users.name_of(1)))\n  io.print(greetings.greet(users.name_of(2)))\n  io.print(greetings.greet(users.name_of(3)))\n  io.print(shouting.exclaim(\"Done\"))\nend",
     "src/users.swr": "pub fn name_of(id: Int) String do\n  match id do\n    1 -> \"Ada\"\n    2 -> \"Linus\"\n    _ -> fallback()\n  end\nend\n\nfn fallback() String, do: \"stranger\"",
-    "tests/users_test.swr": "import hello.users\n\ntest \"unknown ids are strangers\" do\n  assert_equal(users.name_of(3), \"stranger\")\nend",
-    "packages/greetings/greetings.swr": "import strings\n\npub fn greet(name: String) String, do: strings.exclaim(\"Hello, #{name}\")",
-    "packages/strings/strings.swr": "pub fn exclaim(line: String) String, do: \"#{line}!\""
+    "tests/users_test.swr": "import hello.users\n\ntest \"unknown ids are strangers\" do\n  assert.equal(users.name_of(3), \"stranger\")\nend",
+    "packages/greetings/greetings.swr": "import shouting\n\npub fn greet(name: String) String, do: shouting.exclaim(\"Hello, #{name}\")",
+    "packages/shouting/shouting.swr": "pub fn exclaim(line: String) String, do: \"#{line}!\""
   },
   "editedSamples": {}
 }

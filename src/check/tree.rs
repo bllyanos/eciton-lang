@@ -21,6 +21,7 @@ pub struct Module {
     pub name: Str, // the last part of its path
     pub file: Str,
     pub code: Str,
+    pub is_library: bool,
     pub is_test: Cell<bool>,
     pub program: syntax::Program,
     pub imports: RefCell<HashMap<Str, Ref<Module>>>,
@@ -61,6 +62,7 @@ pub struct Func {
     pub body: Later<Block>,
     pub loc: Loc,
     pub node: Option<&'static syntax::Fn>,
+    pub in_rust: Option<Str>, // its name there, if it is no function of swarm
     pub calls: RefCell<HashSet<Ref<Func>>>,
     pub reads: RefCell<HashSet<Ref<Global>>>,
 }

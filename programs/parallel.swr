@@ -48,14 +48,14 @@ end
 fn part(i: Int, size: Int) do
   counter = counters("part #{i}")
   spawn Counter() as counter
-  sums("all") ! Add(counter !? Primes(i * size, i * size + size - 1) within infinity)
+  sums("all") ! Add(counter !? Primes(i * size, i * size + size - 1) within time.infinity)
 end
 
 fn wait_for() Int do
   match sums("all") !? Total() do
     Some(n) -> n
     None -> do
-      sleep(5)
+      time.sleep(5)
       wait_for()
     end
   end
@@ -66,5 +66,5 @@ fn main() do
   for i in 0..63 do
     spawn part(i, 50000)
   end
-  print(wait_for(), "primes")
+  io.print(wait_for(), "primes")
 end

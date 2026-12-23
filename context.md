@@ -18,6 +18,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Library: numbers, Decimal, text, lists, maps, bytes, files, `http_get`
 - [x] `swarm run`, `test`, `check`, `parse`
 - [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
+- [x] Every function of the library stands in a module (`io.print`). Only `panic` and what makes a value are without one
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
@@ -59,6 +60,7 @@ To choose from:
 - **Ends that take others along wait until nobody runs**, so an actor is never stopped in the middle of something. That is at most one turn away.
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.
 - **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.
+- **Modules of the library are always there**, without an import. A file of the program cannot have the name of one. Plural names (`lists`, `files`) leave the singular to variables.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value in the same block.
 

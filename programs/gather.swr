@@ -22,7 +22,7 @@ end
 fn sorted(list: List[Int]) List[Int]
 fn sorted([]), do: []
 fn sorted([x]), do: [x]
-fn sorted([x | rest]), do: sorted(filter(rest, y => y < x)) + [x] + sorted(filter(rest, y => y >= x))
+fn sorted([x | rest]), do: sorted(lists.filter(rest, y => y < x)) + [x] + sorted(lists.filter(rest, y => y >= x))
 
 fn stars(n: Int) String do
   if n <= 0 do
@@ -46,7 +46,7 @@ fn odd_ones(list: List[Int]) List[String] do
 end
 
 fn loud(n: Int) List[Int] do
-  defer print("left", n)
+  defer io.print("left", n)
   if n == 0 do
     return []
   end
@@ -54,17 +54,17 @@ fn loud(n: Int) List[Int] do
 end
 
 fn say(n: Int) Int do
-  print("item", n)
+  io.print("item", n)
   n * 10
 end
 
 fn main() do
-  print(length(count_down(3000000)), count_down(4))
+  io.print(lists.length(count_down(3000000)), count_down(4))
   names = ["a", "b", "c"]
-  print(each(names, n => n + "!"), names, length(each(1..500000, x => "#{x}")))
-  print(insert(3, [1, 2, 4, 5]), insert(9, [1]), insert(0, []))
-  print(sorted([3, 1, 2, 3, 9, 0]))
-  print(stars(5), length(stars(1000000)))
-  print(odd_ones([1, 2, 7, 7, 3]), odd_ones([1, 101]))
-  print(loud(2))
+  io.print(each(names, n => n + "!"), names, lists.length(each(1..500000, x => "#{x}")))
+  io.print(insert(3, [1, 2, 4, 5]), insert(9, [1]), insert(0, []))
+  io.print(sorted([3, 1, 2, 3, 9, 0]))
+  io.print(stars(5), strings.length(stars(1000000)))
+  io.print(odd_ones([1, 2, 7, 7, 3]), odd_ones([1, 101]))
+  io.print(loud(2))
 end

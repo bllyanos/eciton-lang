@@ -363,7 +363,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
         if !seen.insert(place) { return None }
         let declared = k.thing.declared(m).and_then(|(m, loc, name)| Some((m, m.place(loc, name)?, name)));
         let about = declared.map_or(String::new(), |(m, place, _)| if let Thing::Module(_) = k.thing { String::new() } else { m.comment(place) });
-        let declared = declared.map(|(m, place, name)| json!({ "uri": uri(m.file), "range": range(place, width(name)) }));
+        let declared = declared.filter(|d| !d.0.is_library).map(|(m, place, name)| json!({ "uri": uri(m.file), "range": range(place, width(name)) }));
         Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": about, "declared": declared }))
     }).collect();
     let mut names = vec![];

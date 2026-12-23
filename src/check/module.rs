@@ -1,6 +1,6 @@
 use super::tree::Module;
 use super::types::Ref;
-use super::Project;
+use super::{builtins::LIBRARY, Project};
 use crate::syntax::{self, keep, Kind, Loc, Str};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -28,11 +28,20 @@ fn last_part(base: &str) -> &str {
     base.rsplit('/').next().unwrap()
 }
 
-pub fn read(base: &str, code: Str) -> Result<Module, Problem> {
-    let file = keep(format!("{base}.swr"));
+fn read(base: &str, code: Str) -> Result<Module, Problem> {
+    made(base, keep(format!("{base}.swr")), code, false)
+}
+
+/// The modules that come with swarm. They have no file, so a crash in there belongs to
+/// whoever called.
+pub fn library() -> Vec<Ref<Module>> {
+    LIBRARY.iter().map(|(name, code)| Ref::new(made(name, "", code, true).expect("a module of the library"))).collect()
+}
+
+fn made(base: &str, file: Str, code: Str, is_library: bool) -> Result<Module, Problem> {
     let program = syntax::parse(code).map_err(|error| Problem { file, error })?;
     Ok(Module {
-        name: keep(last_part(base).into()), file, code, program, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
+        name: keep(last_part(base).into()), file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
         all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(),
         actors: Default::default(), all_actors: Default::default(), globals: Default::default(),
     })
@@ -71,6 +80,9 @@ impl<'a> Loader<'a> {
             let Kind::Import(name) = n.kind else { continue };
             let target = self.find(name, base, m.file, n.loc)?;
             let other = self.load(&target, m.file, n.loc)?;
+            if LIBRARY.iter().any(|l| l.0 == other.name) {
+                return fail(m.file, n.loc, format!("`{}` is a module of swarm itself, so this file needs another name", other.name));
+            }
             if m.imports.borrow_mut().insert(other.name, other).is_some_and(|o| o != other) {
                 return fail(m.file, n.loc, format!("two imports are called `{}`", other.name));
             }
@@ -100,6 +112,7 @@ impl<'a> Loader<'a> {
             let end = last_part(name.trim_end_matches('/'));
             return fail(file, loc, format!("`{name}` is a path, but imports start at the project root: write `{own}.{end}`"));
         }
+        if LIBRARY.iter().any(|l| l.0 == name) { return fail(file, loc, format!("`{name}` is always there and needs no import")) }
         let path = name.replace('.', "/");
         if path.split('/').any(str::is_empty) || path.contains(['\\', '\0']) { return fail(file, loc, format!("`{name}` is no module")) }
         let inside = |dir: &str, rest: &str| if dir.is_empty() { rest.to_string() } else { format!("{dir}/{rest}") };

@@ -1,0 +1,2 @@
+# Writes its arguments on one line, with spaces between them.
+pub extern fn print[A](values: A)

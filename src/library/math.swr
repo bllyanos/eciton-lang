@@ -1,0 +1,20 @@
+# The same number with a decimal point.
+pub extern fn to_float[A: Num](number: A) Float
+
+# Drops everything after the decimal point.
+pub extern fn to_int[A: Num](number: A) Int
+
+# The nearest whole number.
+pub extern fn round[A: Num](number: A) Int
+
+# The square root.
+pub extern fn sqrt(number: Float) Float
+
+# A number without its sign.
+pub extern fn abs[A: Num](number: A) A
+
+# The smaller of two values.
+pub extern fn min[A: Ord](a: A, b: A) A
+
+# The larger of two values.
+pub extern fn max[A: Ord](a: A, b: A) A

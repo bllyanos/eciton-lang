@@ -12,16 +12,16 @@ server Sum do
 
   call Of(tree: Tree) Int do
     next total = total + sum_of(tree)
-    next trees = append(trees, tree)
+    next trees = lists.append(trees, tree)
     sum_of(tree)
   end
 
   call Total() Int, do: total
-  call Same(tree: Tree) Bool, do: contains(trees, tree)
+  call Same(tree: Tree) Bool, do: lists.contains(trees, tree)
 
   cast Fall(n: Int) do
-    defer print("put off, after", fall_after(40000))
-    print("never", fall(n))
+    defer io.print("put off, after", fall_after(40000))
+    io.print("never", fall(n))
   end
 end
 
@@ -41,7 +41,7 @@ fn sum_of(Node(left:, value:, right:)), do: sum_of(left) + value + sum_of(right)
 ## Sleeps at the bottom, so it goes on in the middle of all this
 fn slow_depth(n: Int) Int do
   if n == 0 do
-    sleep(20)
+    time.sleep(20)
     0
   else
     1 + slow_depth(n - 1)
@@ -83,48 +83,48 @@ end
 fn walker(i: Int, to: Address[Sum]) do
   for round in 1..5 do
     # Around the place where the first stack ends, again and again.
-    assert(slow_depth(100 * i + round) == 100 * i + round)
+    assert.is_true(slow_depth(100 * i + round) == 100 * i + round)
   end
   f = n => many(n, "a", [i], 3, 4.5, "e", 6, 7)
-  assert(f(3000) == "a [#{i}] 3 4.5 e 6 7")
+  assert.is_true(f(3000) == "a [#{i}] 3 4.5 e 6 7")
   tree = chain(1000 * i, Leaf)
-  assert((to !? Of(tree)) == sum_of(tree))
-  assert(to !? Same(tree))
-  assert(length(str(tree)) > 1000 * i)
+  assert.is_true((to !? Of(tree)) == sum_of(tree))
+  assert.is_true(to !? Same(tree))
+  assert.is_true(strings.length(strings.from(tree)) > 1000 * i)
 end
 
 server Endless do
   cast Go() do
-    print(endless(0))
+    io.print(endless(0))
   end
 end
 
 fn main() do
   sum = sums("sum")
   spawn Sum() as sum
-  walkers = map(1..20, i => spawn walker(i, sum))
+  walkers = lists.map(1..20, i => spawn walker(i, sum))
   for w in walkers do
-    if alive(w) do
+    if actors.alive(w) do
       monitor w
     end
   end
   for _ in walkers do
     receive do
-      Down(_, reason) -> assert_equal(reason, "normal")
+      Down(_, reason) -> assert.equal(reason, "normal")
     after 5000 ->
-      print("too slow")
+      io.print("too slow")
     end
   end
-  print(sum !? Total())
+  io.print(sum !? Total())
   monitor sum
   sum ! Fall(30000)
   receive do
-    Down(_, reason) -> print(reason)
+    Down(_, reason) -> io.print(reason)
   end
   e = spawn Endless()
   monitor e
   e ! Go()
   receive do
-    Down(_, reason) -> print(reason)
+    Down(_, reason) -> io.print(reason)
   end
 end

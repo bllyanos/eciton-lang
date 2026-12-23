@@ -75,7 +75,7 @@ impl Checker {
         let within = m.unwrap_or(self.m);
         let all = within.funcs.borrow().get(name).cloned();
         if let Some(all) = all {
-            let found = all.iter().find(|f| f.params.len() == args.len());
+            let found = all.iter().find(|f| f.params.len() == args.len() || f.in_rust == Some("print"));
             if found.is_none() && all.len() > 1 {
                 let takes: Vec<String> = all.iter().map(|f| counted(f.params.len(), "argument")).collect();
                 let n = args.len();
@@ -86,11 +86,22 @@ impl Checker {
             if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
             self.mark(loc, name, Thing::Func(f));
             self.b.f.calls.borrow_mut().insert(f);
+            let mut args = args;
+            if let Some(name) = f.in_rust {
+                args = match self.call_odd(name, args, loc) { Ok(e) => return e, Err(args) => args };
+            }
             let types = self.instance(f, loc);
             let names: Vec<Str> = f.params.iter().map(|p| p.name).collect();
             let wants: Vec<Ty> = f.params.iter().map(|p| p.ty.fill(&f.type_params, &types)).collect();
-            let Some(args) = self.args(name, &names, &wants, args, loc) else { return self.nothing(loc) };
-            return Expr { loc, ty: f.ret.fill(&f.type_params, &types), kind: Kind::Call(f, types, args) };
+            let before = self.errors.len();
+            let args = self.args(name, &names, &wants, args, loc);
+            if self.errors.len() > before { types.iter().for_each(|t| t.give_up()) }
+            let Some(args) = args else { return self.nothing(loc) };
+            let ty = f.ret.fill(&f.type_params, &types);
+            let Some(name) = f.in_rust else { return Expr { loc, ty, kind: Kind::Call(f, types, args) } };
+            if args.iter().any(|a| a.ty.is(Head::Invalid)) { return self.nothing(loc) }
+            self.look_closer(name, &args, ty, loc);
+            return Expr { loc, ty, kind: Kind::Builtin(name, args) };
         }
         if within.globals.borrow().contains_key(name) {
             let f = self.named(m, name, loc, None);
@@ -108,7 +119,6 @@ impl Checker {
         if let Some(r) = self.registry(name) { return self.address_at(r, args, loc) }
         if self.is_builtin(name) { return self.builtin(name, args, loc, want) }
         self.drop_args(args);
-        if name == "infinity" { return self.report(loc, "`infinity` is no function: write it without parentheses") }
         self.undefined(name, loc)
     }
 
@@ -136,10 +146,11 @@ impl Checker {
         let Syntax::MethodCall(object, name, list) = &n.kind else { unreachable!() };
         let loc = n.loc;
         if let Some(m) = self.space(object) { return self.call_named(Some(m), name, nodes(list), loc, want) }
-        let object = self.known(object);
+        let node = object;
+        let object = self.known(node);
         let t = object.ty.now();
         if t.is_silent() { return object }
-        if is_here(name) { self.offer_fields(t) }
+        if is_here(name) { self.offer_members(t) }
         if let Some(def) = t.def() {
             if def.shared.all().iter().any(|f| f.name == *name) {
                 let f = self.field_of(object, name, loc);
@@ -148,10 +159,14 @@ impl Checker {
             let hint = if self.m.funcs.borrow().contains_key(name) { format!(". Functions stand on their own: write `{name}(...)`") } else { String::new() };
             return self.report(loc, format!("{} has no method `{name}`{hint}", def.name));
         }
-        if !self.is_builtin(name) { return self.report(loc, format!("{t} has no method `{name}`")) }
+        let home = builtins::home(t).and_then(|m| self.library(m)).filter(|m| m.funcs.borrow().get(name).is_some_and(|all| all[0].is_pub));
+        let Some(m) = home else {
+            let hint = self.hides(node, name);
+            return self.report(loc, format!("{t} has no method `{name}`{hint}"));
+        };
         let mut args = vec![Arg::Done(object)];
         args.extend(nodes(list));
-        self.builtin(name, args, loc, want)
+        self.call_named(Some(m), name, args, loc, want)
     }
 
     // ---- values of declared types
@@ -240,20 +255,28 @@ impl Checker {
     /// What leads to an actor.
     pub fn address(&mut self, n: N, does: &str) -> Expr {
         let e = self.known(n);
+        self.leads_to(e, does)
+    }
+
+    pub fn leads_to(&mut self, e: Expr, does: &str) -> Expr {
         match e.ty.head() {
             Head::Address(_) | Head::Invalid | Head::Never => e,
             Head::Text => {
                 let ask = self.ask_registry();
-                self.report(n.loc, format!("a String is no address. {ask}"))
+                self.report(e.loc, format!("a String is no address. {ask}"))
             }
-            _ => self.report(n.loc, format!("{does} actors, not {}", e.ty)),
+            _ => self.report(e.loc, format!("{does} actors, not {}", e.ty)),
         }
     }
 
     pub fn duration(&mut self, n: N) -> Expr {
         let e = self.value(n, None);
+        self.time(e)
+    }
+
+    pub fn time(&mut self, e: Expr) -> Expr {
         if e.ty.is(Head::Infinity) || fits(basic(Head::Int), e.ty) { return e }
-        self.report(n.loc, format!("a time is a whole number of milliseconds, not {}", e.ty))
+        self.report(e.loc, format!("a time is a whole number of milliseconds, not {}", e.ty))
     }
 
     /// A message that is sent, or one that waits for its reply.

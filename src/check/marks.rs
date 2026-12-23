@@ -70,6 +70,7 @@ impl Thing {
             Thing::Var(v) => format!("{}: {}", v.name, v.ty),
             Thing::State(s) => format!("state {}: {}", s.name, s.ty),
             Thing::Global(g, _) => g.ty.get().map_or(g.name.into(), |t| format!("{}: {t}", g.name)),
+            Thing::Func(f) if f.in_rust == Some("print") => "fn print(values, ...)".into(),
             Thing::Func(f) => format!("fn {}", signature(f)),
             Thing::Builtin(name) => builtins::shown(name),
             Thing::Type(d) => {
@@ -147,7 +148,7 @@ impl Module {
 
 impl Checker {
     pub fn mark(&self, loc: Loc, name: Str, thing: Thing) {
-        if self.m != self.prelude && name != "_" { self.marks.borrow_mut().push(Mark { module: self.m, loc, name, thing }) }
+        if !self.m.is_library && name != "_" { self.marks.borrow_mut().push(Mark { module: self.m, loc, name, thing }) }
     }
 
     /// Offers everything a module has, or only what others may use.
@@ -159,6 +160,7 @@ impl Checker {
         for (name, d) in m.types.borrow().iter() { add(name, d.is_pub, Thing::Type(*d)) }
         for (name, a) in m.aliases.borrow().iter() { add(name, a.node.is_pub, Thing::Alias(*a)) }
         for (name, s) in m.shapes.borrow().iter().filter(|(_, s)| s.def.form == syntax::TypeForm::Shapes) { add(name, s.def.is_pub, Thing::Shape(*s)) }
+        if m.is_library && m.name == "time" { add("infinity", true, Thing::Builtin("infinity")) }
         for a in m.all_actors.borrow().iter() { add(a.name, a.is_pub, Thing::Actor(*a)) }
     }
 
@@ -173,10 +175,12 @@ impl Checker {
         self.offer_module(self.m, false);
         self.offers.extend(self.registries.iter().map(|r| (r.name, Thing::Registry(*r))));
         self.offers.extend(self.m.imports.borrow().iter().map(|(name, m)| (*name, Thing::Module(*m))));
-        self.offers.extend(self.builtins.keys().filter(|n| **n != "sort_with").chain([&"print"]).map(|n| (*n, Thing::Builtin(n))));
+        self.offers.extend(self.modules.iter().filter(|m| m.is_library).map(|m| (m.name, Thing::Module(*m))));
+        self.offers.extend(self.builtins.keys().map(|n| (*n, Thing::Builtin(n))));
     }
 
-    pub fn offer_fields(&mut self, t: Ty) {
+    pub fn offer_members(&mut self, t: Ty) {
+        if let Some(m) = builtins::home(t).and_then(|m| self.library(m)) { self.offer_module(m, true) }
         let Some(def) = t.def() else { return };
         let Some(shape) = def.shapes.all().first() else { return };
         for f in def.shared.all() { self.offers.push((f.name, Thing::Field(*f, *shape, f.ty.fill(&def.params, &t.now().args)))) }

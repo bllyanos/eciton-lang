@@ -11,17 +11,17 @@ server Store do
   state recent: List[String] = []
 
   cast Add(name: String, n: Int) do
-    next users = put(users, name, append(users.get(name).unwrap_or([]), n))
-    next recent = if length(recent) >= 10 do
+    next users = maps.put(users, name, lists.append(users.get(name).unwrap_or([]), n))
+    next recent = if lists.length(recent) >= 10 do
       [name]
     else
-      append(recent, name)
+      lists.append(recent, name)
     end
   end
 
   call Trim() Int do
     next users = {}
-    length(users)
+    maps.length(users)
   end
 
   call Recent() List[String], do: recent
@@ -37,8 +37,8 @@ end
 
 fn weigh(shape: Shape) Int
 fn weigh(Dot), do: 1
-fn weigh(Circle(name:, ..)), do: length(name)
-fn weigh(Group(items:)), do: items |> map(weigh) |> sum
+fn weigh(Circle(name:, ..)), do: strings.length(name)
+fn weigh(Group(items:)), do: items |> lists.map(weigh) |> lists.sum
 
 fn check(n: Int) Result[String, String] do
   text = "n is #{n}"
@@ -51,7 +51,7 @@ end
 
 fn both(n: Int) Result[Int, String] do
   a = [check(n)?, check(n * 2)?]
-  Ok(length(a))
+  Ok(lists.length(a))
 end
 
 fn count(list: List[Int], n: Int) Int
@@ -63,25 +63,25 @@ fn main() do
   spawn Store() as store
   for i in 1..200000 do
     s = shapes(i)
-    assert(weigh(s) > 0)
-    assert(s == shapes(i))
+    assert.is_true(weigh(s) > 0)
+    assert.is_true(s == shapes(i))
     _ = both(i)
     store ! Add("user #{i % 100}", i)
     if i % 1000 == 0 do
-      assert((store !? Trim()) == 100)
+      assert.is_true((store !? Trim()) == 100)
     end
-    words = split("a b c d", " ") |> map(w => w + "#{i}") |> filter(w => w != "b7")
-    assert(length(join(words, ",")) > 3)
+    words = strings.split("a b c d", " ") |> lists.map(w => w + "#{i}") |> lists.filter(w => w != "b7")
+    assert.is_true(strings.length(lists.join(words, ",")) > 3)
     m = {"a": [i], "b": [i, i]}
     for key, value in m do
       if key == "b" do
         break
       end
-      assert(length(value) == 1)
+      assert.is_true(lists.length(value) == 1)
     end
   end
-  big = map(1..100000, x => [x, x])
-  assert(length(big) == 100000)
-  assert(count(1..1000000, 0) == 1000000)
-  print("done", store !? Recent())
+  big = lists.map(1..100000, x => [x, x])
+  assert.is_true(lists.length(big) == 100000)
+  assert.is_true(count(1..1000000, 0) == 1000000)
+  io.print("done", store !? Recent())
 end

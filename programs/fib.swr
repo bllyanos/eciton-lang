@@ -7,5 +7,5 @@ fn fib(n: Int) Int do
 end
 
 fn main() do
-  print(fib(38))
+  io.print(fib(38))
 end

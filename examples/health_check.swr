@@ -4,10 +4,10 @@ pub server HealthChecker do
   state watched: List[String] = []
 
   cast Watch(url: String) do
-    next watched = append(watched, url)
+    next watched = lists.append(watched, url)
   end
 
-  call Report() List[String], do: watched |> map(check)
+  call Report() List[String], do: watched |> lists.map(check)
 end
 
 pub supervisor App do
@@ -16,7 +16,7 @@ pub supervisor App do
 end
 
 fn check(url: String) String do
-  res = http_get(url)
+  res = http.get(url)
   line = "#{url} #{res.status}"
   line
 end
@@ -29,8 +29,8 @@ fn main() do
   checker ! Watch("https://example.com/ready")
   report = checker !? Report()
   for line in report do
-    print(line)
+    io.print(line)
   end
   # The program ends with main, so a service keeps main asleep
-  sleep(infinity)
+  time.sleep(time.infinity)
 end

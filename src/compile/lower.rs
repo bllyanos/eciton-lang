@@ -238,10 +238,8 @@ impl Lowerer {
         let mut c = self.stack.pop().unwrap();
         let kinds = c.taken.iter().map(|v| c.kinds[*v]).collect();
         let closure = if c.is_inner { self.closure(kinds) } else { 0 };
-        // Nobody can look at the library, so a crash in there belongs to whoever called it.
-        let file = if c.file == "prelude.swr" { "" } else { c.file };
         let mut f = Function {
-            name: c.name, file, line: c.line, params: c.params, captures: std::mem::take(&mut c.taken), closure, vars: std::mem::take(&mut c.kinds), ret, body,
+            name: c.name, file: c.file, line: c.line, params: c.params, captures: std::mem::take(&mut c.taken), closure, vars: std::mem::take(&mut c.kinds), ret, body,
         };
         tree::find_last_uses(&mut f, c.state.len());
         self.functions[c.at] = Some(f);

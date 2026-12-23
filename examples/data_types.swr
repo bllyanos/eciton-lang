@@ -29,16 +29,16 @@ fn describe(Voucher(name:, ..)), do: "voucher #{name}"
 
 fn main() do
   first = Ticket(id: TicketId(7), guest: "Ada")
-  print("Ticket:", first.id, first.guest, first.seats)
+  io.print("Ticket:", first.id, first.guest, first.seats)
   same = Ticket(id: TicketId(7), guest: "Ada")
-  print("Equal:", first == same)
+  io.print("Equal:", first == same)
   second = first with (seats: 4)
-  print("Seats:", second.seats)
-  print("Smaller:", same.seats < second.seats)
+  io.print("Seats:", second.seats)
+  io.print("Smaller:", same.seats < second.seats)
   Ticket(guest:, seats:, ..) = second
-  print("Taken apart:", guest, seats)
-  print("Paid with", describe(Cash))
+  io.print("Taken apart:", guest, seats)
+  io.print("Paid with", describe(Cash))
   card = Card(name: "Visa")
-  print("Paid with", describe(ByCard(card:)))
-  print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
+  io.print("Paid with", describe(ByCard(card:)))
+  io.print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
 end

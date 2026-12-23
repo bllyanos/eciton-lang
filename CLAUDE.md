@@ -38,7 +38,8 @@ Always use `--release`, for tests too.
 | --- | --- |
 | `src/main.rs` | the command line, and finding projects |
 | `src/syntax/` | text to tree |
-| `src/check/` | modules, types, exhaustive matches. `builtins.rs` has the signatures of the library, `prelude.swr` the part written in swarm |
+| `src/check/` | modules, types, exhaustive matches. `builtins.rs` knows what is odd about the library |
+| `src/library/` | a file for each module of the library: signatures, comments, and what is written in swarm |
 | `src/compile/lower.rs` | one copy of a function for each set of types |
 | `src/compile/tree.rs` | the tree machine code is made of, and last uses |
 | `src/compile/code.rs` | machine code |
@@ -62,6 +63,7 @@ Always use `--release`, for tests too.
 - Stacks start with 128 KB of addresses and go on in one of 16 MB (`grow` and `with_room` in `rt/actors.rs`). A function of the runtime has 32 KB for sure. One that calls itself has to do so inside `with_room`.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
-- A new function of the library needs a signature in `check/builtins.rs`, and code in `rt/library.rs` or `prelude.swr`. One that calls a function of the program belongs in `prelude.swr`, so it can be interrupted.
+- A new function of the library goes into its file in `src/library/`, with a comment above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
+- A function belongs to the module of its first argument (`lists`, `strings`, ...), as `value.name()` looks there. Nothing new goes to the top level.
 - A change to what programs print means new files in `tests/expected`. Look at the difference before accepting it.
 - Every mistake that gets fixed gets a test: `src/check/tests.rs` for messages, `tests/run.rs` for behaviour.

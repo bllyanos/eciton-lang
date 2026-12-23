@@ -23,12 +23,12 @@ fn main() do
   counter = counters("counter:1")
   monitor counter
   counter ! Add(5)
-  print("Total", counter !? Total())
+  io.print("Total", counter !? Total())
   counter ! Add(-1)
   # Whoever monitors an actor is told how it ended
   receive do
-    Down(_, reason) -> print("Down:", reason)
+    Down(_, reason) -> io.print("Down:", reason)
   end
   # It started over with its first state
-  print("Total", counter !? Total())
+  io.print("Total", counter !? Total())
 end

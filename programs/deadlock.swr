@@ -9,5 +9,5 @@ end
 fn main() do
   spawn Pair("b") as pairs("a")
   spawn Pair("a") as pairs("b")
-  print(pairs("a") !? Ask())
+  io.print(pairs("a") !? Ask())
 end

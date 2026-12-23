@@ -1,0 +1,5 @@
+# Whether an actor still runs.
+pub extern fn alive(actor: Address) Bool
+
+# The addresses in a registry.
+pub extern fn registered(names: fn(String) Address) List[Address]

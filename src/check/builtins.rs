@@ -1,74 +1,35 @@
-//! The functions of the language.
+//! The library: the modules every program has, and the few names that need no module.
 
 use super::body::widen;
 use super::call::Arg;
-use super::expr::NO_POSITIONS;
 use super::*;
 
-/// As the spec lists them. Where a type is wider than it looks, `builtin` says what
-/// fits. Those that the prelude has a function for are written in swarm.
+macro_rules! modules {
+    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../library/", $name, ".swr")))),*] };
+}
+
+/// Every one is a file. What stands there as `extern fn` is written in Rust, in
+/// `rt/library.rs`, and the rest in swarm.
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "lists" "maps" "math" "options" "results" "strings" "time"];
+
+/// What has another name in Rust, as names there have no module.
+fn name_in_rust(module: &str, name: Str) -> Str {
+    match (module, name) {
+        ("assert", "is_true") => "assert",
+        ("assert", "equal") => "assert_equal",
+        ("http", "get") => "http_get",
+        ("strings", "from") => "str",
+        _ => name,
+    }
+}
+
+/// What makes a value has the name of a shape or type, and stands on its own like it.
+/// So does `panic`, which ends an actor as `return` ends a function.
 const SIGNATURES: &str = "
-extern fn str[A](value: A) String
-extern fn assert(ok: Bool)
-extern fn assert_equal[A](got: A, want: A)
 extern fn panic[A](message: A)
-extern fn to_float[A](number: A) Float
-extern fn to_int[A](number: A) Int
-extern fn round[A](number: A) Int
-extern fn sqrt(number: Float) Float
-extern fn parse_int(text: String) Option[Int]
-extern fn abs[A](number: A) A
-extern fn min[A](a: A, b: A) A
-extern fn max[A](a: A, b: A) A
-extern fn length[A](list: A) Int
-extern fn is_empty[A](list: A) Bool
-extern fn enumerate[A](list: List[A]) List[(Int, A)]
-extern fn map[A, B](list: List[A], f: fn(A) B) List[B]
-extern fn filter[A](list: List[A], f: fn(A) Bool) List[A]
-extern fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B
-extern fn for_each[A](list: List[A], f: fn(A))
-extern fn sum[A](list: List[A]) A
-extern fn sort[A](list: List[A]) List[A]
-extern fn sort_by[A, B](list: List[A], f: fn(A) B) List[A]
-extern fn sort_with[A, B](list: List[A], keys: List[B]) List[A]
-extern fn reverse[A](list: List[A]) List[A]
-extern fn append[A](list: List[A], item: A) List[A]
-extern fn contains[A, B](list: A, item: B) Bool
-extern fn dict[K, V](pairs: List[(K, V)]) Map[K, V]
-extern fn get[A, K, V](map: A, key: K) Option[V]
-extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
-extern fn remove[K, V](map: Map[K, V], key: K) Map[K, V]
-extern fn has_key[K, V](map: Map[K, V], key: K) Bool
-extern fn keys[K, V](map: Map[K, V]) List[K]
-extern fn values[K, V](map: Map[K, V]) List[V]
-extern fn join[A](list: List[A], separator: String) String
-extern fn split(text: String, separator: String) List[String]
-extern fn trim(text: String) String
-extern fn replace(text: String, old: String, new_text: String) String
-extern fn starts_with(text: String, start: String) Bool
-extern fn upper(text: String) String
-extern fn lower(text: String) String
-extern fn chars(text: String) List[String]
-extern fn bytes(text: String) List[U8]
-extern fn from_bytes(bytes: List[U8]) String
-extern fn is_some[A](option: Option[A]) Bool
-extern fn is_none[A](option: Option[A]) Bool
-extern fn is_ok[A, B](result: Result[A, B]) Bool
-extern fn is_err[A, B](result: Result[A, B]) Bool
-extern fn unwrap[A, B](option: A) B
-extern fn unwrap_or[A, B](option: A, other: B) B
-extern fn unwrap_err[A, B](result: Result[A, B]) B
-extern fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
-extern fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
-extern fn sleep[A](ms: A)
-extern fn alive[A](actor: A) Bool
-extern fn registered[A](names: A) Bool
-extern fn http_get(url: String) Response
-extern fn open(path: String) Result[File, String]
-extern fn read_all(file: File) String
-extern fn read_line(file: File) Option[String]
-extern fn write_line(file: File, line: String)
-extern fn close(file: File)
+extern fn Some[A](value: A) Option[A]
+extern fn Ok[A, B](value: A) Result[A, B]
+extern fn Err[A, B](error: B) Result[A, B]
 extern fn Decimal[A](number: A) Decimal
 extern fn U8[A](number: A) U8
 extern fn U16[A](number: A) U16
@@ -78,14 +39,11 @@ extern fn I8[A](number: A) I8
 extern fn I16[A](number: A) I16
 extern fn I32[A](number: A) I32
 extern fn I64[A](number: A) I64
-extern fn Some[A](value: A) Option[A]
-extern fn Ok[A, B](value: A) Result[A, B]
-extern fn Err[A, B](error: B) Result[A, B]
 ";
 
 /// How one of them is used.
 pub fn shown(name: &str) -> String {
-    if name == "print" { return "fn print(values, ...)".into() }
+    if name == "infinity" { return "infinity: Infinity".into() }
     let own = |l: &&str| l.strip_prefix("extern fn ").and_then(|l| l.strip_prefix(name)).is_some_and(|l| l.starts_with(['(', '[']));
     SIGNATURES.lines().find(own).map_or(name.into(), |l| l["extern ".len()..].into())
 }
@@ -95,6 +53,35 @@ pub struct Builtin {
     types: Vec<Ref<TypeParam>>,
     pub params: Vec<(Str, Ty)>,
     ret: Ty,
+}
+
+/// The module that has the functions for a kind of value, so `list.length()` works.
+pub fn home(t: Ty) -> Option<&'static str> {
+    Some(match t.head() {
+        Head::Text => "strings",
+        Head::List => "lists",
+        Head::Map => "maps",
+        Head::Option => "options",
+        Head::Result => "results",
+        Head::File => "files",
+        Head::Address(_) => "actors",
+        _ if t.is_number() => "math",
+        _ => return None,
+    })
+}
+
+/// What was, or is elsewhere, a function without a module.
+fn moved(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "str" | "to_string" => "strings.from",
+        "dict" => "maps.from",
+        "assert_equal" => "assert.equal",
+        "http_get" => "http.get",
+        "println" | "puts" => "io.print",
+        "len" => "lists.length",
+        "infinity" => "time.infinity",
+        _ => return None,
+    })
 }
 
 impl Checker {
@@ -107,28 +94,47 @@ impl Checker {
         }).collect()
     }
 
-    /// Whether this is a function of the language, print included.
-    pub fn is_builtin(&self, name: &str) -> bool {
-        name == "print" || self.builtins.contains_key(name) && (name != "sort_with" || self.m == self.prelude)
+    pub fn library(&self, name: &str) -> Option<Ref<Module>> {
+        self.modules.iter().copied().find(|m| m.is_library && m.name == name)
     }
 
+    /// Declares a function of the library that is written in Rust.
+    pub fn declare_extern(&mut self, f: &'static syntax::Fn) {
+        let m = self.m;
+        let f = Ref::new(Func { in_rust: Some(name_in_rust(m.name, f.name)), ..self.signature(f) });
+        m.funcs.borrow_mut().entry(f.name).or_default().push(f);
+        m.all_funcs.borrow_mut().push(f);
+    }
+
+    /// Where to look for a name that has no module in front of it.
+    pub fn moved_to(&self, name: &str) -> Option<String> {
+        if let Some(to) = moved(name) { return Some(format!("`{name}` is called `{to}`")) }
+        let has = |m: &Ref<Module>| m.funcs.borrow().get(name).is_some_and(|all| all[0].is_pub);
+        let all: Vec<Str> = self.modules.iter().filter(|m| m.is_library && has(m)).map(|m| m.name).collect();
+        let (last, first) = all.split_last()?;
+        Some(if first.is_empty() {
+            format!("`{name}` belongs to module `{last}`: write `{last}.{name}`")
+        } else {
+            format!("`{name}` belongs to the modules {} and {last}: write `{last}.{name}`, for example", first.join(", "))
+        })
+    }
+
+    /// Says that a name hides a module, if that explains a mistake.
+    pub fn hides(&self, object: N, name: &str) -> String {
+        let Syntax::Name(module) = object.kind else { return String::new() };
+        match self.library(module).filter(|m| m.funcs.borrow().contains_key(name)) {
+            Some(_) => format!(". `{module}` is a value here and hides the module `{module}`, so give it another name"),
+            None => String::new(),
+        }
+    }
+
+    pub fn is_builtin(&self, name: &str) -> bool {
+        self.builtins.contains_key(name)
+    }
+
+    /// Calls something that needs no module.
     pub fn builtin(&mut self, name: Str, mut args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
         self.mark(loc, name, Thing::Builtin(name));
-        if name == "print" {
-            let args = args.into_iter().map(|a| self.arg(a, None)).collect();
-            return Expr { loc, ty: basic(Head::Unit), kind: Kind::Builtin(name, args) };
-        }
-        if let (1, Some(Arg::Node(n))) = (args.len(), args.first()) {
-            if name == "registered" {
-                let registry = match &n.kind { Syntax::Name(name) => self.registry(name), _ => None };
-                let Some(r) = registry else { return self.report(loc, "`registered` needs a registry") };
-                return Expr { loc, ty: list_of(basic(Head::Address(r.holds))), kind: Kind::Registered(r) };
-            }
-            if name == "alive" {
-                let who = self.address(n, "`alive` works on");
-                return Expr { loc, ty: basic(Head::Bool), kind: Kind::Builtin(name, vec![who]) };
-            }
-        }
         let b = self.builtins[name].clone();
         let types: Vec<Ty> = b.types.iter().map(|_| self.fresh()).collect();
         // Some(1) is an Option[Float] where that is wanted.
@@ -145,102 +151,73 @@ impl Checker {
         }
         let names: Vec<Str> = b.params.iter().map(|p| p.0).collect();
         let wants: Vec<Ty> = b.params.iter().map(|p| p.1.fill(&b.types, &types)).collect();
-        let Some(mut args) = self.args(name, &names, &wants, args, loc) else { return self.nothing(loc) };
-        if args.iter().any(|a| a.ty.is(Head::Invalid)) { return self.nothing(loc) }
-        let mut ty = b.ret.fill(&b.types, &types);
-        if let Err(e) = self.look_closer(name, &mut args, &mut ty, &types, loc) { return e }
+        let Some(args) = self.args(name, &names, &wants, args, loc) else { return self.nothing(loc) };
         let first = args[0].ty.now();
-        let kind = match name {
-            "unwrap" | "unwrap_or" => {
-                let written = match (name, first.head) {
-                    ("unwrap", Head::Option) => "unwrap_option",
-                    ("unwrap", _) => "unwrap_result",
-                    (_, Head::Option) => "unwrap_or_option",
-                    _ => "unwrap_or_result",
-                };
-                Kind::Call(self.in_prelude(written).unwrap(), first.args.clone(), args)
-            }
-            _ => match self.in_prelude(name) {
-                Some(f) => Kind::Call(f, types, args),
-                None => Kind::Builtin(name, args),
-            },
-        };
-        Expr { loc, ty, kind }
-    }
-
-    fn in_prelude(&self, name: &str) -> Option<Ref<Func>> {
-        self.prelude.funcs.borrow().get(name).map(|all| all[0])
-    }
-
-    /// Checks what a signature cannot say.
-    fn look_closer(&mut self, name: Str, args: &mut [Expr], ty: &mut Ty, types: &[Ty], loc: Loc) -> Result<(), Expr> {
-        let first = args[0].ty.now();
-        macro_rules! refuse { ($($t:tt)*) => { return Err(self.report(loc, format!($($t)*))) } }
-        if matches!(name, "length" | "is_empty" | "contains" | "get" | "unwrap" | "unwrap_or") && self.is_a_riddle(&args[0]) {
-            return Err(self.nothing(loc));
+        if first.is(Head::Invalid) { return self.nothing(loc) }
+        if name == "Decimal" && first.head != Head::Text && !first.is_whole() {
+            return self.report(loc, format!("Decimal takes a text or a whole number, not {first}"));
         }
-        let mut fit = |c: &mut Self, i: usize, want: Ty, what: &str| {
-            let e = std::mem::replace(&mut args[i], c.nothing(loc));
-            args[i] = c.fit(e, want, what);
-        };
-        match (name, first.head) {
-            ("panic", _) => *ty = basic(Head::Never),
-            ("assert_equal", _) => self.needs_equality(loc, first, "what `assert_equal` looks at"),
-            ("to_float" | "to_int" | "round", head) => {
-                if !first.is_number() || name == "round" && matches!(head, Head::Sized(_)) { refuse!("`{name}` works on numbers, got {first}") }
-                if name != "to_float" { first.fix(); }
+        if Size::named(name).is_some() && !first.is_whole() { return self.report(loc, format!("{name} takes a whole number, not {first}")) }
+        let ty = if name == "panic" { basic(Head::Never) } else { b.ret.fill(&b.types, &types) };
+        Expr { loc, ty, kind: Kind::Builtin(name, args) }
+    }
+
+    /// Calls a function that is written in Rust, if its signature cannot say what it
+    /// takes. Else it gives the arguments back.
+    pub fn call_odd(&mut self, name: Str, mut args: Vec<Arg>, loc: Loc) -> Result<Expr, Vec<Arg>> {
+        let made = |head, args| Ok(Expr { loc, ty: basic(head), kind: Kind::Builtin(name, args) });
+        match (name, args.len()) {
+            ("print", _) => {
+                let args = args.into_iter().map(|a| self.arg(a, None)).collect();
+                made(Head::Unit, args)
             }
-            ("abs", _) => self.needs(name, first, Ability::Num, loc),
-            ("min" | "max", _) => {
-                let [a, b] = args else { unreachable!() };
-                if !self.alike(a, b, loc) { refuse!("cannot compare {first} with {}", b.ty) }
-                *ty = a.ty;
-                self.needs(name, a.ty, Ability::Ord, loc);
+            ("registered", 1) => {
+                let registry = match &args[0] {
+                    Arg::Node(syntax::Node { kind: Syntax::Name(name), loc }) => self.registry(name).inspect(|r| self.mark(*loc, name, Thing::Registry(*r))),
+                    _ => None,
+                };
+                let Some(r) = registry else { return Ok(self.report(loc, "`registered` needs a registry")) };
+                Ok(Expr { loc, ty: list_of(basic(Head::Address(r.holds))), kind: Kind::Registered(r) })
             }
-            ("sum", _) => {
-                if ty.is_unknown() { fits(ty, self.fresh_number()); }
-                self.needs(name, ty, Ability::Num, loc);
+            ("alive", 1) => {
+                let who = self.arg(args.remove(0), None);
+                let who = self.leads_to(who, "`alive` works on");
+                made(Head::Bool, vec![who])
             }
-            ("sort", _) => self.needs(name, first.args[0], Ability::Ord, loc),
-            ("sort_by", _) => self.needs(name, types[1], Ability::Ord, loc),
-            ("length" | "is_empty", Head::List | Head::Map | Head::Text) => {}
-            ("length" | "is_empty", _) => refuse!("{first} has no length"),
-            ("contains", Head::List) => {
-                fit(self, 1, first.args[0], "`contains`");
-                self.needs_equality(loc, first.args[0], "what `contains` looks for");
+            ("sleep", 1) => {
+                let time = self.arg(args.remove(0), None);
+                let time = self.time(time);
+                made(Head::Unit, vec![time])
             }
-            ("contains", Head::Text) => fit(self, 1, first, "`contains`"),
-            ("contains", _) => refuse!("cannot search in {first}"),
-            ("get", Head::List) => {
-                fit(self, 1, basic(Head::Int), "`get`");
-                *ty = of(Head::Option, vec![first.args[0]]);
+            ("min" | "max", 2) => {
+                let mut a = self.arg(args.remove(0), None);
+                let mut b = self.arg(args.remove(0), None);
+                if a.ty.is(Head::Invalid) || b.ty.is(Head::Invalid) { return Ok(self.nothing(loc)) }
+                let before = self.errors.len();
+                if !self.alike(&mut a, &mut b, loc) {
+                    if self.errors.len() == before { self.report(loc, format!("cannot compare {} with {}", a.ty, b.ty)); }
+                    return Ok(self.nothing(loc));
+                }
+                let ty = a.ty;
+                self.needs(name, ty, Ability::Ord, loc);
+                Ok(Expr { loc, ty, kind: Kind::Builtin(name, vec![a, b]) })
             }
-            ("get", Head::Map) => {
-                fit(self, 1, first.args[0], "`get`");
-                *ty = of(Head::Option, vec![first.args[1]]);
-            }
-            ("get", Head::Text) => refuse!("{NO_POSITIONS}"),
-            ("get", _) => refuse!("cannot index {first}"),
-            ("dict" | "put", _) => self.needs_equality(loc, types[0], "a key"),
-            ("unwrap" | "unwrap_or", Head::Option | Head::Result) => {
-                *ty = first.args[0];
-                if name == "unwrap_or" { fit(self, 1, first.args[0], "the other value in `unwrap_or`") }
-            }
-            ("unwrap" | "unwrap_or", _) => refuse!("cannot unwrap {first}"),
-            ("sleep", head) if head != Head::Infinity && !fits(basic(Head::Int), first) => {
-                refuse!("a time is a whole number of milliseconds, not {first}")
-            }
-            ("Decimal", head) if head != Head::Text && !first.is_whole() => refuse!("Decimal takes a text or a whole number, not {first}"),
-            _ if Size::named(name).is_some() && !first.is_whole() => refuse!("{name} takes a whole number, not {first}"),
+            _ => Err(args),
+        }
+    }
+
+    /// Checks what the signature of a function in Rust cannot say. ty is what it gives.
+    pub fn look_closer(&mut self, name: Str, args: &[Expr], ty: Ty, loc: Loc) {
+        let Some(first) = args.first().map(|a| a.ty.now()) else { return };
+        match name {
+            "assert_equal" => self.needs_equality(loc, first, "what `equal` looks at"),
+            "to_int" => { first.fix(); }
+            "round" if matches!(first.head, Head::Sized(_)) => { self.report(loc, format!("`round` works on numbers with a decimal point, not {first}")); }
+            "round" => { first.fix(); }
+            "sum" if ty.is_unknown() => { fits(ty, self.fresh_number()); }
+            "contains" if first.head == Head::List => self.needs_equality(loc, first.args[0], "what `contains` looks for"),
             _ => {}
         }
-        Ok(())
-    }
-
-    /// Reports a value whose type nothing says.
-    fn is_a_riddle(&mut self, e: &Expr) -> bool {
-        if let Some(message) = riddle(e) { self.report(e.loc, message); }
-        e.ty.is_unknown()
     }
 
     fn needs(&mut self, name: Str, t: Ty, ability: Ability, loc: Loc) {
@@ -248,7 +225,7 @@ impl Checker {
             if t.can(ability) { return }
             c.report(loc, match t.head() {
                 Head::Param(p) => format!("`{0}` can be any type, so `{name}` may not work on it. Ask for it in the signature: {0}: {ability}", p.name),
-                _ => format!("`{name}` needs values that can {}, not {t}", ability.does()),
+                _ => format!("`{name}` needs a type that can {}, and {t} cannot", ability.does()),
             });
         });
     }

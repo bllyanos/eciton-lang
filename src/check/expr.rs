@@ -4,7 +4,7 @@ use super::body::{widen, OfActor};
 use super::call::{nodes, Arg};
 use super::*;
 
-pub const NO_POSITIONS: &str = "a String has no positions in swarm. chars(text) makes a list of its characters";
+pub const NO_POSITIONS: &str = "a String has no positions in swarm. strings.chars(text) makes a list of its characters";
 
 impl Checker {
     /// Checks an expression or a statement. want is only a hint: it says what a function
@@ -81,7 +81,7 @@ impl Checker {
             Syntax::Let(l) => self.let_be(l, loc),
             Syntax::Assign(_, value) => {
                 self.value(value, None);
-                self.report(loc, "nothing can be changed in swarm. `with` makes a new value with another field, and `put` a new map")
+                self.report(loc, "nothing can be changed in swarm. `with` makes a new value with another field, and `maps.put` a new map")
             }
             Syntax::Return(value) => self.leaves(*value, loc),
             Syntax::Defer(value) => {
@@ -288,7 +288,7 @@ impl Checker {
         if fits(s, t) { return true }
         if s.is_number() && t.is_number() {
             let has = |head| s.is(head) || t.is(head);
-            let to = if has(Head::Float) { "to_float" } else if has(Head::Decimal) { "Decimal" } else { "to_int" };
+            let to = if has(Head::Float) { "math.to_float" } else if has(Head::Decimal) { "Decimal" } else { "math.to_int" };
             self.report(loc, format!("{s} and {t} do not mix by themselves. Convert one of them, as in {to}(...)"));
         }
         false
@@ -338,7 +338,7 @@ impl Checker {
         if !(is_order && is_mixed) && !self.alike(&mut left, &mut right, loc) {
             if self.errors.len() > before { return self.nothing(loc) }
             if is_order { return self.report(loc, format!("cannot compare {x} with {y}")) }
-            let hint = if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with str(...)" } else { "" };
+            let hint = if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
             return self.report(loc, format!("cannot apply `{op}` to {x} and {y}{hint}"));
         }
         let t = left.ty.now();
@@ -364,14 +364,14 @@ impl Checker {
         let ret = ret.now();
         if ret.head != t.head && ret.head != Head::Invalid {
             let (what, needs) = if is_result { ("the error", "a Result") } else { ("None", "an Option") };
-            let hint = if !is_result && ret.head == Head::Result { ". `ok_or` turns an Option into a Result" } else { "" };
+            let hint = if !is_result && ret.head == Head::Result { ". `options.ok_or` turns an Option into a Result" } else { "" };
             let back = if ret.head == Head::Unit { "nothing".into() } else { ret.to_string() };
             return self.report(loc, format!("`?` leaves {name} with {what}, so {name} has to return {needs}, not {back}{hint}"));
         }
         if is_result && ret.head == Head::Result {
             let (x, y) = (ret.args[1].to_string(), t.args[1].to_string());
             if !fits(ret.args[1], t.args[1]) {
-                return self.report(loc, format!("{name} fails with {x}, but this fails with {y}. Turn one into the other with map_err"));
+                return self.report(loc, format!("{name} fails with {x}, but this fails with {y}. Turn one into the other with results.map_err"));
             }
         }
         Expr { loc, ty: t.args[0], kind: Kind::Try(Box::new(e), ret) }
@@ -404,7 +404,7 @@ impl Checker {
 
     pub fn field_of(&mut self, object: Expr, name: Str, loc: Loc) -> Expr {
         let t = object.ty.now();
-        if is_here(name) { self.offer_fields(t) }
+        if is_here(name) { self.offer_members(t) }
         let ty = match (t.head, name) {
             (Head::Invalid | Head::Never, _) => return object,
             (Head::Address(_), "name") => basic(Head::Text),
@@ -454,7 +454,8 @@ impl Checker {
         if self.b.find(name).is_some() || self.m.funcs.borrow().contains_key(name) || self.m.globals.borrow().contains_key(name) || self.of_actor(name).is_some() {
             return None;
         }
-        let m = self.m.imports.borrow().get(name).copied()?;
+        let m = self.m.imports.borrow().get(name).copied();
+        let m = m.or_else(|| self.library(name))?;
         self.mark(n.loc, name, Thing::Module(m));
         Some(m)
     }
@@ -488,6 +489,10 @@ impl Checker {
     /// What a name outside functions stands for. m is the module in front of it.
     pub fn named(&mut self, m: Option<Ref<Module>>, name: Str, loc: Loc, want: Option<Ty>) -> Expr {
         let within = m.unwrap_or(self.m);
+        if within.is_library && within.name == "time" && name == "infinity" {
+            self.mark(loc, name, Thing::Builtin("infinity"));
+            return Expr { loc, ty: basic(Head::Infinity), kind: Kind::Nothing };
+        }
         let global = within.globals.borrow().get(name).copied();
         if let Some(g) = global {
             self.mark(loc, name, Thing::Global(g, within));
@@ -509,6 +514,7 @@ impl Checker {
                 }
             }
             if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
+            if f.in_rust.is_some() { return self.as_function(f.params.len(), loc, want, |c, args| c.call_named(m, name, args, loc, None)) }
             self.mark(loc, name, Thing::Func(f));
             self.b.f.calls.borrow_mut().insert(f);
             let types = self.instance(f, loc);
@@ -527,8 +533,6 @@ impl Checker {
         if let Some(m) = m.filter(|_| is_here(name)) { self.offer_module(m, true) }
         if let Some(m) = m { return self.report(loc, format!("module `{}` has no `{name}`", m.name)) }
         if let Some(r) = self.registry(name) { return self.as_function(1, loc, want, |c, args| c.address_at(r, args, loc)) }
-        if name == "infinity" { return Expr { loc, ty: basic(Head::Infinity), kind: Kind::Nothing } }
-        if name == "print" { return self.report(loc, "`print` takes any number of arguments, so it is no value. Write `x => print(x)`") }
         if self.is_builtin(name) {
             let n = self.builtins[name].params.len();
             return self.as_function(n, loc, want, |c, args| c.builtin(name, args, loc, None));
@@ -539,7 +543,7 @@ impl Checker {
     pub fn undefined(&mut self, name: Str, loc: Loc) -> Expr {
         if is_here(name) { self.offer_names() }
         let owner = self.modules.iter().copied().find(|m| {
-            *m != self.m && *m != self.prelude && (m.funcs.borrow().contains_key(name) || m.globals.borrow().contains_key(name)
+            *m != self.m && !m.is_library && (m.funcs.borrow().contains_key(name) || m.globals.borrow().contains_key(name)
                 || m.shapes.borrow().contains_key(name) || m.actors.borrow().contains_key(name))
         });
         let message = if let Some(m) = owner {
@@ -547,6 +551,10 @@ impl Checker {
             if is_imported { format!("`{name}` belongs to module `{0}`: write `{0}.{name}`", m.name) } else { format!("`{name}` belongs to module `{}` and is not imported here", m.name) }
         } else if self.m.actors.borrow().contains_key(name) {
             format!("`{name}` is an actor: start it with spawn")
+        } else if self.library(name).is_some() {
+            format!("`{name}` is a module: write `{name}.` and one of its functions")
+        } else if let Some(hint) = self.moved_to(name) {
+            hint
         } else if let Some(hint) = syntax::foreign_hint(name) {
             format!("`{name}` is not a word in swarm: {hint}")
         } else {

@@ -39,8 +39,8 @@ fn main() do
   workers("dive") ! Dive()
   workers("grow") ! Grow()
   for i in 1..3 do
-    print("calm says", workers("calm") !? Double(i))
+    io.print("calm says", workers("calm") !? Double(i))
   end
-  print("dive again", workers("dive") !? Double(10))
-  print("grow again", workers("grow") !? Double(20))
+  io.print("dive again", workers("dive") !? Double(10))
+  io.print("grow again", workers("grow") !? Double(20))
 end

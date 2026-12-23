@@ -67,7 +67,6 @@ struct Checker {
     registries: Vec<Ref<Registry>>,
     constants: Vec<Constant>,
     tests: Vec<Ref<Func>>,
-    prelude: Ref<Module>, // the part of the library that is written in swarm
     builtins: HashMap<Str, builtins::Builtin>,
     marks: RefCell<Vec<Mark>>,
     offers: Vec<(Str, Thing)>,
@@ -101,11 +100,11 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
         None => None,
     };
     for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere)?.is_test.set(true) }
-    let prelude = Ref::new(module::read("prelude", include_str!("prelude.swr"))?);
-    l.order.push(prelude);
+    l.order.extend(module::library());
+    let first = l.order[0];
     let mut c = Checker {
-        errors: vec![], warnings: vec![], modules: l.order, registries: vec![], constants: vec![], tests: vec![], prelude,
-        builtins: HashMap::new(), marks: Default::default(), offers: vec![], m: prelude, b: Body::new(Ref::new(new_func("", prelude, nowhere))),
+        errors: vec![], warnings: vec![], modules: l.order, registries: vec![], constants: vec![], tests: vec![],
+        builtins: HashMap::new(), marks: Default::default(), offers: vec![], m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
     };
     c.builtins = c.read_builtins();
     let main = c.run(main, project.is_part);
@@ -119,7 +118,7 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
 /// Something that runs, without parameters and without a value.
 fn new_func(name: Str, module: Ref<Module>, loc: Loc) -> Func {
     Func {
-        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None,
+        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None, in_rust: None,
         calls: Default::default(), reads: Default::default(),
     }
 }
@@ -170,7 +169,7 @@ impl Checker {
         for m in self.modules.clone() {
             self.m = m;
             let funcs = m.all_funcs.borrow().clone();
-            for f in funcs { self.function(f, None, &f.node.unwrap().body) }
+            for f in funcs.into_iter().filter(|f| f.in_rust.is_none()) { self.function(f, None, &f.node.unwrap().body) }
         }
         self.each(|c, n| match &n.kind {
             Syntax::Server(s) => if let Some(a) = c.own_actor(s.name, n) { c.server(a, s) },
@@ -384,6 +383,7 @@ impl Checker {
                 if let Some(other) = found { self.mark(loc, name, Thing::Module(other)) }
             }
             Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) => {}
+            Syntax::Extern(f) if m.is_library => self.declare_extern(f),
             Syntax::Extern(_) => { self.report(loc, "this prototype cannot call C yet"); }
             Syntax::Fn(f) => {
                 let f = Ref::new(self.signature(f));
@@ -476,7 +476,7 @@ impl Checker {
 
     fn check_registries(&mut self) {
         for r in self.registries.clone() {
-            for m in self.modules.clone() {
+            for m in self.modules.clone().into_iter().filter(|m| !m.is_library) {
                 if m.funcs.borrow().contains_key(r.name) || m.globals.borrow().contains_key(r.name) {
                     self.m = m;
                     self.report(r.loc, format!("`{}` is a registry and something else as well", r.name));
@@ -499,7 +499,7 @@ impl Checker {
             if is_imported && is_pub {
                 if found.is_some() { return Err(self.report(loc, format!("`{what}` could come from more than one module"))) }
                 found = Some(x);
-            } else if m != self.prelude && (is_imported || hidden.is_none()) {
+            } else if is_imported || hidden.is_none() {
                 hidden = Some((m.name, is_imported));
             }
         }

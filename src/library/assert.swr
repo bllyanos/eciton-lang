@@ -1,0 +1,5 @@
+# Crashes if it is false.
+pub extern fn is_true(ok: Bool)
+
+# Crashes if the values differ.
+pub extern fn equal[A](got: A, want: A)

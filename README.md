@@ -15,13 +15,30 @@ cargo test --release
 `--time` shows how long it took and how much memory it used, `--ir` what Cranelift is
 given, and `swarm parse --json` the tree of a file.
 
+## The library
+
+Every function stands in a module, and the modules are always there without an import:
+`actors`, `assert`, `files`, `http`, `io`, `lists`, `maps`, `math`, `options`, `results`,
+`strings` and `time`. Their files in `src/library/` say what is in them.
+
+```swarm
+fn main() do
+  ["b", "a"] |> lists.sort |> lists.map(strings.upper) |> io.print
+  io.print([3, 1].sort().length())   # a value finds the module of its type
+end
+```
+
+Only `panic` and what makes a value need no module: `Some`, `None`, `Ok`, `Err`,
+`Decimal` and the sizes of numbers, like `U8`.
+
 ## Where things are
 
 - `swarm-spec.md`: the language, exported from PL Studio
 - `examples/`: sample programs, and `examples/project` is one with several files
 - `programs/`: programs that try out the runtime
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
-- `src/check/`: modules, types, and whether every case is covered. `prelude.swr` is the part of the library that is written in swarm
+- `src/check/`: modules, types, and whether every case is covered.
+- `src/library/`: the library, with a file for each module
 - `src/compile/`: one copy of a function for each set of types, last uses, machine code
 - `src/rt/`: the runtime
 - `src/lsp.rs`, `editors/`: help in editors, see `editors/README.md`

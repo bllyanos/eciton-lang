@@ -109,7 +109,7 @@ fn main() do
   for i in 1..{count} do
     spawn Idle(i)
   end
-  sleep(1)
+  time.sleep(1)
 end
 ");
         let ran = run_code(&format!("idle{count}"), &code);
@@ -139,8 +139,8 @@ fn main() do
     spawn spin(0)
     spawn loops()
   end
-  sleep(20)
-  print(\"still here\")
+  time.sleep(20)
+  io.print(\"still here\")
 end
 ");
     assert_eq!((ran.code, ran.out.as_str()), (0, "still here\n"), "{}", ran.err);
@@ -149,14 +149,14 @@ end
 #[test]
 fn survives_large_programs() {
     let sum = vec!["x"; 20_000].join(" + ");
-    let ran = run_code("sum", &format!("fn main() do\n  x = 1\n  print({sum})\nend\n"));
+    let ran = run_code("sum", &format!("fn main() do\n  x = 1\n  io.print({sum})\nend\n"));
     assert_eq!((ran.code, ran.out.as_str()), (0, "20000\n"), "{}", ran.err);
 }
 
 #[test]
 fn sees_that_types_never_end() {
     let grow = |arg: &str| format!("fn grow[A](x: A, n: Int) do\n  if n > 0 do\n    grow({arg}, n - 1)\n  end\nend\nfn main() do\n  grow(1, 3)\nend\n");
-    let nest = "struct Nest[A] do\n  value: A\n  later: Option[Nest[List[A]]]\nend\nfn main() do\n  print(Nest(value: 1, later: None).value)\nend\n";
+    let nest = "struct Nest[A] do\n  value: A\n  later: Option[Nest[List[A]]]\nend\nfn main() do\n  io.print(Nest(value: 1, later: None).value)\nend\n";
     for (name, code) in [("list", grow("[x]")), ("pair", grow("(x, x)")), ("nest", nest.into())] {
         let ran = run_code(name, &code);
         assert!(ran.code == 1 && ran.err.contains("needs itself with ever new types"), "{name}: {}", ran.err);

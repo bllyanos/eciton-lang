@@ -143,8 +143,8 @@ fn main() do
   counter ! Add(user.age)
   sum = counter !? Total()
   match Circle(radius: 1.5) do
-    Circle(radius: r) -> print(r, sum, user.name)
-    Dot -> print("dot")
+    Circle(radius: r) -> io.print(r, sum, user.name)
+    Dot -> io.print("dot")
   end
 end
 "#;
@@ -163,7 +163,7 @@ fn hidden() Int, do: 1
 
 fn files() -> [(&'static str, &'static str); 4] {
     [("swarm.toml", "[package]\nname = \"hello\"\n"), ("src/main.swr", MAIN), ("src/users.swr", USERS),
-        ("tests/users_test.swr", "import hello.users\n\ntest \"age\" do\n  assert_equal(users.find(\"a\", 2).age, 2)\nend\n")]
+        ("tests/users_test.swr", "import hello.users\n\ntest \"age\" do\n  assert.equal(users.find(\"a\", 2).age, 2)\nend\n")]
 }
 
 #[test]
@@ -186,8 +186,8 @@ fn knows_every_name() {
         (12, 25, "n: Int", ("main.swr", 11, 11)),
         (9, 22, "first: Int", ("main.swr", 8, 15)),
         (23, 10, "Circle(radius: Float)\n# a shape of Shape", ("main.swr", 5, 13)),
-        (24, 32, "r: Float", ("main.swr", 24, 19)),
-        (24, 26, "fn print(values, ...)", ("", 0, 0)),
+        (24, 35, "r: Float", ("main.swr", 24, 19)),
+        (24, 29, "fn print(values, ...)\n\nWrites its arguments on one line, with spaces between them.", ("", 0, 0)),
         (18, 0, "", ("", 0, 0)),
     ];
     for (line, col, show, (file, to, at)) in cases {
@@ -229,13 +229,18 @@ fn offers_what_fits() {
     let has = |list: &[String], name: &str| list.iter().any(|l| l == name);
     e.change("src/main.swr", &with("users."));
     assert_eq!(e.offers("src/main.swr", 22, 8), ["User", "find"]);
-    e.change("src/main.swr", &with("print(user.a)"));
-    assert_eq!(e.offers("src/main.swr", 22, 14), ["age", "name"]);
+    e.change("src/main.swr", &with("io.print(user.a)"));
+    assert_eq!(e.offers("src/main.swr", 22, 17), ["age", "name"]);
+    e.change("src/main.swr", &with("time."));
+    assert_eq!(e.offers("src/main.swr", 22, 7), ["infinity", "sleep"]);
+    e.change("src/main.swr", &with("io.print(user.name.up)"));
+    let list = e.offers("src/main.swr", 22, 22);
+    assert!(has(&list, "upper") && !has(&list, "sort"), "{list:?}");
     e.change("src/main.swr", &with("counter ! "));
     assert!(has(&e.offers("src/main.swr", 22, 12), "Add"));
     e.change("src/main.swr", &with("x = us"));
     let list = e.offers("src/main.swr", 22, 8);
-    assert!(["user", "users", "counter", "LIMIT", "main", "print", "Circle", "match"].iter().all(|n| has(&list, n)), "{list:?}");
+    assert!(["user", "users", "counter", "LIMIT", "main", "io", "panic", "Circle", "match"].iter().all(|n| has(&list, n)), "{list:?}");
     assert!(!has(&list, "total") && !has(&list, "swarm_is_here"));
     // Nothing fits after this, but the names of the file are known from before.
     e.change("src/main.swr", &with("x = = us"));

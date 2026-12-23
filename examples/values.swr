@@ -18,28 +18,28 @@ end
 
 ## What a file says. It is closed again in any case
 fn read_note(path: String) Result[String, String] do
-  file = open(path)?
-  defer close(file)
-  Ok(read_all(file))
+  file = files.open(path)?
+  defer files.close(file)
+  Ok(files.read_all(file))
 end
 
 fn main() do
-  print("7 / 2 =", 7 / 2)
-  print("-7 % 2 =", -7 % 2)
-  print("0.1 + 0.2 =", Decimal("0.1") + Decimal("0.2"))
+  io.print("7 / 2 =", 7 / 2)
+  io.print("-7 % 2 =", -7 % 2)
+  io.print("0.1 + 0.2 =", Decimal("0.1") + Decimal("0.2"))
   hours = 3
-  print("Pay:", hours * 12.5)
-  print("One byte:", U8(250) + 5)
+  io.print("Pay:", hours * 12.5)
+  io.print("One byte:", U8(250) + 5)
   greeting = "Zoë 👋🏽"
-  print("Characters:", length(greeting), "First:", chars(greeting)[0])
-  print("Joined:", "tea" + "pot")
-  print("Bytes:", length(bytes("Noël")))
+  io.print("Characters:", strings.length(greeting), "First:", strings.chars(greeting)[0])
+  io.print("Joined:", "tea" + "pot")
+  io.print("Bytes:", lists.length(strings.bytes("Noël")))
   stock = {"tea": 3, "jam": 0}
-  print("Tea:", stock["tea"], "Milk:", has_key(stock, "milk"))
+  io.print("Tea:", stock["tea"], "Milk:", maps.has_key(stock, "milk"))
   tea = Item(name: "tea", price: 4)
-  print(price_tag(tea, "$"))
+  io.print(price_tag(tea, "$"))
   sale = tea with (price: 3)
-  print(price_tag(sale, "€"))
-  print("Larger:", larger(3, 5))
-  print("Note:", read_note("notes.txt").unwrap_or("none"))
+  io.print(price_tag(sale, "€"))
+  io.print("Larger:", larger(3, 5))
+  io.print("Note:", read_note("notes.txt").unwrap_or("none"))
 end

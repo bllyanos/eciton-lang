@@ -254,6 +254,11 @@ impl Type {
         matches!(self.head(), Head::Open | Head::Number)
     }
 
+    /// Whatever it would have been: a mistake kept it from being known.
+    pub fn give_up(&'static self) {
+        if self.is_open() { self.now().to.set(Some(basic(Head::Invalid))) }
+    }
+
     /// Nothing at all is known about it.
     pub fn is_unknown(&'static self) -> bool {
         self.is(Head::Open)

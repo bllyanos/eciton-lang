@@ -16,9 +16,9 @@ fn main() do
   for i in 1..3000000 do
     counter ! Add(i)
   end
-  print("casts", counter !? Total())
+  io.print("casts", counter !? Total())
   for _ in 1..1000000 do
     counter !? Total()
   end
-  print("calls done")
+  io.print("calls done")
 end

@@ -16,5 +16,5 @@ fn is_odd(n: Int) Bool do
 end
 
 fn main() do
-  print(is_even(100000001))
+  io.print(is_even(100000001))
 end

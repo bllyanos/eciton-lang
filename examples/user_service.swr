@@ -29,8 +29,8 @@ end
 fn report(id: Int) do
   greeting = "Hello"
   match greet_user(id, greeting) do
-    Ok(message) -> print(message)
-    Err(reason) -> print("Error:", reason)
+    Ok(message) -> io.print(message)
+    Err(reason) -> io.print("Error:", reason)
   end
 end
 

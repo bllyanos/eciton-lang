@@ -27,7 +27,7 @@ lim cargo build --release          # about 30 s; the first time, with Cranelift,
 lim cargo test --release           # everything
 lim cargo test --release check::   # only the checker
 lim cargo test --release --test run library   # one whole program
-target/release/swarm run file.swr --time      # --ir shows what Cranelift is given
+target/release/swarm run file.swr --time      # --ir shows what Cranelift is given, --threads=4 sets the threads
 ```
 
 Always use `--release`, for tests too.
@@ -51,7 +51,11 @@ Always use `--release`, for tests too.
 
 - Everything the compiler makes is leaked on purpose (`&'static`), so trees can point at each other.
 - Every value is one 64-bit word. Counted values start with a 16-byte head. An expression gives a value that is owned or borrowed. Functions own their arguments, and the last use of a name hands its value over, so lists and maps can change in place.
-- Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied. The runtime keeps its state in `static mut`, because there is only one thread.
+- Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied.
+- Threads: what only the actor uses is in `Mine`, and needs no lock. What others see is in `World`, and only touched inside `locked(|w| ...)`. Never pause or crash in there: give a `Result` back and use `or_crash` outside.
+- An actor can go on in another thread after any pause. So variables of a thread are only read through functions that are not inlined (see `heap::heap`).
+- An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
+- What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library needs a signature in `check/builtins.rs`, and code in `rt/library.rs` or `prelude.swr`. One that calls a function of the program belongs in `prelude.swr`, so it can be interrupted.
 - A change to what programs print means new files in `tests/expected`. Look at the difference before accepting it.
 - Every mistake that gets fixed gets a test: `src/check/tests.rs` for messages, `tests/run.rs` for behaviour.

@@ -3,21 +3,22 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::process::Command;
+use std::sync::Mutex;
 
 struct Open {
     path: String,
-    file: Option<BufReader<File>>, // None once it is closed
+    file: Mutex<Option<BufReader<File>>>, // None once it is closed
     writes: bool,
 }
 
-static mut FILES: Vec<Open> = Vec::new();
+static FILES: Mutex<Vec<&'static Open>> = Mutex::new(Vec::new());
 
-fn files() -> &'static mut Vec<Open> {
-    unsafe { &mut *(&raw mut FILES) }
+fn opened(i: i64) -> &'static Open {
+    FILES.lock().unwrap()[i as usize]
 }
 
 pub fn path_of(i: i64) -> &'static str {
-    &files()[i as usize].path
+    &opened(i).path
 }
 
 fn reason(path: &str, e: std::io::Error) -> String {
@@ -32,23 +33,24 @@ pub fn open(path: &str) -> Result<i64, String> {
     let writes = both.is_ok();
     let file = both.or_else(|_| File::open(path)).map_err(|e| reason(path, e))?;
     if file.metadata().is_ok_and(|m| m.is_dir()) { return Err(format!("{path} is a folder")) }
-    files().push(Open { path: path.into(), file: Some(BufReader::new(file)), writes });
-    Ok(files().len() as i64 - 1)
+    let mut files = FILES.lock().unwrap();
+    files.push(Box::leak(Box::new(Open { path: path.into(), file: Mutex::new(Some(BufReader::new(file))), writes })));
+    Ok(files.len() as i64 - 1)
 }
 
 type Failing<T> = Result<T, String>;
 
-fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>, bool) -> std::io::Result<T>) -> Failing<T> {
-    let open = &mut files()[i as usize];
-    match &mut open.file {
-        Some(file) => f(file, open.writes).map_err(|e| reason(&open.path, e)),
+fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>) -> std::io::Result<T>) -> Failing<T> {
+    let open = opened(i);
+    match &mut *open.file.lock().unwrap() {
+        Some(file) => f(file).map_err(|e| reason(&open.path, e)),
         None => Err(format!("{} is already closed", open.path)),
     }
 }
 
 /// Everything in it, wherever read_line is.
 pub fn read_all(i: i64) -> Failing<String> {
-    using(i, |r, _| {
+    using(i, |r| {
         let at = r.stream_position()?;
         r.seek(SeekFrom::Start(0))?;
         let mut all = vec![];
@@ -59,7 +61,7 @@ pub fn read_all(i: i64) -> Failing<String> {
 }
 
 pub fn read_line(i: i64) -> Failing<Option<String>> {
-    using(i, |r, _| {
+    using(i, |r| {
         let mut line = vec![];
         if r.read_until(b'\n', &mut line)? == 0 { return Ok(None) }
         if line.ends_with(b"\n") { line.pop(); }
@@ -70,10 +72,10 @@ pub fn read_line(i: i64) -> Failing<Option<String>> {
 
 /// If the last line does not end yet, it does now.
 pub fn write_line(i: i64, line: &str) -> Failing<()> {
-    if files()[i as usize].file.is_some() && !files()[i as usize].writes {
+    if !opened(i).writes && opened(i).file.lock().unwrap().is_some() {
         return Err(format!("{} can only be read", path_of(i)));
     }
-    using(i, |r, _| {
+    using(i, |r| {
         let at = r.stream_position()?;
         let end = r.seek(SeekFrom::End(0))?;
         let mut last = [b'\n'];
@@ -89,14 +91,14 @@ pub fn write_line(i: i64, line: &str) -> Failing<()> {
 }
 
 pub fn close(i: i64) -> Failing<()> {
-    using(i, |_, _| Ok(()))?;
-    files()[i as usize].file = None;
+    using(i, |_| Ok(()))?;
+    forget(i);
     Ok(())
 }
 
 /// Closes what an actor left open.
 pub fn forget(i: i64) {
-    files()[i as usize].file = None;
+    *opened(i).file.lock().unwrap() = None;
 }
 
 /// Fetches a page with curl, which knows everything about certificates. This runs

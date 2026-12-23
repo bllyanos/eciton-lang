@@ -1,0 +1,129 @@
+# Many actors that crash, end, time out and take each other along, all at once. In
+# the end every message is accounted for.
+registry nodes: Node
+registry teams: Team
+registry tallies: Tally
+
+server Tally do
+  state done: Int = 0
+  state failed: Int = 0
+
+  cast Done() do
+    next done = done + 1
+  end
+
+  cast Failed() do
+    next failed = failed + 1
+  end
+
+  call Both() (Int, Int), do: (done, failed)
+end
+
+server Node(name: String) do
+  state seen: List[String] = []
+
+  cast Note(text: String) do
+    next seen = if length(seen) > 20 do
+      [text]
+    else
+      append(seen, text)
+    end
+  end
+
+  cast Break(why: String) do
+    defer tallies("all") ! Failed()
+    panic("#{name} broke: #{why}")
+  end
+
+  call Seen() List[String], do: seen
+end
+
+supervisor Team(id: Int) do
+  restart all
+  limit 1000000 per 1000
+  child Node("a#{id}") as nodes("a#{id}")
+  child Node("b#{id}") as nodes("b#{id}")
+  child Node("c#{id}") as nodes("c#{id}") on_crash
+end
+
+fn client(i: Int, rounds: Int) do
+  for r in 1..rounds do
+    node = nodes(name_of(i + r))
+    if alive(node) do
+      node ! Note("client #{i} in round #{r}")
+    end
+    if (i + r) % 37 == 0 do
+      node ! Break("round #{r}")
+    end
+  end
+  tallies("all") ! Done()
+end
+
+fn name_of(n: Int) String do
+  letter = match n % 3 do
+    0 -> "a"
+    1 -> "b"
+    _ -> "c"
+  end
+  "#{letter}#{n % 8}"
+end
+
+server Partner(id: Int) do
+  cast Join(other: Address[Partner]) do
+    link other
+  end
+
+  cast Leave() do
+    stop
+  end
+
+  cast Fall() do
+    panic("fell")
+  end
+end
+
+supervisor Pairs do
+  restart one
+  limit 1000000 per 1000
+end
+
+# Two that are linked. The first falls, so both do.
+fn pair(i: Int) do
+  one = spawn Partner(i) under teams_of_pairs("pairs")
+  two = spawn Partner(-i) under teams_of_pairs("pairs")
+  one ! Join(two)
+  one ! Fall()
+  tallies("all") ! Done()
+end
+
+registry teams_of_pairs: Pairs
+
+fn wait_for(n: Int) Int do
+  done, failed = tallies("all") !? Both()
+  if done >= n do
+    failed
+  else
+    sleep(2)
+    wait_for(n)
+  end
+end
+
+fn main() do
+  spawn Tally() as tallies("all")
+  spawn Pairs() as teams_of_pairs("pairs")
+  for i in 0..7 do
+    spawn Team(i) as teams("#{i}")
+  end
+  for i in 1..60 do
+    spawn client(i, 300)
+  end
+  for i in 1..200 do
+    spawn pair(i)
+  end
+  failed = wait_for(260)
+  assert(failed > 0)
+  for i in 0..7 do
+    assert(length(nodes("a#{i}") !? Seen()) <= 21)
+  end
+  print("all", 260, "are done")
+end

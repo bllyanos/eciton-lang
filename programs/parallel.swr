@@ -1,0 +1,70 @@
+# Work for several cores: every worker counts primes in a part of its own.
+
+server Counter do
+  call Primes(from: Int, to: Int) Int, do: count(from, to, 0)
+end
+
+fn count(n: Int, to: Int, found: Int) Int do
+  if n > to do
+    found
+  elsif is_prime(n, 2) do
+    count(n + 1, to, found + 1)
+  else
+    count(n + 1, to, found)
+  end
+end
+
+fn is_prime(n: Int, by: Int) Bool do
+  if by * by > n do
+    n > 1
+  elsif n % by == 0 do
+    false
+  else
+    is_prime(n, by + 1)
+  end
+end
+
+registry counters: Counter
+registry sums: Sum
+
+server Sum(parts: Int) do
+  state total: Int = 0
+  state left: Int = parts
+
+  cast Add(n: Int) do
+    next total = total + n
+    next left = left - 1
+  end
+
+  call Total() Option[Int] do
+    if left == 0 do
+      Some(total)
+    else
+      None
+    end
+  end
+end
+
+fn part(i: Int, size: Int) do
+  counter = counters("part #{i}")
+  spawn Counter() as counter
+  sums("all") ! Add(counter !? Primes(i * size, i * size + size - 1) within infinity)
+end
+
+fn wait_for() Int do
+  match sums("all") !? Total() do
+    Some(n) -> n
+    None -> do
+      sleep(5)
+      wait_for()
+    end
+  end
+end
+
+fn main() do
+  spawn Sum(64) as sums("all")
+  for i in 0..63 do
+    spawn part(i, 50000)
+  end
+  print(wait_for(), "primes")
+end

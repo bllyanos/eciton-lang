@@ -203,7 +203,7 @@ extern "C" fn next_state(i: i64, v: i64) -> i64 {
 }
 
 extern "C" fn global(i: i64) -> i64 {
-    actors::world().globals[i as usize]
+    actors::global(i as usize)
 }
 
 extern "C" fn set_global(i: i64, v: i64) -> i64 {

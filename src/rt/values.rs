@@ -97,7 +97,7 @@ fn each_part(w: i64, mut f: impl FnMut(*mut i64)) {
 
 /// Lets go of a value. What nobody else holds is given back, however deep it goes.
 pub fn release(w: i64) {
-    if !is_object(w) { return }
+    if !is_object(w) || lasts(w) { return }
     let h = head(w);
     h.count -= 1;
     if h.count == 0 { destroy(w) }
@@ -109,7 +109,7 @@ pub extern "C" fn destroy(first: i64) {
     while let Some(w) = rest.pop() {
         each_part(w, |p| {
             let part = unsafe { *p };
-            if is_object(part) {
+            if is_object(part) && !lasts(part) {
                 let h = head(part);
                 h.count -= 1;
                 if h.count == 0 { rest.push(part) }

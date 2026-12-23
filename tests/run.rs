@@ -27,9 +27,11 @@ fn run_code(name: &str, code: &str) -> Ran {
 fn prints(path: &str, code: i32) {
     let name = path.rsplit('/').next().unwrap().trim_end_matches(".swr");
     let want = std::fs::read_to_string(format!("{}/tests/expected/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
-    let ran = swarm(&["run", path]);
-    assert_eq!(format!("{}--- errors\n{}", ran.out, ran.err), want, "{path}");
-    assert_eq!(ran.code, code, "{path}");
+    for threads in ["--threads=1", "--threads=4"] {
+        let ran = swarm(&["run", path, threads]);
+        assert_eq!(format!("{}--- errors\n{}", ran.out, ran.err), want, "{path} {threads}");
+        assert_eq!(ran.code, code, "{path} {threads}");
+    }
 }
 
 macro_rules! programs {
@@ -49,7 +51,6 @@ programs! {
     tail "programs/tail.swr" 0
     fib "programs/fib.swr" 0
     messages "programs/messages.swr" 0
-    deadlock "programs/deadlock.swr" 1
 }
 
 #[test]
@@ -63,6 +64,32 @@ fn gives_memory_back() {
     let ran = swarm(&["run", "--time", "programs/memory.swr"]);
     let used: usize = ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse().unwrap();
     assert!(ran.code == 0 && used < 80, "{}", ran.err);
+}
+
+/// Three wait for each other, and run out of patience almost at once. With several
+/// threads, any of them can be the first to say so.
+#[test]
+fn deadlock() {
+    let want = std::fs::read_to_string(format!("{}/tests/expected/deadlock.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let alone = swarm(&["run", "programs/deadlock.swr", "--threads=1"]);
+    assert_eq!((alone.code, format!("{}--- errors\n{}", alone.out, alone.err)), (1, want));
+    let ran = swarm(&["run", "programs/deadlock.swr", "--threads=4"]);
+    assert!(ran.code == 1 && ran.err.contains("Pair did not answer within 5000 ms"), "{}", ran.err);
+}
+
+/// Actors that crash, end and take each other along, while others send to them.
+#[test]
+fn survives_chaos() {
+    for threads in 1..=8 {
+        let ran = swarm(&["run", "programs/chaos.swr", &format!("--threads={threads}")]);
+        assert_eq!((ran.code, ran.out.as_str()), (0, "all 260 are done\n"), "{threads} threads: {}", ran.err);
+    }
+}
+
+#[test]
+fn shares_work_between_threads() {
+    let ran = swarm(&["run", "programs/parallel.swr", "--threads=4"]);
+    assert_eq!((ran.code, ran.out.as_str()), (0, "230209 primes\n"), "{}", ran.err);
 }
 
 /// An endless loop in one actor leaves time for the others.
@@ -80,8 +107,10 @@ fn loops() do
 end
 
 fn main() do
-  spawn spin(0)
-  spawn loops()
+  for _ in 1..50 do
+    spawn spin(0)
+    spawn loops()
+  end
   sleep(20)
   print(\"still here\")
 end

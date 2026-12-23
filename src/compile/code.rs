@@ -408,8 +408,15 @@ impl Builder<'_, '_, '_> {
         if !ty(t).counted { return }
         let more = |g: &mut Self| {
             let n = g.b.ins().load(I64, trusted(), v, COUNT);
+            // What belongs to the program is shared by all threads, and never written to.
+            let counts = g.b.ins().icmp_imm_s(IntCC::SignedGreaterThan, n, 0);
+            let (yes, go) = (g.b.create_block(), g.b.create_block());
+            g.b.ins().brif(counts, yes, &[], go, &[]);
+            g.b.switch_to_block(yes);
             let n = g.b.ins().iadd_imm_s(n, 1);
             g.b.ins().store(trusted(), n, v, COUNT);
+            g.b.ins().jump(go, &[]);
+            g.b.switch_to_block(go);
         };
         if Self::has_small(t) { self.if_object(v, more) } else { more(self) }
     }
@@ -424,11 +431,16 @@ impl Builder<'_, '_, '_> {
         if !ty(t).counted || self.is_gone(v) { return }
         self.if_object(v, |g| {
             let n = g.b.ins().load(I64, trusted(), v, COUNT);
-            let n = g.b.ins().iadd_imm_s(n, -1);
-            g.b.ins().store(trusted(), n, v, COUNT);
-            let over = g.b.ins().icmp_imm_s(IntCC::Equal, n, 0);
-            let (last, go) = (g.b.create_block(), g.b.create_block());
-            g.b.ins().brif(over, last, &[], go, &[]);
+            let many = g.b.ins().icmp_imm_s(IntCC::SignedGreaterThan, n, 1);
+            let [less, one, last, go] = [(); 4].map(|_| g.b.create_block());
+            g.b.ins().brif(many, less, &[], one, &[]);
+            g.b.switch_to_block(less);
+            let n1 = g.b.ins().iadd_imm_s(n, -1);
+            g.b.ins().store(trusted(), n1, v, COUNT);
+            g.b.ins().jump(go, &[]);
+            g.b.switch_to_block(one);
+            let is_last = g.b.ins().icmp_imm_s(IntCC::Equal, n, 1);
+            g.b.ins().brif(is_last, last, &[], go, &[]);
             g.b.switch_to_block(last);
             g.rt("values::destroy", &[v]);
             g.b.ins().jump(go, &[]);

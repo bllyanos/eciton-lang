@@ -18,7 +18,7 @@ const USAGE: &str = "usage:
   swarm parse [--json] file.swr ...    shows what is in a file
 
 run and test also take --time and --ir, to see how long it took and what Cranelift
-is given.";
+is given, and --threads=1 or more. Without it, all cores are used.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
 pub const STACK: usize = 512 << 20;
@@ -38,6 +38,12 @@ fn fail(what: impl std::fmt::Display) -> ! {
 fn run() -> i32 {
     let (flags, args): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|a| a.starts_with("--"));
     let Some((command, args)) = args.split_first() else { return usage() };
+    let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test"));
+    let threads = match threads.last().map(|t| t["--threads=".len()..].parse()) {
+        None => std::thread::available_parallelism().map_or(1, |n| n.get()),
+        Some(Ok(n @ 1..=1024)) => n,
+        Some(_) => return usage(),
+    };
     let has = |flag: &str| flags.iter().any(|f| f == flag);
     let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
@@ -60,8 +66,8 @@ fn run() -> i32 {
     let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
     let compiled = begin.elapsed();
     let begin = Instant::now();
-    let code = if command == "test" { test(program.tests) } else {
-        let (code, problem) = rt::actors::run(program.main.unwrap(), false);
+    let code = if command == "test" { test(program.tests, threads) } else {
+        let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
         if !problem.is_empty() { eprintln!("{problem}") }
         code
     };
@@ -141,12 +147,12 @@ fn show(project: &Project, list: &[Problem], kind: &str) {
 }
 
 /// Every test runs in a program of its own.
-fn test(tests: Vec<(&str, &str, rt::actors::Entry)>) -> i32 {
+fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 {
     let (mut failed, count, mut last) = (0, tests.len(), "");
     for (name, file, entry) in tests {
         if file != last { println!("{file}") }
         last = file;
-        let (code, problem) = rt::actors::run(entry, true);
+        let (code, problem) = rt::actors::run(entry, true, threads);
         println!("  {}  {name}", if code == 0 { "ok    " } else { "FAILED" });
         if code != 0 {
             failed += 1;

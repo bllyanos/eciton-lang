@@ -6,6 +6,7 @@
 //! heap goes at once, so nothing has to be cleaned up on the way out.
 
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
+use std::cell::Cell;
 
 /// What stands before the parts of an object.
 #[repr(C)]
@@ -33,8 +34,9 @@ pub enum Kind {
 pub const HEAD: usize = 16;
 /// Below are shapes without parts, and 0 for a name whose value was handed on.
 pub const SMALL: i64 = 4096;
-/// Objects that belong to the program itself never go, and actors share them.
-pub const FOREVER: i64 = 1 << 40;
+/// Objects that belong to the program itself never go, and actors share them. Nobody
+/// writes to them, so their count stays below zero.
+pub const FOREVER: i64 = i64::MIN / 2;
 
 const STEP: usize = 16;
 const CLASSES: usize = 33;
@@ -131,11 +133,23 @@ impl Drop for Heap {
     }
 }
 
-static mut HEAP: *mut Heap = std::ptr::null_mut();
+// An object is only touched by whoever has its heap, so no thread needs a lock here.
+unsafe impl Send for Heap {}
 
-/// Whose memory is used from here on. There is one thread.
+thread_local! { static HEAP: Cell<*mut Heap> = const { Cell::new(std::ptr::null_mut()) } }
+
+/// The heap in use. An actor can go on in another thread after any pause, so the
+/// compiler must not remember where the variables of a thread are. As long as nobody
+/// inlines this, it cannot.
+#[inline(never)]
+fn heap() -> &'static mut Heap {
+    unsafe { &mut *HEAP.get() }
+}
+
+/// Whose memory this thread uses from here on.
+#[inline(never)]
 pub fn use_heap(heap: *mut Heap) -> *mut Heap {
-    unsafe { std::mem::replace(&mut *(&raw mut HEAP), heap) }
+    HEAP.replace(heap)
 }
 
 pub fn with_heap<T>(heap: *mut Heap, f: impl FnOnce() -> T) -> T {
@@ -165,7 +179,7 @@ pub fn set(w: i64, i: usize, v: i64) {
 /// A new object with room for this many bytes, which hold anything.
 pub fn new(kind: Kind, ty: usize, tag: usize, bytes: usize) -> i64 {
     unsafe {
-        let (p, class) = (*HEAP).alloc(HEAD + bytes);
+        let (p, class) = heap().alloc(HEAD + bytes);
         (p as *mut Head).write(Head { count: 1, ty: ty as u32, tag: tag as u16, class, kind });
         p as i64
     }
@@ -174,11 +188,11 @@ pub fn new(kind: Kind, ty: usize, tag: usize, bytes: usize) -> i64 {
 /// Gives the memory of an object back, but not what it holds.
 pub fn drop_shell(w: i64) {
     let class = head(w).class;
-    unsafe { (*HEAP).give_back(w as *mut u8, class) }
+    heap().give_back(w as *mut u8, class)
 }
 
 pub fn keep(w: i64) -> i64 {
-    if w >= SMALL || w < 0 { head(w).count += 1 }
+    if is_object(w) && !lasts(w) { head(w).count += 1 }
     w
 }
 
@@ -187,5 +201,5 @@ pub fn is_object(w: i64) -> bool {
 }
 
 pub fn lasts(w: i64) -> bool {
-    head(w).count >= FOREVER / 2
+    head(w).count < 0
 }

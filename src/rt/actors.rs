@@ -1,17 +1,27 @@
-//! Actors on one thread. Each has a stack and a heap of its own, so it can be
-//! interrupted, thrown away where it stands, or run out of stack without anybody
-//! else noticing.
+//! Actors, and the threads that run them. Each actor has a stack and a heap of its
+//! own, so it can be interrupted, go on in another thread, be thrown away where it
+//! stands, or run out of stack without anybody else noticing.
+//!
+//! What an actor has for itself is in `Mine`: whichever thread runs it uses that
+//! without asking. Everything that others see is in `World`, behind one lock. What is
+//! sent is copied before and after, and not while somebody holds the lock.
+//!
+//! An end that takes others along waits until no actor runs. Then one thread sorts it
+//! out alone, so nobody is ever stopped in the middle of something.
 
 use crate::rt::heap::*;
 use crate::rt::stack::Own;
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::{text, world};
 use corosensei::{Coroutine, CoroutineResult, Yielder};
+use std::borrow::Cow;
+use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How many calls and loop turns an actor gets before the next one runs.
@@ -22,6 +32,8 @@ const PATIENCE: i64 = 5000;
 /// For functions of the runtime itself, and what was put off after an overflow.
 const RESERVE: usize = 512 << 10;
 pub const FOR_EVER: i64 = i64::MAX;
+/// How often a thread without work looks for some, while others are busy.
+const GLANCE: Duration = Duration::from_millis(1);
 
 /// What compiled code reads directly. The offsets are in code.rs.
 #[repr(C)]
@@ -94,10 +106,16 @@ pub enum Restart {
     Never,
 }
 
-/// An actor that is about to start, with its arguments in the heap for messages.
+/// Values on their way from one heap to another, in memory of their own.
+struct Parcel {
+    words: Vec<i64>,
+    _heap: Option<Box<Heap>>, // none if there is nothing but numbers
+}
+
+/// An actor that is about to start.
 pub struct Plan {
-    pub spec: usize,
-    pub args: Vec<i64>,
+    spec: usize,
+    args: Parcel,
     pub children: Vec<(Plan, Option<Place>, Restart)>,
 }
 
@@ -107,15 +125,14 @@ pub type Place = (usize, String);
 #[derive(Clone, Copy)]
 enum Job {
     Main(Entry),
-    Task(i64), // a function in the heap for messages
+    Task, // its arguments are the function
     Server(usize),
     Super(usize),
 }
 
 struct Message {
-    spec: usize, // whom it is for
-    tag: usize,
-    args: Vec<i64>, // in the heap for messages
+    tag: usize, // which handler it is for
+    args: Parcel,
     caller: Option<(usize, u64)>,
 }
 
@@ -132,39 +149,50 @@ pub enum Who {
 }
 
 enum Reply {
-    Value(i64), // in the heap of the one that asked
+    Value(Parcel),
     Failed(String),
 }
 
-struct Actor {
-    name: String,
+/// What only the actor itself uses, or whoever ends it.
+struct Mine {
+    id: usize,
     place: Option<Place>,
-    job: Job,
-    args: Vec<i64>,
-    // Whoever decides about it, and how.
-    parent: Option<usize>,
-    restart: Restart,
-    joined: bool, // later on, with `under`
-    // Its life.
-    life: Option<Life>,
-    ctx: Box<Ctx>,
-    heap: Box<Heap>,
+    args: Parcel,
+    ctx: Ctx,
+    heap: Heap,
     state: Vec<i64>,
     next: Vec<Option<i64>>,
     yielder: *const Yielder<(), Pause>,
     later: Vec<i64>, // functions that were put off
     files: Vec<i64>,
+    serving: Option<(usize, u64)>,
     ending: Option<(String, bool)>,
     crash: Option<(String, String)>,
-    dormant: bool, // it only starts again along with its supervisor
-    // What it waits for.
-    waits: Option<String>,
+    is_done: bool, // it said its last word
+}
+
+struct Actor {
+    name: String,
+    job: Job,
+    // Whoever decides about it, and how.
+    parent: Option<usize>,
+    restart: Restart,
+    joined: bool, // later on, with `under`
+    // Its life.
+    mine: Box<Mine>,
+    life: Option<Life>, // not while it runs
+    lives: u64,
+    is_ready: bool, // it is in the queue
+    dormant: bool,  // it only starts again along with its supervisor
+    // What it waits for, or is about to.
+    waits: Option<Cow<'static, str>>,
+    going: Option<Cow<'static, str>>,
+    woken: bool, // something came before it was asleep
     until: Option<Instant>,
     alarm: Option<Instant>, // when a timer looks at it
     // Messages.
     mailbox: VecDeque<News>,
     senders: VecDeque<usize>, // they wait for room
-    serving: Option<(usize, u64)>,
     calls: u64,
     reply: Option<Reply>,
     fetched: Option<Result<(i64, String), String>>,
@@ -174,6 +202,15 @@ struct Actor {
     // Only for supervisors.
     children: Vec<usize>,
     recent: Vec<Instant>,
+}
+
+/// An actor that said its last word.
+struct End {
+    id: usize,
+    life: u64,
+    reason: String,
+    failed: bool,
+    place: String,
 }
 
 enum Alarm {
@@ -188,44 +225,82 @@ impl Eq for Timer {}
 impl PartialOrd for Timer { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
 impl Ord for Timer { fn cmp(&self, o: &Self) -> std::cmp::Ordering { (self.0, self.1).cmp(&(o.0, o.1)) } }
 
-type Fetched = (usize, Result<(i64, String), String>);
-
-pub struct World {
+struct World {
+    number: u64, // every test has a world of its own
     actors: Vec<Option<Box<Actor>>>,
-    now: usize, // who runs
     names: Vec<HashMap<String, usize>>,
     ready: VecDeque<usize>,
     timers: BinaryHeap<Reverse<Timer>>,
     timer_count: u64,
-    pub globals: Vec<i64>,
     lasting: Heap,
-    messages: Heap,
     fetching: usize,
-    fetches: (mpsc::Sender<Fetched>, mpsc::Receiver<Fetched>),
+    ends: VecDeque<End>, // they wait until no actor runs
+    running: usize,
+    idle: usize,   // threads
+    watched: bool, // one of those looks around from time to time
     out: Vec<u8>,
     is_test: bool,
     over: Option<(i32, String)>,
 }
 
+static LOCK: Mutex<()> = Mutex::new(());
+/// There may be something to do.
+static BELL: Condvar = Condvar::new();
+/// The program is over.
+static OVER: Condvar = Condvar::new();
 static mut WORLD: *mut World = std::ptr::null_mut();
+static mut GLOBALS: Vec<AtomicI64> = Vec::new();
 
-/// There is one thread, and nothing is kept from here while another actor runs.
-pub fn world() -> &'static mut World {
+fn lock() -> MutexGuard<'static, ()> {
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Only for whoever holds the lock.
+fn world() -> &'static mut World {
     unsafe { &mut *WORLD }
 }
 
-fn me() -> &'static mut Actor {
-    let w = world();
-    w.actors[w.now].as_mut().unwrap()
+/// Does something with what all share. An actor must neither pause nor crash in here,
+/// as it would keep the lock.
+fn locked<T>(f: impl FnOnce(&'static mut World) -> T) -> T {
+    let _lock = if is_alone() { None } else { Some(lock()) };
+    f(world())
+}
+
+thread_local! {
+    static ME: Cell<*mut Mine> = const { Cell::new(std::ptr::null_mut()) };
+    static ALONE: Cell<bool> = const { Cell::new(false) };
+}
+
+// These are not inlined, for the reason that stands at `heap::heap`.
+
+#[inline(never)]
+fn my_part() -> *mut Mine {
+    ME.get()
+}
+
+#[inline(never)]
+fn become_(mine: *mut Mine) -> *mut Mine {
+    ME.replace(mine)
+}
+
+/// Whether this thread has the lock already, as no other actor runs.
+#[inline(never)]
+fn is_alone() -> bool {
+    ALONE.get()
+}
+
+fn me() -> &'static mut Mine {
+    unsafe { &mut *my_part() }
+}
+
+fn actor(id: usize) -> Option<&'static mut Actor> {
+    world().actors[id].as_deref_mut()
 }
 
 /// Whether it is there, and not only waits for its supervisor to start again.
 fn awake(id: usize) -> bool {
     actor(id).is_some_and(|a| !a.dormant)
-}
-
-fn actor(id: usize) -> Option<&'static mut Actor> {
-    world().actors[id].as_deref_mut()
 }
 
 pub fn ctx() -> &'static mut Ctx {
@@ -290,25 +365,13 @@ pub fn later_mark() -> usize {
 /// For functions of the runtime that go deep into a value.
 pub fn check_stack() {
     let here = 0u8;
-    if !unsafe { WORLD }.is_null() && (&raw const here as usize) < ctx().stack_limit - RESERVE / 4 { crash("stack overflow") }
+    if !my_part().is_null() && (&raw const here as usize) < ctx().stack_limit - RESERVE / 4 { crash("stack overflow") }
 }
 
-pub extern "C" fn turn() {
-    me().ctx.fuel = FUEL;
-    if world().ready.is_empty() && world().timers.is_empty() && world().fetching == 0 { return }
-    pause(Pause::Turn);
-}
-
-fn wait(until: Option<Instant>, what: String) {
-    let a = me();
-    a.waits = Some(what);
-    a.until = until;
-    if let Some(at) = until && a.alarm.is_none_or(|old| old > at) {
-        a.alarm = Some(at);
-        let id = world().now;
-        world().set_alarm(at, Alarm::Look(id));
-    }
-    pause(Pause::Wait);
+pub fn turn() {
+    ctx().fuel = FUEL;
+    // Whoever says its last words does not get to talk for ever.
+    if is_alone() || locked(|w| w.is_wanted()) { pause(Pause::Turn) }
 }
 
 fn moment(ms: i64) -> Option<Instant> {
@@ -321,8 +384,11 @@ fn is_over(until: Option<Instant>) -> bool {
 
 pub fn sleep(ms: i64) {
     let until = moment(ms);
-    if until.is_none() && world().is_test && world().now == 0 { crash("this test would sleep forever") }
-    while !is_over(until) { wait(until, "the end of time".into()) }
+    if until.is_none() && me().id == 0 && locked(|w| w.is_test) { crash("this test would sleep forever") }
+    while !is_over(until) {
+        locked(|w| w.will_wait(until, "the end of time".into()));
+        pause(Pause::Wait);
+    }
 }
 
 // ---- addresses
@@ -355,24 +421,29 @@ fn who(w: i64) -> Who {
 }
 
 pub fn show_address(w: i64, out: &mut String) {
-    show_who(&who(w), out);
-}
-
-fn show_who(who: &Who, out: &mut String) {
-    match who {
-        Who::Name((reg, name)) => {
-            write!(out, "{}(", program().registries[*reg]).unwrap();
-            values::quote(name, out);
-            out.push(')');
-        }
-        Who::Id(id) => write!(out, "{}#{id}", world().actors[*id].as_ref().map_or("an actor", |a| &a.name)).unwrap(),
+    match who(w) {
+        Who::Name(place) => show_place(&place, out),
+        Who::Id(id) => out.push_str(&locked(|_| shown(&Who::Id(id)))),
     }
 }
 
+fn show_place((reg, name): &Place, out: &mut String) {
+    write!(out, "{}(", program().registries[*reg]).unwrap();
+    values::quote(name, out);
+    out.push(')');
+}
+
+// From here on, functions that look at other actors need the lock.
+
 fn shown(who: &Who) -> String {
-    let mut out = String::new();
-    show_who(who, &mut out);
-    out
+    match who {
+        Who::Name(place) => {
+            let mut out = String::new();
+            show_place(place, &mut out);
+            out
+        }
+        Who::Id(id) => format!("{}#{id}", actor(*id).map_or("an actor", |a| &a.name)),
+    }
 }
 
 fn find(w: i64) -> Option<usize> {
@@ -390,42 +461,45 @@ fn find_who(who: &Who) -> Option<usize> {
     }
 }
 
-fn must_find(w: i64) -> usize {
-    find(w).unwrap_or_else(|| crash(format!("nobody is registered as {}", shown(&who(w)))))
+fn must_find(w: i64) -> Result<usize, String> {
+    find(w).ok_or_else(|| format!("nobody is registered as {}", shown(&who(w))))
+}
+
+fn or_crash<T>(r: Result<T, String>) -> T {
+    r.unwrap_or_else(|why| crash(why))
 }
 
 pub fn own_address() -> i64 {
-    address(&me().place.clone().map_or(Who::Id(world().now), Who::Name))
+    address(&me().place.clone().map_or(Who::Id(me().id), Who::Name))
 }
 
 pub fn alive(w: i64) -> bool {
-    find(w).is_some()
+    locked(|_| find(w).is_some())
 }
 
 pub fn registered(reg: usize) -> Vec<i64> {
-    let mut all: Vec<(usize, String)> = world().names[reg].iter().map(|(name, id)| (*id, name.clone())).collect();
+    let mut all: Vec<(usize, String)> = locked(|w| w.names[reg].iter().map(|(name, id)| (*id, name.clone())).collect());
     all.sort();
     all.into_iter().map(|(_, name)| address(&Who::Name((reg, name)))).collect()
 }
 
 // ---- messages
 
-fn pack(params: &[usize], args: &[i64]) -> Vec<i64> {
-    with_heap(&mut world().messages, || args.iter().zip(params).map(|(v, t)| copy(*v, *t)).collect())
+fn pack(params: &[usize], args: &[i64]) -> Parcel {
+    if !params.iter().any(|t| ty(*t).counted) { return Parcel { words: args.to_vec(), _heap: None } }
+    let mut heap = Box::new(Heap::new());
+    let words = with_heap(&mut *heap, || args.iter().zip(params).map(|(v, t)| copy(*v, *t)).collect());
+    Parcel { words, _heap: Some(heap) }
 }
 
-fn throw_away(params: &[usize], args: &[i64]) {
-    with_heap(&mut world().messages, || args.iter().zip(params).for_each(|(v, t)| if ty(*t).counted { release(*v) }))
+impl Parcel {
+    fn open(&self, params: &[usize]) -> Vec<i64> {
+        self.words.iter().zip(params).map(|(v, t)| copy(*v, *t)).collect()
+    }
 }
 
 fn handler(spec: usize, tag: usize) -> &'static Handler {
     &program().specs[spec].handlers[tag]
-}
-
-impl Message {
-    fn drop_parts(&self) {
-        throw_away(&handler(self.spec, self.tag).params, &self.args);
-    }
 }
 
 enum Sent {
@@ -434,76 +508,104 @@ enum Sent {
     TooLate,
 }
 
-/// Puts a message into a mailbox, and waits while that is full. The arguments stay with the sender.
-fn deliver(to: i64, spec: usize, tag: usize, args: &[i64], caller: Option<(usize, u64)>, until: Option<Instant>) -> Sent {
+/// Puts a message into a mailbox, and waits while that is full.
+fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
+    let (me, mut message, mut waited) = (me().id, Some(message), false);
     loop {
-        let Some(id) = find(to) else { return Sent::Nobody };
-        let a = actor(id).unwrap();
-        if a.mailbox.len() < MAILBOX {
-            let args = pack(&handler(spec, tag).params, args);
-            a.mailbox.push_back(News::Message(Message { spec, tag, args, caller }));
-            world().tell(id);
-            return Sent::Yes;
-        }
-        if is_over(until) { return Sent::TooLate }
-        a.senders.push_back(world().now);
-        let name = a.name.clone();
-        wait(until, format!("room in the mailbox of {name}"));
+        let sent = locked(|w| {
+            let Some(id) = find(to) else { return Some(Sent::Nobody) };
+            let a = actor(id).unwrap();
+            if waited { a.senders.retain(|s| *s != me) }
+            if a.mailbox.len() < MAILBOX {
+                a.mailbox.push_back(News::Message(message.take().unwrap()));
+                w.tell(id);
+                return Some(Sent::Yes);
+            }
+            if is_over(until) { return Some(Sent::TooLate) }
+            a.senders.push_back(me);
+            w.will_wait(until, format!("room in the mailbox of {}", a.name).into());
+            None
+        });
+        if let Some(sent) = sent { return sent }
+        pause(Pause::Wait);
+        waited = true;
     }
 }
 
 /// Everything here is borrowed.
 pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
-    if delay <= 0 {
-        deliver(to, spec, tag, args, None, None);
-    } else if let Some(at) = moment(delay) {
-        let args = pack(&handler(spec, tag).params, args);
-        world().set_alarm(at, Alarm::Send(who(to), Message { spec, tag, args, caller: None }));
+    let at = if delay > 0 { moment(delay) } else { None };
+    if delay > 0 && at.is_none() { return }
+    let message = Message { tag, args: pack(&handler(spec, tag).params, args), caller: None };
+    match at {
+        None => { deliver(to, message, None); }
+        Some(at) => {
+            let to = who(to);
+            locked(|w| w.set_alarm(at, Alarm::Send(to, message)));
+        }
     }
 }
 
 pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -> i64 {
-    let id = must_find(to);
-    let now = world().now;
+    let now = me().id;
+    let (id, name, call) = or_crash(locked(|_| {
+        let id = must_find(to)?;
+        let a = actor(now).unwrap();
+        a.calls += 1;
+        a.reply = None;
+        Ok((id, actor(id).unwrap().name.clone(), a.calls))
+    }));
     if id == now { crash("an actor that waits for its own reply would wait forever") }
     let limit = limit.unwrap_or(PATIENCE);
     let until = moment(limit);
-    let name = actor(id).unwrap().name.clone();
-    me().calls += 1;
-    me().reply = None;
-    match deliver(to, spec, tag, args, Some((now, me().calls)), until) {
+    let h = handler(spec, tag);
+    match deliver(to, Message { tag, args: pack(&h.params, args), caller: Some((now, call)) }, until) {
         Sent::Yes => {}
         Sent::Nobody => crash(format!("{name} has stopped")),
         Sent::TooLate => crash(format!("{name} did not answer within {limit} ms")),
     }
     loop {
-        match me().reply.take() {
-            Some(Reply::Value(v)) => return v,
-            Some(Reply::Failed(why)) => crash(why),
-            None if is_over(until) => {
-                me().calls += 1; // an answer that still comes is for nobody
-                crash(format!("{name} did not answer within {limit} ms"))
+        let reply = locked(|w| {
+            let a = actor(now).unwrap();
+            if let Some(r) = a.reply.take() { return Some(r) }
+            if is_over(until) {
+                a.calls += 1; // an answer that still comes is for nobody
+                return Some(Reply::Failed(format!("{name} did not answer within {limit} ms")));
             }
-            None => wait(until, format!("an answer from {name}")),
+            w.will_wait(until, format!("an answer from {name}").into());
+            None
+        });
+        match reply {
+            Some(Reply::Value(v)) => return v.open(&[h.ret])[0],
+            Some(Reply::Failed(why)) => crash(why),
+            None => pause(Pause::Wait),
         }
     }
 }
 
-fn next_news(until: Option<Instant>, what: &str) -> Option<News> {
+fn next_news(until: Option<Instant>, what: &'static str) -> Option<News> {
+    let id = me().id;
     loop {
-        let a = me();
-        if let Some(m) = a.mailbox.pop_front() {
-            if let Some(sender) = a.senders.pop_front() { world().wake(sender) }
-            return Some(m);
-        }
-        if is_over(until) { return None }
-        wait(until, what.into());
+        let news = locked(|w| {
+            let a = actor(id).unwrap();
+            if let Some(m) = a.mailbox.pop_front() {
+                while let Some(sender) = a.senders.pop_front() {
+                    if w.wake(sender) { break }
+                }
+                return Some(Some(m));
+            }
+            if is_over(until) { return Some(None) }
+            w.will_wait(until, what.into());
+            None
+        });
+        if let Some(news) = news { return news }
+        pause(Pause::Wait);
     }
 }
 
 /// Waits for the end of an actor that is watched. 0 if none came in time.
 pub fn receive(limit: i64) -> i64 {
-    match next_news(moment(limit), "a message") {
+    match next_news(moment(limit), NEWS) {
         Some(News::Down { who, reason }) => {
             let w = new(Kind::Parts, program().down, 0, 16);
             set(w, 0, address(&who));
@@ -515,20 +617,19 @@ pub fn receive(limit: i64) -> i64 {
 }
 
 const WORK: &str = "work";
+const NEWS: &str = "a message";
 
 fn serve(spec: usize) {
     let spec = &program().specs[spec];
     let a = me();
-    let c: *mut Ctx = &mut *a.ctx;
-    for (i, t) in spec.params.iter().enumerate() { a.state[i] = copy(a.args[i], *t) }
+    let c: *mut Ctx = &mut a.ctx;
+    a.state[..spec.params.len()].copy_from_slice(&a.args.open(&spec.params));
     (spec.init)(c, std::ptr::null());
     loop {
         let (h, args, caller) = match next_news(None, WORK).unwrap() {
             News::Message(m) => {
                 let h = &spec.handlers[m.tag];
-                let args: Vec<i64> = m.args.iter().zip(&h.params).map(|(v, t)| copy(*v, *t)).collect();
-                m.drop_parts();
-                (h, args, m.caller)
+                (h, m.args.open(&h.params), m.caller)
             }
             News::Down { who, reason } => {
                 let Some(h) = spec.handlers.iter().find(|h| h.down) else { continue };
@@ -545,16 +646,18 @@ fn serve(spec: usize) {
                 a.state[i] = v;
             }
         }
-        if let Some((id, call)) = a.serving.take() { world().answer(id, call, value, h.ret) }
+        if let Some(caller) = a.serving.take() {
+            let reply = Reply::Value(pack(&[h.ret], &[value]));
+            locked(|w| w.answer(caller, reply));
+        }
         if ty(h.ret).counted { release(value) }
     }
 }
 
 /// The state after this message. Takes the value.
 pub extern "C" fn next_state(i: i64, v: i64) {
-    let a = me();
-    if let Some(old) = a.next[i as usize].replace(v) {
-        let Job::Server(spec) = a.job else { unreachable!() };
+    if let Some(old) = me().next[i as usize].replace(v) {
+        let Job::Server(spec) = locked(|_| actor(me().id).unwrap().job) else { unreachable!() };
         let spec = &program().specs[spec];
         if ty(spec.state[i as usize - spec.params.len()]).counted { release(old) }
     }
@@ -572,25 +675,27 @@ pub fn place(address: i64) -> Option<Place> {
 }
 
 pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>) -> i64 {
-    let w = world();
-    let boss = under.map(must_find);
-    if let Some(b) = boss && !matches!(actor(b).unwrap().job, Job::Super(_)) {
-        crash(format!("{} is not a supervisor", actor(b).unwrap().name));
-    }
-    // Either all names are free, or nobody starts.
-    let mut wanted = vec![];
-    collect(&plan, &at, &mut wanted);
-    for (i, (reg, name)) in wanted.iter().enumerate() {
-        let taken = w.names[*reg].get(name).map(|id| actor(*id).unwrap().name.clone())
-            .or_else(|| wanted[..i].contains(&(*reg, name.clone())).then(|| "another actor".into()));
-        if let Some(holder) = taken { crash(format!("{holder} is already registered as {}", shown(&Who::Name((*reg, name.clone()))))) }
-    }
-    let id = w.add(plan, at.clone(), boss, Restart::OnCrash);
-    if let Some(b) = boss {
-        actor(id).unwrap().joined = true;
-        actor(b).unwrap().children.push(id);
-    }
-    w.start(id);
+    let id = or_crash(locked(|w| {
+        let boss = under.map(must_find).transpose()?;
+        if let Some(b) = boss && !matches!(actor(b).unwrap().job, Job::Super(_)) {
+            return Err(format!("{} is not a supervisor", actor(b).unwrap().name));
+        }
+        // Either all names are free, or nobody starts.
+        let mut wanted = vec![];
+        collect(&plan, &at, &mut wanted);
+        for (i, (reg, name)) in wanted.iter().enumerate() {
+            let taken = w.names[*reg].get(name).map(|id| actor(*id).unwrap().name.clone())
+                .or_else(|| wanted[..i].contains(&(*reg, name.clone())).then(|| "another actor".into()));
+            if let Some(holder) = taken { return Err(format!("{holder} is already registered as {}", shown(&Who::Name((*reg, name.clone()))))) }
+        }
+        let id = w.add(plan, at.clone(), boss, Restart::OnCrash);
+        if let Some(b) = boss {
+            actor(id).unwrap().joined = true;
+            actor(b).unwrap().children.push(id);
+        }
+        w.start(id);
+        Ok(id)
+    }));
     address(&at.map_or(Who::Id(id), Who::Name))
 }
 
@@ -601,24 +706,30 @@ fn collect(plan: &Plan, at: &Option<Place>, out: &mut Vec<Place>) {
 
 /// Runs a function on its own. Takes it.
 pub fn spawn_function(f: i64, name: &str) -> i64 {
-    let w = world();
-    let theirs = with_heap(&mut w.messages, || copy(f, head(f).ty as usize));
+    let theirs = pack(&[head(f).ty as usize], &[f]);
     release(f);
-    let id = w.insert(name.into(), None, Job::Task(theirs), vec![], None, Restart::Never);
-    w.start(id);
+    let id = locked(|w| {
+        let id = w.insert(name.into(), None, Job::Task, theirs, None, Restart::Never);
+        w.start(id);
+        id
+    });
     address(&Who::Id(id))
 }
 
 pub fn watch(at: i64, link: bool) {
-    let id = must_find(at);
-    let now = world().now;
-    if id == now { crash(format!("`{}` needs another actor, not the one that runs it", if link { "link" } else { "monitor" })) }
-    let a = actor(id).unwrap();
-    if !link { return a.watchers.push((now, who(at))) }
-    if !a.links.contains(&now) {
-        a.links.push(now);
-        me().links.push(id);
-    }
+    let now = me().id;
+    or_crash(locked(|_| {
+        let id = must_find(at)?;
+        if id == now { return Err(format!("`{}` needs another actor, not the one that runs it", if link { "link" } else { "monitor" })) }
+        let a = actor(id).unwrap();
+        if !link {
+            a.watchers.push((now, who(at)));
+        } else if !a.links.contains(&now) {
+            a.links.push(now);
+            actor(now).unwrap().links.push(id);
+        }
+        Ok(())
+    }))
 }
 
 pub fn owns_file(i: i64) {
@@ -626,65 +737,174 @@ pub fn owns_file(i: i64) {
 }
 
 pub fn fetch(url: &str) -> Result<(i64, String), String> {
-    let w = world();
-    let (id, url, sender) = (w.now, url.to_string(), w.fetches.0.clone());
-    w.fetching += 1;
-    std::thread::spawn(move || sender.send((id, world::fetch(&url))));
+    let (id, url) = (me().id, url.to_string());
+    let number = locked(|w| {
+        w.fetching += 1;
+        w.number
+    });
+    std::thread::spawn(move || {
+        let page = world::fetch(&url);
+        let _lock = lock();
+        // That world may be gone by now.
+        if !unsafe { WORLD }.is_null() && world().number == number { world().arrived(id, page) }
+        BELL.notify_one();
+    });
     loop {
-        if let Some(r) = me().fetched.take() { return r }
-        wait(None, "a page".into());
+        let page = locked(|w| {
+            let page = actor(id).unwrap().fetched.take();
+            if page.is_none() { w.will_wait(None, "a page".into()) }
+            page
+        });
+        if let Some(page) = page { return page }
+        pause(Pause::Wait);
     }
 }
 
 pub fn print(line: &str) {
-    let w = world();
-    w.out.extend(line.as_bytes());
-    w.out.push(b'\n');
-    if w.out.len() > 8192 { w.flush() }
+    locked(|w| {
+        if w.over.is_some() { return }
+        w.out.extend(line.as_bytes());
+        w.out.push(b'\n');
+        if w.out.len() > 8192 { w.flush() }
+    })
+}
+
+fn globals() -> &'static mut Vec<AtomicI64> {
+    unsafe { &mut *(&raw mut GLOBALS) }
+}
+
+pub fn global(i: usize) -> i64 {
+    globals()[i].load(Ordering::Acquire)
 }
 
 /// Keeps a constant. Takes the value.
 pub fn set_global(i: usize, v: i64) {
-    let w = world();
     let t = program().globals[i];
-    w.globals[i] = with_heap(&mut w.lasting, || values::copy_forever(v, t));
+    let kept = locked(|w| with_heap(&mut w.lasting, || values::copy_forever(v, t)));
+    globals()[i].store(kept, Ordering::Release);
     if ty(t).counted { release(v) }
 }
 
 // ---- the program as a whole
 
 /// Runs main, or a test, and gives the exit code and what went wrong.
-pub fn run(main: Entry, is_test: bool) -> (i32, String) {
+pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
+    static COUNT: AtomicI64 = AtomicI64::new(0);
     let p = program();
-    let mut own = World {
-        actors: vec![], now: 0, names: p.registries.iter().map(|_| HashMap::new()).collect(), ready: VecDeque::new(),
-        timers: BinaryHeap::new(), timer_count: 0, globals: vec![0; p.globals.len()], lasting: Heap::new(), messages: Heap::new(),
-        fetching: 0, fetches: mpsc::channel(), out: vec![], is_test, over: None,
-    };
-    unsafe { WORLD = &mut own }
+    *globals() = p.globals.iter().map(|_| AtomicI64::new(0)).collect();
+    let mut held = lock();
+    unsafe {
+        WORLD = Box::into_raw(Box::new(World {
+            number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: vec![], names: p.registries.iter().map(|_| HashMap::new()).collect(),
+            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, ends: VecDeque::new(),
+            running: 0, idle: 0, watched: false, out: vec![], is_test, over: None,
+        }))
+    }
     let w = world();
-    let id = w.insert("main".into(), None, Job::Main(main), vec![], None, Restart::Never);
+    let id = w.insert("main".into(), None, Job::Main(main), Parcel { words: vec![], _heap: None }, None, Restart::Never);
     w.start(id);
-    let over = loop {
-        if let Some(over) = w.over.take() { break over }
-        w.step();
-    };
+    let workers: Vec<_> = (0..threads.max(1)).map(|_| std::thread::spawn(work)).collect();
+    while w.over.is_none() { held = OVER.wait(held).unwrap_or_else(|e| e.into_inner()) }
     w.flush();
+    let over = w.over.clone().unwrap();
+    // After main the whole program ends, whatever the others are at.
+    if !is_test { return over }
+    drop(held);
+    for t in workers { t.join().ok(); }
+    let _held = lock();
+    let mut w = unsafe { Box::from_raw(std::mem::replace(&mut *(&raw mut WORLD), std::ptr::null_mut())) };
     for a in w.actors.iter_mut().flatten() { cut_off(a) }
-    unsafe { WORLD = std::ptr::null_mut() }
     over
+}
+
+/// What every thread does: it runs an actor that is ready, for one turn, and again.
+fn work() {
+    let mut held = lock();
+    let w = world();
+    loop {
+        if w.over.is_some() {
+            OVER.notify_all();
+            BELL.notify_all();
+            return;
+        }
+        if !w.ends.is_empty() && w.running == 0 {
+            ALONE.set(true);
+            w.settle();
+            ALONE.set(false);
+            continue;
+        }
+        if w.ends.is_empty() {
+            w.look_at_timers();
+            if let Some(id) = w.ready.pop_front() {
+                let Some(a) = actor(id) else { continue };
+                a.is_ready = false;
+                let Some(mut life) = a.life.take() else { continue };
+                w.running += 1;
+                // One after the other gets up, and only if there is more to do.
+                if w.idle > 0 && (!w.ready.is_empty() || !w.watched) { BELL.notify_one() }
+                let mine: *mut Mine = &mut *a.mine;
+                drop(held);
+                let out = resume(mine, &mut life);
+                held = lock();
+                w.running -= 1;
+                let a = actor(id).unwrap();
+                a.life = Some(life);
+                match out {
+                    Pause::Turn => w.is_now_ready(id),
+                    Pause::Wait => {
+                        a.waits = a.going.take();
+                        if a.woken { w.wake(id); }
+                    }
+                    Pause::End { reason, failed, place } => {
+                        a.mine.is_done = true;
+                        let end = End { id, life: a.lives, reason, failed, place };
+                        if w.takes_others_along(id, failed) { w.ends.push_back(end) } else { w.ended(end) }
+                    }
+                }
+                continue;
+            }
+        }
+        w.flush();
+        if w.running == 0 && w.is_stuck() { continue }
+        let next = w.timers.peek().map(|t| t.0.0.saturating_duration_since(Instant::now()));
+        let next = if w.running > 0 { Some(next.map_or(GLANCE, |t| t.min(GLANCE))) } else { next };
+        w.idle += 1;
+        match next.filter(|_| !w.watched) {
+            Some(time) => {
+                w.watched = true;
+                held = BELL.wait_timeout(held, time).unwrap_or_else(|e| e.into_inner()).0;
+                w.watched = false;
+            }
+            None => held = BELL.wait(held).unwrap_or_else(|e| e.into_inner()),
+        }
+        w.idle -= 1;
+    }
+}
+
+fn resume(mine: *mut Mine, life: &mut Life) -> Pause {
+    let heap = unsafe {
+        (*mine).ctx.fuel = FUEL;
+        &raw mut (*mine).heap
+    };
+    let before = (use_heap(heap), become_(mine));
+    let out = life.resume(());
+    use_heap(before.0);
+    become_(before.1);
+    match out { CoroutineResult::Yield(why) => why, CoroutineResult::Return(()) => unreachable!() }
 }
 
 /// Throws away a life, wherever it stands.
 fn cut_off(a: &mut Actor) {
     if let Some(mut life) = a.life.take() { unsafe { life.force_reset() } }
-    a.files.drain(..).for_each(world::forget);
-    a.later.clear();
-    *a.heap = Heap::new();
+    a.mine.files.drain(..).for_each(world::forget);
+    a.mine.later.clear();
+    a.mine.heap = Heap::new();
+    (a.waits, a.going) = (None, None);
 }
 
 impl World {
-    pub fn flush(&mut self) {
+    fn flush(&mut self) {
+        if self.out.is_empty() { return }
         std::io::stdout().write_all(&self.out).ok();
         std::io::stdout().flush().ok();
         self.out.clear();
@@ -700,15 +920,17 @@ impl World {
         self.timers.push(Reverse(Timer(at, self.timer_count, what)));
     }
 
-    fn insert(&mut self, name: String, place: Option<Place>, job: Job, args: Vec<i64>, parent: Option<usize>, restart: Restart) -> usize {
+    fn insert(&mut self, name: String, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> usize {
         let id = self.actors.len();
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
+        let mine = Box::new(Mine {
+            id, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: vec![],
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: vec![], serving: None, ending: None, crash: None, is_done: false,
+        });
         self.actors.push(Some(Box::new(Actor {
-            name, place, job, args, parent, restart, joined: false, life: None,
-            ctx: Box::new(Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }),
-            heap: Box::new(Heap::new()), state: vec![], next: vec![], yielder: std::ptr::null(), later: vec![], files: vec![], ending: None, crash: None, dormant: false,
-            waits: None, until: None, alarm: None, mailbox: VecDeque::new(), senders: VecDeque::new(), serving: None, calls: 0,
-            reply: None, fetched: None, watchers: vec![], links: vec![], children: vec![], recent: vec![],
+            name, job, parent, restart, joined: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, going: None,
+            woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: VecDeque::new(), calls: 0, reply: None, fetched: None,
+            watchers: vec![], links: vec![], children: vec![], recent: vec![],
         })));
         id
     }
@@ -725,7 +947,7 @@ impl World {
     fn start(&mut self, id: usize) {
         let a = actor(id).unwrap();
         a.waits = None;
-        if std::mem::take(&mut a.dormant) && let Some((reg, name)) = &a.place {
+        if std::mem::take(&mut a.dormant) && let Some((reg, name)) = &a.mine.place {
             // Somebody else may have its name by now.
             if self.names[*reg].contains_key(name) { return a.dormant = true }
             self.names[*reg].insert(name.clone(), id);
@@ -742,14 +964,15 @@ impl World {
         if let Job::Server(spec) = job {
             let spec = &program().specs[spec];
             let slots = spec.params.len() + spec.state.len();
-            a.state = vec![0; slots];
-            a.next = vec![None; slots];
+            a.mine.state = vec![0; slots];
+            a.mine.next = vec![None; slots];
         }
         let stack = Own::new();
-        a.ctx.stack_limit = corosensei::stack::Stack::limit(&stack).get() + RESERVE;
-        a.ctx.state = a.state.as_mut_ptr();
-        a.ending = None;
-        a.crash = None;
+        let mine = &mut *a.mine;
+        mine.ctx.stack_limit = corosensei::stack::Stack::limit(&stack).get() + RESERVE;
+        mine.ctx.state = mine.state.as_mut_ptr();
+        (mine.ending, mine.crash, mine.is_done) = (None, None, false);
+        a.lives += 1;
         a.life = Some(Coroutine::with_stack(stack, move |yielder: &Yielder<(), Pause>, ()| {
             me().yielder = yielder;
             let c: *mut Ctx = ctx();
@@ -758,7 +981,8 @@ impl World {
                     (program().constants)(c, std::ptr::null());
                     main(c, std::ptr::null());
                 }
-                Job::Task(f) => {
+                Job::Task => {
+                    let f = me().args.words[0];
                     let f = copy(f, head(f).ty as usize);
                     (program().invoke)(c, &f);
                 }
@@ -767,56 +991,52 @@ impl World {
             }
             end("normal".into(), false, String::new())
         }));
-        self.ready.push_back(id);
+        self.is_now_ready(id);
     }
 
-    fn wake(&mut self, id: usize) {
-        if let Some(a) = actor(id) && a.waits.take().is_some() { self.ready.push_back(id) }
+    fn is_now_ready(&mut self, id: usize) {
+        let a = actor(id).unwrap();
+        if !std::mem::replace(&mut a.is_ready, true) { self.ready.push_back(id) }
+    }
+
+    /// Whether somebody else should run now.
+    fn is_wanted(&self) -> bool {
+        !self.ready.is_empty() || !self.ends.is_empty() || self.over.is_some() || self.timers.peek().is_some_and(|t| t.0.0 <= Instant::now())
+    }
+
+    /// Says what the running actor is going to wait for. Whatever wakes it from here on
+    /// counts, also before it is asleep.
+    fn will_wait(&mut self, until: Option<Instant>, what: Cow<'static, str>) {
+        let id = me().id;
+        let a = actor(id).unwrap();
+        a.woken = false;
+        a.going = Some(what);
+        a.until = until;
+        if let Some(at) = until && a.alarm.is_none_or(|old| old > at) {
+            a.alarm = Some(at);
+            self.set_alarm(at, Alarm::Look(id));
+        }
+    }
+
+    /// Gives whether it waited.
+    fn wake(&mut self, id: usize) -> bool {
+        let Some(a) = actor(id) else { return false };
+        a.woken = true;
+        if a.waits.take().is_none() { return a.going.is_some() }
+        self.is_now_ready(id);
+        true
     }
 
     /// Something is in the mailbox. One that waits for an answer is not disturbed.
     fn tell(&mut self, id: usize) {
-        if actor(id).is_some_and(|a| a.waits.as_deref().is_some_and(|w| w == WORK || w == "a message")) { self.wake(id) }
+        if actor(id).is_some_and(|a| a.waits.as_deref().is_none_or(|w| w == WORK || w == NEWS)) { self.wake(id); }
     }
 
-    fn answer(&mut self, id: usize, call: u64, value: i64, t: usize) {
+    fn answer(&mut self, (id, call): (usize, u64), reply: Reply) {
         let Some(a) = actor(id) else { return };
         if a.calls != call { return }
-        a.reply = Some(Reply::Value(with_heap(&mut *a.heap, || copy(value, t))));
+        a.reply = Some(reply);
         self.wake(id);
-    }
-
-    fn refuse(&mut self, (id, call): (usize, u64), why: String) {
-        let Some(a) = actor(id) else { return };
-        if a.calls != call { return }
-        a.reply = Some(Reply::Failed(why));
-        self.wake(id);
-    }
-
-    /// Runs the next actor, or waits until there is one.
-    fn step(&mut self) {
-        if !self.timers.is_empty() { self.look_at_timers() }
-        while let Ok(page) = self.fetches.1.try_recv() { self.arrived(page) }
-        let Some(id) = self.ready.pop_front() else { return self.idle() };
-        if actor(id).is_none_or(|a| a.life.is_none()) { return }
-        self.resume(id);
-    }
-
-    fn resume(&mut self, id: usize) {
-        self.now = id;
-        let a = actor(id).unwrap();
-        a.ctx.fuel = FUEL;
-        let mut life = a.life.take().unwrap();
-        let before = use_heap(&mut *a.heap);
-        let out = life.resume(());
-        use_heap(before);
-        actor(id).unwrap().life = Some(life);
-        match out {
-            CoroutineResult::Yield(Pause::Turn) => self.ready.push_back(id),
-            CoroutineResult::Yield(Pause::Wait) => {}
-            CoroutineResult::Yield(Pause::End { reason, failed, place }) => self.ended(id, reason, failed, place),
-            CoroutineResult::Return(()) => unreachable!(),
-        }
     }
 
     fn look_at_timers(&mut self) {
@@ -827,9 +1047,9 @@ impl World {
                 Alarm::Look(id) => {
                     let Some(a) = actor(id) else { continue };
                     a.alarm = None;
-                    if a.waits.is_none() { continue }
+                    if a.waits.is_none() && a.going.is_none() { continue }
                     match a.until {
-                        Some(at) if at <= now => self.wake(id),
+                        Some(at) if at <= now => { self.wake(id); }
                         // It waits for something else by now, and longer.
                         Some(at) => {
                             a.alarm = Some(at);
@@ -839,10 +1059,7 @@ impl World {
                     }
                 }
                 Alarm::Send(to, m) => {
-                    let Some(id) = find_who(&to) else {
-                        m.drop_parts();
-                        continue;
-                    };
+                    let Some(id) = find_who(&to) else { continue };
                     let a = actor(id).unwrap();
                     if a.mailbox.len() < MAILBOX {
                         a.mailbox.push_back(News::Message(m));
@@ -855,46 +1072,53 @@ impl World {
         }
     }
 
-    fn arrived(&mut self, (id, page): Fetched) {
+    fn arrived(&mut self, id: usize, page: Result<(i64, String), String>) {
         self.fetching -= 1;
-        if let Some(a) = actor(id) && a.waits.as_deref() == Some("a page") {
+        if let Some(a) = actor(id) && a.waits.as_ref().or(a.going.as_ref()).is_some_and(|w| w == "a page") {
             a.fetched = Some(page);
             self.wake(id);
         }
     }
 
-    fn idle(&mut self) {
-        self.flush();
-        let next = self.timers.peek().map(|t| t.0.0.saturating_duration_since(Instant::now()));
-        if self.fetching > 0 {
-            let page = match next {
-                Some(time) => self.fetches.1.recv_timeout(time).ok(),
-                None => self.fetches.1.recv().ok(),
-            };
-            page.into_iter().for_each(|p| self.arrived(p));
-        } else if let Some(time) = next {
-            std::thread::sleep(time);
-        } else if actor(0).is_some_and(|a| a.waits.as_deref() == Some("the end of time")) {
-            std::thread::park(); // a service, until somebody stops it
-        } else {
-            let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
-            for a in self.actors.iter().flatten() {
-                if let Some(what) = a.waits.as_ref().filter(|w| *w != WORK) { write!(report, "\n  {} waits for {what}", a.name).unwrap() }
-            }
-            self.over = Some((1, report));
+    /// Nothing runs and nothing is ready. If nothing can ever come, the program is over.
+    fn is_stuck(&mut self) -> bool {
+        // A main that sleeps for ever is a service, until somebody stops it.
+        if !self.timers.is_empty() || self.fetching > 0 || actor(0).is_some_and(|a| a.waits.as_deref() == Some("the end of time")) { return false }
+        let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
+        for a in self.actors.iter().flatten() {
+            if let Some(what) = a.waits.as_ref().filter(|w| *w != WORK) { write!(report, "\n  {} waits for {what}", a.name).unwrap() }
         }
+        self.over = Some((1, report));
+        true
     }
 
     // ---- ends, and what follows
 
+    /// Whether this end is also that of others.
+    fn takes_others_along(&self, id: usize, failed: bool) -> bool {
+        let a = actor(id).unwrap();
+        if matches!(a.job, Job::Main(_)) || failed && matches!(a.job, Job::Task) { return false } // the program is over
+        if !a.links.is_empty() { return true }
+        let Some(b) = a.parent.and_then(actor).filter(|_| starts_again(a.restart, failed)) else { return false };
+        let sup = supervises(b);
+        sup.strategy != "one" || b.recent.iter().filter(|t| t.elapsed() < Duration::from_millis(sup.per)).count() >= sup.count
+    }
+
+    /// Looks after those ends, as no actor runs.
+    fn settle(&mut self) {
+        while let Some(end) = self.ends.pop_front() {
+            // An end before this one may have been its own already.
+            if self.over.is_none() && actor(end.id).is_some_and(|a| a.lives == end.life && a.life.is_some()) { self.ended(end) }
+        }
+    }
+
     /// An actor ended by itself or crashed.
-    fn ended(&mut self, id: usize, reason: String, failed: bool, place: String) {
+    fn ended(&mut self, End { id, reason, failed, place, .. }: End) {
         let a = actor(id).unwrap();
         cut_off(a);
-        a.waits = None;
         match a.job {
             Job::Main(_) if !failed => return self.over = Some((0, String::new())),
-            Job::Main(_) | Job::Task(_) if failed => {
+            Job::Main(_) | Job::Task if failed => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
                 return self.over = Some((1, format!("{} crashed: {reason}{place}", a.name)));
             }
@@ -906,15 +1130,13 @@ impl World {
             if failed { self.report(id, &news[0].1, &place) }
             return self.finish(news, &[id]);
         };
-        let again = |r: Restart, failed: bool| r == Restart::Always || r == Restart::OnCrash && failed;
-        if !again(a.restart, failed) {
+        if !starts_again(a.restart, failed) {
             if failed { self.report(id, &news[0].1, &place) }
             if a.joined { actor(boss).unwrap().children.retain(|c| *c != id) }
             return self.finish(news, &[id]);
         }
         let b = actor(boss).unwrap();
-        let Job::Super(spec) = b.job else { unreachable!() };
-        let sup = program().specs[spec].sup.as_ref().unwrap();
+        let sup = supervises(b);
         b.recent.retain(|t| t.elapsed() < Duration::from_millis(sup.per));
         let verb = if failed { "crashed: " } else { "stopped" };
         let what = format!("{verb}{}", if failed { &news[0].1 } else { "" });
@@ -923,7 +1145,8 @@ impl World {
             self.say(line);
             self.stop_children(boss, &mut news);
             self.finish(news, &[]);
-            return self.ended(boss, format!("its actors ended more than {} times in {} ms", sup.count, sup.per), true, String::new());
+            let reason = format!("its actors ended more than {} times in {} ms", sup.count, sup.per);
+            return self.ended(End { id: boss, life: 0, reason, failed: true, place: String::new() });
         }
         b.recent.push(Instant::now());
         let all = b.children.clone();
@@ -951,23 +1174,20 @@ impl World {
     fn shut_down(&mut self, id: usize, news: &mut Vec<(usize, String, bool)>) {
         self.stop_children(id, news);
         let a = actor(id).unwrap();
-        if a.later.is_empty() || a.life.is_none() { cut_off(a) } else { self.last_words(id, "shutdown".into(), false) }
-        actor(id).unwrap().waits = None;
+        if a.mine.later.is_empty() || a.life.is_none() { cut_off(a) } else { self.last_words(id, "shutdown".into(), false) }
         news.push((id, "shutdown".into(), false));
     }
 
     fn last_words(&mut self, id: usize, reason: String, failed: bool) {
         let a = actor(id).unwrap();
-        a.ending = Some((reason, failed));
+        if a.mine.is_done { return cut_off(a) }
+        a.mine.ending = Some((reason, failed));
         let mut life = a.life.take().unwrap();
-        let before = (use_heap(&mut *a.heap), std::mem::replace(&mut self.now, id));
+        let mine: *mut Mine = &mut *a.mine;
+        // Whoever waits for something here is not waited for.
         for _ in 0..1000 {
-            actor(id).unwrap().ctx.fuel = FUEL;
-            // Whoever waits for something here is not waited for.
-            if !matches!(life.resume(()), CoroutineResult::Yield(Pause::Turn)) { break }
+            if !matches!(resume(mine, &mut life), Pause::Turn) { break }
         }
-        use_heap(before.0);
-        self.now = before.1;
         let a = actor(id).unwrap();
         a.life = Some(life);
         cut_off(a);
@@ -991,8 +1211,8 @@ impl World {
                 (_, "shutdown") => "was shut down before it answered".into(),
                 _ => "stopped before it answered".into(),
             };
-            let (caller, watchers, links) = (a.serving.take(), std::mem::take(&mut a.watchers), std::mem::take(&mut a.links));
-            if let Some(c) = caller { self.refuse(c, format!("{name} {how}")) }
+            let (caller, watchers, links) = (a.mine.serving.take(), std::mem::take(&mut a.watchers), std::mem::take(&mut a.links));
+            if let Some(c) = caller { self.answer(c, Reply::Failed(format!("{name} {how}"))) }
             if gone.contains(id) { self.gone(*id, &format!("{name} {how}"), true) }
             for (watcher, who) in watchers {
                 if let Some(w) = actor(watcher) {
@@ -1014,7 +1234,7 @@ impl World {
             self.stop_children(id, &mut news);
             self.finish(news, &[]);
             if actor(id).unwrap().life.is_some() { self.last_words(id, reason.clone(), true) }
-            self.ended(id, reason, true, String::new());
+            self.ended(End { id, life: 0, reason, failed: true, place: String::new() });
         }
     }
 
@@ -1024,26 +1244,24 @@ impl World {
             if actor(c).is_some() { self.gone(c, how, false) }
         }
         let mut a = self.actors[id].take().unwrap();
-        if let Some((reg, name)) = &a.place && !a.dormant { self.names[*reg].remove(name); }
+        if let Some((reg, name)) = &a.mine.place && !a.dormant { self.names[*reg].remove(name); }
         let stays = may_return && a.parent.is_some() && !a.joined;
-        match a.job {
-            Job::Server(spec) | Job::Super(spec) => {
-                let spec = &program().specs[spec];
-                if !stays { throw_away(&spec.params, &a.args) }
-                for m in a.mailbox.drain(..) {
-                    if let News::Message(m) = &m {
-                        m.drop_parts();
-                        if let Some(c) = m.caller { self.refuse(c, how.into()) }
-                    }
-                }
-            }
-            Job::Task(f) => with_heap(&mut self.messages, || release(f)),
-            Job::Main(_) => {}
+        for m in a.mailbox.drain(..) {
+            if let News::Message(Message { caller: Some(c), .. }) = m { self.answer(c, Reply::Failed(how.into())) }
         }
-        a.senders.drain(..).for_each(|s| self.wake(s));
+        a.senders.drain(..).for_each(|s| { self.wake(s); });
         if stays {
             a.dormant = true;
             self.actors[id] = Some(a);
         }
     }
+}
+
+fn starts_again(restart: Restart, failed: bool) -> bool {
+    restart == Restart::Always || restart == Restart::OnCrash && failed
+}
+
+fn supervises(a: &Actor) -> &'static Super {
+    let Job::Super(spec) = a.job else { unreachable!() };
+    program().specs[spec].sup.as_ref().unwrap()
 }

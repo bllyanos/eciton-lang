@@ -129,7 +129,7 @@ end
 
 supervisor App do
   restart one
-  child Listener(8080, socket => spawn Echo(socket)) as listeners("echo")
+  child Listener(8080, socket -> spawn Echo(socket)) as listeners("echo")
 end
 
 fn main() do
@@ -143,7 +143,7 @@ end
 - The server of the program has to keep the protocol `Connection`: `cast Received(data: String)`.
 - If one of the two ends, so does the other. With a `cast Down(who, reason)` the server hears that its connection is over, and calls `stop` by itself.
 - The next piece is read when `Received` is done, so nobody drowns in data.
-- `tcp.connect(host, port, socket => spawn Client(socket))` goes the other way.
+- `tcp.connect(host, port, socket -> spawn Client(socket))` goes the other way.
 - Text comes in pieces of any size: a line can come in two of them, or two lines in one. Bytes that are no text turn into `\u{fffd}`.
 - There is no TLS yet, and a `Listener` listens at all addresses of the machine.
 

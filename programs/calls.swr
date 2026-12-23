@@ -46,5 +46,5 @@ fn main() do
   io.print(sum !? Total())
   spawn Sum(7) as sums("a")
   sums("a") |> actors.cast(Add(1)) |> actors.call(Total(), 1000) |> io.print
-  io.print([1, 2] |> lists.map(n => sum |> actors.cast(Add(n)) |> actors.call(Total())))
+  io.print([1, 2] |> lists.map(n -> sum |> actors.cast(Add(n)) |> actors.call(Total())))
 end

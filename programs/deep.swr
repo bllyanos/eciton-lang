@@ -85,7 +85,7 @@ fn walker(i: Int, to: Address[Sum]) do
     # Around the place where the first stack ends, again and again.
     assert.is_true(slow_depth(100 * i + round) == 100 * i + round)
   end
-  f = n => many(n, "a", [i], 3, 4.5, "e", 6, 7)
+  f = n -> many(n, "a", [i], 3, 4.5, "e", 6, 7)
   assert.is_true(f(3000) == "a [#{i}] 3 4.5 e 6 7")
   tree = chain(1000 * i, Leaf)
   assert.is_true((to !? Of(tree)) == sum_of(tree))
@@ -102,7 +102,7 @@ end
 fn main() do
   sum = sums("sum")
   spawn Sum() as sum
-  walkers = lists.map(1..20, i => spawn walker(i, sum))
+  walkers = lists.map(1..20, i -> spawn walker(i, sum))
   for w in walkers do
     if actors.alive(w) do
       monitor w

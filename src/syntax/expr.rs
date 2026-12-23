@@ -24,7 +24,7 @@ impl Parser {
         Ok(left)
     }
 
-    /// `x => value` or `(a, b) => do ... end`
+    /// `x -> value` or `(a, b) -> do ... end`
     fn lambda(&mut self) -> Res<Option<N>> {
         let t = self.tok();
         let mut params = vec![];
@@ -47,7 +47,7 @@ impl Parser {
         } else {
             return Ok(None);
         }
-        if !self.eat("=>") { return self.fail_at(t, "functions without a name look like `n => n * 2` in swarm") }
+        if !self.eat("->") { return self.fail_at(t, "functions without a name look like `n -> n * 2` in swarm") }
         self.nested(|p| {
             let body = if p.at_word("do") { node(t.loc, Kind::Block(p.block()?)) } else { p.expression()? };
             Ok(Some(node(t.loc, Kind::Lambda(params, body))))

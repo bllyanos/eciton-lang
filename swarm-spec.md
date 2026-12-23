@@ -57,7 +57,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Function keyword | fn | Rust, Zig. |
 | Different cases | One version per case | Versions have patterns for parameters and are tried from top to bottom. Elixir, Haskell. |
 | Functions on one line | Like a block | The usual block, opened and closed on one line. Elixir, Python. |
-| Functions without a name | x =\> … | A fat arrow. JavaScript, C#, Scala. |
+| Functions without a name | x -\> … | A thin arrow. Java, Haskell, Julia. |
 | Return style | Last expression | The final expression is the result. |
 | Return type notation | Type | Go. |
 | Passing arguments | By position | One way to call a function. C, Go, Erlang. |
@@ -627,7 +627,7 @@ fn main() do
   for i, name in names do
     io.print(i, name)
   end
-  even = 1..3 |> lists.map(n => n * 2)
+  even = 1..3 |> lists.map(n -> n * 2)
   io.print(even)
   times = doublings(3, 0)
   pace = if times > 9 do
@@ -828,7 +828,7 @@ condition     = "when" , or ;
 (* Expressions, loosest binding first *)
 expression    = lambda | request , { "|>" , or } ;
 request       = or , [ "!?" , or , [ "within" , sum ] ] ;
-lambda        = ( identifier | "(" , [ identifier , { "," , identifier } ] , ")" ) , "=>" ,
+lambda        = ( identifier | "(" , [ identifier , { "," , identifier } ] , ")" ) , "->" ,
                 ( expression | block ) ;
 or            = and , { ( "||" | "or" ) , and } ;
 and           = equality , { ( "&&" | "and" ) , equality } ;
@@ -881,7 +881,7 @@ doc_comment   = "##" , { any } , newline   (* describes what follows *) ;
 | Beginner Friendliness | 60 / 100 |
 | Compiler Build Complexity (lower is easier) | 91 / 100 |
 
-Closest real-world cousins: Gleam (65%), Elixir (60%), F# (59%), OCaml (58%).
+Closest real-world cousins: Gleam (65%), F# (60%), Elixir (60%), OCaml (59%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.

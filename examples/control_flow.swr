@@ -38,7 +38,7 @@ fn main() do
   for i, name in names do
     io.print(i, name)
   end
-  even = 1..3 |> lists.map(n => n * 2)
+  even = 1..3 |> lists.map(n -> n * 2)
   io.print(even)
   times = doublings(3, 0)
   pace = if times > 9 do

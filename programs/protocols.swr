@@ -75,7 +75,7 @@ fn main() do
   spawn App()
   room = Room(name: "lobby", members: [receivers("ada"), receivers("count"), spawn Counter()])
   tell_all(room, "hi")
-  io.print(room.members |> lists.map(m => m !? Seen()))
+  io.print(room.members |> lists.map(m -> m !? Seen()))
 
   # The registry of another kind of actor fits as well.
   spawn Printer("eve") as printers("eve")
@@ -83,7 +83,7 @@ fn main() do
   printers("eve") ! Rename("Eva")
   io.print(printers("eve") !? Seen())
 
-  io.print(start("fay", name => spawn Printer(name)), start("", _ => spawn Counter()))
+  io.print(start("fay", name -> spawn Printer(name)), start("", _ -> spawn Counter()))
 
   # Later, and through a protocol.
   receivers("count") ! Received("abc") after 5

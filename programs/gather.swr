@@ -22,7 +22,7 @@ end
 fn sorted(list: List[Int]) List[Int]
 fn sorted([]), do: []
 fn sorted([x]), do: [x]
-fn sorted([x | rest]), do: sorted(lists.filter(rest, y => y < x)) + [x] + sorted(lists.filter(rest, y => y >= x))
+fn sorted([x | rest]), do: sorted(lists.filter(rest, y -> y < x)) + [x] + sorted(lists.filter(rest, y -> y >= x))
 
 fn stars(n: Int) String do
   if n <= 0 do
@@ -61,7 +61,7 @@ end
 fn main() do
   io.print(lists.length(count_down(3000000)), count_down(4))
   names = ["a", "b", "c"]
-  io.print(each(names, n => n + "!"), names, lists.length(each(1..500000, x => "#{x}")))
+  io.print(each(names, n -> n + "!"), names, lists.length(each(1..500000, x -> "#{x}")))
   io.print(insert(3, [1, 2, 4, 5]), insert(9, [1]), insert(0, []))
   io.print(sorted([3, 1, 2, 3, 9, 0]))
   io.print(stars(5), strings.length(stars(1000000)))

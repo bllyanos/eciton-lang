@@ -70,7 +70,7 @@ fn main() do
     if i % 1000 == 0 do
       assert.is_true((store !? Trim()) == 100)
     end
-    words = strings.split("a b c d", " ") |> lists.map(w => w + "#{i}") |> lists.filter(w => w != "b7")
+    words = strings.split("a b c d", " ") |> lists.map(w -> w + "#{i}") |> lists.filter(w -> w != "b7")
     assert.is_true(strings.length(lists.join(words, ",")) > 3)
     m = {"a": [i], "b": [i, i]}
     for key, value in m do
@@ -80,7 +80,7 @@ fn main() do
       assert.is_true(lists.length(value) == 1)
     end
   end
-  big = lists.map(1..100000, x => [x, x])
+  big = lists.map(1..100000, x -> [x, x])
   assert.is_true(lists.length(big) == 100000)
   assert.is_true(count(1..1000000, 0) == 1000000)
   io.print("done", store !? Recent())

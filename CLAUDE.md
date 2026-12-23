@@ -52,6 +52,7 @@ Always use `--release`, for tests too.
 - Everything the compiler makes is leaked on purpose (`&'static`), so trees can point at each other.
 - Every value is one 64-bit word. Counted values start with a 16-byte head. An expression gives a value that is owned or borrowed. Functions own their arguments, and the last use of a name hands its value over, so lists and maps can change in place.
 - Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied.
+- Calls at the end of a function take no stack. `[x | itself(...)]` and `a + itself(...)` for lists and texts become such calls in `compile/lower.rs` (`tail`): a second version of the function hands on what it has gathered.
 - Threads: what only the actor uses is in `Mine`, and needs no lock. What others see is in `World`, and only touched inside `locked(|w| ...)`. Never pause or crash in there: give a `Result` back and use `or_crash` outside.
 - An actor can go on in another thread after any pause. So variables of a thread are only read through functions that are not inlined (see `heap::heap`).
 - A server that waits for work has no stack (`Life::Rests`). It borrows one from its thread when a message comes. So nothing may stay on the stack at the bottom of `serve`.

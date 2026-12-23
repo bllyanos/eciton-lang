@@ -1,0 +1,70 @@
+# Functions that build a list or a text in front of a call to themselves take no
+# stack for it, and still do everything in the same order.
+fn count_down(n: Int) List[Int] do
+  if n == 0 do
+    []
+  else
+    [n | count_down(n - 1)]
+  end
+end
+
+fn each[A, B](list: List[A], f: fn(A) B) List[B]
+fn each([], _), do: []
+fn each([x | rest], f), do: [f(x) | each(rest, f)]
+
+fn insert(x: Int, list: List[Int]) List[Int] do
+  match list do
+    [y | rest] when y < x -> [y | insert(x, rest)]
+    _ -> [x | list]
+  end
+end
+
+fn sorted(list: List[Int]) List[Int]
+fn sorted([]), do: []
+fn sorted([x]), do: [x]
+fn sorted([x | rest]), do: sorted(filter(rest, y => y < x)) + [x] + sorted(filter(rest, y => y >= x))
+
+fn stars(n: Int) String do
+  if n <= 0 do
+    return "."
+  end
+  "*" + stars(n - 1)
+end
+
+fn odd_ones(list: List[Int]) List[String] do
+  for x in list do
+    if x > 100 do
+      return ["too much"]
+    end
+  end
+  match list do
+    [] -> ["end"]
+    [x, y | rest] when x == y -> ["twice", "#{x}" | odd_ones(rest)]
+    [x | rest] when x % 2 == 0 -> odd_ones(rest)
+    [x | rest] -> ["#{x}" | odd_ones(rest)]
+  end
+end
+
+fn loud(n: Int) List[Int] do
+  defer print("left", n)
+  if n == 0 do
+    return []
+  end
+  [say(n) | loud(n - 1)]
+end
+
+fn say(n: Int) Int do
+  print("item", n)
+  n * 10
+end
+
+fn main() do
+  print(length(count_down(3000000)), count_down(4))
+  names = ["a", "b", "c"]
+  print(each(names, n => n + "!"), names, length(each(1..500000, x => "#{x}")))
+  print(insert(3, [1, 2, 4, 5]), insert(9, [1]), insert(0, []))
+  print(sorted([3, 1, 2, 3, 9, 0]))
+  print(stars(5), length(stars(1000000)))
+  print(odd_ones([1, 2, 7, 7, 3]), odd_ones([1, 101]))
+  print(loud(2))
+end

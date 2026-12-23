@@ -37,10 +37,14 @@ struct Context {
     is_inner: bool,             // it stands inside of the one before it
     captures: Vec<Expr>,        // what comes from outside, as it is called out there
     taken: Vec<usize>,          // and in here
+    source: Option<Ref<Func>>,  // if it may be written as a loop, see `tail`
+    gathers: Option<usize>,     // the function this one gathers for. What it has is in name 0
 }
 
 enum Job {
     Function(Ref<Func>),
+    /// The same with one more argument: what stands before the result.
+    Gathering(Ref<Func>),
     Default(Ref<check::Field>),
 }
 
@@ -50,6 +54,7 @@ struct Lowerer {
     closure_at: HashMap<Vec<usize>, usize>,
     functions: Vec<Option<Function>>,
     function_at: HashMap<(Ref<Func>, Vec<usize>), usize>,
+    gathering_at: HashMap<usize, usize>, // by the function it is for
     default_at: HashMap<(Ref<check::Field>, usize), usize>,
     queue: Vec<(Context, Job)>,
     globals: HashMap<Ref<check::Global>, usize>,
@@ -61,7 +66,7 @@ struct Lowerer {
 pub fn lower(p: check::Program) -> Result<Program, String> {
     let mut l = Lowerer {
         forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), actors: HashMap::new(), stack: vec![], endless: None,
+        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), actors: HashMap::new(), stack: vec![], endless: None,
     };
     // The runtime makes values of these types by itself. Unit has to be the first.
     let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
@@ -91,10 +96,13 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
     while let Some((c, job)) = l.queue.pop() {
         l.stack.push(c);
         match job {
-            Job::Function(f) => {
-                f.params.iter().for_each(|p| l.param(*p));
-                let body = l.block(f.body.get().unwrap());
-                l.finish(f.ret, body);
+            Job::Function(f) => l.function(f),
+            Job::Gathering(f) => {
+                let list = l.ty(f.ret);
+                let c = l.top();
+                c.kinds.push(list);
+                c.params = 1;
+                l.function(f);
             }
             Job::Default(f) => {
                 let body = l.expr(f.default.get().unwrap());
@@ -108,6 +116,14 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
         forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| r.name).collect(),
         actors, globals, constants, main, tests, address, down,
     })
+}
+
+impl Expr {
+    /// Puts something behind a list or a text.
+    fn plus(self, more: Expr) -> Expr {
+        let (ty, line) = (self.ty, self.line);
+        Expr { op: Op::Binary("+", Box::new(self), Box::new(more)), ty, line }
+    }
 }
 
 /// Something without a value.
@@ -212,7 +228,7 @@ impl Lowerer {
         self.functions.push(None);
         Context {
             at, name, file, line, type_params: vec![], types: vec![], vars: HashMap::new(), kinds: vec![], params: 0, state: HashMap::new(),
-            is_inner: false, captures: vec![], taken: vec![],
+            is_inner: false, captures: vec![], taken: vec![], source: None, gathers: None,
         }
     }
 
@@ -283,6 +299,83 @@ impl Lowerer {
         self.function_at.insert(key, at);
         self.queue.push((Context { type_params: f.type_params.clone(), types, ..c }, Job::Function(f)));
         at
+    }
+
+    fn function(&mut self, f: Ref<Func>) {
+        f.params.iter().for_each(|p| self.param(*p));
+        let body = f.body.get().unwrap();
+        let body = if matches!(self.filled(f.ret).head, Head::List | Head::Text) {
+            self.top().source = Some(f);
+            self.tail_block(body)
+        } else {
+            self.block(body)
+        };
+        self.finish(f.ret, body);
+    }
+
+    // A function that ends with `[x | itself(...)]` or `a + itself(...)` would need its
+    // stack until the last call comes back. So it hands on what it has, and the last
+    // call puts its result behind that. Every step still runs in the same order.
+
+    /// The last thing a function does, which is what it gives back.
+    fn tail(&mut self, e: &check::Expr) -> Expr {
+        let (line, gathers) = (e.loc.line, self.top().gathers);
+        let ty = self.ty(e.ty);
+        let op = match &e.kind {
+            Kind::If(cond, then, Some(other)) => Op::If(self.part(cond), Box::new(self.tail_block(then)), Some(Box::new(self.tail_block(other)))),
+            Kind::Match(subjects, arms) => Op::Match(self.all(subjects), self.arms_with(arms, |l, b| l.tail_block(b))),
+            Kind::List(items, Some(rest)) if self.is_itself(rest) => {
+                let mut list = if gathers.is_some() { Op::Var(0, false) } else { Op::List(self.all(items), None) };
+                if gathers.is_some() {
+                    for i in items { list = Op::Runtime("append", vec![Expr { op: list, ty, line }, self.expr(i)]) }
+                }
+                return self.gather(Expr { op: list, ty, line }, rest);
+            }
+            Kind::Binary("+", a, b) if self.is_itself(b) => {
+                let a = if gathers.is_some() { Expr { op: Op::Var(0, false), ty, line }.plus(self.expr(a)) } else { self.expr(a) };
+                return self.gather(a, b);
+            }
+            _ if gathers.is_none() || e.ty.is(Head::Never) => return self.expr(e),
+            _ if self.is_itself(e) => {
+                let list = Op::Var(0, false);
+                return self.gather(Expr { op: list, ty, line }, e);
+            }
+            _ => return Expr { op: Op::Var(0, false), ty, line }.plus(self.expr(e)),
+        };
+        Expr { op, ty, line }
+    }
+
+    fn tail_block(&mut self, b: &Block) -> Expr {
+        let Some((last, first)) = b.body.split_last() else { return self.block(b) };
+        let mut body = self.all(first);
+        body.push(self.tail(last));
+        Expr { ty: self.ty(b.ty), line: b.loc.line, op: Op::Block(body) }
+    }
+
+    /// Whether this calls the function it stands in, with the same types.
+    fn is_itself(&mut self, e: &check::Expr) -> bool {
+        let Kind::Call(f, types, _) = &e.kind else { return false };
+        let c = self.top();
+        let at = c.gathers.unwrap_or(c.at);
+        c.source == Some(*f) && self.instance(*f, types.clone()) == at
+    }
+
+    /// Calls the gathering version of the function, with what there is so far.
+    fn gather(&mut self, list: Expr, call: &check::Expr) -> Expr {
+        let Kind::Call(f, _, args) = &call.kind else { unreachable!() };
+        let mut given = vec![list];
+        given.extend(self.all(args));
+        let c = self.top();
+        let plain = c.gathers.unwrap_or(c.at);
+        let at = self.gathering_at.get(&plain).copied().unwrap_or_else(|| {
+            let (type_params, types) = (self.top().type_params.clone(), self.top().types.clone());
+            let c = self.new_function(f.name, f.module.file, f.loc.line);
+            let at = c.at;
+            self.gathering_at.insert(plain, at);
+            self.queue.push((Context { type_params, types, gathers: Some(plain), ..c }, Job::Gathering(*f)));
+            at
+        });
+        Expr { op: Op::Call(at, given), ty: self.ty(call.ty), line: call.loc.line }
     }
 
     fn default_of(&mut self, f: Ref<check::Field>, t: Ty, line: u32) -> Expr {
@@ -501,6 +594,7 @@ impl Lowerer {
                 let value = self.part(value);
                 Op::Take(self.pattern(pattern), value)
             }
+            Kind::Return(Some(value)) if self.top().source.is_some() => Op::Return(Some(Box::new(self.tail(value)))),
             Kind::Return(value) => Op::Return(self.maybe(value)),
             Kind::Defer(value) => {
                 let name = self.top().name;
@@ -542,10 +636,14 @@ impl Lowerer {
     }
 
     fn arms(&mut self, arms: &[check::Arm]) -> Vec<tree::Arm> {
+        self.arms_with(arms, |l, b| l.block(b))
+    }
+
+    fn arms_with(&mut self, arms: &[check::Arm], body: impl Fn(&mut Self, &Block) -> Expr) -> Vec<tree::Arm> {
         arms.iter().map(|a| tree::Arm {
             patterns: a.patterns.iter().map(|p| self.pattern(p)).collect(),
             when: a.when.as_ref().map(|w| self.expr(w)),
-            body: self.block(&a.body),
+            body: body(self, &a.body),
         }).collect()
     }
 

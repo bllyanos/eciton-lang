@@ -50,6 +50,7 @@ programs! {
     isolation "programs/isolation.swr" 0
     tail "programs/tail.swr" 0
     fib "programs/fib.swr" 0
+    gather "programs/gather.swr" 0
     messages "programs/messages.swr" 0
 }
 

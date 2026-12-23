@@ -56,6 +56,7 @@ Always use `--release`, for tests too.
 - Threads: what only the actor uses is in `Mine`, and needs no lock. What others see is in `World`, and only touched inside `locked(|w| ...)`. Never pause or crash in there: give a `Result` back and use `or_crash` outside.
 - An actor can go on in another thread after any pause. So variables of a thread are only read through functions that are not inlined (see `heap::heap`).
 - A server that waits for work has no stack (`Life::Rests`). It borrows one from its thread when a message comes. So nothing may stay on the stack at the bottom of `serve`.
+- Stacks start with 128 KB of addresses and go on in one of 16 MB (`grow` and `with_room` in `rt/actors.rs`). A function of the runtime has 32 KB for sure. One that calls itself has to do so inside `with_room`.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library needs a signature in `check/builtins.rs`, and code in `rt/library.rs` or `prelude.swr`. One that calls a function of the program belongs in `prelude.swr`, so it can be interrupted.

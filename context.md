@@ -20,14 +20,17 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
+- [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
+- [x] Recursion that builds a list or a text takes no stack
 
-27 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+30 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
 
 - [ ] Measure several threads on several real cores (`programs/parallel.swr`). So far everything ran on one core only, also with `--threads=8`
+- [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
 - [ ] `swarm build`: a program as a file of its own
 - [ ] `extern fn`: calling C
 
@@ -53,6 +56,8 @@ To choose from:
 - **Own scheduler**, preemptive, so one busy actor cannot stop the others.
 - **One lock for what actors share**, and none for what they own. Simple first: split it when measurements ask for it.
 - **Ends that take others along wait until nobody runs**, so an actor is never stopped in the middle of something. That is at most one turn away.
+- **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.
+- **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value in the same block.
 
@@ -63,9 +68,16 @@ One core, `--time`, 2026-12-23:
 | Program | Time | Memory |
 | --- | --- | --- |
 | `programs/fib.swr` | 0.26 s | 7 MB |
-| `programs/messages.swr` (3M casts, 1M calls) | 0.58 s | 7 MB |
-| `programs/memory.swr` | 0.54 s | 68 MB |
-| `programs/parallel.swr` | 0.90 s | 8 MB |
-| 10,000 actors that sleep | 0.55 s, 0.5 s of it asleep | 83 MB |
+| `programs/messages.swr` (3M casts, 1M calls) | 0.55 s | 7 MB |
+| `programs/memory.swr` | 0.55 s | 68 MB |
+| `programs/parallel.swr` | 0.84 s | 8 MB |
 
 With `--threads=4` on that one core the times are within 5 %, but `programs/chaos.swr` goes from 26 to 39 ms.
+
+Memory for each actor, measured with 100,000 of them, page tables included:
+
+| | swarm | Erlang |
+| --- | --- | --- |
+| Server that waits for work, state of one Int | 0.7 KB | 3.0 KB (`gen_server`) |
+| Server after some messages, with a struct and a list | about 2 KB | not measured |
+| Function that waits in the middle | 5.5 KB | 2.8 KB |

@@ -1,0 +1,130 @@
+# Actors begin with little room for their stack. Those that go deep get more, and
+# keep all they had: names, functions that were put off, and a place to come back to.
+type Tree =
+  | Leaf
+  | Node(left: Tree, value: Int, right: Tree)
+
+registry sums: Sum
+
+server Sum do
+  state total: Int = 0
+  state trees: List[Tree] = []
+
+  call Of(tree: Tree) Int do
+    next total = total + sum_of(tree)
+    next trees = append(trees, tree)
+    sum_of(tree)
+  end
+
+  call Total() Int, do: total
+  call Same(tree: Tree) Bool, do: contains(trees, tree)
+
+  cast Fall(n: Int) do
+    defer print("put off, after", fall_after(40000))
+    print("never", fall(n))
+  end
+end
+
+## Leans to one side, so it is as deep as it is long
+fn chain(n: Int, tree: Tree) Tree do
+  if n == 0 do
+    tree
+  else
+    chain(n - 1, Node(left: tree, value: n, right: Leaf))
+  end
+end
+
+fn sum_of(tree: Tree) Int
+fn sum_of(Leaf), do: 0
+fn sum_of(Node(left:, value:, right:)), do: sum_of(left) + value + sum_of(right)
+
+## Sleeps at the bottom, so it goes on in the middle of all this
+fn slow_depth(n: Int) Int do
+  if n == 0 do
+    sleep(20)
+    0
+  else
+    1 + slow_depth(n - 1)
+  end
+end
+
+fn fall(n: Int) Int do
+  if n == 0 do
+    panic("at the bottom")
+  end
+  1 + fall(n - 1)
+end
+
+fn fall_after(n: Int) Int do
+  if n == 0 do
+    0
+  else
+    1 + fall_after(n - 1)
+  end
+end
+
+fn endless(n: Int) Int do
+  defer keep(n)
+  1 + endless(n + 1)
+end
+
+fn keep(n: Int) Int, do: n
+
+## Many arguments, of which some are counted
+fn many(n: Int, a: String, b: List[Int], c: Int, d: Float, e: String, f: Int, g: Int) String do
+  if n == 0 do
+    "#{a} #{b} #{c} #{d} #{e} #{f} #{g}"
+  else
+    s = many(n - 1, a, b, c, d, e, f, g)
+    "#{s}"
+  end
+end
+
+fn walker(i: Int, to: Address[Sum]) do
+  for round in 1..5 do
+    # Around the place where the first stack ends, again and again.
+    assert(slow_depth(100 * i + round) == 100 * i + round)
+  end
+  f = n => many(n, "a", [i], 3, 4.5, "e", 6, 7)
+  assert(f(3000) == "a [#{i}] 3 4.5 e 6 7")
+  tree = chain(1000 * i, Leaf)
+  assert((to !? Of(tree)) == sum_of(tree))
+  assert(to !? Same(tree))
+  assert(length(str(tree)) > 1000 * i)
+end
+
+server Endless do
+  cast Go() do
+    print(endless(0))
+  end
+end
+
+fn main() do
+  sum = sums("sum")
+  spawn Sum() as sum
+  walkers = map(1..20, i => spawn walker(i, sum))
+  for w in walkers do
+    if alive(w) do
+      monitor w
+    end
+  end
+  for _ in walkers do
+    receive do
+      Down(_, reason) -> assert_equal(reason, "normal")
+    after 5000 ->
+      print("too slow")
+    end
+  end
+  print(sum !? Total())
+  monitor sum
+  sum ! Fall(30000)
+  receive do
+    Down(_, reason) -> print(reason)
+  end
+  e = spawn Endless()
+  monitor e
+  e ! Go()
+  receive do
+    Down(_, reason) -> print(reason)
+  end
+end

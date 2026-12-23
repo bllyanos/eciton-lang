@@ -51,6 +51,7 @@ programs! {
     tail "programs/tail.swr" 0
     fib "programs/fib.swr" 0
     gather "programs/gather.swr" 0
+    deep "programs/deep.swr" 0
     messages "programs/messages.swr" 0
 }
 

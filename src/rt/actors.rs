@@ -10,10 +10,10 @@
 //! out alone, so nobody is ever stopped in the middle of something.
 
 use crate::rt::heap::*;
-use crate::rt::stack::Own;
+use crate::rt::stack::{Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::{text, world};
-use corosensei::{Coroutine, CoroutineResult, Yielder};
+use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
 use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
@@ -29,8 +29,6 @@ const FUEL: i64 = 20_000;
 const MAILBOX: usize = 16;
 /// How long a call waits, unless it says otherwise.
 const PATIENCE: i64 = 5000;
-/// For functions of the runtime itself, and what was put off after an overflow.
-const RESERVE: usize = 512 << 10;
 pub const FOR_EVER: i64 = i64::MAX;
 /// How often a thread without work looks for some, while others are busy.
 const GLANCE: Duration = Duration::from_millis(1);
@@ -208,6 +206,8 @@ struct Mine {
     serving: Option<(usize, u64)>,
     ending: Option<Box<(String, bool)>>,
     crash: Option<Box<(String, String)>>,
+    large: Option<Box<Own>>, // where it goes on when its own stack is full
+    is_large: bool,          // it is there
     has_begun: bool,
     is_done: bool, // it said its last word
 }
@@ -353,8 +353,10 @@ pub fn ctx() -> &'static mut Ctx {
 // ---- what a running actor does
 
 fn pause(why: Pause) {
-    let yielder = me().yielder;
-    unsafe { (*yielder).suspend(why) };
+    let mine = me();
+    // Whoever waits may do so for long.
+    if !mine.is_large && matches!(why, Pause::Wait) { mine.large = None }
+    unsafe { (*mine.yielder).suspend(why) };
     if me().ending.is_some() { give_up() }
 }
 
@@ -377,7 +379,7 @@ pub fn crash(message: impl Into<String>) -> ! {
     let place = if file.is_empty() { String::new() } else { format!("{file}:{}", at as u32) };
     if me().crash.is_none() {
         me().crash = Some(Box::new((message.into(), place)));
-        ctx().stack_limit -= RESERVE / 2; // there has to be room again for what was put off
+        if me().is_large { ctx().stack_limit -= LARGE.reserve / 2 } // there has to be room again for what was put off
     }
     run_later(0);
     let (reason, place) = *me().crash.take().unwrap(); // the first one counts
@@ -405,10 +407,33 @@ pub fn later_mark() -> usize {
     me().later.len()
 }
 
+/// A function of the program, which has its arguments in memory.
+pub type Thunk = extern "C" fn(*mut Ctx, *const i64, i64) -> i64;
+
+/// Runs a function whose stack is at its end, somewhere with more room.
+pub fn grow(thunk: Thunk, code: i64, args: *const i64) -> i64 {
+    in_large(|| thunk(ctx(), args, code))
+}
+
+fn in_large<T>(f: impl FnOnce() -> T) -> T {
+    let mine = me();
+    if mine.is_large { crash("stack overflow") }
+    let large = mine.large.get_or_insert_with(|| Box::new(Own::new(&LARGE)));
+    let small = std::mem::replace(&mut mine.ctx.stack_limit, large.limit());
+    mine.is_large = true;
+    let out = on_stack(large.lend(), f);
+    mine.ctx.stack_limit = small;
+    mine.is_large = false;
+    out
+}
+
 /// For functions of the runtime that go deep into a value.
-pub fn check_stack() {
+pub fn with_room<T>(f: impl FnOnce() -> T) -> T {
     let here = 0u8;
-    if !my_part().is_null() && (&raw const here as usize) < ctx().stack_limit - RESERVE / 4 { crash("stack overflow") }
+    if my_part().is_null() { return f() }
+    let mine = me();
+    let below = if mine.is_large { LARGE.reserve / 4 } else { SMALL.reserve / 2 };
+    if (&raw const here as usize) < mine.ctx.stack_limit - below { in_large(f) } else { f() }
 }
 
 pub fn turn() {
@@ -931,34 +956,29 @@ fn work() {
 
 /// The stacks that one thread keeps at hand, for actors that rest. They are warm, and
 /// need no lock.
-struct Stacks {
-    own: Vec<Standing>,
-    uses: usize,
-}
+struct Stacks(Vec<Standing>);
 
 impl Stacks {
     fn new() -> Stacks {
-        Stacks { own: vec![], uses: 0 }
+        Stacks(vec![])
     }
 
     fn take(&mut self) -> Standing {
-        self.own.pop().unwrap_or_else(|| {
-            let stack = Own::new();
-            let limit = corosensei::stack::Stack::limit(&stack).get() + RESERVE;
+        self.0.pop().unwrap_or_else(|| {
+            let stack = Own::new(&SMALL);
+            let limit = stack.limit();
             Coroutine::with_stack(stack, move |yielder: &Yielder<(), Pause>, ()| live(yielder, limit))
         })
     }
 
     fn give_back(&mut self, mut stack: Standing) {
-        // From time to time one goes back, and with it the memory of somebody who went deep.
-        self.uses += 1;
-        if self.own.len() < 4 && self.uses % 1024 != 0 { self.own.push(stack) } else { unsafe { stack.force_reset() } }
+        if self.0.len() < 4 { self.0.push(stack) } else { unsafe { stack.force_reset() } }
     }
 }
 
 impl Drop for Stacks {
     fn drop(&mut self) {
-        for s in &mut self.own { unsafe { s.force_reset() } }
+        for s in &mut self.0 { unsafe { s.force_reset() } }
     }
 }
 
@@ -996,8 +1016,11 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
         let c: *mut Ctx = &mut mine.ctx;
         match mine.job {
             Job::Main(main) => {
-                (program().constants)(c, std::ptr::null());
-                main(c, std::ptr::null());
+                // There is only one, so it may have the room at once.
+                in_large(|| {
+                    (program().constants)(c, std::ptr::null());
+                    main(c, std::ptr::null())
+                });
             }
             Job::Task => {
                 // It never starts again, so it can have the memory that its function came in.
@@ -1007,6 +1030,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
             }
             Job::Server(spec) => {
                 serve(spec);
+                mine.large = None;
                 yielder.suspend(Pause::Rest);
                 continue;
             }
@@ -1019,6 +1043,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
 /// Throws away a life, wherever it stands.
 fn cut_off(a: &mut Actor) {
     if let Some(Life::Stands(mut life)) = a.life.take() { unsafe { life.force_reset() } }
+    (a.mine.large, a.mine.is_large) = (None, false);
     a.mine.files.take().into_iter().for_each(world::forget);
     a.mine.later.clear();
     a.mine.heap = Heap::new();
@@ -1048,7 +1073,7 @@ impl World {
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
         let mine = Box::new(Mine {
             id, job, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), serving: None, ending: None, crash: None, has_begun: false, is_done: false,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
         });
         self.actors.push(Some(Box::new(Actor {
             name, parent, restart, joined: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,

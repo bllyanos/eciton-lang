@@ -1,0 +1,7 @@
+1435105000
+put off, after 40000
+at the bottom
+stack overflow
+--- errors
+[Sum crashed: at the bottom. Stopped] deep.swr:53
+[Endless crashed: stack overflow. Stopped] deep.swr:66

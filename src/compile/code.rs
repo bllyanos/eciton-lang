@@ -29,6 +29,10 @@ const PLACE: i32 = 24;
 const COUNT: i32 = 0;
 const TAG: i32 = 12;
 
+/// Where arguments wait on their way to a larger stack, so far below its end. There is
+/// more room than that, see `rt::stack`.
+const FURTHER_DOWN: i64 = 16 << 10;
+
 fn part(i: usize) -> i32 {
     (heap::HEAD + i * 8) as i32
 }
@@ -43,6 +47,7 @@ struct Compiler {
     funcs: Vec<Function>,
     ids: Vec<FuncId>,
     wraps: HashMap<usize, (i64, FuncId)>, // functions as values, and how those are called
+    thunks: HashMap<usize, FuncId>, // by how many arguments
     files: Vec<String>,
     supervisors: HashMap<usize, usize>, // which function plans them
     dump: bool,
@@ -78,7 +83,7 @@ impl Compiler {
             sig.returns = vec![AbiParam::new(I64)];
             (name, module.declare_function(name, Linkage::Import, &sig).unwrap())
         }).collect();
-        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), files: vec![], supervisors: HashMap::new(), dump }
+        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), files: vec![], supervisors: HashMap::new(), dump }
     }
 
     /// Of a compiled function with n arguments. A context goes in front.
@@ -108,6 +113,7 @@ impl Compiler {
         self.file("");
         let mut again = FunctionBuilderContext::new();
         for i in 0..self.funcs.len() { self.function(i, &mut again) }
+        for (n, id) in self.thunks.clone() { self.define_thunk(n, id, &mut again) }
         for (i, (_, id)) in self.wraps.clone() { self.wrapper(i, id, &mut again) }
 
         // The runtime calls these.
@@ -137,6 +143,33 @@ impl Compiler {
         let out = Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect() };
         std::mem::forget(self.module); // the code has to stay
         out
+    }
+
+    /// Lets the runtime call any function with so many arguments, which stand in memory.
+    fn thunk(&mut self, n: usize) -> FuncId {
+        *self.thunks.entry(n).or_insert_with(|| {
+            let sig = thunk_signature(&self.module);
+            self.module.declare_function(&format!("thunk {n}"), Linkage::Local, &sig).unwrap()
+        })
+    }
+
+    fn define_thunk(&mut self, n: usize, id: FuncId, again: &mut FunctionBuilderContext) {
+        let mut context = Context::new();
+        context.func.signature = thunk_signature(&self.module);
+        let mut b = FunctionBuilder::new(&mut context.func, again);
+        let start = b.create_block();
+        b.append_block_params_for_function_params(start);
+        b.switch_to_block(start);
+        let [ctx, at, code] = b.block_params(start)[..] else { unreachable!() };
+        let mut args = vec![ctx];
+        for i in 0..n { args.push(b.ins().load(I64, trusted(), at, i as i32 * 8)) }
+        let sig = b.import_signature(self.signature(n));
+        let call = b.ins().call_indirect(sig, code, &args);
+        let out = b.inst_results(call)[0];
+        b.ins().return_(&[out]);
+        b.seal_all_blocks();
+        b.finalize(self.module.target_config());
+        self.module.define_function(id, &mut context).unwrap();
     }
 
     /// Lets the runtime call a function with its arguments in memory, or without
@@ -195,7 +228,7 @@ impl Compiler {
         };
         let given = &args[1 + is_closure as usize..];
         for (v, a) in given.iter().enumerate() { g.define(v, *a) }
-        g.check_stack();
+        g.check_stack(i, &args[1..]);
         g.check_turn();
         if is_closure {
             for (i, v) in f.captures.iter().enumerate() {
@@ -245,6 +278,13 @@ impl Compiler {
         b.finalize(self.module.target_config());
         self.module.define_function(id, &mut context).unwrap();
     }
+}
+
+fn thunk_signature(module: &JITModule) -> Signature {
+    let mut sig = Signature::new(module.isa().default_call_conv());
+    sig.params = vec![AbiParam::new(I64); 3];
+    sig.returns = vec![AbiParam::new(I64)];
+    sig
 }
 
 /// Makes something that belongs to the program.
@@ -365,12 +405,25 @@ impl Builder<'_, '_, '_> {
         self.b.ins().stack_addr(I64, slot, 0)
     }
 
-    fn check_stack(&mut self) {
+    /// Whoever has no more room calls itself again, on a larger stack.
+    fn check_stack(&mut self, i: usize, args: &[Value]) {
         let sp = self.b.ins().get_stack_pointer(I64);
         let limit = self.b.ins().load(I64, trusted(), self.ctx, STACK_LIMIT);
         let over = self.b.ins().icmp(IntCC::UnsignedLessThan, sp, limit);
-        let line = self.f.line;
-        self.fail_if(over, line, |g| { g.rt("overflow", &[]); });
+        let (full, go) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(full);
+        self.b.ins().brif(over, full, &[], go, &[]);
+        self.b.switch_to_block(full);
+        self.at(self.f.line);
+        // Nobody else gets down there before they are read.
+        let at = self.b.ins().iadd_imm_s(sp, -FURTHER_DOWN);
+        for (i, a) in args.iter().enumerate() { self.b.ins().store(trusted(), *a, at, i as i32 * 8); }
+        let thunk = self.c.thunk(args.len());
+        let (thunk, code) = (self.func(thunk), self.func(self.c.ids[i]));
+        let (thunk, code) = (self.b.ins().func_addr(I64, thunk), self.b.ins().func_addr(I64, code));
+        let out = self.rt("grow", &[thunk, code, at]);
+        self.b.ins().return_(&[out]);
+        self.b.switch_to_block(go);
     }
 
     fn check_turn(&mut self) {

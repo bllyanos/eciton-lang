@@ -1,5 +1,6 @@
 //! What all values have in common: they are compared, shown, copied and given back.
 
+use crate::rt::actors::with_room;
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::{list, map, text};
@@ -209,9 +210,8 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
             map::len(a) == map::len(b) && map::entries(a).all(|(key, v)| map::find(b, key).is_some_and(|w| equal(v, w, *value)))
         }
         Form::Shapes { shapes, .. } => {
-            crate::rt::actors::check_stack();
             let which = tag(a);
-            which == tag(b) && shapes[which].fields.iter().enumerate().all(|(i, (_, t))| equal(word(a, i), word(b, i), *t))
+            which == tag(b) && with_room(|| shapes[which].fields.iter().enumerate().all(|(i, (_, t))| equal(word(a, i), word(b, i), *t)))
         }
         Form::Address => word(a, 0) == word(b, 0) && if word(a, 0) < 0 { word(a, 1) == word(b, 1) } else { text::str(word(a, 2)) == text::str(word(b, 2)) },
         Form::File => word(a, 0) == word(b, 0),
@@ -259,9 +259,8 @@ pub fn hash(w: i64, t: usize) -> u64 {
         // The order does not count.
         Form::Map(key, value) => map::entries(w).fold(13, |h, (k, v)| h.wrapping_add(mix(hash(k, *key), hash(v, *value)))),
         Form::Shapes { shapes, .. } => {
-            crate::rt::actors::check_stack();
             let which = tag(w);
-            shapes[which].fields.iter().enumerate().fold(which as u64 + 17, |h, (i, (_, t))| mix(h, hash(word(w, i), *t)))
+            with_room(|| shapes[which].fields.iter().enumerate().fold(which as u64 + 17, |h, (i, (_, t))| mix(h, hash(word(w, i), *t))))
         }
         Form::Address => if word(w, 0) < 0 { mix(word(w, 1) as u64, 19) } else { mix(word(w, 0) as u64, text::hash(text::str(word(w, 2)))) },
         Form::File => word(w, 0) as u64,
@@ -336,8 +335,7 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
             }
             out.push('}');
         }
-        Form::Shapes { name, is_struct, shapes } => {
-            crate::rt::actors::check_stack();
+        Form::Shapes { name, is_struct, shapes } => with_room(|| {
             let shape = &shapes[tag(w)];
             out.push_str(if *is_struct { name } else { &shape.name });
             if shape.fields.is_empty() {
@@ -351,7 +349,7 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
                 show(word(w, i), *t, true, out);
             }
             out.push_str(if *is_struct { " }" } else { ")" });
-        }
+        }),
         Form::Address => crate::rt::actors::show_address(w, out),
         Form::File => write!(out, "<File {}>", crate::rt::world::path_of(word(w, 0))).unwrap(),
         Form::Function => out.push_str("<Function>"),

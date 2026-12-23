@@ -185,8 +185,8 @@ extern "C" fn turn() -> i64 {
     0
 }
 
-extern "C" fn overflow() -> i64 {
-    crash("stack overflow")
+extern "C" fn grow(thunk: i64, code: i64, args: i64) -> i64 {
+    actors::grow(unsafe { std::mem::transmute::<i64, actors::Thunk>(thunk) }, code, args as *const i64)
 }
 
 extern "C" fn no_branch() -> i64 {
@@ -522,7 +522,7 @@ library! {
 pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
     macro_rules! table { ($($f:path, $n:literal;)*) => { vec![$((stringify!($f), $f as *const u8, $n)),*] } }
     table! {
-        turn, 0; overflow, 0; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
+        turn, 0; grow, 3; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
         values::destroy, 1; values::unique, 1; make, 3; equals, 3; compares, 3; compares_mixed, 2;
         bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
         text::concat, 2; template, 3; print, 3;

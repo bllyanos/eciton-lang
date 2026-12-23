@@ -1,0 +1,1078 @@
+{
+  "format": "pl-studio/blueprint@1",
+  "language": {
+    "name": "swarm",
+    "extension": "swr"
+  },
+  "config": {
+    "name": "swarm",
+    "ext": "swr",
+    "paradigm": "functional",
+    "execution": "transpiled",
+    "backend": "cranelift",
+    "target": "go",
+    "domain": "general",
+    "blocks": "keywords",
+    "semicolons": "optional",
+    "comments": "hash",
+    "naming": "snake",
+    "varKeyword": "none",
+    "mutability": "pure_immutable",
+    "rebinding": "block",
+    "unusedName": "warn",
+    "assignOp": "=",
+    "nullSafety": "option",
+    "typing": "static",
+    "inference": "local",
+    "typeSyntax": "colon_suffix",
+    "compatibility": "nominal",
+    "generics": "square",
+    "bounds": "named",
+    "intSizes": "sized",
+    "intOverflow": "checked",
+    "division": "int",
+    "intRounding": "zero",
+    "numberMix": "auto",
+    "floatZero": "crash",
+    "decimals": "builtin",
+    "interpolation": "hash",
+    "concat": "plus",
+    "textUnit": "codepoint",
+    "charType": "text",
+    "textAccess": "functions",
+    "bytesType": "list",
+    "fnKeyword": "fn",
+    "fnClauses": "clauses",
+    "shortFn": "block",
+    "lambda": "fat",
+    "returnStyle": "implicit",
+    "returnArrow": "space",
+    "callStyle": "positional",
+    "pipeOp": "enabled",
+    "matching": "match",
+    "matchArrow": "thin",
+    "armGuard": "when",
+    "listPattern": "bar",
+    "elseIf": "elsif",
+    "conditional": "if_expr",
+    "guards": "none",
+    "loops": "for_in",
+    "rangeSyntax": "inclusive",
+    "indexed": "pair",
+    "comprehension": "none",
+    "forever": "loop",
+    "loopExit": "plain",
+    "dataModel": "adt",
+    "methodPlace": "apart",
+    "inheritance": "open",
+    "newWord": "method",
+    "productForm": "struct",
+    "variants": "none",
+    "shapeForm": "own",
+    "typeAlias": "both",
+    "construct": "names",
+    "fieldShorthand": "on",
+    "fieldRest": "marked",
+    "fieldDefaults": "on",
+    "update": "with",
+    "fieldChange": "variable",
+    "copying": "share",
+    "equality": "content",
+    "ordering": "none",
+    "visibility": "pub_keyword",
+    "fieldPrivacy": "all",
+    "maps": "braces",
+    "sets": "none",
+    "indexing": "crash",
+    "moduleUnit": "file",
+    "importStyle": "qualified",
+    "resolution": "root",
+    "cycles": "forbid",
+    "entryPoint": "main",
+    "memory": "gc",
+    "cleanup": "defer",
+    "errors": "result",
+    "unusedResult": "error",
+    "concurrency": "actors",
+    "awaitStyle": "prefix",
+    "channelOps": "arrow",
+    "actorForm": "server",
+    "handlers": "split",
+    "actorState": "next",
+    "replyStyle": "value",
+    "actorAddress": "registry",
+    "addressForm": "call",
+    "protocol": "checked",
+    "messageSyntax": "operator",
+    "askTimeout": "limit",
+    "askResult": "crash",
+    "unknownMessage": "crash",
+    "lostMessage": "drop",
+    "mailbox": "bounded",
+    "onCrash": "supervisor",
+    "superviseStyle": "plain",
+    "monitoring": "both",
+    "downStyle": "message",
+    "sharing": "move",
+    "scheduling": "preempt",
+    "programEnd": "exit",
+    "manifest": "toml",
+    "registry": "git",
+    "versioning": "newest",
+    "lockfile": "lock",
+    "depStore": "project",
+    "toolchain": "single",
+    "testing": "blocks",
+    "testPlace": "folder",
+    "formatter": "canonical",
+    "editor": "lsp",
+    "docComments": "lines",
+    "stdlib": "large",
+    "ffi": "extern",
+    "metaprogramming": "none",
+    "evolution": "stable"
+  },
+  "choices": {
+    "paradigm": {
+      "label": "Primary paradigm",
+      "value": "Functional-First"
+    },
+    "execution": {
+      "label": "Execution model",
+      "value": "Transpiled"
+    },
+    "target": {
+      "label": "Which language comes out",
+      "value": "Go"
+    },
+    "domain": {
+      "label": "Target domain",
+      "value": "General Purpose"
+    },
+    "blocks": {
+      "label": "Block structure",
+      "value": "Keyword blocks"
+    },
+    "semicolons": {
+      "label": "Statement terminator",
+      "value": "Newline / optional"
+    },
+    "comments": {
+      "label": "Line comments",
+      "value": "#"
+    },
+    "naming": {
+      "label": "Identifier convention",
+      "value": "snake_case"
+    },
+    "varKeyword": {
+      "label": "Binding keyword",
+      "value": "Implicit"
+    },
+    "mutability": {
+      "label": "Mutability",
+      "value": "Purely immutable"
+    },
+    "rebinding": {
+      "label": "Shadowing: a second value for a name",
+      "value": "In the same block"
+    },
+    "unusedName": {
+      "label": "A value nobody uses",
+      "value": "A warning"
+    },
+    "assignOp": {
+      "label": "Assignment operator",
+      "value": "="
+    },
+    "nullSafety": {
+      "label": "Absence of a value",
+      "value": "Option<T>"
+    },
+    "typing": {
+      "label": "Typing discipline",
+      "value": "Static"
+    },
+    "inference": {
+      "label": "Type inference",
+      "value": "Local"
+    },
+    "typeSyntax": {
+      "label": "Annotation syntax",
+      "value": "x: Int"
+    },
+    "compatibility": {
+      "label": "Type compatibility",
+      "value": "Nominal"
+    },
+    "generics": {
+      "label": "Generics",
+      "value": "List[T]"
+    },
+    "bounds": {
+      "label": "What generic code may do with a value",
+      "value": "What its signature asks for"
+    },
+    "intSizes": {
+      "label": "Types for whole numbers",
+      "value": "Int and fixed sizes"
+    },
+    "intOverflow": {
+      "label": "When a whole number gets too big",
+      "value": "The program stops"
+    },
+    "division": {
+      "label": "Dividing whole numbers",
+      "value": "Gives a whole number"
+    },
+    "intRounding": {
+      "label": "Below zero, the rest is dropped",
+      "value": "Towards zero"
+    },
+    "numberMix": {
+      "label": "Int and Float in one calculation",
+      "value": "Int becomes Float"
+    },
+    "floatZero": {
+      "label": "Dividing a Float by zero",
+      "value": "The program stops"
+    },
+    "decimals": {
+      "label": "Exact decimal numbers",
+      "value": "A Decimal type"
+    },
+    "interpolation": {
+      "label": "Values inside text",
+      "value": "Hash and braces"
+    },
+    "concat": {
+      "label": "Joining two texts or lists",
+      "value": "a + b"
+    },
+    "textUnit": {
+      "label": "What counts as one character",
+      "value": "A Unicode code point"
+    },
+    "charType": {
+      "label": "The type of one character",
+      "value": "A short text"
+    },
+    "textAccess": {
+      "label": "Looking into a text",
+      "value": "As a list of characters"
+    },
+    "bytesType": {
+      "label": "Raw bytes",
+      "value": "A list of numbers"
+    },
+    "fnKeyword": {
+      "label": "Function keyword",
+      "value": "fn"
+    },
+    "fnClauses": {
+      "label": "Different cases",
+      "value": "One version per case"
+    },
+    "shortFn": {
+      "label": "Functions on one line",
+      "value": "Like a block"
+    },
+    "lambda": {
+      "label": "Functions without a name",
+      "value": "x => …"
+    },
+    "returnStyle": {
+      "label": "Return style",
+      "value": "Last expression"
+    },
+    "returnArrow": {
+      "label": "Return type notation",
+      "value": "Type"
+    },
+    "callStyle": {
+      "label": "Passing arguments",
+      "value": "By position"
+    },
+    "pipeOp": {
+      "label": "Pipeline operator",
+      "value": "|> enabled"
+    },
+    "matching": {
+      "label": "Branching",
+      "value": "match"
+    },
+    "matchArrow": {
+      "label": "Between pattern and result",
+      "value": "->"
+    },
+    "armGuard": {
+      "label": "Condition on a pattern",
+      "value": "n when n > 0"
+    },
+    "listPattern": {
+      "label": "First item and the rest",
+      "value": "[first | rest]"
+    },
+    "elseIf": {
+      "label": "Further conditions",
+      "value": "elsif"
+    },
+    "conditional": {
+      "label": "Choosing a value",
+      "value": "if is an expression"
+    },
+    "guards": {
+      "label": "Leaving early",
+      "value": "A plain if"
+    },
+    "loops": {
+      "label": "Main way to loop",
+      "value": "for x in iter"
+    },
+    "rangeSyntax": {
+      "label": "Ranges",
+      "value": "1..3"
+    },
+    "indexed": {
+      "label": "Looping with an index",
+      "value": "for i, x in items"
+    },
+    "comprehension": {
+      "label": "Building lists",
+      "value": "map and filter"
+    },
+    "forever": {
+      "label": "Endless loops",
+      "value": "loop"
+    },
+    "loopExit": {
+      "label": "Leaving nested loops",
+      "value": "break the inner loop"
+    },
+    "dataModel": {
+      "label": "Types with several fields",
+      "value": "Types + Functions"
+    },
+    "productForm": {
+      "label": "A type with one shape",
+      "value": "A struct"
+    },
+    "shapeForm": {
+      "label": "What such a shape can be",
+      "value": "Only fields of its own"
+    },
+    "typeAlias": {
+      "label": "A new name for a type",
+      "value": "Both"
+    },
+    "construct": {
+      "label": "Making a value, and taking it apart",
+      "value": "By name"
+    },
+    "fieldShorthand": {
+      "label": "A variable with the name of the field",
+      "value": "Is written once"
+    },
+    "fieldRest": {
+      "label": "Fields a pattern leaves out",
+      "value": "Shown with .."
+    },
+    "fieldDefaults": {
+      "label": "Fields with a default value",
+      "value": "In the declaration"
+    },
+    "update": {
+      "label": "Changing one field",
+      "value": "With"
+    },
+    "ordering": {
+      "label": "Which of two values is smaller",
+      "value": "Nobody knows"
+    },
+    "visibility": {
+      "label": "Visibility",
+      "value": "pub"
+    },
+    "fieldPrivacy": {
+      "label": "Fields seen from another module",
+      "value": "All of them"
+    },
+    "maps": {
+      "label": "Writing a map",
+      "value": "Braces"
+    },
+    "sets": {
+      "label": "Sets, where every value is there once",
+      "value": "Not built in"
+    },
+    "indexing": {
+      "label": "An index or key that does not exist",
+      "value": "The program stops"
+    },
+    "moduleUnit": {
+      "label": "What is a module",
+      "value": "Each file"
+    },
+    "importStyle": {
+      "label": "What an import brings in",
+      "value": "The module"
+    },
+    "resolution": {
+      "label": "How imports find files",
+      "value": "From the project root"
+    },
+    "cycles": {
+      "label": "Import cycles",
+      "value": "Not allowed"
+    },
+    "entryPoint": {
+      "label": "Where a program starts",
+      "value": "In main"
+    },
+    "memory": {
+      "label": "Memory management",
+      "value": "Tracing GC"
+    },
+    "cleanup": {
+      "label": "Closing files and connections",
+      "value": "Defer"
+    },
+    "errors": {
+      "label": "Error handling",
+      "value": "Result<T, E> + ?"
+    },
+    "unusedResult": {
+      "label": "A Result nobody looks at",
+      "value": "Does not compile"
+    },
+    "concurrency": {
+      "label": "Concurrency model",
+      "value": "Actors"
+    },
+    "actorForm": {
+      "label": "What an actor is",
+      "value": "A server"
+    },
+    "handlers": {
+      "label": "Kinds of messages",
+      "value": "call and cast"
+    },
+    "actorState": {
+      "label": "Changing the state",
+      "value": "Set the next state"
+    },
+    "replyStyle": {
+      "label": "Answering a call",
+      "value": "The result is the reply"
+    },
+    "actorAddress": {
+      "label": "How an actor is addressed",
+      "value": "Name in a registry"
+    },
+    "addressForm": {
+      "label": "Writing the address",
+      "value": "users(\"user:1\")"
+    },
+    "protocol": {
+      "label": "What can be sent to an actor",
+      "value": "Only what it accepts"
+    },
+    "messageSyntax": {
+      "label": "Sending a message",
+      "value": "Operators"
+    },
+    "askTimeout": {
+      "label": "How long a call waits",
+      "value": "Five seconds"
+    },
+    "askResult": {
+      "label": "When a call gets no answer",
+      "value": "The caller crashes too"
+    },
+    "lostMessage": {
+      "label": "A message to an actor that is gone",
+      "value": "Disappears"
+    },
+    "mailbox": {
+      "label": "Mailbox",
+      "value": "Bounded"
+    },
+    "onCrash": {
+      "label": "When an actor crashes",
+      "value": "Its supervisor decides"
+    },
+    "superviseStyle": {
+      "label": "Words in a supervisor",
+      "value": "one, on_crash"
+    },
+    "monitoring": {
+      "label": "Watching another actor",
+      "value": "monitor and link"
+    },
+    "downStyle": {
+      "label": "How a server hears it",
+      "value": "As a message"
+    },
+    "sharing": {
+      "label": "Data sent to another task",
+      "value": "Handed over"
+    },
+    "scheduling": {
+      "label": "How tasks share the processor",
+      "value": "Everyone gets a turn"
+    },
+    "programEnd": {
+      "label": "When main is done",
+      "value": "The program ends"
+    },
+    "manifest": {
+      "label": "Where dependencies are listed",
+      "value": "TOML file"
+    },
+    "registry": {
+      "label": "Where packages come from",
+      "value": "Git repositories"
+    },
+    "versioning": {
+      "label": "Which version is chosen",
+      "value": "Newest compatible"
+    },
+    "lockfile": {
+      "label": "Lockfile",
+      "value": "Written automatically"
+    },
+    "depStore": {
+      "label": "Where packages are stored",
+      "value": "Inside the project"
+    },
+    "toolchain": {
+      "label": "Command line",
+      "value": "One command"
+    },
+    "testing": {
+      "label": "Tests",
+      "value": "test blocks"
+    },
+    "testPlace": {
+      "label": "Where tests stand",
+      "value": "In a tests folder"
+    },
+    "formatter": {
+      "label": "Formatter",
+      "value": "One style, no options"
+    },
+    "editor": {
+      "label": "Editor support",
+      "value": "Language server"
+    },
+    "docComments": {
+      "label": "Documentation",
+      "value": "Doc comments"
+    },
+    "stdlib": {
+      "label": "What comes with the language",
+      "value": "Files and network too"
+    },
+    "ffi": {
+      "label": "Calling C",
+      "value": "Declared with extern"
+    },
+    "metaprogramming": {
+      "label": "Code that writes code",
+      "value": "Not possible"
+    },
+    "evolution": {
+      "label": "When the language changes",
+      "value": "Never breaks"
+    }
+  },
+  "scorecard": {
+    "performance": 67,
+    "safety": 100,
+    "ergonomics": 100,
+    "beginner": 60,
+    "complexity": 91
+  },
+  "cousins": [
+    {
+      "name": "Gleam",
+      "similarity": 65
+    },
+    {
+      "name": "Elixir",
+      "similarity": 60
+    },
+    {
+      "name": "F#",
+      "similarity": 59
+    },
+    {
+      "name": "OCaml",
+      "similarity": 58
+    }
+  ],
+  "recommendedStack": [
+    {
+      "role": "Front end",
+      "choice": "Hand-written recursive descent + Pratt parser",
+      "why": "Closing keywords make error recovery easy: resynchronize on end."
+    },
+    {
+      "role": "Semantics",
+      "choice": "Bidirectional type checker",
+      "why": "Check against annotations, synthesize the rest."
+    },
+    {
+      "role": "Backend",
+      "choice": "Emit Go and call go build",
+      "why": "Name the original file and line with //line, so errors lead there. Turn functions that end by calling themselves into loops, and count how deep the others go: a stack overflow ends the whole program."
+    },
+    {
+      "role": "Memory",
+      "choice": "Left to Go",
+      "why": "Its collector does the work. Values never change, so find a list that can grow without being copied every time."
+    },
+    {
+      "role": "Concurrency",
+      "choice": "A goroutine and a channel with 16 places for every actor",
+      "why": "Recover from a panic in the loop of the actor, so only that one ends and whoever watches it is told. A goroutine cannot be stopped from outside: look for a stop between two messages, and wherever it waits."
+    },
+    {
+      "role": "Packages",
+      "choice": "PubGrub version solver",
+      "why": "It explains conflicts in plain language. Cargo and uv use the same idea."
+    },
+    {
+      "role": "Tooling",
+      "choice": "Language server on the compiler front end",
+      "why": "Keep parsing after an error, so completion works in half-written code."
+    }
+  ],
+  "rules": [
+    {
+      "title": "Values and types",
+      "rules": [
+        "`==` compares contents, never identity.",
+        "Comparing two types that can never be equal does not compile.",
+        "Only Int turns into Float or Decimal by itself, and they are compared by value. Every other conversion is written out, as in `to_int(x)` or `str(x)`.",
+        "Int has 64 bits and a sign. Float is a 64-bit IEEE 754 number.",
+        "I8 to I64 and U8 to U64 have exactly that many bits. A result that does not fit is a crash, and converting a number that does not fit is always one. They mix neither with Int nor with each other.",
+        "Decimal keeps every digit, so 1.10 stays 1.10 and equals 1.1. Only a division that never ends is cut off, after 28 digits. It is made from a text or a whole number, never from a Float in passing.",
+        "Dividing by zero is a crash.",
+        "`%` takes the sign of the left side.",
+        "Text is UTF-8 and never changes. Positions start at 0.",
+        "A backslash before `#{` makes it ordinary text. Text over several lines stands between `\"\"\"` and loses its indentation.",
+        "Maps keep the order in which keys were added, and are equal without it. Any value can be a key.",
+        "A condition has to be Bool. Nothing else counts as true or false.",
+        "Type parameters are found out from the arguments and never written in a call. `List[Int]` is not a `List[Float]`."
+      ]
+    },
+    {
+      "title": "Data types",
+      "rules": [
+        "Fields that every variant has can be read directly. Others need a look at the variant first.",
+        "Only numbers and texts have an order. Sorting anything else needs `sort_by`.",
+        "A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.",
+        "Fields can be given in any order.",
+        "What a message carries is given and taken apart in order, like the arguments of a function.",
+        "A binding can take a value apart if its type has one shape. Several shapes need branches.",
+        "A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time."
+      ]
+    },
+    {
+      "title": "Names and order",
+      "rules": [
+        "Functions and types can be used before the line that declares them. Variables cannot.",
+        "A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.",
+        "Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.",
+        "The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.",
+        "The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.",
+        "Versions that miss a case do not compile, and neither does one that can never run.",
+        "The same name with another number of parameters is a function of its own. Methods and messages always have one number.",
+        "Handlers can have versions as well, one for each kind of content a message can have.",
+        "A branch with a condition may not apply, so it covers nothing.",
+        "`[first | rest]` takes a list apart in a pattern, and puts one together anywhere else.",
+        "A function on one line holds one statement.",
+        "A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.",
+        "`?` leaves the function it stands in as well, with or without a name.",
+        "A function without a name has no types written in it. They follow from the function it is given to.",
+        "Arguments and operands are evaluated from left to right. `and` and `or` stop as soon as the answer is known.",
+        "`&&`, `||` and `!` can be written for `and`, `or` and `not`. A formatter picks one.",
+        "A new line ends a statement, except inside ( ) and [ ], after an operator or a comma, and before `|>` or `.`.",
+        "Constants outside functions are computed before `main` runs, imported files first.",
+        "Branches are tried from top to bottom, and the first that fits is taken.",
+        "A `match` that misses a case does not compile."
+      ]
+    },
+    {
+      "title": "When something goes wrong",
+      "rules": [
+        "A crash ends the actor it happens in. In `main` it ends the program with exit code 1.",
+        "A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.",
+        "`?` works in functions that return a Result with the same kind of error, or an Option. `map_err` turns one error into another.",
+        "Files are also closed when a function leaves early, fails or crashes.",
+        "What was put off last runs first."
+      ]
+    },
+    {
+      "title": "Tasks and messages",
+      "rules": [
+        "Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.",
+        "An actor handles one message at a time.",
+        "A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.",
+        "The handlers of a server are all it accepts, so no message arrives that nobody handles.",
+        "A registry is a function from names to addresses, and works wherever a function does. `address.name` gives the name back. Two addresses are equal if registry and name are.",
+        "A registry holds one kind of actor, so whatever `users` gives is of the type `Address[User]`.",
+        "An actor that monitors others has to handle `Down`.",
+        "After a restart an actor has its first state again. The message that crashed it is gone, and the others are still waiting.",
+        "A mailbox holds 16 messages. Whoever sends to a full one waits.",
+        "A call gives up after 5 seconds. The answer is dropped if it still comes.",
+        "A supervisor starts its actors in the order they are listed, and stops them in reverse.",
+        "It gives up after more than 3 restarts in 5 seconds, unless it says otherwise. An actor is always restarted, unless its line says otherwise.",
+        "An address belongs to one actor at a time. Taking one that is in use is a crash.",
+        "When every task waits for another one, the program stops and says so.",
+        "`sleep(infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.",
+        "`infinity` goes wherever a number of milliseconds goes, so it also takes the limit off a call. It is no number, so nothing can be calculated with it."
+      ]
+    },
+    {
+      "title": "Tests",
+      "rules": [
+        "Every test runs in a program of its own, so none depends on what another one did. It fails if it crashes.",
+        "A file with tests is a module of its own. It imports what it tests and sees only what is public.",
+        "A test in any other file does not compile. Everything in `tests` is for tests only, and never becomes part of the program."
+      ]
+    }
+  ],
+  "standardLibrary": [
+    {
+      "title": "Basics",
+      "pack": null,
+      "rows": [
+        {
+          "text": "print(A)",
+          "about": "Writes its arguments on one line, with spaces between them"
+        },
+        {
+          "text": "str(A) -> String",
+          "about": "Any value as text"
+        },
+        {
+          "text": "assert(Bool)",
+          "about": "Crashes if it is false"
+        },
+        {
+          "text": "assert_equal(A, A)",
+          "about": "Crashes if the values differ"
+        },
+        {
+          "text": "panic(A)",
+          "about": "Crashes with a message"
+        }
+      ]
+    },
+    {
+      "title": "Numbers",
+      "pack": null,
+      "rows": [
+        {
+          "text": "to_float(Int) -> Float",
+          "about": "The same number with a decimal point"
+        },
+        {
+          "text": "to_int(Float) -> Int",
+          "about": "Drops everything after the decimal point"
+        },
+        {
+          "text": "round(Float) -> Int",
+          "about": "The nearest whole number"
+        },
+        {
+          "text": "sqrt(Float) -> Float",
+          "about": "The square root"
+        },
+        {
+          "text": "parse_int(String) -> Option[Int]",
+          "about": "The number a text spells, if it does"
+        },
+        {
+          "text": "abs(A) -> A",
+          "about": "A number without its sign"
+        },
+        {
+          "text": "min(A, A) -> A",
+          "about": "The smaller of two values"
+        },
+        {
+          "text": "max(A, A) -> A",
+          "about": "The larger of two values"
+        },
+        {
+          "text": "Decimal(String) -> Decimal",
+          "about": "An exact decimal number from a text like \"1.10\", or from a whole number"
+        },
+        {
+          "text": "U8(Int) -> U8",
+          "about": "The same number in another size. Crashes if it does not fit. There is one for every size"
+        }
+      ]
+    },
+    {
+      "title": "Lists",
+      "pack": null,
+      "rows": [
+        {
+          "text": "length(List[A]) -> Int",
+          "about": "How many items there are. Also counts entries and characters"
+        },
+        {
+          "text": "is_empty(List[A]) -> Bool",
+          "about": "Whether there are no items, entries or characters"
+        },
+        {
+          "text": "enumerate(List[A]) -> List[(Int, A)]",
+          "about": "Pairs of a position and an item"
+        },
+        {
+          "text": "map(List[A], fn(A) B) -> List[B]",
+          "about": "Applies a function to every item"
+        },
+        {
+          "text": "filter(List[A], fn(A) Bool) -> List[A]",
+          "about": "Keeps the items for which the function is true"
+        },
+        {
+          "text": "reduce(List[A], B, fn(B, A) B) -> B",
+          "about": "Combines all items into one value, starting with the second argument"
+        },
+        {
+          "text": "for_each(List[A], fn(A))",
+          "about": "Calls a function for every item"
+        },
+        {
+          "text": "sum(List[A]) -> A",
+          "about": "All items added up"
+        },
+        {
+          "text": "sort(List[A]) -> List[A]",
+          "about": "From small to large. Equal items keep their order"
+        },
+        {
+          "text": "sort_by(List[A], fn(A) B) -> List[A]",
+          "about": "Sorts by what the function returns for each item"
+        },
+        {
+          "text": "reverse(List[A]) -> List[A]",
+          "about": "The other way round"
+        },
+        {
+          "text": "append(List[A], A) -> List[A]",
+          "about": "A new list with one more item"
+        },
+        {
+          "text": "contains(List[A], A) -> Bool",
+          "about": "Whether an item is in a list. Also finds a text in a text"
+        }
+      ]
+    },
+    {
+      "title": "Maps",
+      "pack": null,
+      "rows": [
+        {
+          "text": "dict(List[(K, V)]) -> Map[K, V]",
+          "about": "A map made from a list of pairs"
+        },
+        {
+          "text": "get(Map[K, V], K) -> Option[V]",
+          "about": "The value at a key, if there is one. Works on lists with a position"
+        },
+        {
+          "text": "put(Map[K, V], K, V) -> Map[K, V]",
+          "about": "A new map with one entry added or replaced"
+        },
+        {
+          "text": "remove(Map[K, V], K) -> Map[K, V]",
+          "about": "A new map without this key"
+        },
+        {
+          "text": "has_key(Map[K, V], K) -> Bool",
+          "about": "Whether the key is there"
+        },
+        {
+          "text": "keys(Map[K, V]) -> List[K]",
+          "about": "All keys, in the order they were added"
+        },
+        {
+          "text": "values(Map[K, V]) -> List[V]",
+          "about": "All values, in the same order"
+        }
+      ]
+    },
+    {
+      "title": "Text",
+      "pack": null,
+      "rows": [
+        {
+          "text": "join(List[A], String) -> String",
+          "about": "One text from a list, with a separator"
+        },
+        {
+          "text": "split(String, String) -> List[String]",
+          "about": "Cuts a text at every separator"
+        },
+        {
+          "text": "trim(String) -> String",
+          "about": "Without spaces at both ends"
+        },
+        {
+          "text": "replace(String, String, String) -> String",
+          "about": "Replaces every occurrence"
+        },
+        {
+          "text": "starts_with(String, String) -> Bool",
+          "about": "Whether a text begins with another"
+        },
+        {
+          "text": "upper(String) -> String",
+          "about": "In capital letters"
+        },
+        {
+          "text": "lower(String) -> String",
+          "about": "In small letters"
+        },
+        {
+          "text": "chars(String) -> List[String]",
+          "about": "The characters of a text as a list"
+        }
+      ]
+    },
+    {
+      "title": "Bytes",
+      "pack": null,
+      "rows": [
+        {
+          "text": "bytes(String) -> List[U8]",
+          "about": "The bytes of a text in UTF-8"
+        },
+        {
+          "text": "from_bytes(List[U8]) -> String",
+          "about": "The text in some bytes. Crashes if they are no text"
+        }
+      ]
+    },
+    {
+      "title": "Absence and errors",
+      "pack": null,
+      "rows": [
+        {
+          "text": "is_some(Option[A]) -> Bool",
+          "about": "Whether there is a value"
+        },
+        {
+          "text": "is_ok(Result[A, B]) -> Bool",
+          "about": "Whether it worked"
+        },
+        {
+          "text": "unwrap(Option[A]) -> A",
+          "about": "The value inside. Crashes if there is none"
+        },
+        {
+          "text": "unwrap_or(Option[A], A) -> A",
+          "about": "The value inside, or another one"
+        },
+        {
+          "text": "unwrap_err(Result[A, B]) -> B",
+          "about": "The error inside. Crashes if there is none"
+        },
+        {
+          "text": "map_err(Result[A, B], fn(B) V) -> Result[A, V]",
+          "about": "Turns the error into another kind of error"
+        },
+        {
+          "text": "ok_or(Option[A], B) -> Result[A, B]",
+          "about": "The value as Ok, or this error if it is None"
+        }
+      ]
+    },
+    {
+      "title": "Tasks",
+      "pack": null,
+      "rows": [
+        {
+          "text": "sleep(Int)",
+          "about": "Waits this many milliseconds, or forever with infinity"
+        },
+        {
+          "text": "infinity",
+          "about": "A time that never ends, wherever a number of milliseconds goes"
+        },
+        {
+          "text": "alive(Address[A]) -> Bool",
+          "about": "Whether an actor still runs"
+        },
+        {
+          "text": "registered(registry) -> List[Address[A]]",
+          "about": "The addresses in a registry"
+        }
+      ]
+    },
+    {
+      "title": "Network",
+      "pack": null,
+      "rows": [
+        {
+          "text": "http_get(String) -> Response",
+          "about": "Fetches a page"
+        }
+      ]
+    },
+    {
+      "title": "Files",
+      "pack": null,
+      "rows": [
+        {
+          "text": "open(String) -> Result[File, String]",
+          "about": "Opens a file"
+        },
+        {
+          "text": "read_all(File) -> String",
+          "about": "Everything in an open file"
+        },
+        {
+          "text": "read_line(File) -> Option[String]",
+          "about": "The next line, if there is one"
+        },
+        {
+          "text": "write_line(File, String)",
+          "about": "Adds a line at the end"
+        },
+        {
+          "text": "close(File)",
+          "about": "Closes a file"
+        }
+      ]
+    }
+  ],
+  "grammar": "(* swarm grammar, ISO-style EBNF *)\n\n(* Structure *)\nprogram       = { import | declaration | test | binding , terminator } ;\nimport        = \"import\" , source , terminator ;\nsource        = string | identifier , { \".\" , identifier } ;\ntest          = \"test\" , string , block ;\nblock         = \"do\" , { statement } , \"end\"   (* value: last expression *) ;\nstatement     = simple , terminator | compound ;\nterminator    = \";\" | NEWLINE ;\nsimple        = defer | binding | return | leave | send | next | watch | \"stop\" |\n                expression ;\ncompound      = if | match | loop | receive ;\n\n(* Declarations *)\ndeclaration   = function | extern | struct | variants | alias | newtype | server |\n                supervisor | registry ;\nvisibility    = \"pub\" ;\nsignature     = [ visibility ] , \"fn\" , identifier , [ type_params ] , \"(\" , [ params ] ,\n                \")\" , [ type ] ;\nfunction      = signature , body\n                | [ signature , terminator ] , version , { version }   (* one name, one\n                number of parameters *) ;\nversion       = [ visibility ] , \"fn\" , identifier , \"(\" , [ patterns ] , \")\" , [\n                condition ] , body ;\npatterns      = pattern , { \",\" , pattern } ;\nbody          = block | \",\" , \"do\" , \":\" , statement ;\nextern        = \"extern\" , signature , terminator ;\ntype_params   = \"[\" , type_param , { \",\" , type_param } , \"]\" ;\ntype_param    = type_name , [ \":\" , type_name , { \"+\" , type_name } ] ;\nparams        = param , { \",\" , param } ;\nparam         = typed_name | \"self\" ;\ntyped_name    = identifier , [ \":\" , type ] ;\nstruct        = [ visibility ] , \"struct\" , type_name , [ type_params ] , \"do\" , {\n                field_decl , ( \",\" | \";\" | NEWLINE ) } , \"end\" ;\nvariants      = [ visibility ] , \"type\" , type_name , [ type_params ] , \"=\" , [ \"|\" ] ,\n                variant , { \"|\" , variant } , terminator ;\nvariant       = type_name , [ fields ] ;\nfields        = \"(\" , [ field_decl , { \",\" , field_decl } ] , \")\" ;\nfield_decl    = typed_name , [ \"=\" , expression ] ;\nalias         = [ visibility ] , \"alias\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* the same type *) ;\nnewtype       = [ visibility ] , \"newtype\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* a type of its own *) ;\nserver        = [ visibility ] , \"server\" , type_name , [ \"(\" , [ params ] , \")\" ] , \"do\" ,\n                { state } , { handler } , \"end\" ;\nstate         = \"state\" , typed_name , \"=\" , expression , terminator ;\nhandler       = accepts , body\n                | [ accepts , terminator ] , answer , { answer }   (* one message *) ;\naccepts       = \"call\" , type_name , [ \"(\" , [ params ] , \")\" ] , [ type ]\n                | \"cast\" , type_name , [ \"(\" , [ params ] , \")\" ] ;\nanswer        = ( \"call\" | \"cast\" ) , type_name , [ \"(\" , [ patterns ] , \")\" ] , [\n                condition ] , body ;\nsupervisor    = [ visibility ] , \"supervisor\" , type_name , [ \"(\" , [ params ] , \")\" ] ,\n                \"do\" , { ( strategy | limit | child ) , terminator } , \"end\" ;\nstrategy      = \"restart\" , ( \"one\" | \"all\" | \"rest\" ) ;\nlimit         = \"limit\" , number , \"per\" , number   (* milliseconds *) ;\nchild         = \"child\" , postfix , [ \"as\" , address ] , [ \"always\" | \"on_crash\" |\n                \"never\" ] ;\nregistry      = \"registry\" , typed_name , terminator ;\naddress       = or   (* registry(name), or anything else that gives an address *) ;\ntype          = type_name , [ \"[\" , type , { \",\" , type } , \"]\" ]\n                | \"(\" , type , { \",\" , type } , \")\"\n                | \"fn\" , \"(\" , [ type , { \",\" , type } ] , \")\" , [ type ]   (* a function\n                *) ;\n\n(* Statements *)\nbinding       = typed_name , { \",\" , identifier } , \"=\" , expression\n                | pattern , \"=\" , expression   (* a value with one shape, taken apart *) ;\nreturn        = \"return\" , [ expression , { \",\" , expression } ] ;\ndefer         = \"defer\" , expression ;\nif            = \"if\" , expression , \"do\" , { statement } ,\n                { \"elsif\" , expression , \"do\" , { statement } } ,\n                [ \"else\" , { statement } ] , \"end\" ;\nmatch         = \"match\" , expression , \"do\" , arm , { arm } , \"end\" ;\narm           = pattern , [ condition ] , \"->\" , ( block | simple ) , ( \",\" | \";\" |\n                NEWLINE ) ;\nloop          = ( for | while | \"loop\" , block ) ;\nfor           = \"for\" , identifier , [ \",\" , identifier ] , \"in\" , expression , block ;\nwhile         = \"while\" , expression , block ;\nleave         = ( \"break\" | \"continue\" ) ;\nsend          = expression , \"!\" , expression , [ \"after\" , sum ] ;\nnext          = \"next\" , identifier , \"=\" , expression ;\nwatch         = ( \"monitor\" | \"link\" ) , expression ;\nreceive       = \"receive\" , \"do\" , arm , { arm } , [ \"after\" , expression , \"->\" , simple\n                ] , \"end\" ;\nfield_pattern = identifier , \":\" , [ pattern ] ;\npattern       = \"_\" | literal | identifier\n                | type_name , [ \"(\" , pattern , { \",\" , pattern } , \")\" ]\n                | type_name , \"(\" , [ field_pattern , { \",\" , field_pattern } ] , [ [ \",\"\n                ] , \"..\" ] , \")\"\n                | \"(\" , pattern , { \",\" , pattern } , \")\"\n                | \"[\" , [ pattern , { \",\" , pattern } , [ \"|\" , pattern ] ] , \"]\" ;\ncondition     = \"when\" , or ;\n\n(* Expressions, loosest binding first *)\nexpression    = lambda | request , { \"|>\" , or } ;\nrequest       = or , [ \"!?\" , or , [ \"within\" , sum ] ] ;\nlambda        = ( identifier | \"(\" , [ identifier , { \",\" , identifier } ] , \")\" ) , \"=>\" ,\n                ( expression | block ) ;\nor            = and , { ( \"||\" | \"or\" ) , and } ;\nand           = equality , { ( \"&&\" | \"and\" ) , equality } ;\nequality      = comparison , { ( \"==\" | \"!=\" ) , comparison } ;\ncomparison    = range , { ( \"<\" | \">\" | \"<=\" | \">=\" ) , range } ;\nrange         = sum , [ \"..\" , sum ] ;\nsum           = product , { ( \"+\" | \"-\" ) , product } ;\nproduct       = unary , { ( \"*\" | \"/\" | \"%\" ) , unary } ;\nunary         = ( \"-\" | \"!\" | \"not\" ) , unary | postfix | \"spawn\" , unary , [ \"as\" ,\n                address ] , [ \"under\" , unary ] ;\npostfix       = primary , { arguments | update |  \"[\" , expression , \"]\" | \".\" ,\n                identifier | \"?\" } ;\narguments     = \"(\" , [ argument , { \",\" , argument } ] , \")\" ;\nargument      = expression ;\nupdate        = \"with\" , \"(\" , change , { \",\" , change } , \")\" ;\nprimary       = literal | identifier | \"self\" | construct | list | map | \"(\" , expression ,\n                { \",\" , expression } , \")\" | if | match ;\nconstruct     = type_name , [ \"(\" , [ field , { \",\" , field } ] , \")\" ] ;\nfield         = identifier , \":\" , [ expression ] ;\nchange        = identifier , \":\" , expression ;\nlist          = \"[\" , [ expression , { \",\" , expression } , [ \"|\" , expression ] ] , \"]\" ;\nmap           = \"{\" , [ entry , { \",\" , entry } ] , \"}\" ;\nentry         = expression , \":\" , expression ;\nliteral       = number | string | boolean | \"None\" ;\n\n(* Lexical *)\nidentifier    = ( letter | \"_\" ) , { letter | digit | \"_\" } ;\ntype_name     = uppercase , { letter | digit } ;\nnumber        = digits , [ \".\" , digits ] , [ ( \"e\" | \"E\" ) , [ \"+\" | \"-\" ] , digits ]\n                | \"0x\" , hex , { hex | \"_\" } | \"0b\" , bit , { bit | \"_\" } ;\ndigits        = digit , { digit | \"_\" } ;\nstring        = '\"' , { character | hole } , '\"' | \"'\" , { character } , \"'\"\n                | '\"\"\"' , { character | newline | hole } , '\"\"\"'   (* loses its\n                indentation *) ;\nhole          = \"#{\" , expression , \"}\" ;\ncharacter     = any , except quotes and \"\\\" | \"\\\" , ( \"n\" | \"t\" | \"r\" | \"0\" | \"u{\" , hex ,\n                { hex } , \"}\" | any ) ;\nboolean       = \"true\" | \"false\" ;\ncomment       = \"#\" , { any } , newline ;\ndoc_comment   = \"##\" , { any } , newline   (* describes what follows *) ;",
+  "samples": {
+    "user_service.swr": "pub type User =\n  | Admin(name: String, email: Option[String])\n  | Member(name: String, email: Option[String])\n\n# An absent email is None, never null\nfn contact_line(user: User) String do\n  match user.email do\n    Some(email) -> email\n    None -> \"no email\"\n  end\nend\n\nfn find_user(id: Int) Result[User, String] do\n  match id do\n    1 -> Ok(Admin(name: \"Ada\", email: Some(\"ada@example.dev\")))\n    2 -> Ok(Member(name: \"Linus\", email: None))\n    _ -> Err(\"user not found\")\n  end\nend\n\n# Errors are values, ? hands them to the caller\npub fn greet_user(id: Int, greeting: String) Result[String, String] do\n  user = find_user(id)?\n  contact = contact_line(user)\n  message = \"#{greeting}, #{user.name} <#{contact}>\"\n  Ok(message)\nend\n\nfn report(id: Int) do\n  greeting = \"Hello\"\n  match greet_user(id, greeting) do\n    Ok(message) -> print(message)\n    Err(reason) -> print(\"Error:\", reason)\n  end\nend\n\nfn main() do\n  for id in 1..3 do\n    report(id)\n  end\nend\n",
+    "recursion.swr": "pub fn fibonacci(n: Int) Int\nfn fibonacci(0), do: 0\nfn fibonacci(1), do: 1\nfn fibonacci(n), do: fibonacci(n - 1) + fibonacci(n - 2)\n\n## Looks at the first item, and calls itself with the rest\nfn largest(items: List[Int], best: Int) Int\nfn largest([], best), do: best\nfn largest([first | rest], best) when first > best, do: largest(rest, first)\nfn largest([_ | rest], best), do: largest(rest, best)\n\nfn main() do\n  result = fibonacci(10)\n  print(\"fibonacci(10) =\", result)\n  print(\"largest =\", largest([3, 9, 4], 0))\nend\n",
+    "values.swr": "pub struct Item do\n  name: String\n  price: Int\nend\n\n## The name and price of an item, ready to print\nfn price_tag(item: Item, sign: String) String do\n  \"#{item.name}: #{sign}#{item.price}\"\nend\n\nfn larger[T: Ord](a: T, b: T) T do\n  if a > b do\n    a\n  else\n    b\n  end\nend\n\n## What a file says. It is closed again in any case\nfn read_note(path: String) Result[String, String] do\n  file = open(path)?\n  defer close(file)\n  Ok(read_all(file))\nend\n\nfn main() do\n  print(\"7 / 2 =\", 7 / 2)\n  print(\"-7 % 2 =\", -7 % 2)\n  print(\"0.1 + 0.2 =\", Decimal(\"0.1\") + Decimal(\"0.2\"))\n  hours = 3\n  print(\"Pay:\", hours * 12.5)\n  print(\"One byte:\", U8(250) + 5)\n  greeting = \"Zoë 👋🏽\"\n  print(\"Characters:\", length(greeting), \"First:\", chars(greeting)[0])\n  print(\"Joined:\", \"tea\" + \"pot\")\n  print(\"Bytes:\", length(bytes(\"Noël\")))\n  stock = {\"tea\": 3, \"jam\": 0}\n  print(\"Tea:\", stock[\"tea\"], \"Milk:\", has_key(stock, \"milk\"))\n  tea = Item(name: \"tea\", price: 4)\n  print(price_tag(tea, \"$\"))\n  sale = tea with (price: 3)\n  print(price_tag(sale, \"€\"))\n  print(\"Larger:\", larger(3, 5))\n  print(\"Note:\", read_note(\"notes.txt\").unwrap_or(\"none\"))\nend\n",
+    "data_types.swr": "## Another name for a type that exists\npub alias Seats = Int\n\n## A type of its own: no other Int is a ticket number\npub newtype TicketId = Int\n\n## One shape, with everything in it\npub struct Ticket do\n  id: TicketId\n  guest: String\n  seats: Seats = 1\nend\n\n## A type by itself, and a part of the next one\npub struct Card do\n  name: String\nend\n\n## Several shapes, and one of them has a whole Card in it\npub type Payment =\n  | Cash\n  | ByCard(card: Card)\n  | Voucher(name: String, amount: Int)\n\nfn describe(payment: Payment) String\nfn describe(Cash), do: \"cash\"\nfn describe(ByCard(card:)), do: card.name\nfn describe(Voucher(name:, ..)), do: \"voucher #{name}\"\n\nfn main() do\n  first = Ticket(id: TicketId(7), guest: \"Ada\")\n  print(\"Ticket:\", first.id, first.guest, first.seats)\n  same = Ticket(id: TicketId(7), guest: \"Ada\")\n  print(\"Equal:\", first == same)\n  second = first with (seats: 4)\n  print(\"Seats:\", second.seats)\n  print(\"Smaller:\", same.seats < second.seats)\n  Ticket(guest:, seats:, ..) = second\n  print(\"Taken apart:\", guest, seats)\n  print(\"Paid with\", describe(Cash))\n  card = Card(name: \"Visa\")\n  print(\"Paid with\", describe(ByCard(card:)))\n  print(\"Paid with\", describe(Voucher(name: \"TEA\", amount: 5)))\nend\n",
+    "data_pipeline.swr": "# Keep passing scores, add 5 points up to 100, add them up\nfn main() do\n  scores = [62, 71, 88, 97, 54, 79]\n  curved = scores\n    |> filter(score => score >= 70)\n    |> map(score => do\n      raised = score + 5\n      min(raised, 100)\n    end)\n  for score in curved do\n    print(score)\n  end\n  total = curved |> reduce(0, (acc, score) => acc + score)\n  print(\"Total:\", total)\nend\n",
+    "control_flow.swr": "fn grade(score: Int) String do\n  if score < 0 do\n    return \"invalid\"\n  end\n  if score >= 90 do\n    \"A\"\n  elsif score >= 75 do\n    \"B\"\n  else\n    \"C\"\n  end\nend\n\n## Nothing can be reassigned, so a function calls itself\nfn doublings(size: Int, times: Int) Int do\n  if size > 100 do\n    times\n  else\n    doublings(size * 2, times + 1)\n  end\nend\n\n## Returns to leave both loops at once\nfn find_six() do\n  for row in 1..3 do\n    for col in 1..3 do\n      if row * col == 6 do\n        print(\"Found\", row, col)\n        return\n      end\n    end\n  end\nend\n\nfn main() do\n  print(grade(95), grade(60), grade(-1))\n  names = [\"Ada\", \"Linus\"]\n  for i, name in names do\n    print(i, name)\n  end\n  even = 1..3 |> map(n => n * 2)\n  print(even)\n  times = doublings(3, 0)\n  pace = if times > 9 do\n    \"slow\"\n  else\n    \"fast\"\n  end\n  print(times, pace)\n  find_six()\nend\n",
+    "health_check.swr": "registry checkers: HealthChecker\n\npub server HealthChecker do\n  state watched: List[String] = []\n\n  cast Watch(url: String) do\n    next watched = append(watched, url)\n  end\n\n  call Report() List[String], do: watched |> map(check)\nend\n\npub supervisor App do\n  restart one\n  child HealthChecker() as checkers(\"checker:1\")\nend\n\nfn check(url: String) String do\n  res = http_get(url)\n  line = \"#{url} #{res.status}\"\n  line\nend\n\nfn main() do\n  spawn App()\n  checker = checkers(\"checker:1\")\n  # Watch is sent and forgotten; Report waits for its reply\n  checker ! Watch(\"/api/v1/health\")\n  checker ! Watch(\"/api/v1/ready\")\n  report = checker !? Report()\n  for line in report do\n    print(line)\n  end\n  # The program ends with main, so a service keeps main asleep\n  sleep(infinity)\nend\n",
+    "crashes.swr": "registry counters: Counter\n\npub server Counter do\n  state count: Int = 0\n\n  cast Add(n: Int) do\n    if n < 0 do\n      panic(\"negative amount\")\n    end\n    next count = count + n\n  end\n\n  call Total() Int, do: count\nend\n\npub supervisor App do\n  restart one\n  child Counter() as counters(\"counter:1\")\nend\n\nfn main() do\n  spawn App()\n  counter = counters(\"counter:1\")\n  monitor counter\n  counter ! Add(5)\n  print(\"Total\", counter !? Total())\n  counter ! Add(-1)\n  # Whoever monitors an actor is told how it ended\n  receive do\n    Down(_, reason) -> print(\"Down:\", reason)\n  end\n  # It started over with its first state\n  print(\"Total\", counter !? Total())\nend\n"
+  },
+  "project": {
+    "swarm.toml": "[package]\nname = \"hello\"\nversion = \"0.1.0\"\n\n[dependencies]\ngreetings = { git = \"github.com/ana/greetings\", version = \"1.4.0\" }\nstrings = { git = \"github.com/ito/strings\", version = \"2.0.0\" }",
+    "swarm.lock": "greetings 1.5.1 c876f8a46ca25a6e\nstrings 2.3.4 74ecceb68b612348",
+    "src/main.swr": "import hello.users\nimport greetings\nimport strings\n\nfn main() do\n  print(greetings.greet(users.name_of(1)))\n  print(greetings.greet(users.name_of(2)))\n  print(greetings.greet(users.name_of(3)))\n  print(strings.exclaim(\"Done\"))\nend",
+    "src/users.swr": "pub fn name_of(id: Int) String do\n  match id do\n    1 -> \"Ada\"\n    2 -> \"Linus\"\n    _ -> fallback()\n  end\nend\n\nfn fallback() String, do: \"stranger\"",
+    "tests/users_test.swr": "import hello.users\n\ntest \"unknown ids are strangers\" do\n  assert_equal(users.name_of(3), \"stranger\")\nend",
+    "packages/greetings/greetings.swr": "import strings\n\npub fn greet(name: String) String, do: strings.exclaim(\"Hello, #{name}\")",
+    "packages/strings/strings.swr": "pub fn exclaim(line: String) String, do: \"#{line}!\""
+  },
+  "editedSamples": {}
+}

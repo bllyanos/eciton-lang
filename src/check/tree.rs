@@ -125,7 +125,7 @@ pub struct State {
 pub struct Handler {
     pub func: Ref<Func>,
     pub is_call: bool,
-    pub is_down: bool,
+    pub is_news: bool,
 }
 
 pub struct Super {

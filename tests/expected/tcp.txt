@@ -1,0 +1,15 @@
+HELLO
+false 0
+ada: HELLObye, then normal, true
+bob: gone, then normal, true
+cleo: , then normal, true
+dan: , then normal, true
+true
+xy true
+STILL
+true
+cannot connect to 127.0.0.1:1: connection refused
+--- errors
+[Shout crashed: asked to. Stopped] tcp.swr:32
+[Listener stopped. App restarted it]
+[Listener crashed: a port goes from 0 to 65535, and this is 70000. Stopped]

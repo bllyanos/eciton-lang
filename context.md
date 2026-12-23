@@ -22,22 +22,24 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Every function of the library stands in a module (`io.print`). Only `panic` and what makes a value are without one
 - [x] The spec says so too: PL Studio has the choice "Where its functions stand", and the files here were exported with it
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
+- [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-44 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+46 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
 
-- [ ] TCP as two servers of the library: `Listener(port, start)` and `Socket`. The server of the program gets `cast Received(data: String)`, and `Down` when the connection ends. It needs servers in library modules, and epoll in the scheduler
+- [ ] HTTP server in swarm, on top of `tcp`
+- [ ] `tcp`: whole lines instead of pieces, bytes that are no text, TLS, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
 - [ ] Reading JSON right into a type of the program, like `user: Result[User, String] = json.read(text)`
-- [ ] The spec does not know `json` and `yaml` yet. They have to get into PL Studio
+- [ ] The spec does not know `json`, `yaml` and `tcp` yet. They have to get into PL Studio
 
 - [ ] Measure several threads on several real cores (`programs/parallel.swr`). So far everything ran on one core only, also with `--threads=8`
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so

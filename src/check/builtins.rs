@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "time" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "tcp" "time" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str) -> Str {
@@ -23,6 +23,7 @@ fn name_in_rust(module: &str, name: Str) -> Str {
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
         ("strings", "from") => "str",
+        ("tcp", _) => syntax::keep(format!("tcp_{name}")),
         ("yaml", "parse") => "yaml_parse",
         ("yaml", "parse_all") => "yaml_parse_all",
         ("yaml", "write") => "yaml_write",

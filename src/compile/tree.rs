@@ -28,7 +28,6 @@ pub struct Actor {
 
 pub struct Handler {
     pub name: Str,
-    pub is_down: bool,
     pub params: Vec<usize>,
     pub ret: usize,
     pub func: Option<usize>, // not for protocols

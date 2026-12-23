@@ -44,7 +44,7 @@ Always use `--release`, for tests too.
 | `src/compile/lower.rs` | one copy of a function for each set of types |
 | `src/compile/tree.rs` | the tree machine code is made of, and last uses |
 | `src/compile/code.rs` | machine code |
-| `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, network), `data.rs` with `json.rs` and `yaml.rs` |
+| `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, pages), `net.rs` (connections), `data.rs` with `json.rs` and `yaml.rs` |
 | `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
 | `src/lsp.rs`, `editors/` | the language server, and how editors start it |
 | `tests/lsp.rs` | talks to it as an editor does |
@@ -63,6 +63,8 @@ Always use `--release`, for tests too.
 - A server that waits for work has no stack (`Life::Rests`). It borrows one from its thread when a message comes. So nothing may stay on the stack at the bottom of `serve`.
 - Stacks start with 128 KB of addresses and go on in one of 16 MB (`grow` and `with_room` in `rt/actors.rs`). A function of the runtime has 32 KB for sure. One that calls itself has to do so inside `with_room`.
 - A protocol is an `Actor` without code: `is_protocol()`. `lacks` in `check/types.rs` says whether a server keeps it. A message remembers what its sender knew the receiver as (`Message::spec`), and `serve` looks the handler up by name if that was a protocol.
+- `Listener` and `Socket` are written in swarm (`src/library/tcp.swr`). A thread asks epoll and puts `News::Ready` into the mailbox of whoever has the connection, once for each `await`. No actor ever waits in a system call. `cast Ready()` in a module of the library is such news, so programs cannot send it.
+- What takes long and cannot be asked for with epoll (names, pages) runs in a thread: `elsewhere`.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.

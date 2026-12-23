@@ -12,7 +12,9 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{text, world};
+use crate::rt::{net, text, world};
+use std::any::Any;
+use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
 use std::cell::Cell;
 use std::cmp::Reverse;
@@ -47,7 +49,6 @@ pub type Entry = extern "C" fn(*mut Ctx, *const i64) -> i64;
 
 pub struct Handler {
     pub name: &'static str,
-    pub down: bool,
     pub params: Vec<usize>,
     pub ret: usize,
     pub run: Entry, // means nothing in a protocol
@@ -149,7 +150,14 @@ struct Message {
 enum News {
     Message(Message),
     Down { who: Who, reason: String },
+    /// Something happened to its connection, or the last message with a receipt is done.
+    Ready,
+    /// Its connection is over, so it is too.
+    Stop,
 }
+
+/// Instead of the number of a call: the sender only wants to know when the message is done.
+const RECEIPT: u64 = u64::MAX;
 
 /// An address outside of any heap.
 #[derive(Clone, PartialEq)]
@@ -206,6 +214,8 @@ struct Mine {
     yielder: *const Yielder<(), Pause>,
     later: Vec<i64>, // functions that were put off
     files: Rare<Vec<i64>>,
+    connections: Rare<Vec<RawFd>>,
+    receipt: bool, // for the next message it sends
     serving: Option<(usize, u64)>,
     ending: Option<Box<(String, bool)>>,
     crash: Option<Box<(String, String)>>,
@@ -221,6 +231,7 @@ struct Actor {
     parent: Option<usize>,
     restart: Restart,
     joined: bool, // later on, with `under`
+    starter: u32,
     // Its life.
     mine: Box<Mine>,
     life: Option<Life>, // not while it runs
@@ -238,7 +249,7 @@ struct Actor {
     senders: Rare<VecDeque<usize>>, // they wait for room
     calls: u64,
     reply: Option<Reply>,
-    fetched: Option<Box<Result<(i64, String), String>>>,
+    fetched: Option<Box<dyn Any + Send>>, // what another thread did for it
     // Who else cares.
     watchers: Rare<Vec<(usize, Who)>>,
     links: Rare<Vec<usize>>,
@@ -271,6 +282,14 @@ impl Eq for Timer {}
 impl PartialOrd for Timer { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
 impl Ord for Timer { fn cmp(&self, o: &Self) -> std::cmp::Ordering { (self.0, self.1).cmp(&(o.0, o.1)) } }
 
+/// An open connection, and what its actor wants to hear.
+struct Connection {
+    actor: usize,
+    reads: bool,  // `Ready`, when something comes in
+    writes: bool, // to be woken, when there is room to write
+    rest: Vec<u8>, // the start of a letter
+}
+
 struct World {
     number: u64, // every test has a world of its own
     actors: Vec<Option<Box<Actor>>>,
@@ -280,6 +299,7 @@ struct World {
     timer_count: u64,
     lasting: Heap,
     fetching: usize,
+    connections: HashMap<RawFd, Connection>,
     ends: VecDeque<End>, // they wait until no actor runs
     running: usize,
     idle: usize,   // threads
@@ -591,7 +611,9 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
             let Some(id) = find(to) else { return Some(Sent::Nobody) };
             let a = actor(id).unwrap();
             if waited { a.senders.retain(|s| *s != me) }
-            if a.mailbox.len() < MAILBOX {
+            // There is only one with a receipt at a time. Its sender has to stay free, as
+            // the receiver may be waiting for it.
+            if a.mailbox.len() < MAILBOX || message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 == RECEIPT)) {
                 a.mailbox.push_back(News::Message(message.take().unwrap()));
                 w.tell(id);
                 return Some(Sent::Yes);
@@ -611,7 +633,8 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
 pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
     let at = if delay > 0 { moment(delay) } else { None };
     if delay > 0 && at.is_none() { return }
-    let message = message(spec, tag, args, None);
+    let receipt = std::mem::take(&mut me().receipt).then(|| (me().id, RECEIPT));
+    let message = message(spec, tag, args, receipt);
     match at {
         None => { deliver(to, message, None); }
         Some(at) => {
@@ -686,7 +709,7 @@ pub fn receive(limit: i64) -> i64 {
                 set(w, 1, text::make(&reason));
                 return w;
             }
-            Some(News::Message(_)) => unreachable!("only servers accept them"),
+            Some(_) => unreachable!("only servers accept them"),
             None if is_over(until) => return 0,
             None => pause(Pause::Wait),
         }
@@ -713,9 +736,11 @@ fn serve(own: usize) {
                 (h, m.args.open(&h.params), m.caller)
             }
             News::Down { who, reason } => {
-                let Some(h) = spec.handlers.iter().find(|h| h.down) else { continue };
+                let Some(h) = spec.handlers.iter().find(|h| h.name == "Down") else { continue };
                 (h, vec![address(&who), text::make(&reason)], None)
             }
+            News::Ready => (spec.handlers.iter().find(|h| h.name == "Ready").unwrap(), vec![], None),
+            News::Stop => stop(),
         };
         me().serving = caller;
         let value = (h.run)(c, args.as_ptr());
@@ -726,7 +751,7 @@ fn serve(own: usize) {
             a.state[i] = v;
         }
         if let Some(caller) = a.serving.take() {
-            let reply = Reply::Value(pack(&[h.ret], &[value]));
+            let reply = if caller.1 == RECEIPT { Reply::Failed(String::new()) } else { Reply::Value(pack(&[h.ret], &[value])) };
             locked(|w| w.answer(caller, reply));
         }
         if ty(h.ret).counted { release(value) }
@@ -816,28 +841,163 @@ pub fn owns_file(i: i64) {
     me().files.push(i);
 }
 
-pub fn fetch(url: &str) -> Result<(i64, String), String> {
-    let (id, url) = (me().id, url.to_string());
-    let number = locked(|w| {
+/// Does something that takes long in a thread of its own, so the other actors go on.
+fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let id = me().id;
+    let (number, call) = locked(|w| {
         w.fetching += 1;
-        w.number
+        let a = actor(id).unwrap();
+        a.calls += 1;
+        a.fetched = None;
+        (w.number, a.calls)
     });
     std::thread::spawn(move || {
-        let page = world::fetch(&url);
+        let found = Box::new(f());
         let _lock = lock();
         // That world may be gone by now.
-        if !unsafe { WORLD }.is_null() && world().number == number { world().arrived(id, page) }
+        if !unsafe { WORLD }.is_null() && world().number == number { world().arrived(id, call, found) }
         BELL.notify_one();
     });
     loop {
-        let page = locked(|w| {
-            let page = actor(id).unwrap().fetched.take();
-            if page.is_none() { w.will_wait(None, ("a page", "")) }
-            page
+        let found = locked(|w| {
+            let found = actor(id).unwrap().fetched.take();
+            if found.is_none() { w.will_wait(None, (what, "")) }
+            found
         });
-        if let Some(page) = page { return *page }
+        if let Some(found) = found { return *found.downcast().unwrap() }
         pause(Pause::Wait);
     }
+}
+
+pub fn fetch(url: &str) -> Result<(i64, String), String> {
+    let url = url.to_string();
+    elsewhere("a page", move || world::fetch(&url))
+}
+
+// ---- connections
+
+/// Connects to another machine. Whoever gets the number has to own it.
+pub fn dial(host: &str, port: i64) -> Result<RawFd, String> {
+    let host = host.to_string();
+    elsewhere("a connection", move || net::dial(&host, port)).map(OwnedFd::into_raw_fd)
+}
+
+/// From here on it is closed when the running actor ends.
+pub fn own_connection(fd: RawFd) {
+    let mine = me();
+    mine.connections.push(fd);
+    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, rest: vec![] }));
+    net::ask(fd, true, false, false);
+}
+
+/// `Ready` comes when there is something to read or to accept.
+pub fn await_connection(fd: RawFd) {
+    locked(|w| {
+        let c = w.connections.get_mut(&fd).unwrap();
+        c.reads = true;
+        net::ask(fd, false, true, c.writes);
+    })
+}
+
+/// The next connection. If there can be no more now, that may pass.
+pub fn accept(fd: RawFd) -> Option<RawFd> {
+    match net::accept(fd) {
+        Ok(next) => next,
+        Err(_) => {
+            sleep(100);
+            None
+        }
+    }
+}
+
+/// What came in. None if there is nothing yet, and at the end the actor ends too.
+pub fn read(fd: RawFd, owner: i64) -> Option<String> {
+    loop {
+        let (new, is_end) = match net::read(fd) {
+            Ok(net::Read::Later) => return None,
+            Ok(net::Read::Some(data)) => (data, false),
+            Ok(net::Read::End) => (vec![], true),
+            Err(e) => leave(owner, net::reason(&e)),
+        };
+        let mut all = locked(|w| std::mem::take(&mut w.connections.get_mut(&fd).unwrap().rest));
+        all.extend(new);
+        let text = net::text_of(&mut all, is_end);
+        if !all.is_empty() { locked(|w| w.connections.get_mut(&fd).unwrap().rest = all) }
+        if !text.is_empty() { return Some(text) }
+        if is_end { leave(owner, "normal".into()) }
+    }
+}
+
+/// Waits until all of it is on its way.
+pub fn write(fd: RawFd, data: &str, owner: i64) {
+    let mut rest = data.as_bytes();
+    loop {
+        match net::write(fd, rest) {
+            Ok(n) => rest = &rest[n..],
+            Err(e) => leave(owner, net::reason(&e)),
+        }
+        if rest.is_empty() { return }
+        locked(|w| {
+            w.will_wait(None, ("the other side of a connection to read", ""));
+            let c = w.connections.get_mut(&fd).unwrap();
+            c.writes = true;
+            net::ask(fd, false, c.reads, true);
+        });
+        pause(Pause::Wait);
+    }
+}
+
+/// The receiver of the next message says when it is done with it.
+pub fn with_receipt() {
+    me().receipt = true;
+}
+
+/// Makes sure that an actor which was started for a connection hears about its end, if
+/// it can.
+pub fn tell_end(owner: i64) {
+    let now = me().id;
+    locked(|_| {
+        let Some(a) = find(owner).and_then(actor).filter(|a| a.starter as usize == now) else { return };
+        let Job::Server(spec) = a.mine.job else { return };
+        let boss = actor(now).unwrap();
+        let hears = program().specs[spec].handlers.iter().any(|h| h.name == "Down");
+        if hears && boss.watchers.iter().all(|w| w.0 != a.mine.id) { boss.watchers.push((a.mine.id, Who::Id(now))) }
+    })
+}
+
+/// Ends the actor of a connection. What it started for that ends too, after its last
+/// message, unless it watches.
+pub fn leave(owner: i64, reason: String) -> ! {
+    let now = me().id;
+    locked(|w| {
+        let Some(id) = find(owner) else { return };
+        if actor(id).unwrap().starter as usize != now || actor(now).unwrap().watchers.iter().any(|(who, _)| *who == id) { return }
+        actor(id).unwrap().mailbox.push_back(News::Stop);
+        w.tell(id);
+    });
+    end(reason, false, String::new())
+}
+
+/// Called by the thread that asks the system: what can be read from, and written to.
+pub fn are_ready(all: impl Iterator<Item = (RawFd, bool, bool)>) {
+    let _lock = lock();
+    if unsafe { WORLD }.is_null() { return }
+    let w = world();
+    for (fd, reads, writes) in all {
+        // It may be closed by now, or even another one. Then this is a false alarm, and
+        // whoever hears it tries in vain and asks again.
+        let Some(c) = w.connections.get_mut(&fd) else { continue };
+        let (reads, writes, id) = (reads && c.reads, writes && c.writes, c.actor);
+        c.reads &= !reads;
+        c.writes &= !writes;
+        if c.reads || c.writes { net::ask(fd, false, c.reads, c.writes) }
+        if reads {
+            actor(id).unwrap().mailbox.push_back(News::Ready);
+            w.tell(id);
+        }
+        if writes { w.wake(id); }
+    }
+    BELL.notify_one();
 }
 
 pub fn print(line: &str) {
@@ -876,7 +1036,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     unsafe {
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: vec![], names: p.registries.iter().map(|_| HashMap::new()).collect(),
-            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, ends: VecDeque::new(),
+            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), ends: VecDeque::new(),
             running: 0, idle: 0, watched: false, out: vec![], is_test, over: None,
         }))
     }
@@ -1053,6 +1213,11 @@ fn cut_off(a: &mut Actor) {
     if let Some(Life::Stands(mut life)) = a.life.take() { unsafe { life.force_reset() } }
     (a.mine.large, a.mine.is_large) = (None, false);
     a.mine.files.take().into_iter().for_each(world::forget);
+    a.mine.receipt = false;
+    for fd in a.mine.connections.take() {
+        if !unsafe { WORLD }.is_null() { world().connections.remove(&fd); }
+        net::close(fd);
+    }
     a.mine.later.clear();
     a.mine.heap = Heap::new();
     (a.waits, a.asleep) = (None, false);
@@ -1081,10 +1246,10 @@ impl World {
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
         let mine = Box::new(Mine {
             id, job, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
         });
         self.actors.push(Some(Box::new(Actor {
-            name, parent, restart, joined: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
+            name, parent, restart, joined: false, starter: 0, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
             woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, fetched: None,
             watchers: Rare::default(), links: Rare::default(), children: Rare::default(), recent: Rare::default(),
         })));
@@ -1095,6 +1260,7 @@ impl World {
         let spec = &program().specs[plan.spec];
         let job = if spec.sup.is_some() { Job::Super(plan.spec) } else { Job::Server(plan.spec) };
         let id = self.insert(&spec.name, place, job, plan.args, parent, restart);
+        actor(id).unwrap().starter = me().id as u32;
         let children: Vec<usize> = plan.children.into_iter().map(|(p, at, restart)| self.add(p, at, Some(id), restart)).collect();
         if !children.is_empty() { *actor(id).unwrap().children = children }
         id
@@ -1174,6 +1340,10 @@ impl World {
 
     fn answer(&mut self, (id, call): (usize, u64), reply: Reply) {
         let Some(a) = actor(id) else { return };
+        if call == RECEIPT {
+            a.mailbox.push_back(News::Ready);
+            return self.tell(id);
+        }
         if a.calls != call { return }
         a.reply = Some(reply);
         self.wake(id);
@@ -1212,10 +1382,11 @@ impl World {
         }
     }
 
-    fn arrived(&mut self, id: usize, page: Result<(i64, String), String>) {
+    /// This may be before the actor is asleep, or after it started again.
+    fn arrived(&mut self, id: usize, call: u64, found: Box<dyn Any + Send>) {
         self.fetching -= 1;
-        if let Some(a) = actor(id) && a.waits.is_some_and(|w| w.0 == "a page") {
-            a.fetched = Some(Box::new(page));
+        if let Some(a) = actor(id) && a.calls == call {
+            a.fetched = Some(found);
             self.wake(id);
         }
     }
@@ -1223,7 +1394,7 @@ impl World {
     /// Nothing runs and nothing is ready. If nothing can ever come, the program is over.
     fn is_stuck(&mut self) -> bool {
         // A main that sleeps for ever is a service, until somebody stops it.
-        if !self.timers.is_empty() || self.fetching > 0 || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
+        if !self.timers.is_empty() || self.fetching > 0 || !self.connections.is_empty() || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
         let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
         for a in self.actors.iter().flatten() {
             if let Some((what, whom)) = a.waits.filter(|w| w.0 != WORK) { write!(report, "\n  {} waits for {what}{whom}", a.name).unwrap() }

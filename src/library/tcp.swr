@@ -1,0 +1,110 @@
+## A program has a server for each connection, and it accepts what comes in.
+## Text arrives in pieces of any size, so a line can come in two of them.
+pub protocol Connection do
+  cast Received(data: String)
+end
+
+# Nobody else can make one, so only this module starts a Socket.
+struct Handle do
+  number: Int
+end
+
+extern fn bind(port: Int) Int
+extern fn accept(handle: Int) Option[Int]
+extern fn dial(host: String, port: Int) Result[Int, String]
+extern fn own(handle: Int)
+extern fn await(handle: Int)
+extern fn port_of(handle: Int) Int
+extern fn peer(handle: Int) String
+extern fn read(handle: Int, owner: Address) Option[String]
+extern fn write(handle: Int, data: String, owner: Address)
+extern fn with_receipt()
+extern fn tell_end(owner: Address)
+extern fn leave(owner: Address)
+
+## Takes connections at a port. Each one gets a Socket and a server of the program,
+## which `start` gives for it. Port 0 is any free one, and `Port()` says which.
+pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
+  state handle: Handle = listen(port)
+
+  ## The port it listens at.
+  call Port() Int, do: port_of(handle.number)
+
+  ## Takes no more connections. Those that are there go on.
+  cast Close() do
+    stop
+  end
+
+  cast Ready() do
+    take(handle.number, start, 64)
+  end
+end
+
+## One connection. It ends when the other side closes it, and when the server of the
+## program ends. That server ends along with it, unless it has `cast Down(who, reason)`:
+## then it hears about it, and has to `stop` by itself. The reason is "normal" if
+## nothing went wrong.
+pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
+  state owner: Address[Connection] = begin(handle.number, start, self)
+
+  ## Sends a text. Whoever sends faster than the other side reads has to wait.
+  cast Send(data: String), do: write(handle.number, data, owner)
+
+  ## Closes the connection, after everything that was sent before.
+  cast Close(), do: leave(owner)
+
+  ## The other side, like `127.0.0.1:50312`.
+  call Peer() String, do: peer(handle.number)
+
+  # There may be something to read, or the owner is done with what it got.
+  cast Ready() do
+    match read(handle.number, owner) do
+      Some(data) -> do
+        with_receipt()
+        owner ! Received(data)
+      end
+      None -> await(handle.number)
+    end
+  end
+
+  cast Down(_, _), do: leave(owner)
+end
+
+## Connects to a port of another machine, or of this one. When this is done, the server
+## that `start` gives is there.
+pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String] do
+  number = dial(host, port)?
+  socket = spawn Socket(Handle(number:), start)
+  # It answers as soon as the server of the program is there.
+  _ = socket !? Peer()
+  Ok(socket)
+end
+
+fn listen(port: Int) Handle do
+  number = bind(port)
+  own(number)
+  await(number)
+  Handle(number:)
+end
+
+# Now and then the Listener looks at its messages too.
+fn take(listener: Int, start: fn(Address[Socket]) Address[Connection], most: Int)
+fn take(listener, _, 0), do: await(listener)
+fn take(listener, start, most) do
+  match accept(listener) do
+    Some(number) -> do
+      spawn Socket(Handle(number:), start)
+      take(listener, start, most - 1)
+    end
+    None -> await(listener)
+  end
+end
+
+fn begin(number: Int, start: fn(Address[Socket]) Address[Connection], socket: Address[Socket]) Address[Connection] do
+  own(number)
+  owner = start(socket)
+  monitor owner
+  tell_end(owner)
+  await(number)
+  owner
+end

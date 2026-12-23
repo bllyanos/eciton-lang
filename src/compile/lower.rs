@@ -59,19 +59,27 @@ struct Lowerer {
     queue: Vec<(Context, Job)>,
     globals: HashMap<Ref<check::Global>, usize>,
     actors: HashMap<Ref<check::Actor>, usize>,
+    needed: Vec<bool>, // which of them something starts or writes to
     stack: Vec<Context>,
     endless: Option<Str>,
+}
+
+fn unused(name: Str) -> Actor {
+    Actor { name, params: vec![], state: vec![], init: None, handlers: vec![], sup: None }
 }
 
 pub fn lower(p: check::Program) -> Result<Program, String> {
     let mut l = Lowerer {
         forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), actors: HashMap::new(), stack: vec![], endless: None,
+        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), actors: HashMap::new(), needed: vec![], stack: vec![], endless: None,
     };
     // The runtime makes values of these types by itself. Unit has to be the first.
     let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
     let all: Vec<Ref<check::Actor>> = p.modules.iter().flat_map(|m| m.all_actors.borrow().clone()).collect();
     l.actors = all.iter().enumerate().map(|(i, a)| (*a, i)).collect();
+    // What stands in the library is only made if somebody uses it.
+    l.needed = all.iter().map(|a| !a.module.is_library).collect();
+    let mut actors: Vec<Option<Actor>> = all.iter().map(|_| None).collect();
 
     let mut c = l.new_function("a constant", "", 0);
     let constants = c.at;
@@ -92,8 +100,13 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
     l.finish(basic(Head::Unit), stmt(0, Op::Block(body)));
     let main = p.main.map(|f| l.instance(f, vec![]));
     let tests = p.tests.iter().map(|t| (t.name, t.module.file, l.instance(*t, vec![]))).collect();
-    let actors = all.iter().map(|a| l.actor(*a)).collect();
-    while let Some((c, job)) = l.queue.pop() {
+    loop {
+        let next = (0..all.len()).find(|i| l.needed[*i] && actors[*i].is_none());
+        if let Some(i) = next {
+            actors[i] = Some(l.actor(all[i]));
+            continue;
+        }
+        let Some((c, job)) = l.queue.pop() else { break };
         l.stack.push(c);
         match job {
             Job::Function(f) => l.function(f),
@@ -114,7 +127,7 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
     if let Some(name) = l.endless { return Err(format!("`{name}` needs itself with ever new types, so there is no end to it")) }
     Ok(Program {
         forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| r.name).collect(),
-        actors, globals, constants, main, tests, address, down,
+        actors: all.iter().zip(actors).map(|(a, made)| made.unwrap_or_else(|| unused(a.name))).collect(), globals, constants, main, tests, address, down,
     })
 }
 
@@ -411,13 +424,19 @@ impl Lowerer {
         })
     }
 
+    fn actor_at(&mut self, a: Ref<check::Actor>) -> usize {
+        let i = self.actors[&a];
+        self.needed[i] = true;
+        i
+    }
+
     fn actor(&mut self, a: Ref<check::Actor>) -> Actor {
         if a.is_protocol() {
             let handlers = a.handlers.all().iter().map(|h| {
                 let params = h.func.params.iter().map(|p| self.ty(p.ty)).collect();
-                Handler { name: h.func.name, is_down: false, params, ret: self.ty(h.func.ret), func: None }
+                Handler { name: h.func.name, params, ret: self.ty(h.func.ret), func: None }
             }).collect();
-            return Actor { name: a.name, params: vec![], state: vec![], init: None, handlers, sup: None };
+            return Actor { handlers, ..unused(a.name) };
         }
         let c = self.new_function(a.name, a.module.file, a.loc.line);
         let init = c.at;
@@ -432,7 +451,8 @@ impl Lowerer {
                 let restart = match k.restart { Restart::Always => 0, Restart::OnCrash => 1, Restart::Never => 2 };
                 tree::Child { line: k.loc.line, actor, args, address: address.map(|e| *e), restart }
             }).collect();
-            self.finish(basic(Head::Unit), stmt(a.loc.line, Op::Plan(self.actors[&a], children)));
+            let own = self.actor_at(a);
+            self.finish(basic(Head::Unit), stmt(a.loc.line, Op::Plan(own, children)));
             let (count, per) = sup.limit.unwrap_or((3, 5000));
             out.sup = Some(Super { strategy: sup.strategy, count: count as usize, per: per as u64 });
             return out;
@@ -457,7 +477,7 @@ impl Lowerer {
             let (params, ret) = (self.top().kinds.clone(), self.ty(f.ret));
             let body = self.block(f.body.get().unwrap());
             self.finish(f.ret, body);
-            out.handlers.push(Handler { name: f.name, is_down: h.is_down, params, ret, func: Some(func) });
+            out.handlers.push(Handler { name: f.name, params, ret, func: Some(func) });
         }
         out
     }
@@ -481,11 +501,11 @@ impl Lowerer {
     }
 
     fn start(&mut self, s: &Start) -> (usize, Vec<Expr>, Option<Box<Expr>>) {
-        (self.actors[&s.actor], self.all(&s.args), self.maybe(&s.address))
+        (self.actor_at(s.actor), self.all(&s.args), self.maybe(&s.address))
     }
 
     fn message(&mut self, m: &Message) -> tree::Message {
-        tree::Message { to: self.part(&m.to), actor: self.actors[&m.actor], handler: m.handler, args: self.all(&m.args), time: self.maybe(&m.time) }
+        tree::Message { to: self.part(&m.to), actor: self.actor_at(m.actor), handler: m.handler, args: self.all(&m.args), time: self.maybe(&m.time) }
     }
 
     fn number(&self, n: &Number, t: Ty) -> Op {

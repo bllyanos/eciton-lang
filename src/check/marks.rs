@@ -86,7 +86,7 @@ impl Thing {
             Thing::Shape(s) => Thing::Type(s.def).show(),
             Thing::Field(f, _, ty) => format!("{}: {ty}", f.name),
             Thing::Actor(a) => {
-                let lines = a.handlers.all().iter().map(|h| format!("\n  {}", Thing::Handler(*h).show())).collect::<String>();
+                let lines = a.handlers.all().iter().filter(|h| !h.is_news || !a.module.is_library).map(|h| format!("\n  {}", Thing::Handler(*h).show())).collect::<String>();
                 if a.is_protocol() { return format!("protocol {}{lines}", a.name) }
                 format!("{} {}{}{lines}", if a.is_supervisor() { "supervisor" } else { "server" }, a.name, in_parens(a.params.all()))
             }
@@ -187,7 +187,7 @@ impl Checker {
     }
 
     pub fn offer_messages(&mut self, a: Ref<Actor>, waits: bool) {
-        let fitting = a.handlers.all().iter().filter(|h| !h.is_down && h.is_call == waits);
+        let fitting = a.handlers.all().iter().filter(|h| !h.is_news && h.is_call == waits);
         self.offers.extend(fitting.map(|h| (h.func.name, Thing::Handler(*h))));
     }
 }

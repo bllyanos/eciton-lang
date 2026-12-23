@@ -9,6 +9,7 @@ mod json;
 pub mod library;
 pub mod list;
 mod map;
+mod net;
 mod stack;
 pub mod text;
 pub mod values;

@@ -19,7 +19,7 @@ given, and `swarm parse --json` the tree of a file.
 
 Every function stands in a module, and the modules are always there without an import:
 `actors`, `assert`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
-`results`, `strings`, `time` and `yaml`. Their files in `src/library/` say what is in them.
+`results`, `strings`, `tcp`, `time` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
 fn main() do
@@ -54,6 +54,40 @@ end
 
 A registry can hold a protocol too: `registry receivers: Receiver`. There is a longer
 example in `programs/protocols.swr`.
+
+### TCP
+
+A connection is a server like any other, so there is nothing new to learn: a `Listener`
+takes connections, and each gets a `Socket` and a server of the program.
+
+```swarm
+registry listeners: Listener
+
+server Echo(socket: Address[Socket]) do
+  cast Received(data: String), do: socket ! Send(data)
+end
+
+supervisor App do
+  restart one
+  child Listener(8080, socket => spawn Echo(socket)) as listeners("echo")
+end
+
+fn main() do
+  spawn App()
+  time.sleep(time.infinity)
+end
+```
+
+- A `Listener` accepts `call Port() Int` and `cast Close()`. Port 0 is any free one.
+- A `Socket` accepts `cast Send(data: String)`, `cast Close()` and `call Peer() String`.
+- The server of the program has to keep the protocol `Connection`: `cast Received(data: String)`.
+- If one of the two ends, so does the other. With a `cast Down(who, reason)` the server hears that its connection is over, and calls `stop` by itself.
+- The next piece is read when `Received` is done, so nobody drowns in data.
+- `tcp.connect(host, port, socket => spawn Client(socket))` goes the other way.
+- Text comes in pieces of any size: a line can come in two of them, or two lines in one. Bytes that are no text turn into `\u{fffd}`.
+- There is no TLS yet, and a `Listener` listens at all addresses of the machine.
+
+A longer example is in `programs/tcp.swr`.
 
 ### JSON and YAML
 

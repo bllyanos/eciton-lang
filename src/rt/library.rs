@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{data, json, list, map, text, world, yaml};
+use crate::rt::{data, json, list, map, net, text, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -536,6 +536,19 @@ library! {
         set(w, 2, text::make(&body));
         w
     }
+    "tcp_bind" (port, _, _, _, _) { or_crash(net::bind(port)) as i64 }
+    "tcp_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32).map(i64::from), r) }
+    "tcp_dial" (host, port, _, r, _) { result(actors::dial(text::str(host), port).map(i64::from), r) }
+    "tcp_own" (fd, _, _, _, _) { actors::own_connection(fd as i32); 0 }
+    "tcp_await" (fd, _, _, _, _) { actors::await_connection(fd as i32); 0 }
+    "tcp_port_of" (fd, _, _, _, _) { net::port(fd as i32) }
+    "tcp_peer" (fd, _, _, _, _) { text::make(&net::peer(fd as i32)) }
+    "tcp_read" (fd, owner, _, r, _) { option(actors::read(fd as i32, owner).map(|s| text::make(&s)), r) }
+    "tcp_write" (fd, data, owner, _, _) { actors::write(fd as i32, text::str(data), owner); 0 }
+    "tcp_with_receipt" (_, _, _, _, _) { actors::with_receipt(); 0 }
+    "tcp_tell_end" (owner, _, _, _, _) { actors::tell_end(owner); 0 }
+    "tcp_leave" (owner, _, _, _, _) { actors::leave(owner, "normal".into()) }
+
     "open" (path, _, _, r, _) {
         let file = world::open(text::str(path)).map(|i| {
             actors::owns_file(i);

@@ -1,0 +1,145 @@
+# Connections: a server and its clients in one program.
+
+registry listeners: Listener
+registry clients: Client
+registry logs: Log
+registry hubs: Hub
+
+# Collects lines, so they come out in one order.
+server Log do
+  state lines: List[String] = []
+
+  cast Add(line: String) do
+    next lines = lists.append(lines, line)
+  end
+
+  call Take() List[String] do
+    next lines = []
+    lines
+  end
+end
+
+server Shout(socket: Address[Socket]) do
+  cast Received(data: String)
+  cast Received("quit") do
+    socket ! Send("bye")
+    socket ! Close()
+  end
+  cast Received("stop") do
+    socket ! Send("gone")
+    stop
+  end
+  cast Received("crash"), do: panic("asked to")
+  cast Received(data), do: socket ! Send(strings.upper(data))
+end
+
+# It has a Down, so it hears how its connection ends.
+server Client(socket: Address[Socket], name: String) do
+  state got: String = ""
+
+  cast Received(data: String) do
+    next got = got + data
+  end
+
+  cast Write(data: String), do: socket ! Send(data)
+  cast Leave(), do: socket ! Close()
+  call Got() String, do: got
+
+  cast Down(who, reason) do
+    logs("log") ! Add("#{name}: #{got}, then #{reason}, #{who == socket}")
+    stop
+  end
+end
+
+# One server for many connections. It stays when one of them ends.
+server Hub do
+  state all: String = ""
+
+  cast Received(data: String) do
+    next all = all + data
+  end
+
+  call All() String, do: all
+end
+
+supervisor App do
+  restart one
+  child Log() as logs("log")
+  child Hub() as hubs("hub")
+  child Listener(0, socket => spawn Shout(socket)) as listeners("shout")
+  child Listener(0, _ => hubs("hub")) as listeners("hub")
+end
+
+fn client(name: String) Address[Client] do
+  port = listeners("shout") !? Port()
+  results.unwrap(tcp.connect("localhost", port, socket => spawn Client(socket, name) as clients(name)))
+  clients(name)
+end
+
+fn double(text: String, times: Int) String
+fn double(text, 0), do: text
+fn double(text, times), do: double(text + text, times - 1)
+
+fn wait() do
+  time.sleep(30)
+end
+
+fn main() do
+  spawn App()
+
+  a = client("ada")
+  a ! Write("hello")
+  wait()
+  io.print(a !? Got())
+  a ! Write("quit")
+  wait()
+
+  # Every way it can end.
+  client("bob") ! Write("stop")
+  wait()
+  client("cleo") ! Leave()
+  wait()
+  client("dan") ! Write("crash")
+  wait()
+  io.print(actors.alive(clients("ada")), lists.length(actors.registered(clients)))
+  for line in logs("log") !? Take() do
+    io.print(line)
+  end
+
+  # More than the system keeps for a connection, so whoever writes has to wait.
+  long = double("héllo ", 19)
+  e = client("eve")
+  e ! Write(long)
+  time.sleep(300)
+  io.print((e !? Got()) == strings.upper(long))
+  e ! Leave()
+
+  hub = listeners("hub") !? Port()
+  for word in ["x", "y"] do
+    socket = results.unwrap(tcp.connect("127.0.0.1", hub, socket => spawn Client(socket, word)))
+    socket ! Send(word)
+    wait()
+    socket ! Close()
+    wait()
+  end
+  io.print(hubs("hub") !? All(), actors.alive(hubs("hub")))
+
+  # Nobody listens any more, but the one that is there goes on.
+  f = client("fay")
+  port = listeners("shout") !? Port()
+  listeners("shout") ! Close()
+  wait()
+  f ! Write("still")
+  wait()
+  io.print(f !? Got())
+
+  # A Listener that stops is started again by its supervisor, at another free port.
+  io.print((listeners("shout") !? Port()) != port)
+
+  spawn Listener(70000, socket => spawn Shout(socket))
+  wait()
+  match tcp.connect("127.0.0.1", 1, socket => spawn Shout(socket)) do
+    Ok(_) -> io.print("connected")
+    Err(why) -> io.print(why)
+  end
+end

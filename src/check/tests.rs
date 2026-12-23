@@ -77,6 +77,10 @@ fn finds_mistakes() {
         ("x = json.from(1)\n io.print(x.as_int())", "Json has no method `as_int`. Functions of the library stand in modules: write `json.as_int(...)`"),
         ("x = lists.map([json.from(1)], v => do\n w = v |> json.get(\"a\")? |> json.get(\"b\")?\n Some(w)\n end)\n io.print(x)", fine),
         ("x = \"a\" |> strings.parse_int?\n io.print(x)", "`?` leaves `main` with None, so `main` has to return an Option, not nothing"),
+        ("spawn Listener(0, 1)", "`start` in `Listener` expects fn(Address[Socket]) Address[Connection], got Int"),
+        ("spawn Socket(1, _ => panic(\"no\"))", "`handle` in `Socket` expects Handle, got Int"),
+        ("x = spawn Listener(0, s => panic(\"no\"))\n x ! Ready()", "Listener does not accept Ready. It accepts Port, Close"),
+        ("tcp.listen(80)", "`listen` is private to module `tcp`"),
         ("for _ in 1..2 do\n defer break\n end", "`break` only works inside a loop"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {

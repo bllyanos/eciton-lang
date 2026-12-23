@@ -300,12 +300,12 @@ impl Checker {
         let own = actor.name;
         if is_here(name) { self.offer_messages(actor, waits) }
         if actor.is_supervisor() { return self.report(loc, format!("{own} is a supervisor and takes no messages. Send them to its children")) }
-        let accepts: Vec<Str> = actor.handlers.all().iter().filter(|h| !h.is_down).map(|h| h.func.name).collect();
+        let accepts: Vec<Str> = actor.handlers.all().iter().filter(|h| !h.is_news).map(|h| h.func.name).collect();
         let all = if accepts.is_empty() { "It accepts no messages".into() } else { format!("It accepts {}", accepts.join(", ")) };
         if !syntax::is_upper(name) {
             return self.report(loc, format!("write the message to {own} where it is sent, so it can be checked. {all}"));
         }
-        let found = actor.handlers.all().iter().enumerate().find(|(_, h)| !h.is_down && h.func.name == name);
+        let found = actor.handlers.all().iter().enumerate().find(|(_, h)| !h.is_news && h.func.name == name);
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
         self.mark(message.loc, name, Thing::Handler(*h));
         if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `!?`")) }
@@ -359,7 +359,12 @@ impl Checker {
             Syntax::MethodCall(object, name, args) => (Some(self.space(object)?), *name, args),
             _ => return None,
         };
-        let a = *m.unwrap_or(self.m).actors.borrow().get(name)?;
+        let own = m.unwrap_or(self.m).actors.borrow().get(name).copied();
+        // Those of the library need no module in front.
+        let a = own.or_else(|| {
+            let library = self.modules.iter().filter(|l| m.is_none() && l.is_library);
+            library.filter_map(|l| l.actors.borrow().get(name).copied()).find(|a| a.is_pub)
+        })?;
         Some((a, m, args))
     }
 
@@ -415,10 +420,10 @@ impl Checker {
         let who = Box::new(self.address(who, if link { "`link` works on" } else { "`monitor` works on" }));
         match self.b.actor {
             _ if link => {}
-            None if !self.is_main() => {
+            None if !self.is_main() && !self.m.is_library => {
                 return self.report(loc, "`monitor` brings news to whoever runs it. Use it in an actor or in main, where the compiler can see that somebody receives them");
             }
-            Some(a) if !a.handlers.all().iter().any(|h| h.is_down) => {
+            Some(a) if !a.handlers.all().iter().any(|h| h.func.name == "Down") => {
                 return self.report(loc, format!("{} monitors an actor but never hears about it: add a handler for `Down(who, reason)`", a.name));
             }
             _ => {}

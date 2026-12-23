@@ -56,6 +56,7 @@ programs! {
     data "programs/data.swr" 1
     protocols "programs/protocols.swr" 0
     traits "programs/traits.swr" 0
+    calls "programs/calls.swr" 0
     tcp "programs/tcp.swr" 0
 }
 

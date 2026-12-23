@@ -1,3 +1,13 @@
+## Sends a message, and gives the address back, for the next step. `to ! Message()` is short
+## for it. With a delay, it goes off so many milliseconds later.
+pub extern fn cast[M](to: Address, message: M) Address
+pub extern fn cast[M](to: Address, message: M, delay: Int) Address
+
+## Sends a message and waits for the reply. `to !? Message()` is short for it. Without a
+## limit, it gives up after 5 seconds.
+pub extern fn call[M, R](to: Address, message: M) R
+pub extern fn call[M, R](to: Address, message: M, limit: Int) R
+
 ## Whether an actor still runs.
 pub extern fn alive(actor: Address) Bool
 

@@ -110,6 +110,7 @@ Files end in `.swr`. Generated with PL Studio.
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
 | An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
 | Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
+| Sending with a function too | actors.cast, actors.call | Take the address first, so they stand in a chain of \|\>. The operators stay as short forms. GenServer. |
 | How long a call waits | Five seconds | A single call can set its own limit. GenServer. |
 | When a call gets no answer | The caller crashes too | Its own supervisor deals with it. GenServer. |
 | A message to an actor that is gone | Disappears | The sender never knows, as on a network. Erlang, Akka. |
@@ -281,6 +282,8 @@ Files end in `.swr`. Generated with PL Studio.
 
 | Function | What it does |
 | --- | --- |
+| `actors.cast(Address[A], message) -> Address[A]` | Sends a message, maybe after some milliseconds, and gives the address back |
+| `actors.call(Address[A], message) -> reply` | Sends a message and waits for the reply, maybe only for some milliseconds |
 | `actors.alive(Address[A]) -> Bool` | Whether an actor still runs |
 | `actors.registered(registry) -> List[Address[A]]` | The addresses in a registry |
 
@@ -367,6 +370,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 - Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.
 - An actor handles one message at a time.
+- `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
 - A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.
 - The handlers of a server are all it accepts, so no message arrives that nobody handles.
 - A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.
@@ -665,9 +669,9 @@ fn main() do
   spawn App()
   checker = checkers("checker:1")
   # Watch is sent and forgotten; Report waits for its reply
-  checker ! Watch("/api/v1/health")
-  checker ! Watch("/api/v1/ready")
-  report = checker !? Report()
+  checker |> actors.cast(Watch("/api/v1/health"))
+  checker |> actors.cast(Watch("/api/v1/ready"))
+  report = checker |> actors.call(Report())
   for line in report do
     io.print(line)
   end
@@ -703,15 +707,15 @@ fn main() do
   spawn App()
   counter = counters("counter:1")
   monitor counter
-  counter ! Add(5)
-  io.print("Total", counter !? Total())
-  counter ! Add(-1)
+  counter |> actors.cast(Add(5))
+  io.print("Total", counter |> actors.call(Total()))
+  counter |> actors.cast(Add(-1))
   # Whoever monitors an actor is told how it ended
   receive do
     Down(_, reason) -> io.print("Down:", reason)
   end
   # It started over with its first state
-  io.print("Total", counter !? Total())
+  io.print("Total", counter |> actors.call(Total()))
 end
 ```
 

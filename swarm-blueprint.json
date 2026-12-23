@@ -106,6 +106,7 @@
     "protocol": "checked",
     "protocols": "shape",
     "messageSyntax": "operator",
+    "messageCalls": "module",
     "askTimeout": "limit",
     "askResult": "crash",
     "unknownMessage": "crash",
@@ -493,6 +494,10 @@
       "label": "Sending a message",
       "value": "Operators"
     },
+    "messageCalls": {
+      "label": "Sending with a function too",
+      "value": "actors.cast, actors.call"
+    },
     "askTimeout": {
       "label": "How long a call waits",
       "value": "Five seconds"
@@ -750,6 +755,7 @@
       "rules": [
         "Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.",
         "An actor handles one message at a time.",
+        "`actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.",
         "A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.",
         "The handlers of a server are all it accepts, so no message arrives that nobody handles.",
         "A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.",
@@ -1121,6 +1127,14 @@
       "pack": null,
       "rows": [
         {
+          "text": "actors.cast(Address[A], message) -> Address[A]",
+          "about": "Sends a message, maybe after some milliseconds, and gives the address back"
+        },
+        {
+          "text": "actors.call(Address[A], message) -> reply",
+          "about": "Sends a message and waits for the reply, maybe only for some milliseconds"
+        },
+        {
           "text": "actors.alive(Address[A]) -> Bool",
           "about": "Whether an actor still runs"
         },
@@ -1153,8 +1167,8 @@
     "data_types.swr": "## Another name for a type that exists\npub alias Seats = Int\n\n## A type of its own: no other Int is a ticket number\npub newtype TicketId = Int\n\n## One shape, with everything in it\npub struct Ticket do\n  id: TicketId\n  guest: String\n  seats: Seats = 1\nend\n\n## A type by itself, and a part of the next one\npub struct Card do\n  name: String\nend\n\n## Several shapes, and one of them has a whole Card in it\npub type Payment =\n  | Cash\n  | ByCard(card: Card)\n  | Voucher(name: String, amount: Int)\n\nfn describe(payment: Payment) String\nfn describe(Cash), do: \"cash\"\nfn describe(ByCard(card:)), do: card.name\nfn describe(Voucher(name:, ..)), do: \"voucher #{name}\"\n\n## One function, with its own version for every type that has an impl\ntrait Titled do\n  fn title(item: Self) String\nend\n\nimpl Titled for Ticket do\n  fn title(item), do: item.guest\nend\n\nimpl Titled for Card do\n  fn title(item), do: item.name\nend\n\n## Takes any type that has one\nfn titled[T: Titled](item: T) String, do: \"for #{Titled.title(item)}\"\n\nfn main() do\n  first = Ticket(id: TicketId(7), guest: \"Ada\")\n  io.print(\"Ticket:\", first.id, first.guest, first.seats)\n  same = Ticket(id: TicketId(7), guest: \"Ada\")\n  io.print(\"Equal:\", first == same)\n  second = first with (seats: 4)\n  io.print(\"Seats:\", second.seats)\n  io.print(\"Smaller:\", same.seats < second.seats)\n  Ticket(guest:, seats:, ..) = second\n  io.print(\"Taken apart:\", guest, seats)\n  io.print(\"Paid with\", describe(Cash))\n  card = Card(name: \"Visa\")\n  io.print(\"Paid with\", describe(ByCard(card:)))\n  io.print(\"Paid with\", describe(Voucher(name: \"TEA\", amount: 5)))\n  io.print(\"Titles:\", titled(second), titled(card))\nend\n",
     "data_pipeline.swr": "# Keep passing scores, add 5 points up to 100, add them up\nfn main() do\n  scores = [62, 71, 88, 97, 54, 79]\n  curved = scores\n    |> lists.filter(score => score >= 70)\n    |> lists.map(score => do\n      raised = score + 5\n      math.min(raised, 100)\n    end)\n  for score in curved do\n    io.print(score)\n  end\n  total = curved |> lists.reduce(0, (acc, score) => acc + score)\n  io.print(\"Total:\", total)\nend\n",
     "control_flow.swr": "fn grade(score: Int) String do\n  if score < 0 do\n    return \"invalid\"\n  end\n  if score >= 90 do\n    \"A\"\n  elsif score >= 75 do\n    \"B\"\n  else\n    \"C\"\n  end\nend\n\n## Nothing can be reassigned, so a function calls itself\nfn doublings(size: Int, times: Int) Int do\n  if size > 100 do\n    times\n  else\n    doublings(size * 2, times + 1)\n  end\nend\n\n## Returns to leave both loops at once\nfn find_six() do\n  for row in 1..3 do\n    for col in 1..3 do\n      if row * col == 6 do\n        io.print(\"Found\", row, col)\n        return\n      end\n    end\n  end\nend\n\nfn main() do\n  io.print(grade(95), grade(60), grade(-1))\n  names = [\"Ada\", \"Linus\"]\n  for i, name in names do\n    io.print(i, name)\n  end\n  even = 1..3 |> lists.map(n => n * 2)\n  io.print(even)\n  times = doublings(3, 0)\n  pace = if times > 9 do\n    \"slow\"\n  else\n    \"fast\"\n  end\n  io.print(times, pace)\n  find_six()\nend\n",
-    "health_check.swr": "registry checkers: HealthChecker\n\npub server HealthChecker do\n  state watched: List[String] = []\n\n  cast Watch(url: String) do\n    next watched = lists.append(watched, url)\n  end\n\n  call Report() List[String], do: watched |> lists.map(check)\nend\n\npub supervisor App do\n  restart one\n  child HealthChecker() as checkers(\"checker:1\")\nend\n\nfn check(url: String) String do\n  res = http.get(url)\n  line = \"#{url} #{res.status}\"\n  line\nend\n\nfn main() do\n  spawn App()\n  checker = checkers(\"checker:1\")\n  # Watch is sent and forgotten; Report waits for its reply\n  checker ! Watch(\"/api/v1/health\")\n  checker ! Watch(\"/api/v1/ready\")\n  report = checker !? Report()\n  for line in report do\n    io.print(line)\n  end\n  # The program ends with main, so a service keeps main asleep\n  time.sleep(time.infinity)\nend\n",
-    "crashes.swr": "registry counters: Counter\n\npub server Counter do\n  state count: Int = 0\n\n  cast Add(n: Int) do\n    if n < 0 do\n      panic(\"negative amount\")\n    end\n    next count = count + n\n  end\n\n  call Total() Int, do: count\nend\n\npub supervisor App do\n  restart one\n  child Counter() as counters(\"counter:1\")\nend\n\nfn main() do\n  spawn App()\n  counter = counters(\"counter:1\")\n  monitor counter\n  counter ! Add(5)\n  io.print(\"Total\", counter !? Total())\n  counter ! Add(-1)\n  # Whoever monitors an actor is told how it ended\n  receive do\n    Down(_, reason) -> io.print(\"Down:\", reason)\n  end\n  # It started over with its first state\n  io.print(\"Total\", counter !? Total())\nend\n"
+    "health_check.swr": "registry checkers: HealthChecker\n\npub server HealthChecker do\n  state watched: List[String] = []\n\n  cast Watch(url: String) do\n    next watched = lists.append(watched, url)\n  end\n\n  call Report() List[String], do: watched |> lists.map(check)\nend\n\npub supervisor App do\n  restart one\n  child HealthChecker() as checkers(\"checker:1\")\nend\n\nfn check(url: String) String do\n  res = http.get(url)\n  line = \"#{url} #{res.status}\"\n  line\nend\n\nfn main() do\n  spawn App()\n  checker = checkers(\"checker:1\")\n  # Watch is sent and forgotten; Report waits for its reply\n  checker |> actors.cast(Watch(\"/api/v1/health\"))\n  checker |> actors.cast(Watch(\"/api/v1/ready\"))\n  report = checker |> actors.call(Report())\n  for line in report do\n    io.print(line)\n  end\n  # The program ends with main, so a service keeps main asleep\n  time.sleep(time.infinity)\nend\n",
+    "crashes.swr": "registry counters: Counter\n\npub server Counter do\n  state count: Int = 0\n\n  cast Add(n: Int) do\n    if n < 0 do\n      panic(\"negative amount\")\n    end\n    next count = count + n\n  end\n\n  call Total() Int, do: count\nend\n\npub supervisor App do\n  restart one\n  child Counter() as counters(\"counter:1\")\nend\n\nfn main() do\n  spawn App()\n  counter = counters(\"counter:1\")\n  monitor counter\n  counter |> actors.cast(Add(5))\n  io.print(\"Total\", counter |> actors.call(Total()))\n  counter |> actors.cast(Add(-1))\n  # Whoever monitors an actor is told how it ended\n  receive do\n    Down(_, reason) -> io.print(\"Down:\", reason)\n  end\n  # It started over with its first state\n  io.print(\"Total\", counter |> actors.call(Total()))\nend\n"
   },
   "project": {
     "swarm.toml": "[package]\nname = \"hello\"\nversion = \"0.1.0\"\n\n[dependencies]\ngreetings = { git = \"github.com/ana/greetings\", version = \"1.4.0\" }\nshouting = { git = \"github.com/ito/shouting\", version = \"2.0.0\" }",

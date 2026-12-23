@@ -25,9 +25,9 @@ fn main() do
   spawn App()
   checker = checkers("checker:1")
   # Watch is sent and forgotten; Report waits for its reply
-  checker ! Watch("https://example.com/")
-  checker ! Watch("https://example.com/ready")
-  report = checker !? Report()
+  checker |> actors.cast(Watch("https://example.com/"))
+  checker |> actors.cast(Watch("https://example.com/ready"))
+  report = checker |> actors.call(Report())
   for line in report do
     io.print(line)
   end

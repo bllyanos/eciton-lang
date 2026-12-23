@@ -293,3 +293,16 @@ fn knows_traits() {
     assert_eq!(e.offers("a.swr", 14, 10), ["area"]);
     e.leave();
 }
+
+#[test]
+fn knows_messages_of_functions() {
+    let code = "server Sum() do\n  cast Add(n: Int), do: io.print(n)\n  call Total() Int, do: 1\nend\n\nfn main() do\n  sum = spawn Sum()\n  sum |> actors.cast(Ad(1))\n  sum |> actors.call(Total()) |> io.print\nend\n";
+    let mut e = Editor::new("calls", &[("a.swr", code)]);
+    e.open("a.swr");
+    assert!(e.hover("a.swr", 7, 17).starts_with("fn cast(to: Address[A], message, delay?) Address[A]"));
+    assert_eq!(e.hover("a.swr", 8, 22), "call Total() Int");
+    assert_eq!(e.definition("a.swr", 8, 22), ("a.swr".into(), 2, 7));
+    let list = e.offers("a.swr", 7, 23);
+    assert!(list[0] == "Add" && !list.contains(&"Total".into()), "{list:?}");
+    e.leave();
+}

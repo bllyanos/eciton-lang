@@ -15,6 +15,8 @@ pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str) -> Str {
     match (module, name) {
+        ("actors", "cast") => "send",
+        ("actors", "call") => "ask",
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
         ("http", "get") => "http_get",
@@ -179,6 +181,16 @@ impl Checker {
             ("print", _) => {
                 let args = args.into_iter().map(|a| self.arg(a, None)).collect();
                 made(Head::Unit, args)
+            }
+            ("send" | "ask", 2 | 3) => {
+                let time = if args.len() == 3 { args.pop() } else { None };
+                let message = args.pop().unwrap();
+                let to = self.arg(args.pop().unwrap(), None);
+                let own = if name == "send" { "cast" } else { "call" };
+                let Arg::Node(message) = message else {
+                    return Ok(self.report(loc, format!("`{own}` is only called: the message is written right there, as in `actors.{own}(to, Message())`")));
+                };
+                Ok(self.send_to(loc, to, message, time, name == "ask", true))
             }
             ("registered", 1) => {
                 let registry = match &args[0] {

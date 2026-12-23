@@ -510,7 +510,12 @@ impl Lowerer {
     }
 
     fn message(&mut self, m: &Message) -> tree::Message {
-        tree::Message { to: self.part(&m.to), actor: self.actor_at(m.actor), handler: m.handler, args: self.all(&m.args), time: self.maybe(&m.time) }
+        let to = self.part(&m.to);
+        self.message_to(m, to)
+    }
+
+    fn message_to(&mut self, m: &Message, to: Box<Expr>) -> tree::Message {
+        tree::Message { to, actor: self.actor_at(m.actor), handler: m.handler, args: self.all(&m.args), time: self.maybe(&m.time) }
     }
 
     fn number(&self, n: &Number, t: Ty) -> Op {
@@ -606,6 +611,14 @@ impl Lowerer {
                 let ty = self.ty(e.ty);
                 body.push(Expr { op: Op::SpawnFunction(Box::new(task), f.name), ty, line });
                 Op::Block(body)
+            }
+            Kind::Send(m) if !e.ty.is(Head::Unit) => {
+                let v = Ref::new(Var { name: "to", ty: m.to.ty, loc: e.loc, used: true.into() });
+                let to = self.part(&m.to);
+                let first = stmt(line, Op::Let(self.variable(Some(v)), to));
+                let again = Box::new(self.read(Key::Var(v), v.ty, line));
+                let sent = self.message_to(m, again);
+                Op::Block(vec![first, stmt(line, Op::Send(sent)), self.read(Key::Var(v), v.ty, line)])
             }
             Kind::Send(m) => Op::Send(self.message(m)),
             Kind::Ask(m) => Op::Ask(self.message(m)),

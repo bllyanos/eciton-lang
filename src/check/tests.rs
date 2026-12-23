@@ -174,6 +174,31 @@ fn checks_traits() {
 }
 
 #[test]
+fn checks_messages_of_functions() {
+    let start = "server Sum() do\n state total: Int = 0\n cast Add(n: Int) do\n next total = total + n\n end\n call Total() Int, do: total\nend\nfn main() do\n sum = spawn Sum()\n ";
+    let cases = [
+        ("sum |> actors.cast(Add(1)) |> actors.cast(Add(2), 10) |> actors.call(Total(), 100) |> io.print", ""),
+        ("x: Address[Sum] = actors.cast(sum, Add(1))\n io.print(actors.call(x, Total()) + 1)", ""),
+        ("actors.call(sum, Add(1))", "Add is a cast: it never replies, so do not wait for it"),
+        ("sum |> actors.cast(Total())", "Total is a call: wait for its reply with `actors.call`"),
+        ("sum ! Total()", "Total is a call: wait for its reply with `!?`"),
+        ("sum |> actors.cast(Sub(1))", "Sum does not accept Sub. It accepts Add, Total"),
+        ("sum |> actors.cast(Add(\"x\"))", "`n` in `Add` expects Int, got String"),
+        ("m = 1\n sum |> actors.cast(m)", "write the message to Sum where it is sent"),
+        ("sum |> actors.cast(Add(1), \"x\")", "a time is a whole number of milliseconds, not String"),
+        ("1 |> actors.cast(Add(1))", "messages go to actors, not Int"),
+        ("actors.cast(sum)", "`cast` takes 2 or 3 arguments, got 1"),
+        ("cast(sum, 1)", "`cast` belongs to module `actors`: write `actors.cast`"),
+        ("f: fn(Address, Int) Address = actors.cast\n io.print(f(sum, 1))", "`cast` is only called: the message is written right there, as in `actors.cast(to, Message())`"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("send-{i}"), &format!("{start}{code}\nend\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
 fn finds_traits_in_other_files() {
     let shapes = "pub trait Shape do\n fn area(x: Self) Int\nend\ntrait Hidden do\n fn h(x: Self) Int\nend\npub struct Dot do\n n: Int\nend\npub fn twice[T: Shape](x: T) Int, do: Shape.area(x) * 2\n";
     let rooms = "import a.shapes\npub struct Room do\n n: Int\nend\nimpl Shape for Room do\n fn area(r), do: r.n\nend\n";

@@ -34,6 +34,20 @@ the next function, as its first argument, and `?` after a step leaves with the e
 Only `panic` and what makes a value need no module: `Some`, `None`, `Ok`, `Err`,
 `Decimal` and the sizes of numbers, like `U8`.
 
+### Messages
+
+`actors.cast` sends a message and moves on, and `actors.call` waits for the reply. Both take
+the address first, and `cast` gives it back, so they stand in a chain:
+
+```swarm
+counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |> io.print
+```
+
+- A third argument is a time in milliseconds: how long to wait for a reply, or when to send.
+- The compiler knows what every actor accepts, and what it replies. So the message is written
+  right there: it is no value of its own.
+- `counter ! Add(2)` and `counter !? Total()` are short for the same.
+
 ### Protocols
 
 A protocol names messages. Every server that accepts them all has an address that fits,
@@ -47,8 +61,7 @@ protocol Receiver do
 end
 
 fn greet(to: Address[Receiver]) Int do
-  to ! Received("hello")
-  to !? Seen()
+  to |> actors.cast(Received("hello")) |> actors.call(Seen())
 end
 ```
 
@@ -94,7 +107,7 @@ takes connections, and each gets a `Socket` and a server of the program.
 registry listeners: Listener
 
 server Echo(socket: Address[Socket]) do
-  cast Received(data: String), do: socket ! Send(data)
+  cast Received(data: String), do: socket |> actors.cast(Send(data))
 end
 
 supervisor App do

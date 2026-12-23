@@ -1,0 +1,50 @@
+# Messages that are sent with functions, so they stand in a chain.
+
+server Sum(first: Int) do
+  state total: Int = first
+  cast Add(n: Int) do
+    next total = total + n
+  end
+  call Total() Int, do: total
+  call Half() Result[Int, String] do
+    if total % 2 == 0 do
+      Ok(total / 2)
+    else
+      Err("odd")
+    end
+  end
+end
+
+registry sums: Sum
+
+fn both(sum: Address[Sum]) Address[Sum], do: sum |> actors.cast(Add(1)) |> actors.cast(Add(2))
+
+fn quiet(sum: Address[Sum]) do
+  sum |> actors.cast(Add(10))
+end
+
+fn half(sum: Address[Sum]) Result[Int, String] do
+  n = sum |> actors.call(Half())?
+  Ok(n + 1)
+end
+
+fn main() do
+  sum = spawn Sum(0)
+  sum
+  |> both
+  |> actors.cast(Add(3))
+  |> actors.call(Total())
+  |> io.print
+  actors.cast(sum, Add(4))
+  quiet(sum)
+  io.print(actors.call(sum, Total(), 500), half(sum))
+  sum |> actors.cast(Add(1))
+  io.print(half(sum))
+  sum |> actors.cast(Add(100), 20)
+  io.print(sum |> actors.call(Total()))
+  time.sleep(40)
+  io.print(sum !? Total())
+  spawn Sum(7) as sums("a")
+  sums("a") |> actors.cast(Add(1)) |> actors.call(Total(), 1000) |> io.print
+  io.print([1, 2] |> lists.map(n => sum |> actors.cast(Add(n)) |> actors.call(Total())))
+end

@@ -80,10 +80,10 @@ impl Checker {
         if let Some(all) = all {
             let found = all.iter().find(|f| f.params.len() == args.len() || f.in_rust == Some("print"));
             if found.is_none() && all.len() > 1 {
-                let takes: Vec<String> = all.iter().map(|f| counted(f.params.len(), "argument")).collect();
+                let takes: Vec<String> = all.iter().map(|f| f.params.len().to_string()).collect();
                 let n = args.len();
                 self.drop_args(args);
-                return self.report(loc, format!("`{name}` takes {}, got {n}", takes.join(", ")));
+                return self.report(loc, format!("`{name}` takes {} arguments, got {n}", takes.join(" or ")));
             }
             let f = *found.unwrap_or(&all[0]);
             if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
@@ -287,7 +287,14 @@ impl Checker {
 
     /// A message that is sent, or one that waits for its reply.
     pub fn message(&mut self, loc: Loc, target: N, message: N, time: Option<N>, waits: bool) -> Expr {
-        let to = self.address(target, "messages go to");
+        let to = self.known(target);
+        self.send_to(loc, to, message, time.map(Arg::Node), waits, false)
+    }
+
+    /// The same, once it is known where it goes. A message can also give its address
+    /// back, for the next one, if it is sent with a function.
+    pub fn send_to(&mut self, loc: Loc, to: Expr, message: N, time: Option<Arg>, waits: bool, gives: bool) -> Expr {
+        let to = self.leads_to(to, "messages go to");
         let (name, args) = match &message.kind {
             Syntax::Name(name) => (*name, vec![]),
             Syntax::Call(syntax::Node { kind: Syntax::Name(name), .. }, args) => (*name, nodes(args)),
@@ -315,17 +322,21 @@ impl Checker {
         let found = actor.handlers.all().iter().enumerate().find(|(_, h)| !h.is_news && h.func.name == name);
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
         self.mark(message.loc, name, Thing::Handler(*h));
-        if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `!?`")) }
+        if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `{}`", if gives { "actors.call" } else { "!?" })) }
         if !h.is_call && waits { return self.report(loc, format!("{name} is a cast: it never replies, so do not wait for it")) }
         let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
         let types: Vec<Ty> = h.func.params.iter().map(|p| p.ty).collect();
         let Some(args) = self.args(name, &names, &types, args, loc) else { return self.nothing(loc) };
-        let time = time.map(|t| Box::new(self.duration(t)));
+        let time = time.map(|t| {
+            let t = self.arg(t, None);
+            Box::new(self.time(t))
+        });
+        let ty = if gives { to.ty } else { basic(Head::Unit) };
         let message = Message { to: Box::new(to), actor, handler, args, time };
         if waits {
             Expr { loc, ty: h.func.ret, kind: Kind::Ask(message) }
         } else {
-            Expr { loc, ty: basic(Head::Unit), kind: Kind::Send(message) }
+            Expr { loc, ty, kind: Kind::Send(message) }
         }
     }
 

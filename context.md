@@ -21,6 +21,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
 - [x] Every function of the library stands in a module (`io.print`). Only `panic` and what makes a value are without one
 - [x] The spec says so too: PL Studio has the choice "Where its functions stand", and the files here were exported with it
+- [x] `actors.cast` and `actors.call`, beside `!` and `!?`, so messages stand in a chain of `|>`
 - [x] `trait` and `impl`: functions that many types have, called as `Shape.area(x)`, in PL Studio, the spec and here
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
 - [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
@@ -30,7 +31,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-50 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+53 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -73,6 +74,7 @@ To choose from:
 - **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.
 - **Modules of the library are always there**, without an import. A file of the program cannot have the name of one. Plural names (`lists`, `files`) leave the singular to variables.
 - **Values have no methods, and `|>` is the main style.** `value.name()` was a second way to say the same, so it is gone. `?` after a step counts for the whole step: `x |> f(y)?` is `f(x, y)?`. Both are choices or rules in PL Studio, and the design `swarm` saved there has them.
+- **Messages are no values**: `actors.call(to, Total())` looks like a function, but the message is written there, so everything about it is checked. A type for messages would only be needed to store them or to hand them on.
 - **Traits are said, not guessed**: a type has one through an `impl`, in the file of the trait or of the type. Their functions are called by the name of the trait, so nobody has to guess where `area` comes from. There is no `module` keyword: a file is a module, which already gives the struct + module of Elixir.
 - **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.
 - **Comments in `##` describe what follows**, as the spec says. Editors show those and no others.

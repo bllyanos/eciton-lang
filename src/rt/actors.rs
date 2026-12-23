@@ -94,10 +94,19 @@ pub fn set_program(p: Program) {
 enum Pause {
     Turn,
     Wait,
+    /// As before, but nothing on the stack is needed again.
+    Rest,
     End { reason: String, failed: bool, place: String },
 }
 
-type Life = Coroutine<(), Pause, (), Own>;
+type Standing = Coroutine<(), Pause, (), Own>;
+
+enum Life {
+    /// Nothing is on its stack, so it has none: it did not start yet, or it is a server
+    /// without a message.
+    Rests,
+    Stands(Standing),
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Restart {
@@ -156,6 +165,7 @@ enum Reply {
 /// What only the actor itself uses, or whoever ends it.
 struct Mine {
     id: usize,
+    job: Job,
     place: Option<Place>,
     args: Parcel,
     ctx: Ctx,
@@ -168,12 +178,12 @@ struct Mine {
     serving: Option<(usize, u64)>,
     ending: Option<(String, bool)>,
     crash: Option<(String, String)>,
+    has_begun: bool,
     is_done: bool, // it said its last word
 }
 
 struct Actor {
     name: String,
-    job: Job,
     // Whoever decides about it, and how.
     parent: Option<usize>,
     restart: Restart,
@@ -583,50 +593,55 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
     }
 }
 
+/// The next one in the mailbox. If there is none, it has to pause now, or stop before
+/// `until`.
 fn next_news(until: Option<Instant>, what: &'static str) -> Option<News> {
     let id = me().id;
-    loop {
-        let news = locked(|w| {
-            let a = actor(id).unwrap();
-            if let Some(m) = a.mailbox.pop_front() {
-                while let Some(sender) = a.senders.pop_front() {
-                    if w.wake(sender) { break }
-                }
-                return Some(Some(m));
+    locked(|w| {
+        let a = actor(id).unwrap();
+        if let Some(m) = a.mailbox.pop_front() {
+            while let Some(sender) = a.senders.pop_front() {
+                if w.wake(sender) { break }
             }
-            if is_over(until) { return Some(None) }
-            w.will_wait(until, what.into());
-            None
-        });
-        if let Some(news) = news { return news }
-        pause(Pause::Wait);
-    }
+            return Some(m);
+        }
+        w.will_wait(until, what.into());
+        None
+    })
 }
 
 /// Waits for the end of an actor that is watched. 0 if none came in time.
 pub fn receive(limit: i64) -> i64 {
-    match next_news(moment(limit), NEWS) {
-        Some(News::Down { who, reason }) => {
-            let w = new(Kind::Parts, program().down, 0, 16);
-            set(w, 0, address(&who));
-            set(w, 1, text::make(&reason));
-            w
+    let until = moment(limit);
+    loop {
+        match next_news(until, NEWS) {
+            Some(News::Down { who, reason }) => {
+                let w = new(Kind::Parts, program().down, 0, 16);
+                set(w, 0, address(&who));
+                set(w, 1, text::make(&reason));
+                return w;
+            }
+            Some(News::Message(_)) => unreachable!("only servers accept them"),
+            None if is_over(until) => return 0,
+            None => pause(Pause::Wait),
         }
-        _ => 0,
     }
 }
 
 const WORK: &str = "work";
 const NEWS: &str = "a message";
 
+/// Works until the mailbox is empty.
 fn serve(spec: usize) {
     let spec = &program().specs[spec];
     let a = me();
     let c: *mut Ctx = &mut a.ctx;
-    a.state[..spec.params.len()].copy_from_slice(&a.args.open(&spec.params));
-    (spec.init)(c, std::ptr::null());
-    loop {
-        let (h, args, caller) = match next_news(None, WORK).unwrap() {
+    if !std::mem::replace(&mut a.has_begun, true) {
+        a.state[..spec.params.len()].copy_from_slice(&a.args.open(&spec.params));
+        (spec.init)(c, std::ptr::null());
+    }
+    while let Some(news) = next_news(None, WORK) {
+        let (h, args, caller) = match news {
             News::Message(m) => {
                 let h = &spec.handlers[m.tag];
                 (h, m.args.open(&h.params), m.caller)
@@ -657,7 +672,7 @@ fn serve(spec: usize) {
 /// The state after this message. Takes the value.
 pub extern "C" fn next_state(i: i64, v: i64) {
     if let Some(old) = me().next[i as usize].replace(v) {
-        let Job::Server(spec) = locked(|_| actor(me().id).unwrap().job) else { unreachable!() };
+        let Job::Server(spec) = me().job else { unreachable!() };
         let spec = &program().specs[spec];
         if ty(spec.state[i as usize - spec.params.len()]).counted { release(old) }
     }
@@ -677,7 +692,7 @@ pub fn place(address: i64) -> Option<Place> {
 pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>) -> i64 {
     let id = or_crash(locked(|w| {
         let boss = under.map(must_find).transpose()?;
-        if let Some(b) = boss && !matches!(actor(b).unwrap().job, Job::Super(_)) {
+        if let Some(b) = boss && !matches!(actor(b).unwrap().mine.job, Job::Super(_)) {
             return Err(format!("{} is not a supervisor", actor(b).unwrap().name));
         }
         // Either all names are free, or nobody starts.
@@ -819,6 +834,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
 
 /// What every thread does: it runs an actor that is ready, for one turn, and again.
 fn work() {
+    let mut stacks = Stacks::new();
     let mut held = lock();
     let w = world();
     loop {
@@ -838,20 +854,20 @@ fn work() {
             if let Some(id) = w.ready.pop_front() {
                 let Some(a) = actor(id) else { continue };
                 a.is_ready = false;
-                let Some(mut life) = a.life.take() else { continue };
+                let Some(life) = a.life.take() else { continue };
                 w.running += 1;
                 // One after the other gets up, and only if there is more to do.
                 if w.idle > 0 && (!w.ready.is_empty() || !w.watched) { BELL.notify_one() }
                 let mine: *mut Mine = &mut *a.mine;
                 drop(held);
-                let out = resume(mine, &mut life);
+                let (out, life) = resume(mine, life, &mut stacks);
                 held = lock();
                 w.running -= 1;
                 let a = actor(id).unwrap();
                 a.life = Some(life);
                 match out {
                     Pause::Turn => w.is_now_ready(id),
-                    Pause::Wait => {
+                    Pause::Wait | Pause::Rest => {
                         a.waits = a.going.take();
                         if a.woken { w.wake(id); }
                     }
@@ -881,7 +897,45 @@ fn work() {
     }
 }
 
-fn resume(mine: *mut Mine, life: &mut Life) -> Pause {
+/// The stacks that one thread keeps at hand, for actors that rest. They are warm, and
+/// need no lock.
+struct Stacks {
+    own: Vec<Standing>,
+    uses: usize,
+}
+
+impl Stacks {
+    fn new() -> Stacks {
+        Stacks { own: vec![], uses: 0 }
+    }
+
+    fn take(&mut self) -> Standing {
+        self.own.pop().unwrap_or_else(|| {
+            let stack = Own::new();
+            let limit = corosensei::stack::Stack::limit(&stack).get() + RESERVE;
+            Coroutine::with_stack(stack, move |yielder: &Yielder<(), Pause>, ()| live(yielder, limit))
+        })
+    }
+
+    fn give_back(&mut self, mut stack: Standing) {
+        // From time to time one goes back, and with it the memory of somebody who went deep.
+        self.uses += 1;
+        if self.own.len() < 4 && self.uses % 1024 != 0 { self.own.push(stack) } else { unsafe { stack.force_reset() } }
+    }
+}
+
+impl Drop for Stacks {
+    fn drop(&mut self) {
+        for s in &mut self.own { unsafe { s.force_reset() } }
+    }
+}
+
+/// Lets an actor go on until it pauses.
+fn resume(mine: *mut Mine, life: Life, stacks: &mut Stacks) -> (Pause, Life) {
+    let mut life = match life {
+        Life::Stands(life) => life,
+        Life::Rests => stacks.take(),
+    };
     let heap = unsafe {
         (*mine).ctx.fuel = FUEL;
         &raw mut (*mine).heap
@@ -890,12 +944,48 @@ fn resume(mine: *mut Mine, life: &mut Life) -> Pause {
     let out = life.resume(());
     use_heap(before.0);
     become_(before.1);
-    match out { CoroutineResult::Yield(why) => why, CoroutineResult::Return(()) => unreachable!() }
+    match out {
+        CoroutineResult::Yield(Pause::Rest) => {
+            stacks.give_back(life);
+            (Pause::Rest, Life::Rests)
+        }
+        CoroutineResult::Yield(why) => (why, Life::Stands(life)),
+        CoroutineResult::Return(()) => unreachable!(),
+    }
+}
+
+/// What stands at the bottom of every stack. Whenever a server rests, the next actor
+/// begins here.
+fn live(yielder: &Yielder<(), Pause>, limit: usize) {
+    loop {
+        let mine = me();
+        mine.yielder = yielder;
+        mine.ctx.stack_limit = limit;
+        let c: *mut Ctx = &mut mine.ctx;
+        match mine.job {
+            Job::Main(main) => {
+                (program().constants)(c, std::ptr::null());
+                main(c, std::ptr::null());
+            }
+            Job::Task => {
+                let f = mine.args.words[0];
+                let f = copy(f, head(f).ty as usize);
+                (program().invoke)(c, &f);
+            }
+            Job::Server(spec) => {
+                serve(spec);
+                yielder.suspend(Pause::Rest);
+                continue;
+            }
+            Job::Super(_) => unreachable!(),
+        }
+        end("normal".into(), false, String::new())
+    }
 }
 
 /// Throws away a life, wherever it stands.
 fn cut_off(a: &mut Actor) {
-    if let Some(mut life) = a.life.take() { unsafe { life.force_reset() } }
+    if let Some(Life::Stands(mut life)) = a.life.take() { unsafe { life.force_reset() } }
     a.mine.files.drain(..).for_each(world::forget);
     a.mine.later.clear();
     a.mine.heap = Heap::new();
@@ -924,11 +1014,11 @@ impl World {
         let id = self.actors.len();
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
         let mine = Box::new(Mine {
-            id, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: vec![],
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: vec![], serving: None, ending: None, crash: None, is_done: false,
+            id, job, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: vec![],
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: vec![], serving: None, ending: None, crash: None, has_begun: false, is_done: false,
         });
         self.actors.push(Some(Box::new(Actor {
-            name, job, parent, restart, joined: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, going: None,
+            name, parent, restart, joined: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, going: None,
             woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: VecDeque::new(), calls: 0, reply: None, fetched: None,
             watchers: vec![], links: vec![], children: vec![], recent: vec![],
         })));
@@ -952,7 +1042,7 @@ impl World {
             if self.names[*reg].contains_key(name) { return a.dormant = true }
             self.names[*reg].insert(name.clone(), id);
         }
-        let job = a.job;
+        let job = a.mine.job;
         if let Job::Super(_) = job {
             a.recent.clear();
             // Those who joined its last life do not come back.
@@ -967,30 +1057,11 @@ impl World {
             a.mine.state = vec![0; slots];
             a.mine.next = vec![None; slots];
         }
-        let stack = Own::new();
         let mine = &mut *a.mine;
-        mine.ctx.stack_limit = corosensei::stack::Stack::limit(&stack).get() + RESERVE;
         mine.ctx.state = mine.state.as_mut_ptr();
-        (mine.ending, mine.crash, mine.is_done) = (None, None, false);
+        (mine.ending, mine.crash, mine.has_begun, mine.is_done) = (None, None, false, false);
         a.lives += 1;
-        a.life = Some(Coroutine::with_stack(stack, move |yielder: &Yielder<(), Pause>, ()| {
-            me().yielder = yielder;
-            let c: *mut Ctx = ctx();
-            match job {
-                Job::Main(main) => {
-                    (program().constants)(c, std::ptr::null());
-                    main(c, std::ptr::null());
-                }
-                Job::Task => {
-                    let f = me().args.words[0];
-                    let f = copy(f, head(f).ty as usize);
-                    (program().invoke)(c, &f);
-                }
-                Job::Server(spec) => serve(spec),
-                Job::Super(_) => unreachable!(),
-            }
-            end("normal".into(), false, String::new())
-        }));
+        a.life = Some(Life::Rests);
         self.is_now_ready(id);
     }
 
@@ -1097,7 +1168,7 @@ impl World {
     /// Whether this end is also that of others.
     fn takes_others_along(&self, id: usize, failed: bool) -> bool {
         let a = actor(id).unwrap();
-        if matches!(a.job, Job::Main(_)) || failed && matches!(a.job, Job::Task) { return false } // the program is over
+        if matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task) { return false } // the program is over
         if !a.links.is_empty() { return true }
         let Some(b) = a.parent.and_then(actor).filter(|_| starts_again(a.restart, failed)) else { return false };
         let sup = supervises(b);
@@ -1116,7 +1187,7 @@ impl World {
     fn ended(&mut self, End { id, reason, failed, place, .. }: End) {
         let a = actor(id).unwrap();
         cut_off(a);
-        match a.job {
+        match a.mine.job {
             Job::Main(_) if !failed => return self.over = Some((0, String::new())),
             Job::Main(_) | Job::Task if failed => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
@@ -1182,14 +1253,20 @@ impl World {
         let a = actor(id).unwrap();
         if a.mine.is_done { return cut_off(a) }
         a.mine.ending = Some((reason, failed));
-        let mut life = a.life.take().unwrap();
+        let Some(Life::Stands(mut life)) = a.life.take() else { return cut_off(a) };
         let mine: *mut Mine = &mut *a.mine;
         // Whoever waits for something here is not waited for.
         for _ in 0..1000 {
-            if !matches!(resume(mine, &mut life), Pause::Turn) { break }
+            match resume(mine, Life::Stands(life), &mut Stacks::new()) {
+                (Pause::Turn, Life::Stands(l)) => life = l,
+                (_, l) => {
+                    actor(id).unwrap().life = Some(l);
+                    return cut_off(actor(id).unwrap());
+                }
+            }
         }
         let a = actor(id).unwrap();
-        a.life = Some(life);
+        a.life = Some(Life::Stands(life));
         cut_off(a);
     }
 
@@ -1229,7 +1306,7 @@ impl World {
             }
         }
         for (id, reason) in linked {
-            if self.over.is_some() || actor(id).is_none_or(|a| a.dormant || a.life.is_none() && !matches!(a.job, Job::Super(_))) { continue }
+            if self.over.is_some() || actor(id).is_none_or(|a| a.dormant || a.life.is_none() && !matches!(a.mine.job, Job::Super(_))) { continue }
             let mut news = vec![];
             self.stop_children(id, &mut news);
             self.finish(news, &[]);
@@ -1262,6 +1339,6 @@ fn starts_again(restart: Restart, failed: bool) -> bool {
 }
 
 fn supervises(a: &Actor) -> &'static Super {
-    let Job::Super(spec) = a.job else { unreachable!() };
+    let Job::Super(spec) = a.mine.job else { unreachable!() };
     program().specs[spec].sup.as_ref().unwrap()
 }

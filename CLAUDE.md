@@ -54,6 +54,7 @@ Always use `--release`, for tests too.
 - Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied.
 - Threads: what only the actor uses is in `Mine`, and needs no lock. What others see is in `World`, and only touched inside `locked(|w| ...)`. Never pause or crash in there: give a `Result` back and use `or_crash` outside.
 - An actor can go on in another thread after any pause. So variables of a thread are only read through functions that are not inlined (see `heap::heap`).
+- A server that waits for work has no stack (`Life::Rests`). It borrows one from its thread when a message comes. So nothing may stay on the stack at the bottom of `serve`.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library needs a signature in `check/builtins.rs`, and code in `rt/library.rs` or `prelude.swr`. One that calls a function of the program belongs in `prelude.swr`, so it can be interrupted.

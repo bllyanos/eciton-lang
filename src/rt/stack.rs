@@ -33,8 +33,10 @@ impl Own {
 
 impl Drop for Own {
     fn drop(&mut self) {
-        unsafe { libc::madvise(self.0 as *mut _, SIZE - WARM, libc::MADV_DONTNEED) };
-        SPARE.lock().unwrap().push(self.0);
+        let mut spare = SPARE.lock().unwrap();
+        let stays = if spare.len() < AT_ONCE { WARM } else { 0 };
+        unsafe { libc::madvise(self.0 as *mut _, SIZE - stays, libc::MADV_DONTNEED) };
+        spare.push(self.0);
     }
 }
 

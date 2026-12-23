@@ -1,0 +1,45 @@
+pub struct Item do
+  name: String
+  price: Int
+end
+
+## The name and price of an item, ready to print
+fn price_tag(item: Item, sign: String) String do
+  "#{item.name}: #{sign}#{item.price}"
+end
+
+fn larger[T: Ord](a: T, b: T) T do
+  if a > b do
+    a
+  else
+    b
+  end
+end
+
+## What a file says. It is closed again in any case
+fn read_note(path: String) Result[String, String] do
+  file = open(path)?
+  defer close(file)
+  Ok(read_all(file))
+end
+
+fn main() do
+  print("7 / 2 =", 7 / 2)
+  print("-7 % 2 =", -7 % 2)
+  print("0.1 + 0.2 =", Decimal("0.1") + Decimal("0.2"))
+  hours = 3
+  print("Pay:", hours * 12.5)
+  print("One byte:", U8(250) + 5)
+  greeting = "Zoë 👋🏽"
+  print("Characters:", length(greeting), "First:", chars(greeting)[0])
+  print("Joined:", "tea" + "pot")
+  print("Bytes:", length(bytes("Noël")))
+  stock = {"tea": 3, "jam": 0}
+  print("Tea:", stock["tea"], "Milk:", has_key(stock, "milk"))
+  tea = Item(name: "tea", price: 4)
+  print(price_tag(tea, "$"))
+  sale = tea with (price: 3)
+  print(price_tag(sale, "€"))
+  print("Larger:", larger(3, 5))
+  print("Note:", read_note("notes.txt").unwrap_or("none"))
+end

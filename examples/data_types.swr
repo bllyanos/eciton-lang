@@ -1,0 +1,44 @@
+## Another name for a type that exists
+pub alias Seats = Int
+
+## A type of its own: no other Int is a ticket number
+pub newtype TicketId = Int
+
+## One shape, with everything in it
+pub struct Ticket do
+  id: TicketId
+  guest: String
+  seats: Seats = 1
+end
+
+## A type by itself, and a part of the next one
+pub struct Card do
+  name: String
+end
+
+## Several shapes, and one of them has a whole Card in it
+pub type Payment =
+  | Cash
+  | ByCard(card: Card)
+  | Voucher(name: String, amount: Int)
+
+fn describe(payment: Payment) String
+fn describe(Cash), do: "cash"
+fn describe(ByCard(card:)), do: card.name
+fn describe(Voucher(name:, ..)), do: "voucher #{name}"
+
+fn main() do
+  first = Ticket(id: TicketId(7), guest: "Ada")
+  print("Ticket:", first.id, first.guest, first.seats)
+  same = Ticket(id: TicketId(7), guest: "Ada")
+  print("Equal:", first == same)
+  second = first with (seats: 4)
+  print("Seats:", second.seats)
+  print("Smaller:", same.seats < second.seats)
+  Ticket(guest:, seats:, ..) = second
+  print("Taken apart:", guest, seats)
+  print("Paid with", describe(Cash))
+  card = Card(name: "Visa")
+  print("Paid with", describe(ByCard(card:)))
+  print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
+end

@@ -1,0 +1,9 @@
+pub fn name_of(id: Int) String do
+  match id do
+    1 -> "Ada"
+    2 -> "Linus"
+    _ -> fallback()
+  end
+end
+
+fn fallback() String, do: "stranger"

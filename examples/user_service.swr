@@ -1,0 +1,41 @@
+pub type User =
+  | Admin(name: String, email: Option[String])
+  | Member(name: String, email: Option[String])
+
+# An absent email is None, never null
+fn contact_line(user: User) String do
+  match user.email do
+    Some(email) -> email
+    None -> "no email"
+  end
+end
+
+fn find_user(id: Int) Result[User, String] do
+  match id do
+    1 -> Ok(Admin(name: "Ada", email: Some("ada@example.dev")))
+    2 -> Ok(Member(name: "Linus", email: None))
+    _ -> Err("user not found")
+  end
+end
+
+# Errors are values, ? hands them to the caller
+pub fn greet_user(id: Int, greeting: String) Result[String, String] do
+  user = find_user(id)?
+  contact = contact_line(user)
+  message = "#{greeting}, #{user.name} <#{contact}>"
+  Ok(message)
+end
+
+fn report(id: Int) do
+  greeting = "Hello"
+  match greet_user(id, greeting) do
+    Ok(message) -> print(message)
+    Err(reason) -> print("Error:", reason)
+  end
+end
+
+fn main() do
+  for id in 1..3 do
+    report(id)
+  end
+end

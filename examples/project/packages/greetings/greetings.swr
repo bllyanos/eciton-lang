@@ -1,0 +1,3 @@
+import strings
+
+pub fn greet(name: String) String, do: strings.exclaim("Hello, #{name}")

@@ -1,0 +1,34 @@
+registry counters: Counter
+
+pub server Counter do
+  state count: Int = 0
+
+  cast Add(n: Int) do
+    if n < 0 do
+      panic("negative amount")
+    end
+    next count = count + n
+  end
+
+  call Total() Int, do: count
+end
+
+pub supervisor App do
+  restart one
+  child Counter() as counters("counter:1")
+end
+
+fn main() do
+  spawn App()
+  counter = counters("counter:1")
+  monitor counter
+  counter ! Add(5)
+  print("Total", counter !? Total())
+  counter ! Add(-1)
+  # Whoever monitors an actor is told how it ended
+  receive do
+    Down(_, reason) -> print("Down:", reason)
+  end
+  # It started over with its first state
+  print("Total", counter !? Total())
+end

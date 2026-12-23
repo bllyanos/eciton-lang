@@ -1,0 +1,36 @@
+registry checkers: HealthChecker
+
+pub server HealthChecker do
+  state watched: List[String] = []
+
+  cast Watch(url: String) do
+    next watched = append(watched, url)
+  end
+
+  call Report() List[String], do: watched |> map(check)
+end
+
+pub supervisor App do
+  restart one
+  child HealthChecker() as checkers("checker:1")
+end
+
+fn check(url: String) String do
+  res = http_get(url)
+  line = "#{url} #{res.status}"
+  line
+end
+
+fn main() do
+  spawn App()
+  checker = checkers("checker:1")
+  # Watch is sent and forgotten; Report waits for its reply
+  checker ! Watch("/api/v1/health")
+  checker ! Watch("/api/v1/ready")
+  report = checker !? Report()
+  for line in report do
+    print(line)
+  end
+  # The program ends with main, so a service keeps main asleep
+  sleep(infinity)
+end

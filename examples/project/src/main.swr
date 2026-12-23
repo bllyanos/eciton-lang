@@ -1,0 +1,10 @@
+import hello.users
+import greetings
+import strings
+
+fn main() do
+  print(greetings.greet(users.name_of(1)))
+  print(greetings.greet(users.name_of(2)))
+  print(greetings.greet(users.name_of(3)))
+  print(strings.exclaim("Done"))
+end

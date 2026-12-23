@@ -1,0 +1,416 @@
+//! Calls, values of declared types, and actors.
+
+use super::*;
+
+/// Still to be checked, or a value that is there already.
+pub enum Arg {
+    Node(N),
+    Done(Expr),
+}
+
+pub fn nodes(list: &[N]) -> Vec<Arg> {
+    list.iter().map(|n| Arg::Node(n)).collect()
+}
+
+fn is_lambda(n: N) -> bool {
+    matches!(n.kind, Syntax::Lambda(..))
+}
+
+impl Checker {
+    pub fn arg(&mut self, a: Arg, want: Option<Ty>) -> Expr {
+        match a { Arg::Node(n) => self.value(n, want), Arg::Done(e) => e }
+    }
+
+    /// Looks at arguments that go nowhere, for mistakes of their own.
+    fn drop_args(&mut self, args: Vec<Arg>) {
+        for a in args { self.arg(a, None); }
+    }
+
+    /// Gives the type parameters of a function new variables, which its arguments then
+    /// settle.
+    pub fn instance(&mut self, f: Ref<Func>, loc: Loc) -> Vec<Ty> {
+        f.type_params.iter().map(|p| {
+            let (t, p) = (self.fresh(), *p);
+            if !p.bounds.is_empty() {
+                self.later(move |c| for b in p.bounds.iter().filter(|b| !t.can(**b)) {
+                    c.report(loc, format!("`{}` needs a type that can {}, and {t} cannot", f.name, b.does()));
+                });
+            }
+            t
+        }).collect()
+    }
+
+    /// Checks arguments in order, but functions without a name last: what they get
+    /// depends on the others.
+    pub fn args(&mut self, name: &str, params: &[Str], types: &[Ty], args: Vec<Arg>, loc: Loc) -> Option<Vec<Expr>> {
+        if args.len() != params.len() {
+            let n = args.len();
+            self.drop_args(args);
+            self.report(loc, format!("`{name}` takes {}, got {n}", counted(params.len(), "argument")));
+            return None;
+        }
+        let mut out: Vec<Option<Expr>> = args.iter().map(|_| None).collect();
+        let (last, first): (Vec<_>, Vec<_>) = args.into_iter().enumerate().partition(|(_, a)| matches!(a, Arg::Node(n) if is_lambda(n)));
+        for (i, a) in first.into_iter().chain(last) {
+            let e = self.arg(a, Some(types[i]));
+            out[i] = Some(self.fit(e, types[i], &format!("`{}` in `{name}`", params[i])));
+        }
+        out.into_iter().collect()
+    }
+
+    pub fn call(&mut self, callee: N, args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
+        let (m, name) = match &callee.kind {
+            Syntax::Name(name) if self.b.find(name).is_none() && self.of_actor(name).is_none() => (None, *name),
+            Syntax::Field(object, name) if let Some(m) = self.space(object) => (Some(m), *name),
+            _ => {
+                let f = self.value(callee, None);
+                return self.call_value(f, args, loc);
+            }
+        };
+        self.call_named(m, name, args, loc, want)
+    }
+
+    /// Calls something outside functions. m is the module in front of it.
+    pub fn call_named(&mut self, m: Option<Ref<Module>>, name: Str, args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
+        let within = m.unwrap_or(self.m);
+        let all = within.funcs.borrow().get(name).cloned();
+        if let Some(all) = all {
+            let found = all.iter().find(|f| f.params.len() == args.len());
+            if found.is_none() && all.len() > 1 {
+                let takes: Vec<String> = all.iter().map(|f| counted(f.params.len(), "argument")).collect();
+                let n = args.len();
+                self.drop_args(args);
+                return self.report(loc, format!("`{name}` takes {}, got {n}", takes.join(", ")));
+            }
+            let f = *found.unwrap_or(&all[0]);
+            if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
+            self.b.f.calls.borrow_mut().insert(f);
+            let types = self.instance(f, loc);
+            let names: Vec<Str> = f.params.iter().map(|p| p.name).collect();
+            let wants: Vec<Ty> = f.params.iter().map(|p| p.ty.fill(&f.type_params, &types)).collect();
+            let Some(args) = self.args(name, &names, &wants, args, loc) else { return self.nothing(loc) };
+            return Expr { loc, ty: f.ret.fill(&f.type_params, &types), kind: Kind::Call(f, types, args) };
+        }
+        if within.globals.borrow().contains_key(name) {
+            let f = self.named(m, name, loc, None);
+            return self.call_value(f, args, loc);
+        }
+        if syntax::is_upper(name) {
+            match self.shape_in(m, name, loc) {
+                Ok(Some(shape)) => return self.make(shape, args, loc, want),
+                Err(e) => return e,
+                Ok(None) => {}
+            }
+        }
+        if let Some(m) = m { return self.report(loc, format!("module `{}` has no `{name}`", m.name)) }
+        if let Some(r) = self.registry(name) { return self.address_at(r, args, loc) }
+        if self.is_builtin(name) { return self.builtin(name, args, loc, want) }
+        self.drop_args(args);
+        if name == "infinity" { return self.report(loc, "`infinity` is no function: write it without parentheses") }
+        self.undefined(name, loc)
+    }
+
+    pub fn call_value(&mut self, f: Expr, args: Vec<Arg>, loc: Loc) -> Expr {
+        if f.ty.is_unknown() {
+            let types = (0..=args.len()).map(|_| self.fresh()).collect();
+            fits(f.ty, of(Head::Function, types));
+        }
+        let t = f.ty.now();
+        if t.head != Head::Function {
+            self.drop_args(args);
+            return if t.is_silent() { f } else { self.report(loc, format!("this is {t}, and not a function")) };
+        }
+        let (ret, types) = t.args.split_last().unwrap();
+        const NAMES: [&str; 9] = [
+            "argument 1", "argument 2", "argument 3", "argument 4", "argument 5", "argument 6", "argument 7", "argument 8", "a later argument",
+        ];
+        let names: Vec<Str> = (0..types.len()).map(|i| NAMES[i.min(8)]).collect();
+        let name = if let Kind::Var(v) = f.kind { v.name } else { "this function" };
+        let Some(args) = self.args(name, &names, types, args, loc) else { return self.nothing(loc) };
+        Expr { loc, ty: ret, kind: Kind::CallValue(Box::new(f), args) }
+    }
+
+    pub fn method_call(&mut self, n: N, want: Option<Ty>) -> Expr {
+        let Syntax::MethodCall(object, name, list) = &n.kind else { unreachable!() };
+        let loc = n.loc;
+        if let Some(m) = self.space(object) { return self.call_named(Some(m), name, nodes(list), loc, want) }
+        let object = self.known(object);
+        let t = object.ty.now();
+        if t.is_silent() { return object }
+        if let Some(def) = t.def() {
+            if def.shared.all().iter().any(|f| f.name == *name) {
+                let f = self.field_of(object, name, loc);
+                return self.call_value(f, nodes(list), loc);
+            }
+            let hint = if self.m.funcs.borrow().contains_key(name) { format!(". Functions stand on their own: write `{name}(...)`") } else { String::new() };
+            return self.report(loc, format!("{} has no method `{name}`{hint}", def.name));
+        }
+        if !self.is_builtin(name) { return self.report(loc, format!("{t} has no method `{name}`")) }
+        let mut args = vec![Arg::Done(object)];
+        args.extend(nodes(list));
+        self.builtin(name, args, loc, want)
+    }
+
+    // ---- values of declared types
+
+    fn types_for(&mut self, def: Ref<TypeDef>, want: Option<Ty>) -> Vec<Ty> {
+        let types: Vec<Ty> = def.params.iter().map(|_| self.fresh()).collect();
+        if let Some(want) = want.filter(|w| w.is(Head::Def(def)) && !w.has_open()) {
+            // Numbers in the source take the type that is wanted, like Box[Float].
+            for (t, w) in types.iter().zip(&want.now().args).filter(|(_, w)| w.is_wide()) { fits(t, w); }
+        }
+        types
+    }
+
+    /// A value whose parts are given in order, or not at all.
+    pub fn make(&mut self, shape: Ref<Shape>, args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
+        let def = shape.def;
+        if !def.is_new() && !shape.fields.is_empty() && (!args.is_empty() || shape.fields.iter().any(|f| f.node.is_none())) {
+            self.drop_args(args);
+            return self.report(loc, format!("the fields of `{}` are given by name, like `{}`", shape.name, pattern::like(shape, "...")));
+        }
+        let types = self.types_for(def, want);
+        let ty = of(Head::Def(def), types.clone());
+        if !def.is_new() && args.is_empty() { return self.with_defaults(shape, vec![], ty, loc) }
+        let names: Vec<Str> = shape.fields.iter().map(|f| f.name).collect();
+        let wants: Vec<Ty> = shape.fields.iter().map(|f| f.ty.fill(&def.params, &types)).collect();
+        let Some(args) = self.args(shape.name, &names, &wants, args, loc) else { return self.nothing(loc) };
+        Expr { loc, ty, kind: Kind::Make(shape, args.into_iter().map(Some).enumerate().collect()) }
+    }
+
+    fn with_defaults(&mut self, shape: Ref<Shape>, mut parts: Vec<(usize, Option<Expr>)>, ty: Ty, loc: Loc) -> Expr {
+        let left: Vec<usize> = (0..shape.fields.len()).filter(|i| parts.iter().all(|p| p.0 != *i)).collect();
+        let missing: Vec<String> = left.iter().map(|i| shape.fields[*i]).filter(|f| f.node.is_none()).map(|f| quoted(f.name)).collect();
+        if !missing.is_empty() { return self.report(loc, format!("{} is missing {}", shape.name, missing.join(", "))) }
+        parts.extend(left.into_iter().map(|i| (i, None)));
+        Expr { loc, ty, kind: Kind::Make(shape, parts) }
+    }
+
+    pub fn construct(&mut self, m: Option<Ref<Module>>, name: Str, args: &'static [syntax::Arg], loc: Loc, want: Option<Ty>) -> Expr {
+        let bad = |c: &mut Self, message: String| {
+            for a in args { c.value(a.value, None); }
+            c.report(loc, message)
+        };
+        let shape = match self.shape_in(m, name, loc) {
+            Ok(Some(shape)) => shape,
+            Err(e) => {
+                for a in args { self.value(a.value, None); }
+                return e;
+            }
+            Ok(None) => {
+                let is_func = m.unwrap_or(self.m).funcs.borrow().contains_key(name) || self.is_builtin(name);
+                return bad(self, if is_func { format!("`{name}` takes its arguments by position") } else { format!("`{name}` is not a declared type") });
+            }
+        };
+        let def = shape.def;
+        let like = pattern::like(shape, "...");
+        if def.is_new() { return bad(self, format!("`{name}` wraps one value: write `{like}`")) }
+        if args.iter().any(|a| a.name.is_none()) { return bad(self, format!("the fields of `{name}` are given by name, like `{like}`")) }
+        let types = self.types_for(def, want);
+        let mut parts: Vec<(usize, Option<Expr>)> = vec![];
+        for a in args.iter().filter(|a| !is_lambda(a.value)).chain(args.iter().filter(|a| is_lambda(a.value))) {
+            let (own, at) = (a.name.unwrap(), a.value.loc);
+            let Some(i) = shape.field(own) else {
+                self.report(at, format!("{name} has no field `{own}`"));
+                self.value(a.value, None);
+                continue;
+            };
+            if parts.iter().any(|p| p.0 == i) { self.report(at, format!("`{own}` is given twice")); }
+            parts.push((i, Some(self.fitting(a.value, shape.fields[i].ty.fill(&def.params, &types), &quoted(own)))));
+        }
+        self.with_defaults(shape, parts, of(Head::Def(def), types), loc)
+    }
+
+    // ---- actors
+
+    pub fn address_at(&mut self, r: Ref<Registry>, args: Vec<Arg>, loc: Loc) -> Expr {
+        match self.args(r.name, &["name"], &[basic(Head::Text)], args, loc) {
+            Some(mut args) => Expr { loc, ty: basic(Head::Address(r.holds)), kind: Kind::Address(r, Box::new(args.remove(0))) },
+            None => self.nothing(loc),
+        }
+    }
+
+    /// What leads to an actor.
+    pub fn address(&mut self, n: N, does: &str) -> Expr {
+        let e = self.known(n);
+        match e.ty.head() {
+            Head::Address(_) | Head::Invalid | Head::Never => e,
+            Head::Text => {
+                let ask = self.ask_registry();
+                self.report(n.loc, format!("a String is no address. {ask}"))
+            }
+            _ => self.report(n.loc, format!("{does} actors, not {}", e.ty)),
+        }
+    }
+
+    pub fn duration(&mut self, n: N) -> Expr {
+        let e = self.value(n, None);
+        if e.ty.is(Head::Infinity) || fits(basic(Head::Int), e.ty) { return e }
+        self.report(n.loc, format!("a time is a whole number of milliseconds, not {}", e.ty))
+    }
+
+    /// A message that is sent, or one that waits for its reply.
+    pub fn message(&mut self, loc: Loc, target: N, message: N, time: Option<N>, waits: bool) -> Expr {
+        let to = self.address(target, "messages go to");
+        let (name, args) = match &message.kind {
+            Syntax::Name(name) => (*name, vec![]),
+            Syntax::Call(syntax::Node { kind: Syntax::Name(name), .. }, args) => (*name, nodes(args)),
+            Syntax::Construct(name, _) => return self.report(message.loc, format!("what a message carries is given in order: {name}(...)")),
+            _ => ("", vec![]),
+        };
+        let actor = match to.ty.head() {
+            Head::Address(Some(a)) => a,
+            Head::Address(None) => {
+                return self.report(loc, "this can be any actor, so nobody can say what it accepts. Compare it with an address you know");
+            }
+            _ => {
+                self.drop_args(args);
+                return to;
+            }
+        };
+        let own = actor.name;
+        if actor.is_supervisor() { return self.report(loc, format!("{own} is a supervisor and takes no messages. Send them to its children")) }
+        let accepts: Vec<Str> = actor.handlers.all().iter().filter(|h| !h.is_down).map(|h| h.func.name).collect();
+        let all = if accepts.is_empty() { "It accepts no messages".into() } else { format!("It accepts {}", accepts.join(", ")) };
+        if !syntax::is_upper(name) {
+            return self.report(loc, format!("write the message to {own} where it is sent, so it can be checked. {all}"));
+        }
+        let found = actor.handlers.all().iter().enumerate().find(|(_, h)| !h.is_down && h.func.name == name);
+        let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
+        if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `!?`")) }
+        if !h.is_call && waits { return self.report(loc, format!("{name} is a cast: it never replies, so do not wait for it")) }
+        let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
+        let types: Vec<Ty> = h.func.params.iter().map(|p| p.ty).collect();
+        let Some(args) = self.args(name, &names, &types, args, loc) else { return self.nothing(loc) };
+        let time = time.map(|t| Box::new(self.duration(t)));
+        let message = Message { to: Box::new(to), actor, handler, args, time };
+        if waits {
+            Expr { loc, ty: h.func.ret, kind: Kind::Ask(message) }
+        } else {
+            Expr { loc, ty: basic(Head::Unit), kind: Kind::Send(message) }
+        }
+    }
+
+    pub fn spawn(&mut self, loc: Loc, value: N, address: Option<N>, under: Option<N>) -> Expr {
+        if self.actor_in(value).is_none() {
+            if let Syntax::Name(name) = value.kind {
+                if self.m.actors.borrow().contains_key(name) { return self.report(loc, format!("`{name}` is started with its arguments: {name}()")) }
+            }
+            let e = self.value(value, None);
+            return match e.kind {
+                Kind::Call(f, types, args) if address.is_none() && under.is_none() => {
+                    Expr { loc, ty: basic(Head::Address(None)), kind: Kind::SpawnCall(f, types, args) }
+                }
+                Kind::Call(..) => self.report(loc, "only actors have an address in a registry or a supervisor"),
+                _ if e.ty.is(Head::Invalid) => e,
+                _ => self.report(loc, "`spawn` starts an actor, or a function of this program"),
+            };
+        }
+        let start = match self.start(loc, value, address) {
+            Ok(start) => start,
+            Err(e) => return e,
+        };
+        let mut above = None;
+        if let Some(n) = under {
+            let e = self.address(n, "`under` takes");
+            if let Head::Address(Some(a)) = e.ty.head() {
+                if !a.is_supervisor() { return self.report(loc, format!("{} is not a supervisor", a.name)) }
+            }
+            above = Some(Box::new(e));
+        }
+        Expr { loc, ty: basic(Head::Address(Some(start.actor))), kind: Kind::Spawn(start, above) }
+    }
+
+    /// The actor that a call would start, the module in front of it, and the arguments.
+    fn actor_in(&self, value: N) -> Option<(Ref<Actor>, Option<Ref<Module>>, &'static [N])> {
+        let (m, name, args) = match &value.kind {
+            Syntax::Call(syntax::Node { kind: Syntax::Name(name), .. }, args) => (None, *name, args),
+            Syntax::MethodCall(object, name, args) => (Some(self.space(object)?), *name, args),
+            _ => return None,
+        };
+        let a = *m.unwrap_or(self.m).actors.borrow().get(name)?;
+        Some((a, m, args))
+    }
+
+    /// What `spawn` starts, or a line of a supervisor.
+    pub fn start(&mut self, loc: Loc, value: N, address: Option<N>) -> Result<Start, Expr> {
+        let Some((actor, m, args)) = self.actor_in(value) else { return Err(self.report(loc, "a supervisor starts actors, and this is not one")) };
+        let name = actor.name;
+        if let Some(m) = m.filter(|_| !actor.is_pub) { return Err(self.report(loc, format!("`{name}` is private to module `{}`", m.name))) }
+        let names: Vec<Str> = actor.params.all().iter().map(|p| p.name).collect();
+        let types: Vec<Ty> = actor.params.all().iter().map(|p| p.ty).collect();
+        let Some(args) = self.args(name, &names, &types, nodes(args), loc) else { return Err(self.nothing(loc)) };
+        let address = address.map(|n| self.value(n, None));
+        let problem = match address.as_ref().map(|e| e.ty.head()) {
+            None | Some(Head::Invalid | Head::Address(None)) => None,
+            Some(Head::Address(Some(a))) if a == actor => None,
+            Some(Head::Address(Some(a))) => Some(format!("this registry holds {}, not {name}", a.name)),
+            Some(Head::Text) => Some(format!("a String is no address. {}", self.ask_registry())),
+            Some(_) => Some(format!("an actor is filed under an address, not {}", address.as_ref().unwrap().ty)),
+        };
+        match problem {
+            Some(message) => Err(self.report(loc, message)),
+            None => Ok(Start { actor, args, address: address.map(Box::new) }),
+        }
+    }
+
+    pub fn next(&mut self, name: Str, value: N, loc: Loc) -> Expr {
+        let server = self.b.actor.filter(|a| a.handles(self.b.f) && self.b.lambda.is_none());
+        let Some(server) = server else {
+            self.value(value, None);
+            return self.report(loc, "`next` only works inside a message handler");
+        };
+        let Some(s) = server.state.all().iter().copied().find(|s| s.name == name) else {
+            self.value(value, None);
+            return self.report(loc, format!("`{name}` is not part of the state of {}", server.name));
+        };
+        let value = Box::new(self.fitting(value, s.ty, &quoted(name)));
+        Expr { loc, ty: basic(Head::Unit), kind: Kind::Next(s, value) }
+    }
+
+    fn is_main(&self) -> bool {
+        self.b.f.node.is_none() || self.b.f.name == "main"
+    }
+
+    pub fn watch(&mut self, who: N, loc: Loc, link: bool) -> Expr {
+        let who = Box::new(self.address(who, if link { "`link` works on" } else { "`monitor` works on" }));
+        match self.b.actor {
+            _ if link => {}
+            None if !self.is_main() => {
+                return self.report(loc, "`monitor` brings news to whoever runs it. Use it in an actor or in main, where the compiler can see that somebody receives them");
+            }
+            Some(a) if !a.handlers.all().iter().any(|h| h.is_down) => {
+                return self.report(loc, format!("{} monitors an actor but never hears about it: add a handler for `Down(who, reason)`", a.name));
+            }
+            _ => {}
+        }
+        Expr { loc, ty: basic(Head::Unit), kind: Kind::Watch { link, who } }
+    }
+
+    pub fn receive(&mut self, n: N, want: Option<Ty>) -> Expr {
+        let Syntax::Receive(list, after) = &n.kind else { unreachable!() };
+        if let Some(a) = self.b.actor { return self.report(n.loc, format!("{} is a server and receives through its handlers", a.name)) }
+        if !self.is_main() {
+            let name = self.b.f.name;
+            return self.report(n.loc, format!("`receive` works in main. In `{name}` nobody can say which messages may arrive"));
+        }
+        let types = [basic(Head::Down)];
+        let mut arms = vec![];
+        for a in list {
+            match &a.pattern.kind {
+                syntax::PatternKind::Shape { name, .. } if *name != "Down" => {
+                    self.report(a.pattern.loc, format!("{name} never arrives here. Only servers accept messages, and others just hear Down"));
+                }
+                _ => arms.push(self.arm(&[&a.pattern], &types, a.when, &a.body, true, want, "", false)),
+            }
+        }
+        self.left_out(&arms, &types);
+        let mut after = after.as_ref().map(|(limit, body)| (Box::new(self.duration(limit)), self.scoped(body, true, want)));
+        let blocks: Vec<&mut Block> = arms.iter_mut().map(|a| &mut a.body).chain(after.iter_mut().map(|a| &mut a.1)).collect();
+        // It is mostly a statement, so branches that differ just give nothing.
+        let mut types = blocks.iter().map(|b| b.ty).filter(|t| !t.is(Head::Never));
+        let is_same = types.next().is_none_or(|first| types.all(|t| same_type(t, first)));
+        let ty = self.meet(blocks, is_same, want, n.loc);
+        Expr { loc: n.loc, ty, kind: Kind::Receive(arms, after) }
+    }
+}

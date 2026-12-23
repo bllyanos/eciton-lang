@@ -1,0 +1,574 @@
+//! Expressions and statements.
+
+use super::body::{widen, OfActor};
+use super::call::{nodes, Arg};
+use super::*;
+
+pub const NO_POSITIONS: &str = "a String has no positions in swarm. chars(text) makes a list of its characters";
+
+impl Checker {
+    /// Checks an expression or a statement. want is only a hint: it says what a function
+    /// without a name gets, and what an empty list holds.
+    pub fn expr(&mut self, n: N, want: Option<Ty>) -> Expr {
+        let loc = n.loc;
+        let made = |head: Head, kind: Kind| Expr { loc, ty: basic(head), kind };
+        match &n.kind {
+            Syntax::Number(x) => Expr { loc, ty: self.number(x, loc), kind: Kind::Number(x.clone()) },
+            Syntax::Text(s) => made(Head::Text, Kind::Text(s)),
+            Syntax::Bool(b) => made(Head::Bool, Kind::Bool(*b)),
+            Syntax::None => Expr { loc, ty: of(Head::Option, vec![self.fresh()]), kind: Kind::Builtin("None", vec![]) },
+            Syntax::Template(parts) => {
+                let parts = parts.iter().map(|p| self.known(p)).collect();
+                made(Head::Text, Kind::Template(parts))
+            }
+            Syntax::Name(name) => self.name(name, loc, want),
+            Syntax::List(items, rest) => self.list(items, *rest, loc, want),
+            Syntax::Map(entries) => self.map(entries, loc, want),
+            Syntax::Tuple(items) => {
+                let hints = want.map(|w| w.now()).filter(|w| w.head == Head::Tuple && w.args.len() == items.len());
+                let items: Vec<Expr> = items.iter().enumerate().map(|(i, x)| {
+                    let hint = hints.map(|h| h.args[i]);
+                    let mut e = self.value(x, hint);
+                    if let Some(hint) = hint { widen(&mut e, hint) }
+                    e
+                }).collect();
+                Expr { loc, ty: of(Head::Tuple, items.iter().map(|e| e.ty).collect()), kind: Kind::Tuple(items) }
+            }
+            Syntax::If(_, _, other) => self.if_else(n, other.is_some(), want),
+            Syntax::Match(..) => self.match_on(n, true, want),
+            Syntax::Receive(..) => self.receive(n, want),
+            Syntax::Lambda(params, body) => self.lambda(params, body, loc, want),
+            Syntax::Binary(op, a, b) => self.binary(op, a, b, loc),
+            Syntax::Unary(op, value) => self.unary(op, value, loc),
+            Syntax::Range(a, b) => {
+                let ends = vec![self.range_end(a), self.range_end(b)];
+                Expr { loc, ty: list_of(basic(Head::Int)), kind: Kind::Builtin("range", ends) }
+            }
+            Syntax::Pipe(left, right) => {
+                let mut args = vec![Arg::Node(left)];
+                match &right.kind {
+                    Syntax::Call(callee, more) => {
+                        args.extend(nodes(more));
+                        self.call(callee, args, right.loc, want)
+                    }
+                    Syntax::MethodCall(object, name, more) if let Some(m) = self.space(object) => {
+                        args.extend(nodes(more));
+                        self.call_named(Some(m), name, args, right.loc, want)
+                    }
+                    _ => self.call(right, args, right.loc, want),
+                }
+            }
+            Syntax::Call(callee, args) => self.call(callee, nodes(args), loc, want),
+            Syntax::MethodCall(..) => self.method_call(n, want),
+            Syntax::Construct(name, args) => self.construct(None, name, args, loc, want),
+            Syntax::NamedCall(object, name, args) => match self.space(object) {
+                Some(m) => self.construct(Some(m), name, args, loc, want),
+                None => self.report(loc, format!("`{name}` takes its arguments by position")),
+            },
+            Syntax::Field(object, name) => {
+                if let Some(m) = self.space(object) { return self.named(Some(m), name, loc, want) }
+                let object = self.known(object);
+                self.field_of(object, name, loc)
+            }
+            Syntax::Index(object, i) => self.index(object, i, loc),
+            Syntax::Try(value) => self.try_out(value, loc),
+            Syntax::With(object, changes) => self.with(object, changes, loc),
+            Syntax::Ask { target, message, limit } => self.message(loc, target, message, *limit, true),
+            Syntax::Tell { target, message, delay } => self.message(loc, target, message, *delay, false),
+            Syntax::Spawn { value, address, under } => self.spawn(loc, value, *address, *under),
+
+            // ---- statements
+            Syntax::Let(l) => self.let_be(l, loc),
+            Syntax::Assign(_, value) => {
+                self.value(value, None);
+                self.report(loc, "nothing can be changed in swarm. `with` makes a new value with another field, and `put` a new map")
+            }
+            Syntax::Return(value) => self.leaves(*value, loc),
+            Syntax::Defer(value) => {
+                // It runs later, when nobody waits for a value and no loop is left.
+                let (lambda, loops) = (self.b.lambda.replace(basic(Head::Unit)), std::mem::take(&mut self.b.loops));
+                let value = Box::new(self.discard(value));
+                (self.b.lambda, self.b.loops) = (lambda, loops);
+                made(Head::Unit, Kind::Defer(value))
+            }
+            Syntax::Next(name, value) => self.next(name, value, loc),
+            Syntax::Stop if self.b.actor.is_none() => self.report(loc, "`stop` only works inside a message handler"),
+            Syntax::Stop => made(Head::Never, Kind::Stop),
+            Syntax::Monitor(who) => self.watch(who, loc, false),
+            Syntax::Link(who) => self.watch(who, loc, true),
+            Syntax::Break => match self.b.loops.last_mut() {
+                Some(breaks) => {
+                    *breaks = true;
+                    made(Head::Never, Kind::Break)
+                }
+                None => self.report(loc, "`break` only works inside a loop"),
+            },
+            Syntax::Continue if self.b.loops.is_empty() => self.report(loc, "`continue` only works inside a loop"),
+            Syntax::Continue => made(Head::Never, Kind::Continue),
+            Syntax::While(cond, body) => {
+                let cond = if let Syntax::Bool(true) = cond.kind { None } else { Some(Box::new(self.condition(cond))) };
+                self.b.loops.push(false);
+                let body = self.scoped(body, false, None);
+                let breaks = self.b.loops.pop().unwrap();
+                made(if cond.is_none() && !breaks { Head::Never } else { Head::Unit }, Kind::While(cond, body))
+            }
+            Syntax::For { index, name, over, body } => self.for_in(*index, name, over, body, loc),
+            Syntax::Import(_) | Syntax::Test(..) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Server(_) | Syntax::Supervisor(_)
+            | Syntax::Registry(..) | Syntax::Extern(_) => self.report(loc, "declarations stand at the top level of a file"),
+            Syntax::Fn(f) => self.report(loc, format!("functions with a name stand at the top level of a file. Write `{} = x => ...` here", f.name)),
+            Syntax::Block(_) | Syntax::Versions(..) => unreachable!("only stands in a function"),
+        }
+    }
+
+    /// A value whose type has to be known by now.
+    pub fn known(&mut self, n: N) -> Expr {
+        let e = self.value(n, None);
+        match builtins::riddle(&e) { Some(message) => self.report(e.loc, message), None => e }
+    }
+
+    fn list(&mut self, items: &[N], rest: Option<N>, loc: Loc, want: Option<Ty>) -> Expr {
+        let mut item = want.map(|w| w.now()).filter(|w| w.head == Head::List).map(|w| w.args[0]);
+        let mut items: Vec<Expr> = items.iter().map(|x| self.value(x, item)).collect();
+        item = item.filter(|t| t.is_wide());
+        let mut tail = None;
+        if let Some(rest) = rest {
+            let e = self.value(rest, want);
+            if !fits(list_of(self.fresh()), e.ty) { return self.report(rest.loc, format!("the rest of a list has to be a list, not {}", e.ty)) }
+            if e.ty.is(Head::List) { item = Some(e.ty.now().args[0]) }
+            tail = Some(Box::new(e));
+        }
+        let t = self.together(&mut items, item, |c, a, b| {
+            c.report(loc, format!("a list holds values of one type, and this one has {a} and {b}"));
+        });
+        Expr { loc, ty: list_of(t), kind: Kind::List(items, tail) }
+    }
+
+    fn map(&mut self, entries: &[(N, N)], loc: Loc, want: Option<Ty>) -> Expr {
+        let hints = want.map(|w| w.now()).filter(|w| w.head == Head::Map);
+        let hint = |i: usize| hints.map(|h| h.args[i]);
+        let (mut keys, mut values): (Vec<Expr>, Vec<Expr>) = entries.iter().map(|(k, v)| (self.value(k, hint(0)), self.value(v, hint(1)))).unzip();
+        let mut side = |list: &mut [Expr], i: usize, what: &str| self.together(list, hint(i).filter(|t| t.is_wide()), |c, a, b| {
+            c.report(loc, format!("{what} have one type, and these are {a} and {b}"));
+        });
+        let types = vec![side(&mut keys, 0, "the keys of a map"), side(&mut values, 1, "the values of a map")];
+        self.needs_equality(loc, types[0], "a key");
+        Expr { loc, ty: of(Head::Map, types), kind: Kind::Map(keys.into_iter().zip(values).collect()) }
+    }
+
+    pub fn needs_equality(&mut self, loc: Loc, t: Ty, what: &str) {
+        let what = what.to_string();
+        self.later(move |c| if !t.can_equal(&mut vec![]) {
+            c.report(loc, format!("{what} has to be comparable, and functions are not"));
+        });
+    }
+
+    fn range_end(&mut self, n: N) -> Expr {
+        let e = self.value(n, None);
+        if fits(basic(Head::Int), e.ty) { e } else { self.report(n.loc, format!("a range needs Int, got {}", e.ty)) }
+    }
+
+    fn for_in(&mut self, index: Option<Str>, name: Str, over: N, body: &'static [N], loc: Loc) -> Expr {
+        let int = basic(Head::Int);
+        let (mut first, mut second) = (int, invalid());
+        let source = if let Syntax::Range(a, b) = over.kind {
+            second = int;
+            Over::Range(Box::new(self.range_end(a)), Box::new(self.range_end(b)))
+        } else {
+            let e = self.known(over);
+            let t = e.ty.fix();
+            match t.head {
+                Head::List => second = t.args[0],
+                Head::Map => {
+                    (first, second) = (t.args[0], t.args[1]);
+                    if index.is_none() { self.report(loc, "a map gives two values each time: for key, value in ..."); }
+                }
+                Head::Text => { self.report(over.loc, NO_POSITIONS); }
+                Head::Invalid | Head::Never => {}
+                _ => { self.report(over.loc, format!("cannot loop over {t}")); }
+            }
+            Over::Value(Box::new(e))
+        };
+        self.open_scope();
+        let index = index.filter(|n| *n != "_").map(|n| self.introduce(n, first, loc));
+        let item = Some(name).filter(|n| *n != "_").map(|n| self.introduce(n, second, loc));
+        self.b.loops.push(false);
+        let body = self.block(body, false, None, "");
+        self.b.loops.pop();
+        self.close_scope();
+        Expr { loc, ty: basic(Head::Unit), kind: Kind::For { index, item, over: source, body } }
+    }
+
+    /// What `return` and `?` have to give back here, and who says so.
+    fn returns(&self) -> (Ty, String) {
+        match self.b.lambda { Some(ret) => (ret, "this function".into()), None => (self.b.f.ret, quoted(self.b.f.name)) }
+    }
+
+    fn leaves(&mut self, value: Option<N>, loc: Loc) -> Expr {
+        let (ret, what) = self.returns();
+        let mut out = None;
+        if let Some(value) = value {
+            if ret.is(Head::Unit) {
+                let e = self.value(value, None);
+                if !e.ty.is_silent() && !e.ty.is(Head::Unit) { self.report(loc, format!("{what} gives nothing back, so `return` stands alone")); }
+                out = Some(Box::new(e));
+            } else {
+                out = Some(Box::new(self.fitting(value, ret, &what)));
+            }
+        } else {
+            let t = ret.to_string();
+            if !fits(ret, basic(Head::Unit)) { self.report(loc, format!("{what} gives back {t}, so `return` needs a value")); }
+        }
+        Expr { loc, ty: basic(Head::Never), kind: Kind::Return(out) }
+    }
+
+    fn lambda(&mut self, names: &'static [Str], body: N, loc: Loc, want: Option<Ty>) -> Expr {
+        let mut ret = self.fresh();
+        let mut types: Vec<Ty> = names.iter().map(|_| self.fresh()).collect();
+        if let Some(want) = want.map(|w| w.now()).filter(|w| w.head == Head::Function) {
+            let (r, args) = want.args.split_last().unwrap();
+            if args.len() == types.len() {
+                types = args.to_vec();
+                ret = r;
+            } else {
+                self.report(loc, format!("this function takes {}, but it is called with {}", counted(types.len(), "argument"), args.len()));
+            }
+        }
+        let (around, loops) = (self.b.lambda.replace(ret), std::mem::take(&mut self.b.loops));
+        self.open_scope();
+        let params = names.iter().zip(&types).map(|(name, t)| {
+            let v = self.introduce(name, t, loc);
+            v.used.set(true);
+            v
+        }).collect();
+        let nodes: &'static [N] = match &body.kind {
+            Syntax::Block(b) => b,
+            _ => Box::leak(Box::new([body])),
+        };
+        let b = if ret.is(Head::Unit) {
+            // The last value is dropped, whatever it is.
+            let (last, first) = nodes.split_last().map_or((None, nodes), |(l, f)| (Some(l), f));
+            let mut b = self.block(first, false, None, "");
+            if let Some(last) = last {
+                let e = self.expr(last, None);
+                if e.ty.is(Head::Never) { b.ty = e.ty }
+                b.body.push(e);
+            }
+            b
+        } else {
+            let b = self.block(nodes, true, Some(ret), "this function");
+            if nodes.is_empty() { fits(ret, basic(Head::Unit)); }
+            b
+        };
+        self.close_scope();
+        (self.b.lambda, self.b.loops) = (around, loops);
+        types.push(ret);
+        Expr { loc, ty: of(Head::Function, types), kind: Kind::Lambda(params, ret, b) }
+    }
+
+    fn unary(&mut self, op: Str, value: N, loc: Loc) -> Expr {
+        if let (Syntax::Number(x), "-") = (&value.kind, op) {
+            let x = x.negative();
+            return Expr { loc, ty: self.number(&x, loc), kind: Kind::Number(x) };
+        }
+        let e = self.known(value);
+        if op == "!" {
+            if !fits(basic(Head::Bool), e.ty) { return self.report(loc, format!("`not` needs Bool, got {}", e.ty)) }
+            return Expr { loc, ty: basic(Head::Bool), kind: Kind::Unary(op, Box::new(e)) };
+        }
+        if !e.ty.can(Ability::Num) || e.ty.is_unknown() { return self.report(loc, format!("cannot negate {}", e.ty)) }
+        Expr { loc, ty: e.ty.fix(), kind: Kind::Unary(op, Box::new(e)) }
+    }
+
+    /// Makes two numbers one type, if they go together by themselves. If they are
+    /// numbers and do not, that is reported.
+    pub fn alike(&mut self, a: &mut Expr, b: &mut Expr, loc: Loc) -> bool {
+        widen(a, b.ty);
+        widen(b, a.ty);
+        let (s, t) = (a.ty, b.ty);
+        if fits(s, t) { return true }
+        if s.is_number() && t.is_number() {
+            let has = |head| s.is(head) || t.is(head);
+            let to = if has(Head::Float) { "to_float" } else if has(Head::Decimal) { "Decimal" } else { "to_int" };
+            self.report(loc, format!("{s} and {t} do not mix by themselves. Convert one of them, as in {to}(...)"));
+        }
+        false
+    }
+
+    fn binary(&mut self, op: Str, a: N, b: N, loc: Loc) -> Expr {
+        let (mut left, mut right) = (self.value(a, None), self.value(b, None));
+        let (a, b) = (left.ty.now(), right.ty.now());
+        let bool = basic(Head::Bool);
+        let made = |ty, left, right| Expr { loc, ty, kind: Kind::Binary(op, Box::new(left), Box::new(right)) };
+        let is_order = matches!(op, "<" | ">" | "<=" | ">=");
+        let is_silent = a.is_silent() || b.is_silent();
+        if op == "&&" || op == "||" {
+            if let Some(t) = [a, b].into_iter().find(|t| !fits(bool, t)) {
+                return self.report(loc, format!("`{}` needs Bool, got {t}", if op == "&&" { "and" } else { "or" }));
+            }
+            return made(bool, left, right);
+        }
+        // An Int and a Float are compared as they are, so nothing gets lost.
+        let is_mixed = matches!((a.head, b.head), (Head::Int, Head::Float) | (Head::Float, Head::Int));
+        let (x, y) = (a.to_string(), b.to_string());
+        let before = self.errors.len();
+        if op == "==" || op == "!=" {
+            if is_silent { return made(bool, left, right) }
+            if !is_mixed && !self.alike(&mut left, &mut right, loc) && !fits(right.ty, left.ty) {
+                if self.errors.len() == before { self.report(loc, format!("{x} and {y} are never equal")); }
+                return self.nothing(loc);
+            }
+            self.needs_equality(loc, a, &format!("what stands beside `{op}`"));
+            return made(bool, left, right);
+        }
+        if is_silent {
+            let t = [a, b].into_iter().find(|t| !t.is_silent()).unwrap_or_else(invalid);
+            return made(if is_order { bool } else { t }, left, right);
+        }
+        if a.is_unknown() && b.is_unknown() {
+            if let Some(message) = builtins::riddle(&left).or(builtins::riddle(&right)) { return self.report(loc, message) }
+        }
+        let ability = if is_order { Ability::Ord } else { Ability::Num };
+        for t in [a, b] {
+            if let Head::Param(p) = t.head {
+                if !p.bounds.contains(&ability) {
+                    return self.report(loc, format!("`{0}` can be any type, so `{op}` may not work on it. Ask for it in the signature: {0}: {ability}", p.name));
+                }
+            }
+        }
+        if !(is_order && is_mixed) && !self.alike(&mut left, &mut right, loc) {
+            if self.errors.len() > before { return self.nothing(loc) }
+            if is_order { return self.report(loc, format!("cannot compare {x} with {y}")) }
+            let hint = if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with str(...)" } else { "" };
+            return self.report(loc, format!("cannot apply `{op}` to {x} and {y}{hint}"));
+        }
+        let t = left.ty.now();
+        if !t.can(ability) && !(op == "+" && matches!(t.head, Head::Text | Head::List)) {
+            return self.report(loc, if is_order { format!("cannot compare {x} with {y}") } else { format!("cannot apply `{op}` to {x} and {y}") });
+        }
+        if is_order { return made(bool, left, right) }
+        // 1 / 2 is a division of whole numbers, wherever it goes.
+        made(if t.head == Head::Number { t.fix() } else { t }, left, right)
+    }
+
+    fn try_out(&mut self, value: N, loc: Loc) -> Expr {
+        let e = self.known(value);
+        let t = e.ty.now();
+        if t.is_silent() { return e }
+        let is_result = t.head == Head::Result;
+        if !is_result && t.head != Head::Option { return self.report(loc, format!("`?` needs a Result or Option, got {t}")) }
+        let (ret, name) = self.returns();
+        if ret.is_unknown() {
+            let inner = self.fresh();
+            fits(ret, of(t.head, if is_result { vec![inner, t.args[1]] } else { vec![inner] }));
+        }
+        let ret = ret.now();
+        if ret.head != t.head && ret.head != Head::Invalid {
+            let (what, needs) = if is_result { ("the error", "a Result") } else { ("None", "an Option") };
+            let hint = if !is_result && ret.head == Head::Result { ". `ok_or` turns an Option into a Result" } else { "" };
+            let back = if ret.head == Head::Unit { "nothing".into() } else { ret.to_string() };
+            return self.report(loc, format!("`?` leaves {name} with {what}, so {name} has to return {needs}, not {back}{hint}"));
+        }
+        if is_result && ret.head == Head::Result {
+            let (x, y) = (ret.args[1].to_string(), t.args[1].to_string());
+            if !fits(ret.args[1], t.args[1]) {
+                return self.report(loc, format!("{name} fails with {x}, but this fails with {y}. Turn one into the other with map_err"));
+            }
+        }
+        Expr { loc, ty: t.args[0], kind: Kind::Try(Box::new(e), ret) }
+    }
+
+    fn index(&mut self, object: N, i: N, loc: Loc) -> Expr {
+        let object = self.known(object);
+        let mut i = self.value(i, None);
+        let t = object.ty.now();
+        if t.is_silent() { return object }
+        let ty = match t.head {
+            Head::Map => {
+                i = self.fit(i, t.args[0], "this map");
+                t.args[1]
+            }
+            Head::List if !fits(basic(Head::Int), i.ty) => return self.report(loc, format!("an index must be Int, got {}", i.ty)),
+            Head::List => t.args[0],
+            Head::Tuple => {
+                let at = match &i.kind { Kind::Number(n) => n.whole().filter(|n| (0..t.args.len() as i128).contains(n)), _ => None };
+                let Some(at) = at else {
+                    return self.report(loc, format!("a position in a tuple is a number from 0 to {}, written out", t.args.len() - 1));
+                };
+                t.args[at as usize]
+            }
+            Head::Text => return self.report(loc, NO_POSITIONS),
+            _ => return self.report(loc, format!("cannot index {t}")),
+        };
+        Expr { loc, ty, kind: Kind::Builtin("index", vec![object, i]) }
+    }
+
+    pub fn field_of(&mut self, object: Expr, name: Str, loc: Loc) -> Expr {
+        let t = object.ty.now();
+        let ty = match (t.head, name) {
+            (Head::Invalid | Head::Never, _) => return object,
+            (Head::Address(_), "name") => basic(Head::Text),
+            (Head::Address(_), _) => return self.report(loc, "an address has nothing but a `name`"),
+            (Head::Response, "status") => basic(Head::Int),
+            (Head::Response, "url" | "body") => basic(Head::Text),
+            (Head::Def(def), _) => match def.shared.all().iter().find(|f| f.name == name) {
+                Some(f) => f.ty.fill(&def.params, &t.args),
+                None => {
+                    let some: Vec<Str> = def.shapes.all().iter().filter(|s| s.field(name).is_some()).map(|s| s.name).collect();
+                    if some.is_empty() { return self.report(loc, format!("{} has no field `{name}`", def.name)) }
+                    let verb = if some.len() > 1 { "have" } else { "has" };
+                    return self.report(loc, format!("only {} {verb} `{name}`, so look first which {} it is", some.join(", "), def.name));
+                }
+            },
+            _ => return self.report(loc, format!("{t} has no field `{name}`")),
+        };
+        Expr { loc, ty, kind: Kind::Field(Box::new(object), name) }
+    }
+
+    fn with(&mut self, object: N, changes: &'static [syntax::Arg], loc: Loc) -> Expr {
+        let mut object = self.known(object);
+        let t = object.ty.now();
+        if t.is_silent() { return object }
+        if !t.def().is_some_and(|d| !d.is_new()) { return self.report(loc, format!("{t} has no fields to change")) }
+        let mut values: Vec<(Str, Expr)> = vec![];
+        for c in changes {
+            let name = c.name.unwrap();
+            if values.iter().any(|v| v.0 == name) { self.report(loc, format!("`{name}` is given twice")); }
+            let field = self.field_of(object, name, loc);
+            let Kind::Field(back, _) = field.kind else { return field };
+            object = *back;
+            values.push((name, self.fitting(c.value, field.ty, &quoted(name))));
+        }
+        Expr { loc, ty: t, kind: Kind::With(Box::new(object), values) }
+    }
+
+    // ---- names
+
+    /// The module a name stands for, as in users.name_of.
+    pub fn space(&self, n: N) -> Option<Ref<Module>> {
+        let Syntax::Name(name) = n.kind else { return None };
+        if self.b.find(name).is_some() || self.m.funcs.borrow().contains_key(name) || self.m.globals.borrow().contains_key(name) || self.of_actor(name).is_some() {
+            return None;
+        }
+        self.m.imports.borrow().get(name).copied()
+    }
+
+    fn name(&mut self, name: Str, loc: Loc, want: Option<Ty>) -> Expr {
+        if let Some(v) = self.b.find(name) {
+            v.used.set(true);
+            return Expr { loc, ty: v.ty, kind: Kind::Var(v) };
+        }
+        match self.of_actor(name) {
+            Some(OfActor::Param(p)) => return Expr { loc, ty: p.ty, kind: Kind::Param(p) },
+            Some(OfActor::State(s)) => return Expr { loc, ty: s.ty, kind: Kind::State(s) },
+            None => {}
+        }
+        if name == "self" {
+            return match self.b.actor {
+                Some(a) => Expr { loc, ty: basic(Head::Address(Some(a))), kind: Kind::Own },
+                None => self.report(loc, "`self` is the address of a server, and works in its handlers"),
+            };
+        }
+        self.named(None, name, loc, want)
+    }
+
+    /// What a name outside functions stands for. m is the module in front of it.
+    pub fn named(&mut self, m: Option<Ref<Module>>, name: Str, loc: Loc, want: Option<Ty>) -> Expr {
+        let within = m.unwrap_or(self.m);
+        let global = within.globals.borrow().get(name).copied();
+        if let Some(g) = global {
+            let Some(ty) = g.ty.get() else { return self.report(loc, format!("`{name}` gets its value further down")) };
+            self.b.f.reads.borrow_mut().insert(g);
+            return Expr { loc, ty, kind: Kind::Global(g) };
+        }
+        let takes = want.map(|w| w.now()).filter(|w| w.head == Head::Function).map(|w| w.args.len() - 1);
+        let all = within.funcs.borrow().get(name).cloned();
+        if let Some(all) = all {
+            let mut f = all[0];
+            if all.len() > 1 {
+                let Some(n) = takes else {
+                    return self.report(loc, format!("there are several functions called `{name}`, and nothing says how many arguments this one gets"));
+                };
+                match all.iter().find(|f| f.params.len() == n) {
+                    Some(found) => f = *found,
+                    None => return self.report(loc, format!("no version of `{name}` takes {}", counted(n, "argument"))),
+                }
+            }
+            if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
+            self.b.f.calls.borrow_mut().insert(f);
+            let types = self.instance(f, loc);
+            let parts = f.params.iter().map(|p| p.ty).chain([f.ret]).map(|t| t.fill(&f.type_params, &types)).collect();
+            return Expr { loc, ty: of(Head::Function, parts), kind: Kind::Func(f, types) };
+        }
+        if syntax::is_upper(name) {
+            match self.shape_in(m, name, loc) {
+                Ok(Some(s)) if s.fields.is_empty() => return self.make(s, vec![], loc, want),
+                Ok(Some(s)) if s.def.is_new() => return self.as_function(1, loc, want, |c, args| c.make(s, args, loc, None)),
+                Ok(Some(s)) => return self.report(loc, format!("`{name}` is made by name, like `{}`", pattern::like(s, "..."))),
+                Err(e) => return e,
+                Ok(None) => {}
+            }
+        }
+        if let Some(m) = m { return self.report(loc, format!("module `{}` has no `{name}`", m.name)) }
+        if let Some(r) = self.registry(name) { return self.as_function(1, loc, want, |c, args| c.address_at(r, args, loc)) }
+        if name == "infinity" { return Expr { loc, ty: basic(Head::Infinity), kind: Kind::Nothing } }
+        if name == "print" { return self.report(loc, "`print` takes any number of arguments, so it is no value. Write `x => print(x)`") }
+        if self.is_builtin(name) {
+            let n = self.builtins[name].params.len();
+            return self.as_function(n, loc, want, |c, args| c.builtin(name, args, loc, None));
+        }
+        self.undefined(name, loc)
+    }
+
+    pub fn undefined(&mut self, name: Str, loc: Loc) -> Expr {
+        let owner = self.modules.iter().copied().find(|m| {
+            *m != self.m && *m != self.prelude && (m.funcs.borrow().contains_key(name) || m.globals.borrow().contains_key(name)
+                || m.shapes.borrow().contains_key(name) || m.actors.borrow().contains_key(name))
+        });
+        let message = if let Some(m) = owner {
+            let is_imported = self.m.imports.borrow().get(m.name) == Some(&m);
+            if is_imported { format!("`{name}` belongs to module `{0}`: write `{0}.{name}`", m.name) } else { format!("`{name}` belongs to module `{}` and is not imported here", m.name) }
+        } else if self.m.actors.borrow().contains_key(name) {
+            format!("`{name}` is an actor: start it with spawn")
+        } else if let Some(hint) = syntax::foreign_hint(name) {
+            format!("`{name}` is not a word in swarm: {hint}")
+        } else {
+            format!("`{name}` is not defined")
+        };
+        self.report(loc, message)
+    }
+
+    /// Wraps something that can only be called into a function without a name.
+    fn as_function(&mut self, n: usize, loc: Loc, want: Option<Ty>, call: impl FnOnce(&mut Self, Vec<Arg>) -> Expr) -> Expr {
+        let hints = want.map(|w| w.now()).filter(|w| w.head == Head::Function && w.args.len() == n + 1);
+        let params: Vec<Ref<Var>> = (0..n).map(|i| {
+            let ty = hints.map_or_else(|| self.fresh(), |h| h.args[i]);
+            new_var("argument", ty, loc, true)
+        }).collect();
+        let args = params.iter().map(|v| Arg::Done(Expr { loc, ty: v.ty, kind: Kind::Var(*v) })).collect();
+        let e = call(self, args);
+        let ret = e.ty;
+        let types = params.iter().map(|v| v.ty).chain([ret]).collect();
+        Expr { loc, ty: of(Head::Function, types), kind: Kind::Lambda(params, ret, Block { loc, ty: ret, body: vec![e] }) }
+    }
+
+    /// Finds a shape for a pattern: here, or public in an imported module.
+    pub fn find_shape(&mut self, name: Str, loc: Loc) -> Result<Option<Ref<Shape>>, Expr> {
+        self.reach(name, |m| m.shapes.borrow().get(name).map(|s| (*s, s.def.is_pub)), loc)
+    }
+
+    /// Finds a shape for an expression. That of a struct needs its module in front.
+    pub fn shape_in(&mut self, m: Option<Ref<Module>>, name: Str, loc: Loc) -> Result<Option<Ref<Shape>>, Expr> {
+        let Some(m) = m else {
+            let found = self.find_shape(name, loc)?;
+            return match found.filter(|s| s.def.module != self.m && s.def.form != syntax::TypeForm::Shapes) {
+                Some(s) => Err(self.report(loc, format!("`{name}` belongs to module `{0}`: write `{0}.{name}`", s.def.module.name))),
+                None => Ok(found),
+            };
+        };
+        let found = m.shapes.borrow().get(name).copied();
+        match found.filter(|s| !s.def.is_pub) {
+            Some(_) => Err(self.report(loc, format!("`{name}` is private to module `{}`", m.name))),
+            None => Ok(found),
+        }
+    }
+}

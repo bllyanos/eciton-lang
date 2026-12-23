@@ -1,0 +1,33 @@
+Point { x: 1, y: 2.0 } Point { x: 5, y: 1.5 }
+[1, 2, 3, 5, 8, 9]
+true 6
+10 [2, 4, 6]
+Ok("got 2") Err("no division")
+body
+first
+last
+3 ["a", "b"] Meters(2.5) 2.5
+{"a": 1, "b": 2} {"a": 1, "b": 2, "c": 3} {"b": 2, "c": 3} ["a", "b", "c"] [1, 2, 3] None Some(2)
+a 1
+b 2
+c 3
+true true
+[1, 2, 3] ["a", "bb", "ccc"] [3, 2, 1]
+["a", "b", "c"] 1-2 x a-b- ZOË ["n", "é"]
+[2, 4] [(0, "x"), (1, "y")] 4.0 3
+1.10 true 0.3333333333333333333333333333 2.5 -3.0 1.5
+1.0 0.30000000000000004 1e+21 1.5e-7 300000.0 3.5 1.5
+3 -2 -2 3.0 4.0 3 1 1.5
+Some(42) None 66 -127 0
+true true true false
+Some(Some("x")) false true [Some(1), None]
+6 [14, 15]
+1 two (1, "two") two
+x 1
+x 2
+x 4
+x 5
+0 5 q"uote ["q\"uote\n"]
+true false no division Err(11) 9
+[195, 169] é true true true true
+--- errors

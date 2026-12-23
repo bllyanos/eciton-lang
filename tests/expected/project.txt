@@ -1,0 +1,5 @@
+Hello, Ada!
+Hello, Linus!
+Hello, stranger!
+Done!
+--- errors

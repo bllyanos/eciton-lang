@@ -1,0 +1,4 @@
+Hello, Ada <ada@example.dev>
+Hello, Linus <no email>
+Error: user not found
+--- errors

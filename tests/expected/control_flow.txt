@@ -1,0 +1,7 @@
+A C invalid
+0 Ada
+1 Linus
+[2, 4, 6]
+6 fast
+Found 2 3
+--- errors

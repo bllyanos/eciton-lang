@@ -1,0 +1,87 @@
+# Makes a lot of garbage of every kind. --time shows how little stays.
+registry stores: Store
+
+type Shape =
+  | Dot
+  | Circle(name: String, size: Decimal)
+  | Group(items: List[Shape])
+
+server Store do
+  state users: Map[String, List[Int]] = {}
+  state recent: List[String] = []
+
+  cast Add(name: String, n: Int) do
+    next users = put(users, name, append(users.get(name).unwrap_or([]), n))
+    next recent = if length(recent) >= 10 do
+      [name]
+    else
+      append(recent, name)
+    end
+  end
+
+  call Trim() Int do
+    next users = {}
+    length(users)
+  end
+
+  call Recent() List[String], do: recent
+end
+
+fn shapes(n: Int) Shape do
+  match n % 3 do
+    0 -> Dot
+    1 -> Circle(name: "c#{n}", size: Decimal("1.5") * n)
+    _ -> Group(items: [shapes(n - 1), shapes(n - 2), Dot])
+  end
+end
+
+fn weigh(shape: Shape) Int
+fn weigh(Dot), do: 1
+fn weigh(Circle(name:, ..)), do: length(name)
+fn weigh(Group(items:)), do: items |> map(weigh) |> sum
+
+fn check(n: Int) Result[String, String] do
+  text = "n is #{n}"
+  if n % 2 == 0 do
+    Ok(text)
+  else
+    Err(text + "!")
+  end
+end
+
+fn both(n: Int) Result[Int, String] do
+  a = [check(n)?, check(n * 2)?]
+  Ok(length(a))
+end
+
+fn count(list: List[Int], n: Int) Int
+fn count([], n), do: n
+fn count([_ | rest], n), do: count(rest, n + 1)
+
+fn main() do
+  store = stores("s")
+  spawn Store() as store
+  for i in 1..200000 do
+    s = shapes(i)
+    assert(weigh(s) > 0)
+    assert(s == shapes(i))
+    _ = both(i)
+    store ! Add("user #{i % 100}", i)
+    if i % 1000 == 0 do
+      assert((store !? Trim()) == 100)
+    end
+    words = split("a b c d", " ") |> map(w => w + "#{i}") |> filter(w => w != "b7")
+    assert(length(join(words, ",")) > 3)
+    m = {"a": [i], "b": [i, i]}
+    for key, value in m do
+      if key == "b" do
+        break
+      end
+      assert(length(value) == 1)
+    end
+  end
+  big = map(1..100000, x => [x, x])
+  assert(length(big) == 100000)
+  assert(count(1..1000000, 0) == 1000000)
+  print("done", store !? Recent())
+end

@@ -1,0 +1,590 @@
+//! From the checked program to the tree that machine code is made of. Every function
+//! is written out once for each set of types it is used with, names are numbers, and
+//! a lambda says what it takes along from outside.
+
+use super::tree::{self, Actor, Expr, Function, Handler, Op, Program, Super};
+use crate::check::{self, basic, Block, Func, Head, Kind, Message, Over, Ref, Start, State, Ty, TypeParam, Var};
+use crate::rt::values::{Form, Shape};
+use crate::syntax::{Number, Restart, Str};
+use std::collections::HashMap;
+
+/// So many functions and types mean that there is no end to them.
+const MOST: usize = 50_000;
+
+/// So many parts in one type mean the same.
+const LARGEST: usize = 1000;
+
+/// What a name inside a function stands for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Key {
+    Var(Ref<Var>),
+    State(Ref<State>),
+    Own,
+}
+
+/// The function that is being written.
+struct Context {
+    at: usize,
+    name: Str,
+    file: Str,
+    line: u32,
+    type_params: Vec<Ref<TypeParam>>, // and what they stand for here
+    types: Vec<Ty>,
+    vars: HashMap<Key, usize>,
+    kinds: Vec<usize>,
+    params: usize,
+    state: HashMap<Key, usize>, // of the server around it
+    is_inner: bool,             // it stands inside of the one before it
+    captures: Vec<Expr>,        // what comes from outside, as it is called out there
+    taken: Vec<usize>,          // and in here
+}
+
+enum Job {
+    Function(Ref<Func>),
+    Default(Ref<check::Field>),
+}
+
+struct Lowerer {
+    forms: Vec<Form>,
+    form_at: HashMap<(Head, Vec<usize>), usize>,
+    closure_at: HashMap<Vec<usize>, usize>,
+    functions: Vec<Option<Function>>,
+    function_at: HashMap<(Ref<Func>, Vec<usize>), usize>,
+    default_at: HashMap<(Ref<check::Field>, usize), usize>,
+    queue: Vec<(Context, Job)>,
+    globals: HashMap<Ref<check::Global>, usize>,
+    actors: HashMap<Ref<check::Actor>, usize>,
+    stack: Vec<Context>,
+    endless: Option<Str>,
+}
+
+pub fn lower(p: check::Program) -> Result<Program, String> {
+    let mut l = Lowerer {
+        forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
+        default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), actors: HashMap::new(), stack: vec![], endless: None,
+    };
+    // The runtime makes values of these types by itself. Unit has to be the first.
+    let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
+    let all: Vec<Ref<check::Actor>> = p.modules.iter().flat_map(|m| m.all_actors.borrow().clone()).collect();
+    l.actors = all.iter().enumerate().map(|(i, a)| (*a, i)).collect();
+
+    let mut c = l.new_function("a constant", "", 0);
+    let constants = c.at;
+    c.is_inner = false;
+    l.stack.push(c);
+    let (mut globals, mut body) = (vec![], vec![]);
+    for k in &p.constants {
+        l.top().file = k.module.file;
+        body.push(l.expr(&k.made));
+        for (g, v) in &k.globals {
+            let ty = l.ty(v.ty);
+            l.globals.insert(*g, globals.len());
+            let value = l.read(Key::Var(*v), v.ty, 0);
+            body.push(stmt(0, Op::SetGlobal(globals.len(), Box::new(value))));
+            globals.push(ty);
+        }
+    }
+    l.finish(basic(Head::Unit), stmt(0, Op::Block(body)));
+    let main = p.main.map(|f| l.instance(f, vec![]));
+    let tests = p.tests.iter().map(|t| (t.name, t.module.file, l.instance(*t, vec![]))).collect();
+    let actors = all.iter().map(|a| l.actor(*a)).collect();
+    while let Some((c, job)) = l.queue.pop() {
+        l.stack.push(c);
+        match job {
+            Job::Function(f) => {
+                f.params.iter().for_each(|p| l.param(*p));
+                let body = l.block(f.body.get().unwrap());
+                l.finish(f.ret, body);
+            }
+            Job::Default(f) => {
+                let body = l.expr(f.default.get().unwrap());
+                l.finish(f.ty, body);
+            }
+        }
+        if l.endless.is_some() { break }
+    }
+    if let Some(name) = l.endless { return Err(format!("`{name}` needs itself with ever new types, so there is no end to it")) }
+    Ok(Program {
+        forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| r.name).collect(),
+        actors, globals, constants, main, tests, address, down,
+    })
+}
+
+/// Something without a value.
+fn stmt(line: u32, op: Op) -> Expr {
+    Expr { op, ty: 0, line }
+}
+
+fn position(s: &check::Shape, name: &str) -> usize {
+    s.field(name).expect("a field that every shape has")
+}
+
+impl Lowerer {
+    fn top(&mut self) -> &mut Context {
+        self.stack.last_mut().unwrap()
+    }
+
+    /// A type with the parameters of this function filled in.
+    fn filled(&self, t: Ty) -> Ty {
+        self.stack.last().map_or(t.now(), |c| t.fill(&c.type_params, &c.types))
+    }
+
+    fn ty(&mut self, t: Ty) -> usize {
+        self.full(self.filled(t))
+    }
+
+    fn full(&mut self, t: Ty) -> usize {
+        let t = t.now();
+        if let Some(def) = t.def().filter(|_| is_huge(t)) { self.endless = Some(def.name) }
+        if self.endless.is_some() { return 0 }
+        let head = match t.head {
+            Head::Address(_) => Head::Address(None),
+            Head::Never | Head::Invalid | Head::Open | Head::Number | Head::Param(_) => Head::Unit,
+            head => head,
+        };
+        // All functions have one form.
+        let args: Vec<usize> = if head == Head::Function { vec![] } else { t.args.iter().map(|a| self.full(a)).collect() };
+        let key = (head, args.clone());
+        if let Some(i) = self.form_at.get(&key) { return *i }
+        let at = self.forms.len();
+        if at > MOST {
+            self.endless = Some(t.def().map_or("this", |d| d.name));
+            return 0;
+        }
+        self.form_at.insert(key, at);
+        self.forms.push(Form::Unit); // so it can hold itself
+        let shape = |name: &str, types: &[usize]| Shape { name: name.into(), fields: types.iter().map(|t| (String::new(), *t)).collect() };
+        let shapes = |name: &str, shapes| Form::Shapes { name: name.into(), is_struct: false, shapes };
+        self.forms[at] = match head {
+            Head::Int => Form::Int,
+            Head::Float => Form::Float,
+            Head::Decimal => Form::Decimal,
+            Head::Sized(size) => Form::Sized { name: size.to_string(), bits: size.bits, signed: size.signed },
+            Head::Text => Form::Text,
+            Head::Bool => Form::Bool,
+            Head::File => Form::File,
+            Head::Infinity => Form::Infinity,
+            Head::Function => Form::Function,
+            Head::Address(_) => Form::Address,
+            Head::List => Form::List(args[0]),
+            Head::Map => Form::Map(args[0], args[1]),
+            Head::Tuple => shapes("", vec![shape("", &args)]),
+            Head::Option => shapes("Option", vec![shape("Some", &args), shape("None", &[])]),
+            Head::Result => shapes("Result", vec![shape("Ok", &args[..1]), shape("Err", &args[1..])]),
+            Head::Down => {
+                let parts = [Head::Address(None), Head::Text].map(|h| self.full(basic(h)));
+                shapes("Down", vec![shape("Down", &parts)])
+            }
+            Head::Response => {
+                let (int, text) = (self.full(basic(Head::Int)), self.full(basic(Head::Text)));
+                let fields = [("status", int), ("url", text), ("body", text)].map(|(n, t)| (n.to_string(), t)).into();
+                Form::Shapes { name: "Response".into(), is_struct: true, shapes: vec![Shape { name: "Response".into(), fields }] }
+            }
+            Head::Def(def) => {
+                let mut fields = |s: &check::Shape| s.fields.iter().map(|f| (f.name.to_string(), self.full(f.ty.fill(&def.params, &t.args)))).collect();
+                if def.is_new() {
+                    let inner: Vec<(String, usize)> = fields(&def.shapes.all()[0]);
+                    Form::New(def.name.into(), inner[0].1)
+                } else {
+                    let shapes = def.shapes.all().iter().map(|s| Shape { name: s.name.into(), fields: fields(s) }).collect();
+                    Form::Shapes { name: def.name.into(), is_struct: def.is_struct(), shapes }
+                }
+            }
+            _ => Form::Unit,
+        };
+        at
+    }
+
+    /// The type of what a function takes along. The first word is where its code is.
+    fn closure(&mut self, kinds: Vec<usize>) -> usize {
+        *self.closure_at.entry(kinds).or_insert_with_key(|kinds| {
+            let fields = [0].iter().chain(kinds).map(|t| (String::new(), *t)).collect();
+            self.forms.push(Form::Shapes { name: "Function".into(), is_struct: false, shapes: vec![Shape { name: String::new(), fields }] });
+            self.forms.len() - 1
+        })
+    }
+
+    // ---- functions
+
+    fn new_function(&mut self, name: Str, file: Str, line: u32) -> Context {
+        let at = self.functions.len();
+        if at > MOST { self.endless = Some(name) }
+        self.functions.push(None);
+        Context {
+            at, name, file, line, type_params: vec![], types: vec![], vars: HashMap::new(), kinds: vec![], params: 0, state: HashMap::new(),
+            is_inner: false, captures: vec![], taken: vec![],
+        }
+    }
+
+    /// Puts the function away that was being written.
+    fn finish(&mut self, ret: Ty, body: Expr) -> Context {
+        let ret = self.ty(ret);
+        let mut c = self.stack.pop().unwrap();
+        let kinds = c.taken.iter().map(|v| c.kinds[*v]).collect();
+        let closure = if c.is_inner { self.closure(kinds) } else { 0 };
+        // Nobody can look at the library, so a crash in there belongs to whoever called it.
+        let file = if c.file == "prelude.swr" { "" } else { c.file };
+        let mut f = Function {
+            name: c.name, file, line: c.line, params: c.params, captures: std::mem::take(&mut c.taken), closure, vars: std::mem::take(&mut c.kinds), ret, body,
+        };
+        tree::find_last_uses(&mut f, c.state.len());
+        self.functions[c.at] = Some(f);
+        c
+    }
+
+    fn declare(&mut self, key: Key, t: Ty) -> usize {
+        let kind = self.ty(t);
+        let c = self.top();
+        c.kinds.push(kind);
+        c.vars.insert(key, c.kinds.len() - 1);
+        c.kinds.len() - 1
+    }
+
+    fn variable(&mut self, v: Option<Ref<Var>>) -> Option<usize> {
+        v.map(|v| self.declare(Key::Var(v), v.ty))
+    }
+
+    fn param(&mut self, v: Ref<Var>) {
+        self.declare(Key::Var(v), v.ty);
+        self.top().params += 1;
+    }
+
+    fn read(&mut self, key: Key, t: Ty, line: u32) -> Expr {
+        let ty = self.ty(t);
+        Expr { op: self.reach(self.stack.len() - 1, key, ty, line), ty, line }
+    }
+
+    /// Reaches for a name, also through the functions around this one.
+    fn reach(&mut self, level: usize, key: Key, ty: usize, line: u32) -> Op {
+        let c = &self.stack[level];
+        if let Some(i) = c.vars.get(&key) { return Op::Var(*i, false) }
+        if c.is_inner {
+            let op = self.reach(level - 1, key, ty, line);
+            let c = &mut self.stack[level];
+            c.captures.push(Expr { op, ty, line });
+            c.kinds.push(ty);
+            let i = c.kinds.len() - 1;
+            c.vars.insert(key, i);
+            c.taken.push(i);
+            return Op::Var(i, false);
+        }
+        if key == Key::Own { Op::Own } else { Op::State(c.state[&key], false) }
+    }
+
+    /// A function with its type parameters filled in.
+    fn instance(&mut self, f: Ref<Func>, types: Vec<Ty>) -> usize {
+        let types: Vec<Ty> = types.into_iter().map(|t| self.filled(t)).collect();
+        if types.iter().any(|t| is_huge(t)) { self.endless = Some(f.name) }
+        if self.endless.is_some() { return 0 }
+        let key = (f, types.iter().map(|t| self.full(t)).collect());
+        if let Some(i) = self.function_at.get(&key) { return *i }
+        let c = self.new_function(f.name, f.module.file, f.loc.line);
+        let at = c.at;
+        self.function_at.insert(key, at);
+        self.queue.push((Context { type_params: f.type_params.clone(), types, ..c }, Job::Function(f)));
+        at
+    }
+
+    fn default_of(&mut self, f: Ref<check::Field>, t: Ty, line: u32) -> Expr {
+        let t = self.filled(t);
+        let def = t.def().unwrap();
+        let key = (f, self.full(t));
+        let at = self.default_at.get(&key).copied().unwrap_or_else(|| {
+            let c = self.new_function(def.name, def.module.file, f.default.get().unwrap().loc.line);
+            let at = c.at;
+            self.default_at.insert(key, at);
+            self.queue.push((Context { type_params: def.params.clone(), types: t.args.clone(), ..c }, Job::Default(f)));
+            at
+        });
+        Expr { op: Op::Call(at, vec![]), ty: self.full(f.ty.fill(&def.params, &t.args)), line }
+    }
+
+    /// A function that stands inside of another one.
+    fn inner(&mut self, name: Str, line: u32, params: &[Ref<Var>], ret: Ty, body: impl FnOnce(&mut Self) -> Expr) -> Expr {
+        let around = self.stack.last().unwrap();
+        let (file, type_params, types) = (around.file, around.type_params.clone(), around.types.clone());
+        let c = self.new_function(name, file, line);
+        let at = c.at;
+        self.stack.push(Context { type_params, types, is_inner: true, ..c });
+        params.iter().for_each(|p| self.param(*p));
+        let body = body(self);
+        let captures = self.finish(ret, body).captures;
+        Expr { op: Op::Lambda(at, captures), ty: self.ty(of_function()), line }
+    }
+
+    /// Something that runs on its own or later, and gives nothing back.
+    fn thunk(&mut self, name: Str, line: u32, body: impl FnOnce(&mut Self) -> Expr) -> Expr {
+        self.inner(name, line, &[], basic(Head::Unit), |l| {
+            let e = body(l);
+            stmt(line, Op::Block(vec![e]))
+        })
+    }
+
+    fn actor(&mut self, a: Ref<check::Actor>) -> Actor {
+        let c = self.new_function(a.name, a.module.file, a.loc.line);
+        let init = c.at;
+        self.stack.push(c);
+        let mut params = vec![];
+        for p in a.params.all() { params.push(self.ty(p.ty)) }
+        let mut out = Actor { name: a.name, params, state: vec![], init, handlers: vec![], sup: None };
+        if let Some(sup) = a.sup.get() {
+            a.params.all().iter().for_each(|p| self.param(*p));
+            let children = sup.children.iter().map(|k| {
+                let (actor, args, address) = self.start(&k.start);
+                let restart = match k.restart { Restart::Always => 0, Restart::OnCrash => 1, Restart::Never => 2 };
+                tree::Child { line: k.loc.line, actor, args, address: address.map(|e| *e), restart }
+            }).collect();
+            self.finish(basic(Head::Unit), stmt(a.loc.line, Op::Plan(self.actors[&a], children)));
+            let (count, per) = sup.limit.unwrap_or((3, 5000));
+            out.sup = Some(Super { strategy: sup.strategy, count: count as usize, per: per as u64 });
+            return out;
+        }
+        let mut slots: HashMap<Key, usize> = a.params.all().iter().enumerate().map(|(i, p)| (Key::Var(*p), i)).collect();
+        let before = slots.len();
+        for (i, s) in a.state.all().iter().enumerate() { slots.insert(Key::State(*s), before + i); }
+        self.top().state = slots.clone();
+        let first = a.state.all().iter().enumerate().map(|(i, s)| {
+            out.state.push(self.ty(s.ty));
+            let value = self.expr(s.first.get().unwrap());
+            stmt(value.line, Op::SetState(before + i, Box::new(value)))
+        }).collect();
+        self.finish(basic(Head::Unit), stmt(0, Op::Block(first)));
+        for h in a.handlers.all() {
+            let f = h.func;
+            let name = crate::syntax::keep(format!("{}.{}", a.name, f.name));
+            let c = self.new_function(name, a.module.file, f.loc.line);
+            let func = c.at;
+            self.stack.push(Context { state: slots.clone(), ..c });
+            f.params.iter().for_each(|p| self.param(*p));
+            let (params, ret) = (self.top().kinds.clone(), self.ty(f.ret));
+            let body = self.block(f.body.get().unwrap());
+            self.finish(f.ret, body);
+            out.handlers.push(Handler { is_down: h.is_down, params, ret, func });
+        }
+        out
+    }
+
+    // ---- expressions
+
+    fn all(&mut self, exprs: &[check::Expr]) -> Vec<Expr> {
+        exprs.iter().map(|e| self.expr(e)).collect()
+    }
+
+    fn part(&mut self, e: &check::Expr) -> Box<Expr> {
+        Box::new(self.expr(e))
+    }
+
+    fn maybe(&mut self, e: &Option<Box<check::Expr>>) -> Option<Box<Expr>> {
+        e.as_ref().map(|e| self.part(e))
+    }
+
+    fn block(&mut self, b: &Block) -> Expr {
+        Expr { ty: self.ty(b.ty), line: b.loc.line, op: Op::Block(self.all(&b.body)) }
+    }
+
+    fn start(&mut self, s: &Start) -> (usize, Vec<Expr>, Option<Box<Expr>>) {
+        (self.actors[&s.actor], self.all(&s.args), self.maybe(&s.address))
+    }
+
+    fn message(&mut self, m: &Message) -> tree::Message {
+        tree::Message { to: self.part(&m.to), actor: self.actors[&m.actor], handler: m.handler, args: self.all(&m.args), time: self.maybe(&m.time) }
+    }
+
+    fn number(&self, n: &Number, t: Ty) -> Op {
+        match (n, self.filled(t).head) {
+            (Number::Float(x), _) => Op::Int(x.to_bits() as i64),
+            (Number::Whole(n), Head::Float) => Op::Int(n.parse::<f64>().unwrap().to_bits() as i64),
+            (Number::Whole(n), Head::Decimal) => Op::Decimal(n.clone()),
+            (n, _) => Op::Int(n.whole().unwrap() as i64),
+        }
+    }
+
+    /// The parts are written in the order they run, as a name has to be there before it
+    /// is read.
+    fn expr(&mut self, e: &check::Expr) -> Expr {
+        let line = e.loc.line;
+        let op = match &e.kind {
+            Kind::Number(n) => self.number(n, e.ty),
+            Kind::Text(s) => Op::Text(s),
+            Kind::Bool(b) => Op::Int(*b as i64),
+            Kind::Nothing => Op::Int(if e.ty.is(Head::Infinity) { i64::MAX } else { 0 }),
+            Kind::Var(v) | Kind::Param(v) => return self.read(Key::Var(*v), v.ty, line),
+            Kind::State(s) => return self.read(Key::State(*s), s.ty, line),
+            Kind::Own => return self.read(Key::Own, e.ty, line),
+            Kind::Global(g) => Op::Global(self.globals[g]),
+            Kind::Func(f, types) => Op::Function(self.instance(*f, types.clone())),
+            Kind::Call(f, types, args) => {
+                let args = self.all(args);
+                Op::Call(self.instance(*f, types.clone()), args)
+            }
+            Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
+            Kind::Builtin(name, args) => self.builtin(name, args),
+            Kind::Make(shape, parts) if shape.def.is_new() => Op::Same(self.part(parts[0].1.as_ref().unwrap())),
+            Kind::Make(shape, parts) => Op::Make(shape.index, parts.iter().map(|(i, value)| {
+                (*i, match value { Some(value) => self.expr(value), None => self.default_of(shape.fields[*i], e.ty, line) })
+            }).collect()),
+            Kind::Field(object, name) => {
+                let t = self.filled(object.ty);
+                let object = self.part(object);
+                match t.head {
+                    Head::Address(_) => Op::Runtime("name", vec![*object]),
+                    Head::Response => Op::Get(object, vec![["status", "url", "body"].iter().position(|n| n == name).unwrap()]),
+                    Head::Def(def) if def.is_new() => Op::Same(object),
+                    _ => Op::Get(object, t.def().unwrap().shapes.all().iter().map(|s| position(s, name)).collect()),
+                }
+            }
+            Kind::With(object, changes) => {
+                let shapes = self.filled(object.ty).def().unwrap();
+                let places = shapes.shapes.all().iter().map(|s| changes.iter().map(|(name, _)| position(s, name)).collect()).collect();
+                let object = self.part(object);
+                Op::With(object, places, changes.iter().map(|(_, value)| self.expr(value)).collect())
+            }
+            Kind::List(items, rest) => Op::List(self.all(items), self.maybe(rest)),
+            Kind::Map(entries) => Op::Map(entries.iter().map(|(k, v)| (self.expr(k), self.expr(v))).collect()),
+            Kind::Tuple(items) => Op::Make(0, self.all(items).into_iter().enumerate().collect()),
+            Kind::Template(parts) => Op::Runtime("template", self.all(parts)),
+            Kind::Binary(op, a, b) => Op::Binary(op, self.part(a), self.part(b)),
+            Kind::Unary("-", value) => Op::Negative(self.part(value)),
+            Kind::Unary(_, value) => Op::Not(self.part(value)),
+            Kind::Widen(value) => match &value.kind {
+                Kind::Number(n) => self.number(n, e.ty),
+                _ => Op::Widen(self.part(value)),
+            },
+            Kind::If(cond, then, other) => {
+                let (cond, then) = (self.part(cond), Box::new(self.block(then)));
+                Op::If(cond, then, other.as_ref().map(|b| Box::new(self.block(b))))
+            }
+            Kind::Match(subjects, arms) => Op::Match(self.all(subjects), self.arms(arms)),
+            Kind::Lambda(params, ret, body) => {
+                let name = self.top().name;
+                return self.inner(name, line, params, ret, |l| l.block(body));
+            }
+            Kind::Try(value, leave) => Op::Try(self.part(value), self.ty(leave)),
+            Kind::Address(r, name) => Op::Address(r.index, self.part(name)),
+            Kind::Registered(r) => Op::Registered(r.index),
+            Kind::Spawn(start, under) => {
+                let (actor, args, address) = self.start(start);
+                Op::Spawn(actor, args, address, self.maybe(under))
+            }
+            Kind::SpawnCall(f, types, args) => {
+                // The arguments are worked out here, and the new task takes them along.
+                let mut body = vec![];
+                let mut given = vec![];
+                for a in args {
+                    let v = Ref::new(Var { name: "argument", ty: a.ty, loc: a.loc, used: true.into() });
+                    let value = self.part(a);
+                    body.push(stmt(line, Op::Let(self.variable(Some(v)), value)));
+                    given.push(v);
+                }
+                let task = self.thunk(f.name, line, |l| {
+                    let args = given.iter().map(|v| l.read(Key::Var(*v), v.ty, line)).collect();
+                    Expr { ty: l.ty(f.ret.fill(&f.type_params, types)), op: Op::Call(l.instance(*f, types.clone()), args), line }
+                });
+                let ty = self.ty(e.ty);
+                body.push(Expr { op: Op::SpawnFunction(Box::new(task), f.name), ty, line });
+                Op::Block(body)
+            }
+            Kind::Send(m) => Op::Send(self.message(m)),
+            Kind::Ask(m) => Op::Ask(self.message(m)),
+            Kind::Receive(arms, after) => {
+                let down = self.ty(basic(Head::Down));
+                let arms = self.arms(arms);
+                let after = after.as_ref().map(|(limit, body)| (self.part(limit), Box::new(self.block(body))));
+                let (limit, body) = after.unzip();
+                Op::Receive(down, arms, limit, body)
+            }
+            Kind::Let(v, value) => {
+                let value = self.part(value);
+                Op::Let(self.variable(*v), value)
+            }
+            Kind::Take(pattern, value) => {
+                let value = self.part(value);
+                Op::Take(self.pattern(pattern), value)
+            }
+            Kind::Return(value) => Op::Return(self.maybe(value)),
+            Kind::Defer(value) => {
+                let name = self.top().name;
+                Op::Defer(Box::new(self.thunk(name, line, |l| l.expr(value))))
+            }
+            Kind::Next(s, value) => {
+                let value = self.part(value);
+                Op::Next(self.top().state[&Key::State(*s)], value)
+            }
+            Kind::Stop => Op::Stop,
+            Kind::Watch { link, who } => Op::Watch(*link, self.part(who)),
+            Kind::Break => Op::Break,
+            Kind::Continue => Op::Continue,
+            Kind::While(cond, body) => Op::While(self.maybe(cond), Box::new(self.block(body))),
+            Kind::For { index, item, over: Over::Range(from, to), body } => {
+                let (from, to) = (self.part(from), self.part(to));
+                let (index, item) = (self.variable(*index), self.variable(*item));
+                Op::Range { index, item, from, to, body: Box::new(self.block(body)) }
+            }
+            Kind::For { index, item, over: Over::Value(over), body } => {
+                let over = self.part(over);
+                let (index, item) = (self.variable(*index), self.variable(*item));
+                Op::Each { index, item, over, body: Box::new(self.block(body)) }
+            }
+        };
+        Expr { op, ty: self.ty(e.ty), line }
+    }
+
+    fn builtin(&mut self, name: Str, args: &[check::Expr]) -> Op {
+        if let ("index", [object, check::Expr { kind: Kind::Number(n), .. }]) = (name, args) {
+            if object.ty.is(Head::Tuple) { return Op::Get(self.part(object), vec![n.whole().unwrap() as usize]) }
+        }
+        let args = self.all(args);
+        match name {
+            "Some" | "Ok" => Op::Make(0, args.into_iter().enumerate().collect()),
+            "None" | "Err" => Op::Make(1, args.into_iter().enumerate().collect()),
+            _ => Op::Runtime(name, args),
+        }
+    }
+
+    fn arms(&mut self, arms: &[check::Arm]) -> Vec<tree::Arm> {
+        arms.iter().map(|a| tree::Arm {
+            patterns: a.patterns.iter().map(|p| self.pattern(p)).collect(),
+            when: a.when.as_ref().map(|w| self.expr(w)),
+            body: self.block(&a.body),
+        }).collect()
+    }
+
+    fn pattern(&mut self, p: &check::Pattern) -> tree::Pattern {
+        use check::Pattern as P;
+        let all = |l: &mut Self, list: &[P]| list.iter().map(|p| l.pattern(p)).collect();
+        let literal = |ty, op| tree::Pattern::Same(Box::new(Expr { op, ty, line: 0 }));
+        match p {
+            P::Any => tree::Pattern::Any,
+            P::Bind(v) => tree::Pattern::Bind(self.declare(Key::Var(*v), v.ty)),
+            P::Number(n, t) => literal(self.ty(t), self.number(n, t)),
+            P::Text(s) => literal(self.ty(basic(Head::Text)), Op::Text(s)),
+            P::Bool(b) => literal(self.ty(basic(Head::Bool)), Op::Int(*b as i64)),
+            P::Tuple(t, parts) => tree::Pattern::Shape(self.ty(t), 0, all(self, parts)),
+            P::List(items, rest) => {
+                let items = all(self, items);
+                tree::Pattern::Items(items, rest.as_ref().map(|r| Box::new(self.pattern(r))))
+            }
+            P::Shape(s) if s.shape.is_some_and(|s| s.def.is_new()) => self.pattern(&s.parts[0]),
+            P::Shape(s) => {
+                let index = s.shape.map_or(matches!(s.name, "None" | "Err") as usize, |s| s.index);
+                tree::Pattern::Shape(self.ty(s.ty), index, all(self, &s.parts))
+            }
+        }
+    }
+}
+
+fn is_huge(t: Ty) -> bool {
+    fn count(t: Ty, left: &mut usize) {
+        if *left == 0 { return }
+        *left -= 1;
+        t.now().args.iter().for_each(|a| count(a, left));
+    }
+    let mut left = LARGEST;
+    count(t, &mut left);
+    left == 0
+}
+
+/// Any function: they all have one form.
+fn of_function() -> Ty {
+    basic(Head::Function)
+}

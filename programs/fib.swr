@@ -1,0 +1,11 @@
+fn fib(n: Int) Int do
+  if n < 2 do
+    n
+  else
+    fib(n - 1) + fib(n - 2)
+  end
+end
+
+fn main() do
+  print(fib(38))
+end

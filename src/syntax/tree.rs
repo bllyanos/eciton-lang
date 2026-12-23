@@ -1,0 +1,279 @@
+use super::{Loc, Str};
+
+/// Any part of the tree that has a place in the file.
+pub struct Node {
+    pub loc: Loc,
+    pub kind: Kind,
+}
+
+pub type N = &'static Node;
+pub type Body = Vec<N>;
+
+/// One file.
+pub struct Program {
+    pub body: Body,
+}
+
+/// A type as it is written. Functions are called Function, with the result last;
+/// (A, B) is called Tuple.
+#[derive(Clone)]
+pub struct Type {
+    pub name: Str,
+    pub args: Vec<Type>,
+}
+
+pub enum Kind {
+    // ---- declarations
+    Import(Str),
+    Fn(Fn),
+    Extern(Fn),
+    Type(TypeDecl),
+    Alias(Alias),
+    Registry(Str, Option<Type>),
+    Server(Server),
+    Supervisor(Supervisor),
+    Test(Str, Body),
+
+    // ---- statements
+    Let(Let),
+    /// Changes something, which swarm does not have. The checker says so.
+    Assign(N, N),
+    Return(Option<N>),
+    Defer(N),
+    Next(Str, N),
+    Stop,
+    Monitor(N),
+    Link(N),
+    Tell { target: N, message: N, delay: Option<N> },
+    Break,
+    Continue,
+    While(N, Body),
+    For { index: Option<Str>, name: Str, over: N, body: Body },
+
+    // ---- expressions
+    Name(Str),
+    Number(Number),
+    Text(Str),
+    Template(Vec<N>),
+    Bool(bool),
+    None,
+    List(Vec<N>, Option<N>),
+    Map(Vec<(N, N)>),
+    Tuple(Vec<N>),
+    /// `elsif` is an If in the last part.
+    If(N, Body, Option<Body>),
+    Match(N, Vec<Arm>),
+    Receive(Vec<Arm>, Option<(N, Body)>),
+    /// Has a Block as its body, or one expression.
+    Lambda(Vec<Str>, N),
+    Block(Body),
+    Binary(Str, N, N),
+    Unary(Str, N),
+    Range(N, N),
+    Pipe(N, N),
+    Ask { target: N, message: N, limit: Option<N> },
+    Spawn { value: N, address: Option<N>, under: Option<N> },
+    Call(N, Vec<N>),
+    /// Makes a value by the names of its fields.
+    Construct(Str, Vec<Arg>),
+    MethodCall(N, Str, Vec<N>),
+    /// `shapes.Point(x: 1)`
+    NamedCall(N, Str, Vec<Arg>),
+    Field(N, Str),
+    Index(N, N),
+    /// `value?`
+    Try(N),
+    /// `value with (...)`
+    With(N, Vec<Arg>),
+    /// The only thing in a function with versions: takes the first one that fits.
+    Versions(Str, Vec<Version>),
+}
+
+#[derive(Clone)]
+pub struct Fn {
+    pub loc: Loc,
+    pub name: Str,
+    pub is_pub: bool,
+    pub type_params: Vec<TypeParam>,
+    pub params: Vec<Param>,
+    pub ret: Option<Type>,
+    pub when: Option<N>, // only before versions are joined
+    pub body: Body,
+    pub no_body: bool, // a line that only holds types
+}
+
+#[derive(Clone)]
+pub struct TypeParam {
+    pub name: Str,
+    pub bounds: Vec<Str>,
+}
+
+#[derive(Clone)]
+pub struct Param {
+    pub loc: Option<Loc>,
+    pub name: Str,
+    pub ann: Option<Type>,
+    pub pattern: Option<Pattern>, // only before versions are joined
+}
+
+pub struct Version {
+    pub loc: Loc,
+    pub patterns: Vec<Pattern>,
+    pub when: Option<N>,
+    pub body: Body,
+}
+
+/// A struct has one shape with its own name. So has a newtype, with the field `value`.
+pub struct TypeDecl {
+    pub form: TypeForm,
+    pub name: Str,
+    pub is_pub: bool,
+    pub params: Vec<TypeParam>,
+    pub shapes: Vec<Shape>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TypeForm {
+    Struct,
+    Shapes,
+    New,
+}
+
+pub struct Shape {
+    pub name: Str,
+    pub fields: Vec<FieldDecl>,
+}
+
+pub struct FieldDecl {
+    pub name: Str,
+    pub ann: Option<Type>,
+    pub default: Option<N>,
+}
+
+pub struct Alias {
+    pub name: Str,
+    pub is_pub: bool,
+    pub params: Vec<TypeParam>,
+    pub to: Type,
+}
+
+pub struct Server {
+    pub name: Str,
+    pub is_pub: bool,
+    pub params: Vec<Param>,
+    pub state: Vec<StateVar>,
+    pub handlers: Vec<Handler>,
+}
+
+pub struct StateVar {
+    pub loc: Loc,
+    pub name: Str,
+    pub ann: Option<Type>,
+    pub value: N,
+}
+
+pub struct Handler {
+    pub is_call: bool,
+    pub f: Fn,
+}
+
+pub struct Supervisor {
+    pub name: Str,
+    pub is_pub: bool,
+    pub params: Vec<Param>,
+    pub strategy: Str, // one, all or rest
+    pub limit: Option<(i64, i64)>, // so many restarts in so many milliseconds
+    pub children: Vec<Child>,
+}
+
+pub struct Child {
+    pub loc: Loc,
+    pub value: N, // a Call
+    pub address: Option<N>,
+    pub restart: Restart,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Restart {
+    Always,
+    OnCrash,
+    Never,
+}
+
+/// Gives names a value, or takes one apart if there is a pattern.
+pub struct Let {
+    pub names: Vec<Str>,
+    pub implicit: bool, // `x = 1`, without a type
+    pub ann: Option<Type>,
+    pub pattern: Option<Pattern>,
+    pub value: N,
+}
+
+pub struct Arm {
+    pub pattern: Pattern,
+    pub when: Option<N>,
+    pub body: Body,
+}
+
+pub struct Arg {
+    pub name: Option<Str>,
+    pub value: N,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Number {
+    /// The digits, as many as there are.
+    Whole(String),
+    Float(f64),
+}
+
+impl Number {
+    pub fn negative(&self) -> Number {
+        match self {
+            Number::Whole(n) if n == "0" => self.clone(),
+            Number::Whole(n) => Number::Whole(n.strip_prefix('-').map_or_else(|| format!("-{n}"), str::to_string)),
+            Number::Float(x) => Number::Float(-x),
+        }
+    }
+
+    /// The whole number, if it is not larger than any type.
+    pub fn whole(&self) -> Option<i128> {
+        match self { Number::Whole(n) => n.parse().ok(), Number::Float(_) => None }
+    }
+}
+
+#[derive(Clone)]
+pub struct Pattern {
+    pub loc: Loc,
+    pub kind: PatternKind,
+}
+
+#[derive(Clone)]
+pub enum PatternKind {
+    Any,
+    Bind(Str),
+    Number(Number),
+    Text(Str),
+    Bool(bool),
+    /// Has args in order, or fields by name. Open means that `..` leaves out the others.
+    Shape { name: Str, args: Vec<Pattern>, fields: Vec<(Str, Pattern)>, open: bool },
+    List(Vec<Pattern>, Option<Box<Pattern>>),
+    Tuple(Vec<Pattern>),
+}
+
+impl Pattern {
+    fn parts(&self) -> Vec<&Pattern> {
+        match &self.kind {
+            PatternKind::Shape { args, fields, .. } => args.iter().chain(fields.iter().map(|f| &f.1)).collect(),
+            PatternKind::Tuple(items) => items.iter().collect(),
+            PatternKind::List(items, rest) => items.iter().chain(rest.as_deref()).collect(),
+            _ => vec![],
+        }
+    }
+
+    /// Calls f for every name that this gives to a part of the value.
+    pub fn each_name(&self, f: &mut dyn FnMut(Str, Loc)) {
+        if let PatternKind::Bind(name) = self.kind { f(name, self.loc) }
+        self.parts().into_iter().for_each(|p| p.each_name(f));
+    }
+}

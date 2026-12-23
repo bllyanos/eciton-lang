@@ -1,0 +1,110 @@
+# The part of the standard library that is written in swarm. Whatever calls a
+# function of the program stands here, so it takes turns and can crash like the
+# rest. Lists grow in place as long as nobody else holds them.
+
+pub fn map[A, B](list: List[A], f: fn(A) B) List[B], do: map_from(list, f, 0, [])
+
+fn map_from[A, B](list: List[A], f: fn(A) B, i: Int, done: List[B]) List[B] do
+  if i == length(list) do
+    done
+  else
+    map_from(list, f, i + 1, append(done, f(list[i])))
+  end
+end
+
+pub fn filter[A](list: List[A], f: fn(A) Bool) List[A], do: filter_from(list, f, 0, [])
+
+fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] do
+  if i == length(list) do
+    return done
+  end
+  item = list[i]
+  if f(item) do
+    filter_from(list, f, i + 1, append(done, item))
+  else
+    filter_from(list, f, i + 1, done)
+  end
+end
+
+pub fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B, do: reduce_from(list, first, f, 0)
+
+fn reduce_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int) B do
+  if i == length(list) do
+    value
+  else
+    reduce_from(list, f(value, list[i]), f, i + 1)
+  end
+end
+
+pub fn for_each[A](list: List[A], f: fn(A)) do
+  for item in list do
+    f(item)
+  end
+end
+
+pub fn enumerate[A](list: List[A]) List[(Int, A)], do: enumerate_from(list, 0, [])
+
+fn enumerate_from[A](list: List[A], i: Int, done: List[(Int, A)]) List[(Int, A)] do
+  if i == length(list) do
+    done
+  else
+    enumerate_from(list, i + 1, append(done, (i, list[i])))
+  end
+end
+
+pub fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A], do: sort_with(list, map(list, f))
+
+pub fn dict[K, V](pairs: List[(K, V)]) Map[K, V], do: dict_from(pairs, 0, {})
+
+fn dict_from[K, V](pairs: List[(K, V)], i: Int, done: Map[K, V]) Map[K, V] do
+  if i == length(pairs) do
+    done
+  else
+    key, value = pairs[i]
+    dict_from(pairs, i + 1, put(done, key, value))
+  end
+end
+
+pub fn is_some[A](option: Option[A]) Bool
+pub fn is_some(Some(_)), do: true
+pub fn is_some(None), do: false
+
+pub fn is_none[A](option: Option[A]) Bool
+pub fn is_none(Some(_)), do: false
+pub fn is_none(None), do: true
+
+pub fn is_ok[A, B](result: Result[A, B]) Bool
+pub fn is_ok(Ok(_)), do: true
+pub fn is_ok(Err(_)), do: false
+
+pub fn is_err[A, B](result: Result[A, B]) Bool
+pub fn is_err(Ok(_)), do: false
+pub fn is_err(Err(_)), do: true
+
+pub fn unwrap_err[A, B](result: Result[A, B]) B
+pub fn unwrap_err(Err(error)), do: error
+pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
+
+pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
+pub fn map_err(Ok(value), _), do: Ok(value)
+pub fn map_err(Err(error), f), do: Err(f(error))
+
+pub fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
+pub fn ok_or(Some(value), _), do: Ok(value)
+pub fn ok_or(None, error), do: Err(error)
+
+pub fn unwrap_option[A](option: Option[A]) A
+pub fn unwrap_option(Some(value)), do: value
+pub fn unwrap_option(None), do: panic("called unwrap on None")
+
+pub fn unwrap_result[A, B](result: Result[A, B]) A
+pub fn unwrap_result(Ok(value)), do: value
+pub fn unwrap_result(other), do: panic("called unwrap on #{other}")
+
+pub fn unwrap_or_option[A](option: Option[A], other: A) A
+pub fn unwrap_or_option(Some(value), _), do: value
+pub fn unwrap_or_option(None, other), do: other
+
+pub fn unwrap_or_result[A, B](result: Result[A, B], other: A) A
+pub fn unwrap_or_result(Ok(value), _), do: value
+pub fn unwrap_or_result(Err(_), other), do: other

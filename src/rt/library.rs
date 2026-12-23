@@ -1,0 +1,535 @@
+//! What compiled code calls. Everything is a word. Unless it says otherwise, a
+//! function leaves its arguments with the caller and gives a value of its own.
+
+use crate::rt::actors::{self, crash, Place, Plan, Restart};
+use crate::rt::decimal::Decimal;
+use crate::rt::heap::*;
+use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
+use crate::rt::{list, map, text, world};
+use std::cmp::Ordering;
+
+fn words(p: i64, n: i64) -> &'static [i64] {
+    if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p as *const i64, n as usize) } }
+}
+
+fn float(w: i64) -> f64 {
+    f64::from_bits(w as u64)
+}
+
+fn of_float(x: f64) -> i64 {
+    x.to_bits() as i64
+}
+
+// ---- numbers
+
+fn limits(t: usize) -> (i128, i128) {
+    match ty(t).form {
+        Form::Sized { bits, signed: false, .. } => (0, (1 << bits) - 1),
+        Form::Sized { bits, .. } => (-(1 << (bits - 1)), (1 << (bits - 1)) - 1),
+        _ => (i64::MIN as i128, i64::MAX as i128),
+    }
+}
+
+/// The number that a word stands for.
+fn whole(w: i64, t: usize) -> i128 {
+    if let Form::Sized { signed: false, .. } = ty(t).form { w as u64 as i128 } else { w as i128 }
+}
+
+fn too_big(n: &str, t: usize) -> ! {
+    let Form::Sized { name, bits, .. } = &ty(t).form else { crash(format!("{n} does not fit in an Int, which has 64 bits")) };
+    let (low, high) = limits(t);
+    crash(format!("{n} does not fit in {} {name}, which goes from {low} to {high}", if *bits == 8 { "a" } else { "an" }))
+}
+
+fn fit(n: i128, t: usize) -> i64 {
+    let (low, high) = limits(t);
+    if n < low || n > high { too_big(&n.to_string(), t) }
+    n as i64
+}
+
+/// Something went wrong with a whole number: says what.
+extern "C" fn bad_number(op: i64, a: i64, b: i64, t: i64) -> i64 {
+    let t = base(t as usize);
+    let (x, y) = (whole(a, t), whole(b, t));
+    let n = match op as u8 {
+        b'+' => x + y,
+        b'-' => x - y,
+        b'*' => match x.checked_mul(y) {
+            Some(n) => n,
+            None => too_big(&(x as u128 * y as u128).to_string(), t),
+        },
+        _ if y == 0 => crash("division by zero"),
+        b'/' => x / y,
+        _ => x % y,
+    };
+    fit(n, t)
+}
+
+extern "C" fn no_division() -> i64 {
+    crash("division by zero")
+}
+
+extern "C" fn float_rest(a: i64, b: i64) -> i64 {
+    of_float(float(a) % float(b))
+}
+
+extern "C" fn decimal(op: i64, a: i64, b: i64) -> i64 {
+    let (a, b) = (Decimal::read(a), Decimal::read(b));
+    if matches!(op as u8, b'/' | b'%') && b.is_zero() { crash("division by zero") }
+    match op as u8 { b'+' => a.add(&b), b'-' => a.add(&b.neg()), b'*' => a.mul(&b), b'/' => a.div(&b), _ => a.rem(&b) }.write()
+}
+
+extern "C" fn decimal_negative(a: i64) -> i64 {
+    Decimal::read(a).neg().write()
+}
+
+extern "C" fn decimal_of(w: i64, t: i64) -> i64 {
+    Decimal::parse(&shown(w, base(t as usize), false)).unwrap().write()
+}
+
+fn to_int(x: f64) -> i64 {
+    if !x.is_finite() { crash(format!("{} has no whole number", { let mut s = String::new(); values::show_float(x, &mut s); s })) }
+    let x = x.trunc();
+    if !(-9223372036854775808.0..9223372036854775808.0).contains(&x) { too_big(&format!("{x:.0}"), 0) }
+    x as i64
+}
+
+fn decimal_to_int(d: Decimal) -> i64 {
+    let s = d.whole().show();
+    s.parse().unwrap_or_else(|_| too_big(&s, 0))
+}
+
+fn code(o: Option<Ordering>) -> i64 {
+    o.map_or(2, |o| o as i64)
+}
+
+extern "C" fn equals(a: i64, b: i64, t: i64) -> i64 {
+    equal(a, b, t as usize) as i64
+}
+
+/// -1, 0 or 1, and 2 for nan, which is in no order.
+extern "C" fn compares(a: i64, b: i64, t: i64) -> i64 {
+    code(compare(a, b, t as usize))
+}
+
+/// An Int and a Float, by value.
+extern "C" fn compares_mixed(a: i64, b: i64) -> i64 {
+    let b = float(b);
+    if b.is_nan() { return 2 }
+    if b >= 9223372036854775808.0 { return -1 }
+    if b < -9223372036854775808.0 { return 1 }
+    code(Some(a.cmp(&(b.trunc() as i64)).then_with(|| 0.0.partial_cmp(&b.fract()).unwrap())))
+}
+
+fn add(a: i64, b: i64, t: usize) -> i64 {
+    match ty(t).form {
+        Form::Float => of_float(float(a) + float(b)),
+        Form::Decimal => Decimal::read(a).add(&Decimal::read(b)).write(),
+        _ => fit(whole(a, t) + whole(b, t), t),
+    }
+}
+
+// ---- values with parts
+
+extern "C" fn make(n: i64, t: i64, tag: i64) -> i64 {
+    new(Kind::Parts, t as usize, tag as usize, n as usize * 8)
+}
+
+extern "C" fn list_of(t: i64, p: i64, n: i64) -> i64 {
+    list::make(t as usize, words(p, n))
+}
+
+extern "C" fn no_item(i: i64, len: i64) -> i64 {
+    crash(format!("index {i} is out of range (length {len})"))
+}
+
+extern "C" fn new_map(t: i64, n: i64) -> i64 {
+    map::empty(t as usize, n as usize)
+}
+
+/// The value stays with the map.
+extern "C" fn at_key(w: i64, key: i64, t: i64) -> i64 {
+    map::find(w, key).unwrap_or_else(|| crash(format!("there is no {} in this map", shown(key, t as usize, true))))
+}
+
+extern "C" fn key_at(w: i64, i: i64) -> i64 {
+    word(w, 4 + i as usize * 3)
+}
+
+extern "C" fn value_at(w: i64, i: i64) -> i64 {
+    word(w, 5 + i as usize * 3)
+}
+
+// ---- text
+
+extern "C" fn template(p: i64, types: i64, n: i64) -> i64 {
+    let mut out = String::new();
+    for (v, t) in words(p, n).iter().zip(words(types, n)) { show(*v, *t as usize, false, &mut out) }
+    text::make(&out)
+}
+
+extern "C" fn print(p: i64, types: i64, n: i64) -> i64 {
+    let mut out = String::new();
+    for (i, (v, t)) in words(p, n).iter().zip(words(types, n)).enumerate() {
+        if i > 0 { out.push(' ') }
+        show(*v, *t as usize, false, &mut out);
+    }
+    actors::print(&out);
+    0
+}
+
+// ---- actors
+
+extern "C" fn turn() -> i64 {
+    actors::turn();
+    0
+}
+
+extern "C" fn overflow() -> i64 {
+    crash("stack overflow")
+}
+
+extern "C" fn no_branch() -> i64 {
+    crash("no branch fits, which the checker should have found")
+}
+
+extern "C" fn stop() -> i64 {
+    actors::stop()
+}
+
+extern "C" fn next_state(i: i64, v: i64) -> i64 {
+    actors::next_state(i, v);
+    0
+}
+
+extern "C" fn global(i: i64) -> i64 {
+    actors::world().globals[i as usize]
+}
+
+extern "C" fn set_global(i: i64, v: i64) -> i64 {
+    actors::set_global(i as usize, v);
+    0
+}
+
+extern "C" fn later_mark() -> i64 {
+    actors::later_mark() as i64
+}
+
+extern "C" fn put_off(f: i64) -> i64 {
+    actors::put_off(f);
+    0
+}
+
+extern "C" fn run_later(mark: i64) -> i64 {
+    actors::run_later(mark as usize);
+    0
+}
+
+extern "C" fn own_address() -> i64 {
+    actors::own_address()
+}
+
+/// Takes the name.
+extern "C" fn address(reg: i64, name: i64) -> i64 {
+    actors::address_at(reg, name)
+}
+
+extern "C" fn registered(reg: i64, t: i64) -> i64 {
+    list::make(t as usize, &actors::registered(reg as usize))
+}
+
+extern "C" fn plan(spec: i64, p: i64, n: i64) -> i64 {
+    Box::into_raw(Box::new(actors::plan(spec as usize, words(p, n)))) as i64
+}
+
+fn place(at: i64) -> Option<Place> {
+    if at == 0 { None } else { actors::place(at) }
+}
+
+extern "C" fn plan_child(plan: i64, child: i64, at: i64, restart: i64) -> i64 {
+    let (plan, child) = unsafe { (&mut *(plan as *mut Plan), Box::from_raw(child as *mut Plan)) };
+    let restart = [Restart::Always, Restart::OnCrash, Restart::Never][restart as usize];
+    plan.children.push((*child, place(at), restart));
+    0
+}
+
+/// Takes the plan.
+extern "C" fn spawn(plan: i64, at: i64, under: i64) -> i64 {
+    let plan = unsafe { Box::from_raw(plan as *mut Plan) };
+    actors::spawn(*plan, place(at), (under != 0).then_some(under))
+}
+
+/// Takes the function.
+extern "C" fn spawn_function(f: i64, name: i64) -> i64 {
+    actors::spawn_function(f, text::str(name))
+}
+
+extern "C" fn send(to: i64, spec: i64, tag: i64, p: i64, n: i64, delay: i64) -> i64 {
+    actors::send(to, spec as usize, tag as usize, words(p, n), delay);
+    0
+}
+
+/// The limit is below zero if there is none of its own.
+extern "C" fn ask(to: i64, spec: i64, tag: i64, p: i64, n: i64, limit: i64) -> i64 {
+    actors::ask(to, spec as usize, tag as usize, words(p, n), (limit >= 0).then_some(limit))
+}
+
+extern "C" fn watch(at: i64, link: i64) -> i64 {
+    actors::watch(at, link != 0);
+    0
+}
+
+extern "C" fn receive(limit: i64) -> i64 {
+    actors::receive(limit)
+}
+
+// ---- the standard library
+
+/// Up to three arguments, the type of the result, and the type of the first argument.
+type Std = extern "C" fn(i64, i64, i64, i64, i64) -> i64;
+
+/// Some, or Ok, with a value that it takes; or None.
+fn option(v: Option<i64>, t: i64) -> i64 {
+    let Some(v) = v else { return 2 };
+    let w = make(1, t, 0);
+    set(w, 0, v);
+    w
+}
+
+fn result(v: Result<i64, String>, t: i64) -> i64 {
+    let (tag, v) = match v { Ok(v) => (0, v), Err(e) => (1, text::make(&e)) };
+    let w = make(1, t, tag);
+    set(w, 0, v);
+    w
+}
+
+fn kept(v: i64, t: usize) -> i64 {
+    if ty(t).counted { keep(v) } else { v }
+}
+
+fn or_crash<T>(r: Result<T, String>) -> T {
+    r.unwrap_or_else(|e| crash(e))
+}
+
+fn blank(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+fn texts<'a>(parts: impl Iterator<Item = &'a str>, t: i64) -> i64 {
+    list::make(t as usize, &parts.map(text::make).collect::<Vec<_>>())
+}
+
+macro_rules! library {
+    ($($name:literal ($a:pat, $b:pat, $c:pat, $r:pat, $t:pat) $body:block)*) => {
+        /// The functions that are written here and not in swarm, by their name.
+        pub fn find(name: &str) -> Option<Std> {
+            match name {
+                $($name => {
+                    extern "C" fn f($a: i64, $b: i64, $c: i64, $r: i64, $t: i64) -> i64 $body
+                    Some(f)
+                })*
+                _ => None,
+            }
+        }
+    };
+}
+
+library! {
+    "str" (v, _, _, _, t) { text::make(&shown(v, t as usize, false)) }
+    "assert" (ok, _, _, _, _) { if ok == 0 { crash("assertion failed") } 0 }
+    "assert_equal" (a, b, _, _, t) {
+        let t = t as usize;
+        if !equal(a, b, t) { crash(format!("expected {}, got {}", shown(b, t, true), shown(a, t, true))) }
+        0
+    }
+    "panic" (v, _, _, _, t) { crash(shown(v, t as usize, false)) }
+
+    "to_float" (v, _, _, _, t) {
+        let t = t as usize;
+        of_float(match ty(t).form {
+            Form::Float => float(v),
+            Form::Decimal => Decimal::read(v).show().parse().unwrap(),
+            _ => whole(v, t) as f64,
+        })
+    }
+    "to_int" (v, _, _, _, t) {
+        let t = t as usize;
+        match ty(t).form {
+            Form::Float => to_int(float(v)),
+            Form::Decimal => decimal_to_int(Decimal::read(v)),
+            _ => fit(whole(v, t), 0),
+        }
+    }
+    "round" (v, _, _, _, t) {
+        match ty(t as usize).form {
+            Form::Float => {
+                let (x, down) = (float(v), float(v).floor());
+                to_int(if x - down >= 0.5 { down + 1.0 } else { down })
+            }
+            Form::Decimal => decimal_to_int(Decimal::read(v).round()),
+            _ => v,
+        }
+    }
+    "sqrt" (v, _, _, _, _) { of_float(float(v).sqrt()) }
+    "parse_int" (s, _, _, r, _) {
+        let s = text::str(s).trim_matches(blank);
+        let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) { return option(None, r) }
+        option(Some(s.parse().unwrap_or_else(|_| too_big(&Decimal::parse(s).unwrap().show(), 0))), r)
+    }
+    "abs" (v, _, _, _, t) {
+        let t = t as usize;
+        match ty(t).form {
+            Form::Float => of_float(float(v).abs()),
+            Form::Decimal => Decimal::read(v).abs().write(),
+            _ => fit(whole(v, t).abs(), t),
+        }
+    }
+    "min" (a, b, _, _, t) { kept(if compare(a, b, t as usize) == Some(Ordering::Greater) { b } else { a }, t as usize) }
+    "max" (a, b, _, _, t) { kept(if compare(a, b, t as usize) == Some(Ordering::Less) { b } else { a }, t as usize) }
+    "Decimal" (v, _, _, _, t) {
+        if let Form::Text = ty(t as usize).form {
+            let s = text::str(v);
+            return Decimal::parse(s).unwrap_or_else(|| {
+                let mut q = String::new();
+                quote(s, &mut q);
+                crash(format!("{q} is no decimal number"))
+            }).write();
+        }
+        decimal_of(v, t)
+    }
+    "size" (v, _, _, r, t) { fit(whole(v, t as usize), r as usize) }
+
+    "length" (v, _, _, _, t) {
+        match ty(t as usize).form {
+            Form::Text => text::str(v).chars().count() as i64,
+            Form::Map(..) => map::len(v),
+            _ => word(v, list::LEN),
+        }
+    }
+    "is_empty" (v, _, _, _, t) {
+        (match ty(t as usize).form {
+            Form::Text => text::str(v).is_empty(),
+            Form::Map(..) => map::len(v) == 0,
+            _ => word(v, list::LEN) == 0,
+        }) as i64
+    }
+    "range" (a, b, _, r, _) {
+        if b.saturating_sub(a) > 1 << 32 { crash("this range is too long for a list") }
+        list::make(r as usize, &(a..=b).collect::<Vec<_>>())
+    }
+    "sum" (l, _, _, r, _) {
+        let r = r as usize;
+        let zero = if let Form::Decimal = ty(r).form { Decimal::parse("0").unwrap().write() } else { 0 }; // also 0.0
+        list::items(l).iter().fold(zero, |sum, x| {
+            let next = add(sum, *x, r);
+            if ty(r).counted { release(sum) }
+            next
+        })
+    }
+    "sort" (l, _, _, r, _) {
+        let item = list::item_type(r as usize);
+        let mut all = list::items(l).to_vec();
+        all.sort_by(|a, b| compare(*a, *b, item).unwrap_or(Ordering::Equal));
+        list::of(r as usize, &all)
+    }
+    "sort_with" (l, keys, _, r, _) {
+        let item = list::item_type(head(keys).ty as usize);
+        let mut all: Vec<(i64, i64)> = list::items(keys).iter().copied().zip(list::items(l).iter().copied()).collect();
+        all.sort_by(|a, b| compare(a.0, b.0, item).unwrap_or(Ordering::Equal));
+        list::of(r as usize, &all.iter().map(|p| p.1).collect::<Vec<_>>())
+    }
+    "reverse" (l, _, _, r, _) { list::of(r as usize, &list::items(l).iter().rev().copied().collect::<Vec<_>>()) }
+    "contains" (l, x, _, _, t) {
+        match ty(t as usize).form {
+            Form::Text => text::str(l).contains(text::str(x)) as i64,
+            _ => list::items(l).iter().any(|y| equal(x, *y, list::item_type(t as usize))) as i64,
+        }
+    }
+    "get" (l, key, _, r, t) {
+        let item = shapes(r as usize)[0].fields[0].1;
+        let found = match ty(t as usize).form {
+            Form::Map(..) => map::find(l, key),
+            _ => usize::try_from(key).ok().and_then(|i| list::items(l).get(i)).copied(),
+        };
+        option(found.map(|v| kept(v, item)), r)
+    }
+    "has_key" (m, key, _, _, _) { map::find(m, key).is_some() as i64 }
+    "keys" (m, _, _, r, _) { list::of(r as usize, &map::entries(m).map(|e| e.0).collect::<Vec<_>>()) }
+    "values" (m, _, _, r, _) { list::of(r as usize, &map::entries(m).map(|e| e.1).collect::<Vec<_>>()) }
+
+    "join" (l, sep, _, _, t) {
+        let item = list::item_type(t as usize);
+        let mut out = String::new();
+        for (i, x) in list::items(l).iter().enumerate() {
+            if i > 0 { out.push_str(text::str(sep)) }
+            show(*x, item, false, &mut out);
+        }
+        text::make(&out)
+    }
+    "split" (s, sep, _, r, _) {
+        let (s, sep) = (text::str(s), text::str(sep));
+        if sep.is_empty() { return texts(s.char_indices().map(|(i, c)| &s[i..i + c.len_utf8()]), r) }
+        texts(s.split(sep), r)
+    }
+    "chars" (s, _, _, r, _) {
+        let s = text::str(s);
+        texts(s.char_indices().map(|(i, c)| &s[i..i + c.len_utf8()]), r)
+    }
+    "trim" (s, _, _, _, _) { text::make(text::str(s).trim_matches(blank)) }
+    "replace" (s, old, by, _, _) { text::make(&text::str(s).replace(text::str(old), text::str(by))) }
+    "starts_with" (s, start, _, _, _) { text::str(s).starts_with(text::str(start)) as i64 }
+    "upper" (s, _, _, _, _) { text::make(&text::str(s).to_uppercase()) }
+    "lower" (s, _, _, _, _) { text::make(&text::str(s).to_lowercase()) }
+    "bytes" (s, _, _, r, _) { list::make(r as usize, &text::str(s).bytes().map(i64::from).collect::<Vec<_>>()) }
+    "from_bytes" (l, _, _, _, _) {
+        let bytes: Vec<u8> = list::items(l).iter().map(|b| *b as u8).collect();
+        text::make(std::str::from_utf8(&bytes).unwrap_or_else(|_| crash("these bytes are no text in UTF-8")))
+    }
+
+    "sleep" (ms, _, _, _, _) { actors::sleep(ms); 0 }
+    "alive" (who, _, _, _, _) { actors::alive(who) as i64 }
+    "name" (who, _, _, _, _) { keep(word(who, 2)) }
+
+    "http_get" (url, _, _, r, _) {
+        let s = text::str(url);
+        if !s.starts_with("http://") && !s.starts_with("https://") {
+            crash(format!("cannot fetch {s}: it has to start with http:// or https://"))
+        }
+        let (status, body) = or_crash(actors::fetch(s));
+        let w = make(3, r, 0);
+        set(w, 0, status);
+        set(w, 1, keep(url));
+        set(w, 2, text::make(&body));
+        w
+    }
+    "open" (path, _, _, r, _) {
+        let file = world::open(text::str(path)).map(|i| {
+            actors::owns_file(i);
+            let w = new(Kind::File, shapes(r as usize)[0].fields[0].1, 0, 8);
+            set(w, 0, i);
+            w
+        });
+        result(file, r)
+    }
+    "read_all" (f, _, _, _, _) { text::make(&or_crash(world::read_all(word(f, 0)))) }
+    "read_line" (f, _, _, r, _) { option(or_crash(world::read_line(word(f, 0))).map(|s| text::make(&s)), r) }
+    "write_line" (f, line, _, _, _) { or_crash(world::write_line(word(f, 0), text::str(line))); 0 }
+    "close" (f, _, _, _, _) { or_crash(world::close(word(f, 0))); 0 }
+}
+
+/// Name, address, and how many words it takes. All give one back.
+pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
+    macro_rules! table { ($($f:path, $n:literal;)*) => { vec![$((stringify!($f), $f as *const u8, $n)),*] } }
+    table! {
+        turn, 0; overflow, 0; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
+        values::destroy, 1; values::unique, 1; make, 3; equals, 3; compares, 3; compares_mixed, 2;
+        bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
+        text::concat, 2; template, 3; print, 3;
+        list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
+        new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
+        next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
+        own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 3; spawn_function, 2;
+        send, 6; ask, 6; watch, 2; receive, 1;
+    }
+}

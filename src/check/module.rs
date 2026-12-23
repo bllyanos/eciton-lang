@@ -1,0 +1,114 @@
+use super::tree::Module;
+use super::types::Ref;
+use super::Project;
+use crate::syntax::{self, keep, Kind, Loc, Str};
+use std::cell::Cell;
+use std::collections::HashMap;
+
+/// A mistake or a warning, with the file it is in: its path from the project root.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Problem {
+    pub file: Str,
+    pub error: syntax::Error,
+}
+
+/// Finds and reads files. Modules end up in the order they depend on each other.
+pub struct Loader<'a> {
+    project: &'a Project,
+    modules: HashMap<String, Ref<Module>>,
+    path: Vec<String>,
+    pub order: Vec<Ref<Module>>,
+}
+
+fn fail<T>(file: Str, loc: Loc, message: String) -> Result<T, Problem> {
+    Err(Problem { file, error: syntax::Error { loc, message } })
+}
+
+fn last_part(base: &str) -> &str {
+    base.rsplit('/').next().unwrap()
+}
+
+pub fn read(base: &str, code: Str) -> Result<Module, Problem> {
+    let file = keep(format!("{base}.swr"));
+    let program = syntax::parse(code).map_err(|error| Problem { file, error })?;
+    Ok(Module {
+        name: keep(last_part(base).into()), file, program, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
+        all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(),
+        actors: Default::default(), all_actors: Default::default(), globals: Default::default(),
+    })
+}
+
+impl<'a> Loader<'a> {
+    pub fn new(project: &'a Project) -> Self {
+        Loader { project, modules: HashMap::new(), path: vec![], order: vec![] }
+    }
+
+    pub fn load(&mut self, base: &str, from: Str, loc: Loc) -> Result<Ref<Module>, Problem> {
+        if let Some(i) = self.path.iter().position(|b| b == base) {
+            let names: Vec<&str> = self.path[i..].iter().map(String::as_str).chain([base]).map(last_part).collect();
+            return fail(from, loc, format!("import cycle: {}. Modules cannot import each other", names.join(" -> ")));
+        }
+        if let Some(m) = self.modules.get(base) { return Ok(*m) }
+        let code = match std::fs::read(self.project.root.join(format!("{base}.swr"))) {
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(code) => keep(code),
+                Err(e) => {
+                    let good = String::from_utf8_lossy(&e.as_bytes()[..e.utf8_error().valid_up_to()]).into_owned();
+                    let loc = Loc { line: good.matches('\n').count() as u32 + 1, col: good.rsplit('\n').next().unwrap().encode_utf16().count() as u32 + 1 };
+                    return fail(keep(format!("{base}.swr")), loc, "this file is no UTF-8 text".into());
+                }
+            },
+            Err(e) => return fail(from, loc, format!("cannot read {base}.swr: {e}")),
+        };
+        let m = Ref::new(read(base, code)?);
+        self.path.push(base.into());
+        for n in &m.program.body {
+            let Kind::Import(name) = n.kind else { continue };
+            let target = self.find(name, base, m.file, n.loc)?;
+            let other = self.load(&target, m.file, n.loc)?;
+            if m.imports.borrow_mut().insert(other.name, other).is_some_and(|o| o != other) {
+                return fail(m.file, n.loc, format!("two imports are called `{}`", other.name));
+            }
+        }
+        self.path.pop();
+        self.modules.insert(base.into(), m);
+        self.order.push(m);
+        Ok(m)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.project.root.join(path).exists()
+    }
+
+    /// The package a file belongs to, and where that package is.
+    fn owner(&self, base: &str) -> (String, String) {
+        let parts: Vec<&str> = base.split('/').collect();
+        if parts.len() > 2 && parts[0] == "packages" { return (format!("packages/{}", parts[1]), parts[1].into()) }
+        let in_src = self.project.main.as_ref().is_some_and(|m| m.starts_with("src/")) || base.starts_with("tests/") || self.exists("src");
+        (if in_src { "src" } else { "" }.into(), self.project.name.clone())
+    }
+
+    /// Turns `hello.users` into src/users, and `greetings` into packages/greetings/greetings.
+    fn find(&self, name: Str, from: &str, file: Str, loc: Loc) -> Result<String, Problem> {
+        let (dir, own) = self.owner(from);
+        if name.starts_with(['.', '/']) {
+            let end = last_part(name.trim_end_matches('/'));
+            return fail(file, loc, format!("`{name}` is a path, but imports start at the project root: write `{own}.{end}`"));
+        }
+        let path = name.replace('.', "/");
+        if path.split('/').any(str::is_empty) || path.contains(['\\', '\0']) { return fail(file, loc, format!("`{name}` is no module")) }
+        let inside = |dir: &str, rest: &str| if dir.is_empty() { rest.to_string() } else { format!("{dir}/{rest}") };
+        let target = match path.split_once('/') {
+            Some((first, rest)) if first == own => inside(&dir, rest),
+            Some((first, rest)) => format!("packages/{first}/{rest}"),
+            None => format!("packages/{path}/{path}"),
+        };
+        if self.exists(&format!("{target}.swr")) { return Ok(target) }
+        let hint = if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.swr"))) {
+            format!(". Files of this project are imported as `{own}.{path}`")
+        } else {
+            String::new()
+        };
+        fail(file, loc, format!("cannot find `{name}`. Looked for {target}.swr{hint}"))
+    }
+}

@@ -1,0 +1,8 @@
+calm says 2
+calm says 4
+calm says 6
+dive again 20
+grow again 40
+--- errors
+[Worker crashed: 9223372036854775808 does not fit in an Int, which has 64 bits. App restarted it] isolation.swr:19
+[Worker crashed: stack overflow. App restarted it] isolation.swr:32

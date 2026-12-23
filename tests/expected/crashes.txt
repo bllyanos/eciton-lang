@@ -1,0 +1,5 @@
+Total 5
+Down: negative amount
+Total 0
+--- errors
+[Counter crashed: negative amount. App restarted it] crashes.swr:8

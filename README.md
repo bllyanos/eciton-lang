@@ -1,18 +1,41 @@
 # swarm
 
-A small language with actors built in. This prototype compiles to Go.
-
-- `swarm-spec.md`: the language, exported from PL Studio
-- `examples/*.swr`: sample programs, and `examples/project` is one with several files
-- `syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
-- `cmd/swarm`: the command line tool
-- `rt/`: the runtime every compiled program uses (actors, supervisors, registries, lists, maps)
-- `examples/crashes/main.go`: `crashes.swr` in Go, written by hand the way the compiler will write it
-
-Programs can be parsed, but not yet checked, compiled or run.
+A small language with actors built in. `swarm` compiles a program straight to machine
+code with Cranelift and runs it. Everything is written in Rust.
 
 ```sh
-go run ./cmd/swarm parse examples/crashes.swr
-go run ./examples/crashes
-go test ./...
+cargo build --release
+target/release/swarm run examples/crashes.swr
+target/release/swarm run examples/project
+target/release/swarm test examples/project
+target/release/swarm check examples/values.swr
+cargo test --release
 ```
+
+`--time` shows how long it took and how much memory it used, `--ir` what Cranelift is
+given, and `swarm parse --json` the tree of a file.
+
+## Where things are
+
+- `swarm-spec.md`: the language, exported from PL Studio
+- `examples/`: sample programs, and `examples/project` is one with several files
+- `programs/`: programs that try out the runtime
+- `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
+- `src/check/`: modules, types, and whether every case is covered. `prelude.swr` is the part of the library that is written in swarm
+- `src/compile/`: one copy of a function for each set of types, last uses, machine code
+- `src/rt/`: the runtime
+- `tests/`: whole programs and what they have to print
+- `experiments/cranelift/`: the first try, kept for reference
+
+## How it runs
+
+- The scheduler is our own (`src/rt/actors.rs`). Every actor has its own stack and heap, and is interrupted after 20,000 calls and loop turns, so nobody can keep the others waiting. `corosensei` only switches the stacks.
+- Values are counted, and freed or reused as soon as nobody needs them. There is no garbage collector. A message is copied to the heap of whoever gets it.
+
+## What is missing
+
+- All actors share one thread.
+- A function of the library, like `sort` on a very long list, is not interrupted halfway.
+- `extern fn`: calling C.
+- A program as a file of its own: it is compiled each time it runs.
+- `http_get` uses the `curl` program and needs full addresses. Only the actor that asked waits for it.

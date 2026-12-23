@@ -1,0 +1,610 @@
+//! Finds out what every name and every expression in a program means, and reports
+//! what cannot be right before the program runs.
+
+mod body;
+mod builtins;
+mod call;
+mod expr;
+mod module;
+mod pattern;
+#[cfg(test)]
+mod tests;
+mod tree;
+mod types;
+
+pub use module::Problem;
+pub use tree::*;
+pub use types::*;
+
+use crate::syntax::{self, Error, Kind as Syntax, Loc, Str, N};
+use body::Body;
+use module::Loader;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+/// Says where the files of a program are.
+pub struct Project {
+    pub root: PathBuf,
+    pub name: String,         // imports of the project's own files start with it
+    pub main: Option<String>, // the file with main, or none to only look at the tests
+    pub tests: Vec<String>,
+}
+
+/// A program without mistakes.
+pub struct Program {
+    pub modules: Vec<Ref<Module>>, // imported ones first
+    pub main: Option<Ref<Func>>,
+    pub tests: Vec<Ref<Func>>,
+    pub constants: Vec<Constant>, // in the order they are worked out
+    pub registries: Vec<Ref<Registry>>,
+    pub warnings: Vec<Problem>,
+}
+
+const MOST_ERRORS: usize = 20;
+
+/// Looks at a whole program. What belongs to one function is in b.
+struct Checker {
+    errors: Vec<Problem>,
+    warnings: Vec<Problem>,
+    modules: Vec<Ref<Module>>,
+    registries: Vec<Ref<Registry>>,
+    constants: Vec<Constant>,
+    tests: Vec<Ref<Func>>,
+    prelude: Ref<Module>, // the part of the library that is written in swarm
+    builtins: HashMap<Str, builtins::Builtin>,
+    m: Ref<Module>, // whose names are in reach
+    b: Body,
+}
+
+/// Reads and checks a program.
+pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
+    let one = |p: Problem| vec![p];
+    let mut l = Loader::new(project);
+    let nowhere = Loc::default();
+    let main = match &project.main {
+        Some(file) => Some(l.load(file.trim_end_matches(".swr"), "", nowhere).map_err(one)?),
+        None => None,
+    };
+    for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere).map_err(one)?.is_test.set(true) }
+    let prelude = Ref::new(module::read("prelude", include_str!("prelude.swr")).map_err(one)?);
+    l.order.push(prelude);
+    let mut c = Checker {
+        errors: vec![], warnings: vec![], modules: l.order, registries: vec![], constants: vec![], tests: vec![], prelude,
+        builtins: HashMap::new(), m: prelude, b: Body::new(Ref::new(new_func("", prelude, nowhere))),
+    };
+    c.builtins = c.read_builtins();
+    let main = c.run(main);
+    for list in [&mut c.errors, &mut c.warnings] {
+        list.sort_by(|a, b| (a.file, a.error.loc, &a.error.message).cmp(&(b.file, b.error.loc, &b.error.message)));
+        list.dedup();
+    }
+    if !c.errors.is_empty() {
+        c.errors.truncate(MOST_ERRORS);
+        return Err(c.errors);
+    }
+    Ok(Program { modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings })
+}
+
+/// Something that runs, without parameters and without a value.
+fn new_func(name: Str, module: Ref<Module>, loc: Loc) -> Func {
+    Func {
+        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None,
+        calls: Default::default(), reads: Default::default(),
+    }
+}
+
+fn new_var(name: Str, ty: Ty, loc: Loc, used: bool) -> Ref<Var> {
+    Ref::new(Var { name, ty, loc, used: Cell::new(used) })
+}
+
+fn invalid() -> Ty {
+    basic(Head::Invalid)
+}
+
+fn quoted(name: &str) -> String {
+    format!("`{name}`")
+}
+
+impl Checker {
+    /// Adds a mistake and gives an expression that fits everywhere, so nothing else is
+    /// said about it.
+    fn report(&mut self, loc: Loc, message: impl Into<String>) -> Expr {
+        self.errors.push(Problem { file: self.m.file, error: Error { loc, message: message.into() } });
+        self.nothing(loc)
+    }
+
+    fn nothing(&self, loc: Loc) -> Expr {
+        Expr { loc, ty: invalid(), kind: Kind::Nothing }
+    }
+
+    fn warn(&mut self, loc: Loc, message: String) {
+        self.warnings.push(Problem { file: self.m.file, error: Error { loc, message } });
+    }
+
+    fn each(&mut self, mut f: impl FnMut(&mut Self, N)) {
+        for m in self.modules.clone() {
+            self.m = m;
+            // The tree stays until the end, as everything does.
+            for n in &m.program.body { f(self, n) }
+        }
+    }
+
+    fn run(&mut self, main: Option<Ref<Module>>) -> Option<Ref<Func>> {
+        self.each(Self::declare_type);
+        self.each(Self::declare_fields);
+        self.each(Self::declare_rest);
+        self.check_registries();
+        self.each(Self::defaults);
+        self.each(|c, n| if let Syntax::Let(l) = &n.kind { c.constant(l, n.loc) });
+        for m in self.modules.clone() {
+            self.m = m;
+            let funcs = m.all_funcs.borrow().clone();
+            for f in funcs { self.function(f, None, &f.node.unwrap().body) }
+        }
+        self.each(|c, n| match &n.kind {
+            Syntax::Server(s) => if let Some(a) = c.own_actor(s.name, n) { c.server(a, s) },
+            Syntax::Supervisor(s) => if let Some(a) = c.own_actor(s.name, n) { c.supervisor(a, s) },
+            Syntax::Test(name, body) => {
+                if !c.m.is_test.get() {
+                    let name = c.m.name;
+                    c.report(n.loc, format!("tests have files of their own: this one goes into tests/{name}_test.swr"));
+                }
+                let t = Ref::new(new_func(name, c.m, n.loc));
+                c.function(t, None, body);
+                c.tests.push(t);
+            }
+            _ => {}
+        });
+        let main = main.and_then(|m| {
+            self.m = m;
+            self.find_main()
+        });
+        self.order_of_constants();
+        main
+    }
+
+    fn find_main(&mut self) -> Option<Ref<Func>> {
+        let found = self.m.funcs.borrow().get("main").map(|all| all[0]);
+        match found {
+            None => { self.report(Loc { line: 1, col: 1 }, "there is no `main` function to start with"); }
+            Some(f) if !f.params.is_empty() => { self.report(f.loc, "`main` takes no arguments"); }
+            Some(f) if !f.ret.is(Head::Unit) => { self.report(f.loc, "`main` gives nothing back, because nobody is there to look at it"); }
+            _ => {}
+        }
+        found
+    }
+
+    // ---- declarations
+
+    /// The actor that was made from this declaration, if its name was free.
+    fn own_actor(&self, name: &str, n: N) -> Option<Ref<Actor>> {
+        self.m.actors.borrow().get(name).copied().filter(|a| std::ptr::eq(a.node, n))
+    }
+
+    /// Reports a second declaration of a type.
+    fn is_taken(&mut self, name: Str, loc: Loc) -> bool {
+        let m = self.m;
+        if m.types.borrow().contains_key(name) || m.aliases.borrow().contains_key(name) || m.actors.borrow().contains_key(name) {
+            self.report(loc, format!("the type `{name}` is declared twice"));
+        } else if has_built_in(name) {
+            self.report(loc, format!("`{name}` is built into swarm"));
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn type_params(&mut self, params: &[syntax::TypeParam], loc: Loc) -> Vec<Ref<TypeParam>> {
+        let mut out: Vec<Ref<TypeParam>> = vec![];
+        for p in params {
+            if out.iter().any(|q| q.name == p.name) { self.report(loc, format!("two type parameters are called `{}`", p.name)); }
+            let bounds = p.bounds.iter().filter_map(|b| {
+                let ability = Ability::named(b);
+                if ability.is_none() { self.report(loc, format!("`{b}` is nothing a type can do. There is Ord, Num")); }
+                ability
+            }).collect();
+            out.push(Ref::new(TypeParam { name: p.name, bounds }));
+        }
+        out
+    }
+
+    fn declare_type(&mut self, n: N) {
+        let (m, loc) = (self.m, n.loc);
+        let (name, is_pub) = match &n.kind {
+            Syntax::Alias(a) => {
+                if !self.is_taken(a.name, loc) {
+                    m.aliases.borrow_mut().insert(a.name, Ref::new(Alias { node: a, loc, module: m, busy: Cell::new(false) }));
+                }
+                return;
+            }
+            Syntax::Type(t) => {
+                if !self.is_taken(t.name, loc) {
+                    let params = self.type_params(&t.params, loc);
+                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, shapes: Later::new(), shared: Later::new(), loc };
+                    m.types.borrow_mut().insert(t.name, Ref::new(def));
+                }
+                return;
+            }
+            Syntax::Server(s) => (s.name, s.is_pub),
+            Syntax::Supervisor(s) => (s.name, s.is_pub),
+            _ => return,
+        };
+        if !self.is_taken(name, loc) {
+            let a = Ref::new(Actor {
+                name, module: m, is_pub, loc, node: n, params: Later::new(), state: Later::new(), handlers: Later::new(), sup: Later::new(),
+            });
+            m.actors.borrow_mut().insert(name, a);
+            m.all_actors.borrow_mut().push(a);
+        }
+    }
+
+    fn own_type(&self, t: &syntax::TypeDecl, loc: Loc) -> Option<Ref<TypeDef>> {
+        self.m.types.borrow().get(t.name).copied().filter(|d| d.loc == loc)
+    }
+
+    fn declare_fields(&mut self, n: N) {
+        let (m, loc) = (self.m, n.loc);
+        let Syntax::Type(d) = &n.kind else { return };
+        let Some(def) = self.own_type(d, loc) else { return };
+        if self.has_no_shapes(d, loc) {
+            def.shapes.set(vec![]);
+            return;
+        }
+        let mut all: Vec<Ref<Shape>> = vec![];
+        for s in &d.shapes {
+            let name = s.name;
+            let mut fields: Vec<Ref<Field>> = vec![];
+            for f in &s.fields {
+                if fields.iter().any(|g| g.name == f.name) { self.report(loc, format!("`{name}` has two fields called `{}`", f.name)); }
+                let ty = match &f.ann {
+                    Some(ann) => self.type_of(ann, &def.params, loc),
+                    None => self.report(loc, format!("`{}` in `{}` needs a type", f.name, d.name)).ty,
+                };
+                fields.push(Ref::new(Field { name: f.name, ty, node: f.default, default: Later::new() }));
+            }
+            let shape = Ref::new(Shape { name, def, index: all.len(), fields });
+            all.push(shape);
+            let other = m.shapes.borrow().get(name).copied();
+            let is_type = m.types.borrow().get(name).is_some_and(|t| *t != def) || name != d.name && has_built_in(name);
+            if let Some(other) = other {
+                self.report(loc, if other.def == def {
+                    format!("`{}` has two shapes called `{name}`", d.name)
+                } else {
+                    format!("`{name}` is the name of a shape of `{}` already", other.def.name)
+                });
+            } else if is_type {
+                self.report(loc, format!("`{name}` is the name of a type already"));
+            } else {
+                m.shapes.borrow_mut().insert(name, shape);
+            }
+        }
+        def.shared.set(all[0].fields.iter().copied().filter(|f| {
+            all.iter().all(|s| s.fields.iter().any(|g| g.name == f.name && same_type(g.ty, f.ty)))
+        }).collect());
+        def.shapes.set(all);
+        if def.is_new() && is_unending(def) {
+            self.report(loc, format!("`{}` holds itself, so no value of it could ever be made", d.name));
+        }
+    }
+
+    /// Catches `type UserId = Int`, which looks like another name for a type.
+    fn has_no_shapes(&mut self, d: &syntax::TypeDecl, loc: Loc) -> bool {
+        let is_type = |name: Str| built_in(name).is_some() || name != d.name && self.m.types.borrow().contains_key(name);
+        if d.form != syntax::TypeForm::Shapes || d.shapes.iter().any(|s| !s.fields.is_empty() || !is_type(s.name)) { return false }
+        let (own, name) = (d.name, d.shapes[0].name);
+        self.report(loc, if d.shapes.len() > 1 {
+            format!("these are types, and not shapes of `{own}`. Give each shape a name of its own, with the type inside")
+        } else {
+            format!("`{name}` is a type, and not a shape of `{own}`. To give it another name, write `alias {own} = {name}` or `newtype {own} = {name}`")
+        });
+        true
+    }
+
+    fn params(&mut self, name: Str, loc: Loc, params: &[syntax::Param], types: &[Ref<TypeParam>], has_versions: bool) -> Vec<Ref<Var>> {
+        let mut out: Vec<Ref<Var>> = vec![];
+        let mut missing = false;
+        for p in params {
+            let at = p.loc.unwrap_or(loc);
+            let ty = if p.name == "self" {
+                self.report(at, "`self` is no parameter: functions stand on their own").ty
+            } else if let Some(ann) = &p.ann {
+                self.type_of(ann, types, at)
+            } else if !has_versions {
+                self.report(at, format!("`{}` in `{name}` needs a type", p.name)).ty
+            } else {
+                if !missing { self.report(loc, format!("`{name}` needs its types in a line above its versions")); }
+                missing = true;
+                invalid()
+            };
+            if p.name != "_" && !has_versions && out.iter().any(|q| q.name == p.name) {
+                self.report(at, format!("two parameters are called `{}`", p.name));
+            }
+            out.push(new_var(p.name, ty, at, true));
+        }
+        out
+    }
+
+    fn signature(&mut self, f: &'static syntax::Fn) -> Func {
+        let type_params = self.type_params(&f.type_params, f.loc);
+        let has_versions = matches!(f.body[..], [syntax::Node { kind: Syntax::Versions(..), .. }]);
+        let params = self.params(f.name, f.loc, &f.params, &type_params, has_versions);
+        let ret = f.ret.as_ref().map_or(basic(Head::Unit), |t| self.type_of(t, &type_params, f.loc));
+        Func { type_params, params, ret, is_pub: f.is_pub, node: Some(f), ..new_func(f.name, self.m, f.loc) }
+    }
+
+    fn declare_rest(&mut self, n: N) {
+        let (m, loc) = (self.m, n.loc);
+        let has_func = |name| m.funcs.borrow().contains_key(name);
+        let has_global = |name| m.globals.borrow().contains_key(name);
+        match &n.kind {
+            Syntax::Import(_) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) => {}
+            Syntax::Extern(_) => { self.report(loc, "this prototype cannot call C yet"); }
+            Syntax::Fn(f) => {
+                let f = Ref::new(self.signature(f));
+                if m.funcs.borrow().get(f.name).is_some_and(|all| all.iter().any(|o| o.params.len() == f.params.len())) {
+                    self.report(loc, format!("`{}` is defined twice", f.name));
+                    return;
+                }
+                if has_global(f.name) { self.report(loc, format!("`{}` is declared twice", f.name)); }
+                m.funcs.borrow_mut().entry(f.name).or_default().push(f);
+                m.all_funcs.borrow_mut().push(f);
+            }
+            Syntax::Let(l) => for name in l.names.iter().copied().filter(|n| *n != "_") {
+                if has_func(name) || has_global(name) {
+                    self.report(loc, format!("`{name}` is declared twice"));
+                } else {
+                    m.globals.borrow_mut().insert(name, Ref::new(Global { name, ty: Later::new(), loc, order: Cell::new(usize::MAX) }));
+                }
+            },
+            Syntax::Registry(name, ann) => {
+                if self.registry(name).is_some() {
+                    self.report(loc, format!("the registry `{name}` is declared twice"));
+                    return;
+                }
+                let holds = ann.as_ref().and_then(|t| self.actor(t.name));
+                match ann {
+                    None => { self.report(loc, format!("the registry `{name}` needs a type: the actor it holds")); }
+                    Some(t) if holds.is_none() => { self.report(loc, format!("a registry holds actors, and `{}` is not one", t.name)); }
+                    _ => {}
+                }
+                self.registries.push(Ref::new(Registry { name, holds, loc, index: self.registries.len() }));
+            }
+            Syntax::Server(s) => if let Some(a) = self.own_actor(s.name, n) { self.messages(a, s) },
+            Syntax::Supervisor(s) => if let Some(a) = self.own_actor(s.name, n) {
+                a.params.set(self.params(s.name, loc, &s.params, &[], false));
+            },
+            _ => { self.report(loc, "only declarations and constants stand outside functions. Statements go in `main`"); }
+        }
+    }
+
+    fn registry(&self, name: &str) -> Option<Ref<Registry>> {
+        self.registries.iter().copied().find(|r| r.name == name)
+    }
+
+    fn messages(&mut self, a: Ref<Actor>, s: &'static syntax::Server) {
+        a.params.set(self.params(s.name, a.loc, &s.params, &[], false));
+        let mut state: Vec<Ref<State>> = vec![];
+        for v in &s.state {
+            let ty = match &v.ann {
+                Some(ann) => self.type_of(ann, &[], v.loc),
+                None => self.report(v.loc, format!("`{}` needs a type", v.name)).ty,
+            };
+            if state.iter().any(|o| o.name == v.name) || a.params.all().iter().any(|o| o.name == v.name) {
+                self.report(v.loc, format!("`{}` is declared twice", v.name));
+            }
+            state.push(Ref::new(State { name: v.name, ty, first: Later::new() }));
+        }
+        a.state.set(state);
+        let mut handlers: Vec<Ref<Handler>> = vec![];
+        for h in &s.handlers {
+            let is_down = h.f.name == "Down";
+            let func = if is_down {
+                if h.is_call || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
+                    self.report(h.f.loc, "news about an actor arrive as `cast Down(who, reason)`, without types");
+                    continue;
+                }
+                let types = [basic(Head::Address(None)), basic(Head::Text)];
+                let params = h.f.params.iter().zip(types).map(|(p, t)| new_var(p.name, t, h.f.loc, true)).collect();
+                Func { params, node: Some(&h.f), ..new_func("Down", self.m, h.f.loc) }
+            } else {
+                self.signature(&h.f)
+            };
+            if handlers.iter().any(|o| o.func.name == func.name) {
+                self.report(h.f.loc, format!("{} handles {} twice", a.name, func.name));
+                continue;
+            }
+            handlers.push(Ref::new(Handler { func: Ref::new(func), is_call: h.is_call, is_down }));
+        }
+        a.handlers.set(handlers);
+    }
+
+    fn check_registries(&mut self) {
+        for r in self.registries.clone() {
+            for m in self.modules.clone() {
+                if m.funcs.borrow().contains_key(r.name) || m.globals.borrow().contains_key(r.name) {
+                    self.m = m;
+                    self.report(r.loc, format!("`{}` is a registry and something else as well", r.name));
+                }
+            }
+        }
+    }
+
+    // ---- types that are written down
+
+    /// Finds something in this module or one that it imports: what it is, and whether it
+    /// is public. The error says that something was reported.
+    fn reach<T>(&mut self, what: &str, find: impl Fn(Ref<Module>) -> Option<(T, bool)>, loc: Loc) -> Result<Option<T>, Expr> {
+        if let Some((x, _)) = find(self.m) { return Ok(Some(x)) }
+        let mut found = None;
+        let mut hidden: Option<(Str, bool)> = None;
+        for m in self.modules.clone() {
+            let Some((x, is_pub)) = find(m) else { continue };
+            let is_imported = self.m.imports.borrow().get(m.name) == Some(&m);
+            if is_imported && is_pub {
+                if found.is_some() { return Err(self.report(loc, format!("`{what}` could come from more than one module"))) }
+                found = Some(x);
+            } else if m != self.prelude && (is_imported || hidden.is_none()) {
+                hidden = Some((m.name, is_imported));
+            }
+        }
+        match hidden {
+            Some((name, true)) if found.is_none() => Err(self.report(loc, format!("`{what}` is private to module `{name}`"))),
+            Some((name, false)) if found.is_none() => Err(self.report(loc, format!("`{what}` belongs to module `{name}` and is not imported here"))),
+            _ => Ok(found),
+        }
+    }
+
+    fn actor(&mut self, name: Str) -> Option<Ref<Actor>> {
+        let find = |m: Ref<Module>| m.actors.borrow().get(name).map(|a| (*a, a.is_pub));
+        self.reach(name, find, Loc { line: 1, col: 1 }).ok().flatten()
+    }
+
+    fn type_of(&mut self, t: &syntax::Type, params: &[Ref<TypeParam>], loc: Loc) -> Ty {
+        let name = t.name;
+        if name == "Tuple" && t.args.len() == 1 { return self.type_of(&t.args[0], params, loc) }
+        if name == "Address" && !t.args.is_empty() {
+            let actor = if t.args.len() == 1 { self.actor(t.args[0].name) } else { None };
+            return match actor {
+                Some(a) => basic(Head::Address(Some(a))),
+                None => self.report(loc, "an Address leads to an actor, as in Address[Counter]").ty,
+            };
+        }
+        if let Some(p) = params.iter().find(|p| p.name == name) {
+            if !t.args.is_empty() { self.report(loc, format!("`{name}` takes no types")); }
+            return basic(Head::Param(*p));
+        }
+        let args: Vec<Ty> = t.args.iter().map(|a| self.type_of(a, params, loc)).collect();
+        let (head, takes) = match name {
+            "Tuple" => (Head::Tuple, args.len()),
+            "Function" => (Head::Function, args.len()),
+            "Address" => (Head::Address(None), 0),
+            _ => match built_in(name) {
+                Some(found) => found,
+                None => {
+                    let find = |m: Ref<Module>| {
+                        let alias = m.aliases.borrow().get(name).map(|a| (Err(*a), a.node.is_pub));
+                        alias.or_else(|| m.types.borrow().get(name).map(|d| (Ok(*d), d.is_pub)))
+                    };
+                    match self.reach(name, find, loc) {
+                        Ok(Some(Ok(def))) => (Head::Def(def), def.params.len()),
+                        Ok(Some(Err(alias))) => return self.expand(alias, &args, loc),
+                        Err(e) => return e.ty,
+                        Ok(None) if self.m.actors.borrow().contains_key(name) => {
+                            return self.report(loc, format!("`{name}` is an actor. What leads to it is an Address[{name}]")).ty;
+                        }
+                        Ok(None) => return self.report(loc, format!("there is no type called `{name}`")).ty,
+                    }
+                }
+            },
+        };
+        if args.len() == takes { return of(head, args) }
+        self.report(loc, if takes == 0 {
+            format!("`{name}` takes no types")
+        } else {
+            format!("`{name}` takes {}, not {}", counted(takes, "type"), args.len())
+        }).ty
+    }
+
+    fn expand(&mut self, a: Ref<Alias>, args: &[Ty], loc: Loc) -> Ty {
+        let name = a.node.name;
+        let takes = a.node.params.len();
+        if a.busy.get() { return self.report(a.loc, format!("`{name}` stands for itself")).ty }
+        if args.len() != takes { return self.report(loc, format!("`{name}` takes {}, not {}", counted(takes, "type"), args.len())).ty }
+        a.busy.set(true);
+        let here = std::mem::replace(&mut self.m, a.module);
+        let params: Vec<_> = a.node.params.iter().map(|p| Ref::new(TypeParam { name: p.name, bounds: vec![] })).collect();
+        let t = self.type_of(&a.node.to, &params, a.loc).fill(&params, args);
+        self.m = here;
+        a.busy.set(false);
+        t
+    }
+
+    // ---- constants
+
+    fn defaults(&mut self, n: N) {
+        let Syntax::Type(d) = &n.kind else { return };
+        let Some(def) = self.own_type(d, n.loc) else { return };
+        for f in def.shapes.all().iter().flat_map(|s| &s.fields) {
+            let Some(node) = f.node else { continue };
+            let around = self.enter(Ref::new(new_func(d.name, self.m, n.loc)));
+            f.default.set(self.fitting(node, f.ty, &quoted(f.name)));
+            self.leave(around);
+        }
+    }
+
+    fn constant(&mut self, l: &'static syntax::Let, loc: Loc) {
+        let uses = Ref::new(new_func("a constant", self.m, loc));
+        let around = self.enter(uses);
+        let made = self.let_be(l, loc);
+        let mut globals = vec![];
+        for (name, v) in &self.b.scopes[0] {
+            v.used.set(true);
+            let Some(g) = self.m.globals.borrow().get(name).copied().filter(|g| g.loc == loc) else { continue };
+            g.ty.set(v.ty);
+            g.order.set(self.constants.len());
+            globals.push((g, *v));
+        }
+        globals.sort_by_key(|(g, _)| g.name);
+        self.leave(around);
+        self.constants.push(Constant { module: self.m, made, globals, uses });
+    }
+
+    /// Finds constants that need another one before it has its value.
+    fn order_of_constants(&mut self) {
+        let mut problems = vec![];
+        for (i, k) in self.constants.iter().enumerate() {
+            let mut seen = std::collections::HashSet::from([k.uses]);
+            let mut left = vec![k.uses];
+            while let Some(f) = left.pop() {
+                for g in f.reads.borrow().iter().filter(|g| g.order.get() >= i && f != k.uses) {
+                    problems.push((k.module, k.uses.loc, format!("this needs `{}`, which gets its value later (used in `{}`)", g.name, f.name)));
+                }
+                left.extend(f.calls.borrow().iter().filter(|g| seen.insert(**g)));
+            }
+        }
+        for (m, loc, message) in problems {
+            self.m = m;
+            self.report(loc, message);
+        }
+    }
+
+    // ---- servers and supervisors
+
+    fn server(&mut self, a: Ref<Actor>, s: &'static syntax::Server) {
+        for (v, state) in s.state.iter().zip(a.state.all()) {
+            let around = self.enter(Ref::new(new_func(a.name, self.m, v.loc)));
+            self.b.actor = Some(a);
+            state.first.set(self.fitting(v.value, state.ty, &quoted(v.name)));
+            self.leave(around);
+        }
+        for h in a.handlers.all() { self.function(h.func, Some(a), &h.func.node.unwrap().body) }
+    }
+
+    fn supervisor(&mut self, a: Ref<Actor>, s: &'static syntax::Supervisor) {
+        let around = self.enter(Ref::new(new_func(a.name, self.m, a.loc)));
+        self.b.around = Some(a);
+        let children = s.children.iter().filter_map(|c| {
+            let start = self.start(c.loc, c.value, c.address).ok()?;
+            Some(Child { loc: c.loc, start, restart: c.restart })
+        }).collect();
+        self.leave(around);
+        a.sup.set(Super { strategy: s.strategy, limit: s.limit, children });
+    }
+}
+
+/// Finds newtypes that are made of nothing but themselves.
+fn is_unending(def: Ref<TypeDef>) -> bool {
+    let mut seen = vec![];
+    let mut at = Some(def);
+    while let Some(d) = at.filter(|d| d.is_new()) {
+        if seen.contains(&d) { return true }
+        seen.push(d);
+        at = d.shapes.all().first().and_then(|s| s.fields[0].ty.def());
+    }
+    false
+}
+
+fn has_built_in(name: &str) -> bool {
+    built_in(name).is_some() || matches!(name, "Some" | "None" | "Ok" | "Err" | "Down")
+}

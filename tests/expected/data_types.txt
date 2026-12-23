@@ -1,0 +1,9 @@
+Ticket: TicketId(7) Ada 1
+Equal: true
+Seats: 4
+Smaller: true
+Taken apart: Ada 4
+Paid with cash
+Paid with Visa
+Paid with voucher TEA
+--- errors

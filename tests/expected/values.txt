@@ -1,0 +1,14 @@
+7 / 2 = 3
+-7 % 2 = -1
+0.1 + 0.2 = 0.3
+Pay: 37.5
+One byte: 255
+Characters: 6 First: Z
+Joined: teapot
+Bytes: 5
+Tea: 3 Milk: false
+tea: $4
+tea: €3
+Larger: 5
+Note: none
+--- errors

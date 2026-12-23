@@ -1,0 +1,101 @@
+# Restarts, timers, links, and everything else that has to do with time.
+registry workers: Worker
+registry logs: Log
+
+struct Job do
+  id: Int
+  tags: List[String]
+end
+
+server Log do
+  state lines: List[String] = []
+
+  cast Add(line: String) do
+    next lines = append(lines, line)
+  end
+
+  call All() List[String], do: lines
+end
+
+server Worker(name: String, factor: Int) do
+  state done: Map[Int, Job] = {}
+  state last: Option[Job] = None
+
+  cast Do(job: Job) do
+    defer logs("log") ! Add("#{name} did #{job.id}")
+    if job.id < 0 do
+      panic("bad job #{job.id}")
+    end
+    next done = put(done, job.id, job)
+    next last = Some(job)
+  end
+
+  call Last() Option[Job], do: last
+  call Count() Int, do: length(done) * factor
+
+  call Slow(ms: Int) String do
+    sleep(ms)
+    "slept"
+  end
+
+  call Quit() Int do
+    stop
+  end
+
+  call Me() String, do: self.name
+end
+
+supervisor Team(factor: Int) do
+  restart rest
+  limit 2 per 1000
+  child Worker("one", factor) as workers("one")
+  child Worker("two", factor * 2) as workers("two")
+  child Worker("three", factor * 3) as workers("three") on_crash
+end
+
+fn background(n: Int, to: Address[Log]) do
+  for i in 1..n do
+    to ! Add("background #{i}")
+  end
+end
+
+fn main() do
+  log = logs("log")
+  spawn Log() as log
+  spawn Team(10)
+  one, two, three = (workers("one"), workers("two"), workers("three"))
+  print(alive(one), one == workers("one"), one, one !? Me())
+  for i in 1..3 do
+    two ! Do(Job(id: i, tags: ["a", "b#{i}"]))
+  end
+  print(two !? Count(), two !? Last(), one !? Last())
+  monitor two
+  monitor three
+  two ! Do(Job(id: -1, tags: []))
+  for _ in 1..2 do
+    receive do
+      Down(who, reason) -> print(who, "ended:", reason)
+    after 1000 ->
+      print("nobody ended")
+    end
+  end
+  print(two !? Count(), alive(three))
+  receive do
+    Down(_, _) -> print("too much news")
+  after 20 ->
+    print("no more news")
+  end
+  spawn background(3, log)
+  log ! Add("later") after 30
+  sleep(60)
+  for line in log !? All() do
+    print("-", line)
+  end
+  print(registered(workers))
+  extra = workers("extra")
+  spawn Worker("extra", 1) as extra
+  print(extra !? Slow(5) within 1000, extra !? Count())
+  link extra
+  extra ! Do(Job(id: -5, tags: []))
+  sleep(infinity)
+end

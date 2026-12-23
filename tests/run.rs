@@ -1,0 +1,107 @@
+//! Runs whole programs with the finished tool. What they have to print is in
+//! `tests/expected`: first the output, then what went to the error output.
+
+use std::process::Command;
+
+struct Ran {
+    code: i32,
+    out: String,
+    err: String,
+}
+
+fn swarm(args: &[&str]) -> Ran {
+    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
+}
+
+/// Runs code that has no file yet.
+fn run_code(name: &str, code: &str) -> Ran {
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-{name}.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let ran = swarm(&["run", file.to_str().unwrap()]);
+    std::fs::remove_file(file).unwrap();
+    ran
+}
+
+fn prints(path: &str, code: i32) {
+    let name = path.rsplit('/').next().unwrap().trim_end_matches(".swr");
+    let want = std::fs::read_to_string(format!("{}/tests/expected/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let ran = swarm(&["run", path]);
+    assert_eq!(format!("{}--- errors\n{}", ran.out, ran.err), want, "{path}");
+    assert_eq!(ran.code, code, "{path}");
+}
+
+macro_rules! programs {
+    ($($name:ident $path:literal $code:literal)*) => { $(#[test] fn $name() { prints($path, $code) })* }
+}
+
+programs! {
+    values "examples/values.swr" 0
+    data_types "examples/data_types.swr" 0
+    control_flow "examples/control_flow.swr" 0
+    user_service "examples/user_service.swr" 0
+    crashes "examples/crashes.swr" 0
+    project "examples/project" 0
+    library "programs/library.swr" 0
+    actors "programs/actors.swr" 1
+    isolation "programs/isolation.swr" 0
+    tail "programs/tail.swr" 0
+    fib "programs/fib.swr" 0
+    messages "programs/messages.swr" 0
+    deadlock "programs/deadlock.swr" 1
+}
+
+#[test]
+fn runs_the_tests_of_a_project() {
+    let ran = swarm(&["test", "examples/project"]);
+    assert!(ran.code == 0 && ran.out.ends_with("1 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn gives_memory_back() {
+    let ran = swarm(&["run", "--time", "programs/memory.swr"]);
+    let used: usize = ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse().unwrap();
+    assert!(ran.code == 0 && used < 80, "{}", ran.err);
+}
+
+/// An endless loop in one actor leaves time for the others.
+#[test]
+fn interrupts_whoever_is_busy() {
+    let ran = run_code("busy", "
+fn spin(n: Int) do
+  spin(n + 1)
+end
+
+fn loops() do
+  while true do
+    _ = 1
+  end
+end
+
+fn main() do
+  spawn spin(0)
+  spawn loops()
+  sleep(20)
+  print(\"still here\")
+end
+");
+    assert_eq!((ran.code, ran.out.as_str()), (0, "still here\n"), "{}", ran.err);
+}
+
+#[test]
+fn survives_large_programs() {
+    let sum = vec!["x"; 20_000].join(" + ");
+    let ran = run_code("sum", &format!("fn main() do\n  x = 1\n  print({sum})\nend\n"));
+    assert_eq!((ran.code, ran.out.as_str()), (0, "20000\n"), "{}", ran.err);
+}
+
+#[test]
+fn sees_that_types_never_end() {
+    let grow = |arg: &str| format!("fn grow[A](x: A, n: Int) do\n  if n > 0 do\n    grow({arg}, n - 1)\n  end\nend\nfn main() do\n  grow(1, 3)\nend\n");
+    let nest = "struct Nest[A] do\n  value: A\n  later: Option[Nest[List[A]]]\nend\nfn main() do\n  print(Nest(value: 1, later: None).value)\nend\n";
+    for (name, code) in [("list", grow("[x]")), ("pair", grow("(x, x)")), ("nest", nest.into())] {
+        let ran = run_code(name, &code);
+        assert!(ran.code == 1 && ran.err.contains("needs itself with ever new types"), "{name}: {}", ran.err);
+    }
+}

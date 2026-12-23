@@ -1,0 +1,392 @@
+//! Functions, blocks, and the names in them.
+
+use super::*;
+use crate::syntax::{Number, PatternKind};
+
+/// What the checker knows while it is inside of one function.
+pub struct Body {
+    pub f: Ref<Func>,
+    pub actor: Option<Ref<Actor>>, // the server whose handler this is
+    pub around: Option<Ref<Actor>>, // the supervisor
+    pub scopes: Vec<HashMap<Str, Ref<Var>>>,
+    /// What `return` and `?` give back in a function without a name.
+    pub lambda: Option<Ty>,
+    pub loops: Vec<bool>, // whether each loop around has a break
+    open: Vec<Ty>,        // variables that get a type at the end
+    pub later: Vec<Box<dyn FnOnce(&mut Checker)>>,
+}
+
+impl Body {
+    pub fn new(f: Ref<Func>) -> Body {
+        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], lambda: None, loops: vec![], open: vec![], later: vec![] }
+    }
+
+    pub fn find(&self, name: &str) -> Option<Ref<Var>> {
+        self.scopes.iter().rev().find_map(|s| s.get(name).copied())
+    }
+}
+
+/// A name that belongs to the server or supervisor around.
+pub enum OfActor {
+    Param(Ref<Var>),
+    State(Ref<State>),
+}
+
+impl Checker {
+    pub fn enter(&mut self, f: Ref<Func>) -> Body {
+        std::mem::replace(&mut self.b, Body::new(f))
+    }
+
+    pub fn leave(&mut self, around: Body) {
+        self.b.open.iter().for_each(|t| t.settle());
+        for f in std::mem::take(&mut self.b.later) { f(self) }
+        self.close_scope();
+        self.b = around;
+    }
+
+    pub fn open_scope(&mut self) {
+        self.b.scopes.push(HashMap::new());
+    }
+
+    pub fn close_scope(&mut self) {
+        for v in self.b.scopes.pop().unwrap().into_values() { self.warn_unused(v) }
+    }
+
+    pub fn fresh(&mut self) -> Ty {
+        let t = basic(Head::Open);
+        self.b.open.push(t);
+        t
+    }
+
+    pub fn fresh_number(&mut self) -> Ty {
+        let t = basic(Head::Number);
+        self.b.open.push(t);
+        t
+    }
+
+    pub fn later(&mut self, f: impl FnOnce(&mut Checker) + 'static) {
+        self.b.later.push(Box::new(f));
+    }
+
+    /// Checks the body of a function, a handler or a test.
+    pub fn function(&mut self, f: Ref<Func>, server: Option<Ref<Actor>>, nodes: &'static [N]) {
+        let around = self.enter(f);
+        self.b.actor = server;
+        let what = if server.is_some() { format!("the reply to {}", f.name) } else { quoted(f.name) };
+        let has_value = !f.ret.is(Head::Unit);
+        if let [syntax::Node { kind: Syntax::Versions(_, arms), loc }] = nodes {
+            f.body.set(self.versions(f, arms, *loc, has_value, &what));
+        } else {
+            for p in f.params.iter().filter(|p| p.name != "_") { self.b.scopes[0].insert(p.name, *p); }
+            f.body.set(self.block(nodes, has_value, Some(f.ret), &what));
+            if has_value && nodes.is_empty() { self.report(f.loc, format!("{what} promises {} but gives nothing", f.ret)); }
+        }
+        self.leave(around);
+    }
+
+    fn versions(&mut self, f: Ref<Func>, versions: &'static [syntax::Version], loc: Loc, has_value: bool, what: &str) -> Block {
+        let subjects = f.params.iter().map(|p| Expr { loc: p.loc, ty: p.ty, kind: Kind::Var(*p) }).collect();
+        let types: Vec<Ty> = f.params.iter().map(|p| p.ty).collect();
+        let arms: Vec<Arm> = versions.iter().map(|v| {
+            let patterns: Vec<_> = v.patterns.iter().collect();
+            self.arm(&patterns, &types, v.when, &v.body, has_value, Some(f.ret), what, true)
+        }).collect();
+        let left = self.left_out(&arms, &types);
+        if !left.is_empty() {
+            let left: Vec<String> = left.iter().map(|row| format!("`{}({})`", f.name, pattern::shown_all(row))).collect();
+            self.report(f.loc, format!("`{}` is not exhaustive: {} not covered", f.name, left.join(", ")));
+        }
+        let ty = if arms.iter().all(|a| a.body.ty.is(Head::Never)) { basic(Head::Never) } else { f.ret };
+        Block { loc, ty, body: vec![Expr { loc, ty: f.ret, kind: Kind::Match(subjects, arms) }] }
+    }
+
+    /// Checks one branch in a scope of its own.
+    #[allow(clippy::too_many_arguments)]
+    pub fn arm(&mut self, patterns: &[&syntax::Pattern], types: &[Ty], when: Option<N>, nodes: &'static [N], has_value: bool, want: Option<Ty>, what: &str, are_params: bool) -> Arm {
+        self.open_scope();
+        let loc = patterns.first().map_or(Loc::default(), |p| p.loc);
+        let patterns = patterns.iter().zip(types).map(|(p, t)| {
+            let q = self.pattern(p, t);
+            if let (Pattern::Bind(v), true) = (&q, are_params) { v.used.set(true) }
+            q
+        }).collect();
+        let when = when.map(|w| self.condition(w));
+        let body = self.block(nodes, has_value, want, what);
+        self.close_scope();
+        Arm { loc, patterns, when, body }
+    }
+
+    /// A block that has names of its own.
+    pub fn scoped(&mut self, nodes: &'static [N], has_value: bool, want: Option<Ty>) -> Block {
+        self.open_scope();
+        let b = self.block(nodes, has_value, want, "");
+        self.close_scope();
+        b
+    }
+
+    /// Checks statements. If it has a value, that is the last one. It has to fit want if
+    /// what says whose value it is; else want is a hint.
+    pub fn block(&mut self, nodes: &'static [N], has_value: bool, want: Option<Ty>, what: &str) -> Block {
+        let mut b = Block { loc: nodes.first().map_or(Loc::default(), |n| n.loc), ty: basic(Head::Unit), body: vec![] };
+        for (i, n) in nodes.iter().enumerate() {
+            let mut e;
+            if has_value && i == nodes.len() - 1 {
+                e = self.value(n, want);
+                if let Some(want) = want.filter(|_| !what.is_empty()) { e = self.fit(e, want, what) }
+                b.ty = e.ty;
+            } else {
+                e = self.discard(n);
+            }
+            let never = e.ty.is(Head::Never);
+            b.body.push(e);
+            if never {
+                b.ty = basic(Head::Never);
+                if let Some(next) = nodes.get(i + 1) {
+                    self.warn(next.loc, "this never runs".into());
+                    for rest in &nodes[i + 1..] { self.discard(rest); }
+                }
+                break;
+            }
+        }
+        b
+    }
+
+    /// A statement, or an expression nobody uses.
+    pub fn discard(&mut self, n: N) -> Expr {
+        match &n.kind {
+            Syntax::If(..) => return self.if_else(n, false, None),
+            Syntax::Match(..) => return self.match_on(n, false, None),
+            _ => {}
+        }
+        let e = self.expr(n, None);
+        let t = e.ty;
+        self.later(move |c| if t.is(Head::Result) {
+            c.report(n.loc, "this can fail, and nobody looks at the result. Handle it, or write `_ = ...` to ignore it");
+        });
+        e
+    }
+
+    /// An expression that somebody uses.
+    pub fn value(&mut self, n: N, want: Option<Ty>) -> Expr {
+        match &n.kind {
+            Syntax::If(_, _, Some(_)) => self.if_else(n, true, want),
+            Syntax::Match(..) => self.match_on(n, true, want),
+            _ => self.expr(n, want),
+        }
+    }
+
+    /// Makes a value fit a type. An Int turns into a Float or Decimal by itself.
+    pub fn fit(&mut self, e: Expr, want: Ty, what: &str) -> Expr {
+        if e.ty.is_silent() || want.is(Head::Invalid) { return e }
+        if want.is_wide() && e.ty.is(Head::Int) { return widened(e, want) }
+        let (w, g) = (want.to_string(), e.ty.to_string());
+        if fits(want, e.ty) { return e }
+        let hint = match (want.head(), e.ty.head()) {
+            (Head::Address(_), Head::Text) => format!(". {}", self.ask_registry()),
+            (Head::Address(_), Head::Address(None)) => ", which can be any actor".into(),
+            _ => String::new(),
+        };
+        self.report(e.loc, format!("{what} expects {w}, got {g}{hint}"))
+    }
+
+    pub fn ask_registry(&self) -> String {
+        format!("Ask a registry for an address, as in {}(name)", self.registries.first().map_or("users", |r| r.name))
+    }
+
+    /// An expression that has to fit a type.
+    pub fn fitting(&mut self, n: N, want: Ty, what: &str) -> Expr {
+        let e = self.value(n, Some(want));
+        self.fit(e, want, what)
+    }
+
+    pub fn condition(&mut self, n: N) -> Expr {
+        let bool = basic(Head::Bool);
+        let e = self.value(n, Some(bool));
+        if fits(bool, e.ty) { e } else { self.report(n.loc, format!("a condition must be Bool, got {}", e.ty)) }
+    }
+
+    /// Gives values in one place, like the items of a list, one type.
+    pub fn together(&mut self, values: &mut [Expr], want: Option<Ty>, problem: impl FnOnce(&mut Self, Ty, Ty)) -> Ty {
+        let want = want.or_else(|| values.iter().map(|e| e.ty).find(|t| t.is_wide())).unwrap_or_else(|| self.fresh());
+        for e in values {
+            if e.ty.is(Head::Never) { continue }
+            if want.is_wide() && e.ty.is(Head::Int) {
+                widen(e, want);
+            } else if !fits(want, e.ty) {
+                problem(self, want, e.ty);
+                return invalid();
+            }
+        }
+        want.now()
+    }
+
+    pub fn if_else(&mut self, n: N, has_value: bool, want: Option<Ty>) -> Expr {
+        let Syntax::If(cond, then, other) = &n.kind else { unreachable!() };
+        let cond = Box::new(self.condition(cond));
+        let Some(other) = other else {
+            let then = self.scoped(then, false, None);
+            return Expr { loc: n.loc, ty: basic(Head::Unit), kind: Kind::If(cond, then, None) };
+        };
+        let mut then = self.scoped(then, has_value, want);
+        let mut other = self.scoped(other, has_value, want);
+        let ty = self.meet(vec![&mut then, &mut other], has_value, want, n.loc);
+        Expr { loc: n.loc, ty, kind: Kind::If(cond, then, Some(other)) }
+    }
+
+    /// Gives the values of branches one type.
+    pub fn meet(&mut self, blocks: Vec<&mut Block>, has_value: bool, mut want: Option<Ty>, loc: Loc) -> Ty {
+        let mut from: Vec<&mut Block> = blocks.into_iter().filter(|b| !b.ty.is(Head::Never)).collect();
+        if from.is_empty() { return basic(Head::Never) }
+        if !has_value { return basic(Head::Unit) }
+        let mut ends: Vec<Expr> = from.iter_mut()
+            .map(|b| b.body.pop().unwrap_or(Expr { loc: b.loc, ty: basic(Head::Unit), kind: Kind::Nothing })).collect();
+        // What is wanted helps numbers, but a clash between branches is said as one.
+        if !want.is_some_and(|w| w.is_number()) || !ends.iter().all(|e| e.ty.is_number()) { want = None }
+        let t = self.together(&mut ends, want, |c, a, b| {
+            c.report(loc, format!("this value is {a} or {b}, depending on the branch. It needs one type"));
+        });
+        for (b, e) in from.into_iter().zip(ends) {
+            b.body.push(e);
+            b.ty = t;
+        }
+        t
+    }
+
+    pub fn match_on(&mut self, n: N, has_value: bool, want: Option<Ty>) -> Expr {
+        let Syntax::Match(subject, list) = &n.kind else { unreachable!() };
+        let subject = self.value(subject, None);
+        let types = [subject.ty];
+        let mut arms: Vec<Arm> = list.iter().map(|a| self.arm(&[&a.pattern], &types, a.when, &a.body, has_value, want, "", false)).collect();
+        let mut ty = self.meet(arms.iter_mut().map(|a| &mut a.body).collect(), has_value, want, n.loc);
+        let left = self.left_out(&arms, &types);
+        if !left.is_empty() {
+            let left: Vec<String> = left.iter().map(|row| quoted(&pattern::shown(&row[0]))).collect();
+            self.report(n.loc, format!("match is not exhaustive: {} not covered", left.join(", ")));
+        }
+        if subject.ty.is(Head::Never) { ty = basic(Head::Never) }
+        Expr { loc: n.loc, ty, kind: Kind::Match(vec![subject], arms) }
+    }
+
+    // ---- names
+
+    pub fn introduce(&mut self, name: Str, ty: Ty, loc: Loc) -> Ref<Var> {
+        let v = new_var(name, ty, loc, name == "_");
+        if name == "_" { return v }
+        if let Some(old) = self.b.scopes.last_mut().unwrap().insert(name, v) {
+            self.warn_unused(old);
+            return v;
+        }
+        if self.b.scopes.iter().rev().skip(1).any(|s| s.contains_key(name)) {
+            self.report(loc, format!("`{name}` has a value outside this block. A new one in here would hide it and be gone at the end of the block, so it needs a name of its own"));
+        }
+        if let Some(OfActor::State(_)) = self.of_actor(name) {
+            self.report(loc, format!("state is never reassigned in swarm: write `next {name} = ...`"));
+        }
+        v
+    }
+
+    fn warn_unused(&mut self, v: Ref<Var>) {
+        if !v.used.get() && !v.name.starts_with('_') && !v.ty.is(Head::Invalid) {
+            self.warn(v.loc, format!("`{}` is never used. If that is meant, write _ or start the name with it", v.name));
+        }
+    }
+
+    pub fn of_actor(&self, name: &str) -> Option<OfActor> {
+        let actor = self.b.actor.or(self.b.around)?;
+        if actor.handles(self.b.f) {
+            if let Some(s) = actor.state.all().iter().find(|s| s.name == name) { return Some(OfActor::State(*s)) }
+        }
+        actor.params.all().iter().find(|p| p.name == name).map(|p| OfActor::Param(*p))
+    }
+
+    pub fn let_be(&mut self, l: &'static syntax::Let, loc: Loc) -> Expr {
+        let made = |kind| Expr { loc, ty: basic(Head::Unit), kind };
+        if let Some(p) = &l.pattern {
+            let value = self.value(l.value, None);
+            value.ty.fix();
+            let before = self.errors.len();
+            let q = self.pattern(p, value.ty);
+            if self.errors.len() == before {
+                let arm = Arm { loc, patterns: vec![q.clone()], when: None, body: Block { loc, ty: value.ty, body: vec![] } };
+                if let Some(row) = self.left_out(&[arm], &[value.ty]).first() {
+                    self.report(p.loc, format!("this may not fit, because it could be `{}`. A binding has no other branch", pattern::shown(&row[0])));
+                }
+            }
+            return made(Kind::Take(q, Box::new(value)));
+        }
+        if l.names.len() > 1 {
+            let value = self.value(l.value, None);
+            let (t, n) = (value.ty.fix(), l.names.len());
+            let mut types = vec![invalid(); n];
+            if t.is(Head::Tuple) && t.args.len() == n {
+                types.clone_from(&t.args);
+            } else if t.is(Head::Tuple) {
+                self.report(loc, format!("there are {n} names for {} values", t.args.len()));
+            } else if !t.is_silent() {
+                self.report(loc, format!("there are {n} names for one value of the type {t}"));
+            }
+            let parts = l.names.iter().zip(types).map(|(name, t)| Pattern::Bind(self.introduce(name, t, loc))).collect();
+            return made(Kind::Take(Pattern::Tuple(t, parts), Box::new(value)));
+        }
+        let name = l.names[0];
+        let (value, ty);
+        if let Some(ann) = &l.ann {
+            let params = self.b.f.type_params.clone();
+            ty = self.type_of(ann, &params, loc);
+            value = self.fitting(l.value, ty, &quoted(name));
+        } else {
+            value = self.value(l.value, None);
+            let t = value.ty.fix();
+            if name == "_" { return made(Kind::Let(None, Box::new(value))) }
+            ty = if t.is(Head::Never) { invalid() } else { t };
+        }
+        made(Kind::Let(Some(self.introduce(name, ty, loc)), Box::new(value)))
+    }
+
+    /// The type of a number in the source. Once it is known, the number has to fit.
+    pub fn number(&mut self, n: &Number, loc: Loc) -> Ty {
+        if let Number::Float(_) = n { return basic(Head::Float) }
+        let t = self.fresh_number();
+        let n = n.clone();
+        self.later(move |c| {
+            let Number::Whole(digits) = &n else { unreachable!() };
+            let fits = |(low, high): (i128, i128)| n.whole().is_some_and(|n| n >= low && n <= high);
+            match t.head() {
+                Head::Int if !fits((i64::MIN as i128, i64::MAX as i128)) => {
+                    c.report(loc, format!("{digits} does not fit in an Int, which has 64 bits"));
+                }
+                Head::Sized(size) if !fits(size.limits()) => {
+                    let (low, high) = size.limits();
+                    let article = if size.bits == 8 { "a" } else { "an" };
+                    c.report(loc, format!("{digits} does not fit in {article} {size}, which goes from {low} to {high}"));
+                }
+                _ => {}
+            }
+        });
+        t
+    }
+
+    pub fn literal(&mut self, kind: &PatternKind, loc: Loc) -> (Pattern, Ty) {
+        match kind {
+            PatternKind::Number(n) => {
+                let t = self.number(n, loc);
+                (Pattern::Number(n.clone(), t), t)
+            }
+            PatternKind::Text(s) => (Pattern::Text(s), basic(Head::Text)),
+            PatternKind::Bool(b) => (Pattern::Bool(*b), basic(Head::Bool)),
+            _ => unreachable!(),
+        }
+    }
+}
+
+pub fn widened(e: Expr, want: Ty) -> Expr {
+    Expr { loc: e.loc, ty: want.now(), kind: Kind::Widen(Box::new(e)) }
+}
+
+/// Makes an Int a Float or a Decimal if that is wanted, and leaves everything else alone.
+pub fn widen(e: &mut Expr, want: Ty) {
+    if want.is_wide() && e.ty.is(Head::Int) {
+        let inner = std::mem::replace(e, Expr { loc: e.loc, ty: want, kind: Kind::Nothing });
+        *e = widened(inner, want);
+    }
+}

@@ -1,0 +1,180 @@
+//! The one tool of swarm: it reads and checks programs, turns them into machine code,
+//! and runs them.
+
+mod check;
+mod compile;
+mod rt;
+mod syntax;
+
+use check::{Problem, Project};
+use std::path::Path;
+use std::process::exit;
+use std::time::Instant;
+
+const USAGE: &str = "usage:
+  swarm run [file.swr | folder]        runs a program
+  swarm test [folder]                  runs the tests of a project
+  swarm check [file.swr | folder]      only looks for mistakes
+  swarm parse [--json] file.swr ...    shows what is in a file
+
+run and test also take --time and --ir, to see how long it took and what Cranelift
+is given.";
+
+/// Deep trees need a deep stack. Only what is used of it takes memory.
+pub const STACK: usize = 512 << 20;
+
+fn main() {
+    let work = std::thread::Builder::new().stack_size(STACK).spawn(|| exit(run()));
+    // It ends the program itself, so it only comes back if something is wrong in here.
+    let _ = work.expect("a thread").join();
+    exit(101)
+}
+
+fn fail(what: impl std::fmt::Display) -> ! {
+    eprintln!("{what}");
+    exit(1)
+}
+
+fn run() -> i32 {
+    let (flags, args): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|a| a.starts_with("--"));
+    let Some((command, args)) = args.split_first() else { return usage() };
+    let has = |flag: &str| flags.iter().any(|f| f == flag);
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], _ => &[] };
+    if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
+    match command.as_str() {
+        "parse" if !args.is_empty() => return parse(args, has("--json")),
+        "run" | "test" | "check" if args.len() < 2 => {}
+        _ => return usage(),
+    }
+    let begin = Instant::now();
+    let project = find(args.first().map_or(".", |a| a), command).unwrap_or_else(|e| fail(e));
+    let program = match check::check(&project) {
+        Ok(program) => program,
+        Err(problems) => {
+            show(&project, &problems, "");
+            return 1;
+        }
+    };
+    show(&project, &program.warnings, "warning: ");
+    if command == "check" { return 0 }
+    let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
+    let compiled = begin.elapsed();
+    let begin = Instant::now();
+    let code = if command == "test" { test(program.tests) } else {
+        let (code, problem) = rt::actors::run(program.main.unwrap(), false);
+        if !problem.is_empty() { eprintln!("{problem}") }
+        code
+    };
+    if has("--time") {
+        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
+        eprintln!("compiled in {compiled:.2?}, ran in {:.2?}, used at most {} MB", begin.elapsed(), usage.ru_maxrss / 1024);
+    }
+    code
+}
+
+fn usage() -> i32 {
+    eprintln!("{USAGE}");
+    2
+}
+
+/// Finds a program: one file, or a folder with src/main.swr.
+fn find(path: &str, command: &str) -> Result<Project, String> {
+    let full = Path::new(path).canonicalize().map_err(|_| format!("there is no {path}"))?;
+    if full.is_file() {
+        if command == "test" { return Err("tests belong to a project: give its folder".into()) }
+        // It may stand in the src of a project, and import from there.
+        let mut main = full.file_name().unwrap().to_string_lossy().into_owned();
+        let mut root = full.parent().unwrap();
+        if root.ends_with("src") {
+            root = root.parent().unwrap();
+            main = format!("src/{main}");
+        }
+        return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), tests: vec![] });
+    }
+    let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), tests: vec![], root: full };
+    if command == "run" { return Ok(p) }
+    find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
+    p.tests.sort();
+    if command == "test" {
+        p.main = None; // tests stand on their own
+        if p.tests.is_empty() { return Err("there are no tests: they go into files like tests/users_test.swr".into()) }
+    }
+    Ok(p)
+}
+
+fn find_tests(root: &Path, dir: &str, out: &mut Vec<String>) -> std::io::Result<()> {
+    let Ok(list) = root.join(dir).read_dir() else { return Ok(()) };
+    for entry in list {
+        let entry = entry?;
+        let file = format!("{dir}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type()?.is_dir() {
+            find_tests(root, &file, out)?;
+        } else if file.ends_with("_test.swr") {
+            out.push(file);
+        }
+    }
+    Ok(())
+}
+
+/// What swarm.toml calls the project, or else the name of its folder.
+fn name_of(root: &Path) -> String {
+    let text = std::fs::read_to_string(root.join("swarm.toml")).unwrap_or_default();
+    let mut section = "";
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') { section = line }
+        if let Some((key, value)) = line.split_once('=') {
+            if section == "[package]" && key.trim() == "name" {
+                return value.split('#').next().unwrap().trim().trim_matches(['"', '\'']).into();
+            }
+        }
+    }
+    root.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
+
+fn show(project: &Project, list: &[Problem], kind: &str) {
+    for p in list {
+        let code = std::fs::read_to_string(project.root.join(p.file)).unwrap_or_default();
+        let message = format!("{kind}{}", p.error.message);
+        eprintln!("{}", syntax::Error { message, ..p.error }.show(p.file, &code));
+    }
+}
+
+/// Every test runs in a program of its own.
+fn test(tests: Vec<(&str, &str, rt::actors::Entry)>) -> i32 {
+    let (mut failed, count, mut last) = (0, tests.len(), "");
+    for (name, file, entry) in tests {
+        if file != last { println!("{file}") }
+        last = file;
+        let (code, problem) = rt::actors::run(entry, true);
+        println!("  {}  {name}", if code == 0 { "ok    " } else { "FAILED" });
+        if code != 0 {
+            failed += 1;
+            problem.trim_start_matches("main crashed: ").lines().for_each(|l| println!("          {}", l.trim_start()));
+        }
+    }
+    println!("{} passed, {failed} failed", count - failed);
+    (failed > 0) as i32
+}
+
+fn parse(files: &[String], as_json: bool) -> i32 {
+    let mut code = 0;
+    for file in files {
+        let text = match std::fs::read_to_string(file) {
+            Ok(text) => syntax::keep(text),
+            Err(e) => fail(format!("cannot read {file}: {e}")),
+        };
+        match syntax::parse(text) {
+            Ok(program) if as_json => println!("{}", syntax::json(&program)),
+            Ok(program) => {
+                println!("{file}");
+                syntax::outline(&program).iter().for_each(|line| println!("  {line}"));
+            }
+            Err(e) => {
+                eprintln!("{}", e.show(file, text));
+                code = 1;
+            }
+        }
+    }
+    code
+}

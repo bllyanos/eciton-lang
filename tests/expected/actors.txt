@@ -1,0 +1,20 @@
+true true workers("one") one
+60 Some(Job { id: 3, tags: ["a", "b3"] }) None
+workers("two") ended: bad job -1
+workers("three") ended: shutdown
+0 true
+no more news
+- two did 1
+- two did 2
+- two did 3
+- two did -1
+- background 1
+- background 2
+- background 3
+- later
+[workers("one"), workers("two"), workers("three")]
+slept 0
+--- errors
+[Worker crashed: bad job -1. Team restarted Worker, Worker] actors.swr:27
+[Worker crashed: bad job -5. Stopped] actors.swr:27
+main crashed: its link Worker crashed: bad job -5

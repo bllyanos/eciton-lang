@@ -1,0 +1,823 @@
+use super::lexer::{is_upper, layout, tokenize, Kind as Tok, Token};
+use super::versions::{join_versions, named_once};
+use super::*;
+
+pub type Res<T> = Result<T, Error>;
+
+pub fn fail<T>(loc: Loc, message: impl Into<String>) -> Res<T> {
+    Err(Error { loc, message: message.into() })
+}
+
+pub fn node(loc: Loc, kind: Kind) -> N {
+    Box::leak(Box::new(Node { loc, kind }))
+}
+
+/// Turns the text of one file into its tree.
+pub fn parse(code: Str) -> Res<Program> {
+    let code = code.strip_prefix('\u{feff}').unwrap_or(code);
+    let mut p = Parser::new(layout(&tokenize(code, Loc { line: 1, col: 1 })?), 0);
+    let body = p.statements()?;
+    if p.tok().kind != Tok::End { return p.unexpected() }
+    Ok(Program { body })
+}
+
+/// Keeps absurd input from using up the stack.
+const MOST_NESTING: usize = 2000;
+
+pub struct Parser {
+    toks: Vec<Token>,
+    pos: usize,
+    pub nesting: usize,
+    /// Where the last declaration stands that ends with its line instead of `end`.
+    unclosed: Option<Loc>,
+}
+
+impl Token {
+    pub fn is(&self, value: &str) -> bool {
+        self.kind != Tok::Text && !value.is_empty() && self.value == value
+    }
+
+    pub fn is_one(&self, values: &[&str]) -> bool {
+        self.kind != Tok::Text && !self.value.is_empty() && values.contains(&self.value)
+    }
+
+    fn is_word(&self, word: &str) -> bool {
+        self.kind == Tok::Keyword && self.value == word
+    }
+
+    pub fn is_name(&self) -> bool {
+        matches!(self.kind, Tok::Name | Tok::Type)
+    }
+
+    fn is_upper(&self) -> bool {
+        self.is_name() && is_upper(self.value)
+    }
+
+    pub fn describe(&self) -> String {
+        match self.kind {
+            Tok::End => "end of file".into(),
+            Tok::NewLine => "end of line".into(),
+            _ => format!("`{}`", self.value),
+        }
+    }
+}
+
+const ASSIGNS: &[&str] = &["=", ":=", "<-"];
+
+impl Parser {
+    pub fn new(toks: Vec<Token>, nesting: usize) -> Self {
+        Parser { toks, pos: 0, nesting, unclosed: None }
+    }
+
+    // ---- tokens
+
+    pub fn tok(&self) -> Token {
+        self.toks[self.pos]
+    }
+
+    pub fn prev(&self) -> Option<Token> {
+        self.pos.checked_sub(1).map(|i| self.toks[i])
+    }
+
+    pub fn peek(&self, n: usize) -> Token {
+        self.toks[(self.pos + n).min(self.toks.len() - 1)]
+    }
+
+    pub fn next(&mut self) -> Token {
+        self.pos += 1;
+        self.toks[self.pos - 1]
+    }
+
+    pub fn skip(&mut self, n: usize) {
+        self.pos += n;
+    }
+
+    pub fn at(&self, value: &str) -> bool {
+        self.tok().is(value)
+    }
+
+    pub fn at_one(&self, values: &[&str]) -> bool {
+        self.tok().is_one(values)
+    }
+
+    pub fn at_word(&self, word: &str) -> bool {
+        self.tok().is_word(word)
+    }
+
+    pub fn eat(&mut self, value: &str) -> bool {
+        let is = self.at(value);
+        self.pos += is as usize;
+        is
+    }
+
+    pub fn eat_word(&mut self, word: &str) -> bool {
+        let is = self.at_word(word);
+        self.pos += is as usize;
+        is
+    }
+
+    pub fn skip_lines(&mut self) {
+        while self.tok().kind == Tok::NewLine { self.pos += 1 }
+    }
+
+    /// Explains a word from another language if one stands here.
+    pub fn fail_at<T>(&self, t: Token, message: impl Into<String>) -> Res<T> {
+        for near in self.prev().into_iter().chain([t]) {
+            if let Some(hint) = foreign_hint(near.value).filter(|_| near.is_name()) {
+                return fail(t.loc, format!("`{}` is not a word in swarm: {hint}", near.value));
+            }
+        }
+        fail(t.loc, message)
+    }
+
+    pub fn fail<T>(&self, message: impl Into<String>) -> Res<T> {
+        self.fail_at(self.tok(), message)
+    }
+
+    pub fn unexpected<T>(&self) -> Res<T> {
+        self.fail(format!("unexpected {}", self.tok().describe()))
+    }
+
+    pub fn expected<T>(&self, what: &str) -> Res<T> {
+        self.fail(format!("expected {what}, found {}", self.tok().describe()))
+    }
+
+    pub fn expect(&mut self, value: &str, why: &str) -> Res<Token> {
+        if !self.at(value) { return self.expected(format!("`{value}` {why}").trim_end()) }
+        Ok(self.next())
+    }
+
+    fn name(&mut self, what: &str) -> Res<Token> {
+        if !self.tok().is_name() { return self.expected(what) }
+        Ok(self.next())
+    }
+
+    /// Goes back if what is read does not fit.
+    pub fn attempt<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<Option<T>>) -> Option<T> {
+        let (pos, nesting) = (self.pos, self.nesting);
+        let out = read(self).ok().flatten();
+        if out.is_none() { (self.pos, self.nesting) = (pos, nesting) }
+        out
+    }
+
+    pub fn nested<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+        self.nesting += 1;
+        if self.nesting > MOST_NESTING { return fail(self.tok().loc, "this program is nested too deeply") }
+        let out = read(self);
+        self.nesting -= 1;
+        out
+    }
+
+    /// Reads things with commas between them, up to and including what closes them.
+    pub fn list<T>(&mut self, close: &str, why: &str, mut read: impl FnMut(&mut Self) -> Res<T>) -> Res<Vec<T>> {
+        let mut out = vec![];
+        while !self.at(close) {
+            out.push(read(self)?);
+            if !self.eat(",") { break }
+        }
+        self.expect(close, why)?;
+        Ok(out)
+    }
+
+    // ---- blocks
+
+    fn at_block_end(&self) -> bool {
+        let t = self.toks[self.pos..].iter().find(|t| t.kind != Tok::NewLine).unwrap();
+        t.kind == Tok::End || t.is("}") || t.kind == Tok::Keyword && t.is_one(&["end", "else", "elsif"])
+    }
+
+    fn statements(&mut self) -> Res<Body> {
+        let mut body = vec![];
+        self.skip_lines();
+        while !self.at_block_end() {
+            let n = self.statement()?;
+            // After an `end` another statement can follow at once.
+            let has_end = matches!(n.kind, Kind::Fn(_) | Kind::Type(_) | Kind::Server(_) | Kind::Supervisor(_) | Kind::If(..) | Kind::Match(..)
+                | Kind::For { .. } | Kind::While(..) | Kind::Receive(..) | Kind::Test(..));
+            self.terminate(has_end && self.unclosed != Some(n.loc))?;
+            body.push(n);
+        }
+        self.skip_lines();
+        join_versions(body, |n| match &n.kind { Kind::Fn(f) => Some(f), _ => None }, |_, f| node(f.loc, Kind::Fn(f)), true)
+    }
+
+    fn terminate(&mut self, has_end: bool) -> Res<()> {
+        if !self.eat(";") && !has_end && self.tok().kind != Tok::NewLine {
+            return if self.at_block_end() { Ok(()) } else { self.unexpected() };
+        }
+        self.skip_lines();
+        Ok(())
+    }
+
+    fn open(&mut self) -> Res<Token> {
+        self.expect("do", "to open a block")
+    }
+
+    fn close(&mut self, opener: Token) -> Res<()> {
+        self.expect("end", &format!("to close the block opened on line {}", opener.loc.line))?;
+        Ok(())
+    }
+
+    pub fn block(&mut self) -> Res<Body> {
+        let opener = self.open()?;
+        let body = self.statements()?;
+        self.close(opener)?;
+        Ok(body)
+    }
+
+    // ---- statements
+
+    fn statement(&mut self) -> Res<N> {
+        self.nested(Self::read_statement)
+    }
+
+    fn read_statement(&mut self) -> Res<N> {
+        let t = self.tok();
+        let made = |kind| Ok(node(t.loc, kind));
+        if t.is_name() && self.peek(1).is(":") && self.peek(2).kind == Tok::Keyword && self.peek(2).is_one(&["for", "while", "loop"]) {
+            return self.fail("loops in swarm have no labels");
+        }
+        if t.kind == Tok::Keyword {
+            match t.value {
+                "fn" if self.peek(1).is_name() => {
+                    let f = self.function(false, t, false)?;
+                    return made(Kind::Fn(f));
+                }
+                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "server" | "supervisor" => return self.declaration(),
+                "return" => {
+                    self.next();
+                    if self.tok().kind == Tok::NewLine || self.at(";") || self.at_block_end() { return made(Kind::Return(None)) }
+                    let mut items = vec![self.expression()?];
+                    while self.eat(",") { items.push(self.expression()?) }
+                    let value = if items.len() == 1 { items[0] } else { node(t.loc, Kind::Tuple(items)) };
+                    return made(Kind::Return(Some(value)));
+                }
+                "break" | "continue" => {
+                    self.next();
+                    if self.tok().is_name() && self.tok().loc.line == t.loc.line { return self.fail("loops in swarm have no labels") }
+                    return made(if t.value == "break" { Kind::Break } else { Kind::Continue });
+                }
+                "loop" => {
+                    self.next();
+                    let body = self.block()?;
+                    return made(Kind::While(node(t.loc, Kind::Bool(true)), body));
+                }
+                "while" => {
+                    self.next();
+                    let cond = self.expression()?;
+                    let body = self.block()?;
+                    return made(Kind::While(cond, body));
+                }
+                "for" => return self.for_in(),
+                "next" => {
+                    self.next();
+                    let name = self.name("a state name")?.value;
+                    self.expect("=", "after the state name")?;
+                    let value = self.expression()?;
+                    return made(Kind::Next(name, value));
+                }
+                "defer" => {
+                    self.next();
+                    let value = self.statement()?;
+                    return made(Kind::Defer(value));
+                }
+                "stop" => {
+                    self.next();
+                    return made(Kind::Stop);
+                }
+                "monitor" | "link" => {
+                    self.next();
+                    let who = self.expression()?;
+                    return made(if t.value == "link" { Kind::Link(who) } else { Kind::Monitor(who) });
+                }
+                "registry" => {
+                    self.next();
+                    let (name, ann) = self.annotated("a registry name")?;
+                    return made(Kind::Registry(name.value, ann));
+                }
+                "import" => {
+                    self.next();
+                    let from = self.source()?;
+                    return made(Kind::Import(from));
+                }
+                "test" => {
+                    self.next();
+                    if self.tok().kind != Tok::Text { return self.fail("a test needs a description in quotes") }
+                    let name = self.next().string();
+                    let body = self.block()?;
+                    return made(Kind::Test(name, body));
+                }
+                _ => {}
+            }
+        }
+        if let Some(n) = self.taken_apart()? { return Ok(n) }
+        if let Some(n) = self.typed_let()? { return Ok(n) }
+        let target = self.expression()?;
+        if self.at_one(ASSIGNS) {
+            if !self.at("=") { return self.fail(format!("swarm assigns with `=`, not `{}`", self.tok().value)) }
+            return match target.kind {
+                Kind::Name(name) => {
+                    self.next();
+                    let value = self.expression()?;
+                    made(Kind::Let(Let { names: vec![name], implicit: true, ann: None, pattern: None, value }))
+                }
+                Kind::Field(..) | Kind::Index(..) => {
+                    self.next();
+                    let value = self.expression()?;
+                    made(Kind::Assign(target, value))
+                }
+                _ => self.fail_at(t, "only names, fields and elements can be assigned to"),
+            };
+        }
+        if self.eat("!") {
+            let message = self.expression()?;
+            let delay = if self.eat_word("after") { Some(self.binary(0)?) } else { None };
+            return made(Kind::Tell { target, message, delay });
+        }
+        Ok(target)
+    }
+
+    /// A quoted path, or names with dots.
+    fn source(&mut self) -> Res<Str> {
+        if self.tok().kind == Tok::Text { return Ok(self.next().string()) }
+        let mut from = self.name("a module name or a quoted path")?.value.to_string();
+        while self.eat(".") { from = from + "." + self.name("a module name")?.value }
+        Ok(keep(from))
+    }
+
+    /// `Point(x:, y:) = p`
+    fn taken_apart(&mut self) -> Res<Option<N>> {
+        let t = self.tok();
+        if !t.is_upper() || !self.peek(1).is_one(&["(", "{"]) { return Ok(None) }
+        let mut depth = 0;
+        let end = self.toks[self.pos + 1..].iter().position(|t| {
+            if t.is_one(&["(", "[", "{"]) { depth += 1 }
+            if t.is_one(&[")", "]", "}"]) { depth -= 1 }
+            depth == 0
+        });
+        if !end.is_some_and(|n| self.peek(n + 2).is("=")) { return Ok(None) }
+        let pattern = self.pattern()?;
+        named_once([&pattern])?;
+        self.expect("=", "after the pattern")?;
+        let mut names = vec![];
+        pattern.each_name(&mut |name, _| names.push(name));
+        let value = self.expression()?;
+        Ok(Some(node(t.loc, Kind::Let(Let { names, implicit: false, ann: None, pattern: Some(pattern), value }))))
+    }
+
+    /// `x: Int = 1` or `a, b = f()`
+    fn typed_let(&mut self) -> Res<Option<N>> {
+        let t = self.tok();
+        if !t.is_name() || !self.peek(1).is_one(&[":", ","]) { return Ok(None) }
+        let found = self.attempt(|p| {
+            let (name, ann) = p.annotated("a name")?;
+            let mut names = vec![name.value];
+            while p.eat(",") { names.push(p.name("a name")?.value) }
+            Ok(p.eat("=").then_some((names, ann)))
+        });
+        let Some((names, ann)) = found else { return Ok(None) };
+        let value = self.expression()?;
+        Ok(Some(node(t.loc, Kind::Let(Let { names, implicit: false, ann, pattern: None, value }))))
+    }
+
+    fn for_in(&mut self) -> Res<N> {
+        let loc = self.next().loc;
+        let mut name = self.name("a loop variable")?.value;
+        let mut index = None;
+        if self.eat(",") {
+            index = Some(name);
+            name = self.name("a second loop variable")?.value;
+        }
+        self.expect("in", "after the loop variable")?;
+        let over = self.expression()?;
+        let body = self.block()?;
+        Ok(node(loc, Kind::For { index, name, over, body }))
+    }
+
+    pub fn if_else(&mut self) -> Res<N> {
+        self.nested(|p| {
+            let loc = p.next().loc;
+            let cond = p.expression()?;
+            let opener = p.open()?;
+            let then = p.statements()?;
+            if p.at_word("elsif") {
+                let other = p.if_else()?; // which also has the `end`
+                return Ok(node(loc, Kind::If(cond, then, Some(vec![other]))));
+            }
+            let mut other = None;
+            if p.eat_word("else") {
+                if p.at_word("if") && p.prev().is_some_and(|e| e.loc.line == p.tok().loc.line) {
+                    return p.fail("swarm writes `elsif` instead of `else if`");
+                }
+                other = Some(p.statements()?);
+            }
+            p.close(opener)?;
+            Ok(node(loc, Kind::If(cond, then, other)))
+        })
+    }
+
+    pub fn match_on(&mut self) -> Res<N> {
+        let loc = self.next().loc;
+        let subject = self.expression()?;
+        let opener = self.open()?;
+        let (arms, _) = self.arms(false)?;
+        self.close(opener)?;
+        if arms.is_empty() { return fail(loc, "`match` needs at least one branch") }
+        Ok(node(loc, Kind::Match(subject, arms)))
+    }
+
+    pub fn receive(&mut self) -> Res<N> {
+        let loc = self.next().loc;
+        let opener = self.open()?;
+        let (arms, after) = self.arms(true)?;
+        self.close(opener)?;
+        Ok(node(loc, Kind::Receive(arms, after)))
+    }
+
+    fn arms(&mut self, receives: bool) -> Res<(Vec<Arm>, Option<(N, Body)>)> {
+        let (mut arms, mut after) = (vec![], None);
+        self.skip_lines();
+        while !self.at_block_end() {
+            let loc = self.tok().loc;
+            let limit = if receives && self.eat_word("after") { Some(self.binary(0)?) } else { None };
+            let head = if limit.is_none() { Some((self.pattern()?, self.guard()?)) } else { None };
+            self.expect("->", "after the pattern")?;
+            let is_block = self.at_word("do");
+            let body = if is_block { self.block()? } else { vec![self.statement()?] };
+            if let Some((pattern, when)) = head {
+                named_once([&pattern])?;
+                arms.push(Arm { pattern, when, body });
+            } else if after.is_some() {
+                return fail(loc, "there is an `after` already");
+            } else {
+                after = Some((limit.unwrap(), body));
+            }
+            let separated = self.eat(",") || self.eat(";") || self.tok().kind == Tok::NewLine;
+            self.skip_lines();
+            if !separated && !is_block && !self.at_block_end() { return self.fail("expected `,` or a new line before the next arm") }
+        }
+        Ok((arms, after))
+    }
+
+    /// `when n > 0` after a pattern
+    fn guard(&mut self) -> Res<Option<N>> {
+        if self.at_word("if") { return self.fail("conditions on a pattern start with `when` in swarm") }
+        if !self.eat("when") { return Ok(None) }
+        Ok(Some(self.binary(0)?))
+    }
+
+    // ---- patterns
+
+    fn pattern(&mut self) -> Res<Pattern> {
+        self.nested(Self::read_pattern)
+    }
+
+    fn read_pattern(&mut self) -> Res<Pattern> {
+        let t = self.tok();
+        let made = |kind| Ok(Pattern { loc: t.loc, kind });
+        if self.eat("[") {
+            let (items, rest) = self.items(Self::pattern)?;
+            self.expect("]", "to close the list")?;
+            return made(PatternKind::List(items, rest.map(Box::new)));
+        }
+        if self.eat("(") {
+            let mut items = vec![self.pattern()?];
+            while self.eat(",") { items.push(self.pattern()?) }
+            self.expect(")", "to close the pattern")?;
+            return if items.len() == 1 { Ok(items.remove(0)) } else { made(PatternKind::Tuple(items)) };
+        }
+        if t.kind == Tok::Number || self.at("-") && self.peek(1).kind == Tok::Number {
+            let negative = self.eat("-");
+            let n = self.next().number();
+            return made(PatternKind::Number(if negative { n.negative() } else { n }));
+        }
+        if t.kind == Tok::Text {
+            self.next();
+            if !t.parts()?.is_empty() { return fail(t.loc, "a text in a pattern holds no values. Compare it with `when`") }
+            return made(PatternKind::Text(t.string()));
+        }
+        if self.at_one(&["true", "false"]) { return made(PatternKind::Bool(self.next().value == "true")) }
+        let shape = |name| PatternKind::Shape { name, args: vec![], fields: vec![], open: false };
+        if self.eat("None") { return made(shape("None")) }
+        if self.eat_word("else") { return made(PatternKind::Any) }
+        if !t.is_name() { return self.expected("a pattern") }
+        self.next();
+        if t.value == "_" { return made(PatternKind::Any) }
+        if self.eat("(") { return self.shape_pattern(t) }
+        made(if t.is_upper() { shape(t.value) } else { PatternKind::Bind(t.value) })
+    }
+
+    /// What stands in a list, with `| rest`.
+    pub fn items<T>(&mut self, read: fn(&mut Self) -> Res<T>) -> Res<(Vec<T>, Option<T>)> {
+        let mut items = vec![];
+        while !self.at("]") {
+            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in swarm") }
+            items.push(read(self)?);
+            if self.eat("|") { return Ok((items, Some(read(self)?))) }
+            if !self.eat(",") { break }
+        }
+        Ok((items, None))
+    }
+
+    /// `(first, second)`, `(x: a, y:)` or `(x:, ..)`
+    fn shape_pattern(&mut self, name: Token) -> Res<Pattern> {
+        let (mut args, mut fields, mut open) = (vec![], vec![], false);
+        while !self.at(")") {
+            if self.eat("..") {
+                open = true;
+                break;
+            }
+            let t = self.tok();
+            if t.is_name() && self.peek(1).is(":") {
+                self.skip(2);
+                let short = self.at_one(&[",", ")"]);
+                fields.push((t.value, if short { Pattern { loc: t.loc, kind: PatternKind::Bind(t.value) } } else { self.pattern()? }));
+            } else {
+                args.push(self.pattern()?);
+            }
+            if !self.eat(",") { break }
+        }
+        self.expect(")", "to close the pattern")?;
+        if !args.is_empty() && (open || !fields.is_empty()) { return self.fail("either all parts of a pattern have a name or none") }
+        Ok(Pattern { loc: name.loc, kind: PatternKind::Shape { name: name.value, args, fields, open } })
+    }
+
+    // ---- declarations
+
+    fn declaration(&mut self) -> Res<N> {
+        let t = self.tok();
+        let is_pub = self.eat_word("pub");
+        if self.at_word("fn") && self.peek(1).is_name() {
+            let f = self.function(is_pub, t, false)?;
+            return Ok(node(t.loc, Kind::Fn(f)));
+        }
+        if self.eat_word("extern") {
+            if !self.at_word("fn") || !self.peek(1).is_name() { return self.fail("`extern` declares a C function: extern fn name(...)") }
+            let f = self.function(is_pub, self.tok(), true)?;
+            return Ok(node(f.loc, Kind::Extern(f)));
+        }
+        let word = self.tok();
+        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "server", "supervisor"]) {
+            return self.expected("a declaration");
+        }
+        self.next();
+        let name = self.name("a name")?.value;
+        match word.value {
+            "server" => return self.server(t, name, is_pub),
+            "supervisor" => return self.supervisor(t, name, is_pub),
+            _ => {}
+        }
+        let params = self.type_params()?;
+        if word.value != "struct" { self.unclosed = Some(t.loc) }
+        let (form, shapes) = match word.value {
+            "alias" => {
+                self.expect("=", "after the new name")?;
+                let to = self.type_expr()?;
+                return Ok(node(t.loc, Kind::Alias(Alias { name, is_pub, params, to })));
+            }
+            "newtype" => {
+                self.expect("=", "after the new name")?;
+                let ann = Some(self.type_expr()?);
+                (TypeForm::New, vec![Shape { name, fields: vec![FieldDecl { name: "value", ann, default: None }] }])
+            }
+            "type" => {
+                self.expect("=", "after the type name")?;
+                self.eat("|");
+                let mut shapes = vec![];
+                loop {
+                    let name = self.name("a variant name")?.value;
+                    let fields = if self.eat("(") { self.list(")", "to close the fields", Self::field)? } else { vec![] };
+                    shapes.push(Shape { name, fields });
+                    if !self.eat("|") { break }
+                }
+                if shapes.len() == 1 && shapes[0].name == name {
+                    return fail(t.loc, format!("`{name}` has only one shape: write `struct {name}`"));
+                }
+                self.unclosed = Some(t.loc); // a default value may have had a block
+                (TypeForm::Shapes, shapes)
+            }
+            _ => {
+                let opener = self.open()?;
+                let mut fields = vec![];
+                self.skip_lines();
+                while !self.at_block_end() {
+                    if self.at_word("fn") { return self.fail("a struct holds data only. A function that takes it stands on its own") }
+                    fields.push(self.field()?);
+                    if !self.eat(",") && !self.eat(";") && self.tok().kind != Tok::NewLine && !self.at_block_end() { return self.unexpected() }
+                    self.skip_lines();
+                }
+                self.close(opener)?;
+                (TypeForm::Struct, vec![Shape { name, fields }])
+            }
+        };
+        Ok(node(t.loc, Kind::Type(TypeDecl { form, name, is_pub, params, shapes })))
+    }
+
+    /// `x: Int = 0`
+    fn field(&mut self) -> Res<FieldDecl> {
+        let t = self.tok();
+        if self.eat_word("pub") { return self.fail_at(t, "fields in swarm have no visibility of their own") }
+        let (name, ann) = self.annotated("a field name")?;
+        let mut default = None;
+        if self.at_one(ASSIGNS) {
+            self.expect("=", "before the default value")?;
+            default = Some(self.expression()?);
+        }
+        Ok(FieldDecl { name: name.value, ann, default })
+    }
+
+    fn server(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {
+        let params = if self.at("(") { self.params(false)? } else { vec![] };
+        let opener = self.open()?;
+        self.skip_lines();
+        let (mut state, mut handlers) = (vec![], vec![]);
+        while !self.at_block_end() {
+            let at = self.tok();
+            if at.kind != Tok::Keyword || !at.is_one(&["state", "call", "cast"]) {
+                return self.fail(format!("a server holds `state` and `call` / `cast` handlers, found {}", at.describe()));
+            }
+            self.next();
+            if at.value == "state" {
+                let (name, ann) = self.annotated("a state name")?;
+                self.expect("=", "after the state name")?;
+                let value = self.expression()?;
+                state.push(StateVar { loc: at.loc, name: name.value, ann, value });
+                self.terminate(false)?;
+                continue;
+            }
+            let message = self.name("a message name")?;
+            if !message.is_upper() { return self.fail_at(message, "message names start with a capital letter") }
+            let is_call = at.value == "call";
+            let params = if self.at("(") { self.params(true)? } else { vec![] };
+            let ret = if is_call { self.return_type()? } else { None };
+            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params: vec![], params, ret, when: None, body: vec![], no_body: false };
+            let f = self.body(f)?;
+            self.terminate(self.unclosed != Some(at.loc))?;
+            handlers.push(Handler { is_call, f });
+        }
+        self.close(opener)?;
+        let handlers = join_versions(handlers, |h| Some(&h.f), |h, f| Handler { is_call: h.is_call, f }, false)?;
+        Ok(node(t.loc, Kind::Server(Server { name, is_pub, params, state, handlers })))
+    }
+
+    fn supervisor(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {
+        let params = if self.at("(") { self.params(false)? } else { vec![] };
+        let mut n = Supervisor { name, is_pub, params, strategy: "one", limit: None, children: vec![] };
+        let opener = self.open()?;
+        self.skip_lines();
+        while !self.at_block_end() {
+            let at = self.tok();
+            if !at.is_one(&["child", "restart", "limit"]) {
+                return self.fail(format!("a supervisor holds `restart`, `limit` and `child`, found {}", at.describe()));
+            }
+            self.next();
+            match at.value {
+                "restart" => n.strategy = self.word_of("a strategy", &[("one", "one"), ("all", "all"), ("rest", "rest")])?,
+                "limit" => {
+                    let count = self.whole_number()?;
+                    self.expect("per", "between the number of restarts and the milliseconds")?;
+                    n.limit = Some((count, self.whole_number()?));
+                }
+                _ => n.children.push(self.child(at)?),
+            }
+            self.terminate(false)?;
+        }
+        self.close(opener)?;
+        Ok(node(t.loc, Kind::Supervisor(n)))
+    }
+
+    fn child(&mut self, at: Token) -> Res<Child> {
+        let value = self.unary()?;
+        if !matches!(value.kind, Kind::Call(..)) { return self.fail_at(at, "`child` needs a call, like child Worker()") }
+        let address = if self.eat("as") { Some(self.binary(0)?) } else { None };
+        let mut restart = Restart::Always;
+        if self.tok().is_name() && self.tok().loc.line == at.loc.line {
+            let words = [("always", Restart::Always), ("on_crash", Restart::OnCrash), ("never", Restart::Never)];
+            restart = self.word_of("when to restart", &words)?;
+        }
+        Ok(Child { loc: at.loc, value, address, restart })
+    }
+
+    /// One word out of a few.
+    fn word_of<T: Copy>(&mut self, what: &str, options: &[(&str, T)]) -> Res<T> {
+        let plain = |s: &str| s.replace('_', "").to_lowercase();
+        let own = plain(self.tok().value);
+        if let Some((_, means)) = options.iter().find(|o| plain(o.0) == own) {
+            self.next();
+            return Ok(*means);
+        }
+        self.expected(&format!("{what} ({})", options.iter().map(|o| o.0).collect::<Vec<_>>().join(", ")))
+    }
+
+    fn whole_number(&mut self) -> Res<i64> {
+        if self.tok().kind == Tok::Number {
+            if let Some(n) = self.tok().number().whole().and_then(|n| i64::try_from(n).ok()) {
+                self.next();
+                return Ok(n);
+            }
+        }
+        self.expected("a whole number")
+    }
+
+    fn function(&mut self, is_pub: bool, at: Token, signature: bool) -> Res<Fn> {
+        self.expect("fn", "")?;
+        let name = self.name("a function name")?.value;
+        let type_params = self.type_params()?;
+        let params = self.params(!signature)?;
+        let ret = self.return_type()?;
+        let f = Fn { loc: at.loc, name, is_pub, type_params, params, ret, when: None, body: vec![], no_body: false };
+        if signature { Ok(f) } else { self.body(f) }
+    }
+
+    /// Reads the condition of a version, and then a block, `, do: value` or nothing at
+    /// all for a line that only holds types.
+    fn body(&mut self, mut f: Fn) -> Res<Fn> {
+        f.when = self.guard()?;
+        if self.at(",") && self.peek(1).is("do") {
+            self.skip(2);
+            self.expect(":", "after `do`")?;
+            self.skip_lines();
+            f.body = vec![self.statement()?];
+            self.unclosed = Some(f.loc);
+        } else if self.at("=>") || self.at_one(ASSIGNS) {
+            return self.fail("functions in swarm fit on one line as `fn double(n), do: n * 2`");
+        } else if matches!(self.tok().kind, Tok::NewLine | Tok::End) || self.at(";") {
+            f.no_body = true;
+            self.unclosed = Some(f.loc);
+        } else {
+            f.body = self.block()?;
+        }
+        Ok(f)
+    }
+
+    fn params(&mut self, patterns: bool) -> Res<Vec<Param>> {
+        self.expect("(", "before the parameters")?;
+        self.list(")", "to close the parameters", |p| {
+            let t = p.tok();
+            if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
+            if patterns && (!t.is_name() || t.is_upper()) {
+                let pattern = Some(p.pattern()?);
+                if p.at(":") { return p.fail("types go in a line of their own above the versions, with a name for every parameter") }
+                return Ok(Param { loc: Some(t.loc), name: "", ann: None, pattern });
+            }
+            let (name, ann) = p.annotated("a parameter name")?;
+            if p.at_one(ASSIGNS) { return p.fail("parameters in swarm have no default values") }
+            Ok(Param { loc: Some(t.loc), name: name.value, ann, pattern: None })
+        })
+    }
+
+    // ---- types
+
+    /// A name with an optional type.
+    fn annotated(&mut self, what: &str) -> Res<(Token, Option<Type>)> {
+        let name = self.name(what)?;
+        let ann = if self.eat(":") { Some(self.type_expr()?) } else { None };
+        Ok((name, ann))
+    }
+
+    fn type_expr(&mut self) -> Res<Type> {
+        self.nested(|p| {
+            if p.eat_word("fn") {
+                p.expect("(", "before the parameter types")?;
+                let mut args = p.list(")", "to close the parameter types", Self::type_expr)?;
+                args.push(p.return_type()?.unwrap_or(Type { name: "Unit", args: vec![] }));
+                return Ok(Type { name: "Function", args });
+            }
+            if p.eat("(") { return Ok(Type { name: "Tuple", args: p.types(")", "")? }) }
+            if !p.tok().is_upper() { return p.expected("a type") }
+            let name = p.next().value;
+            let args = if p.eat("[") { p.types("]", "to close the type arguments")? } else { vec![] };
+            Ok(Type { name, args })
+        })
+    }
+
+    fn types(&mut self, close: &str, why: &str) -> Res<Vec<Type>> {
+        let mut types = vec![self.type_expr()?];
+        while self.eat(",") { types.push(self.type_expr()?) }
+        self.expect(close, why)?;
+        Ok(types)
+    }
+
+    /// `[T, U: Ord + Num]` after a name that is being declared
+    fn type_params(&mut self) -> Res<Vec<TypeParam>> {
+        let mut params = vec![];
+        if !self.eat("[") { return Ok(params) }
+        loop {
+            let name = self.name("a type parameter")?;
+            if !name.is_upper() { return self.fail_at(name, "type parameters start with a capital letter") }
+            let mut bounds = vec![];
+            if self.eat(":") {
+                bounds.push(self.name("what the type has to do, like Ord")?.value);
+                while self.eat("+") { bounds.push(self.name("what the type has to do, like Ord")?.value) }
+            }
+            params.push(TypeParam { name: name.value, bounds });
+            if !self.eat(",") { break }
+        }
+        self.expect("]", "to close the type parameters")?;
+        Ok(params)
+    }
+
+    fn return_type(&mut self) -> Res<Option<Type>> {
+        if self.tok().is_upper() || self.at("(") || self.at_word("fn") { Ok(Some(self.type_expr()?)) } else { Ok(None) }
+    }
+}

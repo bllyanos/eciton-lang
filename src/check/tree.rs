@@ -1,0 +1,262 @@
+//! The checker turns the tree of the parser into this one. Every name leads to what
+//! it stands for, every expression has a type, and what is only a shorter way to
+//! write something is gone. Types are final once `check` returns, except for the type
+//! parameters of a function, which every use of it fills in.
+
+use super::types::*;
+use crate::syntax::{self, Loc, Number, Restart, Str, N};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+
+/// An expression or a statement. A statement gives Unit, or Never if nothing after
+/// it runs.
+pub struct Expr {
+    pub loc: Loc,
+    pub ty: Ty,
+    pub kind: Kind,
+}
+
+/// One file.
+pub struct Module {
+    pub name: Str, // the last part of its path
+    pub file: Str,
+    pub is_test: Cell<bool>,
+    pub program: syntax::Program,
+    pub imports: RefCell<HashMap<Str, Ref<Module>>>,
+    pub funcs: RefCell<HashMap<Str, Vec<Ref<Func>>>>,
+    pub all_funcs: RefCell<Vec<Ref<Func>>>,
+    pub types: RefCell<HashMap<Str, Ref<TypeDef>>>,
+    pub aliases: RefCell<HashMap<Str, Ref<Alias>>>,
+    pub shapes: RefCell<HashMap<Str, Ref<Shape>>>,
+    pub actors: RefCell<HashMap<Str, Ref<Actor>>>,
+    pub all_actors: RefCell<Vec<Ref<Actor>>>,
+    pub globals: RefCell<HashMap<Str, Ref<Global>>>,
+}
+
+/// Another name for a type.
+pub struct Alias {
+    pub node: &'static syntax::Alias,
+    pub loc: Loc,
+    pub module: Ref<Module>,
+    pub busy: Cell<bool>,
+}
+
+/// A name inside a function. It never changes its value.
+pub struct Var {
+    pub name: Str,
+    pub ty: Ty,
+    pub loc: Loc,
+    pub used: Cell<bool>, // or it may stay unused without a warning
+}
+
+/// A function, a handler of a server, or a test.
+pub struct Func {
+    pub name: Str,
+    pub module: Ref<Module>,
+    pub is_pub: bool,
+    pub type_params: Vec<Ref<TypeParam>>,
+    pub params: Vec<Ref<Var>>,
+    pub ret: Ty,
+    pub body: Later<Block>,
+    pub loc: Loc,
+    pub node: Option<&'static syntax::Fn>,
+    pub calls: RefCell<HashSet<Ref<Func>>>,
+    pub reads: RefCell<HashSet<Ref<Global>>>,
+}
+
+/// A constant outside functions.
+pub struct Global {
+    pub name: Str,
+    pub ty: Later<Ty>,
+    pub loc: Loc,
+    pub order: Cell<usize>, // which of the constants gives it its value
+}
+
+/// Works out one or more constants before main runs.
+pub struct Constant {
+    pub module: Ref<Module>,
+    pub made: Expr, // a Let or a Take
+    pub globals: Vec<(Ref<Global>, Ref<Var>)>,
+    pub uses: Ref<Func>,
+}
+
+/// A server or a supervisor.
+pub struct Actor {
+    pub name: Str,
+    pub module: Ref<Module>,
+    pub is_pub: bool,
+    pub loc: Loc,
+    pub node: N,
+    pub params: Later<Vec<Ref<Var>>>,
+    pub state: Later<Vec<Ref<State>>>,
+    pub handlers: Later<Vec<Ref<Handler>>>,
+    pub sup: Later<Super>,
+}
+
+impl Actor {
+    pub fn is_supervisor(&self) -> bool {
+        matches!(self.node.kind, syntax::Kind::Supervisor(_))
+    }
+
+    /// Whether a function is a handler of it, and no first value of the state.
+    pub fn handles(&self, f: Ref<Func>) -> bool {
+        self.handlers.all().iter().any(|h| h.func == f)
+    }
+}
+
+/// One part of what a server knows.
+pub struct State {
+    pub name: Str,
+    pub ty: Ty,
+    pub first: Later<Expr>,
+}
+
+/// Answers one kind of message.
+pub struct Handler {
+    pub func: Ref<Func>,
+    pub is_call: bool,
+    pub is_down: bool,
+}
+
+pub struct Super {
+    pub strategy: Str,
+    pub limit: Option<(i64, i64)>,
+    pub children: Vec<Child>,
+}
+
+pub struct Child {
+    pub loc: Loc,
+    pub start: Start,
+    pub restart: Restart,
+}
+
+/// An actor that starts.
+pub struct Start {
+    pub actor: Ref<Actor>,
+    pub args: Vec<Expr>,
+    pub address: Option<Box<Expr>>,
+}
+
+/// Holds the names of one kind of actor.
+pub struct Registry {
+    pub name: Str,
+    pub holds: Option<Ref<Actor>>,
+    pub loc: Loc,
+    pub index: usize,
+}
+
+pub struct Block {
+    pub loc: Loc,
+    pub ty: Ty,
+    pub body: Vec<Expr>, // the last one is the value, if there is one
+}
+
+pub struct Arm {
+    pub loc: Loc,
+    pub patterns: Vec<Pattern>,
+    pub when: Option<Expr>,
+    pub body: Block,
+}
+
+/// Who a message goes to, and what it says.
+pub struct Message {
+    pub to: Box<Expr>,
+    pub actor: Ref<Actor>,
+    pub handler: usize,
+    pub args: Vec<Expr>,
+    pub time: Option<Box<Expr>>, // when it goes, or how long to wait for the reply
+}
+
+pub type Part = Box<Expr>;
+
+pub enum Kind {
+    /// Its type says which kind it became.
+    Number(Number),
+    Text(Str),
+    Bool(bool),
+    /// (), or infinity if that is its type.
+    Nothing,
+    Var(Ref<Var>),
+    Global(Ref<Global>),
+    State(Ref<State>),
+    /// A parameter of the server or supervisor.
+    Param(Ref<Var>),
+    Own, // `self`
+    Func(Ref<Func>, Vec<Ty>),
+    Call(Ref<Func>, Vec<Ty>, Vec<Expr>),
+    CallValue(Part, Vec<Expr>),
+    /// A function or operator of the language itself.
+    Builtin(Str, Vec<Expr>),
+    /// A value of a declared type. The arguments are worked out in this order. Those
+    /// without a value get the default.
+    Make(Ref<Shape>, Vec<(usize, Option<Expr>)>),
+    Field(Part, Str),
+    With(Part, Vec<(Str, Expr)>),
+    List(Vec<Expr>, Option<Part>),
+    Map(Vec<(Expr, Expr)>),
+    Tuple(Vec<Expr>),
+    Template(Vec<Expr>),
+    /// The operands have one type, or are an Int and a Float that are compared.
+    Binary(Str, Part, Part),
+    Unary(Str, Part),
+    /// Turns an Int into a Float or a Decimal.
+    Widen(Part),
+    If(Part, Block, Option<Block>),
+    /// Compares several values at once for the versions of a function.
+    Match(Vec<Expr>, Vec<Arm>),
+    Lambda(Vec<Ref<Var>>, Ty, Block),
+    /// `value?`. It leaves the function or lambda it stands in with this type.
+    Try(Part, Ty),
+    Address(Ref<Registry>, Part),
+    Registered(Ref<Registry>),
+    Spawn(Start, Option<Part>),
+    /// Runs a function on its own.
+    SpawnCall(Ref<Func>, Vec<Ty>, Vec<Expr>),
+    Send(Message),
+    Ask(Message),
+    /// Waits for the end of a monitored actor. Patterns look at a Down.
+    Receive(Vec<Arm>, Option<(Part, Block)>),
+
+    Let(Option<Ref<Var>>, Part),
+    /// Takes a value apart that always fits.
+    Take(Pattern, Part),
+    Return(Option<Part>),
+    Defer(Part),
+    Next(Ref<State>, Part),
+    Stop,
+    Watch { link: bool, who: Part },
+    Break,
+    Continue,
+    /// Without a condition it is a `loop`.
+    While(Option<Part>, Block),
+    For { index: Option<Ref<Var>>, item: Option<Ref<Var>>, over: Over, body: Block },
+}
+
+pub enum Over {
+    /// A list or a map.
+    Value(Part),
+    /// Without making a list of it.
+    Range(Part, Part),
+}
+
+/// A pattern with its parts in the order of the fields.
+#[derive(Clone)]
+pub enum Pattern {
+    Any,
+    Bind(Ref<Var>),
+    Number(Number, Ty),
+    Text(Str),
+    Bool(bool),
+    Shape(ShapePattern),
+    Tuple(Ty, Vec<Pattern>),
+    List(Vec<Pattern>, Option<Box<Pattern>>),
+}
+
+/// A declared shape, or Some, None, Ok, Err or Down. Parts are empty or complete.
+#[derive(Clone)]
+pub struct ShapePattern {
+    pub name: Str,
+    pub shape: Option<Ref<Shape>>,
+    pub ty: Ty, // of the whole value
+    pub parts: Vec<Pattern>,
+}

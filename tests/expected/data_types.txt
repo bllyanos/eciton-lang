@@ -6,4 +6,5 @@ Taken apart: Ada 4
 Paid with cash
 Paid with Visa
 Paid with voucher TEA
+Titles: for Ada for Visa
 --- errors

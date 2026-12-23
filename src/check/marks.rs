@@ -19,6 +19,7 @@ pub enum Thing {
     Handler(Ref<Handler>),
     Registry(Ref<Registry>),
     Module(Ref<Module>),
+    Trait(Ref<Trait>),
 }
 
 pub struct Mark {
@@ -71,6 +72,7 @@ impl Thing {
             Thing::State(s) => format!("state {}: {}", s.name, s.ty),
             Thing::Global(g, _) => g.ty.get().map_or(g.name.into(), |t| format!("{}: {t}", g.name)),
             Thing::Func(f) if f.in_rust == Some("print") => "fn print(values, ...)".into(),
+            Thing::Func(f) if f.of.is_some() => format!("fn {}", signature(f).replacen("[Self: ", "\0", 1).split_once('\0').map_or_else(|| signature(f), |(name, rest)| format!("{name}{}", rest.split_once(']').unwrap().1))),
             Thing::Func(f) => format!("fn {}", signature(f)),
             Thing::Builtin(name) => builtins::shown(name),
             Thing::Type(d) => {
@@ -93,6 +95,7 @@ impl Thing {
             Thing::Handler(h) => format!("{} {}", if h.is_call { "call" } else { "cast" }, signature(&h.func)),
             Thing::Registry(r) => format!("registry {}: {}", r.name, r.holds.map_or("?", |a| a.name)),
             Thing::Module(m) => format!("module {}", m.name),
+            Thing::Trait(t) => format!("trait {}{}", t.name, t.funcs().iter().map(|f| format!("\n  {}", Thing::Func(*f).show())).collect::<String>()),
         }
     }
 
@@ -113,6 +116,7 @@ impl Thing {
             Thing::Handler(h) => (h.func.module, h.func.loc, h.func.name),
             Thing::Registry(r) => (r.module, r.loc, r.name),
             Thing::Module(m) => (*m, Loc { line: 1, col: 1 }, ""),
+            Thing::Trait(t) => (t.module, t.loc, t.name),
         })
     }
 }
@@ -161,6 +165,7 @@ impl Checker {
         for (name, d) in m.types.borrow().iter() { add(name, d.is_pub, Thing::Type(*d)) }
         for (name, a) in m.aliases.borrow().iter() { add(name, a.node.is_pub, Thing::Alias(*a)) }
         for (name, s) in m.shapes.borrow().iter().filter(|(_, s)| s.def.form == syntax::TypeForm::Shapes) { add(name, s.def.is_pub, Thing::Shape(*s)) }
+        for (name, t) in m.traits.borrow().iter() { add(name, t.is_pub, Thing::Trait(*t)) }
         if m.is_library && m.name == "time" { add("infinity", true, Thing::Builtin("infinity")) }
         for a in m.all_actors.borrow().iter() { add(a.name, a.is_pub, Thing::Actor(*a)) }
     }
@@ -174,6 +179,8 @@ impl Checker {
             if a.handles(self.b.f) { self.offers.extend(a.state.all().iter().map(|s| (s.name, Thing::State(*s)))) }
         }
         self.offer_module(self.m, false);
+        let imported: Vec<_> = self.m.imports.borrow().values().flat_map(|m| m.traits.borrow().values().filter(|t| t.is_pub).map(|t| (t.name, Thing::Trait(*t))).collect::<Vec<_>>()).collect();
+        self.offers.extend(imported);
         self.offers.extend(self.registries.iter().map(|r| (r.name, Thing::Registry(*r))));
         self.offers.extend(self.m.imports.borrow().iter().map(|(name, m)| (*name, Thing::Module(*m))));
         self.offers.extend(self.modules.iter().filter(|m| m.is_library).map(|m| (m.name, Thing::Module(*m))));

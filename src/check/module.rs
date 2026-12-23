@@ -38,13 +38,22 @@ pub fn library() -> Vec<Ref<Module>> {
     LIBRARY.iter().map(|(name, code)| Ref::new(made(name, "", code, true).expect("a module of the library"))).collect()
 }
 
+/// What stands before the dot when a function of a trait is called.
+pub fn of_trait(name: Str, home: Ref<Module>) -> Module {
+    Module { is_trait: true, code: home.code, ..new(name, home.file, "", syntax::Program { body: vec![] }, home.is_library) }
+}
+
 fn made(base: &str, file: Str, code: Str, is_library: bool) -> Result<Module, Problem> {
     let program = syntax::parse(code).map_err(|error| Problem { file, error })?;
-    Ok(Module {
-        name: keep(last_part(base).into()), file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
+    Ok(new(keep(last_part(base).into()), file, code, program, is_library))
+}
+
+fn new(name: Str, file: Str, code: Str, program: syntax::Program, is_library: bool) -> Module {
+    Module {
+        name, file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
         all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(),
-        actors: Default::default(), all_actors: Default::default(), globals: Default::default(),
-    })
+        actors: Default::default(), all_actors: Default::default(), globals: Default::default(), traits: Default::default(), impls: Default::default(), is_trait: false,
+    }
 }
 
 impl<'a> Loader<'a> {

@@ -10,6 +10,7 @@ mod module;
 mod pattern;
 #[cfg(test)]
 mod tests;
+mod traits;
 mod tree;
 mod types;
 
@@ -118,7 +119,7 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
 /// Something that runs, without parameters and without a value.
 fn new_func(name: Str, module: Ref<Module>, loc: Loc) -> Func {
     Func {
-        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None, in_rust: None,
+        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None, in_rust: None, of: None,
         calls: Default::default(), reads: Default::default(),
     }
 }
@@ -160,8 +161,11 @@ impl Checker {
     }
 
     fn run(&mut self, main: Option<Ref<Module>>, is_part: bool) -> Option<Ref<Func>> {
+        self.each(Self::declare_trait);
         self.each(Self::declare_type);
         self.each(Self::declare_fields);
+        self.each(Self::declare_listed);
+        self.each(Self::declare_impl);
         self.each(Self::declare_rest);
         self.check_registries();
         self.each(Self::defaults);
@@ -170,6 +174,9 @@ impl Checker {
             self.m = m;
             let funcs = m.all_funcs.borrow().clone();
             for f in funcs.into_iter().filter(|f| f.in_rust.is_none()) { self.function(f, None, &f.node.unwrap().body) }
+            for i in m.impls.borrow().clone() {
+                for f in i.funcs.all() { self.function(*f, None, &f.node.unwrap().body) }
+            }
         }
         self.each(|c, n| match &n.kind {
             Syntax::Server(s) => if let Some(a) = c.own_actor(s.name, n) { c.server(a, s) },
@@ -214,8 +221,8 @@ impl Checker {
     /// Reports a second declaration of a type.
     fn is_taken(&mut self, name: Str, loc: Loc) -> bool {
         let m = self.m;
-        if m.types.borrow().contains_key(name) || m.aliases.borrow().contains_key(name) || m.actors.borrow().contains_key(name) {
-            self.report(loc, format!("the type `{name}` is declared twice"));
+        if m.types.borrow().contains_key(name) || m.aliases.borrow().contains_key(name) || m.actors.borrow().contains_key(name) || m.traits.borrow().contains_key(name) {
+            self.report(loc, format!("`{name}` is declared twice"));
         } else if has_built_in(name) {
             self.report(loc, format!("`{name}` is built into swarm"));
         } else {
@@ -229,9 +236,16 @@ impl Checker {
         for p in params {
             if out.iter().any(|q| q.name == p.name) { self.report(loc, format!("two type parameters are called `{}`", p.name)); }
             let bounds = p.bounds.iter().filter_map(|b| {
-                let ability = Ability::named(b);
-                if ability.is_none() { self.report(loc, format!("`{b}` is nothing a type can do. There is Ord, Num")); }
-                ability
+                if let Some(ability) = Ability::named(b) { return Some(ability) }
+                match self.find_trait(b, loc) {
+                    Ok(Some(t)) => {
+                        self.mark(loc, b, Thing::Trait(t));
+                        return Some(Ability::Has(t));
+                    }
+                    Ok(None) => { self.report(loc, format!("`{b}` is nothing a type can do. There is Ord, Num, and every trait")); }
+                    Err(_) => {}
+                }
+                None
             }).collect();
             out.push(Ref::new(TypeParam { name: p.name, bounds }));
         }
@@ -383,7 +397,7 @@ impl Checker {
                 let found = m.imports.borrow().get(name).copied();
                 if let Some(other) = found { self.mark(loc, name, Thing::Module(other)) }
             }
-            Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) => {}
+            Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) | Syntax::Trait(_) | Syntax::Impl(_) => {}
             Syntax::Extern(f) if m.is_library => self.declare_extern(f),
             Syntax::Extern(_) => { self.report(loc, "this prototype cannot call C yet"); }
             Syntax::Fn(f) => {
@@ -587,7 +601,14 @@ impl Checker {
                             let what = if self.m.actors.borrow()[name].is_protocol() { "a protocol" } else { "an actor" };
                             return self.report(loc, format!("`{name}` is {what}. What leads to it is an Address[{name}]")).ty;
                         }
-                        Ok(None) => return self.report(loc, format!("there is no type called `{name}`")).ty,
+                        Ok(None) => {
+                            let message = match self.find_trait(name, loc) {
+                                Ok(Some(_)) => format!("`{name}` is a trait, and not a type of a value. Take any type that has it: T: {name}"),
+                                Ok(None) => format!("there is no type called `{name}`"),
+                                Err(e) => return e.ty,
+                            };
+                            return self.report(loc, message).ty;
+                        }
                     }
                 }
             },
@@ -654,7 +675,10 @@ impl Checker {
                 for g in f.reads.borrow().iter().filter(|g| g.order.get() >= i && f != k.uses) {
                     problems.push((k.module, k.uses.loc, format!("this needs `{}`, which gets its value later (used in `{}`)", g.name, f.name)));
                 }
-                left.extend(f.calls.borrow().iter().filter(|g| seen.insert(**g)));
+                let calls = f.calls.borrow();
+                // A function of a trait can be that of any impl.
+                let behind = calls.iter().filter_map(|g| g.of).flat_map(|(t, i)| t.impls.borrow().iter().filter_map(|m| m.funcs.all().get(i).copied()).collect::<Vec<_>>());
+                left.extend(calls.iter().copied().chain(behind).filter(|g| seen.insert(*g)));
             }
         }
         for (m, loc, message) in problems {

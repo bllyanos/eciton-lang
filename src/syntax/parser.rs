@@ -192,7 +192,7 @@ impl Parser {
         while !self.at_block_end() {
             let n = self.statement()?;
             // After an `end` another statement can follow at once.
-            let has_end = matches!(n.kind, Kind::Fn(_) | Kind::Type(_) | Kind::Server(_) | Kind::Supervisor(_) | Kind::Protocol(_) | Kind::If(..) | Kind::Match(..)
+            let has_end = matches!(n.kind, Kind::Fn(_) | Kind::Type(_) | Kind::Server(_) | Kind::Supervisor(_) | Kind::Protocol(_) | Kind::Trait(_) | Kind::Impl(_) | Kind::If(..) | Kind::Match(..)
                 | Kind::For { .. } | Kind::While(..) | Kind::Receive(..) | Kind::Test(..));
             self.terminate(has_end && self.unclosed != Some(n.loc))?;
             body.push(n);
@@ -243,7 +243,7 @@ impl Parser {
                     let f = self.function(false, t, false)?;
                     return made(Kind::Fn(f));
                 }
-                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "server" | "supervisor" | "protocol" => return self.declaration(),
+                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "server" | "supervisor" | "protocol" | "trait" | "impl" => return self.declaration(),
                 "return" => {
                     self.next();
                     if self.tok().kind == Tok::NewLine || self.at(";") || self.at_block_end() { return made(Kind::Return(None)) }
@@ -557,7 +557,7 @@ impl Parser {
             return Ok(node(f.loc, Kind::Extern(f)));
         }
         let word = self.tok();
-        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "server", "supervisor", "protocol"]) {
+        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "server", "supervisor", "protocol", "trait", "impl"]) {
             return self.expected("a declaration");
         }
         self.next();
@@ -566,6 +566,8 @@ impl Parser {
             "server" => return self.server(t, name, is_pub),
             "supervisor" => return self.supervisor(t, name, is_pub),
             "protocol" => return self.protocol(t, name, is_pub),
+            "trait" => return self.trait_of(t, name, is_pub),
+            "impl" => return self.impl_of(t, name, is_pub),
             _ => {}
         }
         let params = self.type_params()?;
@@ -683,6 +685,47 @@ impl Parser {
         }
         self.close(opener)?;
         Ok(node(t.loc, Kind::Protocol(Protocol { name, is_pub, messages })))
+    }
+
+    fn trait_of(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {
+        if self.at("[") { return self.fail("a trait has no type parameters: `Self` is the only open type in it") }
+        let opener = self.open()?;
+        self.skip_lines();
+        let mut functions = vec![];
+        while !self.at_block_end() {
+            let at = self.tok();
+            if !self.at_word("fn") { return self.fail(format!("a trait lists functions without their bodies, found {}", at.describe())) }
+            let mut f = self.function(false, at, true)?;
+            if self.at_word("do") || self.at(",") { return self.fail("a trait only lists its functions. What they do stands in an impl") }
+            f.no_body = true;
+            self.terminate(false)?;
+            functions.push(f);
+        }
+        self.close(opener)?;
+        if functions.is_empty() { return fail(t.loc, format!("`{name}` lists no functions")) }
+        Ok(node(t.loc, Kind::Trait(Trait { name, is_pub, functions })))
+    }
+
+    fn impl_of(&mut self, t: Token, of: Str, is_pub: bool) -> Res<N> {
+        if is_pub { return fail(t.loc, "an impl can be used wherever its trait and its type can, so it does not say who sees it") }
+        if !self.eat_word("for") {
+            return self.fail(format!("a function of one type stands on its own in swarm. An impl belongs to a trait: `impl Trait for {of}`"));
+        }
+        let target = self.name("a type name")?.value;
+        let params = self.type_params()?;
+        let opener = self.open()?;
+        self.skip_lines();
+        let mut functions = vec![];
+        while !self.at_block_end() {
+            let at = self.tok();
+            if !self.at_word("fn") { return self.fail(format!("an impl only has the functions of its trait, found {}", at.describe())) }
+            let f = self.function(false, at, false)?;
+            self.terminate(self.unclosed != Some(f.loc))?;
+            functions.push(f);
+        }
+        self.close(opener)?;
+        let functions = join_versions(functions, |f| Some(f), |_, f| f, false)?;
+        Ok(node(t.loc, Kind::Impl(Impl { of, target, params, functions })))
     }
 
     fn supervisor(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {

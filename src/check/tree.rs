@@ -33,6 +33,9 @@ pub struct Module {
     pub actors: RefCell<HashMap<Str, Ref<Actor>>>,
     pub all_actors: RefCell<Vec<Ref<Actor>>>,
     pub globals: RefCell<HashMap<Str, Ref<Global>>>,
+    pub traits: RefCell<HashMap<Str, Ref<Trait>>>,
+    pub impls: RefCell<Vec<Ref<Impl>>>,
+    pub is_trait: bool, // it is no file, but the functions of a trait: `Shape.area`
 }
 
 /// Another name for a type.
@@ -63,8 +66,48 @@ pub struct Func {
     pub loc: Loc,
     pub node: Option<&'static syntax::Fn>,
     pub in_rust: Option<Str>, // its name there, if it is no function of swarm
+    pub of: Option<(Ref<Trait>, usize)>, // it stands for the same function of every impl, and has no body
     pub calls: RefCell<HashSet<Ref<Func>>>,
     pub reads: RefCell<HashSet<Ref<Global>>>,
+}
+
+impl Func {
+    /// Its name, as somebody calls it.
+    pub fn full_name(&self) -> String {
+        self.of.map_or(self.name.into(), |(t, _)| format!("{}.{}", t.name, self.name))
+    }
+}
+
+/// Functions that types can have in common. From outside, each of them takes any type
+/// with an impl: its only type parameter is `Self`.
+pub struct Trait {
+    pub name: Str,
+    pub module: Ref<Module>,
+    pub is_pub: bool,
+    pub loc: Loc,
+    pub node: &'static syntax::Trait,
+    pub own: Later<Ref<TypeParam>>, // `Self`
+    pub space: Ref<Module>,         // what stands before the dot in `Shape.area`
+    pub impls: RefCell<Vec<Ref<Impl>>>,
+}
+
+impl Trait {
+    pub fn funcs(&self) -> Vec<Ref<Func>> {
+        self.space.all_funcs.borrow().clone()
+    }
+
+    pub fn impl_for(&self, t: Ty) -> Option<Ref<Impl>> {
+        self.impls.borrow().iter().copied().find(|i| i.target.head() == t.head())
+    }
+}
+
+/// What a trait does for one type.
+pub struct Impl {
+    pub loc: Loc,
+    pub node: &'static syntax::Impl,
+    pub params: Vec<Ref<TypeParam>>,
+    pub target: Ty,                   // made of these parameters
+    pub funcs: Later<Vec<Ref<Func>>>, // in the order of the trait
 }
 
 /// A constant outside functions.

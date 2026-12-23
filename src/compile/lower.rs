@@ -303,6 +303,11 @@ impl Lowerer {
         let types: Vec<Ty> = types.into_iter().map(|t| self.filled(t)).collect();
         if types.iter().any(|t| is_huge(t)) { self.endless = Some(f.name) }
         if self.endless.is_some() { return 0 }
+        if let Some((of, i)) = f.of {
+            // By now it is known whose version this is.
+            let own = of.impl_for(types[0]).expect("an impl for every type");
+            return self.instance(own.funcs.all()[i], types[0].now().args.clone());
+        }
         let key = (f, types.iter().map(|t| self.full(t)).collect());
         if let Some(i) = self.function_at.get(&key) { return *i }
         let c = self.new_function(f.name, f.module.file, f.loc.line);

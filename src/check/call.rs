@@ -33,7 +33,10 @@ impl Checker {
             let (t, p) = (self.fresh(), *p);
             if !p.bounds.is_empty() {
                 self.later(move |c| for b in p.bounds.iter().filter(|b| !t.can(**b)) {
-                    c.report(loc, format!("`{}` needs a type that can {}, and {t} cannot", f.name, b.does()));
+                    c.report(loc, match b {
+                        Ability::Has(of) => format!("`{}` does not work with {t}: {}", f.full_name(), no_impl(t, *of).unwrap_or_default()),
+                        _ => format!("`{}` needs a type that can {}, and {t} cannot", f.name, b.does()),
+                    });
                 });
             }
             t
@@ -115,7 +118,7 @@ impl Checker {
             }
         }
         if let Some(m) = m.filter(|_| is_here(name)) { self.offer_module(m, true) }
-        if let Some(m) = m { return self.report(loc, format!("module `{}` has no `{name}`", m.name)) }
+        if let Some(m) = m { return self.missing(m, name, loc) }
         if let Some(r) = self.registry(name) { return self.address_at(r, args, loc) }
         if self.is_builtin(name) { return self.builtin(name, args, loc, want) }
         self.drop_args(args);
@@ -151,6 +154,10 @@ impl Checker {
         let t = object.ty.now();
         if t.is_silent() { return object }
         if is_here(name) { self.offer_members(t) }
+        let is_field = t.def().is_some_and(|d| d.shared.all().iter().any(|f| f.name == *name));
+        if let Some(of) = self.trait_with(name).filter(|_| !is_field) {
+            return self.report(loc, format!("{t} has no method `{name}`. It belongs to a trait: write `{}.{name}(...)`", of.name));
+        }
         if let Some(def) = t.def().filter(|d| !d.module.is_library) {
             if def.shared.all().iter().any(|f| f.name == *name) {
                 let f = self.field_of(object, name, loc);

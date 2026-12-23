@@ -77,6 +77,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Leaving nested loops | break the inner loop | For more, move the loops into a function. C, Python. |
 | Types with several fields | Types + Functions | Only data. Behaviour is in ordinary functions. Haskell, OCaml, Gleam. |
 | A type with one shape | A struct | Tells one shape and several apart at first sight. Rust, Zig. |
+| One function for many types | trait and impl | A trait lists functions, and an impl has them for one type. Values still have no methods. Haskell classes, Elixir protocols. |
 | What such a shape can be | Only fields of its own | A type that exists goes inside, as one of the fields. Rust, Haskell, Gleam. |
 | A new name for a type | Both | Two words, so everyone sees which is meant. Rust, Go, Kotlin. |
 | Making a value, and taking it apart | By name | Like a call with named arguments. Kotlin, Swift, Gleam. |
@@ -319,6 +320,13 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - What a message carries is given and taken apart in order, like the arguments of a function.
 - A binding can take a value apart if its type has one shape. Several shapes need branches.
 - A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time.
+- A trait lists functions without their bodies. `Self` stands for the type that has the trait, and every function takes at least one value of it: that value decides which impl runs.
+- An impl has all functions of one trait for one type, and nothing else. It can leave out the types, because the trait has them. There is one impl for every trait and type, and nothing has a trait without one.
+- A function of a trait is called by the name of the trait: `Shape.area(circle)`. Values still have no methods, and `area` alone means nothing.
+- An impl stands in the module of its trait or in the module of its type. Types that come with the language, like Int and List, get theirs next to the trait.
+- A module that imports the one with the trait can use the trait by its own name, without the name of the module.
+- A bound asks for a trait: `T: Shape` takes every type with an impl. An impl for a type that holds others can ask for one too, so a list has a trait if what it holds has it.
+- A trait is no type of a value, so a list cannot hold different types that have it. A type with several shapes does that.
 
 ### Names and order
 
@@ -537,6 +545,22 @@ fn describe(Cash), do: "cash"
 fn describe(ByCard(card:)), do: card.name
 fn describe(Voucher(name:, ..)), do: "voucher #{name}"
 
+## One function, with its own version for every type that has an impl
+trait Titled do
+  fn title(item: Self) String
+end
+
+impl Titled for Ticket do
+  fn title(item), do: item.guest
+end
+
+impl Titled for Card do
+  fn title(item), do: item.name
+end
+
+## Takes any type that has one
+fn titled[T: Titled](item: T) String, do: "for #{Titled.title(item)}"
+
 fn main() do
   first = Ticket(id: TicketId(7), guest: "Ada")
   io.print("Ticket:", first.id, first.guest, first.seats)
@@ -551,6 +575,7 @@ fn main() do
   card = Card(name: "Visa")
   io.print("Paid with", describe(ByCard(card:)))
   io.print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
+  io.print("Titles:", titled(second), titled(card))
 end
 ```
 
@@ -708,8 +733,8 @@ simple        = defer | binding | return | leave | send | next | watch | "stop" 
 compound      = if | match | loop | receive ;
 
 (* Declarations *)
-declaration   = function | extern | struct | variants | alias | newtype | server |
-                protocol | supervisor | registry ;
+declaration   = function | extern | struct | variants | alias | newtype | trait | impl |
+                server | protocol | supervisor | registry ;
 visibility    = "pub" ;
 signature     = [ visibility ] , "fn" , identifier , [ type_params ] , "(" , [ params ] ,
                 ")" , [ type ] ;
@@ -737,6 +762,10 @@ alias         = [ visibility ] , "alias" , type_name , [ type_params ] , "=" , t
                 terminator   (* the same type *) ;
 newtype       = [ visibility ] , "newtype" , type_name , [ type_params ] , "=" , type ,
                 terminator   (* a type of its own *) ;
+trait         = [ visibility ] , "trait" , type_name , "do" , { signature , ( "," | ";" |
+                NEWLINE ) } , "end" ;
+impl          = "impl" , type_name , "for" , type_name , [ type_params ] , "do" , {
+                function } , "end" ;
 server        = [ visibility ] , "server" , type_name , [ "(" , [ params ] , ")" ] , "do" ,
                 { state } , { handler } , "end" ;
 state         = "state" , typed_name , "=" , expression , terminator ;
@@ -810,8 +839,8 @@ postfix       = primary , { arguments | update |  "[" , expression , "]" | "." ,
 arguments     = "(" , [ argument , { "," , argument } ] , ")" ;
 argument      = expression ;
 update        = "with" , "(" , change , { "," , change } , ")" ;
-primary       = literal | identifier | "self" | construct | list | map | "(" , expression ,
-                { "," , expression } , ")" | if | match ;
+primary       = literal | identifier | type_name , "." , identifier | "self" | construct
+                | list | map | "(" , expression , { "," , expression } , ")" | if | match ;
 construct     = type_name , [ "(" , [ field , { "," , field } ] , ")" ] ;
 field         = identifier , ":" , [ expression ] ;
 change        = identifier , ":" , expression ;

@@ -1,0 +1,89 @@
+# Functions that many types have, each in its own way.
+
+trait Shape do
+  fn area(shape: Self) Float
+  fn label(shape: Self) String
+end
+
+struct Circle do
+  radius: Float
+end
+
+struct Room do
+  name: String
+  width: Float
+  length: Float
+end
+
+type Garden = Lawn(side: Float) | Pond(shape: Circle) | Nothing
+
+impl Shape for Circle do
+  fn area(circle), do: 3.0 * circle.radius * circle.radius
+  fn label(_), do: "circle"
+end
+
+impl Shape for Room do
+  fn area(room), do: room.width * room.length
+  fn label(room), do: room.name
+end
+
+impl Shape for Garden do
+  fn area(Lawn(side:)), do: side * side
+  fn area(Pond(shape:)), do: Shape.area(shape)
+  fn area(Nothing), do: 0.0
+
+  fn label(_), do: "garden"
+end
+
+# Types of the library can have one too.
+impl Shape for Int do
+  fn area(_), do: 0.0
+  fn label(n), do: "number #{n}"
+end
+
+# Works for every list of shapes, and so for lists of those.
+impl Shape for List[T: Shape] do
+  fn area(items), do: items |> lists.map(Shape.area) |> lists.sum
+  fn label(items), do: items |> lists.map(Shape.label) |> lists.join(" and ")
+end
+
+fn describe[T: Shape](shape: T) String do
+  "#{Shape.label(shape)}: #{Shape.area(shape)}"
+end
+
+fn widen(room: Room, by: Float) Room, do: room with (width: room.width + by)
+
+# The type that is asked for can stand anywhere, and come back.
+trait Grow do
+  fn grow(by: Int, value: Self) Self
+  fn both(value: Self) List[Self]
+end
+
+impl Grow for Int do
+  fn grow(by, n), do: n + by
+  fn both(n), do: [n, Grow.grow(1, n)]
+end
+
+server Total(first: Float) do
+  state sum: Float = first
+
+  call Add(room: Room) Float do
+    now = sum + Shape.area(room)
+    next sum = now
+    now
+  end
+end
+
+fn main() do
+  kitchen = Room(name: "Kitchen", width: 3.0, length: 4.0)
+  Circle(radius: 2.0) |> Shape.area |> io.print
+  kitchen |> describe |> io.print
+  kitchen |> widen(1.0) |> describe |> io.print
+  [Circle(radius: 1.0), Circle(radius: 2.0)] |> describe |> io.print
+  [[Lawn(side: 2.0)], [Pond(shape: Circle(radius: 1.0)), Nothing]] |> describe |> io.print
+  io.print(describe(7))
+  io.print(Grow.both(Grow.grow(2, 5)))
+
+  total = spawn Total(1.0)
+  io.print(total !? Add(kitchen))
+end

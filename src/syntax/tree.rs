@@ -34,6 +34,8 @@ pub enum Kind {
     Server(Server),
     Supervisor(Supervisor),
     Protocol(Protocol),
+    Trait(Trait),
+    Impl(Impl),
     Test(Str, Body),
 
     // ---- statements
@@ -184,6 +186,21 @@ pub struct Protocol {
     pub name: Str,
     pub is_pub: bool,
     pub messages: Vec<Handler>, // without bodies
+}
+
+/// Functions that every type can have its own version of. `Self` stands for that type.
+pub struct Trait {
+    pub name: Str,
+    pub is_pub: bool,
+    pub functions: Vec<Fn>, // without bodies
+}
+
+/// The functions of a trait for one type.
+pub struct Impl {
+    pub of: Str,
+    pub target: Str,
+    pub params: Vec<TypeParam>, // the types that the target holds
+    pub functions: Vec<Fn>,
 }
 
 pub struct Supervisor {

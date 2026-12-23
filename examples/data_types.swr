@@ -27,6 +27,22 @@ fn describe(Cash), do: "cash"
 fn describe(ByCard(card:)), do: card.name
 fn describe(Voucher(name:, ..)), do: "voucher #{name}"
 
+## One function, with its own version for every type that has an impl
+trait Titled do
+  fn title(item: Self) String
+end
+
+impl Titled for Ticket do
+  fn title(item), do: item.guest
+end
+
+impl Titled for Card do
+  fn title(item), do: item.name
+end
+
+## Takes any type that has one
+fn titled[T: Titled](item: T) String, do: "for #{Titled.title(item)}"
+
 fn main() do
   first = Ticket(id: TicketId(7), guest: "Ada")
   io.print("Ticket:", first.id, first.guest, first.seats)
@@ -41,4 +57,5 @@ fn main() do
   card = Card(name: "Visa")
   io.print("Paid with", describe(ByCard(card:)))
   io.print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
+  io.print("Titles:", titled(second), titled(card))
 end

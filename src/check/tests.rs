@@ -119,6 +119,85 @@ fn compares_servers_with_protocols() {
 }
 
 #[test]
+fn checks_traits() {
+    let start = "trait Shape do\n fn area(shape: Self) Int\n fn label(shape: Self) String\nend\nstruct Circle do\n r: Int\nend\nstruct Dot do\n x: Int\nend\n\
+        impl Shape for Circle do\n fn area(c), do: 3 * c.r\n fn label(_), do: \"circle\"\nend\nimpl Shape for List[T: Shape] do\n fn area(all), do: all |> lists.map(Shape.area) |> lists.sum\n fn label(_), do: \"list\"\nend\n\
+        fn describe[T: Shape](shape: T) String, do: Shape.label(shape)\n";
+    let main = |code: &str| format!("fn main() do\n {code}\nend\n");
+    let dot = |body: &str| format!("impl Shape for Dot do\n {body}\nend\n{}", main("io.print(1)"));
+    let other = |code: &str| format!("{code}\n{}", main("io.print(1)"));
+    let whole = "fn area(d), do: 1\n fn label(d), do: \"\"";
+    let cases = [
+        (main("io.print(Shape.area(Circle(r: 2)), Circle(r: 1) |> Shape.label, describe([[Circle(r: 1)], []]))"), ""),
+        (main("io.print([Circle(r: 1)] |> lists.map(Shape.area))"), ""),
+        (dot(whole), ""),
+        (dot("fn area(d: Self) Int, do: d.x\n fn label(d: Dot), do: \"\""), ""),
+        (dot("fn area(d), do: 1"), "`Dot` is no `Shape` yet: it has no `label`"),
+        (dot(&format!("{whole}\n fn more(d), do: 1")), "`Shape` has no `more`. It lists `area`, `label`"),
+        (dot("fn area(d, e), do: 1\n fn label(d), do: \"\""), "`area` takes 1 argument in `Shape`, and 2 in `Dot`"),
+        (dot("fn area(d), do: \"no\"\n fn label(d), do: \"\""), "`area` expects Int, got String"),
+        (dot("fn area(d: Circle), do: 1\n fn label(d), do: \"\""), "`shape` is Dot in `Shape`, not Circle. An impl can leave its types out"),
+        (dot("fn area(d) String, do: \"\"\n fn label(d), do: \"\""), "what `area` gives is Int in `Shape`, not String"),
+        (other(&format!("impl Shape for Circle do\n {whole}\nend")), "`Circle` has two impls of `Shape`"),
+        (other(&format!("impl Sharp for Dot do\n {whole}\nend")), "there is no trait called `Sharp`"),
+        (other(&format!("impl Shape for Nope do\n {whole}\nend")), "there is no type called `Nope`"),
+        (other(&format!("impl Shape for Option[Int] do\n {whole}\nend")), "an impl is for every `Option`, so what it holds has a name of its own, like `T`. `Int` is a type"),
+        (other(&format!("impl Shape for Option do\n {whole}\nend")), "`Option` takes 1 type, not 0"),
+        (other(&format!("impl Shape for Unit do\n {whole}\nend")), "`Unit` cannot have a trait"),
+        (other(&format!("alias Spot = Dot\nimpl Shape for Spot do\n {whole}\nend")), "`Spot` is another name for a type. Write the impl for the type itself"),
+        (other(&format!("impl Dot do\n {whole}\nend")), "a function of one type stands on its own in swarm. An impl belongs to a trait: `impl Trait for Dot`"),
+        (other("trait A do\n fn a(n: Int) Int\nend"), "`A.a` needs a parameter of type `Self`: that is what decides which impl runs"),
+        (other("trait A do\n fn a(self) Int\nend"), "values have no methods in swarm. Give this parameter a name, and the type `Self`"),
+        (other("trait A do\n fn a(n) Int\nend"), "`n` in `a` needs a type"),
+        (other("trait A do\n fn a[U](n: Self, u: U) Int\nend"), "`A.a` has no type parameters"),
+        (other("trait A do\n fn a(n: Self)\n fn a(n: Self)\nend"), "`A` lists `a` twice"),
+        (other("trait A do\n fn a(n: Self), do: 1\nend"), "a trait only lists its functions. What they do stands in an impl"),
+        (other("trait Ord do\n fn a(n: Self)\nend"), "`Ord` is built into swarm"),
+        (other("trait Dot do\n fn a(n: Self)\nend"), "`Dot` is declared twice"),
+        (main("io.print(Shape.area(Dot(x: 1)))"), "`Shape.area` does not work with Dot: there is no `impl Shape for Dot`"),
+        (main("io.print(describe([Dot(x: 1)]))"), "`describe` does not work with List[Dot]: there is no `impl Shape for Dot`"),
+        (main("io.print([Dot(x: 1)] |> lists.map(Shape.area))"), "`Shape.area` does not work with Dot"),
+        (other("fn f[T](x: T) Int, do: Shape.area(x)"), "`Shape.area` does not work with T: `T` can be any type. Ask for the trait in the signature: T: Shape"),
+        (other("fn f(x: Shape) Int, do: 1"), "`Shape` is a trait, and not a type of a value. Take any type that has it: T: Shape"),
+        (main("io.print(area(Circle(r: 1)))"), "`area` belongs to the trait `Shape`: write `Shape.area`"),
+        (main("io.print(Shape.size(Circle(r: 1)))"), "trait `Shape` has no `size`. It lists `area`, `label`"),
+        (main("io.print(Shape)"), "`Shape` is a trait. Use one of its functions, like `Shape.area`"),
+        (main("io.print(Circle(r: 1).area())"), "Circle has no method `area`. It belongs to a trait: write `Shape.area(...)`"),
+    ];
+    let mut wrong = vec![];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("trait-{i}"), &format!("{start}{code}"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        if !good { wrong.push(format!("{code}\n  gives: {found:?}\n  wants: {want:?}")) }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
+fn finds_traits_in_other_files() {
+    let shapes = "pub trait Shape do\n fn area(x: Self) Int\nend\ntrait Hidden do\n fn h(x: Self) Int\nend\npub struct Dot do\n n: Int\nend\npub fn twice[T: Shape](x: T) Int, do: Shape.area(x) * 2\n";
+    let rooms = "import a.shapes\npub struct Room do\n n: Int\nend\nimpl Shape for Room do\n fn area(r), do: r.n\nend\n";
+    let both = "import a.rooms\nimport a.shapes\n";
+    let cases = [
+        (format!("{both}fn main() do\n r = rooms.Room(n: 4)\n io.print(Shape.area(r), shapes.twice(r))\nend\n"), ""),
+        (format!("{both}fn main() do\n io.print(shapes.Shape.area(rooms.Room(n: 4)))\nend\n"), "a trait goes by its own name, as in `Shape.area`"),
+        (format!("{both}fn main() do\n io.print(Hidden.h(1), rooms.Room(n: 1))\nend\n"), "`Hidden` is private to module `shapes`"),
+        (format!("{both}impl Shape for Dot do\n fn area(r), do: 1\nend\nfn main() do\n io.print(rooms.Room(n: 1))\nend\n"), "an impl stands with its trait or with its type: in module `shapes`"),
+        ("import a.rooms\nfn main() do\n io.print(Shape.area(rooms.Room(n: 1)))\nend\n".into(), "`Shape` belongs to module `shapes` and is not imported here"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let root = std::env::temp_dir().join(format!("swarm-traits-{}-{i}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.swr")), text).unwrap() }
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        std::fs::remove_dir_all(root).unwrap();
+        let found = out.err().unwrap_or_default();
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
 fn accepts_the_examples() {
     let project = |root: &str, name: &str, main: String, tests| Project { root: root.into(), name: name.into(), main: Some(main), tests, ..Default::default() };
     for name in ["values", "data_types", "control_flow", "health_check", "user_service", "crashes"] {

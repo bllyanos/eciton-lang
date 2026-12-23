@@ -118,7 +118,7 @@ impl Checker {
                 made(if cond.is_none() && !breaks { Head::Never } else { Head::Unit }, Kind::While(cond, body))
             }
             Syntax::For { index, name, over, body } => self.for_in(*index, name, over, body, loc),
-            Syntax::Import(_) | Syntax::Test(..) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Server(_) | Syntax::Supervisor(_) | Syntax::Protocol(_)
+            Syntax::Import(_) | Syntax::Test(..) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Server(_) | Syntax::Supervisor(_) | Syntax::Protocol(_) | Syntax::Trait(_) | Syntax::Impl(_)
             | Syntax::Registry(..) | Syntax::Extern(_) => self.report(loc, "declarations stand at the top level of a file"),
             Syntax::Fn(f) => self.report(loc, format!("functions with a name stand at the top level of a file. Write `{} = x => ...` here", f.name)),
             Syntax::Block(_) | Syntax::Versions(..) => unreachable!("only stands in a function"),
@@ -460,7 +460,11 @@ impl Checker {
             return None;
         }
         let m = self.m.imports.borrow().get(name).copied();
-        let m = m.or_else(|| self.library(name))?;
+        let Some(m) = m.or_else(|| self.library(name)) else {
+            let t = self.trait_here(name)?;
+            self.mark(n.loc, name, Thing::Trait(t));
+            return Some(t.space);
+        };
         self.mark(n.loc, name, Thing::Module(m));
         Some(m)
     }
@@ -536,7 +540,7 @@ impl Checker {
             }
         }
         if let Some(m) = m.filter(|_| is_here(name)) { self.offer_module(m, true) }
-        if let Some(m) = m { return self.report(loc, format!("module `{}` has no `{name}`", m.name)) }
+        if let Some(m) = m { return self.missing(m, name, loc) }
         if let Some(r) = self.registry(name) { return self.as_function(1, loc, want, |c, args| c.address_at(r, args, loc)) }
         if self.is_builtin(name) {
             let n = self.builtins[name].params.len();
@@ -547,6 +551,7 @@ impl Checker {
 
     pub fn undefined(&mut self, name: Str, loc: Loc) -> Expr {
         if is_here(name) { self.offer_names() }
+        if let Some(message) = self.about_traits(name) { return self.report(loc, message) }
         let owner = self.modules.iter().copied().find(|m| {
             *m != self.m && !m.is_library && (m.funcs.borrow().contains_key(name) || m.globals.borrow().contains_key(name)
                 || m.shapes.borrow().contains_key(name) || m.actors.borrow().contains_key(name))

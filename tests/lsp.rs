@@ -276,3 +276,20 @@ fn knows_protocols() {
     assert!(list[0] == "Heard" && !list.contains(&"Count".into()), "{list:?}");
     e.leave();
 }
+
+#[test]
+fn knows_traits() {
+    let code = "trait Shape do\n  ## In square metres\n  fn area(shape: Self) Int\nend\n\nimpl Shape for Int do\n  fn area(n), do: n\nend\n\nfn twice[T: Shape](x: T) Int do\n  Shape.area(x)\nend\n\nfn main() do\n  Shape.ar\nend\n";
+    let mut e = Editor::new("traits", &[("a.swr", code)]);
+    e.open("a.swr");
+    let shown = "trait Shape\n  fn area(shape: Self) Int";
+    assert_eq!(e.hover("a.swr", 0, 7), shown);
+    assert_eq!(e.hover("a.swr", 5, 6), shown);
+    assert_eq!(e.hover("a.swr", 9, 13), shown);
+    assert!(e.hover("a.swr", 10, 9).starts_with("fn area(shape: Self) Int"));
+    assert_eq!(e.definition("a.swr", 10, 3), ("a.swr".into(), 0, 6));
+    assert_eq!(e.definition("a.swr", 10, 9), ("a.swr".into(), 2, 5));
+    assert_eq!(e.definition("a.swr", 6, 6), ("a.swr".into(), 2, 5));
+    assert_eq!(e.offers("a.swr", 14, 10), ["area"]);
+    e.leave();
+}

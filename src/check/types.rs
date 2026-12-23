@@ -126,6 +126,8 @@ pub struct TypeParam {
 pub enum Ability {
     Ord,
     Num,
+    /// Has an impl of it.
+    Has(Ref<Trait>),
 }
 
 impl Ability {
@@ -134,13 +136,13 @@ impl Ability {
     }
 
     pub fn does(self) -> &'static str {
-        if self == Ability::Ord { "be compared" } else { "be calculated with" }
+        match self { Ability::Ord => "be compared", Ability::Num => "be calculated with", Ability::Has(_) => "do this" }
     }
 }
 
 impl fmt::Display for Ability {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(if *self == Ability::Ord { "Ord" } else { "Num" })
+        f.write_str(match self { Ability::Ord => "Ord", Ability::Num => "Num", Ability::Has(t) => t.name })
     }
 }
 
@@ -325,6 +327,7 @@ impl Type {
 
     /// Whether its values can do what a bound asks for.
     pub fn can(&'static self, ability: Ability) -> bool {
+        if let Ability::Has(t) = ability { return no_impl(self, t).is_none() }
         match self.head() {
             Head::Param(p) => p.bounds.contains(&ability),
             Head::Text => ability == Ability::Ord,
@@ -345,6 +348,24 @@ impl Type {
 pub fn same_type(a: Ty, b: Ty) -> bool {
     let (a, b) = (a.now(), b.now());
     a.head == b.head && a.args.len() == b.args.len() && a.args.iter().zip(&b.args).all(|(a, b)| same_type(a, b))
+}
+
+/// Why a type does not have a trait, if it does not. A list can have one only if what it
+/// holds has it.
+pub fn no_impl(t: Ty, of: Ref<Trait>) -> Option<String> {
+    let t = t.now();
+    match t.head {
+        Head::Param(p) if p.bounds.contains(&Ability::Has(of)) => return None,
+        Head::Param(p) => return Some(format!("`{0}` can be any type. Ask for the trait in the signature: {0}: {1}", p.name, of.name)),
+        Head::Open | Head::Never | Head::Invalid => return None,
+        _ => {}
+    }
+    let Some(found) = of.impl_for(t) else { return Some(format!("there is no `impl {} for {t}`", of.name)) };
+    found.params.iter().zip(&t.args).find_map(|(p, held)| p.bounds.iter().find_map(|b| match b {
+        Ability::Has(other) => no_impl(held, *other),
+        b if held.can(*b) => None,
+        b => Some(format!("{held} cannot {}, which `impl {} for {}` asks for", b.does(), of.name, found.target)),
+    }))
 }
 
 thread_local! {

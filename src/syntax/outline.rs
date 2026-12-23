@@ -59,6 +59,16 @@ pub fn outline(p: &Program) -> Vec<String> {
                 for h in &p.messages { add(h.f.loc, format!("  {} {}", if h.is_call { "call" } else { "cast" }, whole(&h.f))) }
                 continue;
             }
+            Kind::Trait(t) => {
+                add(n.loc, format!("trait {}", t.name));
+                for f in &t.functions { add(f.loc, format!("  fn {}", whole(f))) }
+                continue;
+            }
+            Kind::Impl(i) => {
+                add(n.loc, format!("impl {} for {}", i.of, i.target));
+                for f in &i.functions { add(f.loc, format!("  fn {}", whole(f))) }
+                continue;
+            }
             Kind::Supervisor(s) => {
                 add(n.loc, format!("supervisor {}, restart {}", signature(s.name, &s.params, &None), s.strategy));
                 for c in &s.children {

@@ -55,6 +55,36 @@ end
 A registry can hold a protocol too: `registry receivers: Receiver`. There is a longer
 example in `programs/protocols.swr`.
 
+### Traits
+
+A trait names functions that types can have, each in its own way. An `impl` has them for one
+type. Where a protocol is about the messages of servers, a trait is about functions on data.
+
+```swarm
+trait Shape do
+  fn area(shape: Self) Float
+end
+
+impl Shape for Circle do
+  fn area(circle), do: 3.0 * circle.radius * circle.radius
+end
+
+impl Shape for List[T: Shape] do
+  fn area(items), do: items |> lists.map(Shape.area) |> lists.sum
+end
+
+fn twice[T: Shape](shape: T) Float, do: Shape.area(shape) * 2.0
+```
+
+- Its functions are called by the name of the trait: `Shape.area(x)`, or `x |> Shape.area`. In
+  another file too, once the module with the trait is imported.
+- An impl takes its types from the trait, and stands in the file of the trait or of the type.
+- A trait is no type of a value. `T: Shape` takes any type that has it. For a list of
+  different shapes, make a `type` out of them.
+- Which impl runs is known when the program is compiled, so it costs nothing.
+
+There is a longer example in `programs/traits.swr`.
+
 ### TCP
 
 A connection is a server like any other, so there is nothing new to learn: a `Listener`

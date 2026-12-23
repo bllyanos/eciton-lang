@@ -129,6 +129,10 @@ fn node(n: N) -> Value {
                 object(vec![("kind", kind.into()), ("name", h.f.name.into()), ("params", params(&h.f.params)), ("ret", ann(&h.f.ret)), ("loc", at(h.f.loc))])
             })),
         ]),
+        Kind::Trait(t) => ("TraitDecl", vec![("name", t.name.into()), ("vis", vis(t.is_pub)), ("methods", all(&t.functions, |f| object(function("Fn", f))))]),
+        Kind::Impl(i) => ("ImplDecl", vec![
+            ("trait", i.of.into()), ("target", i.target.into()), ("typeParams", type_params(&i.params)), ("methods", all(&i.functions, |f| object(function("Fn", f)))),
+        ]),
         Kind::Supervisor(s) => ("SupervisorDecl", vec![
             ("name", s.name.into()), ("vis", vis(s.is_pub)), ("params", params(&s.params)), ("strategy", s.strategy.into()),
             ("limit", s.limit.map_or(Value::Null, |(count, per)| json!({ "count": count, "per": per }))),

@@ -84,6 +84,7 @@ impl Checker {
             }
             let f = *found.unwrap_or(&all[0]);
             if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
+            self.mark(loc, name, Thing::Func(f));
             self.b.f.calls.borrow_mut().insert(f);
             let types = self.instance(f, loc);
             let names: Vec<Str> = f.params.iter().map(|p| p.name).collect();
@@ -102,6 +103,7 @@ impl Checker {
                 Ok(None) => {}
             }
         }
+        if let Some(m) = m.filter(|_| is_here(name)) { self.offer_module(m, true) }
         if let Some(m) = m { return self.report(loc, format!("module `{}` has no `{name}`", m.name)) }
         if let Some(r) = self.registry(name) { return self.address_at(r, args, loc) }
         if self.is_builtin(name) { return self.builtin(name, args, loc, want) }
@@ -137,6 +139,7 @@ impl Checker {
         let object = self.known(object);
         let t = object.ty.now();
         if t.is_silent() { return object }
+        if is_here(name) { self.offer_fields(t) }
         if let Some(def) = t.def() {
             if def.shared.all().iter().any(|f| f.name == *name) {
                 let f = self.field_of(object, name, loc);
@@ -164,6 +167,7 @@ impl Checker {
 
     /// A value whose parts are given in order, or not at all.
     pub fn make(&mut self, shape: Ref<Shape>, args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
+        self.mark(loc, shape.name, Thing::Shape(shape));
         let def = shape.def;
         if !def.is_new() && !shape.fields.is_empty() && (!args.is_empty() || shape.fields.iter().any(|f| f.node.is_none())) {
             self.drop_args(args);
@@ -202,6 +206,7 @@ impl Checker {
                 return bad(self, if is_func { format!("`{name}` takes its arguments by position") } else { format!("`{name}` is not a declared type") });
             }
         };
+        self.mark(loc, name, Thing::Shape(shape));
         let def = shape.def;
         let like = pattern::like(shape, "...");
         if def.is_new() { return bad(self, format!("`{name}` wraps one value: write `{like}`")) }
@@ -215,6 +220,7 @@ impl Checker {
                 self.value(a.value, None);
                 continue;
             };
+            self.mark(a.loc, own, Thing::Field(shape.fields[i], shape, shape.fields[i].ty.fill(&def.params, &types)));
             if parts.iter().any(|p| p.0 == i) { self.report(at, format!("`{own}` is given twice")); }
             parts.push((i, Some(self.fitting(a.value, shape.fields[i].ty.fill(&def.params, &types), &quoted(own)))));
         }
@@ -224,6 +230,7 @@ impl Checker {
     // ---- actors
 
     pub fn address_at(&mut self, r: Ref<Registry>, args: Vec<Arg>, loc: Loc) -> Expr {
+        self.mark(loc, r.name, Thing::Registry(r));
         match self.args(r.name, &["name"], &[basic(Head::Text)], args, loc) {
             Some(mut args) => Expr { loc, ty: basic(Head::Address(r.holds)), kind: Kind::Address(r, Box::new(args.remove(0))) },
             None => self.nothing(loc),
@@ -269,6 +276,7 @@ impl Checker {
             }
         };
         let own = actor.name;
+        if is_here(name) { self.offer_messages(actor, waits) }
         if actor.is_supervisor() { return self.report(loc, format!("{own} is a supervisor and takes no messages. Send them to its children")) }
         let accepts: Vec<Str> = actor.handlers.all().iter().filter(|h| !h.is_down).map(|h| h.func.name).collect();
         let all = if accepts.is_empty() { "It accepts no messages".into() } else { format!("It accepts {}", accepts.join(", ")) };
@@ -277,6 +285,7 @@ impl Checker {
         }
         let found = actor.handlers.all().iter().enumerate().find(|(_, h)| !h.is_down && h.func.name == name);
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
+        self.mark(message.loc, name, Thing::Handler(*h));
         if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `!?`")) }
         if !h.is_call && waits { return self.report(loc, format!("{name} is a cast: it never replies, so do not wait for it")) }
         let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
@@ -336,6 +345,7 @@ impl Checker {
     pub fn start(&mut self, loc: Loc, value: N, address: Option<N>) -> Result<Start, Expr> {
         let Some((actor, m, args)) = self.actor_in(value) else { return Err(self.report(loc, "a supervisor starts actors, and this is not one")) };
         let name = actor.name;
+        self.mark(value.loc, name, Thing::Actor(actor));
         if let Some(m) = m.filter(|_| !actor.is_pub) { return Err(self.report(loc, format!("`{name}` is private to module `{}`", m.name))) }
         let names: Vec<Str> = actor.params.all().iter().map(|p| p.name).collect();
         let types: Vec<Ty> = actor.params.all().iter().map(|p| p.ty).collect();
@@ -364,6 +374,7 @@ impl Checker {
             self.value(value, None);
             return self.report(loc, format!("`{name}` is not part of the state of {}", server.name));
         };
+        self.mark(loc, name, Thing::State(s));
         let value = Box::new(self.fitting(value, s.ty, &quoted(name)));
         Expr { loc, ty: basic(Head::Unit), kind: Kind::Next(s, value) }
     }

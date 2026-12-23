@@ -271,6 +271,7 @@ impl Checker {
 
     pub fn introduce(&mut self, name: Str, ty: Ty, loc: Loc) -> Ref<Var> {
         let v = new_var(name, ty, loc, name == "_");
+        self.mark(loc, name, Thing::Var(v));
         if name == "_" { return v }
         if let Some(old) = self.b.scopes.last_mut().unwrap().insert(name, v) {
             self.warn_unused(old);

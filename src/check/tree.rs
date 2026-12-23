@@ -20,6 +20,7 @@ pub struct Expr {
 pub struct Module {
     pub name: Str, // the last part of its path
     pub file: Str,
+    pub code: Str,
     pub is_test: Cell<bool>,
     pub program: syntax::Program,
     pub imports: RefCell<HashMap<Str, Ref<Module>>>,
@@ -106,6 +107,7 @@ impl Actor {
 
 /// One part of what a server knows.
 pub struct State {
+    pub loc: Loc,
     pub name: Str,
     pub ty: Ty,
     pub first: Later<Expr>,
@@ -139,6 +141,7 @@ pub struct Start {
 
 /// Holds the names of one kind of actor.
 pub struct Registry {
+    pub module: Ref<Module>,
     pub name: Str,
     pub holds: Option<Ref<Actor>>,
     pub loc: Loc,

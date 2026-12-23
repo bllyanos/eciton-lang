@@ -1,0 +1,402 @@
+//! Talks to editors: the Language Server Protocol over stdin and stdout.
+//!
+//! The compiler never gives memory back, as it normally runs once. So every look at a
+//! program happens in a copy of this process (`apart`), which ends right after. If
+//! something goes wrong in there, the editor only misses one answer.
+
+use crate::check::{self, Look, Project, Thing, HERE};
+use crate::syntax::{self, Kind, Loc, Str};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{self, BufRead, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+
+const SECONDS: u32 = 10; // for one look at a program
+
+/// A file that is open in the editor.
+struct Doc {
+    uri: String,
+    text: String,
+    /// What is known about it from the last time it could be read.
+    known: Value,
+}
+
+struct Server {
+    docs: BTreeMap<PathBuf, Doc>,
+    shown: HashSet<String>, // files with problems on the screen
+    is_stale: bool,
+}
+
+/// Runs until the editor says that it is enough.
+pub fn serve() -> i32 {
+    let (send, messages) = mpsc::channel();
+    std::thread::spawn(move || while let Some(m) = read(&mut io::stdin().lock()) {
+        if send.send(m).is_err() { break }
+    });
+    let mut s = Server { docs: BTreeMap::new(), shown: HashSet::new(), is_stale: false };
+    let mut is_over = false;
+    loop {
+        // Looks again once there is nothing left to read, so fast typing costs nothing.
+        let m = match messages.try_recv() {
+            Ok(m) => m,
+            Err(mpsc::TryRecvError::Disconnected) => return !is_over as i32,
+            Err(mpsc::TryRecvError::Empty) => {
+                s.refresh();
+                match messages.recv() { Ok(m) => m, Err(_) => return !is_over as i32 }
+            }
+        };
+        let method = m["method"].as_str().unwrap_or("");
+        match method {
+            "exit" => return !is_over as i32,
+            "shutdown" => is_over = true,
+            _ => {}
+        }
+        let answer = s.handle(method, &m["params"]);
+        if let Some(id) = m.get("id").filter(|_| !method.is_empty()) {
+            write(match answer {
+                Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("swarm does not know {method}") } }),
+            });
+        }
+    }
+}
+
+fn read(from: &mut impl BufRead) -> Option<Value> {
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        if from.read_line(&mut line).ok()? == 0 { return None }
+        let line = line.trim();
+        if line.is_empty() { break }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("content-length") { length = value.trim().parse::<usize>().ok() }
+        }
+    }
+    let mut body = vec![0; length?];
+    from.read_exact(&mut body).ok()?;
+    // Something that is no JSON is answered like an unknown message.
+    Some(serde_json::from_slice(&body).unwrap_or_default())
+}
+
+fn write(m: Value) {
+    let body = m.to_string();
+    let mut out = io::stdout().lock();
+    // If nobody listens any more, stdin ends as well.
+    let _ = write!(out, "Content-Length: {}\r\n\r\n{body}", body.len()).and_then(|_| out.flush());
+}
+
+/// Works something out in a copy of this process. Gives nothing if that crashes or
+/// takes too long.
+fn apart(work: impl FnOnce() -> Value) -> Option<Value> {
+    let mut ends = [0; 2];
+    unsafe {
+        if libc::pipe(ends.as_mut_ptr()) != 0 { return None }
+        let child = libc::fork();
+        if child == 0 {
+            // Only this thread exists in the copy. It must not touch stdin or stdout.
+            libc::close(ends[0]);
+            libc::alarm(SECONDS);
+            let mut out = <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(ends[1]);
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| out.write_all(work().to_string().as_bytes()).is_ok()));
+            libc::_exit(!done.unwrap_or(false) as i32);
+        }
+        libc::close(ends[1]);
+        let mut from = <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(ends[0]);
+        if child < 0 { return None }
+        let mut text = vec![];
+        let _ = from.read_to_end(&mut text);
+        libc::waitpid(child, std::ptr::null_mut(), 0);
+        serde_json::from_slice(&text).ok()
+    }
+}
+
+// ---- places
+
+fn path_of(uri: &str) -> Option<PathBuf> {
+    let coded = uri.strip_prefix("file://")?.as_bytes();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < coded.len() {
+        let hex = (coded[i] == b'%').then(|| coded.get(i + 1..i + 3)).flatten().and_then(|h| std::str::from_utf8(h).ok());
+        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(coded[i]);
+                i += 1;
+            }
+        }
+    }
+    let path = PathBuf::from(String::from_utf8(out).ok()?);
+    // The compiler only knows real paths, without links.
+    Some(path.canonicalize().unwrap_or(path))
+}
+
+fn uri_of(path: &Path) -> String {
+    let safe = |b: u8| b.is_ascii_alphanumeric() || b"/-._~".contains(&b);
+    let coded: String = path.to_string_lossy().bytes().map(|b| if safe(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("file://{coded}")
+}
+
+fn width(name: &str) -> u32 {
+    name.encode_utf16().count() as u32
+}
+
+fn range(from: Loc, wide: u32) -> Value {
+    let (line, col) = (from.line.max(1) - 1, from.col.max(1) - 1);
+    json!({ "start": { "line": line, "character": col }, "end": { "line": line, "character": col + wide } })
+}
+
+fn is_part(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The line, split at a column of the editor.
+fn split(line: &str, col: u32) -> (&str, &str) {
+    let mut at = 0;
+    let end = line.char_indices().find(|(_, c)| {
+        at += c.len_utf16() as u32;
+        at > col
+    });
+    line.split_at(end.map_or(line.len(), |(i, _)| i))
+}
+
+/// The range of the word at a place, or of one character.
+fn word_range(text: &str, loc: Loc) -> Value {
+    let line = text.split('\n').nth(loc.line.max(1) as usize - 1).unwrap_or("");
+    let rest = split(line, loc.col.max(1) - 1).1;
+    range(loc, width(&rest[..rest.find(|c| !is_part(c)).unwrap_or(rest.len())]).max(1))
+}
+
+fn at(params: &Value) -> Option<(PathBuf, u32, u32)> {
+    let place = &params["position"];
+    Some((path_of(params["textDocument"]["uri"].as_str()?)?, place["line"].as_u64()? as u32, place["character"].as_u64()? as u32))
+}
+
+fn includes(range: &Value, line: u32, col: u32) -> bool {
+    let of = |end: &str, what: &str| range[end][what].as_u64().unwrap_or(0) as u32;
+    of("start", "line") == line && (of("start", "character")..=of("end", "character")).contains(&col)
+}
+
+impl Server {
+    /// Answers a request. Gives nothing if it is not known.
+    fn handle(&mut self, method: &str, params: &Value) -> Option<Value> {
+        let uri = || params["textDocument"]["uri"].as_str();
+        Some(match method {
+            "initialize" => json!({
+                "capabilities": {
+                    "textDocumentSync": { "openClose": true, "change": 1, "save": true },
+                    "hoverProvider": true,
+                    "definitionProvider": true,
+                    "documentSymbolProvider": true,
+                    "completionProvider": { "triggerCharacters": ["."] },
+                },
+                "serverInfo": { "name": "swarm" },
+            }),
+            "shutdown" => Value::Null,
+            "textDocument/didOpen" => {
+                let doc = &params["textDocument"];
+                let text = doc["text"].as_str()?.to_string();
+                self.docs.insert(path_of(uri()?)?, Doc { uri: uri()?.into(), text, known: Value::Null });
+                self.is_stale = true;
+                Value::Null
+            }
+            "textDocument/didChange" => {
+                let text = params["contentChanges"].as_array()?.last()?["text"].as_str()?;
+                self.docs.get_mut(&path_of(uri()?)?)?.text = text.into();
+                self.is_stale = true;
+                Value::Null
+            }
+            // Other files may have changed on the disk.
+            "textDocument/didSave" => {
+                self.is_stale = true;
+                Value::Null
+            }
+            "textDocument/didClose" => {
+                self.docs.remove(&path_of(uri()?)?);
+                self.is_stale = true;
+                Value::Null
+            }
+            "textDocument/hover" => self.mark_at(params).map_or(Value::Null, |m| {
+                let mut text = format!("```swarm\n{}\n```", m["show"].as_str().unwrap_or(""));
+                if let Some(about) = m["about"].as_str().filter(|a| !a.is_empty()) { text += &format!("\n\n{about}") }
+                json!({ "contents": { "kind": "markdown", "value": text }, "range": m["range"] })
+            }),
+            "textDocument/definition" => self.mark_at(params).map_or(Value::Null, |m| m["declared"].clone()),
+            "textDocument/documentSymbol" => {
+                self.refresh();
+                self.docs.get(&path_of(uri()?)?)?.known["symbols"].clone()
+            }
+            "textDocument/completion" => self.complete(params).unwrap_or_default(),
+            _ => return None,
+        })
+    }
+
+    /// Looks at everything that is open, and shows the problems.
+    fn refresh(&mut self) {
+        if !std::mem::take(&mut self.is_stale) { return }
+        let open: HashMap<PathBuf, String> = self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
+        let mut problems: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        for (path, doc) in &mut self.docs {
+            problems.entry(doc.uri.clone()).or_default();
+            let Some(mut found) = apart(|| look(path, &open)) else {
+                eprintln!("swarm lsp: could not check {}", path.display());
+                continue;
+            };
+            for p in found["problems"].as_array_mut().map(std::mem::take).unwrap_or_default() {
+                let list = problems.entry(p["uri"].as_str().unwrap_or("").into()).or_default();
+                if !list.contains(&p["is"]) { list.push(p["is"].clone()) }
+            }
+            // A file that cannot be read keeps what was known, which is mostly still right.
+            if found["is_read"] == true || doc.known.is_null() { doc.known = found }
+        }
+        for gone in self.shown.iter().filter(|uri| !problems.contains_key(*uri)) { publish(gone, &[]) }
+        for (uri, list) in &problems { publish(uri, list) }
+        self.shown = problems.into_keys().collect();
+    }
+
+    fn mark_at(&mut self, params: &Value) -> Option<Value> {
+        self.refresh();
+        let (path, line, col) = at(params)?;
+        let doc = self.docs.get(&path)?;
+        let m = doc.known["marks"].as_array()?.iter().find(|m| includes(&m["range"], line, col))?;
+        // The text may have moved on since it could be read.
+        let text = split(doc.text.split('\n').nth(line as usize)?, m["range"]["start"]["character"].as_u64()? as u32).1;
+        let is_same = text.strip_prefix(m["name"].as_str()?).is_some_and(|rest| !rest.starts_with(is_part));
+        is_same.then(|| m.clone())
+    }
+
+    fn complete(&mut self, params: &Value) -> Option<Value> {
+        self.refresh();
+        let (path, line, col) = at(params)?;
+        let doc = self.docs.get(&path)?;
+        let mut lines: Vec<String> = doc.text.split('\n').map(str::to_string).collect();
+        let (before, after) = split(lines.get(line as usize)?, col);
+        let start = before.trim_end_matches(is_part);
+        let word = &before[start.len()..];
+        if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
+        let after = after.trim_start_matches(is_part);
+        let is_upper = word.starts_with(char::is_uppercase);
+        let tries = HERE.iter().map(|name| format!("{start}{name}{after}")).collect::<Vec<_>>();
+        let is_member = start.trim_end().ends_with('.') && !start.trim_end().ends_with("..");
+        let mut open: HashMap<PathBuf, String> = self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
+        for i in if is_upper { [1, 0] } else { [0, 1] } {
+            lines[line as usize] = tries[i].clone();
+            open.insert(path.clone(), lines.join("\n"));
+            let found = apart(|| offers(&path, &open)).filter(|v| v.as_array().is_some_and(|l| !l.is_empty()));
+            let Some(Value::Array(mut list)) = found else { continue };
+            if !is_member { list.extend(words()) }
+            return Some(list.into());
+        }
+        if is_member { return None }
+        let mut list = doc.known["names"].as_array().cloned().unwrap_or_default();
+        list.extend(words());
+        Some(list.into())
+    }
+}
+
+fn publish(uri: &str, list: &[Value]) {
+    write(json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": uri, "diagnostics": list } }));
+}
+
+fn words() -> impl Iterator<Item = Value> {
+    syntax::KEYWORDS.iter().map(|w| json!({ "label": w, "kind": 14 }))
+}
+
+// ---- in the copy of the process
+
+/// The project that a file belongs to, with this file as its start.
+fn project(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
+    let (root, file) = crate::home_of(path);
+    let open = open.iter().filter_map(|(p, text)| Some((p.strip_prefix(root).ok()?.to_str()?.to_string(), text.clone()))).collect();
+    let is_test = file.starts_with("tests/");
+    let (main, tests) = if is_test { (None, vec![file]) } else { (Some(file), vec![]) };
+    Project { name: crate::name_of(root), root: root.into(), main, tests, open, is_part: true }
+}
+
+fn kind_of(thing: &Thing) -> u32 {
+    match thing {
+        Thing::Func(_) | Thing::Builtin(_) => 3,
+        Thing::Field(..) => 5,
+        Thing::Var(_) | Thing::State(_) => 6,
+        Thing::Actor(_) => 7,
+        Thing::Module(_) => 9,
+        Thing::Shape(_) => 20,
+        Thing::Global(..) => 21,
+        Thing::Type(_) | Thing::Alias(_) | Thing::Registry(_) => 22,
+        Thing::Handler(_) => 23,
+    }
+}
+
+fn offered(list: &[(Str, Thing)]) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    let mut out: Vec<Value> = vec![];
+    // Names of the innermost block come last, and hide others.
+    for (name, thing) in list.iter().rev().filter(|(n, _)| !HERE.contains(n)) {
+        if seen.insert(*name) { out.push(json!({ "label": name, "kind": kind_of(thing), "detail": thing.show() })) }
+    }
+    out.sort_by(|a, b| a["label"].as_str().cmp(&b["label"].as_str()));
+    out
+}
+
+fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
+    offered(&check::look(&project(path, open)).offers).into()
+}
+
+fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
+    let p = project(path, open);
+    let Look { errors, warnings, modules, marks, .. } = check::look(&p);
+    let uri = |file: &str| uri_of(&p.root.join(file));
+    let text = |file: &str| p.open.get(file).cloned().unwrap_or_else(|| std::fs::read_to_string(p.root.join(file)).unwrap_or_default());
+    let problems: Vec<Value> = errors.iter().map(|e| (e, 1)).chain(warnings.iter().map(|w| (w, 2))).map(|(p, severity)| {
+        let range = word_range(&text(p.file), p.error.loc);
+        json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "swarm", "message": p.error.message } })
+    }).collect();
+    let own = p.main.as_ref().or(p.tests.first()).unwrap();
+    let Some(m) = modules.iter().copied().find(|m| m.file == own) else { return json!({ "problems": problems, "is_read": false }) };
+    let mut seen = HashSet::new();
+    let marks: Vec<Value> = marks.iter().filter(|k| k.module == m).filter_map(|k| {
+        let place = m.place(k.loc, k.name)?;
+        if !seen.insert(place) { return None }
+        let declared = k.thing.declared(m).and_then(|(m, loc, name)| Some((m, m.place(loc, name)?, name)));
+        let about = declared.map_or(String::new(), |(m, place, _)| if let Thing::Module(_) = k.thing { String::new() } else { m.comment(place) });
+        let declared = declared.map(|(m, place, name)| json!({ "uri": uri(m.file), "range": range(place, width(name)) }));
+        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": about, "declared": declared }))
+    }).collect();
+    let mut names = vec![];
+    for (name, all) in m.funcs.borrow().iter() { names.push((*name, Thing::Func(all[0]))) }
+    for (name, t) in m.types.borrow().iter() { names.push((*name, Thing::Type(*t))) }
+    json!({ "problems": problems, "is_read": true, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names) })
+}
+
+/// What a file declares, for the outline of an editor.
+fn symbols(p: &syntax::Program, code: &str) -> Vec<Value> {
+    let lines = code.split('\n').count() as u32;
+    let ends = p.body.iter().skip(1).map(|n| n.loc.line).chain([lines + 1]);
+    let one = |name: &str, kind: u32, loc: Loc, end: u32, inside: Vec<Value>| {
+        let whole = json!({ "start": { "line": loc.line - 1, "character": 0 }, "end": { "line": end.max(loc.line + 1) - 1, "character": 0 } });
+        json!({ "name": name, "kind": kind, "range": whole, "selectionRange": range(loc, 1), "children": inside })
+    };
+    p.body.iter().zip(ends).filter_map(|(n, end)| Some(match &n.kind {
+        Kind::Fn(f) => one(f.name, 12, n.loc, end, vec![]),
+        Kind::Type(t) => {
+            let inside = if t.form == syntax::TypeForm::Shapes { t.shapes.iter().map(|s| one(s.name, 22, n.loc, end, vec![])).collect() } else { vec![] };
+            one(t.name, if inside.is_empty() { 23 } else { 10 }, n.loc, end, inside)
+        }
+        Kind::Alias(a) => one(a.name, 23, n.loc, end, vec![]),
+        Kind::Registry(name, _) => one(name, 19, n.loc, end, vec![]),
+        Kind::Server(s) => {
+            let state = s.state.iter().map(|v| one(v.name, 8, v.loc, v.loc.line + 1, vec![]));
+            let ends = s.handlers.iter().skip(1).map(|h| h.f.loc.line).chain([end]);
+            let handlers = s.handlers.iter().zip(ends).map(|(h, end)| one(h.f.name, 6, h.f.loc, end, vec![]));
+            one(s.name, 5, n.loc, end, state.chain(handlers).collect())
+        }
+        Kind::Supervisor(s) => one(s.name, 5, n.loc, end, vec![]),
+        Kind::Test(name, _) => one(if name.is_empty() { "test" } else { name }, 6, n.loc, end, vec![]),
+        Kind::Let(l) => one(&l.names.join(", "), 14, n.loc, end, vec![]),
+        _ => return None,
+    })).collect()
+}

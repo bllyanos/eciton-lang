@@ -777,17 +777,18 @@ impl Parser {
 
     fn type_expr(&mut self) -> Res<Type> {
         self.nested(|p| {
+            let loc = p.tok().loc;
             if p.eat_word("fn") {
                 p.expect("(", "before the parameter types")?;
                 let mut args = p.list(")", "to close the parameter types", Self::type_expr)?;
-                args.push(p.return_type()?.unwrap_or(Type { name: "Unit", args: vec![] }));
-                return Ok(Type { name: "Function", args });
+                args.push(p.return_type()?.unwrap_or(Type { loc, name: "Unit", args: vec![] }));
+                return Ok(Type { loc, name: "Function", args });
             }
-            if p.eat("(") { return Ok(Type { name: "Tuple", args: p.types(")", "")? }) }
+            if p.eat("(") { return Ok(Type { loc, name: "Tuple", args: p.types(")", "")? }) }
             if !p.tok().is_upper() { return p.expected("a type") }
             let name = p.next().value;
             let args = if p.eat("[") { p.types("]", "to close the type arguments")? } else { vec![] };
-            Ok(Type { name, args })
+            Ok(Type { loc, name, args })
         })
     }
 

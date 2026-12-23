@@ -5,7 +5,7 @@ fn mistakes(name: &str, code: &str) -> Vec<Problem> {
     let root = std::env::temp_dir().join(format!("swarm-check-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("a.swr"), format!("fn main() do\n {code}\nend\n")).unwrap();
-    let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("a.swr".into()), tests: vec![] });
+    let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("a.swr".into()), ..Default::default() });
     std::fs::remove_dir_all(root).unwrap();
     out.err().unwrap_or_default()
 }
@@ -62,7 +62,7 @@ fn finds_mistakes() {
 
 #[test]
 fn accepts_the_examples() {
-    let project = |root: &str, name: &str, main: String, tests| Project { root: root.into(), name: name.into(), main: Some(main), tests };
+    let project = |root: &str, name: &str, main: String, tests| Project { root: root.into(), name: name.into(), main: Some(main), tests, ..Default::default() };
     for name in ["values", "data_types", "control_flow", "health_check", "user_service", "crashes"] {
         match check(&project("examples", name, format!("{name}.swr"), vec![])) {
             Ok(p) => assert_eq!(p.warnings, [], "{name}"),

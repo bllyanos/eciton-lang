@@ -83,6 +83,13 @@ extern fn Ok[A, B](value: A) Result[A, B]
 extern fn Err[A, B](error: B) Result[A, B]
 ";
 
+/// How one of them is used.
+pub fn shown(name: &str) -> String {
+    if name == "print" { return "fn print(values, ...)".into() }
+    let own = |l: &&str| l.strip_prefix("extern fn ").and_then(|l| l.strip_prefix(name)).is_some_and(|l| l.starts_with(['(', '[']));
+    SIGNATURES.lines().find(own).map_or(name.into(), |l| l["extern ".len()..].into())
+}
+
 #[derive(Clone)]
 pub struct Builtin {
     types: Vec<Ref<TypeParam>>,
@@ -106,6 +113,7 @@ impl Checker {
     }
 
     pub fn builtin(&mut self, name: Str, mut args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
+        self.mark(loc, name, Thing::Builtin(name));
         if name == "print" {
             let args = args.into_iter().map(|a| self.arg(a, None)).collect();
             return Expr { loc, ty: basic(Head::Unit), kind: Kind::Builtin(name, args) };

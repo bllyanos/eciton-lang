@@ -18,6 +18,7 @@ pub struct Program {
 /// (A, B) is called Tuple.
 #[derive(Clone)]
 pub struct Type {
+    pub loc: Loc,
     pub name: Str,
     pub args: Vec<Type>,
 }
@@ -216,6 +217,7 @@ pub struct Arm {
 }
 
 pub struct Arg {
+    pub loc: Loc,
     pub name: Option<Str>,
     pub value: N,
 }

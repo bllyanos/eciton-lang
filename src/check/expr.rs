@@ -404,6 +404,7 @@ impl Checker {
 
     pub fn field_of(&mut self, object: Expr, name: Str, loc: Loc) -> Expr {
         let t = object.ty.now();
+        if is_here(name) { self.offer_fields(t) }
         let ty = match (t.head, name) {
             (Head::Invalid | Head::Never, _) => return object,
             (Head::Address(_), "name") => basic(Head::Text),
@@ -411,7 +412,11 @@ impl Checker {
             (Head::Response, "status") => basic(Head::Int),
             (Head::Response, "url" | "body") => basic(Head::Text),
             (Head::Def(def), _) => match def.shared.all().iter().find(|f| f.name == name) {
-                Some(f) => f.ty.fill(&def.params, &t.args),
+                Some(f) => {
+                    let ty = f.ty.fill(&def.params, &t.args);
+                    if let Some(s) = def.shapes.all().first() { self.mark(loc, name, Thing::Field(*f, *s, ty)) }
+                    ty
+                }
                 None => {
                     let some: Vec<Str> = def.shapes.all().iter().filter(|s| s.field(name).is_some()).map(|s| s.name).collect();
                     if some.is_empty() { return self.report(loc, format!("{} has no field `{name}`", def.name)) }
@@ -433,7 +438,7 @@ impl Checker {
         for c in changes {
             let name = c.name.unwrap();
             if values.iter().any(|v| v.0 == name) { self.report(loc, format!("`{name}` is given twice")); }
-            let field = self.field_of(object, name, loc);
+            let field = self.field_of(object, name, c.loc);
             let Kind::Field(back, _) = field.kind else { return field };
             object = *back;
             values.push((name, self.fitting(c.value, field.ty, &quoted(name))));
@@ -449,17 +454,26 @@ impl Checker {
         if self.b.find(name).is_some() || self.m.funcs.borrow().contains_key(name) || self.m.globals.borrow().contains_key(name) || self.of_actor(name).is_some() {
             return None;
         }
-        self.m.imports.borrow().get(name).copied()
+        let m = self.m.imports.borrow().get(name).copied()?;
+        self.mark(n.loc, name, Thing::Module(m));
+        Some(m)
     }
 
     fn name(&mut self, name: Str, loc: Loc, want: Option<Ty>) -> Expr {
         if let Some(v) = self.b.find(name) {
             v.used.set(true);
+            self.mark(loc, name, Thing::Var(v));
             return Expr { loc, ty: v.ty, kind: Kind::Var(v) };
         }
         match self.of_actor(name) {
-            Some(OfActor::Param(p)) => return Expr { loc, ty: p.ty, kind: Kind::Param(p) },
-            Some(OfActor::State(s)) => return Expr { loc, ty: s.ty, kind: Kind::State(s) },
+            Some(OfActor::Param(p)) => {
+                self.mark(loc, name, Thing::Var(p));
+                return Expr { loc, ty: p.ty, kind: Kind::Param(p) };
+            }
+            Some(OfActor::State(s)) => {
+                self.mark(loc, name, Thing::State(s));
+                return Expr { loc, ty: s.ty, kind: Kind::State(s) };
+            }
             None => {}
         }
         if name == "self" {
@@ -476,6 +490,7 @@ impl Checker {
         let within = m.unwrap_or(self.m);
         let global = within.globals.borrow().get(name).copied();
         if let Some(g) = global {
+            self.mark(loc, name, Thing::Global(g, within));
             let Some(ty) = g.ty.get() else { return self.report(loc, format!("`{name}` gets its value further down")) };
             self.b.f.reads.borrow_mut().insert(g);
             return Expr { loc, ty, kind: Kind::Global(g) };
@@ -494,6 +509,7 @@ impl Checker {
                 }
             }
             if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
+            self.mark(loc, name, Thing::Func(f));
             self.b.f.calls.borrow_mut().insert(f);
             let types = self.instance(f, loc);
             let parts = f.params.iter().map(|p| p.ty).chain([f.ret]).map(|t| t.fill(&f.type_params, &types)).collect();
@@ -508,6 +524,7 @@ impl Checker {
                 Ok(None) => {}
             }
         }
+        if let Some(m) = m.filter(|_| is_here(name)) { self.offer_module(m, true) }
         if let Some(m) = m { return self.report(loc, format!("module `{}` has no `{name}`", m.name)) }
         if let Some(r) = self.registry(name) { return self.as_function(1, loc, want, |c, args| c.address_at(r, args, loc)) }
         if name == "infinity" { return Expr { loc, ty: basic(Head::Infinity), kind: Kind::Nothing } }
@@ -520,6 +537,7 @@ impl Checker {
     }
 
     pub fn undefined(&mut self, name: Str, loc: Loc) -> Expr {
+        if is_here(name) { self.offer_names() }
         let owner = self.modules.iter().copied().find(|m| {
             *m != self.m && *m != self.prelude && (m.funcs.borrow().contains_key(name) || m.globals.borrow().contains_key(name)
                 || m.shapes.borrow().contains_key(name) || m.actors.borrow().contains_key(name))

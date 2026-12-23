@@ -144,7 +144,7 @@ impl Parser {
             let name = (t.is_name() && p.peek(1).is(":")).then_some(t.value);
             if name.is_some() { p.skip(2) }
             let short = name.is_some() && p.at_one(&[",", ")"]);
-            Ok(Arg { name, value: if short { node(t.loc, Kind::Name(t.value)) } else { p.expression()? } })
+            Ok(Arg { loc: t.loc, name, value: if short { node(t.loc, Kind::Name(t.value)) } else { p.expression()? } })
         })
     }
 

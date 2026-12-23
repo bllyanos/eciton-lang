@@ -73,6 +73,7 @@ impl Checker {
         let loc = p.loc;
         let found = self.find_shape(name, loc);
         let Ok(Some(shape)) = found else {
+            if is_here(name) { self.offer_names() }
             if found.is_ok() {
                 self.report(loc, match t.def() {
                     Some(def) => format!("{} has no variant `{name}`", def.name),
@@ -82,6 +83,7 @@ impl Checker {
             p.each_name(&mut |name, loc| self.introduce(name, invalid(), loc).used.set(true));
             return Pattern::Any;
         };
+        self.mark(loc, name, Thing::Shape(shape));
         let def = shape.def;
         let types: Vec<Ty> = def.params.iter().map(|_| self.fresh()).collect();
         let mut ty = of(Head::Def(def), types.clone());

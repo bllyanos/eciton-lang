@@ -1,0 +1,259 @@
+//! Talks to `swarm lsp` as an editor does.
+
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdout, Command, Stdio};
+
+struct Editor {
+    server: Child,
+    from: BufReader<ChildStdout>,
+    root: PathBuf,
+    problems: Vec<(String, Vec<Value>)>, // as they came
+    count: u64,
+}
+
+impl Editor {
+    /// Starts the server in a new project with these files.
+    fn new(name: &str, files: &[(&str, &str)]) -> Editor {
+        let root = std::env::temp_dir().join(format!("swarm-lsp-{}-{name}", std::process::id()));
+        for (file, text) in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let root = root.canonicalize().unwrap();
+        let mut server = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("lsp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let from = BufReader::new(server.stdout.take().unwrap());
+        let mut e = Editor { server, from, root, problems: vec![], count: 0 };
+        assert_eq!(e.ask("initialize", json!({}))["capabilities"]["hoverProvider"], true);
+        e.tell("initialized", json!({}));
+        e
+    }
+
+    fn uri(&self, file: &str) -> String {
+        format!("file://{}", self.root.join(file).display())
+    }
+
+    fn write(&mut self, m: Value) {
+        let body = m.to_string();
+        write!(self.server.stdin.as_mut().unwrap(), "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    }
+
+    fn read(&mut self) -> Value {
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            assert!(self.from.read_line(&mut line).unwrap() > 0, "the server is gone");
+            if line.trim().is_empty() { break }
+            length = line.trim().strip_prefix("Content-Length: ").unwrap().parse().unwrap();
+        }
+        let mut body = vec![0; length];
+        self.from.read_exact(&mut body).unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    fn tell(&mut self, method: &str, params: Value) {
+        self.write(json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+    }
+
+    fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.count += 1;
+        let id = self.count;
+        self.write(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        loop {
+            let mut m = self.read();
+            if m["id"] == id { return m["result"].take() }
+            assert_eq!(m["method"], "textDocument/publishDiagnostics");
+            let uri = m["params"]["uri"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+            self.problems.push((uri, m["params"]["diagnostics"].as_array().unwrap().clone()));
+        }
+    }
+
+    fn open(&mut self, file: &str) {
+        let text = std::fs::read_to_string(self.root.join(file)).unwrap();
+        let uri = self.uri(file);
+        self.tell("textDocument/didOpen", json!({ "textDocument": { "uri": uri, "languageId": "swarm", "version": 1, "text": text } }));
+    }
+
+    fn change(&mut self, file: &str, text: &str) {
+        let uri = self.uri(file);
+        self.tell("textDocument/didChange", json!({ "textDocument": { "uri": uri, "version": 2 }, "contentChanges": [{ "text": text }] }));
+    }
+
+    /// Asks about a place. Lines and columns count from 0.
+    fn at(&mut self, what: &str, file: &str, line: u32, col: u32) -> Value {
+        let uri = self.uri(file);
+        self.ask(&format!("textDocument/{what}"), json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": col } }))
+    }
+
+    fn hover(&mut self, file: &str, line: u32, col: u32) -> String {
+        self.at("hover", file, line, col)["contents"]["value"].as_str().unwrap_or("").replace("```swarm\n", "").replace("\n```", "")
+    }
+
+    /// The file and the line that a definition leads to.
+    fn definition(&mut self, file: &str, line: u32, col: u32) -> (String, u64, u64) {
+        let d = self.at("definition", file, line, col);
+        let start = &d["range"]["start"];
+        let uri = d["uri"].as_str().unwrap_or("").rsplit('/').next().unwrap().to_string();
+        (uri, start["line"].as_u64().unwrap_or(0), start["character"].as_u64().unwrap_or(0))
+    }
+
+    fn offers(&mut self, file: &str, line: u32, col: u32) -> Vec<String> {
+        let list = self.at("completion", file, line, col);
+        list.as_array().map_or(vec![], |l| l.iter().map(|o| o["label"].as_str().unwrap().to_string()).collect())
+    }
+
+    /// What is shown about a file now.
+    fn messages(&mut self, file: &str) -> Vec<String> {
+        self.at("documentSymbol", file, 0, 0);
+        let last = self.problems.iter().rev().find(|p| p.0 == file.rsplit('/').next().unwrap());
+        last.map_or(vec![], |p| p.1.iter().map(|d| d["message"].as_str().unwrap().to_string()).collect())
+    }
+
+    fn leave(mut self) {
+        self.ask("shutdown", Value::Null);
+        self.tell("exit", Value::Null);
+        assert!(self.server.wait().unwrap().success());
+        std::fs::remove_dir_all(&self.root).unwrap();
+    }
+}
+
+const MAIN: &str = r#"import hello.users
+
+# How many there are.
+LIMIT = 3
+
+type Shape = Circle(radius: Float) | Dot
+registry counters: Counter
+
+server Counter(first: Int) do
+  state total: Int = first
+
+  cast Add(n: Int) do
+    next total = total + n
+  end
+
+  call Total() Int, do: total
+end
+
+fn main() do
+  user = users.find("👋", LIMIT)
+  counter = spawn Counter(1) as counters("a")
+  counter ! Add(user.age)
+  sum = counter !? Total()
+  match Circle(radius: 1.5) do
+    Circle(radius: r) -> print(r, sum, user.name)
+    Dot -> print("dot")
+  end
+end
+"#;
+
+const USERS: &str = r#"pub struct User do
+  name: String
+  age: Int
+end
+
+# Looks somebody up.
+# There is always one.
+pub fn find(name: String, age: Int) User, do: User(name:, age:)
+
+fn hidden() Int, do: 1
+"#;
+
+fn files() -> [(&'static str, &'static str); 4] {
+    [("swarm.toml", "[package]\nname = \"hello\"\n"), ("src/main.swr", MAIN), ("src/users.swr", USERS),
+        ("tests/users_test.swr", "import hello.users\n\ntest \"age\" do\n  assert_equal(users.find(\"a\", 2).age, 2)\nend\n")]
+}
+
+#[test]
+fn knows_every_name() {
+    let mut e = Editor::new("names", &files());
+    e.open("src/main.swr");
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+    let cases = [
+        (0, 14, "module users", ("users.swr", 0, 0)),
+        (19, 3, "user: User", ("main.swr", 19, 2)),
+        (19, 10, "module users", ("users.swr", 0, 0)),
+        (19, 16, "fn find(name: String, age: Int) User\n\nLooks somebody up.\nThere is always one.", ("users.swr", 7, 7)),
+        (19, 26, "LIMIT: Int\n\nHow many there are.", ("main.swr", 3, 0)),
+        (20, 20, "server Counter(first: Int)\n  cast Add(n: Int)\n  call Total() Int", ("main.swr", 8, 7)),
+        (20, 34, "registry counters: Counter", ("main.swr", 6, 9)),
+        (21, 13, "cast Add(n: Int)", ("main.swr", 11, 7)),
+        (21, 22, "age: Int", ("users.swr", 2, 2)),
+        (22, 19, "call Total() Int", ("main.swr", 15, 7)),
+        (12, 10, "state total: Int", ("main.swr", 9, 8)),
+        (12, 25, "n: Int", ("main.swr", 11, 11)),
+        (9, 22, "first: Int", ("main.swr", 8, 15)),
+        (23, 10, "Circle(radius: Float)\n# a shape of Shape", ("main.swr", 5, 13)),
+        (24, 32, "r: Float", ("main.swr", 24, 19)),
+        (24, 26, "fn print(values, ...)", ("", 0, 0)),
+        (18, 0, "", ("", 0, 0)),
+    ];
+    for (line, col, show, (file, to, at)) in cases {
+        assert_eq!(e.hover("src/main.swr", line, col), show, "at {line}:{col}");
+        assert_eq!(e.definition("src/main.swr", line, col), (file.to_string(), to, at), "at {line}:{col}");
+    }
+    e.open("tests/users_test.swr");
+    assert_eq!(e.definition("tests/users_test.swr", 3, 25), ("users.swr".into(), 7, 7));
+    let symbols = e.at("documentSymbol", "src/main.swr", 0, 0);
+    let names: Vec<&str> = symbols.as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["LIMIT", "Shape", "counters", "Counter", "main"]);
+    assert_eq!(symbols[3]["children"].as_array().unwrap().len(), 3);
+    e.leave();
+}
+
+#[test]
+fn shows_mistakes_while_typing() {
+    let mut e = Editor::new("mistakes", &files());
+    e.open("src/main.swr");
+    e.open("src/users.swr");
+    // The text in the editor counts, and not the one on the disk.
+    e.change("src/users.swr", &USERS.replace("age: Int) User, do: User(name:, age:)", "age: String) User, do: User(name:, age: 1)"));
+    assert_eq!(e.messages("src/main.swr"), ["`age` in `find` expects String, got Int"]);
+    e.change("src/users.swr", "pub fn find(");
+    assert_eq!(e.messages("src/users.swr").len(), 1);
+    e.change("src/users.swr", USERS);
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+    assert_eq!(e.messages("src/users.swr"), Vec::<String>::new());
+    e.change("src/main.swr", &MAIN.replace("  user = ", "  unused = 1\n  user = "));
+    assert_eq!(e.messages("src/main.swr"), ["`unused` is never used. If that is meant, write _ or start the name with it"]);
+    e.leave();
+}
+
+#[test]
+fn offers_what_fits() {
+    let mut e = Editor::new("offers", &files());
+    e.open("src/main.swr");
+    let with = |line: &str| MAIN.replace("  sum = counter", &format!("  {line}\n  sum = counter"));
+    let has = |list: &[String], name: &str| list.iter().any(|l| l == name);
+    e.change("src/main.swr", &with("users."));
+    assert_eq!(e.offers("src/main.swr", 22, 8), ["User", "find"]);
+    e.change("src/main.swr", &with("print(user.a)"));
+    assert_eq!(e.offers("src/main.swr", 22, 14), ["age", "name"]);
+    e.change("src/main.swr", &with("counter ! "));
+    assert!(has(&e.offers("src/main.swr", 22, 12), "Add"));
+    e.change("src/main.swr", &with("x = us"));
+    let list = e.offers("src/main.swr", 22, 8);
+    assert!(["user", "users", "counter", "LIMIT", "main", "print", "Circle", "match"].iter().all(|n| has(&list, n)), "{list:?}");
+    assert!(!has(&list, "total") && !has(&list, "swarm_is_here"));
+    // Nothing fits after this, but the names of the file are known from before.
+    e.change("src/main.swr", &with("x = = us"));
+    assert!(has(&e.offers("src/main.swr", 22, 10), "main"));
+    e.leave();
+}
+
+#[test]
+fn survives_nonsense() {
+    let mut e = Editor::new("nonsense", &files());
+    e.open("src/main.swr");
+    for (i, _) in MAIN.char_indices().step_by(23) {
+        e.change("src/main.swr", &MAIN[..i]);
+        let line = MAIN[..i].matches('\n').count() as u32;
+        e.offers("src/main.swr", line, 3);
+        e.hover("src/main.swr", line, 3);
+        e.hover("src/main.swr", 9999, 9999);
+    }
+    assert_eq!(e.ask("swarm/unknown", json!({})), Value::Null);
+    e.leave();
+}

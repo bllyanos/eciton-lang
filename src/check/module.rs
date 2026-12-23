@@ -32,7 +32,7 @@ pub fn read(base: &str, code: Str) -> Result<Module, Problem> {
     let file = keep(format!("{base}.swr"));
     let program = syntax::parse(code).map_err(|error| Problem { file, error })?;
     Ok(Module {
-        name: keep(last_part(base).into()), file, program, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
+        name: keep(last_part(base).into()), file, code, program, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
         all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(),
         actors: Default::default(), all_actors: Default::default(), globals: Default::default(),
     })
@@ -49,7 +49,12 @@ impl<'a> Loader<'a> {
             return fail(from, loc, format!("import cycle: {}. Modules cannot import each other", names.join(" -> ")));
         }
         if let Some(m) = self.modules.get(base) { return Ok(*m) }
-        let code = match std::fs::read(self.project.root.join(format!("{base}.swr"))) {
+        let path = format!("{base}.swr");
+        let bytes = match self.project.open.get(&path) {
+            Some(text) => Ok(text.clone().into_bytes()),
+            None => std::fs::read(self.project.root.join(path)),
+        };
+        let code = match bytes {
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(code) => keep(code),
                 Err(e) => {

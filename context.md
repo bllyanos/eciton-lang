@@ -17,13 +17,14 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Actors: preemptive scheduler, servers, supervisors, registries, links, monitors, timers, bounded mailboxes, deadlock reports
 - [x] Library: numbers, Decimal, text, lists, maps, bytes, files, `http_get`
 - [x] `swarm run`, `test`, `check`, `parse`
+- [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-30 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+34 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -38,7 +39,7 @@ To choose from:
 
 - [ ] Packages from Git repositories, with a lockfile
 - [ ] Formatter
-- [ ] Language server
+- [ ] Language server: references, renaming, signatures while typing arguments
 - [ ] Documentation generator
 
 ## Known limits

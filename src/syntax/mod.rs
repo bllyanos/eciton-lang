@@ -15,7 +15,7 @@ mod tree;
 mod versions;
 
 pub use dump::json;
-pub use lexer::is_upper;
+pub use lexer::{is_upper, KEYWORDS};
 pub use outline::outline;
 pub use parser::parse;
 pub use tree::*;
@@ -28,7 +28,7 @@ pub fn keep(s: String) -> Str {
 }
 
 /// A place in a file. Both count from 1. Columns count UTF-16 units, as editors do.
-#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Loc {
     pub line: u32,
     pub col: u32,

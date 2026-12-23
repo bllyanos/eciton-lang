@@ -1,0 +1,9 @@
+{
+  "comments": { "lineComment": "#" },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClosingPairs": [["(", ")"], ["[", "]"], ["{", "}"], { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }],
+  "indentationRules": {
+    "increaseIndentPattern": "\\bdo\\s*(#.*)?$|^\\s*(else|elsif)\\b",
+    "decreaseIndentPattern": "^\\s*(end|else|elsif)\\b"
+  }
+}

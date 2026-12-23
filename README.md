@@ -24,6 +24,7 @@ given, and `swarm parse --json` the tree of a file.
 - `src/check/`: modules, types, and whether every case is covered. `prelude.swr` is the part of the library that is written in swarm
 - `src/compile/`: one copy of a function for each set of types, last uses, machine code
 - `src/rt/`: the runtime
+- `src/lsp.rs`, `editors/`: help in editors, see `editors/README.md`
 - `tests/`: whole programs and what they have to print
 - `experiments/cranelift/`: the first try, kept for reference
 

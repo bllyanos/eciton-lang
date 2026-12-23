@@ -20,7 +20,7 @@ pub struct Token {
     pub loc: Loc,
 }
 
-const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "None", "and", "as", "break", "continue", "defer", "do", "else", "elsif", "end", "extern", "false", "fn", "for", "if", "import",
     "in", "loop", "match", "next", "not", "or", "pub", "receive", "registry", "return", "self", "server", "spawn", "state", "stop",
     "struct", "supervisor", "test", "true", "type", "under", "while", "with",

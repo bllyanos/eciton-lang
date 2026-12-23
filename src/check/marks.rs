@@ -1,0 +1,189 @@
+//! What stands where in the source, for editors: every name that was looked up or
+//! declared, and what could be written at a place.
+
+use super::*;
+
+/// Something with a name.
+#[derive(Clone, Copy)]
+pub enum Thing {
+    Var(Ref<Var>),
+    State(Ref<State>),
+    Global(Ref<Global>, Ref<Module>),
+    Func(Ref<Func>),
+    Builtin(Str),
+    Type(Ref<TypeDef>),
+    Alias(Ref<Alias>),
+    Shape(Ref<Shape>),
+    Field(Ref<Field>, Ref<Shape>, Ty),
+    Actor(Ref<Actor>),
+    Handler(Ref<Handler>),
+    Registry(Ref<Registry>),
+    Module(Ref<Module>),
+}
+
+pub struct Mark {
+    pub module: Ref<Module>,
+    pub loc: Loc, // the name stands here or a bit further on
+    pub name: Str,
+    pub thing: Thing,
+}
+
+/// An editor writes one of these names where the cursor is. The checker then offers
+/// what else could stand there. Some places only take names in one of the two forms.
+pub const HERE: [&str; 2] = ["swarm_is_here", "Swarm_is_here"];
+
+pub fn is_here(name: &str) -> bool {
+    HERE.contains(&name)
+}
+
+fn listed<T>(items: &[T], show: impl Fn(&T) -> String) -> String {
+    items.iter().map(show).collect::<Vec<_>>().join(", ")
+}
+
+fn in_brackets(types: &[Ref<TypeParam>]) -> String {
+    let show = |p: &Ref<TypeParam>| match &p.bounds[..] {
+        [] => p.name.to_string(),
+        bounds => format!("{}: {}", p.name, bounds.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(" + ")),
+    };
+    if types.is_empty() { String::new() } else { format!("[{}]", listed(types, show)) }
+}
+
+fn in_parens(params: &[Ref<Var>]) -> String {
+    format!("({})", listed(params, |p| format!("{}: {}", p.name, p.ty)))
+}
+
+pub fn signature(f: &Func) -> String {
+    let ret = if f.ret.is(Head::Unit) { String::new() } else { format!(" {}", f.ret) };
+    format!("{}{}{}{ret}", f.name, in_brackets(&f.type_params), in_parens(&f.params))
+}
+
+fn shown(s: &Shape) -> String {
+    if s.def.is_new() { return format!("{}({})", s.name, s.fields[0].ty) }
+    let fields = listed(&s.fields, |f| format!("{}: {}", f.name, f.ty));
+    if fields.is_empty() { s.name.into() } else { format!("{}({fields})", s.name) }
+}
+
+impl Thing {
+    /// Its declaration, on one line or a few.
+    pub fn show(&self) -> String {
+        match self {
+            Thing::Var(v) => format!("{}: {}", v.name, v.ty),
+            Thing::State(s) => format!("state {}: {}", s.name, s.ty),
+            Thing::Global(g, _) => g.ty.get().map_or(g.name.into(), |t| format!("{}: {t}", g.name)),
+            Thing::Func(f) => format!("fn {}", signature(f)),
+            Thing::Builtin(name) => builtins::shown(name),
+            Thing::Type(d) => {
+                let (name, types) = (d.name, in_brackets(&d.params));
+                match (d.shapes.all(), d.form) {
+                    ([s], syntax::TypeForm::Struct) => format!("struct {name}{types}{}", shown(s).trim_start_matches(name)),
+                    ([s], syntax::TypeForm::New) => format!("newtype {name}{types} = {}", s.fields[0].ty),
+                    (all, _) => format!("type {name}{types} ={}", all.iter().map(|s| format!("\n  | {}", shown(s))).collect::<String>()),
+                }
+            }
+            Thing::Alias(a) => format!("alias {} = {}", a.node.name, a.node.to),
+            Thing::Shape(s) if s.def.form == syntax::TypeForm::Shapes => format!("{}\n# a shape of {}", shown(s), s.def.name),
+            Thing::Shape(s) => Thing::Type(s.def).show(),
+            Thing::Field(f, _, ty) => format!("{}: {ty}", f.name),
+            Thing::Actor(a) => {
+                let lines = a.handlers.all().iter().map(|h| format!("\n  {}", Thing::Handler(*h).show())).collect::<String>();
+                format!("{} {}{}{lines}", if a.is_supervisor() { "supervisor" } else { "server" }, a.name, in_parens(a.params.all()))
+            }
+            Thing::Handler(h) => format!("{} {}", if h.is_call { "call" } else { "cast" }, signature(&h.func)),
+            Thing::Registry(r) => format!("registry {}: {}", r.name, r.holds.map_or("?", |a| a.name)),
+            Thing::Module(m) => format!("module {}", m.name),
+        }
+    }
+
+    /// Where it is declared: the module, a place shortly before the name, and the name.
+    /// Variables and state are in the module they are used in.
+    pub fn declared(&self, used_in: Ref<Module>) -> Option<(Ref<Module>, Loc, Str)> {
+        Some(match self {
+            Thing::Var(v) => (used_in, v.loc, v.name),
+            Thing::State(s) => (used_in, s.loc, s.name),
+            Thing::Global(g, m) => (*m, g.loc, g.name),
+            Thing::Func(f) => (f.module, f.loc, f.name),
+            Thing::Builtin(_) => return None,
+            Thing::Type(d) => (d.module, d.loc, d.name),
+            Thing::Alias(a) => (a.module, a.loc, a.node.name),
+            Thing::Shape(s) => (s.def.module, s.def.loc, s.name),
+            Thing::Field(f, s, _) => (s.def.module, s.def.module.place(s.def.loc, s.name)?, f.name),
+            Thing::Actor(a) => (a.module, a.loc, a.name),
+            Thing::Handler(h) => (h.func.module, h.func.loc, h.func.name),
+            Thing::Registry(r) => (r.module, r.loc, r.name),
+            Thing::Module(m) => (*m, Loc { line: 1, col: 1 }, ""),
+        })
+    }
+}
+
+impl Module {
+    /// Where a name stands, looking from here on. Comments do not count.
+    pub fn place(&self, from: Loc, name: &str) -> Option<Loc> {
+        const FAR: usize = 200;
+        if name.is_empty() { return Some(from) }
+        for (i, line) in self.code.split('\n').enumerate().skip(from.line.checked_sub(1)? as usize).take(FAR) {
+            let first = i + 1 == from.line as usize;
+            let mut col = 1;
+            let mut last = ' ';
+            for (at, c) in line.char_indices() {
+                let rest = &line[at..];
+                if c == '#' && !rest.starts_with("#{") && (last.is_whitespace() || at == 0) { break }
+                let is_part = |c: char| c.is_alphanumeric() || c == '_';
+                let is_name = !is_part(last) && rest.strip_prefix(name).is_some_and(|after| !after.starts_with(is_part));
+                if is_name && (!first || col >= from.col) { return Some(Loc { line: i as u32 + 1, col }) }
+                last = c;
+                col += c.len_utf16() as u32;
+            }
+        }
+        None
+    }
+
+    /// The lines of comment right above a declaration.
+    pub fn comment(&self, loc: Loc) -> String {
+        let above: Vec<&str> = self.code.split('\n').take((loc.line as usize).saturating_sub(1)).collect();
+        let lines: Vec<&str> = above.iter().rev().map_while(|l| l.strip_prefix('#')).map(|l| l.strip_prefix(' ').unwrap_or(l)).collect();
+        lines.into_iter().rev().collect::<Vec<_>>().join("\n")
+    }
+}
+
+impl Checker {
+    pub fn mark(&self, loc: Loc, name: Str, thing: Thing) {
+        if self.m != self.prelude && name != "_" { self.marks.borrow_mut().push(Mark { module: self.m, loc, name, thing }) }
+    }
+
+    /// Offers everything a module has, or only what others may use.
+    pub fn offer_module(&mut self, m: Ref<Module>, only_pub: bool) {
+        let out = &mut self.offers;
+        let mut add = |name: Str, is_pub: bool, thing| if is_pub || !only_pub { out.push((name, thing)) };
+        for f in m.all_funcs.borrow().iter() { add(f.name, f.is_pub, Thing::Func(*f)) }
+        for (name, g) in m.globals.borrow().iter() { add(name, true, Thing::Global(*g, m)) }
+        for (name, d) in m.types.borrow().iter() { add(name, d.is_pub, Thing::Type(*d)) }
+        for (name, a) in m.aliases.borrow().iter() { add(name, a.node.is_pub, Thing::Alias(*a)) }
+        for (name, s) in m.shapes.borrow().iter().filter(|(_, s)| s.def.form == syntax::TypeForm::Shapes) { add(name, s.def.is_pub, Thing::Shape(*s)) }
+        for a in m.all_actors.borrow().iter() { add(a.name, a.is_pub, Thing::Actor(*a)) }
+    }
+
+    /// Offers every name that means something here.
+    pub fn offer_names(&mut self) {
+        let vars: Vec<_> = self.b.scopes.iter().flat_map(|s| s.iter().map(|(n, v)| (*n, Thing::Var(*v)))).collect();
+        self.offers.extend(vars);
+        if let Some(a) = self.b.actor.or(self.b.around) {
+            self.offers.extend(a.params.all().iter().map(|p| (p.name, Thing::Var(*p))));
+            if a.handles(self.b.f) { self.offers.extend(a.state.all().iter().map(|s| (s.name, Thing::State(*s)))) }
+        }
+        self.offer_module(self.m, false);
+        self.offers.extend(self.registries.iter().map(|r| (r.name, Thing::Registry(*r))));
+        self.offers.extend(self.m.imports.borrow().iter().map(|(name, m)| (*name, Thing::Module(*m))));
+        self.offers.extend(self.builtins.keys().filter(|n| **n != "sort_with").chain([&"print"]).map(|n| (*n, Thing::Builtin(n))));
+    }
+
+    pub fn offer_fields(&mut self, t: Ty) {
+        let Some(def) = t.def() else { return };
+        let Some(shape) = def.shapes.all().first() else { return };
+        for f in def.shared.all() { self.offers.push((f.name, Thing::Field(*f, *shape, f.ty.fill(&def.params, &t.now().args)))) }
+    }
+
+    pub fn offer_messages(&mut self, a: Ref<Actor>, waits: bool) {
+        let fitting = a.handlers.all().iter().filter(|h| !h.is_down && h.is_call == waits);
+        self.offers.extend(fitting.map(|h| (h.func.name, Thing::Handler(*h))));
+    }
+}

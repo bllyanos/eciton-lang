@@ -43,13 +43,16 @@ Always use `--release`, for tests too.
 | `src/compile/tree.rs` | the tree machine code is made of, and last uses |
 | `src/compile/code.rs` | machine code |
 | `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, network) |
+| `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
+| `src/lsp.rs`, `editors/` | the language server, and how editors start it |
+| `tests/lsp.rs` | talks to it as an editor does |
 | `tests/run.rs`, `tests/expected/` | whole programs and what they print |
 | `tests/oracle.json` | what the parser of PL Studio makes of many programs |
 | `experiments/cranelift/` | the first try. Not part of the build |
 
 ## Good to know
 
-- Everything the compiler makes is leaked on purpose (`&'static`), so trees can point at each other.
+- Everything the compiler makes is leaked on purpose (`&'static`), so trees can point at each other. That is why the language server does every check in a forked copy of itself.
 - Every value is one 64-bit word. Counted values start with a 16-byte head. An expression gives a value that is owned or borrowed. Functions own their arguments, and the last use of a name hands its value over, so lists and maps can change in place.
 - Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied.
 - Calls at the end of a function take no stack. `[x | itself(...)]` and `a + itself(...)` for lists and texts become such calls in `compile/lower.rs` (`tail`): a second version of the function hands on what it has gathered.

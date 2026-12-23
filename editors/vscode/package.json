@@ -1,0 +1,23 @@
+{
+  "name": "swarm",
+  "displayName": "swarm",
+  "description": "Mistakes, types, definitions and completion for the swarm language",
+  "version": "0.0.1",
+  "publisher": "bllyanos",
+  "private": true,
+  "repository": "https://github.com/bllyanos/swarmlang",
+  "engines": { "vscode": "^1.82.0" },
+  "main": "extension.js",
+  "activationEvents": ["onLanguage:swarm"],
+  "contributes": {
+    "languages": [{ "id": "swarm", "extensions": [".swr"], "configuration": "language.json" }],
+    "grammars": [{ "language": "swarm", "scopeName": "source.swarm", "path": "grammar.json" }],
+    "configuration": {
+      "title": "swarm",
+      "properties": {
+        "swarm.path": { "type": "string", "default": "swarm", "description": "Where the swarm program is", "scope": "machine" }
+      }
+    }
+  },
+  "dependencies": { "vscode-languageclient": "^9.0.1" }
+}

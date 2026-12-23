@@ -5,6 +5,7 @@ mod body;
 mod builtins;
 mod call;
 mod expr;
+mod marks;
 mod module;
 mod pattern;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod tests;
 mod tree;
 mod types;
 
+pub use marks::{Mark, Thing, HERE};
 pub use module::Problem;
 pub use tree::*;
 pub use types::*;
@@ -19,16 +21,30 @@ pub use types::*;
 use crate::syntax::{self, Error, Kind as Syntax, Loc, Str, N};
 use body::Body;
 use module::Loader;
-use std::cell::Cell;
+use marks::is_here;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Says where the files of a program are.
+#[derive(Default)]
 pub struct Project {
     pub root: PathBuf,
     pub name: String,         // imports of the project's own files start with it
     pub main: Option<String>, // the file with main, or none to only look at the tests
     pub tests: Vec<String>,
+    pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
+    pub is_part: bool, // main need not have a function `main`
+}
+
+/// What an editor wants to know about a program, mistakes or not.
+#[derive(Default)]
+pub struct Look {
+    pub errors: Vec<Problem>,
+    pub warnings: Vec<Problem>,
+    pub modules: Vec<Ref<Module>>,
+    pub marks: Vec<Mark>,
+    pub offers: Vec<(Str, Thing)>, // what could stand at the name HERE
 }
 
 /// A program without mistakes.
@@ -53,37 +69,51 @@ struct Checker {
     tests: Vec<Ref<Func>>,
     prelude: Ref<Module>, // the part of the library that is written in swarm
     builtins: HashMap<Str, builtins::Builtin>,
+    marks: RefCell<Vec<Mark>>,
+    offers: Vec<(Str, Thing)>,
     m: Ref<Module>, // whose names are in reach
     b: Body,
 }
 
 /// Reads and checks a program.
 pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
-    let one = |p: Problem| vec![p];
-    let mut l = Loader::new(project);
-    let nowhere = Loc::default();
-    let main = match &project.main {
-        Some(file) => Some(l.load(file.trim_end_matches(".swr"), "", nowhere).map_err(one)?),
-        None => None,
-    };
-    for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere).map_err(one)?.is_test.set(true) }
-    let prelude = Ref::new(module::read("prelude", include_str!("prelude.swr")).map_err(one)?);
-    l.order.push(prelude);
-    let mut c = Checker {
-        errors: vec![], warnings: vec![], modules: l.order, registries: vec![], constants: vec![], tests: vec![], prelude,
-        builtins: HashMap::new(), m: prelude, b: Body::new(Ref::new(new_func("", prelude, nowhere))),
-    };
-    c.builtins = c.read_builtins();
-    let main = c.run(main);
-    for list in [&mut c.errors, &mut c.warnings] {
-        list.sort_by(|a, b| (a.file, a.error.loc, &a.error.message).cmp(&(b.file, b.error.loc, &b.error.message)));
-        list.dedup();
-    }
+    let (mut c, main) = look_at(project).map_err(|p| vec![p])?;
     if !c.errors.is_empty() {
         c.errors.truncate(MOST_ERRORS);
         return Err(c.errors);
     }
     Ok(Program { modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings })
+}
+
+/// Reads and checks a program for an editor.
+pub fn look(project: &Project) -> Look {
+    match look_at(project) {
+        Ok((c, _)) => Look { errors: c.errors, warnings: c.warnings, modules: c.modules, marks: c.marks.into_inner(), offers: c.offers },
+        Err(p) => Look { errors: vec![p], ..Look::default() },
+    }
+}
+
+fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
+    let mut l = Loader::new(project);
+    let nowhere = Loc::default();
+    let main = match &project.main {
+        Some(file) => Some(l.load(file.trim_end_matches(".swr"), "", nowhere)?),
+        None => None,
+    };
+    for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere)?.is_test.set(true) }
+    let prelude = Ref::new(module::read("prelude", include_str!("prelude.swr"))?);
+    l.order.push(prelude);
+    let mut c = Checker {
+        errors: vec![], warnings: vec![], modules: l.order, registries: vec![], constants: vec![], tests: vec![], prelude,
+        builtins: HashMap::new(), marks: Default::default(), offers: vec![], m: prelude, b: Body::new(Ref::new(new_func("", prelude, nowhere))),
+    };
+    c.builtins = c.read_builtins();
+    let main = c.run(main, project.is_part);
+    for list in [&mut c.errors, &mut c.warnings] {
+        list.sort_by(|a, b| (a.file, a.error.loc, &a.error.message).cmp(&(b.file, b.error.loc, &b.error.message)));
+        list.dedup();
+    }
+    Ok((c, main))
 }
 
 /// Something that runs, without parameters and without a value.
@@ -130,7 +160,7 @@ impl Checker {
         }
     }
 
-    fn run(&mut self, main: Option<Ref<Module>>) -> Option<Ref<Func>> {
+    fn run(&mut self, main: Option<Ref<Module>>, is_part: bool) -> Option<Ref<Func>> {
         self.each(Self::declare_type);
         self.each(Self::declare_fields);
         self.each(Self::declare_rest);
@@ -156,7 +186,7 @@ impl Checker {
             }
             _ => {}
         });
-        let main = main.and_then(|m| {
+        let main = main.filter(|m| !is_part || m.funcs.borrow().contains_key("main")).and_then(|m| {
             self.m = m;
             self.find_main()
         });
@@ -214,7 +244,9 @@ impl Checker {
         let (name, is_pub) = match &n.kind {
             Syntax::Alias(a) => {
                 if !self.is_taken(a.name, loc) {
-                    m.aliases.borrow_mut().insert(a.name, Ref::new(Alias { node: a, loc, module: m, busy: Cell::new(false) }));
+                    let alias = Ref::new(Alias { node: a, loc, module: m, busy: Cell::new(false) });
+                    self.mark(loc, a.name, Thing::Alias(alias));
+                    m.aliases.borrow_mut().insert(a.name, alias);
                 }
                 return;
             }
@@ -222,7 +254,9 @@ impl Checker {
                 if !self.is_taken(t.name, loc) {
                     let params = self.type_params(&t.params, loc);
                     let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, shapes: Later::new(), shared: Later::new(), loc };
-                    m.types.borrow_mut().insert(t.name, Ref::new(def));
+                    let def = Ref::new(def);
+                    self.mark(loc, t.name, Thing::Type(def));
+                    m.types.borrow_mut().insert(t.name, def);
                 }
                 return;
             }
@@ -234,6 +268,7 @@ impl Checker {
             let a = Ref::new(Actor {
                 name, module: m, is_pub, loc, node: n, params: Later::new(), state: Later::new(), handlers: Later::new(), sup: Later::new(),
             });
+            self.mark(loc, name, Thing::Actor(a));
             m.actors.borrow_mut().insert(name, a);
             m.all_actors.borrow_mut().push(a);
         }
@@ -265,6 +300,9 @@ impl Checker {
             }
             let shape = Ref::new(Shape { name, def, index: all.len(), fields });
             all.push(shape);
+            self.mark(loc, name, Thing::Shape(shape));
+            let at = m.place(loc, name).unwrap_or(loc);
+            for f in &shape.fields { self.mark(at, f.name, Thing::Field(*f, shape, f.ty)) }
             let other = m.shapes.borrow().get(name).copied();
             let is_type = m.types.borrow().get(name).is_some_and(|t| *t != def) || name != d.name && has_built_in(name);
             if let Some(other) = other {
@@ -320,7 +358,9 @@ impl Checker {
             if p.name != "_" && !has_versions && out.iter().any(|q| q.name == p.name) {
                 self.report(at, format!("two parameters are called `{}`", p.name));
             }
-            out.push(new_var(p.name, ty, at, true));
+            let v = new_var(p.name, ty, at, true);
+            if !has_versions { self.mark(at, p.name, Thing::Var(v)) }
+            out.push(v);
         }
         out
     }
@@ -338,10 +378,16 @@ impl Checker {
         let has_func = |name| m.funcs.borrow().contains_key(name);
         let has_global = |name| m.globals.borrow().contains_key(name);
         match &n.kind {
-            Syntax::Import(_) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) => {}
+            Syntax::Import(path) => {
+                let name = path.rsplit('.').next().unwrap();
+                let found = m.imports.borrow().get(name).copied();
+                if let Some(other) = found { self.mark(loc, name, Thing::Module(other)) }
+            }
+            Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) => {}
             Syntax::Extern(_) => { self.report(loc, "this prototype cannot call C yet"); }
             Syntax::Fn(f) => {
                 let f = Ref::new(self.signature(f));
+                self.mark(loc, f.name, Thing::Func(f));
                 if m.funcs.borrow().get(f.name).is_some_and(|all| all.iter().any(|o| o.params.len() == f.params.len())) {
                     self.report(loc, format!("`{}` is defined twice", f.name));
                     return;
@@ -354,7 +400,9 @@ impl Checker {
                 if has_func(name) || has_global(name) {
                     self.report(loc, format!("`{name}` is declared twice"));
                 } else {
-                    m.globals.borrow_mut().insert(name, Ref::new(Global { name, ty: Later::new(), loc, order: Cell::new(usize::MAX) }));
+                    let g = Ref::new(Global { name, ty: Later::new(), loc, order: Cell::new(usize::MAX) });
+                    self.mark(loc, name, Thing::Global(g, m));
+                    m.globals.borrow_mut().insert(name, g);
                 }
             },
             Syntax::Registry(name, ann) => {
@@ -368,7 +416,10 @@ impl Checker {
                     Some(t) if holds.is_none() => { self.report(loc, format!("a registry holds actors, and `{}` is not one", t.name)); }
                     _ => {}
                 }
-                self.registries.push(Ref::new(Registry { name, holds, loc, index: self.registries.len() }));
+                let r = Ref::new(Registry { module: m, name, holds, loc, index: self.registries.len() });
+                self.mark(loc, name, Thing::Registry(r));
+                if let (Some(a), Some(t)) = (holds, ann) { self.mark(t.loc, a.name, Thing::Actor(a)) }
+                self.registries.push(r);
             }
             Syntax::Server(s) => if let Some(a) = self.own_actor(s.name, n) { self.messages(a, s) },
             Syntax::Supervisor(s) => if let Some(a) = self.own_actor(s.name, n) {
@@ -393,7 +444,9 @@ impl Checker {
             if state.iter().any(|o| o.name == v.name) || a.params.all().iter().any(|o| o.name == v.name) {
                 self.report(v.loc, format!("`{}` is declared twice", v.name));
             }
-            state.push(Ref::new(State { name: v.name, ty, first: Later::new() }));
+            let s = Ref::new(State { loc: v.loc, name: v.name, ty, first: Later::new() });
+            self.mark(v.loc, v.name, Thing::State(s));
+            state.push(s);
         }
         a.state.set(state);
         let mut handlers: Vec<Ref<Handler>> = vec![];
@@ -414,7 +467,9 @@ impl Checker {
                 self.report(h.f.loc, format!("{} handles {} twice", a.name, func.name));
                 continue;
             }
-            handlers.push(Ref::new(Handler { func: Ref::new(func), is_call: h.is_call, is_down }));
+            let handler = Ref::new(Handler { func: Ref::new(func), is_call: h.is_call, is_down });
+            self.mark(h.f.loc, handler.func.name, Thing::Handler(handler));
+            handlers.push(handler);
         }
         a.handlers.set(handlers);
     }
@@ -462,11 +517,15 @@ impl Checker {
 
     fn type_of(&mut self, t: &syntax::Type, params: &[Ref<TypeParam>], loc: Loc) -> Ty {
         let name = t.name;
+        if is_here(name) { self.offer_names() }
         if name == "Tuple" && t.args.len() == 1 { return self.type_of(&t.args[0], params, loc) }
         if name == "Address" && !t.args.is_empty() {
             let actor = if t.args.len() == 1 { self.actor(t.args[0].name) } else { None };
             return match actor {
-                Some(a) => basic(Head::Address(Some(a))),
+                Some(a) => {
+                    self.mark(t.args[0].loc, a.name, Thing::Actor(a));
+                    basic(Head::Address(Some(a)))
+                }
                 None => self.report(loc, "an Address leads to an actor, as in Address[Counter]").ty,
             };
         }
@@ -487,8 +546,14 @@ impl Checker {
                         alias.or_else(|| m.types.borrow().get(name).map(|d| (Ok(*d), d.is_pub)))
                     };
                     match self.reach(name, find, loc) {
-                        Ok(Some(Ok(def))) => (Head::Def(def), def.params.len()),
-                        Ok(Some(Err(alias))) => return self.expand(alias, &args, loc),
+                        Ok(Some(Ok(def))) => {
+                            self.mark(t.loc, name, Thing::Type(def));
+                            (Head::Def(def), def.params.len())
+                        }
+                        Ok(Some(Err(alias))) => {
+                            self.mark(t.loc, name, Thing::Alias(alias));
+                            return self.expand(alias, &args, loc);
+                        }
                         Err(e) => return e.ty,
                         Ok(None) if self.m.actors.borrow().contains_key(name) => {
                             return self.report(loc, format!("`{name}` is an actor. What leads to it is an Address[{name}]")).ty;

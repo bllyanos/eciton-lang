@@ -3,6 +3,7 @@
 
 mod check;
 mod compile;
+mod lsp;
 mod rt;
 mod syntax;
 
@@ -16,6 +17,7 @@ const USAGE: &str = "usage:
   swarm test [folder]                  runs the tests of a project
   swarm check [file.swr | folder]      only looks for mistakes
   swarm parse [--json] file.swr ...    shows what is in a file
+  swarm lsp                            answers an editor over stdin and stdout
 
 run and test also take --time and --ir, to see how long it took and what Cranelift
 is given, and --threads=1 or more. Without it, all cores are used.";
@@ -49,6 +51,7 @@ fn run() -> i32 {
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
+        "lsp" if args.is_empty() => return lsp::serve(),
         "run" | "test" | "check" if args.len() < 2 => {}
         _ => return usage(),
     }
@@ -89,16 +92,10 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
     let full = Path::new(path).canonicalize().map_err(|_| format!("there is no {path}"))?;
     if full.is_file() {
         if command == "test" { return Err("tests belong to a project: give its folder".into()) }
-        // It may stand in the src of a project, and import from there.
-        let mut main = full.file_name().unwrap().to_string_lossy().into_owned();
-        let mut root = full.parent().unwrap();
-        if root.ends_with("src") {
-            root = root.parent().unwrap();
-            main = format!("src/{main}");
-        }
-        return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), tests: vec![] });
+        let (root, main) = home_of(&full);
+        return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), ..Project::default() });
     }
-    let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), tests: vec![], root: full };
+    let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), root: full, ..Project::default() };
     if command == "run" { return Ok(p) }
     find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
     p.tests.sort();
@@ -107,6 +104,15 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
         if p.tests.is_empty() { return Err("there are no tests: they go into files like tests/users_test.swr".into()) }
     }
     Ok(p)
+}
+
+/// The root of the project that a file stands in, and the path from there. Without a
+/// swarm.toml, that is the folder around src, or else its own.
+fn home_of(file: &Path) -> (&Path, String) {
+    let folder = file.parent().unwrap_or(file);
+    let above = |test: &dyn Fn(&Path) -> bool| folder.ancestors().find(|p| test(p));
+    let root = above(&|p| p.join("swarm.toml").is_file()).or(above(&|p| p.ends_with("src")).and_then(Path::parent)).unwrap_or(folder);
+    (root, file.strip_prefix(root).unwrap_or(file).to_string_lossy().into_owned())
 }
 
 fn find_tests(root: &Path, dir: &str, out: &mut Vec<String>) -> std::io::Result<()> {

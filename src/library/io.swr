@@ -1,2 +1,7 @@
 ## Writes its arguments on one line, with spaces between them.
 pub extern fn print[A](values: A)
+
+## Writes a value as it is made in a program, with the names of its fields, and gives it
+## back. So it can stand in the middle of a chain. The label goes in front.
+pub extern fn inspect[A](value: A) A
+pub extern fn inspect[A](value: A, label: String) A

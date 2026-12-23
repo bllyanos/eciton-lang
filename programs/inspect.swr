@@ -1,0 +1,39 @@
+# Looking at values, also in the middle of a chain.
+
+struct Attributes do
+  strength: Int
+  title: String
+end
+type Piece =
+  | Hero(dmg: Int, hp: Int, attributes: Attributes)
+  | Tower(dmg: Int, hp: Int)
+  | Gone
+newtype Id = Int
+
+fn check(n: Int) Result[Int, String], do: if n > 0 do Ok(n) else Err("low") end
+
+fn twice(n: Int) Int, do: n * 2
+
+fn main() do
+  tower = Tower(dmg: 150, hp: 920) |> io.inspect
+  io.inspect(tower, "again")
+  io.inspect("a \"quoted\" text")
+  io.print("a plain text")
+  [3, 1, 2]
+  |> io.inspect("before")
+  |> lists.sort
+  |> io.inspect("after")
+  |> lists.map(twice)
+  |> io.inspect
+  hero = Hero(dmg: 1, hp: 2, attributes: Attributes(strength: 20, title: "the brave"))
+  io.inspect(hero)
+  io.inspect([hero, tower, Gone, hero], "units")
+  io.inspect({"first": [hero, hero], "second": []})
+  io.inspect((1, Some("x"), None, 2.0, Id(5), true, Decimal("1.50")))
+  io.inspect(check(0))
+  check(1) |> io.inspect("checked")
+  io.inspect({"name": [1000001, 1000002, 1000003, 1000004, 1000005, 1000006, 1000007, 1000008], "b": []}, "long")
+  io.inspect(Id(5), "id")
+  io.print(io.inspect(4) + 1)
+  [Some(1), None] |> lists.map(io.inspect) |> io.print
+end

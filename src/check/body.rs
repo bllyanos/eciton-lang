@@ -160,6 +160,8 @@ impl Checker {
         }
         let e = self.expr(n, None);
         let t = e.ty;
+        // `io.inspect` gives back what somebody else has already.
+        if matches!(e.kind, Kind::Builtin("inspect", _)) { return e }
         self.later(move |c| if t.is(Head::Result) {
             c.report(n.loc, "this can fail, and nobody looks at the result. Handle it, or write `_ = ...` to ignore it");
         });

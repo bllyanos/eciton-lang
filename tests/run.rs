@@ -57,6 +57,9 @@ programs! {
     protocols "programs/protocols.swr" 0
     traits "programs/traits.swr" 0
     calls "programs/calls.swr" 0
+    inspect "programs/inspect.swr" 0
+    anagram "examples/anagram.swr" 0
+    accounts "examples/accounts.swr" 0
     tcp "programs/tcp.swr" 0
 }
 

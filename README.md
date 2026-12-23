@@ -48,6 +48,23 @@ counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |>
   right there: it is no value of its own.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
 
+### Looking at values
+
+`io.inspect` writes a value as it is made in a program, and gives it back. So it can stand in
+the middle of a chain, and be taken out again without changing anything:
+
+```swarm
+[3, 1, 2]
+|> io.inspect("before")    # before: [3, 1, 2]
+|> lists.sort
+|> io.inspect("after")     # after: [1, 2, 3]
+
+io.inspect(tower)          # Tower(dmg: 150, hp: 920)
+```
+
+`io.print` is for people who use the program: it writes text without quotes, and no names of
+the fields in the shapes of a `type`.
+
 ### Protocols
 
 A protocol names messages. Every server that accepts them all has an address that fits,

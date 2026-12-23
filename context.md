@@ -21,6 +21,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
 - [x] Every function of the library stands in a module (`io.print`). Only `panic` and what makes a value are without one
 - [x] The spec says so too: PL Studio has the choice "Where its functions stand", and the files here were exported with it
+- [x] `io.inspect`: writes a value with the names of its fields, on several lines if it is wide, and gives it back
 - [x] `actors.cast` and `actors.call`, beside `!` and `!?`, so messages stand in a chain of `|>`
 - [x] `trait` and `impl`: functions that many types have, called as `Shape.area(x)`, in PL Studio, the spec and here
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
@@ -31,7 +32,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-53 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+56 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

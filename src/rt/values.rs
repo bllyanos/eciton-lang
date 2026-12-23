@@ -356,6 +356,83 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
     }
 }
 
+const WIDEST: usize = 80;
+
+/// What a value is made of: what stands before and after its parts, and each of them
+/// with its name and type. Nothing if it has none.
+type Parts = (String, Vec<(String, i64, usize)>, &'static str);
+
+fn parts_of(w: i64, t: usize) -> Option<Parts> {
+    Some(match &ty(t).form {
+        Form::New(name, inner) => (format!("{name}("), vec![(String::new(), w, *inner)], ")"),
+        Form::List(item) => ("[".into(), list::items(w).iter().map(|x| (String::new(), *x, *item)).collect(), "]"),
+        Form::Map(key, value) => ("{".into(), map::entries(w).map(|(k, v)| (shown(k, *key, true) + ": ", v, *value)).collect(), "}"),
+        Form::Shapes { name, is_struct, shapes } => {
+            let shape = &shapes[tag(w)];
+            let name = if *is_struct { name } else { &shape.name };
+            if shape.fields.is_empty() { return Some((name.clone(), vec![], "")) }
+            let field = |f: &str| if f.is_empty() { String::new() } else { format!("{f}: ") };
+            (format!("{name}("), shape.fields.iter().enumerate().map(|(i, (f, t))| (field(f), word(w, i), *t)).collect(), ")")
+        }
+        _ => return None,
+    })
+}
+
+/// Writes a value as it is made in a program, on one line.
+fn inspect_flat(w: i64, t: usize, out: &mut String) {
+    let Some((open, parts, close)) = parts_of(w, t) else { return show(w, t, true, out) };
+    out.push_str(&open);
+    for (i, (name, w, t)) in parts.iter().enumerate() {
+        if i > 0 { out.push_str(", ") }
+        out.push_str(name);
+        with_room(|| inspect_flat(*w, *t, out));
+    }
+    out.push_str(close);
+}
+
+/// The same, but what is too wide for a line gets one for each part. Numbers and texts
+/// in a list share lines. before is how much stands on the line already.
+pub fn inspect(w: i64, t: usize, before: usize, indent: usize, out: &mut String) {
+    let width = |s: &str| s.chars().count();
+    let start = out.len();
+    inspect_flat(w, t, out);
+    let Some((open, parts, close)) = parts_of(w, t).filter(|p| !p.1.is_empty()) else { return };
+    if before + width(&out[start..]) <= WIDEST { return }
+    out.truncate(start);
+    let new_line = |out: &mut String, indent: usize| {
+        out.push('\n');
+        out.extend(std::iter::repeat_n(' ', indent));
+    };
+    let inner = indent + 2;
+    out.push_str(&open);
+    new_line(out, inner);
+    let is_plain = parts.iter().all(|(name, w, t)| name.is_empty() && parts_of(*w, *t).is_none());
+    let mut used = inner;
+    for (i, (name, w, t)) in parts.iter().enumerate() {
+        if is_plain {
+            let item = shown(*w, *t, true) + if i + 1 < parts.len() { "," } else { "" };
+            if i > 0 && used + 1 + width(&item) > WIDEST {
+                new_line(out, inner);
+                used = inner;
+            } else if i > 0 {
+                out.push(' ');
+                used += 1;
+            }
+            used += width(&item);
+            out.push_str(&item);
+            continue;
+        }
+        if i > 0 {
+            out.push(',');
+            new_line(out, inner);
+        }
+        out.push_str(name);
+        with_room(|| inspect(*w, *t, inner + width(name), inner, out));
+    }
+    new_line(out, indent);
+    out.push_str(close);
+}
+
 pub fn shown(w: i64, t: usize, inside: bool) -> String {
     let mut out = String::new();
     show(w, t, inside, &mut out);

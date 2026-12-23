@@ -1,0 +1,30 @@
+# One hundred thousand accounts. Each of them is an actor.
+
+type Event = Deposit(amount: Int) | Withdraw(amount: Int)
+
+fn apply(balance: Int, event: Event) Int
+fn apply(balance, Deposit(amount:)), do: balance + amount
+fn apply(balance, Withdraw(amount:)) when amount <= balance, do: balance - amount
+fn apply(balance, _), do: balance
+
+server Account() do
+  state balance: Int = 0
+
+  cast Record(event: Event) do
+    next balance = apply(balance, event)
+  end
+
+  call Balance() Int, do: balance
+end
+
+fn main() do
+  1..100_000
+  |> lists.map(_ => spawn Account())
+  |> lists.map(account => account
+    |> actors.cast(Record(Deposit(amount: 100)))
+    |> actors.cast(Record(Withdraw(amount: 30)))
+    |> actors.cast(Record(Withdraw(amount: 500))))
+  |> lists.map(account => account |> actors.call(Balance()))
+  |> lists.sum
+  |> io.print
+end

@@ -168,6 +168,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Function | What it does |
 | --- | --- |
 | `io.print(A)` | Writes its arguments on one line, with spaces between them |
+| `io.inspect(A) -> A` | Writes a value as it is made, maybe after a label, and gives it back |
 
 ### lists
 

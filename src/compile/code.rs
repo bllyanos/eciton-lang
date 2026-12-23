@@ -1561,7 +1561,8 @@ impl Builder<'_, '_, '_> {
             let mut all = v.to_vec();
             all.resize(3, zero);
             all.push(g.int(base(e.ty) as i64));
-            all.push(g.int(args.first().map_or(0, |a| base(a.ty)) as i64));
+            // `inspect` also shows the name of a newtype.
+            all.push(g.int(args.first().map_or(0, |a| if name == "inspect" { a.ty } else { base(a.ty) }) as i64));
             let mut sig = g.c.module.make_signature();
             sig.params = vec![AbiParam::new(I64); 5];
             sig.returns = vec![AbiParam::new(I64)];

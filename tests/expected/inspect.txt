@@ -1,0 +1,45 @@
+Tower(dmg: 150, hp: 920)
+again: Tower(dmg: 150, hp: 920)
+"a \"quoted\" text"
+a plain text
+before: [3, 1, 2]
+after: [1, 2, 3]
+[2, 4, 6]
+Hero(dmg: 1, hp: 2, attributes: Attributes(strength: 20, title: "the brave"))
+units: [
+  Hero(dmg: 1, hp: 2, attributes: Attributes(strength: 20, title: "the brave")),
+  Tower(dmg: 150, hp: 920),
+  Gone,
+  Hero(dmg: 1, hp: 2, attributes: Attributes(strength: 20, title: "the brave"))
+]
+{
+  "first": [
+    Hero(
+      dmg: 1,
+      hp: 2,
+      attributes: Attributes(strength: 20, title: "the brave")
+    ),
+    Hero(
+      dmg: 1,
+      hp: 2,
+      attributes: Attributes(strength: 20, title: "the brave")
+    )
+  ],
+  "second": []
+}
+(1, Some("x"), None, 2.0, Id(5), true, 1.50)
+Err("low")
+checked: Ok(1)
+long: {
+  "name": [
+    1000001, 1000002, 1000003, 1000004, 1000005, 1000006, 1000007, 1000008
+  ],
+  "b": []
+}
+id: Id(5)
+4
+5
+Some(1)
+None
+[Some(1), None]
+--- errors

@@ -350,6 +350,14 @@ macro_rules! library {
 
 library! {
     "str" (v, _, _, _, t) { text::make(&shown(v, t as usize, false)) }
+    "inspect" (v, label, _, _, t) {
+        let mut out = String::new();
+        if label != 0 { out = format!("{}: ", text::str(label)) }
+        let before = out.chars().count();
+        values::inspect(v, t as usize, before, 0, &mut out);
+        actors::print(&out);
+        kept(v, t as usize)
+    }
     "assert" (ok, _, _, _, _) { if ok == 0 { crash("assertion failed") } 0 }
     "assert_equal" (a, b, _, _, t) {
         let t = t as usize;

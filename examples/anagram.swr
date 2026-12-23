@@ -1,0 +1,17 @@
+# Two words are anagrams if they have the same letters
+fn letters(word: String) List[String] do
+  word |> strings.lower |> strings.chars |> lists.filter(c => c != " ") |> lists.sort
+end
+
+fn is_anagram(a: String, b: String) Bool, do: letters(a) == letters(b)
+
+# Every word that is an anagram of the first one
+fn anagrams_of(word: String, words: List[String]) List[String] do
+  words |> lists.filter(w => w != word and is_anagram(w, word))
+end
+
+fn main() do
+  io.print(is_anagram("Listen", "Silent"))
+  io.print(is_anagram("hello", "world"))
+  "kasur" |> anagrams_of(["rusak", "sukar", "kasar", "kasur"]) |> io.print
+end

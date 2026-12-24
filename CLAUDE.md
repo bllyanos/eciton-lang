@@ -52,7 +52,7 @@ Always use `--release`, for tests too.
 | `tests/lsp.rs` | talks to it as an editor does |
 | `tests/run.rs`, `tests/expected/` | whole programs and what they print |
 | `tests/oracle.json` | what the parser of PL Studio makes of many programs |
-| `bench/http/run.py` | the HTTP server against that of Go. `--save` keeps the results, `--memory 500000` shows the memory |
+| `bench/http/run.py` | the HTTP server against that of Go. `--save` keeps the results, `--ramp 1000` goes up to so many connections and back to none, `--memory 500000` shows the memory |
 | `bench/report.py` | makes `report.html` of those results and of `context.md`. Run it whenever one of them changes |
 | `experiments/cranelift/` | the first try. Not part of the build |
 

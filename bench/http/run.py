@@ -4,6 +4,7 @@
     bench/http/run.py                                     one thread each, on whatever core is free
     bench/http/run.py --threads 4 --server-cpus 0-3 --client-cpus 4-7
 
+    bench/http/run.py --ramp 1000                         more and more connections, and then fewer until none is left
     bench/http/run.py --memory 1000000                    how much memory they take as requests go by
 
 If both sides share a core, requests per second say how fast server and client are together.
@@ -20,6 +21,9 @@ a.add_argument('--seconds', type=float, default=2)
 a.add_argument('--rounds', type=int, default=3)
 a.add_argument('--only', help='names of cases, with commas')
 a.add_argument('--memory', type=int, metavar='REQUESTS', help='shows the memory after every twentieth of so many requests instead')
+a.add_argument('--ramp', type=int, metavar='CONNECTIONS', help='goes up to so many connections and down to none instead, and shows every second')
+a.add_argument('--step', type=int, default=200, help='connections that come or go at once in a ramp')
+a.add_argument('--every', type=int, default=3, help='seconds between the steps of a ramp')
 a.add_argument('--save', action='store_true', help='adds the results to those in bench/http/results, which report.html shows')
 a = a.parse_args()
 
@@ -33,8 +37,10 @@ CASES = {
     f'JSON echo, {len(BODY)} bytes': ['-c', '100', '-m', 'POST', '-b', BODY, '/echo'],
 }
 on = lambda cpus: ['taskset', '-c', cpus] if cpus else []
-built = os.path.join(tempfile.mkdtemp(), 'server')
+folder = tempfile.mkdtemp()
+built, asker = f'{folder}/server', f'{folder}/load'
 subprocess.run(['go', 'build', '-o', built, '.'], cwd=f'{here}/go', check=True)
+if a.ramp: subprocess.run(['go', 'build', '-o', asker, '.'], cwd=f'{here}/load', check=True)
 SERVERS = {
     'swarm': (18201, ['swarm', 'run', f'--threads={a.threads}', f'{here}/server.swr'], {}),
     'go': (18202, [built], {'GOMAXPROCS': str(a.threads)}),
@@ -115,6 +121,26 @@ def save(file, head, rows):
         if new: w.writerow(['date', 'commit', 'threads', *head])
         w.writerows([datetime.datetime.now().isoformat(' ', 'minutes'), commit, a.threads, *r] for r in rows)
 
+
+def ramp():
+    out = []
+    print(f'{"":6}{"second":>7}{"conns":>7}{"req/s":>8}{"us/req":>8}{"p50 ms":>9}{"p99 ms":>9}{"MB":>7}{"errors":>8}')
+    for name in SERVERS:
+        with Server(name) as (port, pid):
+            used = cpu(pid)
+            with subprocess.Popen([*on(a.client_cpus), asker, f'-address=127.0.0.1:{port}', '-path=/users/ada', f'-most={a.ramp}', f'-step={a.step}', f'-every={a.every}'], stdout=subprocess.PIPE, text=True) as p:
+                for line in p.stdout:
+                    second, conns, count, errors, p50, p99 = line.strip().split(',')
+                    before, used, mb = used, cpu(pid), now(pid)
+                    us = (used - before) / int(count) * 1e6 if int(count) > 500 else 0
+                    out.append([name, second, conns, count, round(us, 1), p50, p99, round(mb, 1), errors])
+                    print(f'{name:6}{second:>7}{conns:>7}{count:>8}{us:8.1f}{p50:>9}{p99:>9}{mb:7.1f}{errors:>8}', flush=True)
+    save('ramp.csv', ['server', 'second', 'connections', 'rps', 'us', 'p50', 'p99', 'mb', 'errors'], out)
+
+
+if a.ramp:
+    ramp()
+    raise SystemExit
 
 if a.memory:
     case = a.only or next(c for c in CASES if c.startswith('JSON echo'))

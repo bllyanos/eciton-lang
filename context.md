@@ -56,7 +56,7 @@ To choose from:
 - [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
 - [ ] TLS for `http` and `tcp`, probably with the crate `rustls`
 - [ ] HTTP/2 (RFC 9113)
-- [ ] Less work for each new HTTP connection: it takes 1.5 times what Go needs, and so does each request with 1,000 connections
+- [ ] Less work for each new HTTP connection: it takes 1.5 times what Go needs, and a request goes from 24 to 35 µs between 200 and 1,000 connections, while Go stays at 24
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders

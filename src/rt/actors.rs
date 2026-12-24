@@ -18,7 +18,7 @@ use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
 use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 const FUEL: i64 = 20_000;
 const MAILBOX: usize = 16;
 /// How long a call waits, unless it says otherwise.
-const PATIENCE: i64 = 5000;
+pub const PATIENCE: i64 = 5000;
 pub const FOR_EVER: i64 = i64::MAX;
 /// How often a thread without work looks for some, while others are busy.
 const GLANCE: Duration = Duration::from_millis(1);
@@ -136,6 +136,7 @@ pub type Place = (usize, String);
 enum Job {
     Main(Entry),
     Task, // its arguments are the function
+    Errand, // the same, for whoever started it
     Server(usize),
     Super(usize),
 }
@@ -249,6 +250,7 @@ struct Actor {
     senders: Rare<VecDeque<usize>>, // they wait for room
     calls: u64,
     reply: Option<Reply>,
+    errands: Option<Box<Errands>>,
     fetched: Option<Box<dyn Any + Send>>, // what another thread did for it
     // Who else cares.
     watchers: Rare<Vec<(usize, Who)>>,
@@ -257,6 +259,9 @@ struct Actor {
     children: Rare<Vec<usize>>,
     recent: Rare<Vec<Instant>>,
 }
+
+/// The tasks that an actor can still wait for, and what came out, once they are done.
+type Errands = BTreeMap<usize, Option<Result<Parcel, String>>>;
 
 /// What somebody waits for, and from whom.
 type Wait = (&'static str, &'static str);
@@ -823,6 +828,54 @@ pub fn spawn_function(f: i64, name: &'static str) -> i64 {
     address(&Who::Id(id))
 }
 
+/// Runs a function for the running actor, which can wait for what comes out. Gives its
+/// number, and does not keep the function.
+pub fn start_errand(f: i64) -> usize {
+    let now = me().id;
+    let theirs = pack(&[head(f).ty as usize], &[f]);
+    locked(|w| {
+        let id = w.insert("a task", None, Job::Errand, theirs, None, Restart::Never);
+        actor(id).unwrap().starter = now as u32;
+        let a = actor(now).unwrap();
+        a.errands.get_or_insert_default().insert(id, None);
+        w.start(id);
+        id
+    })
+}
+
+/// The last thing that a task does.
+pub fn errand_is_done(v: i64, t: usize) {
+    let (id, found) = (me().id, pack(&[t], &[v]));
+    locked(|w| w.errand_ended(id, Ok(found)))
+}
+
+const TASK: &str = "a task";
+
+/// Waits for what comes out of a task. Afterwards nobody can ask again, unless it is not
+/// done yet.
+pub fn outcome(id: usize, limit: i64, t: usize) -> Result<i64, String> {
+    let now = me().id;
+    let until = moment(limit);
+    loop {
+        let found = locked(|w| {
+            let a = actor(now).unwrap();
+            let all = a.errands.get_or_insert_default();
+            match all.get(&id) {
+                None => return Some(Err("only the actor that started a task can wait for it, and once".to_string())),
+                Some(Some(_)) => return all.remove(&id).unwrap(),
+                Some(None) => {}
+            }
+            if is_over(until) { return Some(Err(format!("the task is not done after {limit} ms"))) }
+            w.will_wait(until, (TASK, ""));
+            None
+        });
+        match found {
+            Some(found) => return found.map(|v| v.open(&[t])[0]),
+            None => pause(Pause::Wait),
+        }
+    }
+}
+
 pub fn watch(at: i64, link: bool) {
     let now = me().id;
     or_crash(locked(|_| {
@@ -1323,7 +1376,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
                     main(c, std::ptr::null())
                 });
             }
-            Job::Task => {
+            Job::Task | Job::Errand => {
                 // It never starts again, so it can have the memory that its function came in.
                 if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
                 let f = mine.args.words[0];
@@ -1383,7 +1436,7 @@ impl World {
         });
         self.actors.push(Some(Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
-            woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, fetched: None,
+            woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, errands: None, fetched: None,
             watchers: Rare::default(), links: Rare::default(), children: Rare::default(), recent: Rare::default(),
         })));
         id
@@ -1482,6 +1535,15 @@ impl World {
         self.wake(id);
     }
 
+    /// Keeps what came out of a task for whoever started it.
+    fn errand_ended(&mut self, id: usize, found: Result<Parcel, String>) {
+        let starter = actor(id).unwrap().starter as usize;
+        let Some(a) = actor(starter) else { return };
+        let Some(e) = a.errands.as_mut().and_then(|all| all.get_mut(&id)).filter(|e| e.is_none()) else { return };
+        *e = Some(found);
+        if !a.asleep || a.waits.is_some_and(|w| w.0 == TASK) { self.wake(starter); }
+    }
+
     fn look_at_timers(&mut self) {
         let now = Instant::now();
         while self.timers.peek().is_some_and(|t| t.0.0 <= now) {
@@ -1542,7 +1604,7 @@ impl World {
     fn takes_others_along(&self, id: usize, failed: bool) -> bool {
         let a = actor(id).unwrap();
         if matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task) { return false } // the program is over
-        if !a.links.is_empty() { return true }
+        if !a.links.is_empty() || a.has_tasks() { return true }
         let Some(b) = a.parent.and_then(actor).filter(|_| starts_again(a.restart, failed)) else { return false };
         let sup = supervises(b);
         sup.strategy != "one" || b.recent.iter().filter(|t| t.elapsed() < Duration::from_millis(sup.per)).count() >= sup.count
@@ -1560,7 +1622,17 @@ impl World {
     fn ended(&mut self, End { id, reason, failed, place, .. }: End) {
         let a = actor(id).unwrap();
         cut_off(a);
+        if a.has_tasks() {
+            let mut news = vec![];
+            self.stop_children(id, &mut news);
+            self.finish(news, &[]);
+        }
+        let a = actor(id).unwrap();
+        a.errands = None;
         match a.mine.job {
+            Job::Errand => {
+                self.errand_ended(id, Err(if failed { format!("a task crashed: {reason}") } else { "the task stopped before it was done".into() }));
+            }
             Job::Main(_) if !failed => return self.over = Some((0, String::new())),
             Job::Main(_) | Job::Task if failed => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
@@ -1644,7 +1716,10 @@ impl World {
     }
 
     fn stop_children(&mut self, id: usize, news: &mut Vec<(usize, String, bool)>) {
-        for c in actor(id).unwrap().children.clone().into_iter().rev() {
+        let a = actor(id).unwrap();
+        let tasks = a.errands.take().into_iter().flat_map(|all| *all).filter(|t| t.1.is_none()).map(|t| t.0);
+        let all: Vec<usize> = a.children.iter().copied().chain(tasks).collect();
+        for c in all.into_iter().rev() {
             if awake(c) { self.shut_down(c, news) }
         }
     }
@@ -1663,7 +1738,7 @@ impl World {
             };
             let (caller, watchers, links) = (a.mine.serving.take(), a.watchers.take(), a.links.take());
             if let Some(c) = caller { self.answer(c, Reply::Failed(format!("{name} {how}"))) }
-            if gone.contains(id) { self.gone(*id, &format!("{name} {how}"), true) }
+            if gone.contains(id) || matches!(a.mine.job, Job::Errand) { self.gone(*id, &format!("{name} {how}"), true) }
             for (watcher, who) in watchers {
                 if let Some(w) = actor(watcher) {
                     w.mailbox.push_back(News::Down { who, reason: reason.clone() });
@@ -1704,6 +1779,13 @@ impl World {
             a.dormant = true;
             self.actors[id] = Some(a);
         }
+    }
+}
+
+impl Actor {
+    /// Whether it started tasks that still run. They end with it.
+    fn has_tasks(&self) -> bool {
+        self.errands.as_ref().is_some_and(|all| all.values().any(Option::is_none))
     }
 }
 

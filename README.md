@@ -56,6 +56,25 @@ counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |>
   right there: it is no value of its own.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
 
+### Tasks
+
+A task runs a function in an actor of its own, and gives back what comes out:
+
+```swarm
+page = tasks.async(() -> http.get("https://example.com/"))
+total = count(everything)              # goes on in the meantime
+io.print(tasks.await(page).status, total)
+
+urls |> tasks.map(http.get)            # all at once, results in order
+```
+
+- `tasks.await` crashes if the task did, or if it takes more than 5 seconds. A second argument is another limit.
+- `tasks.result` gives a `Result` instead, so a crash is an `Err` that says why.
+- Only the actor that started a task can wait for it, and once. If that actor ends, its tasks end too.
+- `spawn work()` is for what nobody waits for. A crash in there ends the program.
+
+`examples/tasks.swr` shows all of it.
+
 ### Looking at values
 
 `io.inspect` writes a value as it is made in a program, and gives it back. So it can stand in

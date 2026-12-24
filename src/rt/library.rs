@@ -353,6 +353,18 @@ fn written(v: i64, t: i64, write: impl Fn(&data::Data, &mut String) -> Result<()
     text::make(&out)
 }
 
+fn number_of(task: i64) -> usize {
+    word(word(task, 0), 0) as usize
+}
+
+fn awaited(task: i64, limit: i64, t: i64) -> i64 {
+    actors::outcome(number_of(task), limit, t as usize).unwrap_or_else(|why| crash(why))
+}
+
+fn outcome(task: i64, limit: i64, t: i64) -> i64 {
+    result(actors::outcome(number_of(task), limit, shapes(t as usize)[0].fields[0].1), t)
+}
+
 macro_rules! library {
     ($($name:literal ($a:pat, $b:pat, $c:pat, $r:pat, $t:pat) $body:block)*) => {
         /// The functions that are written here and not in swarm, by their name.
@@ -547,6 +559,13 @@ library! {
         })
     }
     "yaml_write" (v, _, _, _, t) { written(v, t, |d, out| { yaml::write(d, 0, out); Ok(()) }) }
+
+    "tasks_start" (f, _, _, _, _) { actors::start_errand(f) as i64 }
+    "tasks_done" (v, _, _, _, t) { actors::errand_is_done(v, t as usize); 0 }
+    "tasks_await_soon" (task, _, _, r, _) { awaited(task, actors::PATIENCE, r) }
+    "tasks_await" (task, limit, _, r, _) { awaited(task, limit, r) }
+    "tasks_result_soon" (task, _, _, r, _) { outcome(task, actors::PATIENCE, r) }
+    "tasks_result" (task, limit, _, r, _) { outcome(task, limit, r) }
 
     "sleep" (ms, _, _, _, _) { actors::sleep(ms); 0 }
     "alive" (who, _, _, _, _) { actors::alive(who) as i64 }

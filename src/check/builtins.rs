@@ -10,10 +10,10 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "tcp" "time" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "tasks" "tcp" "time" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
-fn name_in_rust(module: &str, name: Str) -> Str {
+fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
     match (module, name) {
         ("actors", "cast") => "send",
         ("actors", "call") => "ask",
@@ -27,6 +27,8 @@ fn name_in_rust(module: &str, name: Str) -> Str {
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
         ("strings", "from") => "str",
+        ("tasks", "await" | "result") if takes == 1 => syntax::keep(format!("tasks_{name}_soon")),
+        ("tasks", _) => syntax::keep(format!("tasks_{name}")),
         ("tcp", _) => syntax::keep(format!("tcp_{name}")),
         ("yaml", "parse") => "yaml_parse",
         ("yaml", "parse_all") => "yaml_parse_all",
@@ -189,7 +191,7 @@ impl Checker {
     /// Declares a function of the library that is written in Rust.
     pub fn declare_extern(&mut self, f: &'static syntax::Fn) {
         let m = self.m;
-        let f = Ref::new(Func { in_rust: Some(name_in_rust(m.name, f.name)), ..self.signature(f) });
+        let f = Ref::new(Func { in_rust: Some(name_in_rust(m.name, f.name, f.params.len())), ..self.signature(f) });
         m.funcs.borrow_mut().entry(f.name).or_default().push(f);
         m.all_funcs.borrow_mut().push(f);
     }
@@ -286,6 +288,14 @@ impl Checker {
                 let time = self.arg(args.remove(0), None);
                 let time = self.time(time);
                 made(Head::Unit, vec![time])
+            }
+            ("tasks_await" | "tasks_result", 2) => {
+                // The signature says Int, and `time.infinity` is none.
+                let limit = self.arg(args.pop().unwrap(), None);
+                let mut limit = self.time(limit);
+                if limit.ty.is(Head::Infinity) { limit = Expr { loc, ty: basic(Head::Int), kind: Kind::Number(syntax::Number::Whole(i64::MAX.to_string().into())) } }
+                args.push(Arg::Done(limit));
+                Err(args)
             }
             ("min" | "max", 2) => {
                 let mut a = self.arg(args.remove(0), None);

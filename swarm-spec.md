@@ -119,6 +119,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Words in a supervisor | one, on\_crash | Everyday words |
 | Watching another actor | monitor and link | monitor hears that an actor ended. link makes two actors end together. Erlang, Elixir. |
 | How a server hears it | As a message | Down is handled like any other message. Akka. |
+| Work that gives a value back | tasks.async, tasks.await | A function runs in an actor of its own, and whoever started it waits for what comes out. Elixir Task. |
 | Data sent to another task | Handed over | The data moves without being copied, and is copied only if the sender still needs it. Programs cannot tell, because nothing ever changes. |
 | How tasks share the processor | Everyone gets a turn | The compiler adds checks to loops and calls, so nobody can hog a core. Erlang, Go. |
 | When main is done | The program ends | Whatever still runs is cut off. Go, Rust, C. |
@@ -295,6 +296,15 @@ Files end in `.swr`. Generated with PL Studio.
 | `actors.alive(Address[A]) -> Bool` | Whether an actor still runs |
 | `actors.registered(registry) -> List[Address[A]]` | The addresses in a registry |
 
+### tasks
+
+| Function | What it does |
+| --- | --- |
+| `tasks.async(fn() A) -> Task[A]` | Runs a function in an actor of its own, and goes on at once |
+| `tasks.await(Task[A]) -> A` | Waits for what comes out of a task, maybe only for some milliseconds. Crashes if there is nothing |
+| `tasks.result(Task[A]) -> Result[A, String]` | The same, but a crash is an error that says why |
+| `tasks.map(List[A], fn(A) B) -> List[B]` | Applies a function to every item, all at the same time, and gives the results in the order of the items |
+
 ### assert
 
 | Function | What it does |
@@ -379,6 +389,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.
 - An actor handles one message at a time.
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
+- A task is an actor that runs one function. `tasks.await` crashes if the task did, or after 5 seconds. A second argument is another limit in milliseconds. `tasks.result` gives a Result instead, so a crash is an `Err` that says why. After one that says that the task is not done yet, it can be asked again. `tasks.map` waits as long as it takes.
+- Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along, unless it waits with `tasks.await`.
 - A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.
 - The handlers of a server are all it accepts, so no message arrives that nobody handles.
 - A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.

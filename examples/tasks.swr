@@ -1,0 +1,30 @@
+# Three slow lookups at the same time, and what happens if one of them fails.
+
+import io
+import tasks
+import time
+
+fn price(item: String) Int do
+  time.sleep(300)
+  match item do
+    "tea" -> 4
+    "jam" -> 7
+    _ -> panic("nobody sells #{item}")
+  end
+end
+
+fn main() do
+  # All at once, so this takes 300 ms and not 600.
+  ["tea", "jam"] |> tasks.map(price) |> io.print
+
+  # Goes on, and only waits where the value is needed.
+  tea = tasks.async(() -> price("tea"))
+  io.print("asked for tea")
+  io.print("tea costs", tasks.await(tea))
+
+  # A crash stays in the task. `result` says what happened.
+  match tasks.result(tasks.async(() -> price("gold"))) do
+    Ok(found) -> io.print("gold costs", found)
+    Err(why) -> io.print("no gold:", why)
+  end
+end

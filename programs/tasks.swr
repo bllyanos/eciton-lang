@@ -1,0 +1,116 @@
+# Tasks: done at the same time, waited for by whoever started them.
+
+import actors
+import assert
+import io
+import lists
+import results
+import strings
+import tasks
+import time
+
+registry counters: Counter
+
+server Counter do
+  state count: Int = 0
+
+  cast Add(n: Int) do
+    next count = count + n
+  end
+
+  call Total() Int, do: count
+
+  # The task of a server that crashes goes with it.
+  cast Fail() do
+    late(self, 50)
+    panic("failed")
+  end
+
+  # And so does the one of a server that is done.
+  cast Finish() do
+    late(self, 50)
+    stop
+  end
+end
+
+supervisor App do
+  restart one
+  child Counter() as counters("main")
+end
+
+fn late(counter: Address[Counter], ms: Int) do
+  tasks.async(() -> do
+    time.sleep(ms)
+    io.print("nobody should read this")
+    counter ! Add(100)
+  end)
+end
+
+fn slow(n: Int) Int do
+  time.sleep(100 - n * 20)
+  n * n
+end
+
+fn deep(n: Int) Int do
+  if n == 0 do
+    1
+  else
+    tasks.await(tasks.async(() -> deep(n - 1))) + 1
+  end
+end
+
+fn first(names: List[String]) Option[String] do
+  name = lists.get(names, 0)?
+  Some(strings.upper(name))
+end
+
+fn main() do
+  # Both take 100 ms, and together not much more.
+  hello = tasks.async(() -> do
+    time.sleep(100)
+    "hello"
+  end)
+  world = tasks.async(() -> do
+    time.sleep(100)
+    ["wor", "ld"]
+  end)
+  io.print(tasks.await(hello), tasks.await(world))
+
+  io.print([1, 2, 3, 4] |> tasks.map(slow))
+  io.print(lists.sum(1..2000 |> tasks.map(n -> n * 2)))
+  io.print(deep(50))
+  io.print([] |> tasks.map(slow), tasks.await(tasks.async(() -> first(["ada"]))))
+
+  # A crash is only a crash for who waits with `await`.
+  bad = tasks.async(() -> lists.length([3]) / 0)
+  io.print(tasks.result(bad))
+  io.print(tasks.result(bad))
+
+  # Too early, and once more.
+  patient = tasks.async(() -> do
+    time.sleep(60)
+    "done"
+  end)
+  io.print(tasks.result(patient, 10))
+  io.print(tasks.result(patient, time.infinity), tasks.result(patient, 0))
+
+  # Only its own actor can wait for a task.
+  mine = tasks.async(() -> 1)
+  other = tasks.async(() -> tasks.result(mine))
+  io.print(tasks.await(other), tasks.await(mine))
+
+  spawn App()
+  counters("main") ! Fail()
+  single = spawn Counter()
+  single ! Finish()
+  parent = tasks.async(() -> do
+    late(counters("main"), 50)
+    7
+  end)
+  io.print(tasks.await(parent))
+  time.sleep(100)
+  io.print(counters("main") !? Total(), actors.alive(single))
+
+  assert.is_true(results.is_ok(tasks.result(tasks.async(() -> io.print("last")))))
+  tasks.await(tasks.async(() -> panic("the end")))
+end

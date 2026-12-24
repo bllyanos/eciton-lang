@@ -374,7 +374,7 @@ fn knows_messages_of_functions() {
 fn explains_the_library() {
     let mut e = Editor::new("library", &files());
     e.open("src/main.swr");
-    let modules = ["actors", "assert", "files", "http", "io", "json", "lists", "maps", "math", "options", "results", "strings", "tcp", "time", "yaml"];
+    let modules = ["actors", "assert", "files", "http", "io", "json", "lists", "maps", "math", "options", "results", "strings", "tasks", "tcp", "time", "yaml"];
     for m in modules {
         let text = format!("import {m}\n\nfn main() do\n  {m}.\nend\n");
         e.change("src/main.swr", &text.replace(&format!("  {m}.\n"), ""));

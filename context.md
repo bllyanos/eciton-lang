@@ -27,6 +27,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
 - [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
 - [x] The library has to be imported, in PL Studio, the spec and here. Editors add what is missing: a code action, all at once, or with a completion
+- [x] Tasks: `tasks.async`, `await`, `result` and `map`, after those of Elixir. 300,000 of them take 0.7 s
 - [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is a server like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
 - [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
 - [x] Language server: what a call takes while its arguments are typed, and a comment for every name of the library. Completion of `module.` works in files that are broken elsewhere
@@ -37,7 +38,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-77 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+78 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -85,6 +86,7 @@ To choose from:
 - **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.
 - **Comments in `##` describe what follows**, as the spec says. Editors show those and no others.
 - **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
+- **Tasks belong to who started them.** Unlike in Elixir a crash does not take that actor along, unless it waits with `tasks.await`: then the value it needs is missing. The module is `tasks`, so a variable can be called `task`.
 - **The HTTP server stops at the protocol.** Reading requests safely belongs into the library, as everybody gets it wrong in another way. Routes are patterns of a function. Sessions, templates and the like are for packages, and TLS and HTTP/2 for a proxy.
 - **HTTP is read strictly**, so what could be read in two ways is refused. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **One Rust program.** No JSON between the stages, and no second process.

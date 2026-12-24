@@ -53,6 +53,7 @@ programs! {
     gather "programs/gather.swr" 0
     deep "programs/deep.swr" 0
     messages "programs/messages.swr" 0
+    tasks "programs/tasks.swr" 1
     data "programs/data.swr" 1
     protocols "programs/protocols.swr" 0
     traits "programs/traits.swr" 0

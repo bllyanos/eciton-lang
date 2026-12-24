@@ -1,0 +1,19 @@
+hello ["wor", "ld"]
+[1, 4, 9, 16]
+4002000
+51
+[] Some("ADA")
+Err("a task crashed: division by zero")
+Err("only the actor that started a task can wait for it, and once")
+Err("the task is not done after 10 ms")
+Ok("done") Err("only the actor that started a task can wait for it, and once")
+Err("only the actor that started a task can wait for it, and once") 1
+7
+0 false
+last
+--- errors
+[a task crashed: division by zero. Stopped] tasks.swr:85
+[Counter crashed: failed. App restarted it] tasks.swr:26
+[a task crashed: the end. Stopped] tasks.swr:115
+main crashed: a task crashed: the end
+  at tasks.swr:115

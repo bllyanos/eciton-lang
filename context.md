@@ -34,7 +34,12 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
 - [x] Language server: what a call takes while its arguments are typed, and a comment for every name of the library. Completion of `module.` works in files that are broken elsewhere
 - [x] HTTP server: `http.serve(port, route)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 30,000 requests per second on one core, shared with the program that asked
-- [x] All Go code removed (`19734e9`)
+- [x] `Bytes`: data that is no text, as `b"..."`, with a module of its own. Files, `tcp` and the bodies of HTTP use it
+- [x] A name for the whole value next to its pattern: `Request(path:, ..) as request`
+- [x] HTTP follows RFC 9110 and RFC 9112 for what it does
+- [x] `bench/http/run.py` compares the HTTP server with `net/http` of Go, and `bench/report.py` makes `report.html` of the results and of this file
+- [x] Actors that are gone leave nothing behind. A web server lost 48 bytes with every request
+- [x] The compiler to Go removed (`19734e9`). What is left in Go is the server to compare with, in `bench/http/go`
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
@@ -46,9 +51,14 @@ Several threads work too, but have not been tried on several real cores yet (see
 
 To choose from:
 
-- [ ] `Bytes`: data that is no text, for files, `tcp` and HTTP. Pictures and uploads need it
-- [ ] HTTP: answers in pieces (server-sent events), sending more than a GET
-- [ ] `tcp`: whole lines instead of pieces, bytes that are no text, TLS, listening at one address only
+- [ ] Texts taken apart in patterns: `"GET " + path`. In PL Studio, not here yet
+- [ ] Bytes taken apart and made by how they are stored: `<<size: U16, data: Bytes(size) | rest>>`. In PL Studio, not here yet
+- [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
+- [ ] TLS for `http` and `tcp`, probably with the crate `rustls`
+- [ ] HTTP/2 (RFC 9113)
+- [ ] Less work for each new HTTP connection: it takes 1.5 times what Go needs, and so does each request with 1,000 connections
+- [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
+- [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
 - [ ] Reading JSON right into a type of the program, like `user: Result[User, String] = json.read(text)`
 - [ ] The spec does not know `json`, `yaml`, `tcp` and the HTTP server yet. They have to get into PL Studio

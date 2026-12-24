@@ -9,7 +9,7 @@ update it in the same change whenever something gets done, decided or found out.
 ## Rules
 
 - `swarm-spec.md` decides what the language does. It is exported from PL Studio (`~/projects/plstudio`), so do not edit it by hand: say what should change. Where it says that swarm compiles to Go, it is out of date (see context.md).
-- Rust only. No Go, and no other language as output.
+- Rust only. No Go, and no other language as output. The one in `bench/` is only there to compare with.
 - The scheduler stays our own and preemptive, like Erlang's. `corosensei` only switches stacks.
 - Few dependencies. Ask before adding one.
 - Code, comments, error messages and docs are in English. Replies to the user are in Indonesian and short.
@@ -52,6 +52,8 @@ Always use `--release`, for tests too.
 | `tests/lsp.rs` | talks to it as an editor does |
 | `tests/run.rs`, `tests/expected/` | whole programs and what they print |
 | `tests/oracle.json` | what the parser of PL Studio makes of many programs |
+| `bench/http/run.py` | the HTTP server against that of Go. `--save` keeps the results, `--memory 500000` shows the memory |
+| `bench/report.py` | makes `report.html` of those results and of `context.md`. Run it whenever one of them changes |
 | `experiments/cranelift/` | the first try. Not part of the build |
 
 ## Good to know

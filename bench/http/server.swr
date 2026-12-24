@@ -1,0 +1,32 @@
+# The same server as go/main.go, to compare the two.
+
+import http
+import json
+import results
+import strings
+import time
+
+struct User do
+  name: String
+  age: Int
+end
+
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: [], ..)), do: http.text("hello")
+fn route(Request(method: "GET", path: ["users", name], ..)) do
+  http.json(User(name:, age: strings.length(name)))
+end
+
+fn route(Request(method: "POST", path: ["echo"], ..) as request) do
+  match http.body_text(request) |> results.unwrap_or("") |> json.parse do
+    Ok(value) -> http.json(value)
+    Err(why) -> http.text(why) with (status: 400)
+  end
+end
+
+fn route(_), do: http.status(404)
+
+fn main() do
+  spawn http.HttpServer(18201, route)
+  time.sleep(time.infinity)
+end

@@ -217,6 +217,7 @@ pub struct Message {
     pub to: Box<Expr>,
     pub actor: Ref<Actor>,
     pub handler: usize,
+    pub types: Vec<Ty>, // what its type parameters stand for
     pub args: Vec<Expr>,
     pub time: Option<Box<Expr>>, // when it goes, or how long to wait for the reply
 }
@@ -283,6 +284,8 @@ pub enum Kind {
     Next(Ref<State>, Part),
     /// `reply` and `next`: works everything out, then changes the state and leaves.
     Reply(Vec<Expr>),
+    /// Lets another process work out a reply of this type.
+    Delegate(Ty, Box<Expr>),
     Stop,
     Watch { link: bool, who: Part },
     Break,

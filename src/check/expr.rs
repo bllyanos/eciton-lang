@@ -100,7 +100,8 @@ impl Checker {
                 (self.b.lambda, self.b.loops) = (lambda, loops);
                 made(Head::Unit, Kind::Defer(value))
             }
-            Syntax::Reply(value, changes) => self.reply(*value, changes, loc),
+            Syntax::Reply(value, changes) => self.reply(*value, changes, loc, false),
+            Syntax::Delegate(value, changes) => self.reply(Some(*value), changes, loc, true),
             Syntax::Stop if self.b.actor.is_none() => self.report(loc, "`stop` only works inside a message handler"),
             Syntax::Stop => made(Head::Never, Kind::Stop),
             Syntax::Monitor(who) => self.watch(who, loc, false),

@@ -109,10 +109,12 @@ Files end in `.swr`. Generated with PL Studio.
 | What an actor is | A server | State plus handlers; the loop is built in. This is GenServer as syntax. |
 | Kinds of messages | One kind: on | A server only says what it does on a message. Whoever sends it decides whether to wait. Akka. |
 | Changing the state | At the end, with the reply | reply left with (count: left). One place says how a message ends, and all of the change happens at once. Akka, gen\_server in Erlang. |
+| Replies that take long | delegate work(n) | A process of its own works out the reply and gives it to whoever waits, while the server goes on with the next message. If it crashes, the server does not. GenServer.reply from a Task, in one word. |
 | How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
 | An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
+| Types a message leaves open | on Query\[A\](text: String) List\[A\] | Whoever sends it settles them, like with a generic function. The same server answers with users here and with orders there. |
 | An address of an unknown kind | actors.as(who, Guest) | Gives the address with its kind, if it is one of those. Also for an actor that is gone. |
 | Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
 | Sending with words too | call Total() on counter | Reads like a sentence. The operators stay as short forms. |
@@ -471,6 +473,9 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - What is not named there stays as it is. If nothing changes, the value alone is the reply.
 - The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.
 - `reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.
+- A message can leave types open, like a generic function. What it carries, or what its reply is used as, settles them. A server cannot keep a value of an open type in its state.
+- `delegate work(n)` ends a handler: a process of its own works out the reply, and the server goes on with the next message. It sees the state as it was, and `with` changes that at once, as in `delegate work(n) with (started: started + 1)`.
+- If what was delegated crashes, whoever waits hears that, and the server goes on. Replies that were delegated come in the order in which they are done.
 - Whoever sends a message decides whether to wait for its reply. If nobody does, the reply is dropped, also one that says what went wrong. Waiting for a message without a reply takes until it was handled.
 - A message that carries nothing is only its name: `Total` is `Total()`, where it is declared and where it is sent.
 - `call Total() on counter` is `counter !? Total()`, and `cast Add(1) on counter` is `counter ! Add(1)`. The time comes last: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. A `?` at the end is about the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses. What follows is about the reply too, so `call Total() on counter + 1` adds to it. In a chain the address comes from `|>`, so there is no `on`, and `cast` gives it back: `counter |> cast Add(1) |> call Total()`.
@@ -954,8 +959,8 @@ test          = "test" , string , block ;
 block         = "do" , { statement } , "end"   (* value: last expression *) ;
 statement     = simple , terminator | compound ;
 terminator    = ";" | NEWLINE ;
-simple        = defer | binding | return | leave | send | next | reply | watch | "stop" |
-                expression ;
+simple        = defer | binding | return | leave | send | next | reply | delegate | watch
+                | "stop" | expression ;
 compound      = if | match | loop | receive ;
 
 (* Declarations *)
@@ -1002,10 +1007,12 @@ server        = [ visibility ] , "server" , type_name , [ "(" , [ params ] , ")"
 state         = "state" , typed_name , "=" , expression , terminator ;
 handler       = accepts , body
                 | [ accepts , terminator ] , answer , { answer }   (* one message *) ;
-accepts       = "on" , type_name , [ "(" , [ params ] , ")" ] , [ type ] ;
+accepts       = "on" , type_name , [ type_params ] , [ "(" , [ params ] , ")" ] , [ type
+                ] ;
 answer        = "on" , type_name , [ "(" , [ patterns ] , ")" ] , [ condition ] , body ;
 protocol      = [ visibility ] , "protocol" , type_name , "do" , { promised } , "end" ;
-promised      = ( "on" , type_name , [ "(" , [ params ] , ")" ] , [ type ] ) , terminator ;
+promised      = ( "on" , type_name , [ type_params ] , [ "(" , [ params ] , ")" ] , [
+                type ] ) , terminator ;
 supervisor    = [ visibility ] , "supervisor" , type_name , [ "(" , [ params ] , ")" ] ,
                 "do" , { ( strategy | limit | child ) , terminator } , "end" ;
 strategy      = "restart" , ( "one" | "all" | "rest" ) ;
@@ -1038,6 +1045,7 @@ send          = expression , "!" , expression , [ "after" , sum ]
                 | "cast" , postfix , "on" , postfix , [ "after" , sum ] ;
 next          = "next" , state_changes ;
 reply         = "reply" , expression , state_changes ;
+delegate      = "delegate" , expression , [ state_changes ] ;
 state_changes = "with" , "(" , identifier , ":" , expression , { "," , identifier , ":" ,
                 expression } , ")" ;
 watch         = ( "monitor" | "link" ) , expression ;

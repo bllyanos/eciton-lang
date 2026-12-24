@@ -50,6 +50,15 @@ enum Job {
     /// The same with one more argument: what stands before the result.
     Gathering(Ref<Func>),
     Default(Ref<check::Field>),
+    Handler(Ref<Func>),
+}
+
+/// A message with type parameters, and what they stand for.
+struct Instance {
+    of: usize, // the handler
+    types: Vec<Ty>,
+    forms: Vec<usize>,
+    made: Handler,
 }
 
 struct Lowerer {
@@ -69,6 +78,8 @@ struct Lowerer {
     notes: Vec<(i64, i64, usize)>,
     first: Vec<Expr>, // gives those constants their values
     actors: HashMap<Ref<check::Actor>, usize>,
+    all_actors: Vec<Ref<check::Actor>>,
+    instances: Vec<Vec<Instance>>, // by actor
     needed: Vec<bool>, // which of them something starts or writes to
     stack: Vec<Context>,
     endless: Option<Str>,
@@ -81,7 +92,7 @@ fn unused(name: Str) -> Actor {
 pub fn lower(p: check::Program) -> Result<Program, String> {
     let mut l = Lowerer {
         forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], first: vec![], actors: HashMap::new(), needed: vec![], stack: vec![], endless: None,
+        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], instances: vec![], needed: vec![], stack: vec![], endless: None,
     };
     // The runtime makes values of these types by itself. Unit has to be the first.
     let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
@@ -89,6 +100,13 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
     l.actors = all.iter().enumerate().map(|(i, a)| (*a, i)).collect();
     // What stands in the library is only made if somebody uses it.
     l.needed = all.iter().map(|a| !a.module.is_library).collect();
+    l.instances = all.iter().map(|_| vec![]).collect();
+    l.all_actors = all.clone();
+    let mut keeps: Vec<Option<Vec<usize>>> = all.iter().map(|_| None).collect();
+    let mut keeps_of = |i: usize| keeps[i].get_or_insert_with(|| {
+        let is_kept = |p: &check::Actor| p.is_protocol() && !all[i].is_supervisor();
+        (0..all.len()).filter(|k| *k != i && is_kept(&all[*k]) && check::lacks(all[i], all[*k]).is_none()).collect()
+    }).clone();
     let mut actors: Vec<Option<Actor>> = all.iter().map(|_| None).collect();
 
     let mut c = l.new_function("a constant", "", 0);
@@ -117,7 +135,21 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
             actors[i] = Some(l.actor(all[i]));
             continue;
         }
-        let Some((c, job)) = l.queue.pop() else { break };
+        let Some((c, job)) = l.queue.pop() else {
+            // What is sent to a protocol can arrive at everybody who keeps it.
+            for i in (0..all.len()).filter(|i| l.needed[*i] && !all[*i].is_protocol()).collect::<Vec<_>>() {
+                for p in keeps_of(i) {
+                    for n in 0..l.instances[p].len() {
+                        let (of, types) = (l.instances[p][n].of, l.instances[p][n].types.clone());
+                        let name = all[p].handlers.all()[of].func.name;
+                        let own = all[i].handlers.all().iter().position(|h| h.func.name == name).unwrap();
+                        l.handler_at(i, own, types);
+                    }
+                }
+            }
+            if l.queue.is_empty() { break }
+            continue;
+        };
         l.stack.push(c);
         match job {
             Job::Function(f) => l.function(f),
@@ -132,6 +164,7 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
                 let body = l.expr(f.default.get().unwrap());
                 l.finish(f.ty, body);
             }
+            Job::Handler(f) => l.handler(f),
         }
         if l.endless.is_some() { break }
     }
@@ -149,9 +182,10 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
     Ok(Program {
         forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]))).collect(),
         actors: all.iter().zip(actors).map(|(a, made)| {
-            let is_kept = |p: &check::Actor| p.is_protocol() && !a.is_supervisor();
-            let keeps = (0..all.len()).filter(|i| all[*i] != *a && is_kept(&all[*i]) && check::lacks(*a, all[*i]).is_none()).collect();
-            Actor { keeps, ..made.unwrap_or_else(|| unused(a.name)) }
+            let i = l.actors[a];
+            let mut made = made.unwrap_or_else(|| unused(a.name));
+            made.handlers.extend(l.instances[i].drain(..).map(|n| n.made));
+            Actor { keeps: keeps_of(i), ..made }
         }).collect(), globals: l.global_types, constants: start, notes: l.notes, main, tests, address, down,
     })
 }
@@ -162,6 +196,12 @@ impl Expr {
         let (ty, line) = (self.ty, self.line);
         Expr { op: Op::Binary("+", Box::new(self), Box::new(more)), ty, line }
     }
+}
+
+/// Where a server keeps what it was started with, and its state behind that.
+fn slots(a: Ref<check::Actor>) -> HashMap<Key, usize> {
+    let given = a.params.all().iter().map(|p| Key::Var(*p));
+    given.chain(a.state.all().iter().map(|s| Key::State(*s))).enumerate().map(|(i, k)| (k, i)).collect()
 }
 
 /// Something without a value.
@@ -573,6 +613,7 @@ impl Lowerer {
     fn actor(&mut self, a: Ref<check::Actor>) -> Actor {
         if a.is_protocol() {
             let handlers = a.handlers.all().iter().map(|h| {
+                if !h.func.type_params.is_empty() { return Handler { name: h.func.name, params: vec![], ret: 0, func: None } }
                 let params = h.func.params.iter().map(|p| self.ty(p.ty)).collect();
                 Handler { name: h.func.name, params, ret: self.ty(h.func.ret), func: None }
             }).collect();
@@ -597,9 +638,7 @@ impl Lowerer {
             out.sup = Some(Super { strategy: sup.strategy, count: count as usize, per: per as u64 });
             return out;
         }
-        let mut slots: HashMap<Key, usize> = a.params.all().iter().enumerate().map(|(i, p)| (Key::Var(*p), i)).collect();
-        let before = slots.len();
-        for (i, s) in a.state.all().iter().enumerate() { slots.insert(Key::State(*s), before + i); }
+        let (slots, before) = (slots(a), a.params.all().len());
         self.top().state = slots.clone();
         let first = a.state.all().iter().enumerate().map(|(i, s)| {
             out.state.push(self.ty(s.ty));
@@ -609,17 +648,56 @@ impl Lowerer {
         self.finish(basic(Head::Unit), stmt(0, Op::Block(first)));
         for h in a.handlers.all() {
             let f = h.func;
-            let name = crate::syntax::keep(format!("{}.{}", a.name, f.name));
-            let c = self.new_function(name, a.module.file, f.loc.line);
+            if !f.type_params.is_empty() {
+                // This one is only there for its place. Its instances come behind all others.
+                out.handlers.push(Handler { name: f.name, params: vec![], ret: 0, func: None });
+                continue;
+            }
+            let c = self.handler_of(a, f);
             let func = c.at;
-            self.stack.push(Context { state: slots.clone(), ..c });
-            f.params.iter().for_each(|p| self.param(*p));
-            let (params, ret) = (self.top().kinds.clone(), self.ty(f.ret));
-            let body = self.block(f.body.get().unwrap());
-            self.finish(f.ret, body);
+            self.stack.push(c);
+            let params = f.params.iter().map(|p| self.ty(p.ty)).collect();
+            let ret = self.ty(f.ret);
+            self.handler(f);
             out.handlers.push(Handler { name: f.name, params, ret, func: Some(func) });
         }
         out
+    }
+
+    fn handler_of(&mut self, a: Ref<check::Actor>, f: Ref<Func>) -> Context {
+        let name = crate::syntax::keep(format!("{}.{}", a.name, f.name));
+        Context { state: slots(a), ..self.new_function(name, a.module.file, f.loc.line) }
+    }
+
+    fn handler(&mut self, f: Ref<Func>) {
+        f.params.iter().for_each(|p| self.param(*p));
+        let body = self.block(f.body.get().unwrap());
+        self.finish(f.ret, body);
+    }
+
+    /// Where a handler of an actor stands, with its type parameters filled in.
+    fn handler_at(&mut self, actor: usize, of: usize, types: Vec<Ty>) -> usize {
+        let a = self.all_actors[actor];
+        let f = a.handlers.all()[of].func;
+        if f.type_params.is_empty() { return of }
+        let types: Vec<Ty> = types.into_iter().map(|t| self.filled(t)).collect();
+        if types.iter().any(|t| is_huge(t)) { self.endless = Some(f.name) }
+        if self.endless.is_some() { return 0 }
+        let forms: Vec<usize> = types.iter().map(|t| self.full(t)).collect();
+        let before = a.handlers.all().len();
+        if let Some(i) = self.instances[actor].iter().position(|n| n.of == of && n.forms == forms) { return before + i }
+        let mut ty = |t: Ty| self.full(t.fill(&f.type_params, &types));
+        let (params, ret) = (f.params.iter().map(|p| ty(p.ty)).collect(), ty(f.ret));
+        // The receiver finds it by its name, also if it was sent to a protocol.
+        let name = crate::syntax::keep(format!("{}{forms:?}", f.name));
+        let func = (!a.is_protocol()).then(|| {
+            let c = self.handler_of(a, f);
+            let at = c.at;
+            self.queue.push((Context { type_params: f.type_params.clone(), types: types.clone(), ..c }, Job::Handler(f)));
+            at
+        });
+        self.instances[actor].push(Instance { of, types, forms, made: Handler { name, params, ret, func } });
+        before + self.instances[actor].len() - 1
     }
 
     // ---- expressions
@@ -650,7 +728,8 @@ impl Lowerer {
     }
 
     fn message_to(&mut self, m: &Message, to: Box<Expr>) -> tree::Message {
-        tree::Message { to, actor: self.actor_at(m.actor), handler: m.handler, args: self.all(&m.args), time: self.maybe(&m.time) }
+        let actor = self.actor_at(m.actor);
+        tree::Message { to, actor, handler: self.handler_at(actor, m.handler, m.types.clone()), args: self.all(&m.args), time: self.maybe(&m.time) }
     }
 
     fn number(&self, n: &Number, t: Ty) -> Op {
@@ -809,6 +888,11 @@ impl Lowerer {
             Kind::Next(s, value) => {
                 let value = self.part(value);
                 Op::Next(self.top().state[&Key::State(*s)], value)
+            }
+            Kind::Delegate(ret, value) => {
+                let name = self.top().name;
+                let work = self.inner(name, line, &[], *ret, |l| l.expr(value));
+                Op::Delegate(Box::new(work), name, self.ty(*ret))
             }
             Kind::Reply(steps) => Op::Block(steps.iter().map(|s| self.expr(s)).collect()),
             Kind::Stop => Op::Stop,

@@ -144,6 +144,7 @@ enum Job {
     Main(Entry),
     Task, // its arguments are the function
     Errand, // the same, for whoever started it
+    Deputy(usize), // the same, for whoever a server would have answered, with a value of this type
     Server(usize),
     Super(usize),
 }
@@ -855,12 +856,30 @@ fn serve(own: usize) {
             if ty(spec.state[i - params]).counted { release(a.state[i]) }
             a.state[i] = v;
         }
-        if let Some(caller) = a.serving.take() {
-            let reply = if caller.1 == RECEIPT { Reply::Failed(String::new()) } else { Reply::Value(pack(&[h.ret], &[value])) };
-            locked(|w| w.answer(caller, reply));
-        }
-        if ty(h.ret).counted { release(value) }
+        reply(h.ret, value);
     }
+}
+
+/// Answers whoever waits, if somebody does. Takes the value.
+fn reply(t: usize, value: i64) {
+    if let Some(caller) = me().serving.take() {
+        let reply = if caller.1 == RECEIPT { Reply::Failed(String::new()) } else { Reply::Value(pack(&[t], &[value])) };
+        locked(|w| w.answer(caller, reply));
+    }
+    if ty(t).counted { release(value) }
+}
+
+/// Lets a new actor work out the reply to the message that this server has now. Whoever
+/// waits for it hears how that one ends. Takes the function.
+pub fn delegate(f: i64, name: &'static str, t: usize) {
+    let caller = me().serving.take();
+    let theirs = pack(&[head(f).ty as usize], &[f]);
+    release(f);
+    locked(|w| {
+        let id = w.insert(name, None, Job::Deputy(t), theirs, None, Restart::Never);
+        actor(id).unwrap().mine.serving = caller;
+        w.start(id);
+    });
 }
 
 /// The state after this message. Takes the value.
@@ -1603,6 +1622,12 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
                 if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
                 let f = mine.args.words[0];
                 (program().invoke)(c, &f);
+            }
+            Job::Deputy(t) => {
+                if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
+                let f = mine.args.words[0];
+                let value = (program().invoke)(c, &f);
+                reply(t, value);
             }
             Job::Server(spec) => {
                 serve(spec);

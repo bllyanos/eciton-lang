@@ -2,7 +2,7 @@
 
 if exists("b:current_syntax") | finish | endif
 
-syntax keyword swarmKeyword alias and annotation as break call cast child continue defer do else elsif end extern fn for if impl import in
+syntax keyword swarmKeyword alias and annotation as break call cast child continue defer delegate do else elsif end extern fn for if impl import in
 syntax keyword swarmKeyword limit link loop match monitor newtype next not on or protocol pub receive registry reply return self server spawn
 syntax keyword swarmKeyword state stop struct supervisor test trait type under when while with within
 syntax keyword swarmConstant None true false infinity

@@ -110,6 +110,8 @@ fn finds_mistakes() {
     }
 }
 
+const OPEN: &str = "protocol Open do\n on Get[A](a: A) A\nend\nserver Any() do\n on Get[B](b: B) B, do: b\nend\nserver Sorted() do\n on Get[B: Ord](b: B) B, do: b\nend\nserver Fixed() do\n on Get(b: Int) Int, do: b\nend\n";
+
 #[test]
 fn compares_servers_with_protocols() {
     let start = "protocol Heard do\n on Heard(text: String)\n on Count() Int\nend\nregistry all: Heard\nregistry others: Other\nfn tell(to: Address[Heard]) do\n to ! Heard(\"hi\")\nend\n";
@@ -133,6 +135,11 @@ fn compares_servers_with_protocols() {
         (main("io.print(actors.as(1, Other))"), "`as` works on actors, not Int"),
         (format!("server Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(others(\"x\"), Not))")), "this Address[Other] is never one of Not. It always leads to Other"),
         (format!("server Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(spawn Not(), Heard))")), "this Address[Not] is never one of Heard. Not has no `on Heard(text: String)`"),
+        (format!("{OPEN}{}", main("x: Address[Open] = spawn Any()\n io.print(call Get(1) on x)")), ""),
+        (format!("{OPEN}{}", main("x: Int = call Get(\"a\") on (spawn Any())\n io.print(x)")), "`x` expects Int, got String"),
+        (format!("{OPEN}{}", main("io.print(call Get([1]) on (spawn Sorted()))")), "`Get` needs a type that can"),
+        (format!("{OPEN}{}", main("x: Address[Open] = spawn Sorted()\n io.print(x)")), "`x` expects Address[Open], got Address[Sorted]. Sorted has `on Get[B: Ord](b: B) B`, not `on Get[A](a: A) A`"),
+        (format!("{OPEN}{}", main("x: Address[Open] = spawn Fixed()\n io.print(x)")), "`x` expects Address[Open], got Address[Fixed]"),
         (format!("protocol A do\n on X()\n on X()\nend\n{}", main("tell(all(\"x\"))")), "A lists X twice"),
         (format!("protocol A do\n on X(n)\nend\n{}", main("tell(all(\"x\"))")), "`n` in `X` needs a type"),
         (format!("protocol A do\n on X() do\n stop\n end\nend\n{}", main("tell(all(\"x\"))")), "a protocol only names its messages"),
@@ -258,6 +265,13 @@ fn checks_how_handlers_end() {
         ("on Add(), do: next with (count: 1, count: 2)", "`count` is given twice"),
         ("on Add(), do: next with (count: \"a\")", "`count` expects Int, got String"),
         ("on Add() do\n defer next with (count: 1)\n end", "`next` only works inside a message handler"),
+        ("on Add(), do: delegate io.print(count) with (count: 1)", ""),
+        ("on Add() Int, do: delegate \"a\"", "`Add` expects Int, got String"),
+        ("on Add() Int, do: delegate if count > 0 do reply 1 with (count: 1) else 2 end", "`reply` only works inside a message handler"),
+        ("on Same[A](a: A) A, do: a", ""),
+        ("on Most[A: Ord](a: A, b: A) Bool, do: a > b", ""),
+        ("on Most[A](a: A, b: A) Bool, do: a > b", "`A` can be any type"),
+        ("on Keep[A](a: A), do: next with (count: a)", "`count` expects Int, got A"),
         ("on Add() do\n lists.map([1], n -> do\n next with (count: n)\n end)\n end", "`next` only works inside a message handler"),
     ];
     let mut wrong = vec![];

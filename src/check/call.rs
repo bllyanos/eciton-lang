@@ -356,16 +356,21 @@ impl Checker {
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
         self.mark(message.loc, name, Thing::Handler(*h));
         let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
-        let types: Vec<Ty> = h.func.params.iter().map(|p| p.ty).collect();
-        let Some(args) = self.args(name, &names, &types, args, loc) else { return self.nothing(loc) };
+        let open = self.instance(h.func, loc);
+        let types: Vec<Ty> = h.func.params.iter().map(|p| p.ty.fill(&h.func.type_params, &open)).collect();
+        let before = self.errors.len();
+        let args = self.args(name, &names, &types, args, loc);
+        if self.errors.len() > before { open.iter().for_each(|t| t.give_up()) }
+        let Some(args) = args else { return self.nothing(loc) };
         let time = time.map(|t| {
             let t = self.arg(t, None);
             Box::new(self.time(t))
         });
         let ty = if gives { to.ty } else { basic(Head::Unit) };
-        let message = Message { to: Box::new(to), actor, handler, args, time };
+        let ret = h.func.ret.fill(&h.func.type_params, &open);
+        let message = Message { to: Box::new(to), actor, handler, types: open, args, time };
         if waits {
-            Expr { loc, ty: h.func.ret, kind: Kind::Ask(message) }
+            Expr { loc, ty: ret, kind: Kind::Ask(message) }
         } else {
             Expr { loc, ty, kind: Kind::Send(message) }
         }
@@ -452,9 +457,9 @@ impl Checker {
 
     /// `reply value with (count: ...)` and `next with (...)`. All of it is worked out before
     /// anything changes, so a `?` in there leaves the state as it was.
-    pub fn reply(&mut self, value: Option<N>, changes: &'static [syntax::Arg], loc: Loc) -> Expr {
-        let word = if value.is_some() { "reply" } else { "next" };
-        let server = self.b.actor.filter(|a| a.handles(self.b.f) && self.b.lambda.is_none());
+    pub fn reply(&mut self, value: Option<N>, changes: &'static [syntax::Arg], loc: Loc, delegates: bool) -> Expr {
+        let word = if delegates { "delegate" } else if value.is_some() { "reply" } else { "next" };
+        let server = self.b.actor.filter(|a| a.handles(self.b.f) && self.b.lambda.is_none() && !self.b.delegates);
         let Some(server) = server else {
             for v in value.into_iter().chain(changes.iter().map(|c| c.value)) { self.value(v, None); }
             return self.report(loc, format!("`{word}` only works inside a message handler"));
@@ -469,7 +474,13 @@ impl Checker {
             Box::new(Expr { loc, ty: v.ty, kind: Kind::Var(v) })
         };
         let mut answer = None;
+        let mut work = None;
         match value {
+            Some(value) if delegates => {
+                self.b.delegates = true;
+                work = Some(self.fitting(value, ret, &what));
+                self.b.delegates = false;
+            }
             Some(value) if ret.is(Head::Unit) => {
                 self.value(value, None);
                 self.report(loc, format!("{name} says no type for its reply. Write one after its name, or `next with (...)`"));
@@ -494,6 +505,7 @@ impl Checker {
             then.push(made(c.loc, Kind::Next(s, keep(value))));
         }
         then.push(Expr { loc, ty: basic(Head::Never), kind: Kind::Return(answer) });
+        first.extend(work.map(|e| made(loc, Kind::Delegate(ret, Box::new(e)))));
         first.append(&mut then);
         Expr { loc, ty: basic(Head::Never), kind: Kind::Reply(first) }
     }

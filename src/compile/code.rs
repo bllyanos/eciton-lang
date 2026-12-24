@@ -906,6 +906,13 @@ impl Builder<'_, '_, '_> {
                 let name = self.int(forever(|| text::make(name)));
                 owned(self.rt("spawn_function", &[v, name]))
             }
+            Op::Delegate(f, name, t) => {
+                let v = self.expr(f, false);
+                let v = self.own(v, f.ty);
+                let (name, t) = (self.int(forever(|| text::make(name))), self.int(*t as i64));
+                self.rt("delegate", &[v, name, t]);
+                self.nothing()
+            }
             Op::Send(m) => {
                 self.message("send", m, line, 0);
                 self.nothing()

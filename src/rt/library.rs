@@ -265,6 +265,12 @@ extern "C" fn spawn_function(f: i64, name: i64) -> i64 {
     actors::spawn_function(f, text::str(name))
 }
 
+/// Takes the function too.
+extern "C" fn delegate(f: i64, name: i64, t: i64) -> i64 {
+    actors::delegate(f, text::str(name), t as usize);
+    0
+}
+
 extern "C" fn send(to: i64, spec: i64, tag: i64, p: i64, n: i64, delay: i64) -> i64 {
     actors::send(to, spec as usize, tag as usize, words(p, n), delay);
     0
@@ -851,7 +857,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
         new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
-        own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 3; spawn_function, 2;
+        own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 3; spawn_function, 2; delegate, 3;
         send, 6; ask, 6; watch, 2; receive, 1;
     }
 }

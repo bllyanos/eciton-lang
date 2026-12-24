@@ -423,8 +423,11 @@ pub fn lacks(a: Ref<Actor>, protocol: Ref<Actor>) -> Option<String> {
         // Values are not converted on their way: what arrives is what was sent.
         let is_same = own.is_some_and(|h| {
             let (given, taken) = (&m.func.params, &h.func.params);
-            given.len() == taken.len()
-                && given.iter().zip(taken).all(|(g, t)| fits(t.ty, g.ty)) && fits(m.func.ret, h.func.ret)
+            // Both name their type parameters as they like.
+            let (open, own) = (&m.func.type_params, &h.func.type_params);
+            let types: Vec<Ty> = open.iter().map(|p| basic(Head::Param(*p))).collect();
+            given.len() == taken.len() && open.len() == own.len() && own.iter().zip(open).all(|(o, p)| o.bounds.iter().all(|b| p.bounds.contains(b)))
+                && given.iter().zip(taken).all(|(g, t)| fits(t.ty.fill(own, &types), g.ty)) && fits(m.func.ret, h.func.ret.fill(own, &types))
         });
         if is_same { return None }
         let wanted = marks::Thing::Handler(*m).show();

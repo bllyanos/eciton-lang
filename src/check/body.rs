@@ -12,6 +12,7 @@ pub struct Body {
     hiding: Vec<Ref<Var>>, // names that mean something else outside of their block
     /// What `return` and `?` give back in a function without a name.
     pub lambda: Option<Ty>,
+    pub delegates: bool, // another process works this out
     pub loops: Vec<bool>, // whether each loop around has a break
     open: Vec<Ty>,        // variables that get a type at the end
     pub to_read: Vec<(Ty, Loc)>, // what data becomes, which has to be known by the end
@@ -20,7 +21,7 @@ pub struct Body {
 
 impl Body {
     pub fn new(f: Ref<Func>) -> Body {
-        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], hiding: vec![], lambda: None, loops: vec![], open: vec![], to_read: vec![], later: vec![] }
+        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], hiding: vec![], lambda: None, delegates: false, loops: vec![], open: vec![], to_read: vec![], later: vec![] }
     }
 
     pub fn find(&self, name: &str) -> Option<Ref<Var>> {

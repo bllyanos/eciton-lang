@@ -311,6 +311,14 @@ impl Parser {
                     let changes = self.changes("reply")?;
                     return made(Kind::Reply(Some(value), changes));
                 }
+                "delegate" => {
+                    self.next();
+                    self.reply = Some(self.pos);
+                    let value = self.expression()?;
+                    self.reply = None;
+                    let changes = if self.at_word("with") { self.changes("delegate value")? } else { vec![] };
+                    return made(Kind::Delegate(value, changes));
+                }
                 "defer" => {
                     self.next();
                     let value = self.statement()?;
@@ -734,9 +742,10 @@ impl Parser {
             }
             let message = self.name("a message name")?;
             if !message.is_upper() { return self.fail_at(message, "message names start with a capital letter") }
+            let type_params = self.type_params()?;
             let params = if self.at("(") { self.params(true)? } else { vec![] };
             let ret = self.return_type()?;
-            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params: vec![], params, ret, when: None, body: vec![], no_body: false };
+            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params, params, ret, when: None, body: vec![], no_body: false };
             let f = self.body(f)?;
             self.terminate(self.unclosed != Some(at.loc))?;
             handlers.push(Handler { f });
@@ -765,10 +774,11 @@ impl Parser {
             self.next();
             let message = self.name("a message name")?;
             if !message.is_upper() { return self.fail_at(message, "message names start with a capital letter") }
+            let type_params = self.type_params()?;
             let params = if self.at("(") { self.params(false)? } else { vec![] };
             let ret = self.return_type()?;
             if self.at_word("do") || self.at(",") { return self.fail("a protocol only names its messages. What happens stands in the server") }
-            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params: vec![], params, ret, when: None, body: vec![], no_body: true };
+            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params, params, ret, when: None, body: vec![], no_body: true };
             self.terminate(false)?;
             messages.push(Handler { f });
         }

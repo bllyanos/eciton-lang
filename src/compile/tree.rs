@@ -92,6 +92,7 @@ pub enum Op {
     Registered(usize),
     Spawn(usize, Vec<Expr>, Maybe, Maybe),
     SpawnFunction(Part, Str),
+    Delegate(Part, Str, usize), // the type of the reply
     Plan(usize, Vec<Child>),
     Send(Message),
     Ask(Message),
@@ -344,7 +345,7 @@ fn each_part(op: &mut Op, f: &mut dyn FnMut(&mut Expr)) {
             all.iter_mut().for_each(f);
         }
         Op::Make(_, all) => all.iter_mut().for_each(|p| f(&mut p.1)),
-        Op::Get(a, _) | Op::Negative(a) | Op::Not(a) | Op::Widen(a) | Op::Same(a) | Op::Try(a, _) | Op::Address(_, a) | Op::SpawnFunction(a, _)
+        Op::Get(a, _) | Op::Negative(a) | Op::Not(a) | Op::Widen(a) | Op::Same(a) | Op::Try(a, _) | Op::Address(_, a) | Op::SpawnFunction(a, _) | Op::Delegate(a, ..)
         | Op::Watch(_, a) | Op::Let(_, a) | Op::Take(_, a) | Op::Defer(a) | Op::Next(_, a) | Op::SetState(_, a) | Op::SetGlobal(_, a) => f(a),
         Op::List(all, rest) => {
             all.iter_mut().for_each(&mut *f);

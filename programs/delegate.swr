@@ -1,0 +1,78 @@
+# A server that lets other processes work out its replies, and messages with open types.
+import io
+import lists
+import options
+import time
+
+server Reports do
+  state started: Int = 0
+
+  # Takes long, so another process does it, while this server takes the next message.
+  on Report(id: Int) String, do: delegate build(id, started) with (started: started + 1)
+
+  on Started() Int, do: started
+
+  # An error leaves early, and is the reply.
+  on Double(n: Result[Int, String]) Result[Int, String], do: delegate Ok(n? * 2)
+
+  on Broken() Int, do: delegate panic("no paper")
+
+  # It can even ask the server that it works for.
+  on Twice() Int, do: delegate (call Started on self) * 2
+
+  on Log(text: String), do: delegate io.print("log:", text)
+end
+
+fn build(id: Int, before: Int) String do
+  time.sleep(id * 10)
+  "report #{id}, after #{before}"
+end
+
+# Whoever sends the message settles A.
+protocol Shelf do
+  on First[X](of: List[X], other: X) X
+end
+
+server Library do
+  state asked: Int = 0
+
+  on First[A](of: List[A], other: A) A, do: reply options.unwrap_or(lists.get(of, 0), other) with (asked: asked + 1)
+  on Largest[A: Ord](a: A, b: A) A, do: if a > b do a else b end
+  on Later[A](value: A) List[A], do: delegate [value, value]
+  on Asked() Int, do: asked
+end
+
+fn ask(shelf: Address[Shelf]) (Float, String) do
+  (call First([], 1.5) on shelf, call First(["map"], "none") on shelf)
+end
+
+server Asker(to: Address[Reports]) do
+  on Get(id: Int), do: io.print(call Report(id) on to)
+end
+
+fn main() do
+  reports = spawn Reports()
+  slow = spawn Asker(reports)
+  quick = spawn Asker(reports)
+  cast Get(3) on slow
+  cast Get(1) on quick
+  time.sleep(5)
+  io.print("started", call Started on reports)
+  time.sleep(60)
+
+  io.print(call Double(Ok(4)) on reports, call Double(Err("none")) on reports)
+  io.print(call Twice on reports)
+  call Log("hello") on reports
+  cast Log("bye") on reports
+  time.sleep(5)
+
+  library = spawn Library()
+  io.print(call First([3, 4], 0) on library, call First(["a"], "b") on library, ask(library))
+  io.print(call Largest("a", "b") on library, call Largest(2, 1) on library, call Later((1, "x")) on library)
+  io.print(call Asked on library)
+
+  cast Broken() on reports
+  time.sleep(5)
+  io.print("still here", call Started on reports)
+  io.print(call Broken() on reports)
+end

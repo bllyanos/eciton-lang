@@ -104,6 +104,25 @@ on Add(n: Int), do: next with (count: count + n)
 - A struct that changes inside of the reply needs parentheses, because `with` belongs to
   `reply`: `reply (user with (age: 3)) with (count: 1)`.
 
+A reply that takes long does not have to hold up the server. `delegate` lets a process of its own
+work it out and give it to whoever waits, while the server takes the next message:
+
+```swarm
+on Report(id: Int) String, do: delegate build_report(id)
+on Report(id: Int) String, do: delegate build_report(id) with (started: started + 1)
+```
+
+- That process sees the state as it was, and `with` changes it at once. `delegate` is the end of a
+  handler, like `reply`.
+- If it crashes, whoever waits hears that, and the server goes on. Replies come in the order in
+  which they are done.
+
+A message can leave types open, like a generic function. Whoever sends it settles them:
+
+```swarm
+on First[A](of: List[A], other: A) A, do: options.unwrap_or(lists.get(of, 0), other)
+```
+
 ### Files
 
 ```swarm

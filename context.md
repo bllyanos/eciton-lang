@@ -54,11 +54,13 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Module `args`: a struct from the command line, written in swarm on top of `reflection`. Kept small on purpose
 - [x] Module `reflection`: fields, shapes, annotations, comments and defaults of a type, and `build`. A type goes in as `Type[A]`
 - [x] Module `validations`: rules as annotations (`Min`, `Max`, `Email`, `Url`), with numbers from a function, and every mistake at once
+- [x] `delegate work(n)`: another process works out the reply, and the server goes on
+- [x] Messages with open types: `on First[A](of: List[A]) A`. Every use gets a handler of its own, also behind a protocol
 - [x] SQLite in the module `sqlite`, with the crate `rusqlite`: values in places, rows right into types, transactions as functions
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
 
-116 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+117 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

@@ -390,6 +390,7 @@ impl Checker {
     pub fn start(&mut self, loc: Loc, value: N, address: Option<N>) -> Result<Start, Expr> {
         let Some((actor, m, args)) = self.actor_in(value) else { return Err(self.report(loc, "a supervisor starts actors, and this is not one")) };
         let name = actor.name;
+        if m.is_none() { self.uses(actor.module, name, value.loc) }
         self.mark(value.loc, name, Thing::Actor(actor));
         if let Some(m) = m.filter(|_| !actor.is_pub) { return Err(self.report(loc, format!("`{name}` is private to module `{}`", m.name))) }
         if actor.is_protocol() {

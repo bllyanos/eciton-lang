@@ -17,6 +17,7 @@ pub struct Loader<'a> {
     project: &'a Project,
     modules: HashMap<String, Ref<Module>>,
     path: Vec<String>,
+    pub library: Vec<Ref<Module>>,
     pub order: Vec<Ref<Module>>,
 }
 
@@ -57,8 +58,8 @@ fn new(name: Str, file: Str, code: Str, program: syntax::Program, is_library: bo
 }
 
 impl<'a> Loader<'a> {
-    pub fn new(project: &'a Project) -> Self {
-        Loader { project, modules: HashMap::new(), path: vec![], order: vec![] }
+    pub fn new(project: &'a Project, library: Vec<Ref<Module>>) -> Self {
+        Loader { project, modules: HashMap::new(), path: vec![], library, order: vec![] }
     }
 
     pub fn load(&mut self, base: &str, from: Str, loc: Loc) -> Result<Ref<Module>, Problem> {
@@ -87,6 +88,10 @@ impl<'a> Loader<'a> {
         self.path.push(base.into());
         for n in &m.program.body {
             let Kind::Import(name) = n.kind else { continue };
+            if let Some(l) = self.library.iter().find(|l| l.name == name) {
+                m.imports.borrow_mut().insert(l.name, *l);
+                continue;
+            }
             let target = self.find(name, base, m.file, n.loc)?;
             let other = self.load(&target, m.file, n.loc)?;
             if LIBRARY.iter().any(|l| l.0 == other.name) {
@@ -114,6 +119,14 @@ impl<'a> Loader<'a> {
         (if in_src { "src" } else { "" }.into(), self.project.name.clone())
     }
 
+    /// What a file has to import to get a module with this name, if there is one.
+    pub fn import_for(&self, file: &str, name: &str) -> Option<String> {
+        let (dir, own) = self.owner(file.trim_end_matches(".swr"));
+        let near = if dir.is_empty() { format!("{name}.swr") } else { format!("{dir}/{name}.swr") };
+        if near != file && self.exists(&near) { return Some(format!("{own}.{name}")) }
+        self.exists(&format!("packages/{name}/{name}.swr")).then(|| name.into())
+    }
+
     /// Turns `hello.users` into src/users, and `greetings` into packages/greetings/greetings.
     fn find(&self, name: Str, from: &str, file: Str, loc: Loc) -> Result<String, Problem> {
         let (dir, own) = self.owner(from);
@@ -121,7 +134,6 @@ impl<'a> Loader<'a> {
             let end = last_part(name.trim_end_matches('/'));
             return fail(file, loc, format!("`{name}` is a path, but imports start at the project root: write `{own}.{end}`"));
         }
-        if LIBRARY.iter().any(|l| l.0 == name) { return fail(file, loc, format!("`{name}` is always there and needs no import")) }
         let path = name.replace('.', "/");
         if path.split('/').any(str::is_empty) || path.contains(['\\', '\0']) { return fail(file, loc, format!("`{name}` is no module")) }
         let inside = |dir: &str, rest: &str| if dir.is_empty() { rest.to_string() } else { format!("{dir}/{rest}") };

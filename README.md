@@ -17,11 +17,15 @@ given, and `swarm parse --json` the tree of a file.
 
 ## The library
 
-Every function stands in a module, and the modules are always there without an import:
+Every function stands in a module, and a file imports those it uses, like `import io`:
 `actors`, `assert`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
 `results`, `strings`, `tcp`, `time` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
+import io
+import lists
+import strings
+
 fn main() do
   ["b", "a"] |> lists.sort |> lists.map(strings.upper) |> io.print
 end
@@ -30,6 +34,9 @@ end
 A value has no methods: a dot stands before a field or after a module. `|>` hands a value to
 the next function, as its first argument, and `?` after a step leaves with the error or with
 `None`: `x |> f(y)?` is `f(x, y)?`.
+
+The types of a module come with it: `Request` needs `import http`. If an import is missing, the
+compiler says which, and editors can add it. The other examples here leave the imports out.
 
 Only `panic` and what makes a value need no module: `Some`, `None`, `Ok`, `Err`,
 `Decimal` and the sizes of numbers, like `U8`.

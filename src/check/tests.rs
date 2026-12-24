@@ -1,5 +1,10 @@
 use super::*;
 
+/// Most of these tests are about something else than imports.
+fn with_imports(code: &str) -> String {
+    super::builtins::LIBRARY.iter().map(|l| format!("import {}\n", l.0)).collect::<String>() + code
+}
+
 /// The code goes into main.
 fn mistakes(name: &str, code: &str) -> Vec<Problem> {
     mistakes_in(name, &format!("fn main() do\n {code}\nend\n"))
@@ -8,7 +13,7 @@ fn mistakes(name: &str, code: &str) -> Vec<Problem> {
 fn mistakes_in(name: &str, code: &str) -> Vec<Problem> {
     let root = std::env::temp_dir().join(format!("swarm-check-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("a.swr"), code).unwrap();
+    std::fs::write(root.join("a.swr"), with_imports(code)).unwrap();
     let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("a.swr".into()), ..Default::default() });
     std::fs::remove_dir_all(root).unwrap();
     out.err().unwrap_or_default()
@@ -214,7 +219,7 @@ fn finds_traits_in_other_files() {
     for (i, (code, want)) in cases.iter().enumerate() {
         let root = std::env::temp_dir().join(format!("swarm-traits-{}-{i}", std::process::id()));
         std::fs::create_dir_all(root.join("src")).unwrap();
-        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.swr")), text).unwrap() }
+        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.swr")), with_imports(text)).unwrap() }
         let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
         std::fs::remove_dir_all(root).unwrap();
         let found = out.err().unwrap_or_default();
@@ -234,4 +239,29 @@ fn accepts_the_examples() {
     }
     let found = check(&project("examples/project", "hello", "src/main.swr".into(), vec!["tests/users_test.swr".into()]));
     assert_eq!(found.ok().unwrap().tests.len(), 1);
+}
+
+#[test]
+fn asks_for_imports() {
+    let root = std::env::temp_dir().join(format!("swarm-imports-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("packages/hats")).unwrap();
+    std::fs::write(root.join("src/users.swr"), "pub fn all() Int, do: 1\npub struct User do\n n: Int\nend\n").unwrap();
+    std::fs::write(root.join("packages/hats/hats.swr"), "pub fn all() Int, do: 1\n").unwrap();
+    let found = |code: &str| {
+        std::fs::write(root.join("src/main.swr"), code).unwrap();
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        out.err().unwrap_or_default().into_iter().map(|p| format!("{}: {}", p.error.loc.line, p.error.message)).collect::<Vec<_>>()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(found("import io\nfn main() do\n io.print(Some(1), U8(1))\nend\n"), none);
+    // Once for each module, where it is used first.
+    assert_eq!(found("fn main() do\n helper()\n io.print(1)\n io.print(lists.sum([1]))\nend\nfn helper(), do: io.print(2)\n"),
+        ["3: `io` is not imported here: add `import io`", "4: `lists` is not imported here: add `import lists`"]);
+    assert_eq!(found("fn answer(r: Request) Int, do: 1\nfn main() do\n _ = answer\nend\n"), ["1: `Request` belongs to module `http`, which is not imported here: add `import http`"]);
+    assert_eq!(found("fn main() do\n spawn HttpServer(0, _ -> panic(1))\nend\n"), ["2: `HttpServer` belongs to module `http`, which is not imported here: add `import http`"]);
+    assert_eq!(found("fn main() do\n x = users.all() + hats.all()\n panic(x)\nend\n"), ["2: `users` is not imported here: add `import a.users`", "2: `hats` is not imported here: add `import hats`"]);
+    // The own type wins, and nothing of the library is needed.
+    assert_eq!(found("struct Request do\n n: Int\nend\nfn main() do\n panic(Request(n: 1).n)\nend\n"), none);
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -1,3 +1,5 @@
+import io
+
 ## Another name for a type that exists
 pub alias Seats = Int
 

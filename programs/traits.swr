@@ -1,5 +1,8 @@
 # Functions that many types have, each in its own way.
 
+import io
+import lists
+
 trait Shape do
   fn area(shape: Self) Float
   fn label(shape: Self) String

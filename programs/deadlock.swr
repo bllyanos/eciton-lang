@@ -1,3 +1,5 @@
+import io
+
 registry pairs: Pair
 
 server Pair(other: String) do

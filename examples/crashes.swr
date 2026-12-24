@@ -1,3 +1,6 @@
+import actors
+import io
+
 registry counters: Counter
 
 pub server Counter do

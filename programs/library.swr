@@ -1,3 +1,11 @@
+import io
+import lists
+import maps
+import math
+import options
+import results
+import strings
+
 struct Point do
   x: Int = 1
   y: Float

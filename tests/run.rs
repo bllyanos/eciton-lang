@@ -108,6 +108,8 @@ fn shares_work_between_threads() {
 fn keeps_idle_servers_small() {
     let used = |count: usize| {
         let code = format!("
+import time
+
 server Idle(n: Int) do
   state count: Int = n
 
@@ -133,6 +135,9 @@ end
 #[test]
 fn interrupts_whoever_is_busy() {
     let ran = run_code("busy", "
+import io
+import time
+
 fn spin(n: Int) do
   spin(n + 1)
 end
@@ -158,6 +163,8 @@ end
 #[test]
 fn says_that_a_port_is_taken() {
     let ran = run_code("port", "
+import http
+
 fn answer(_: Request) Response, do: http.status(404)
 
 fn main() do
@@ -171,14 +178,14 @@ end
 #[test]
 fn survives_large_programs() {
     let sum = vec!["x"; 20_000].join(" + ");
-    let ran = run_code("sum", &format!("fn main() do\n  x = 1\n  io.print({sum})\nend\n"));
+    let ran = run_code("sum", &format!("import io\nfn main() do\n  x = 1\n  io.print({sum})\nend\n"));
     assert_eq!((ran.code, ran.out.as_str()), (0, "20000\n"), "{}", ran.err);
 }
 
 #[test]
 fn sees_that_types_never_end() {
     let grow = |arg: &str| format!("fn grow[A](x: A, n: Int) do\n  if n > 0 do\n    grow({arg}, n - 1)\n  end\nend\nfn main() do\n  grow(1, 3)\nend\n");
-    let nest = "struct Nest[A] do\n  value: A\n  later: Option[Nest[List[A]]]\nend\nfn main() do\n  io.print(Nest(value: 1, later: None).value)\nend\n";
+    let nest = "import io\nstruct Nest[A] do\n  value: A\n  later: Option[Nest[List[A]]]\nend\nfn main() do\n  io.print(Nest(value: 1, later: None).value)\nend\n";
     for (name, code) in [("list", grow("[x]")), ("pair", grow("(x, x)")), ("nest", nest.into())] {
         let ran = run_code(name, &code);
         assert!(ran.code == 1 && ran.err.contains("needs itself with ever new types"), "{name}: {}", ran.err);

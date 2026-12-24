@@ -1,5 +1,14 @@
 # A web server and those who ask it, in one program.
 
+import http
+import io
+import lists
+import maps
+import results
+import strings
+import tcp
+import time
+
 registry servers: HttpServer
 registry visitors: Visitor
 

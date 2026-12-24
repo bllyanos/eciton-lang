@@ -1,3 +1,9 @@
+import actors
+import io
+import lists
+import maps
+import time
+
 # Restarts, timers, links, and everything else that has to do with time.
 registry workers: Worker
 registry logs: Log

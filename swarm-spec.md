@@ -149,7 +149,8 @@ Files end in `.swr`. Generated with PL Studio.
 | Decision | Choice | What it means |
 | --- | --- | --- |
 | What comes with the language | Files and network too | Most programs need no packages. Go, Python. |
-| Where its functions stand | In modules that are always there | io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang. |
+| Where its functions stand | In modules | io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang. |
+| Using one of these modules | They are imported | import io at the top, like any other module. The first lines of a file say whether it touches files or the network. Go, Python, Gleam. |
 | Calling them on a value | Only as functions | length(list), or list \|\> length(). A dot stands before a field or after a module, and nowhere else. Elixir, Gleam, F#. |
 | Calling C | Declared with extern | Then a C function is called like any other. Rust, Zig. |
 | Code that writes code | Not possible | Code does what it says. Go, Gleam. |
@@ -336,7 +337,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 - Functions and types can be used before the line that declares them. Variables cannot.
 - A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.
-- Functions of the library stand in modules that are always there, without an import. A module of the program cannot have the name of one, and a variable with such a name hides it.
+- Functions of the library stand in modules, and a file imports those it uses, like `import io`. What makes a value or crashes, like `Some` and `panic`, needs no import, and neither do the types of the language. A module of the program cannot have the name of one, and a variable with such a name hides it.
 - Values have no methods from the library. A dot stands before a field, or after a module.
 - `|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.
 - `?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.
@@ -425,6 +426,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 `user_service.swr`
 
 ```swr
+import io
+
 pub type User =
   | Admin(name: String, email: Option[String])
   | Member(name: String, email: Option[String])
@@ -471,6 +474,13 @@ end
 `values.swr`
 
 ```swr
+import files
+import io
+import lists
+import maps
+import results
+import strings
+
 pub struct Item do
   name: String
   price: Int
@@ -521,6 +531,8 @@ end
 `data_types.swr`
 
 ```swr
+import io
+
 ## Another name for a type that exists
 pub alias Seats = Int
 
@@ -587,6 +599,9 @@ end
 `control_flow.swr`
 
 ```swr
+import io
+import lists
+
 fn grade(score: Int) String do
   if score < 0 do
     return "invalid"
@@ -643,6 +658,12 @@ end
 `health_check.swr`
 
 ```swr
+import actors
+import http
+import io
+import lists
+import time
+
 registry checkers: HealthChecker
 
 pub server HealthChecker do
@@ -684,6 +705,9 @@ end
 `crashes.swr`
 
 ```swr
+import actors
+import io
+
 registry counters: Counter
 
 pub server Counter do

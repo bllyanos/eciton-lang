@@ -1,5 +1,14 @@
 # JSON and YAML: reading them, looking inside, and writing values.
 
+import io
+import json
+import lists
+import maps
+import options
+import results
+import strings
+import yaml
+
 pub newtype UserId = Int
 
 pub struct User do

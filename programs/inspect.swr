@@ -1,5 +1,8 @@
 # Looking at values, also in the middle of a chain.
 
+import io
+import lists
+
 struct Attributes do
   strength: Int
   title: String

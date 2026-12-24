@@ -1,3 +1,5 @@
+import io
+
 pub type User =
   | Admin(name: String, email: Option[String])
   | Member(name: String, email: Option[String])

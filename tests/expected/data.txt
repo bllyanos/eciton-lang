@@ -78,4 +78,4 @@ Some(Array([Text("admin"), Text("no")])) true
 true
 --- errors
 main crashed: this goes deeper than 128 levels
-  at data.swr:107
+  at data.swr:116

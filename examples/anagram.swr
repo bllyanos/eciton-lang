@@ -1,3 +1,7 @@
+import io
+import lists
+import strings
+
 # Two words are anagrams if they have the same letters
 fn letters(word: String) List[String] do
   word |> strings.lower |> strings.chars |> lists.filter(c -> c != " ") |> lists.sort

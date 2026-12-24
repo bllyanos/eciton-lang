@@ -1,5 +1,13 @@
 # Connections: a server and its clients in one program.
 
+import actors
+import io
+import lists
+import results
+import strings
+import tcp
+import time
+
 registry listeners: Listener
 registry clients: Client
 registry logs: Log

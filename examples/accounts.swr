@@ -1,5 +1,9 @@
 # One hundred thousand accounts. Each of them is an actor.
 
+import actors
+import io
+import lists
+
 type Event = Deposit(amount: Int) | Withdraw(amount: Int)
 
 fn apply(balance: Int, event: Event) Int

@@ -120,7 +120,7 @@ impl Editor {
 }
 
 const MAIN: &str = r#"import hello.users
-
+import io
 ## How many there are.
 LIMIT = 3
 
@@ -163,7 +163,7 @@ fn hidden() Int, do: 1
 
 fn files() -> [(&'static str, &'static str); 4] {
     [("swarm.toml", "[package]\nname = \"hello\"\n"), ("src/main.swr", MAIN), ("src/users.swr", USERS),
-        ("tests/users_test.swr", "import hello.users\n\ntest \"age\" do\n  assert.equal(users.find(\"a\", 2).age, 2)\nend\n")]
+        ("tests/users_test.swr", "import hello.users\nimport assert\ntest \"age\" do\n  assert.equal(users.find(\"a\", 2).age, 2)\nend\n")]
 }
 
 #[test]
@@ -245,6 +245,58 @@ fn offers_what_fits() {
     // Nothing fits after this, but the names of the file are known from before.
     e.change("src/main.swr", &with("x = = us"));
     assert!(has(&e.offers("src/main.swr", 22, 10), "main"));
+    e.leave();
+}
+
+/// The text after an edit of an action or of something that was offered.
+fn edited(text: &str, edit: &Value) -> String {
+    let line = edit["range"]["start"]["line"].as_u64().unwrap() as usize;
+    assert_eq!((&edit["range"]["start"], &edit["range"]["start"]["character"]), (&edit["range"]["end"], &json!(0)));
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    lines.insert(line, edit["newText"].as_str().unwrap());
+    lines.concat()
+}
+
+#[test]
+fn adds_imports() {
+    let code = "# About this file.\n\nfn main() do\n  io.print(lists.sum([1]))\n  io.print(users.find(\"a\", 1))\nend\n";
+    let mut e = Editor::new("imports", &files());
+    e.open("src/main.swr");
+    e.change("src/main.swr", code);
+    let uri = e.uri("src/main.swr");
+    let mut actions = |line: u32, context: Value| {
+        let at = json!({ "line": line, "character": 3 });
+        e.ask("textDocument/codeAction", json!({ "textDocument": { "uri": uri }, "range": { "start": at, "end": at }, "context": context })).as_array().unwrap().clone()
+    };
+    let titles = |l: &[Value]| l.iter().map(|a| a["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let quick = json!({ "diagnostics": [], "only": ["quickfix"] });
+    assert_eq!(titles(&actions(3, quick.clone())), ["Add `import io`", "Add `import lists`", "Add all missing imports"]);
+    // `io` is only a mistake where it is used first, but can be added here as well.
+    let here = actions(4, quick.clone());
+    assert_eq!(titles(&here), ["Add `import io`", "Add `import hello.users`", "Add all missing imports"]);
+    let edit = |a: &Value| a["edit"]["changes"][&uri][0].clone();
+    assert_eq!(edited(code, &edit(&here[0])), code.replace("fn main", "import io\n\nfn main"));
+    assert_eq!(titles(&actions(0, quick)), Vec::<String>::new());
+    let all = actions(0, json!({ "diagnostics": [], "only": ["source"] }));
+    assert_eq!(titles(&all), ["Add all missing imports"]);
+    let mended = edited(code, &edit(&all[0]));
+    assert_eq!(mended, code.replace("fn main", "import hello.users\nimport io\nimport lists\n\nfn main"));
+    e.change("src/main.swr", &mended);
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+
+    // Whoever takes something of a module gets the import too, below the others.
+    let code = MAIN.replace("  sum = counter", "  strings.\n  sum = counter");
+    e.change("src/main.swr", &code);
+    let list = e.at("completion", "src/main.swr", 22, 10);
+    let upper = list.as_array().unwrap().iter().find(|o| o["label"] == "upper").unwrap();
+    assert_eq!(edited(&code, &upper["additionalTextEdits"][0]), code.replace("import io\n", "import io\nimport strings\n"));
+    e.change("src/main.swr", &code.replace("strings.", "io."));
+    let list = e.at("completion", "src/main.swr", 22, 5);
+    assert!(list.as_array().unwrap().iter().all(|o| o.get("additionalTextEdits").is_none()), "{list}");
+    e.change("src/main.swr", &code.replace("strings.", "x = stri"));
+    let list = e.at("completion", "src/main.swr", 22, 10);
+    let of = |name: &str| list.as_array().unwrap().iter().find(|o| o["label"] == name).unwrap()["additionalTextEdits"][0]["newText"].clone();
+    assert_eq!((of("strings"), of("io")), ("import strings\n".into(), Value::Null));
     e.leave();
 }
 

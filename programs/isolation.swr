@@ -1,3 +1,5 @@
+import io
+
 ## One worker never ends, one runs out of stack, and one adds too much.
 ## The others go on as if nothing had happened.
 registry workers: Worker

@@ -463,6 +463,7 @@ impl Checker {
             self.mark(n.loc, name, Thing::Trait(t));
             return Some(t.space);
         };
+        self.uses(m, name, n.loc);
         self.mark(n.loc, name, Thing::Module(m));
         Some(m)
     }

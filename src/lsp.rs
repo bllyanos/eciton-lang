@@ -20,6 +20,8 @@ struct Doc {
     text: String,
     /// What is known about it from the last time it could be read.
     known: Value,
+    /// The mistakes that an import would mend: what they say, and what to import.
+    lacks: Vec<(Value, String)>,
 }
 
 struct Server {
@@ -192,6 +194,7 @@ impl Server {
                     "hoverProvider": true,
                     "definitionProvider": true,
                     "documentSymbolProvider": true,
+                    "codeActionProvider": { "codeActionKinds": ["quickfix", ADD_ALL] },
                     "completionProvider": { "triggerCharacters": ["."] },
                 },
                 "serverInfo": { "name": "swarm" },
@@ -200,7 +203,7 @@ impl Server {
             "textDocument/didOpen" => {
                 let doc = &params["textDocument"];
                 let text = doc["text"].as_str()?.to_string();
-                self.docs.insert(path_of(uri()?)?, Doc { uri: uri()?.into(), text, known: Value::Null });
+                self.docs.insert(path_of(uri()?)?, Doc { uri: uri()?.into(), text, known: Value::Null, lacks: vec![] });
                 self.is_stale = true;
                 Value::Null
             }
@@ -230,6 +233,7 @@ impl Server {
                 self.refresh();
                 self.docs.get(&path_of(uri()?)?)?.known["symbols"].clone()
             }
+            "textDocument/codeAction" => self.actions(params).unwrap_or_default().into(),
             "textDocument/completion" => self.complete(params).unwrap_or_default(),
             _ => return None,
         })
@@ -242,20 +246,56 @@ impl Server {
         let mut problems: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for (path, doc) in &mut self.docs {
             problems.entry(doc.uri.clone()).or_default();
+            let mut lacks = vec![];
             let Some(mut found) = apart(|| look(path, &open)) else {
                 eprintln!("swarm lsp: could not check {}", path.display());
                 continue;
             };
             for p in found["problems"].as_array_mut().map(std::mem::take).unwrap_or_default() {
+                let import = check::missing_import(p["is"]["message"].as_str().unwrap_or(""));
+                if let Some(import) = import.filter(|_| p["uri"] == doc.uri.as_str()) { lacks.push((p["is"].clone(), import.to_string())) }
                 let list = problems.entry(p["uri"].as_str().unwrap_or("").into()).or_default();
                 if !list.contains(&p["is"]) { list.push(p["is"].clone()) }
             }
+            doc.lacks = lacks;
             // A file that cannot be read keeps what was known, which is mostly still right.
             if found["is_read"] == true || doc.known.is_null() { doc.known = found }
         }
         for gone in self.shown.iter().filter(|uri| !problems.contains_key(*uri)) { publish(gone, &[]) }
         for (uri, list) in &problems { publish(uri, list) }
         self.shown = problems.into_keys().collect();
+    }
+
+    /// Offers to add the imports that are missing: one for each mistake, and all at once.
+    fn actions(&mut self, params: &Value) -> Option<Vec<Value>> {
+        self.refresh();
+        let doc = self.docs.get(&path_of(params["textDocument"]["uri"].as_str()?)?)?;
+        let line = |end: &str| params["range"][end]["line"].as_u64().unwrap_or(0) as usize;
+        let chosen: Vec<&str> = doc.text.split('\n').skip(line("start")).take(line("end").saturating_sub(line("start")) + 1).collect();
+        let only: Option<Vec<&str>> = params["context"]["only"].as_array().map(|l| l.iter().filter_map(Value::as_str).collect());
+        let wants = |kind: &str| only.as_ref().is_none_or(|l| l.iter().any(|o| kind == *o || kind.strip_prefix(o).is_some_and(|rest| rest.starts_with('.'))));
+        let action = |title: String, kind: &str, lacks: &[(Value, String)]| {
+            let imports: Vec<&str> = lacks.iter().map(|l| l.1.as_str()).collect();
+            let problems: Vec<&Value> = lacks.iter().map(|l| &l.0).collect();
+            json!({ "title": title, "kind": kind, "diagnostics": problems, "edit": { "changes": { &doc.uri: [import_edit(&doc.text, &imports)] } } })
+        };
+        let mut out = vec![];
+        if doc.lacks.is_empty() { return Some(out) }
+        if wants("quickfix") {
+            // The mistake is only shown where a module is used first, but this helps everywhere.
+            for one in &doc.lacks {
+                let name = one.1.rsplit('.').next().unwrap();
+                let is_used = one.0["range"]["start"]["line"].as_u64().is_some_and(|l| (line("start")..=line("end")).contains(&(l as usize)))
+                    || chosen.iter().any(|l| l.match_indices(name).any(|(i, _)| !l[..i].ends_with(is_part) && l[i + name.len()..].starts_with('.')));
+                if !is_used { continue }
+                let mut a = action(format!("Add `import {}`", one.1), "quickfix", std::slice::from_ref(one));
+                a["isPreferred"] = true.into();
+                out.push(a);
+            }
+            if doc.lacks.len() > 1 && !out.is_empty() { out.push(action("Add all missing imports".into(), "quickfix", &doc.lacks)) }
+        }
+        if wants(ADD_ALL) { out.push(action("Add all missing imports".into(), ADD_ALL, &doc.lacks)) }
+        Some(out)
     }
 
     fn mark_at(&mut self, params: &Value) -> Option<Value> {
@@ -280,14 +320,26 @@ impl Server {
         if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
         let after = after.trim_start_matches(is_part);
         let is_upper = word.starts_with(char::is_uppercase);
+        let module = start.trim_end().trim_end_matches('.').rsplit(|c| !is_part(c)).next().unwrap_or("").to_string();
         let tries = HERE.iter().map(|name| format!("{start}{name}{after}")).collect::<Vec<_>>();
         let is_member = start.trim_end().ends_with('.') && !start.trim_end().ends_with("..");
         let mut open: HashMap<PathBuf, String> = self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
         for i in if is_upper { [1, 0] } else { [0, 1] } {
             lines[line as usize] = tries[i].clone();
             open.insert(path.clone(), lines.join("\n"));
-            let found = apart(|| offers(&path, &open)).filter(|v| v.as_array().is_some_and(|l| !l.is_empty()));
-            let Some(Value::Array(mut list)) = found else { continue };
+            let Some(mut found) = apart(|| offers(&path, &open)) else { continue };
+            let Value::Array(mut list) = found["list"].take() else { continue };
+            if list.is_empty() { continue }
+            // Whoever takes something of a module gets its import too.
+            for item in &mut list {
+                let name = if is_member { &*module } else if item["kind"] == 9 { item["label"].as_str().unwrap_or("") } else { continue };
+                let is_missing = if is_member { found["lacks"].as_array().is_some_and(|l| l.iter().any(|x| x == name)) } else { check::is_library(name) && !imports(&doc.text, name) };
+                if is_missing {
+                    let edit = import_edit(&doc.text, &[name]);
+                    item["labelDetails"] = json!({ "description": format!("import {name}") });
+                    item["additionalTextEdits"] = json!([edit]);
+                }
+            }
             if !is_member { list.extend(words()) }
             return Some(list.into());
         }
@@ -296,6 +348,38 @@ impl Server {
         list.extend(words());
         Some(list.into())
     }
+}
+
+// ---- imports
+
+/// Adds every import that a file needs. Editors can do this when a file is saved.
+const ADD_ALL: &str = "source.addMissingImports";
+
+fn imports(text: &str, name: &str) -> bool {
+    text.lines().any(|l| l.strip_prefix("import ").is_some_and(|l| l.trim() == name))
+}
+
+/// Puts imports below the others, or at the top, but below a comment about the file.
+fn import_edit(text: &str, names: &[&str]) -> Value {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut names = names.to_vec();
+    names.sort();
+    let mut new: String = names.iter().map(|n| format!("import {n}\n")).collect();
+    let at = if let Some(last) = lines.iter().rposition(|l| l.starts_with("import ")) {
+        // The last line of a file may have no end.
+        if last + 1 == lines.len() && !text.ends_with('\n') {
+            let end = json!({ "line": last, "character": width(lines[last]) });
+            return json!({ "range": { "start": end, "end": end }, "newText": format!("\n{}", new.trim_end()) });
+        }
+        last + 1
+    } else {
+        let about = lines.iter().take_while(|l| l.starts_with('#') && !l.starts_with("##")).count();
+        let at = if about > 0 && lines.get(about).is_some_and(|l| l.trim().is_empty()) { about + 1 } else { 0 };
+        if lines.get(at).is_some_and(|l| !l.trim().is_empty()) { new.push('\n') }
+        at
+    };
+    let place = json!({ "line": at, "character": 0 });
+    json!({ "range": { "start": place, "end": place }, "newText": new })
 }
 
 fn publish(uri: &str, list: &[Value]) {
@@ -344,7 +428,9 @@ fn offered(list: &[(Str, Thing)]) -> Vec<Value> {
 }
 
 fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
-    offered(&check::look(&project(path, open)).offers).into()
+    let Look { errors, offers, .. } = check::look(&project(path, open));
+    let lacks: Vec<&str> = errors.iter().filter_map(|e| check::missing_import(&e.error.message)).collect();
+    json!({ "list": offered(&offers), "lacks": lacks })
 }
 
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {

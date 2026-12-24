@@ -1,6 +1,7 @@
 import hello.users
 import greetings
 import shouting
+import io
 
 fn main() do
   io.print(greetings.greet(users.name_of(1)))

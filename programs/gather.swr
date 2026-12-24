@@ -1,3 +1,7 @@
+import io
+import lists
+import strings
+
 # Functions that build a list or a text in front of a call to themselves take no
 # stack for it, and still do everything in the same order.
 fn count_down(n: Int) List[Int] do

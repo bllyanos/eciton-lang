@@ -1,3 +1,5 @@
+import io
+
 registry counters: Counter
 
 server Counter do

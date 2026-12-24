@@ -1,3 +1,10 @@
+import actors
+import assert
+import io
+import lists
+import strings
+import time
+
 # Actors begin with little room for their stack. Those that go deep get more, and
 # keep all they had: names, functions that were put off, and a place to come back to.
 type Tree =

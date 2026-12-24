@@ -1,4 +1,5 @@
 import hello.users
+import assert
 
 test "unknown ids are strangers" do
   assert.equal(users.name_of(3), "stranger")

@@ -97,6 +97,10 @@ fn moved(name: &str) -> Option<&'static str> {
     })
 }
 
+pub fn is_library(name: &str) -> bool {
+    LIBRARY.iter().any(|l| l.0 == name)
+}
+
 impl Checker {
     pub fn read_builtins(&mut self) -> HashMap<Str, Builtin> {
         let program: &'static syntax::Program = Box::leak(Box::new(syntax::parse(SIGNATURES).expect("the signatures")));
@@ -109,6 +113,30 @@ impl Checker {
 
     pub fn library(&self, name: &str) -> Option<Ref<Module>> {
         self.modules.iter().copied().find(|m| m.is_library && m.name == name)
+    }
+
+    pub fn imports(&self, m: Ref<Module>) -> bool {
+        self.m.imports.borrow().get(m.name) == Some(&m)
+    }
+
+    /// Notes that something of the library is used here, in case the import is missing.
+    /// Everything goes on as if it were there, so there is only one mistake about it.
+    pub fn uses(&self, library: Ref<Module>, what: Str, loc: Loc) {
+        if self.m.is_library || !library.is_library || self.imports(library) { return }
+        let mut all = self.missing.borrow_mut();
+        match all.iter_mut().find(|x| x.module == self.m && x.library == library) {
+            Some(x) if x.loc <= loc => {}
+            Some(x) => (x.what, x.loc) = (what, loc),
+            None => all.push(Missing { module: self.m, library, what, loc }),
+        }
+    }
+
+    pub fn report_missing(&mut self) {
+        for x in self.missing.take() {
+            let name = x.library.name;
+            let why = if x.what == name { format!("`{name}` is not imported here") } else { format!("`{}` belongs to module `{name}`, which is not imported here", x.what) };
+            self.errors.push(Problem { file: x.module.file, error: syntax::Error { loc: x.loc, message: format!("{why}: {ADD}{name}`") } });
+        }
     }
 
     /// Declares a function of the library that is written in Rust.

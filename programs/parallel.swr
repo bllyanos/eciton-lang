@@ -1,5 +1,8 @@
 # Work for several cores: every worker counts primes in a part of its own.
 
+import io
+import time
+
 server Counter do
   call Primes(from: Int, to: Int) Int, do: count(from, to, 0)
 end

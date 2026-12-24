@@ -2,6 +2,13 @@
 #   swarm run examples/web.swr
 #   curl localhost:8080/notes -d '{"text": "Buy milk"}'
 
+import http
+import io
+import json
+import lists
+import strings
+import time
+
 struct Note do
   id: Int
   text: String

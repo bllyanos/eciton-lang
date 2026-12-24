@@ -1,3 +1,5 @@
+import io
+
 ## Calls at the end take no stack, also between two functions
 fn is_even(n: Int) Bool do
   if n == 0 do

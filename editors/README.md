@@ -1,7 +1,8 @@
 # Editors
 
 `swarm lsp` shows mistakes while you type, types and comments on hover, definitions,
-completion, and the outline of a file. It works with every editor that knows the
+completion, and the outline of a file. It adds missing imports too: as a code action, or
+together with what was completed. It works with every editor that knows the
 Language Server Protocol. `swarm` has to be on the `PATH`:
 
 ```sh

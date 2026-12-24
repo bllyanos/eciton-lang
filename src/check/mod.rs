@@ -14,6 +14,7 @@ mod traits;
 mod tree;
 mod types;
 
+pub use builtins::is_library;
 pub use marks::{Mark, Thing, HERE};
 pub use module::Problem;
 pub use tree::*;
@@ -71,8 +72,25 @@ struct Checker {
     builtins: HashMap<Str, builtins::Builtin>,
     marks: RefCell<Vec<Mark>>,
     offers: Vec<(Str, Thing)>,
+    missing: RefCell<Vec<Missing>>,
     m: Ref<Module>, // whose names are in reach
     b: Body,
+}
+
+/// A module of the library that a file uses and does not import.
+struct Missing {
+    module: Ref<Module>,
+    library: Ref<Module>,
+    what: Str, // the name that was used: that of the library, or of something in it
+    loc: Loc,
+}
+
+/// How a mistake says that an import is missing. Editors offer to add it.
+const ADD: &str = "add `import ";
+
+/// The import that would mend a mistake.
+pub fn missing_import(message: &str) -> Option<&str> {
+    message.rsplit_once(ADD)?.1.strip_suffix('`')
 }
 
 /// Reads and checks a program.
@@ -94,26 +112,42 @@ pub fn look(project: &Project) -> Look {
 }
 
 fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
-    let mut l = Loader::new(project);
+    let mut l = Loader::new(project, module::library());
     let nowhere = Loc::default();
     let main = match &project.main {
         Some(file) => Some(l.load(file.trim_end_matches(".swr"), "", nowhere)?),
         None => None,
     };
     for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere)?.is_test.set(true) }
-    l.order.extend(module::library());
+    l.order.extend(l.library.iter());
     let first = l.order[0];
     let mut c = Checker {
-        errors: vec![], warnings: vec![], modules: l.order, registries: vec![], constants: vec![], tests: vec![],
-        builtins: HashMap::new(), marks: Default::default(), offers: vec![], m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
+        errors: vec![], warnings: vec![], modules: l.order.clone(), registries: vec![], constants: vec![], tests: vec![],
+        builtins: HashMap::new(), marks: Default::default(), offers: vec![], missing: Default::default(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
     };
     c.builtins = c.read_builtins();
     let main = c.run(main, project.is_part);
+    c.report_missing();
+    for p in &mut c.errors { if let Some(better) = with_import(&l, p) { p.error.message = better } }
     for list in [&mut c.errors, &mut c.warnings] {
         list.sort_by(|a, b| (a.file, a.error.loc, &a.error.message).cmp(&(b.file, b.error.loc, &b.error.message)));
         list.dedup();
     }
     Ok((c, main))
+}
+
+/// Says how to import a module of the project that a mistake is about.
+fn with_import(l: &Loader, p: &Problem) -> Option<String> {
+    let message = &p.error.message;
+    if let Some(start) = message.strip_suffix(" and is not imported here") {
+        let name = start.strip_suffix('`')?.rsplit('`').next()?;
+        return Some(format!("{message}: {ADD}{}`", l.import_for(p.file, name)?));
+    }
+    let name = message.strip_prefix('`')?.strip_suffix("` is not defined")?;
+    let module = l.order.iter().find(|m| m.file == p.file)?;
+    let line = module.code.split('\n').nth(p.error.loc.line as usize - 1)?;
+    if !line.contains(&format!("{name}.")) { return None }
+    Some(format!("`{name}` is not imported here: {ADD}{}`", l.import_for(p.file, name)?))
 }
 
 /// Something that runs, without parameters and without a value.
@@ -542,8 +576,13 @@ impl Checker {
         }
         // The types of the library come last, so a program can have its own with the same name.
         if found.is_none() && !matches!(hidden, Some((_, true))) {
-            let library = self.modules.iter().filter(|m| m.is_library).find_map(|m| find(*m));
-            if let Some((x, _)) = library.filter(|l| l.1) { return Ok(Some(x)) }
+            let mut library: Vec<_> = self.modules.iter().copied().filter(|m| m.is_library).collect();
+            library.sort_by_key(|m| !self.imports(*m));
+            let found = library.iter().find_map(|m| find(*m).filter(|l| l.1).map(|l| (*m, l.0)));
+            if let Some((m, x)) = found {
+                self.uses(m, syntax::keep(what.into()), loc);
+                return Ok(Some(x));
+            }
         }
         match hidden {
             Some((name, true)) if found.is_none() => Err(self.report(loc, format!("`{what}` is private to module `{name}`"))),

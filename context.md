@@ -33,13 +33,13 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is a server like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
 - [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
 - [x] Language server: what a call takes while its arguments are typed, and a comment for every name of the library. Completion of `module.` works in files that are broken elsewhere
-- [x] HTTP server: `http.serve(port, route)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 30,000 requests per second on one core, shared with the program that asked
+- [x] HTTP server: `http.serve(port, route)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 32,000 requests per second on one core, shared with the program that asked
 - [x] `Bytes`: data that is no text, as `b"..."`, with a module of its own. Files, `tcp` and the bodies of HTTP use it
 - [x] A name for the whole value next to its pattern: `Request(path:, ..) as request`
 - [x] HTTP follows RFC 9110 and RFC 9112 for what it does
 - [x] `bench/http/run.py` compares the HTTP server with `net/http` of Go, and `bench/report.py` makes `report.html` of the results and of this file
 - [x] Actors that are gone leave nothing behind. A web server lost 48 bytes with every request
-- [x] Connections without a thread of their own: a request takes two calls to the system, and with 1,000 connections or a new one each time about half the time of before
+- [x] Connections without a thread of their own: a request takes two calls to the system. New connections take half the time of before, and requests over 1,000 connections a fifth to a third less
 - [x] What is printed is there within 0.2 ms, also while the program computes. With one thread it came only when nobody had work
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is the server to compare with, in `bench/http/go`
 - [x] Several threads: actors move freely between cores, `--threads=N`
@@ -58,6 +58,7 @@ To choose from:
 - [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
 - [ ] TLS for `http` and `tcp`, probably with the crate `rustls`
 - [ ] HTTP/2 (RFC 9113)
+- [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders

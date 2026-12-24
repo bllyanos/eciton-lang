@@ -74,13 +74,18 @@ legend = '<p class="legend"><i class="swarm"></i>swarm <i class="go"></i>Go</p>'
 
 def ramp_charts():
     """Connections, and what they do to both servers, one chart below the other."""
-    (when, commit, threads), rows = runs(table('ramp.csv'))[-1]
+    every = runs(table('ramp.csv'))
+    (when, commit, threads), rows = every[-1]
+    shape = lambda rows: [r['connections'] for r in rows if r['server'] == 'swarm']
+    # The run before, if it went up and down in the same way.
+    before = [(k, r) for k, r in every[:-1] if shape(r) == shape(rows) and k[2] == threads][-1:]
     seconds = max(int(r['second']) for r in rows)
     ticks = [(v, f'{v} s') for v in range(0, seconds + 1, 5)]
     most = max(int(r['connections']) for r in rows)
 
     def chart(title, key, unit, H=210):
-        series = [(name, kind, [(int(r['second']), float(r[key])) for r in rows if r['server'] == kind and (key == 'mb' or int(r['connections']))]) for name, kind in (('swarm', 'swarm'), ('Go', 'go'))]
+        points = lambda rows, server: [(int(r['second']), float(r[key])) for r in rows if r['server'] == server and (key == 'mb' or int(r['connections']))]
+        series = [(f'swarm at {k[1]}', 'old', points(old, 'swarm')) for k, old in before] + [('swarm', 'swarm', points(rows, 'swarm')), ('Go', 'go', points(rows, 'go'))]
         if key == 'connections': series = [('both', 'plain', [(int(r['second']), int(r['connections'])) for r in rows if r['server'] == 'swarm'])]
         # Names at the end of lines that nearly meet would cover each other, so the legend has them.
         named = [('', kind, points) for _, kind, points in series]
@@ -89,7 +94,7 @@ def ramp_charts():
         return f'<h3>{title}</h3>' + lines(named, title, None, ticks, H, [tell(kind) for _, kind, _ in series])
 
     return f'''<h3 class="big">From 0 to {most:,} connections and back</h3>
-<p class="muted">Route and JSON, {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each. Every connection asks again as soon as it has its answer.</p>
+<p class="muted">Route and JSON, {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each. Every connection asks again as soon as it has its answer.{f" The dashed line is swarm at <code>{before[0][0][1]}</code>." if before else ""}</p>
 {legend}
 {chart("Connections", "connections", "connections", 150)}
 {chart("Time the server spends on a request, in µs. Less is better", "us", "µs")}

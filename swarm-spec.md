@@ -142,7 +142,13 @@ Files end in `.swr`. Generated with PL Studio.
 | Where tests stand | In a tests folder | src holds only the program. Elixir, Gleam, Python. |
 | Formatter | One style, no options | Ends style debates. gofmt, Black. |
 | Editor support | Language server | Completion, errors and renames in every editor. |
-| Documentation | Doc comments | A comment with one more sign goes into the manual and the editor. Rust, Gleam. |
+| How something is described | Doc comments | A comment with one more sign, line by line above what it describes. Rust, Gleam, C#. |
+| Describing a whole module | At the top of its file | The first thing a reader sees says what the file is for. Rust, Elixir, Go. |
+| What the text is written in | Markdown | Code, lists and links look right in the editor and on a page. Rust, Elixir, Swift. |
+| Parameters and results | In sentences | Only what the signature does not say already. Rust, Go, Elixir. |
+| Examples in the text | They are only shown | Free to leave things out, and free to be wrong. JSDoc, Javadoc. |
+| Something public without a description | Is fine | People describe what needs it. Go, Python. |
+| Where people read it | Only in the editor | It shows up where the name is used. There is no page to send to anybody. |
 
 ## 7. Standard Library & Evolution
 
@@ -395,6 +401,13 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Every test runs in a program of its own, so none depends on what another one did. It fails if it crashes.
 - A file with tests is a module of its own. It imports what it tests and sees only what is public.
 - A test in any other file does not compile. Everything in `tests` is for tests only, and never becomes part of the program.
+
+### Documentation
+
+- A description belongs to the declaration right below it. With an empty line in between it is an ordinary comment.
+- A function with several versions is described once, above the first.
+- The ordinary comment at the top of a file describes its module, if an empty line follows it.
+- The text is CommonMark.
 
 ## 9. Design Notes
 
@@ -744,6 +757,41 @@ fn main() do
 end
 ```
 
+`prices.swr`
+
+````swr
+# Prices, in whole cents.
+# Nothing is rounded before the end.
+
+import io
+
+## What several of the same cost.
+## `price` is what one costs, in cents.
+## `count` is how many there are.
+## Gives the sum.
+##
+## ```
+## total(10, 3)
+## ```
+pub fn total(price: Int, count: Int) Int, do: price * count
+
+## Takes a tenth off.
+##
+## ```
+## reduced(30)
+## ```
+pub fn reduced(price: Int) Int, do: price - tenth(price)
+
+# Nobody outside sees this one, so an ordinary comment is enough
+fn tenth(price: Int) Int, do: price / 10
+
+fn main() do
+  sum = total(10, 3)
+  io.print(sum)
+  io.print(reduced(sum))
+end
+````
+
 ## 11. Starter EBNF Grammar
 
 ```ebnf
@@ -905,7 +953,7 @@ doc_comment   = "##" , { any } , newline   (* describes what follows *) ;
 | Beginner Friendliness | 60 / 100 |
 | Compiler Build Complexity (lower is easier) | 91 / 100 |
 
-Closest real-world cousins: Gleam (65%), F# (60%), Elixir (60%), OCaml (59%).
+Closest real-world cousins: Gleam (66%), F# (60%), Elixir (60%), OCaml (59%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.
@@ -923,4 +971,4 @@ Closest real-world cousins: Gleam (65%), F# (60%), Elixir (60%), OCaml (59%).
 4. **Runtime** (After that). Add servers with mailboxes, then supervisors, in a small Go library that every program uses. Call one small C library early, as it tests how values are laid out.
 5. **Standard library** (Along the way). Start with text, lists and maps. Then files and the network, which people will expect from the first day.
 6. **Modules and packages** (Before others use it). Resolve imports from the project root and fetch packages from Git. Write the lockfile from the first version on.
-7. **Tooling** (Before 1.0). Ship a test runner, a formatter, a documentation generator and a language server, all behind one command.
+7. **Tooling** (Before 1.0). Ship a test runner, a formatter and a language server, all behind one command.

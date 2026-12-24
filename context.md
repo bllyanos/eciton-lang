@@ -41,13 +41,14 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Actors that are gone leave nothing behind. A web server lost 48 bytes with every request
 - [x] Connections without a thread of their own: a request takes two calls to the system. New connections take half the time of before, and requests over 1,000 connections a fifth to a third less
 - [x] What is printed is there within 0.2 ms, also while the program computes. With one thread it came only when nobody had work
+- [x] Memory goes back to the system when it gets quiet: a second with little to do, after a rush. After 1,000 connections a web server goes from 16 to 11 MB
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is in `bench`
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-87 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+88 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -58,7 +59,6 @@ To choose from:
 - [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
 - [ ] TLS for `http` and `tcp`, probably with the crate `rustls`
 - [ ] HTTP/2 (RFC 9113)
-- [ ] Give memory back to the system when a server gets quiet. After 1,000 connections it uses 2 MB but holds 16, and `malloc_trim` brings that to 11. Programs in Rust with the same allocator hold on to it too, and only Go lets go by itself
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`

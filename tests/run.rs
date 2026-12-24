@@ -386,3 +386,52 @@ end
     }
     std::fs::remove_file(file).unwrap();
 }
+
+/// The allocator would keep what a rush needed for as long as the program runs.
+#[test]
+fn gives_memory_back_when_it_is_quiet() {
+    let code = r##"
+import io
+import lists
+import time
+
+server Holder(size: Int) do
+  state items: List[Int] = lists.map(0..size, n -> n)
+
+  call Count() Int, do: lists.length(items)
+
+  cast Leave() do
+    stop
+  end
+end
+
+fn main() do
+  holders = lists.map(0..5_000, _ -> spawn Holder(500))
+  total = holders |> lists.map(h -> h !? Count()) |> lists.sum()
+  io.print("#{total}")
+  time.sleep(300)
+  for h in holders do
+    h ! Leave()
+  end
+  time.sleep(time.infinity)
+end
+"##;
+    use std::io::{BufRead, BufReader};
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-quiet.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let held = || {
+        let all = std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
+        let kb = all.lines().find_map(|l| l.strip_prefix("VmRSS:")).unwrap();
+        kb.trim().trim_end_matches(" kB").parse::<usize>().unwrap() / 1024
+    };
+    let most = held();
+    std::thread::sleep(std::time::Duration::from_millis(3500));
+    let left = held();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert!(!line.is_empty() && most > 30 && left < 20, "{line} {most} MB, and then {left} MB");
+}

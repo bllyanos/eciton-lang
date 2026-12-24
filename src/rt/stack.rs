@@ -57,6 +57,17 @@ impl Own {
     }
 }
 
+/// Gives back what stacks without an actor still have. `Own::drop` left it there for the
+/// next one.
+pub fn cool() {
+    for size in [&SMALL, &LARGE] {
+        let spare = size.spare.lock().unwrap();
+        for at in spare.iter().take(size.at_once) {
+            unsafe { libc::madvise(*at as *mut _, size.bytes, libc::MADV_DONTNEED) };
+        }
+    }
+}
+
 impl Drop for Own {
     fn drop(&mut self) {
         let mut spare = self.size.spare.lock().unwrap();

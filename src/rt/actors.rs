@@ -10,7 +10,7 @@
 //! out alone, so nobody is ever stopped in the middle of something.
 
 use crate::rt::heap::*;
-use crate::rt::stack::{Own, LARGE, SMALL};
+use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::{http, net, text, websocket, world};
 use std::any::Any;
@@ -37,6 +37,9 @@ const GLANCE: Duration = Duration::from_millis(1);
 /// How long news about connections and printed lines can wait, while there is something
 /// else to do.
 const SLICE: Duration = Duration::from_micros(200);
+/// With fewer turns than this in a second it is quiet, and after fewer there is hardly any
+/// memory to give back.
+const QUIET: u64 = 1000;
 
 /// What compiled code reads directly. The offsets are in code.rs.
 #[repr(C)]
@@ -364,6 +367,9 @@ struct World {
     news: VecDeque<net::News>, // about connections, and nobody heard it yet
     calm: Instant,             // when there was nothing else to do, or somebody looked for news
     ends: VecDeque<End>, // they wait until no actor runs
+    turns: u64,             // of all actors so far
+    looked: (Instant, u64), // when somebody last looked whether it is quiet, and the turns by then
+    given_back: u64,        // the turns by the time that memory went back to the system
     running: usize,
     idle: usize,   // threads
     watched: bool, // one of those waits for news and for timers
@@ -1336,7 +1342,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     unsafe {
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::default(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
-            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), news: VecDeque::new(), calm: Instant::now(), ends: VecDeque::new(),
+            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), news: VecDeque::new(), calm: Instant::now(), ends: VecDeque::new(), turns: 0, looked: (Instant::now(), 0), given_back: 0,
             running: 0, idle: 0, watched: false, rung: false, out: vec![], is_test, over: None,
         }))
     }
@@ -1384,6 +1390,7 @@ fn work() {
                 a.is_ready = false;
                 let Some(life) = a.life.take() else { continue };
                 w.running += 1;
+                w.turns += 1;
                 // One after the other gets up, and only if there is more to do.
                 if w.idle > 0 && (!w.ready.is_empty() || !w.news.is_empty() || !w.watched) { w.ring() }
                 let mine: *mut Mine = &mut *a.mine;
@@ -1418,7 +1425,10 @@ fn work() {
             held = BELL.wait(held).unwrap_or_else(|e| e.into_inner());
         } else {
             w.watched = true;
+            let (is_quiet, look) = w.is_quiet();
+            let next = next.into_iter().chain(look).min();
             drop(held);
+            if is_quiet { give_back() }
             let mut news = vec![];
             net::wait(next, |n| news.push(n));
             held = lock();
@@ -1427,6 +1437,14 @@ fn work() {
         }
         w.idle -= 1;
     }
+}
+
+/// The allocator keeps what was freed for the next time, so after a rush a program would
+/// hold on to all of it.
+fn give_back() {
+    stack::cool();
+    #[cfg(target_env = "gnu")]
+    unsafe { libc::malloc_trim(0) };
 }
 
 /// The stacks that one thread keeps at hand, for actors that rest. They are warm, and
@@ -1677,6 +1695,20 @@ impl World {
         let Some(e) = a.errands.as_mut().and_then(|all| all.get_mut(&id)).filter(|e| e.is_none()) else { return };
         *e = Some(found);
         if !a.asleep || a.waits.is_some_and(|w| w.0 == TASK) { self.wake(starter); }
+    }
+
+    /// Whether it got quiet after a rush, for whoever has nothing to do. If that is not
+    /// clear yet, it also says when to look again.
+    fn is_quiet(&mut self) -> (bool, Option<Duration>) {
+        const WHILE: Duration = Duration::from_secs(1);
+        if self.turns - self.given_back < QUIET { return (false, None) }
+        let (at, turns) = self.looked;
+        let time = at.elapsed();
+        if time < WHILE { return (false, Some(WHILE - time)) }
+        self.looked = (Instant::now(), self.turns);
+        if self.turns - turns >= QUIET { return (false, Some(WHILE)) }
+        self.given_back = self.turns;
+        (true, None)
     }
 
     /// Somebody without work should look for some.

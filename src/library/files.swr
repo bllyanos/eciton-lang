@@ -5,7 +5,7 @@
 # With an `Access`, `files.open` gives a file that is an actor, so many can use it, one message after the other:
 #
 #   log = files.open("app.log", Adding)?
-#   log !? WriteLine("ready")?
+#   call WriteLine("ready") on log?
 
 ## Everything in a file. An `Err` says why it cannot be read.
 pub extern fn read(path: String) Result[String, String]

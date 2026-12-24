@@ -224,9 +224,11 @@ impl Checker {
             Thing::State(s) => Some(s.ty),
             Thing::Global(g, _) => g.ty.get().copied(),
             Thing::Func(f) => Some(f.ret),
+            Thing::Registry(r) => Some(basic(Head::Address(r.holds))),
             _ => None,
         };
-        let same = |t: Ty| t.now().head == want.head || t.is_whole() && want.is_whole();
+        let is_address = |t: Ty| matches!(t.now().head, Head::Address(_));
+        let same = |t: Ty| t.now().head == want.head || is_address(t) && is_address(want) || t.is_whole() && want.is_whole();
         self.likely = self.offers.iter().filter(|(_, thing)| gives(thing).is_some_and(same)).map(|o| o.0).collect();
         let before = self.offers.len();
         self.offer_values(want);
@@ -302,5 +304,6 @@ impl Checker {
     pub fn offer_messages(&mut self, a: Ref<Actor>, waits: bool) {
         let fitting = a.handlers.all().iter().filter(|h| !h.is_news && h.is_call == waits);
         self.offers.extend(fitting.map(|h| (h.func.name, Thing::Handler(*h))));
+        self.words = Some(&[]);
     }
 }

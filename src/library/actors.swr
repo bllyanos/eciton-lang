@@ -1,4 +1,5 @@
-# Messages between actors, and what is known about them. `!` and `!?` need no import.
+# Messages between actors, and what is known about them. `call`, `cast`, `!` and
+# `!?` need no import.
 
 ## Sends a message, and gives the address back, for the next step. `to ! Message()` is short
 ## for it. With a delay, it goes off so many milliseconds later.

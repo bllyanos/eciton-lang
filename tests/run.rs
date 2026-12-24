@@ -78,6 +78,7 @@ programs! {
     args "programs/args.swr" 0
     open_files "programs/open_files.swr" 0
     replies "programs/replies.swr" 0
+    said "programs/said.swr" 0
 }
 
 #[test]

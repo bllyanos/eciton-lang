@@ -444,6 +444,8 @@ fn shows_what_a_call_takes() {
     assert_eq!(at("io.print(users.find(\"👋\", "), "find(name: String, age: Int) User | age: Int | Looks somebody up.");
     assert!(at("counter |> actors.cast(").contains("| message |"));
     assert!(at("counter ! Add(").starts_with("cast Add(n: Int) | n: Int |"));
+    assert!(at("cast Add(").starts_with("cast Add(n: Int) | n: Int |"));
+    assert!(at("counter |> cast Add(").starts_with("cast Add(n: Int) | n: Int |"));
     assert!(at("spawn Counter(").starts_with("server Counter(first: Int) | first: Int |"));
     assert!(at("x = Circle(").starts_with("Circle(radius: Float) | radius: Float |"));
     assert!(at("panic(").ends_with("Ends this actor with a message that says why. A supervisor can start it again."));
@@ -530,7 +532,7 @@ fn knows_annotations() {
 /// Where it is clear what fits, nothing else is offered.
 #[test]
 fn offers_only_what_fits() {
-    let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nserver Lamp do\n  state color: Color = Red\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";
+    let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nserver Lamp do\n  state color: Color = Red\n  cast Dim(n: Int), do: io.print(n, color)\n  call Shade() Int, do: 1\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";
     let mut e = Editor::new("fits", &[("src/main.swr", code)]);
     e.open("src/main.swr");
     let mut at = |text: &str, old: &str, new: &str| {
@@ -540,7 +542,7 @@ fn offers_only_what_fits() {
         let col = i - new[..i].rfind('\n').map_or(0, |n| n + 1);
         e.change("src/main.swr", &new.replace('$', ""));
         let list = e.at("completion", "src/main.swr", line as u32, col as u32);
-        list.as_array().unwrap().iter().map(|o| (o["label"].as_str().unwrap().to_string(), o["sortText"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>()
+        list.as_array().into_iter().flatten().map(|o| (o["label"].as_str().unwrap().to_string(), o["sortText"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>()
     };
     let names = |l: Vec<(String, String)>| l.into_iter().map(|o| o.0).collect::<Vec<_>>();
     let mut note = |text: &str| names(at(&format!("  {text}\n"), "@HERE", "@HERE"));
@@ -556,6 +558,22 @@ fn offers_only_what_fits() {
     assert_eq!(names(at("", "size: Int", "size: Address[$]")), ["Lamp"]);
     // Patterns.
     assert_eq!(names(at("", "size = 3", "size = match Red do\n    $ -> 1\n    _ -> 2\n  end")), ["Blue", "Red"]);
+    // Messages, before anybody knows who gets them, and after.
+    let has = |list: &[String], name: &str| list.iter().any(|l| l == name);
+    let mut main = |code: &str| at("", "size = 3", &format!("lamp = spawn Lamp()\n  {code}"));
+    let casts = names(main("cast $"));
+    assert!(has(&casts, "Dim") && !has(&casts, "Shade") && !has(&casts, "size"), "{casts:?}");
+    let calls = names(main("size = call Sh$"));
+    assert!(has(&calls, "Shade") && !has(&calls, "Dim"), "{calls:?}");
+    assert_eq!(names(main("size = call $ on lamp")), ["Shade"]);
+    assert_eq!(names(main("cast $ on lamp")), ["Dim"]);
+    assert_eq!(names(main("lamp |> cast $")), ["Dim"]);
+    assert_eq!(names(main("size = lamp |> cast Dim(1) |> call $")), ["Shade"]);
+    for code in ["cast Dim(1) on $", "size = call Shade() on $", "size = call Shade() on la$ + 1"] {
+        let first: Vec<String> = main(code).into_iter().filter(|o| o.1.starts_with('0')).map(|o| o.0).collect();
+        assert_eq!(first, ["lamp"], "{code}");
+    }
+    assert_eq!(names(at("", "  call Shade()", "  call $\n  call Shade()")), Vec::<String>::new());
     // Other values can be the start of something that fits, so they only come later.
     let all = at("", "paint(Red)", "paint($)");
     let first: Vec<&str> = all.iter().filter(|o| o.1.starts_with('0')).map(|o| o.0.as_str()).collect();

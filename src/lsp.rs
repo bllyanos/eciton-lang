@@ -362,6 +362,8 @@ impl Server {
         let lines: Vec<&str> = doc.text.split('\n').collect();
         let first = (line as usize).saturating_sub(30);
         let before = lines.get(first..line as usize)?.iter().map(|l| format!("{l}\n")).collect::<String>() + split(lines.get(line as usize)?, col).0;
+        let own = lines[line as usize].trim_start();
+        if (own.starts_with("cast ") || own.starts_with("call ")) && declares(&lines, line as usize) { return None }
         let (name, mut index) = call_around(&before)?;
         let mut known = doc.known["calls"].clone();
         if known.is_null() {
@@ -399,6 +401,12 @@ impl Server {
         let start = before.trim_end_matches(is_part);
         let word = &before[start.len()..];
         if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
+        // The address comes later, so any message can stand after `call` or `cast`.
+        let said = start.trim_end().rsplit(|c| !is_part(c)).next().filter(|w| matches!(*w, "call" | "cast") && start.ends_with(' '));
+        if let Some(said) = said.filter(|w| !after.contains(" on ") && !start.trim_end().trim_end_matches(*w).trim_end().ends_with("|>")) {
+            if declares(&lines, line as usize) { return None }
+            return Some(doc.known["messages"][said].clone());
+        }
         // Somebody who still writes an annotation has not closed it yet.
         let count = |c: char| (before.matches(c).count() + after.matches(c).count()) as isize;
         let lacks = if before.trim_start().starts_with('@') { count('(') - count(')') } else { 0 };
@@ -443,6 +451,14 @@ impl Server {
         list.extend(words());
         Some(list.into())
     }
+}
+
+/// Whether a line stands right in a server or a protocol, where `call` and `cast` declare.
+fn declares(lines: &[impl AsRef<str>], at: usize) -> bool {
+    let depth = |l: &str| l.len() - l.trim_start().len();
+    let Some(own) = lines.get(at).map(|l| depth(l.as_ref())) else { return false };
+    let around = lines[..at].iter().map(|l| l.as_ref()).rev().find(|l| !l.trim().is_empty() && depth(l) < own);
+    around.is_some_and(|l| ["server ", "protocol "].iter().any(|w| l.trim_start().trim_start_matches("pub ").starts_with(w)))
 }
 
 // ---- imports
@@ -529,7 +545,7 @@ fn call_around(text: &str) -> Option<((String, bool), usize)> {
     let name = &text[start.len()..at];
     // A declaration names what it takes itself.
     let word = start.trim_end().rsplit(|c| !is_part(c)).next()?;
-    if name.is_empty() || ["fn", "cast", "call", "server", "supervisor"].contains(&word) { return None }
+    if name.is_empty() || ["fn", "server", "supervisor"].contains(&word) { return None }
     Some(((name.into(), start.trim_end().ends_with("|>")), commas))
 }
 
@@ -566,7 +582,7 @@ fn finds_the_call_around() {
     let cases = [
         ("lists.map(", Some("lists.map false 0")), ("x |> lists.map(", Some("lists.map true 0")), ("f(1, [2, 3], g(4, 5), ", Some("f false 3")),
         ("f(g(1, ", Some("g false 1")), ("f(1)", None), ("f([1, ", None), ("f(\"a(, #{g(1, \"b\", ", Some("g false 2")), ("f(\"a(, #{g(1)}, \", ", Some("f false 1")),
-        ("f(\"a, ", None), ("f(\"\"\"a \"b\", \"\"\", ", Some("f false 1")), ("f(1, # g(\n 2, ", Some("f false 2")), ("fn f(a: Int, ", None), ("  cast Add(", None), ("f({\"a\": 1}, ", Some("f false 1")),
+        ("f(\"a, ", None), ("f(\"\"\"a \"b\", \"\"\", ", Some("f false 1")), ("f(1, # g(\n 2, ", Some("f false 2")), ("fn f(a: Int, ", None), ("  cast Add(", Some("Add false 0")), ("f({\"a\": 1}, ", Some("f false 1")),
     ];
     for (text, want) in cases { assert_eq!(of(text).as_deref(), want, "{text}") }
     let of = |label: &str| parameters(label).into_iter().map(|(a, b)| label[a..b].to_string()).collect::<Vec<_>>();
@@ -659,10 +675,17 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
         });
         Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": k.thing.about(m), "declared": declared }))
     }).collect();
+    let near = modules.iter().copied().filter(|o| *o == m || o.is_library || m.imports.borrow().values().any(|i| i == o));
+    let actors: Vec<_> = near.flat_map(|o| o.all_actors.borrow().iter().filter(|a| a.is_pub || o == m).copied().collect::<Vec<_>>()).collect();
+    let messages = |is_call: bool| {
+        let fitting = actors.iter().flat_map(|a| a.handlers.all()).filter(|h| !h.is_news && h.is_call == is_call);
+        offered(&fitting.map(|h| (h.func.name, Thing::Handler(*h))).collect::<Vec<_>>(), Some(m))
+    };
+    let messages = json!({ "call": messages(true), "cast": messages(false) });
     let mut names = vec![];
     for (name, all) in m.funcs.borrow().iter() { names.push((*name, Thing::Func(all[0]))) }
     for (name, t) in m.types.borrow().iter() { names.push((*name, Thing::Type(*t))) }
-    json!({ "problems": problems, "is_read": true, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names, Some(m)), "calls": calls(m, &modules) })
+    json!({ "problems": problems, "is_read": true, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names, Some(m)), "calls": calls(m, &modules), "messages": messages })
 }
 
 /// Everything that can be called in a file, by how it is written there. A name can have

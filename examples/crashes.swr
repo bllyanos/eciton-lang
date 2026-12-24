@@ -1,4 +1,3 @@
-import actors
 import io
 
 registry counters: Counter
@@ -25,13 +24,13 @@ fn main() do
   spawn App()
   counter = counters("counter:1")
   monitor counter
-  counter |> actors.cast(Add(5))
-  io.print("Total", counter |> actors.call(Total()))
-  counter |> actors.cast(Add(-1))
+  cast Add(5) on counter
+  io.print("Total", call Total() on counter)
+  cast Add(-1) on counter
   # Whoever monitors an actor is told how it ended
   receive do
     Down(_, reason) -> io.print("Down:", reason)
   end
   # It started over with its first state
-  io.print("Total", counter |> actors.call(Total()))
+  io.print("Total", call Total() on counter)
 end

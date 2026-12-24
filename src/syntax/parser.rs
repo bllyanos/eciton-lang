@@ -53,7 +53,7 @@ impl Token {
         matches!(self.kind, Tok::Name | Tok::Type)
     }
 
-    fn is_upper(&self) -> bool {
+    pub fn is_upper(&self) -> bool {
         self.is_name() && is_upper(self.value)
     }
 
@@ -345,6 +345,12 @@ impl Parser {
                 _ => {}
             }
         }
+        if self.says("cast") {
+            let message = self.said()?;
+            let target = self.address()?;
+            let delay = self.delay()?;
+            return made(Kind::Tell { target, message, delay, gives: false });
+        }
         if let Some(n) = self.taken_apart()? { return Ok(n) }
         if let Some(n) = self.typed_let()? { return Ok(n) }
         let target = self.expression()?;
@@ -366,8 +372,8 @@ impl Parser {
         }
         if self.eat("!") {
             let message = self.expression()?;
-            let delay = if self.eat_word("after") { Some(self.binary(0)?) } else { None };
-            return made(Kind::Tell { target, message, delay });
+            let delay = self.delay()?;
+            return made(Kind::Tell { target, message, delay, gives: false });
         }
         Ok(target)
     }

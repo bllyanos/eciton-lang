@@ -316,9 +316,11 @@ impl Checker {
     }
 
     /// A message that is sent, or one that waits for its reply.
-    pub fn message(&mut self, loc: Loc, target: N, message: N, time: Option<N>, waits: bool) -> Expr {
-        let to = self.known(target);
-        self.send_to(loc, to, message, time.map(Arg::Node), waits, false)
+    pub fn message(&mut self, loc: Loc, target: N, message: N, time: Option<N>, waits: bool, gives: bool) -> Expr {
+        // An editor offers addresses first, where one stands after `on`.
+        let is_open = matches!(target.kind, Syntax::Name(name) if is_here(name));
+        let to = if is_open { self.value(target, Some(basic(Head::Address(None)))) } else { self.known(target) };
+        self.send_to(loc, to, message, time.map(Arg::Node), waits, gives)
     }
 
     /// The same, once it is known where it goes. A message can also give its address
@@ -353,7 +355,7 @@ impl Checker {
         let found = actor.handlers.all().iter().enumerate().find(|(_, h)| (!h.is_news || is_own) && h.func.name == name);
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
         self.mark(message.loc, name, Thing::Handler(*h));
-        if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `{}`", if gives { "actors.call" } else { "!?" })) }
+        if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `call`")) }
         if !h.is_call && waits { return self.report(loc, format!("{name} is a cast: it never replies, so do not wait for it")) }
         let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
         let types: Vec<Ty> = h.func.params.iter().map(|p| p.ty).collect();

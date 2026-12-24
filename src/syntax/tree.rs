@@ -50,7 +50,8 @@ pub enum Kind {
     Stop,
     Monitor(N),
     Link(N),
-    Tell { target: N, message: N, delay: Option<N> },
+    /// gives says whether it gives the address back, as a step of `|>`.
+    Tell { target: N, message: N, delay: Option<N>, gives: bool },
     Break,
     Continue,
     While(N, Body),

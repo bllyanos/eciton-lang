@@ -7,6 +7,25 @@ const LEVELS: &[&[&str]] = &[
     &["??"], &["||", "or"], &["&&", "and"], &["==", "!="], &["<", ">", "<=", ">="], &["..", "..<"], &["+", "-"], &["*", "/", "%"],
 ];
 
+/// What is known of a call to an actor, while the rest of it is read.
+struct Asking {
+    loc: Loc,
+    target: Option<N>,
+    message: Option<N>,
+}
+
+impl Asking {
+    /// The call, once its last part is there: the message, the address, or the time.
+    fn with(self, last: N) -> N {
+        let (target, message, limit) = match (self.target, self.message) {
+            (Some(target), Some(message)) => (target, message, Some(last)),
+            (Some(target), None) => (target, last, None),
+            (_, message) => (last, message.unwrap(), None),
+        };
+        node(self.loc, Kind::Ask { target, message, limit })
+    }
+}
+
 impl Parser {
     pub fn expression(&mut self) -> Res<N> {
         if let Some(n) = self.lambda()? { return Ok(n) }
@@ -14,7 +33,7 @@ impl Parser {
         let t = self.tok();
         if self.eat("!?") {
             // A `?` right after the message is about the reply, as with a step of `|>`.
-            let mut ask = Some((t.loc, left));
+            let mut ask = Some(Asking { loc: t.loc, target: Some(left), message: None });
             let is_plain = !self.at_one(&["-", "!", "not"]) && !self.at_word("spawn");
             if is_plain {
                 let n = self.primary()?;
@@ -31,7 +50,7 @@ impl Parser {
         }
         while self.at("|>") {
             let t = self.next();
-            left = node(t.loc, Kind::Pipe(left, self.binary(0)?));
+            left = if self.says("cast") || self.says("call") { self.step(left)? } else { node(t.loc, Kind::Pipe(left, self.binary(0)?)) };
         }
         Ok(left)
     }
@@ -93,6 +112,7 @@ impl Parser {
                 let value = p.unary()?;
                 return Ok(node(t.loc, Kind::Unary(if t.value == "-" { "-" } else { "!" }, value)));
             }
+            if p.says("call") { return p.asked() }
             if p.eat_word("spawn") {
                 let value = p.unary()?;
                 let address = if p.eat("as") { Some(p.binary(0)?) } else { None };
@@ -105,12 +125,86 @@ impl Parser {
         })
     }
 
-    /// What stands after a value. With `ask`, that is a message, and the first `?` sends it.
-    fn postfix(&mut self, mut n: N, ask: &mut Option<(Loc, N)>) -> Res<N> {
+    /// Whether a message comes, as in `call Total() on counter`, or `cast Add(1) on counter`.
+    pub fn says(&self, word: &str) -> bool {
+        self.at_word(word) && self.peek(1).is_upper()
+    }
+
+    /// The message, up to the word before the address.
+    pub fn said(&mut self) -> Res<N> {
+        let word = self.next().value;
+        let n = self.primary()?;
+        let message = self.postfix(n, &mut None)?;
+        if self.eat_word("on") { return Ok(message) }
+        let name = match &message.kind {
+            Kind::Name(name) | Kind::Construct(name, _) | Kind::Call(Node { kind: Kind::Name(name), .. }, _) => name,
+            _ => "Message",
+        };
+        self.fail(format!("expected `on` and an address, as in `{word} {name}() on actor`"))
+    }
+
+    /// An address after `on`.
+    pub fn address(&mut self) -> Res<N> {
+        let n = self.primary()?;
+        self.postfix(n, &mut None)
+    }
+
+    /// A `?` after the address or the time is about the reply, and so is what follows it.
+    fn asked(&mut self) -> Res<N> {
+        let loc = self.tok().loc;
+        let message = Some(self.said()?);
+        let mut ask = Some(Asking { loc, target: None, message });
+        let n = self.primary()?;
+        let target = self.postfix(n, &mut ask)?;
+        let Some(ask) = ask else { return Ok(target) };
+        self.limited(ask, target)
+    }
+
+    /// A step of `|>` that sends a message to what came before: `|> cast Add(1) after 500`,
+    /// which gives the address back, or `|> call Total() within 500`.
+    fn step(&mut self, target: N) -> Res<N> {
+        let t = self.next();
+        let n = self.primary()?;
+        let is_call = t.is("call");
+        let mut ask = is_call.then_some(Asking { loc: t.loc, target: Some(target), message: None });
+        let message = self.postfix(n, &mut ask)?;
+        if self.at_word("on") { return self.fail("the address comes from `|>`, so there is no `on` here") }
+        if !is_call {
+            let delay = self.delay()?;
+            return Ok(node(t.loc, Kind::Tell { target, message, delay, gives: true }));
+        }
+        match ask {
+            Some(ask) => self.limited(ask, message),
+            None => Ok(message),
+        }
+    }
+
+    /// When a message is sent.
+    pub fn delay(&mut self) -> Res<Option<N>> {
+        if self.at_word("within") { return self.fail("nobody waits for a cast. `after 100` sends it 100 milliseconds later") }
+        if self.eat_word("after") { Ok(Some(self.binary(0)?)) } else { Ok(None) }
+    }
+
+    /// The end of a call, after its message and its address. last is what was read of them just now.
+    fn limited(&mut self, ask: Asking, last: N) -> Res<N> {
+        if self.at_word("after") { return self.fail("a call is sent at once. `within 100` waits for at most 100 milliseconds") }
+        if !self.eat_word("within") { return Ok(ask.with(last)) }
+        let (target, message) = if ask.target.is_some() { (ask.target, Some(last)) } else { (Some(last), ask.message) };
+        let mut ask = Some(Asking { loc: ask.loc, target, message });
+        let n = self.primary()?;
+        let limit = self.postfix(n, &mut ask)?;
+        Ok(match ask {
+            Some(ask) => ask.with(limit),
+            None => limit,
+        })
+    }
+
+    /// What stands after a value. With `ask`, that is the last part of a call, and the first `?` is about its reply.
+    fn postfix(&mut self, mut n: N, ask: &mut Option<Asking>) -> Res<N> {
         loop {
             let t = self.tok();
-            if self.at_one(&["?", "?."]) && let Some((loc, target)) = ask.take() {
-                n = node(loc, Kind::Ask { target, message: n, limit: None });
+            if self.at_one(&["?", "?."]) && let Some(ask) = ask.take() {
+                n = ask.with(n);
             }
             // A parenthesis after `end` starts the next statement.
             if !matches!(n.kind, Kind::If(..) | Kind::Match(..)) && self.eat("(") {

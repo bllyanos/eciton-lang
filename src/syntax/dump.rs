@@ -161,7 +161,7 @@ fn node(n: N) -> Value {
         Kind::Stop => ("Stop", vec![]),
         Kind::Monitor(value) => ("Monitor", one("value", value)),
         Kind::Link(value) => ("Link", one("value", value)),
-        Kind::Tell { target, message, delay } => ("Tell", vec![("target", node(target)), ("message", node(message)), ("delay", maybe(delay))]),
+        Kind::Tell { target, message, delay, .. } => ("Tell", vec![("target", node(target)), ("message", node(message)), ("delay", maybe(delay))]),
         Kind::Break => ("Break", vec![]),
         Kind::Continue => ("Continue", vec![]),
         Kind::While(cond, body) => ("While", vec![("cond", node(cond)), ("body", nodes(body))]),

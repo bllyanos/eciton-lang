@@ -1,0 +1,44 @@
+import io
+import math
+import results
+import time
+
+registry shops: Shop
+
+server Shop do
+  state sold: Int = 0
+
+  call Price(n: Int) Result[Int, String], do: if n > 5 do Err("too much") else Ok(n * 2) end
+  call Sold() Int, do: sold
+  cast Sell(n: Int), do: next with (sold: sold + n)
+end
+
+fn open(n: Int) Result[Address[Shop], String], do: if n > 0 do Ok(shops("a")) else Err("closed") end
+fn ask(o: Int, n: Int) Result[Int, String], do: Ok(call Price(n) on (open(o)?)? + 1)
+fn slow(o: Int, n: Int) Result[Int, String] do
+  shop = open(o)?
+  Ok(call Price(n) on shop within 500? + 1)
+end
+
+# A `?` after a step is about the reply too.
+fn half(name: String) Result[Int, String] do
+  price = shops(name) |> call Price(3)? |> math.max(4)
+  shops(name) |> cast Sell(0) after 1
+  Ok(price / 2)
+end
+
+fn main() do
+  spawn Shop() as shops("a")
+  on = 2
+  cast Sell(on) on shops("a")
+  cast Sell(5) on shops("a") after 20
+  io.print(call Sold() on shops("a") + on, ask(1, 2), ask(1, 9), ask(0, 2), slow(1, 2), slow(1, 9))
+  time.sleep(60)
+  shops("a")
+    |> cast Sell(1)
+    |> cast Sell(on)
+    |> call Sold() within 500
+    |> io.print
+  io.print(half("a"), half("a") |> results.unwrap)
+  io.print("Sold #{call Sold() on shops("a")}")
+end

@@ -44,17 +44,35 @@ Only `panic` and what makes a value need no module: `Some`, `None`, `Ok`, `Err`,
 
 ### Messages
 
-`actors.cast` sends a message and moves on, and `actors.call` waits for the reply. Both take
-the address first, and `cast` gives it back, so they stand in a chain:
+`cast` sends a message and moves on, and `call` waits for the reply, with the words that a
+server declares them with:
 
 ```swarm
-counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |> io.print
+cast Add(2) on counter
+io.print(call Total() on counter)
+
+call Total() on counter within 500    # waits for at most 500 milliseconds
+cast Add(3) on counter after 1000     # sends it in a second
 ```
 
-- A third argument is a time in milliseconds: how long to wait for a reply, or when to send.
 - The compiler knows what every actor accepts, and what it replies. So the message is written
   right there: it is no value of its own.
+- What follows is about the reply: `call Total() on counter + 1` adds to it, and in
+  `call ReadLine() on file?` the `?` looks at the line. An address that needs a `?` of its own
+  stands in parentheses.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
+
+In a chain the address comes from `|>`, so there is no `on`. `cast` gives it back for the next step:
+
+```swarm
+counter
+  |> cast Add(2)
+  |> cast Add(3)
+  |> call Total() within 500
+  |> io.print
+```
+
+`actors.cast(counter, Add(2))` and `actors.call(counter, Total())` do the same as functions.
 
 ### The state of a server
 
@@ -104,14 +122,14 @@ actors can use one file, and their lines never mix:
 
 ```swarm
 log = files.open("app.log", Adding)?      # Address[OpenFile]
-log !? WriteLine("ready")?
+call WriteLine("ready") on log?
 ```
 
 - `Reading` needs the file to be there. `Writing` starts with an empty one, `Adding` writes at
   the end, and `Changing` reads and writes at one position.
 - `ReadLine()` and `Read(most)` give a `Result` with an `Option`: `None` is the end of the file.
   There are `Write(bytes)`, `WriteLine(text)`, `Seek(position)`, `Size()` and `Close()` too.
-- `?` right after a message is about its reply, so `log !? Size()? + 1` needs no parentheses.
+- `?` at the end is about the reply, so `call Size() on log? + 1` needs no parentheses.
 - The file is closed when the actor that started it ends. Waiting for a pipe holds up only the
   file, and not the other actors.
 
@@ -250,7 +268,7 @@ protocol Receiver do
 end
 
 fn greet(to: Address[Receiver]) Int do
-  to |> actors.cast(Received("hello")) |> actors.call(Seen())
+  to |> cast Received("hello") |> call Seen()
 end
 ```
 
@@ -296,7 +314,7 @@ takes connections, and each gets a `Socket` and a server of the program.
 registry listeners: Listener
 
 server Echo(socket: Address[Socket]) do
-  cast Received(data: String), do: socket |> actors.cast(Send(data))
+  cast Received(data: String), do: cast Send(data) on socket
 end
 
 supervisor App do
@@ -353,7 +371,7 @@ of the program, which hears `Received` and sends with `Send`:
 
 ```swarm
 server Guest(socket: Address[WebSocket]) do
-  cast Received(text: String), do: socket |> actors.cast(Send("You said #{text}"))
+  cast Received(text: String), do: cast Send("You said #{text}") on socket
 end
 
 fn route(request: Request) Response
@@ -471,7 +489,7 @@ struct SignUp do
   email: Email
 end
 
-look = key -> actors.call(settings, Get(key))
+look = key -> call Get(key) on settings
 data: Result[SignUp, List[Problem]] = validations.json(body, look)
 ```
 

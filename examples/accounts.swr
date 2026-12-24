@@ -1,6 +1,5 @@
 # One hundred thousand accounts. Each of them is an actor.
 
-import actors
 import io
 import lists
 
@@ -25,10 +24,10 @@ fn main() do
   1..100_000
     |> lists.map(_ -> spawn Account())
     |> lists.map(account -> account
-      |> actors.cast(Record(Deposit(amount: 100)))
-      |> actors.cast(Record(Withdraw(amount: 30)))
-      |> actors.cast(Record(Withdraw(amount: 500))))
-    |> lists.map(account -> account |> actors.call(Balance()))
+      |> cast Record(Deposit(amount: 100))
+      |> cast Record(Withdraw(amount: 30))
+      |> cast Record(Withdraw(amount: 500)))
+    |> lists.map(account -> call Balance() on account)
     |> lists.sum
     |> io.print
 end

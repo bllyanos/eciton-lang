@@ -1,0 +1,5 @@
+4 Ok(5) Err("too much") Err("closed") Ok(5) Err("too much")
+10
+Ok(3) 3
+Sold 10
+--- errors

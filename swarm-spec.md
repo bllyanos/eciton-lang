@@ -115,6 +115,7 @@ Files end in `.swr`. Generated with PL Studio.
 | An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
 | An address of an unknown kind | actors.as(who, Guest) | Gives the address with its kind, if it is one of those. Also for an actor that is gone. |
 | Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
+| Sending with words too | call Total() on counter | Reads like a sentence, with the words that the server declares its messages with. The operators stay as short forms. |
 | Sending with a function too | actors.cast, actors.call | Take the address first, so they stand in a chain of \|\>. The operators stay as short forms. GenServer. |
 | How long a call waits | Five seconds | A single call can set its own limit. GenServer. |
 | When a call gets no answer | The caller crashes too | Its own supervisor deals with it. GenServer. |
@@ -427,6 +428,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Functions of the library stand in modules, and a file imports those it uses, like `import io`. What makes a value or crashes, like `Some` and `panic`, needs no import, and neither do the types of the language. A module of the program cannot have the name of one, and a variable with such a name hides it.
 - Values have no methods from the library. A dot stands before a field, or after a module.
 - `|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.
+- `?` right after a message counts for its reply: `file !? ReadLine()?` is `(file !? ReadLine())?`, and the expression can go on from there. With `within` it needs the parentheses.
 - `?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.
 - A name nobody uses does not compile, unless its line ends with `# --ignore`. A reason can follow. Parameters may stay unused, and `_` alone is a place for a value nobody needs.
 - The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.
@@ -468,6 +470,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - What is not named there stays as it is. If nothing changes, the value alone is the reply.
 - The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.
 - `reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.
+- `call Total() on counter` is `counter !? Total()`, and `cast Add(1) on counter` is `counter ! Add(1)`. The time comes last: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. A `?` at the end is about the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses. What follows is about the reply too, so `call Total() on counter + 1` adds to it. In a chain the address comes from `|>`, so there is no `on`, and `cast` gives it back: `counter |> cast Add(1) |> call Total()`.
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
 - A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
 - Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.
@@ -817,7 +820,6 @@ end
 `health_check.swr`
 
 ```swr
-import actors
 import http
 import io
 import lists
@@ -850,9 +852,9 @@ fn main() do
   spawn App()
   checker = checkers("checker:1")
   # Watch is sent and forgotten; Report waits for its reply
-  checker |> actors.cast(Watch("/api/v1/health"))
-  checker |> actors.cast(Watch("/api/v1/ready"))
-  report = checker |> actors.call(Report())
+  cast Watch("/api/v1/health") on checker
+  cast Watch("/api/v1/ready") on checker
+  report = call Report() on checker
   for line in report do
     io.print(line)
   end
@@ -864,7 +866,6 @@ end
 `crashes.swr`
 
 ```swr
-import actors
 import io
 
 registry counters: Counter
@@ -891,15 +892,15 @@ fn main() do
   spawn App()
   counter = counters("counter:1")
   monitor counter
-  counter |> actors.cast(Add(5))
-  io.print("Total", counter |> actors.call(Total()))
-  counter |> actors.cast(Add(-1))
+  cast Add(5) on counter
+  io.print("Total", call Total() on counter)
+  cast Add(-1) on counter
   # Whoever monitors an actor is told how it ended
   receive do
     Down(_, reason) -> io.print("Down:", reason)
   end
   # It started over with its first state
-  io.print("Total", counter |> actors.call(Total()))
+  io.print("Total", call Total() on counter)
 end
 ```
 
@@ -1034,7 +1035,8 @@ loop          = ( for | while | "loop" , block ) ;
 for           = "for" , identifier , [ "," , identifier ] , "in" , expression , block ;
 while         = "while" , expression , block ;
 leave         = ( "break" | "continue" ) ;
-send          = expression , "!" , expression , [ "after" , sum ] ;
+send          = expression , "!" , expression , [ "after" , sum ]
+                | "cast" , postfix , "on" , postfix , [ "after" , sum ] ;
 next          = "next" , state_changes ;
 reply         = "reply" , expression , state_changes ;
 state_changes = "with" , "(" , identifier , ":" , expression , { "," , identifier , ":" ,
@@ -1065,7 +1067,7 @@ number_type   = ( "U" | "I" ) , ( "8" | "16" | "32" | "64" ) ;
 condition     = "when" , or ;
 
 (* Expressions, loosest binding first *)
-expression    = lambda | request , { "|>" , or } ;
+expression    = lambda | request , { "|>" , ( or | sent ) } ;
 request       = or , [ "!?" , or , [ "within" , sum ] ] ;
 lambda        = ( identifier | "(" , [ identifier , { "," , identifier } ] , ")" ) , "->" ,
                 ( expression | block ) ;
@@ -1076,8 +1078,11 @@ comparison    = range , { ( "<" | ">" | "<=" | ">=" ) , range } ;
 range         = sum , [ ".." , sum ] ;
 sum           = product , { ( "+" | "-" ) , product } ;
 product       = unary , { ( "*" | "/" | "%" ) , unary } ;
-unary         = ( "-" | "!" | "not" ) , unary | postfix | "spawn" , unary , [ "as" ,
+unary         = ( "-" | "!" | "not" ) , unary | postfix | said | "spawn" , unary , [ "as" ,
                 address ] , [ "under" , unary ] ;
+sent          = "cast" , postfix , [ "after" , sum ] | "call" , postfix , [ "within" ,
+                postfix ] ;
+said          = "call" , postfix , "on" , postfix , [ "within" , postfix ] ;
 postfix       = primary , { arguments | update |  "[" , expression , "]" | "." ,
                 identifier | "?" } ;
 arguments     = "(" , [ argument , { "," , argument } ] , ")" ;

@@ -82,8 +82,8 @@ impl Checker {
             Syntax::Index(object, i) => self.index(object, i, loc),
             Syntax::Try(value) => self.try_out(value, loc),
             Syntax::With(object, changes) => self.with(object, changes, loc),
-            Syntax::Ask { target, message, limit } => self.message(loc, target, message, *limit, true),
-            Syntax::Tell { target, message, delay } => self.message(loc, target, message, *delay, false),
+            Syntax::Ask { target, message, limit } => self.message(loc, target, message, *limit, true, false),
+            Syntax::Tell { target, message, delay, gives } => self.message(loc, target, message, *delay, false, *gives),
             Syntax::Spawn { value, address, under } => self.spawn(loc, value, *address, *under),
 
             // ---- statements

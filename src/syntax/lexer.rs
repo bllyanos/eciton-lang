@@ -58,6 +58,12 @@ fn is_soft_keyword(word: &str, before: &str, after: &str) -> bool {
     let digits = rest.starts_with(|c: char| c.is_ascii_digit());
     match word {
         "alias" | "newtype" | "annotation" | "call" | "cast" => is_upper(rest),
+        // After a message, so it can be a name anywhere else.
+        "on" => {
+            let start = before.trim_end_matches([' ', '\t']);
+            let last = start.trim_end_matches(is_part);
+            (start.ends_with(')') || is_upper(&start[last.len()..])) && start.len() < before.len() && (is_name || name == "self" || is_upper(name) || rest.starts_with(['"', '(']))
+        }
         "child" => is_upper(rest.strip_prefix('(').unwrap_or(rest)),
         "monitor" | "link" => rest.starts_with('"') || is_name || name == "self",
         "after" | "within" => apart(&['[']) && (is_name || digits || rest.starts_with('(')),

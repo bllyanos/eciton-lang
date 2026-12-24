@@ -181,6 +181,7 @@ fn has_one_style() {
         ("x = f(a -> a\n|> b\n|> c, d and\ne and\ng)", "x = f(a -> a\n  |> b\n  |> c, d and\n  e and\n  g)\n"),
         ("fn f() do\nx = a\n|> b\n|> c(y -> y\n|> d)\nx\nend", "fn f() do\n  x = a\n    |> b\n    |> c(y -> y\n      |> d)\n  x\nend\n"),
         ("x = a and\nb and\nc", "x = a and\n  b and\n  c\n"),
+        ("server A do\ncast B(c: Int), do: room\n|> d\n|> e\nend", "server A do\n  cast B(c: Int), do: room\n    |> d\n    |> e\nend\n"),
         ("fn f(), do:\nmatch a do\n1 ->\nb\n|> c\n_ -> 2\nend", "fn f(), do:\n  match a do\n    1 ->\n      b\n        |> c\n    _ -> 2\n  end\n"),
         ("fn f() do\n      x = \"\"\"\n        a\n\n          b\n        \"\"\"\nend", "fn f() do\n  x = \"\"\"\n    a\n\n      b\n    \"\"\"\nend\n"),
         ("x = \"#{ a&&b }\"", "x = \"#{ a&&b }\"\n"),

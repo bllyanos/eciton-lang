@@ -1,5 +1,5 @@
 # Web pages: a server that answers requests, and fetching a page.
-# `http.serve(8080, answer)` is all that a small server needs.
+# `http.serve(8080, route)` is all that a small server needs.
 
 ## What somebody asks for. `path` has the parts of the address, so `/users/7` is
 ## `["users", "7"]` and `/` is `[]`. The names of the headers are in small letters. If a
@@ -80,8 +80,8 @@ pub fn escape(text: String) String do
 end
 
 ## Answers requests at a port, for as long as the program runs.
-pub fn serve(port: Int, answer: fn(Request) Response) do
-  running = spawn HttpServer(port, answer)
+pub fn serve(port: Int, route: fn(Request) Response) do
+  running = spawn HttpServer(port, route)
   link running
   time.sleep(time.infinity)
 end
@@ -118,7 +118,7 @@ end
 ## Answers requests at a port. Every request runs in an actor of its own, so one that is
 ## slow or crashes does not hurt the others. Port 0 is any free one, and `Port()` says
 ## which. A body can have 10 MB.
-pub server HttpServer(port: Int, answer: fn(Request) Response) do
+pub server HttpServer(port: Int, route: fn(Request) Response) do
   state line: Line = listen(port)
 
   ## The port it listens at.
@@ -130,15 +130,15 @@ pub server HttpServer(port: Int, answer: fn(Request) Response) do
   end
 
   cast Ready() do
-    take(line.number, answer, 64)
+    take(line.number, route, 64)
   end
 end
 
-server HttpConnection(line: Line, answer: fn(Request) Response) do
+server HttpConnection(line: Line, route: fn(Request) Response) do
   state worker: Option[Address] = greet(line.number, self)
 
   cast Ready() do
-    next worker = go_on(line.number, answer, self)
+    next worker = go_on(line.number, route, self)
   end
 
   cast Answer(response: Response) do
@@ -152,13 +152,13 @@ server HttpConnection(line: Line, answer: fn(Request) Response) do
       end
     end
     # The next request may be here already.
-    next worker = go_on(line.number, answer, self)
+    next worker = go_on(line.number, route, self)
   end
 
   cast Down(who, _) do
     if worker == Some(who) do
       write(line.number, status(500))
-      next worker = go_on(line.number, answer, self)
+      next worker = go_on(line.number, route, self)
     end
   end
 
@@ -232,13 +232,13 @@ fn listen(port: Int) Line do
 end
 
 # Now and then the server looks at its messages too.
-fn take(port: Int, answer: fn(Request) Response, times: Int)
+fn take(port: Int, route: fn(Request) Response, times: Int)
 fn take(port, _, 0), do: await(port)
-fn take(port, answer, times) do
+fn take(port, route, times) do
   match accept(port) do
     Some(number) -> do
-      spawn HttpConnection(Line(number:), answer)
-      take(port, answer, times - 1)
+      spawn HttpConnection(Line(number:), route)
+      take(port, route, times - 1)
     end
     None -> await(port)
   end
@@ -253,10 +253,10 @@ fn greet(number: Int, me: Address[HttpConnection]) Option[Address] do
 end
 
 # Nothing more is read while a request is being answered.
-fn go_on(number: Int, answer: fn(Request) Response, me: Address[HttpConnection]) Option[Address] do
+fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) Option[Address] do
   match read(number) do
     Some(request) -> do
-      worker = spawn HttpRequest(answer, me)
+      worker = spawn HttpRequest(route, me)
       monitor worker
       worker ! Work(request)
       Some(worker)
@@ -269,9 +269,9 @@ fn go_on(number: Int, answer: fn(Request) Response, me: Address[HttpConnection])
 end
 
 # A server and no function, as a crash in there would end the whole program.
-server HttpRequest(answer: fn(Request) Response, to: Address[HttpConnection]) do
+server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
   cast Work(request: Request) do
-    response = answer(request)
+    response = route(request)
     check(response)
     to ! Answer(response)
     stop

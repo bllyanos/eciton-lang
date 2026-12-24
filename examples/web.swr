@@ -29,12 +29,12 @@ server Notebook do
 end
 
 # Every address is one version of this function.
-fn answer(request: Request) Response
-fn answer(Request(method: "GET", path: [], ..)), do: http.html("<h1>Notes</h1>")
-fn answer(Request(method: "GET", path: ["notes"], ..)), do: http.json(notebooks("main") !? All())
-fn answer(Request(method: "GET", path: ["notes", id], ..)), do: show(strings.parse_int(id))
-fn answer(Request(method: "POST", path: ["notes"], ..) as request), do: add(sent_with(request))
-fn answer(_), do: http.status(404)
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: [], ..)), do: http.html("<h1>Notes</h1>")
+fn route(Request(method: "GET", path: ["notes"], ..)), do: http.json(notebooks("main") !? All())
+fn route(Request(method: "GET", path: ["notes", id], ..)), do: show(strings.parse_int(id))
+fn route(Request(method: "POST", path: ["notes"], ..) as request), do: add(sent_with(request))
+fn route(_), do: http.status(404)
 
 fn show(id: Option[Int]) Response do
   match notebooks("main") !? All() |> lists.filter(note -> Some(note.id) == id) do
@@ -59,7 +59,7 @@ end
 supervisor App do
   restart one
   child Notebook() as notebooks("main")
-  child HttpServer(8080, answer)
+  child HttpServer(8080, route)
 end
 
 fn main() do

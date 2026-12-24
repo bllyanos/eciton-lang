@@ -30,17 +30,17 @@ server Quiet(socket: Address[WebSocket]) do
   cast Received(text: String), do: socket ! Send("quiet #{text}")
 end
 
-fn answer(request: Request) Response
-fn answer(Request(path: ["echo"], ..)), do: http.websocket(socket -> spawn Echo(socket))
-fn answer(Request(path: ["quiet"], ..)) do
+fn route(request: Request) Response
+fn route(Request(path: ["echo"], ..)), do: http.websocket(socket -> spawn Echo(socket))
+fn route(Request(path: ["quiet"], ..)) do
   http.websocket(socket -> spawn Quiet(socket)) with (headers: [("sec-websocket-protocol", "calm")])
 end
 
-fn answer(Request(path: ["never"], ..)), do: http.websocket(_ -> panic("no server"))
-fn answer(_), do: http.text("page")
+fn route(Request(path: ["never"], ..)), do: http.websocket(_ -> panic("no server"))
+fn route(_), do: http.text("page")
 
 fn main() do
-  running = spawn HttpServer(0, answer)
+  running = spawn HttpServer(0, route)
   io.print(running !? Port())
   time.sleep(time.infinity)
 end

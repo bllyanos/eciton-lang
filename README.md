@@ -218,18 +218,18 @@ A web server is one function from a `Request` to a `Response`. There is no route
 address is a version of that function, and the pattern takes it apart.
 
 ```swarm
-fn answer(request: Request) Response
-fn answer(Request(method: "GET", path: [], ..)), do: http.html("<h1>Hello</h1>")
-fn answer(Request(method: "GET", path: ["users", name], ..)), do: http.json([name])
-fn answer(Request(method: "POST", path: ["users"], body:, ..)), do: http.text(body) with (status: 201)
-fn answer(_), do: http.status(404)
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: [], ..)), do: http.html("<h1>Hello</h1>")
+fn route(Request(method: "GET", path: ["users", name], ..)), do: http.json([name])
+fn route(Request(method: "POST", path: ["users"], body:, ..)), do: http.bytes(body, "text/plain") with (status: 201)
+fn route(_), do: http.status(404)
 
-fn main(), do: http.serve(8080, answer)
+fn main(), do: http.serve(8080, route)
 ```
 
 - A `Request` has `method`, `path`, `query`, `headers`, `body` and `peer`. A `Response` has `status`, `headers` and `body`.
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with` changes it.
-- `child HttpServer(8080, answer)` puts it under a supervisor. It accepts `call Port()` and `cast Close()`.
+- `child HttpServer(8080, route)` puts it under a supervisor. It accepts `call Port()` and `cast Close()`.
 - `http.websocket(socket -> spawn Guest(socket))` goes on as a WebSocket. See below.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not notice.
 - It speaks HTTP/1.1 and 1.0: connections stay open, several requests can come at once, and bodies can come in chunks.
@@ -247,9 +247,9 @@ server Guest(socket: Address[WebSocket]) do
   cast Received(text: String), do: socket |> actors.cast(Send("You said #{text}"))
 end
 
-fn answer(request: Request) Response
-fn answer(Request(path: ["chat"], ..)), do: http.websocket(socket -> spawn Guest(socket))
-fn answer(_), do: http.status(404)
+fn route(request: Request) Response
+fn route(Request(path: ["chat"], ..)), do: http.websocket(socket -> spawn Guest(socket))
+fn route(_), do: http.status(404)
 ```
 
 - `cast Close()` ends it, and so does the end of `Guest`: a crash is told as code 1011. If the other side goes, `Guest` ends too, unless it has `cast Down(who, reason)`.

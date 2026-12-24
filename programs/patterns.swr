@@ -13,9 +13,9 @@ struct Point do
   y: Int
 end
 
-fn answer(request: Request) String
-fn answer(Request(path: ["chat", name], ..) as request), do: "#{name} by #{request.method}"
-fn answer(Request(path:, ..)), do: "nothing at #{lists.length(path)}"
+fn route(request: Request) String
+fn route(Request(path: ["chat", name], ..) as request), do: "#{name} by #{request.method}"
+fn route(Request(path:, ..)), do: "nothing at #{lists.length(path)}"
 
 fn grown(shape: Shape) (Shape, Shape)
 fn grown(Circle(radius:) as old), do: (old, Circle(radius: radius * 2.0))
@@ -64,7 +64,7 @@ end
 
 fn main() do
   request = http.Request(method: "GET", path: ["chat", "ada"], query: {}, headers: {}, body: b"", peer: "me")
-  io.print(answer(request), answer(request with (path: ["x"])))
+  io.print(route(request), route(request with (path: ["x"])))
   io.print(grown(Circle(radius: 1.5)), grown(Square(side: 3.0)), grown(Square(side: 0.5)), grown(Dot))
   io.print(merged([1, 4, 5], [2, 3, 9]))
   io.print(pairs(["a", "b", "c", "d"]))

@@ -33,7 +33,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is a server like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
 - [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
 - [x] Language server: what a call takes while its arguments are typed, and a comment for every name of the library. Completion of `module.` works in files that are broken elsewhere
-- [x] HTTP server: `http.serve(port, answer)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 30,000 requests per second on one core, shared with the program that asked
+- [x] HTTP server: `http.serve(port, route)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 30,000 requests per second on one core, shared with the program that asked
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)

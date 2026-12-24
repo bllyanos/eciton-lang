@@ -19,31 +19,31 @@ struct User do
   age: Int
 end
 
-fn answer(request: Request) Response
-fn answer(Request(method: "GET", path: [], ..)), do: http.text("home")
-fn answer(Request(method: "GET", path: ["users", name], ..)), do: http.json(User(name:, age: strings.length(name)))
-fn answer(Request(method: "GET", path: ["old"], ..)), do: http.redirect("/users/ada")
-fn answer(Request(path: ["echo"], method:, query:, headers:, ..) as request) do
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: [], ..)), do: http.text("home")
+fn route(Request(method: "GET", path: ["users", name], ..)), do: http.json(User(name:, age: strings.length(name)))
+fn route(Request(method: "GET", path: ["old"], ..)), do: http.redirect("/users/ada")
+fn route(Request(path: ["echo"], method:, query:, headers:, ..) as request) do
   http.text("#{method} #{query} #{maps.get(headers, "x-one")} #{results.unwrap(http.body_text(request))}")
 end
 
-fn answer(Request(path: ["picture"], body:, ..)), do: http.bytes(b"\x89PNG" + body, "image/png")
-fn answer(Request(path: ["raw"], ..)), do: http.Response(body: b"\xff\x00")
+fn route(Request(path: ["picture"], body:, ..)), do: http.bytes(b"\x89PNG" + body, "image/png")
+fn route(Request(path: ["raw"], ..)), do: http.Response(body: b"\xff\x00")
 
-fn answer(Request(path: ["cookies"], ..)) do
+fn route(Request(path: ["cookies"], ..)) do
   http.html(http.escape("<b>\"&'")) with (headers: [("set-cookie", "a=1"), ("set-cookie", "b=2")])
 end
 
-fn answer(Request(path: ["empty"], ..)), do: http.status(204)
-fn answer(Request(path: ["slow"], ..)) do
+fn route(Request(path: ["empty"], ..)), do: http.status(204)
+fn route(Request(path: ["slow"], ..)) do
   time.sleep(50)
   http.text("slow")
 end
 
-fn answer(Request(path: ["crash"], ..)), do: panic("asked to")
-fn answer(Request(path: ["split"], ..)), do: http.text("") with (headers: [("x", "a\r\nb: c")])
-fn answer(Request(path: ["odd"], ..)), do: http.status(1000)
-fn answer(_), do: http.status(404)
+fn route(Request(path: ["crash"], ..)), do: panic("asked to")
+fn route(Request(path: ["split"], ..)), do: http.text("") with (headers: [("x", "a\r\nb: c")])
+fn route(Request(path: ["odd"], ..)), do: http.status(1000)
+fn route(_), do: http.status(404)
 
 # Sends bytes as they are, and keeps what comes back.
 server Visitor(socket: Address[Socket]) do
@@ -94,7 +94,7 @@ fn get(path: String) String, do: "GET #{path} HTTP/1.1\r\nhost: h\r\n\r\n"
 
 supervisor App do
   restart one
-  child HttpServer(0, answer) as servers("web")
+  child HttpServer(0, route) as servers("web")
 end
 
 fn main() do

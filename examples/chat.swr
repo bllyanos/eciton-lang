@@ -45,10 +45,10 @@ fn enter(guest: Address[Guest], name: String) Address[Room] do
     |> actors.cast(Say("#{name} is here"))
 end
 
-fn answer(request: Request) Response
-fn answer(Request(path: [], ..)), do: http.html(PAGE)
-fn answer(Request(path: ["chat", name], ..)), do: http.websocket(socket -> spawn Guest(socket, name))
-fn answer(_), do: http.status(404)
+fn route(request: Request) Response
+fn route(Request(path: [], ..)), do: http.html(PAGE)
+fn route(Request(path: ["chat", name], ..)), do: http.websocket(socket -> spawn Guest(socket, name))
+fn route(_), do: http.status(404)
 
 PAGE = """
   <!doctype html>
@@ -66,7 +66,7 @@ PAGE = """
 supervisor App do
   restart one
   child Room() as rooms("lobby")
-  child HttpServer(8080, answer)
+  child HttpServer(8080, route)
 end
 
 fn main() do

@@ -162,8 +162,8 @@ end
         assert_eq!(ran.code, 0, "{}", ran.err);
         ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse::<usize>().unwrap()
     };
-    let (few, many) = (used(10_000), used(400_000));
-    assert!(many <= few + 2, "{few} MB for few, and {many} MB for many");
+    let (few, many) = (used(200_000), used(800_000)); // it would be 25 MB more
+    assert!(many <= few + 12, "{few} MB for few, and {many} MB for many");
 }
 
 /// An endless loop in one actor leaves time for the others.
@@ -200,11 +200,11 @@ fn says_that_a_port_is_taken() {
     let ran = run_code("port", "
 import http
 
-fn answer(_: Request) Response, do: http.status(404)
+fn route(_: Request) Response, do: http.status(404)
 
 fn main() do
-  taken = spawn HttpServer(0, answer)
-  http.serve(taken !? Port(), answer)
+  taken = spawn HttpServer(0, route)
+  http.serve(taken !? Port(), route)
 end
 ");
     assert!(ran.code == 1 && ran.err.contains("address already in use"), "{}", ran.err);

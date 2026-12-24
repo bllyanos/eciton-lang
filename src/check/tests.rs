@@ -35,7 +35,7 @@ fn finds_mistakes() {
         ("io.print([1, 2] |> lists.map(x -> strings.from(x)) |> lists.join(\", \"))", fine),
         ("f = x -> x + 1\n io.print(f(2))", fine),
         ("a = true\n f = match 1 do\n n when a -> x -> x + n\n _ -> x -> x\n end\n io.print(f(2))", fine),
-        ("total = 0\n for x in [1] do\n total = total + x\n end\n io.print(total)", "`total` has a value outside this block"),
+        ("total = 0\n for x in [1] do\n total = total + x\n io.print(total)\n end\n io.print(total)", fine),
         ("x = 1\n x = x + 1\n io.print(x)", fine),
         ("files.open(\"a\")", "this can fail, and nobody looks at the result"),
         ("_ = files.open(\"a\")", fine),
@@ -279,4 +279,13 @@ fn asks_for_imports() {
     // The own type wins, and nothing of the library is needed.
     assert_eq!(found("struct Request do\n n: Int\nend\nfn main() do\n panic(Request(n: 1).n)\nend\n"), none);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn hides_names_in_blocks() {
+    let server = |body: &str| format!("server Counter() do\n state count: Int = 0\n call Get() Int do\n {body}\n count\n end\nend\nfn main() do\n io.print(spawn Counter() !? Get())\nend\n");
+    assert_eq!(mistakes_in("hides-loop", &server("for count in [1] do\n io.print(count)\n end")), []);
+    assert_eq!(mistakes_in("hides-arm", &server("match Some(1) do\n Some(count) -> io.print(count)\n None -> io.print(0)\n end")), []);
+    let found = mistakes_in("hides-state", &server("count = 1"));
+    assert!(found.len() == 1 && found[0].error.message.starts_with("state is never reassigned"), "{found:?}");
 }

@@ -110,7 +110,7 @@ To choose from:
 - **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **The color of swarm is sage green** (`#64906c`, on dark `#a3c4a4`). In charts Go has its own light blue, Elixir purple and Rust orange.
 - **One Rust program.** No JSON between the stages, and no second process.
-- **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value in the same block.
+- **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.
 
 ## Numbers
 

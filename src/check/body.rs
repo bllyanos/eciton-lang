@@ -9,6 +9,7 @@ pub struct Body {
     pub actor: Option<Ref<Actor>>, // the server whose handler this is
     pub around: Option<Ref<Actor>>, // the supervisor
     pub scopes: Vec<HashMap<Str, Ref<Var>>>,
+    hiding: Vec<Ref<Var>>, // names that mean something else outside of their block
     /// What `return` and `?` give back in a function without a name.
     pub lambda: Option<Ty>,
     pub loops: Vec<bool>, // whether each loop around has a break
@@ -18,7 +19,7 @@ pub struct Body {
 
 impl Body {
     pub fn new(f: Ref<Func>) -> Body {
-        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], lambda: None, loops: vec![], open: vec![], later: vec![] }
+        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], hiding: vec![], lambda: None, loops: vec![], open: vec![], later: vec![] }
     }
 
     pub fn find(&self, name: &str) -> Option<Ref<Var>> {
@@ -280,17 +281,16 @@ impl Checker {
             self.warn_unused(old);
             return v;
         }
-        if self.b.scopes.iter().rev().skip(1).any(|s| s.contains_key(name)) {
-            self.report(loc, format!("`{name}` has a value outside this block. A new one in here would hide it and be gone at the end of the block, so it needs a name of its own"));
-        }
-        if let Some(OfActor::State(_)) = self.of_actor(name) {
-            self.report(loc, format!("state is never reassigned in swarm: write `next {name} = ...`"));
-        }
+        if self.b.scopes.iter().rev().skip(1).any(|s| s.contains_key(name)) { self.b.hiding.push(v) }
         v
     }
 
     fn warn_unused(&mut self, v: Ref<Var>) {
         if !v.used.get() && !v.name.starts_with('_') && !v.ty.is(Head::Invalid) {
+            if self.b.hiding.contains(&v) {
+                self.warn(v.loc, format!("this `{}` is never used, and is gone at the end of its block. The one outside keeps its value", v.name));
+                return;
+            }
             self.warn(v.loc, format!("`{}` is never used. If that is meant, write _ or start the name with it", v.name));
         }
     }
@@ -305,6 +305,12 @@ impl Checker {
 
     pub fn let_be(&mut self, l: &'static syntax::Let, loc: Loc) -> Expr {
         let made = |kind| Expr { loc, ty: basic(Head::Unit), kind };
+        // A new name that hides the state would look like a change of it, and do nothing.
+        for name in &l.names {
+            if self.b.find(name).is_none() && matches!(self.of_actor(name), Some(OfActor::State(_))) {
+                self.report(loc, format!("state is never reassigned in swarm: write `next {name} = ...`"));
+            }
+        }
         if let Some(p) = &l.pattern {
             let value = self.value(l.value, None);
             value.ty.fix();

@@ -135,6 +135,17 @@ pub fn peer(fd: RawFd) -> String {
     stream(fd, |s| s.peer_addr().map_or(String::new(), |a| std::net::SocketAddr::new(a.ip().to_canonical(), a.port()).to_string()))
 }
 
+/// Says that nothing more will be sent.
+pub fn say_end(fd: RawFd) {
+    stream(fd, |s| s.shutdown(std::net::Shutdown::Write).ok());
+}
+
+/// Whoever does not take what is sent to them for a minute is gone.
+pub fn give_up_on_silence(fd: RawFd) {
+    let ms: libc::c_int = 60_000;
+    unsafe { libc::setsockopt(fd, libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, (&raw const ms).cast(), size_of_val(&ms) as u32) };
+}
+
 pub enum Read {
     Some(Vec<u8>),
     Later,

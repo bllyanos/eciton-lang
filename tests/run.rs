@@ -61,6 +61,7 @@ programs! {
     anagram "examples/anagram.swr" 0
     accounts "examples/accounts.swr" 0
     tcp "programs/tcp.swr" 0
+    http "programs/http.swr" 0
 }
 
 #[test]
@@ -152,6 +153,19 @@ fn main() do
 end
 ");
     assert_eq!((ran.code, ran.out.as_str()), (0, "still here\n"), "{}", ran.err);
+}
+
+#[test]
+fn says_that_a_port_is_taken() {
+    let ran = run_code("port", "
+fn answer(_: Request) Response, do: http.status(404)
+
+fn main() do
+  taken = spawn HttpServer(0, answer)
+  http.serve(taken !? Port(), answer)
+end
+");
+    assert!(ran.code == 1 && ran.err.contains("address already in use"), "{}", ran.err);
 }
 
 #[test]

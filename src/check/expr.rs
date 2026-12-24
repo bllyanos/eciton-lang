@@ -414,8 +414,6 @@ impl Checker {
             (Head::Invalid | Head::Never, _) => return object,
             (Head::Address(_), "name") => basic(Head::Text),
             (Head::Address(_), _) => return self.report(loc, "an address has nothing but a `name`"),
-            (Head::Response, "status") => basic(Head::Int),
-            (Head::Response, "url" | "body") => basic(Head::Text),
             (Head::Def(def), _) => match def.shared.all().iter().find(|f| f.name == name) {
                 Some(f) => {
                     let ty = f.ty.fill(&def.params, &t.args);

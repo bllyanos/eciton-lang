@@ -1,0 +1,95 @@
+200 home true
+200 {"name":"ada","age":3} true
+404
+--- all at once, over: false
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: keep-alive
+
+slowHTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: keep-alive
+
+homeHTTP/1.1 200 OK
+set-cookie: a=1
+set-cookie: b=2
+content-type: text/plain; charset=utf-8
+content-length: 25
+connection: keep-alive
+
+HTTP/1.1 204 No Content
+connection: keep-alive
+
+
+--- in pieces, over: false
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 44
+connection: keep-alive
+
+POST {"a": "1", "b": "x y"} Some("1") héllo
+--- chunked, over: false
+HTTP/1.1 100 Continue
+
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 17
+connection: keep-alive
+
+PUT {} None hello
+--- goes on after a crash, over: false
+HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: keep-alive
+
+Internal Server ErrorHTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: keep-alive
+
+Internal Server ErrorHTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+content-length: 21
+connection: keep-alive
+
+Internal Server ErrorHTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: keep-alive
+
+home
+--- says when it is done, over: true
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: close
+
+home
+--- old, over: true
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: close
+
+home
+--- nonsense, over: true
+HTTP/1.1 400 Bad Request
+content-type: text/plain; charset=utf-8
+content-length: 46
+connection: close
+
+the first line has to be like `GET / HTTP/1.1`
+--- two lengths, over: true
+HTTP/1.1 400 Bad Request
+content-type: text/plain; charset=utf-8
+content-length: 42
+connection: close
+
+the length of the body is said in two ways
+--- errors
+[HttpRequest crashed: asked to. Stopped] http.swr:26
+[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.swr:27
+[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.swr:28

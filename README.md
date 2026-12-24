@@ -149,6 +149,32 @@ end
 
 A longer example is in `programs/tcp.swr`.
 
+### HTTP
+
+A web server is one function from a `Request` to a `Response`. There is no router: every
+address is a version of that function, and the pattern takes it apart.
+
+```swarm
+fn answer(request: Request) Response
+fn answer(Request(method: "GET", path: [], ..)), do: http.html("<h1>Hello</h1>")
+fn answer(Request(method: "GET", path: ["users", name], ..)), do: http.json([name])
+fn answer(Request(method: "POST", path: ["users"], body:, ..)), do: http.text(body) with (status: 201)
+fn answer(_), do: http.status(404)
+
+fn main(), do: http.serve(8080, answer)
+```
+
+- A `Request` has `method`, `path`, `query`, `headers`, `body` and `peer`. A `Response` has `status`, `headers` and `body`.
+- `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with` changes it.
+- `child HttpServer(8080, answer)` puts it under a supervisor. It accepts `call Port()` and `cast Close()`.
+- Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not notice.
+- It speaks HTTP/1.1 and 1.0: connections stay open, several requests can come at once, and bodies can come in chunks.
+- Headers can have 64 KB and a body 10 MB. Whoever is silent for a minute is cut off.
+- Bodies are text. One that is no UTF-8 gets a 415, so pictures cannot be sent or taken yet.
+- TLS, compression and HTTP/2 are for a proxy in front, like Caddy or nginx.
+
+`examples/web.swr` is a small service with JSON.
+
 ### JSON and YAML
 
 Both give the same type, `Json`, so a program looks into them in the same way. Every value
@@ -208,4 +234,4 @@ end
 - A function of the library, like `sort` on a very long list, is not interrupted halfway, and keeps its thread for so long.
 - `extern fn`: calling C.
 - A program as a file of its own: it is compiled each time it runs.
-- `http_get` uses the `curl` program and needs full addresses. Only the actor that asked waits for it.
+- `http.get` uses the `curl` program and needs full addresses. Only the actor that asked waits for it.

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 ## Now
 
@@ -26,23 +26,25 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `trait` and `impl`: functions that many types have, called as `Shape.area(x)`, in PL Studio, the spec and here
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
 - [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
+- [x] HTTP server: `http.serve(port, answer)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 30,000 requests per second on one core, shared with the program that asked
 - [x] All Go code removed (`19734e9`)
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-56 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+63 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
 
-- [ ] HTTP server in swarm, on top of `tcp`
+- [ ] `Bytes`: data that is no text, for files, `tcp` and HTTP. Pictures and uploads need it
+- [ ] HTTP: answers in pieces (server-sent events), WebSocket, sending more than a GET
 - [ ] `tcp`: whole lines instead of pieces, bytes that are no text, TLS, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
 - [ ] Reading JSON right into a type of the program, like `user: Result[User, String] = json.read(text)`
-- [ ] The spec does not know `json`, `yaml` and `tcp` yet. They have to get into PL Studio
+- [ ] The spec does not know `json`, `yaml`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
 - [ ] Measure several threads on several real cores (`programs/parallel.swr`). So far everything ran on one core only, also with `--threads=8`
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
@@ -61,7 +63,7 @@ To choose from:
 - All mailboxes share one lock. Programs that mostly send messages gain little from more cores.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
-- `http_get` needs the `curl` program and full addresses.
+- `http.get` needs the `curl` program and full addresses.
 - One expression with 100,000 terms takes about 5 s and 1.1 GB to compile.
 - The script that made `tests/oracle.json` is not in this repository, so the file cannot be made again without writing it anew.
 
@@ -80,6 +82,8 @@ To choose from:
 - **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.
 - **Comments in `##` describe what follows**, as the spec says. Editors show those and no others.
 - **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
+- **The HTTP server stops at the protocol.** Reading requests safely belongs into the library, as everybody gets it wrong in another way. Routes are patterns of a function. Sessions, templates and the like are for packages, and TLS and HTTP/2 for a proxy.
+- **HTTP is read strictly**, so what could be read in two ways is refused. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value in the same block.
 

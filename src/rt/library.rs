@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{data, json, list, map, net, text, world, yaml};
+use crate::rt::{data, http, json, list, map, net, text, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -319,6 +319,26 @@ fn texts<'a>(parts: impl Iterator<Item = &'a str>, t: i64) -> i64 {
     list::make(t as usize, &parts.map(text::make).collect::<Vec<_>>())
 }
 
+fn map_of(all: &[(String, String)], t: usize) -> i64 {
+    all.iter().fold(map::empty(t, all.len()), |m, (k, v)| map::put(m, text::make(k), text::make(v)))
+}
+
+/// A list of pairs of texts.
+fn pairs(all: &[(String, String)], t: usize) -> i64 {
+    let pair = list::item_type(t) as i64;
+    list::make(t, &all.iter().map(|(a, b)| {
+        let w = make(2, pair, 0);
+        set(w, 0, text::make(a));
+        set(w, 1, text::make(b));
+        w
+    }).collect::<Vec<_>>())
+}
+
+/// The headers of a response that a program made.
+fn headers_of(response: i64) -> Vec<(&'static str, &'static str)> {
+    list::items(word(response, 1)).iter().map(|p| (text::str(word(*p, 0)), text::str(word(*p, 1)))).collect()
+}
+
 /// Reads a text and makes a Result of it.
 fn parsed(s: i64, r: i64, make: impl Fn(&str, usize) -> Result<i64, String>) -> i64 {
     let s = text::str(s);
@@ -532,18 +552,46 @@ library! {
     "alive" (who, _, _, _, _) { actors::alive(who) as i64 }
     "name" (who, _, _, _, _) { keep(word(who, 2)) }
 
-    "http_get" (url, _, _, r, _) {
+    "http_fetch" (url, _, _, r, _) {
         let s = text::str(url);
         if !s.starts_with("http://") && !s.starts_with("https://") {
             crash(format!("cannot fetch {s}: it has to start with http:// or https://"))
         }
-        let (status, body) = or_crash(actors::fetch(s));
-        let w = make(3, r, 0);
-        set(w, 0, status);
-        set(w, 1, keep(url));
-        set(w, 2, text::make(&body));
+        let page = or_crash(actors::fetch(s));
+        let w = make(4, r, 0);
+        set(w, 0, page.status);
+        set(w, 1, pairs(&page.headers, shapes(r as usize)[0].fields[1].1));
+        set(w, 2, text::make(&page.body));
+        set(w, 3, text::make(&page.url));
         w
     }
+    "http_phrase" (status, _, _, _, _) { text::make(u16::try_from(status).map_or("", http::phrase)) }
+    "http_begin" (fd, _, _, _, _) { actors::begin_http(fd as i32); 0 }
+    "http_read" (fd, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        option(actors::read_request(fd as i32).map(|q| {
+            let field = |i: usize| shapes(t)[0].fields[i].1;
+            let peer = net::peer(fd as i32);
+            let w = make(6, t as i64, 0);
+            set(w, 0, text::make(&q.method));
+            set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
+            set(w, 2, map_of(&q.query, field(2)));
+            set(w, 3, map_of(&q.headers, field(3)));
+            set(w, 4, text::make(&q.body));
+            set(w, 5, text::make(&peer));
+            w
+        }), r)
+    }
+    "http_check" (response, _, _, _, _) {
+        if let Some(why) = http::mistake(word(response, 0), &headers_of(response)) { crash(why) }
+        0
+    }
+    "http_write" (fd, response, _, _, _) {
+        let is_there = actors::write_response(fd as i32, word(response, 0) as u16, &headers_of(response), text::str(word(response, 2)));
+        if !is_there { actors::hang_up() }
+        0
+    }
+    "http_is_stale" (fd, _, _, _, _) { actors::is_stale(fd as i32) as i64 }
     "tcp_bind" (port, _, _, _, _) { or_crash(net::bind(port)) as i64 }
     "tcp_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32).map(i64::from), r) }
     "tcp_dial" (host, port, _, r, _) { result(actors::dial(text::str(host), port).map(i64::from), r) }

@@ -204,11 +204,6 @@ impl Lowerer {
                 let parts = [Head::Address(None), Head::Text].map(|h| self.full(basic(h)));
                 shapes("Down", vec![shape("Down", &parts)])
             }
-            Head::Response => {
-                let (int, text) = (self.full(basic(Head::Int)), self.full(basic(Head::Text)));
-                let fields = [("status", int), ("url", text), ("body", text)].map(|(n, t)| (n.to_string(), t)).into();
-                Form::Shapes { name: "Response".into(), is_struct: true, shapes: vec![Shape { name: "Response".into(), fields }] }
-            }
             Head::Def(def) => {
                 let mut fields = |s: &check::Shape| s.fields.iter().map(|f| (f.name.to_string(), self.full(f.ty.fill(&def.params, &t.args)))).collect();
                 if def.is_new() {
@@ -556,7 +551,6 @@ impl Lowerer {
                 let object = self.part(object);
                 match t.head {
                     Head::Address(_) => Op::Runtime("name", vec![*object]),
-                    Head::Response => Op::Get(object, vec![["status", "url", "body"].iter().position(|n| n == name).unwrap()]),
                     Head::Def(def) if def.is_new() => Op::Same(object),
                     _ => Op::Get(object, t.def().unwrap().shapes.all().iter().map(|s| position(s, name)).collect()),
                 }

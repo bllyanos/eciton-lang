@@ -226,7 +226,7 @@ fn finds_traits_in_other_files() {
 #[test]
 fn accepts_the_examples() {
     let project = |root: &str, name: &str, main: String, tests| Project { root: root.into(), name: name.into(), main: Some(main), tests, ..Default::default() };
-    for name in ["values", "data_types", "control_flow", "health_check", "user_service", "crashes"] {
+    for name in ["values", "data_types", "control_flow", "health_check", "user_service", "crashes", "web"] {
         match check(&project("examples", name, format!("{name}.swr"), vec![])) {
             Ok(p) => assert_eq!(p.warnings, [], "{name}"),
             Err(e) => panic!("{name}: {e:?}"),

@@ -101,17 +101,36 @@ pub fn forget(i: i64) {
     *opened(i).file.lock().unwrap() = None;
 }
 
+/// A page: its status, headers and text, and where it was in the end.
+pub struct Page {
+    pub status: i64,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+    pub url: String,
+}
+
+/// Takes apart what curl writes: the headers of every step, the page, and a line about it.
+fn page(out: &[u8]) -> Option<Page> {
+    let end = out.iter().rposition(|b| *b == b'\n')?;
+    let about = String::from_utf8_lossy(&out[end + 1..]);
+    let mut about = about.splitn(3, ' ');
+    let status = about.next()?.parse().ok()?;
+    let (heads, body) = out[..end].split_at_checked(about.next()?.parse().ok()?)?;
+    let heads = String::from_utf8_lossy(heads);
+    let last = heads.trim_end().rsplit("\r\n\r\n").next()?;
+    let headers = last.lines().filter_map(|l| l.split_once(':')).map(|(n, v)| (n.to_ascii_lowercase(), v.trim().into())).collect();
+    Some(Page { status, headers, body: String::from_utf8_lossy(body).into(), url: about.next()?.into() })
+}
+
 /// Fetches a page with curl, which knows everything about certificates. This runs
 /// on a thread of its own, so the actors go on.
-pub fn fetch(url: &str) -> Failing<(i64, String)> {
+pub fn fetch(url: &str) -> Failing<Page> {
     let out = Command::new("curl")
-        .args(["-sSL", "--max-time", "30", "--proto", "=http,https", "-w", "\n%{http_code}", "--", url])
+        .args(["-sSLi", "--max-time", "30", "--proto", "=http,https", "-w", "\n%{http_code} %{size_header} %{url_effective}", "--", url])
         .output().map_err(|e| format!("cannot start curl: {e}"))?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr);
         return Err(format!("cannot fetch {url}: {}", why.trim().trim_start_matches("curl: ")));
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (body, status) = text.rsplit_once('\n').ok_or("curl gave no answer")?;
-    Ok((status.parse().map_err(|_| "curl gave no answer")?, body.into()))
+    page(&out.stdout).ok_or("curl gave no answer".into())
 }

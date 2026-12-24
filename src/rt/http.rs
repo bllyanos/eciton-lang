@@ -1,0 +1,485 @@
+//! HTTP/1.1, the side of the server: bytes in, requests out, and back. This is strict on
+//! purpose. What two programs could read in two ways, like a length that is said twice,
+//! lets somebody hide a request in another one, so it is refused.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const MOST_BODY: usize = 10_000_000;
+const MOST_HEAD: usize = 64 * 1024;
+const MOST_HEADERS: usize = 100;
+/// A chunk says how long it is, and may say more, which nobody reads.
+const MOST_SIZE_LINE: usize = 1024;
+
+#[derive(Debug, PartialEq)]
+pub struct Request {
+    pub method: String,
+    pub path: Vec<String>,
+    pub query: Vec<(String, String)>,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+/// Why a request is not taken: the status, and a sentence for whoever sent it.
+#[derive(Debug, PartialEq)]
+pub struct Refusal(pub u16, pub &'static str);
+
+type Res<T> = Result<T, Refusal>;
+
+enum Stage {
+    Head,
+    /// So many bytes are the body.
+    Body(usize),
+    /// The next chunk, or the end of them.
+    Size,
+    Chunk(usize),
+    /// Lines after the last chunk. Nobody reads them.
+    Trailer,
+}
+
+/// What one connection sent so far, and what has to be known for the answer.
+pub struct Reader {
+    came: Vec<u8>,
+    seen: usize, // where the search for the end of a line or head goes on
+    stage: Stage,
+    head: Option<Request>,
+    body: Vec<u8>,
+    most: usize,
+    greets: bool, // it waits for a word before it sends the body
+    is_head: bool, // the answer has no body
+    stays: bool,
+    has_news: bool,
+    checks: u32, // how often somebody looked since this request began
+    pub is_over: bool,
+}
+
+fn bad<T>(why: &'static str) -> Res<T> {
+    Err(Refusal(400, why))
+}
+
+fn find(all: &[u8], what: &[u8], from: usize) -> Option<usize> {
+    all[from..].windows(what.len()).position(|w| w == what).map(|i| i + from)
+}
+
+/// The characters that names of methods and headers are made of.
+fn is_token(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+fn is_plain(s: &str) -> bool {
+    s.chars().all(|c| c == '\t' || !c.is_control())
+}
+
+/// Turns `%20` into what it stands for, and in a query `+` into a space.
+fn decoded(s: &str, is_query: bool) -> Res<String> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut all = s.bytes();
+    while let Some(b) = all.next() {
+        out.push(match b {
+            b'%' => {
+                let mut digit = || all.next().and_then(|b| (b as char).to_digit(16));
+                match (digit(), digit()) {
+                    (Some(a), Some(b)) => (a * 16 + b) as u8,
+                    _ => return bad("a % in the address needs two digits after it"),
+                }
+            }
+            b'+' if is_query => b' ',
+            b => b,
+        });
+    }
+    String::from_utf8(out).or_else(|_| bad("the address is no text in UTF-8"))
+}
+
+fn path_of(s: &str) -> Res<Vec<String>> {
+    let parts = s.split('/').filter(|p| !p.is_empty()).map(|p| decoded(p, false)).collect::<Res<Vec<_>>>()?;
+    // Nobody has to think of these when a part becomes the name of a file.
+    if parts.iter().any(|p| p.split(['/', '\\']).any(|p| p == ".." || p == ".") || p.contains('\0')) { return bad("the address leads out of itself") }
+    Ok(parts)
+}
+
+fn query_of(s: &str) -> Res<Vec<(String, String)>> {
+    s.split('&').filter(|p| !p.is_empty()).map(|p| {
+        let (name, value) = p.split_once('=').unwrap_or((p, ""));
+        Ok((decoded(name, true)?, decoded(value, true)?))
+    }).collect()
+}
+
+impl Reader {
+    /// Bodies may have at most so many bytes.
+    pub fn new(most: usize) -> Self {
+        Reader {
+            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], most, greets: false, is_head: false, stays: true,
+            has_news: true, checks: 0, is_over: false,
+        }
+    }
+
+    pub fn add(&mut self, data: &[u8]) {
+        self.has_news = true;
+        if !self.is_over { self.came.extend(data) }
+    }
+
+    /// The next request, if all of it is there.
+    pub fn next(&mut self) -> Res<Option<Request>> {
+        if self.is_over { return Ok(None) }
+        let found = self.step();
+        if found.is_err() { self.stays = false }
+        found
+    }
+
+    fn step(&mut self) -> Res<Option<Request>> {
+        loop {
+            match self.stage {
+                Stage::Head => {
+                    // Some send an empty line after a body.
+                    while self.came.starts_with(b"\r\n") {
+                        self.came.drain(..2);
+                        self.seen = 0;
+                    }
+                    let end = find(&self.came, b"\r\n\r\n", self.seen);
+                    if end.unwrap_or(self.came.len()) > MOST_HEAD { return Err(Refusal(431, "the headers are too long")) }
+                    let Some(end) = end else {
+                        self.seen = self.came.len().saturating_sub(3);
+                        return Ok(None);
+                    };
+                    let head: Vec<u8> = self.came.drain(..end + 4).collect();
+                    self.seen = 0;
+                    self.begin(&head[..end])?;
+                }
+                Stage::Body(n) => {
+                    if self.came.len() < n { return Ok(None) }
+                    self.body = self.came.drain(..n).collect();
+                    return self.done();
+                }
+                Stage::Size => {
+                    let Some(line) = self.line()? else { return Ok(None) };
+                    let digits = line.split(';').next().unwrap().trim_end_matches([' ', '\t']);
+                    if digits.is_empty() || digits.len() > 15 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) { return bad("a chunk does not say how long it is") }
+                    let n = usize::from_str_radix(digits, 16).unwrap();
+                    if n > self.most - self.body.len() { return Err(Refusal(413, "the body is too long")) }
+                    self.stage = if n == 0 { Stage::Trailer } else { Stage::Chunk(n) };
+                }
+                Stage::Chunk(n) => {
+                    if self.came.len() < n + 2 { return Ok(None) }
+                    if &self.came[n..n + 2] != b"\r\n" { return bad("a chunk is longer than it says") }
+                    self.body.extend(&self.came[..n]);
+                    self.came.drain(..n + 2);
+                    self.stage = Stage::Size;
+                }
+                Stage::Trailer => match self.line()? {
+                    None => return Ok(None),
+                    Some(line) if line.is_empty() => return self.done(),
+                    Some(_) => {}
+                },
+            }
+        }
+    }
+
+    fn line(&mut self) -> Res<Option<String>> {
+        let end = find(&self.came, b"\r\n", self.seen);
+        if end.unwrap_or(self.came.len()) > MOST_SIZE_LINE { return bad("a line between the chunks is too long") }
+        let Some(end) = end else {
+            self.seen = self.came.len().saturating_sub(1);
+            return Ok(None);
+        };
+        self.seen = 0;
+        let line = self.came.drain(..end + 2).take(end).collect();
+        String::from_utf8(line).map(Some).or_else(|_| bad("a line between the chunks is no text"))
+    }
+
+    fn done(&mut self) -> Res<Option<Request>> {
+        self.stage = Stage::Head;
+        self.checks = 0;
+        self.greets = false;
+        let body = String::from_utf8(std::mem::take(&mut self.body)).map_err(|_| Refusal(415, "the body is no text in UTF-8"))?;
+        Ok(self.head.take().map(|head| Request { body, ..head }))
+    }
+
+    /// Reads the first line and the headers.
+    fn begin(&mut self, head: &[u8]) -> Res<()> {
+        self.is_head = false;
+        self.stays = false;
+        let Ok(head) = std::str::from_utf8(head) else { return bad("the headers are no text in UTF-8") };
+        let mut lines = head.split("\r\n");
+        let first: Vec<&str> = lines.next().unwrap().split(' ').collect();
+        let [method, target, version] = first[..] else { return bad("the first line has to be like `GET / HTTP/1.1`") };
+        if !is_token(method) { return bad("the first line has to be like `GET / HTTP/1.1`") }
+        let is_old = match version {
+            "HTTP/1.1" => false,
+            "HTTP/1.0" => true,
+            v if v.starts_with("HTTP/") => return Err(Refusal(505, "only HTTP/1.1 and HTTP/1.0 are spoken here")),
+            _ => return bad("the first line has to be like `GET / HTTP/1.1`"),
+        };
+        self.is_head = method == "HEAD";
+
+        let mut headers: Vec<(String, String)> = vec![];
+        for (i, line) in lines.enumerate() {
+            if i == MOST_HEADERS { return Err(Refusal(431, "there are too many headers")) }
+            let Some((name, value)) = line.split_once(':') else { return bad("a header needs a `:`") };
+            let value = value.trim_matches([' ', '\t']);
+            if !is_token(name) || !is_plain(value) { return bad("a header has a character that cannot be there") }
+            let name = name.to_ascii_lowercase();
+            match headers.iter_mut().find(|h| h.0 == name) {
+                Some(_) if ["host", "content-length", "transfer-encoding"].contains(&&*name) => return bad("a header is there twice"),
+                Some((_, all)) => {
+                    all.push_str(if name == "cookie" { "; " } else { ", " });
+                    all.push_str(value);
+                }
+                None => headers.push((name, value.into())),
+            }
+        }
+        let header = |name: &str| headers.iter().find(|h| h.0 == name).map(|h| h.1.as_str());
+        let says = |name: &str, what: &str| header(name).is_some_and(|v| v.split(',').any(|v| v.trim().eq_ignore_ascii_case(what)));
+        if !is_old && header("host").is_none() { return bad("the header `host` is missing") }
+
+        let stage = match (header("transfer-encoding"), header("content-length")) {
+            (Some(_), Some(_)) => return bad("the length of the body is said in two ways"),
+            (Some(_), _) if is_old => return bad("HTTP/1.0 has no `transfer-encoding`"),
+            (Some(how), _) if how.eq_ignore_ascii_case("chunked") => Stage::Size,
+            (Some(_), _) => return Err(Refusal(501, "a body can only be `chunked`")),
+            (None, Some(n)) => {
+                if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) { return bad("`content-length` has to be a number") }
+                match n.parse() {
+                    Ok(n) if n <= self.most => Stage::Body(n),
+                    _ => return Err(Refusal(413, "the body is too long")),
+                }
+            }
+            (None, None) => Stage::Body(0),
+        };
+
+        // Proxies are sent the whole address.
+        let target = match target.split_once("://") {
+            Some((how, rest)) if how.eq_ignore_ascii_case("http") || how.eq_ignore_ascii_case("https") => rest.find(['/', '?']).map_or("/", |i| &rest[i..]),
+            _ => target,
+        };
+        if !target.starts_with(['/', '?']) && !(target == "*" && method == "OPTIONS") { return bad("the address has to begin with a `/`") }
+        if target.contains('#') || !is_plain(target) { return bad("the address has a character that cannot be there") }
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let (path, query) = (if path == "*" { vec![] } else { path_of(path)? }, query_of(query)?);
+
+        self.greets = !is_old && says("expect", "100-continue") && !matches!(stage, Stage::Body(0));
+        self.stays = if is_old { says("connection", "keep-alive") } else { !says("connection", "close") };
+        self.head = Some(Request { method: method.into(), path, query, headers, body: String::new() });
+        self.stage = stage;
+        Ok(())
+    }
+
+    /// Whether the other side waits to hear that its body is welcome. True only once.
+    pub fn take_greeting(&mut self) -> bool {
+        std::mem::take(&mut self.greets) && self.came.is_empty()
+    }
+
+    /// The answer to the last request, as bytes. After it, `is_over` says whether the
+    /// connection has to be closed.
+    pub fn answer(&mut self, status: u16, headers: &[(&str, &str)], body: &str) -> Vec<u8> {
+        self.has_news = true;
+        self.is_over = !self.stays;
+        let has = |name: &str| headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
+        let mut out = format!("HTTP/1.1 {status} {}\r\n", phrase(status));
+        for (name, value) in headers {
+            if !is_own(name) { out += &format!("{name}: {value}\r\n") }
+        }
+        let has_body = !matches!(status, 204 | 304);
+        if has_body && !body.is_empty() && !has("content-type") { out += "content-type: text/plain; charset=utf-8\r\n" }
+        if has_body { out += &format!("content-length: {}\r\n", body.len()) }
+        if !has("date") { out += &format!("date: {}\r\n", date(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))) }
+        // The old version closes unless somebody says so.
+        out += if self.is_over { "connection: close\r\n\r\n" } else { "connection: keep-alive\r\n\r\n" };
+        if has_body && !self.is_head { out += body }
+        out.into_bytes()
+    }
+
+    /// Somebody looks now and then. Whether this connection only takes up room: it is
+    /// silent, or a request takes ages to arrive.
+    pub fn is_stale(&mut self) -> bool {
+        let is_silent = !std::mem::take(&mut self.has_news);
+        let has_begun = self.head.is_some() || !self.came.is_empty();
+        self.checks = if has_begun || self.is_over { self.checks + 1 } else { 0 };
+        is_silent || self.checks > if self.head.is_some() { 10 } else { 1 }
+    }
+}
+
+/// Headers that only the server can know. What a program says about them is left out.
+fn is_own(name: &str) -> bool {
+    ["content-length", "transfer-encoding", "connection"].iter().any(|n| name.eq_ignore_ascii_case(n))
+}
+
+/// What is wrong with an answer that a program made.
+pub fn mistake(status: i64, headers: &[(&str, &str)]) -> Option<String> {
+    if !(200..=599).contains(&status) { return Some(format!("the status of a response goes from 200 to 599, and this is {status}")) }
+    headers.iter().find_map(|(name, value)| {
+        if !is_token(name) { return Some(format!("`{}` cannot be the name of a header", name.escape_debug())) }
+        // A new line would begin another header, or another answer.
+        (!is_plain(value)).then(|| format!("the header `{name}` has a character that cannot be there: `{}`", value.escape_debug()))
+    })
+}
+
+pub fn phrase(status: u16) -> &'static str {
+    match status {
+        200 => "OK", 201 => "Created", 202 => "Accepted", 204 => "No Content", 206 => "Partial Content",
+        301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified", 307 => "Temporary Redirect", 308 => "Permanent Redirect",
+        400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 406 => "Not Acceptable",
+        408 => "Request Timeout", 409 => "Conflict", 410 => "Gone", 412 => "Precondition Failed", 413 => "Content Too Large", 415 => "Unsupported Media Type",
+        418 => "I'm a teapot", 422 => "Unprocessable Content", 429 => "Too Many Requests", 431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error", 501 => "Not Implemented", 502 => "Bad Gateway", 503 => "Service Unavailable", 504 => "Gateway Timeout",
+        505 => "HTTP Version Not Supported",
+        _ => "",
+    }
+}
+
+/// Like `Sun, 06 Nov 1994 08:49:37 GMT`.
+fn date(seconds: u64) -> String {
+    let (days, rest) = (seconds / 86400, seconds % 86400);
+    // Years that begin in March have the odd day at their end.
+    let z = days + 719468;
+    let (era, day) = (z / 146097, z % 146097);
+    let year = (day - day / 1460 + day / 36524 - day / 146096) / 365;
+    let of_year = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month + 2) / 5 + 1;
+    let year = year + era * 400 + (month >= 10) as u64;
+    let name = ["Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"][month as usize];
+    let weekday = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][days as usize % 7];
+    format!("{weekday}, {day:02} {name} {year} {:02}:{:02}:{:02} GMT", rest / 3600, rest / 60 % 60, rest % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(all: &[u8], piece: usize) -> (Vec<Request>, Option<Refusal>) {
+        let mut r = Reader::new(1000);
+        let mut out = vec![];
+        for p in all.chunks(piece) {
+            r.add(p);
+            loop {
+                match r.next() {
+                    Ok(Some(x)) => out.push(x),
+                    Ok(None) => break,
+                    Err(e) => return (out, Some(e)),
+                }
+            }
+        }
+        (out, None)
+    }
+
+    #[test]
+    fn requests_can_come_in_pieces() {
+        let all = "GET /a%20b/c/?x=1+2&y=%C3%A9&z HTTP/1.1\r\nHost: h\r\nCookie: a=1\r\ncookie: b=2\r\n\r\n\
+            POST http://h/p HTTP/1.1\r\nhost: h\r\ncontent-length: 3\r\n\r\né!\
+            PUT / HTTP/1.1\r\nhost: h\r\ntransfer-encoding: Chunked\r\n\r\n4;x=y\r\nab\r\n\r\nA\r\n0123456789\r\n0\r\nmore: x\r\n\r\n\
+            \r\nOPTIONS * HTTP/1.0\r\n\r\n".as_bytes();
+        let whole = read(all, all.len());
+        assert_eq!(whole.1, None);
+        let seen: Vec<_> = whole.0.iter().map(|r| (r.method.as_str(), r.path.join("|"), r.body.as_str())).collect();
+        assert_eq!(seen, [("GET", "a b|c".into(), ""), ("POST", "p".into(), "é!"), ("PUT", "".into(), "ab\r\n0123456789"), ("OPTIONS", "".into(), "")]);
+        assert_eq!(whole.0[0].query, [("x", "1 2"), ("y", "é"), ("z", "")].map(|(a, b)| (a.to_string(), b.to_string())));
+        assert_eq!(whole.0[0].headers[1], ("cookie".into(), "a=1; b=2".into()));
+        for n in 1..all.len() { assert_eq!(read(all, n), whole, "pieces of {n}") }
+    }
+
+    #[test]
+    fn refuses_what_is_wrong() {
+        let long = format!("GET / HTTP/1.1\r\nhost: h\r\nx: {}", "a".repeat(MOST_HEAD));
+        let many = format!("GET / HTTP/1.1\r\nhost: h\r\n{}\r\n", "x: a\r\n".repeat(MOST_HEADERS));
+        let body = |head: &str, body: &str| format!("POST / HTTP/1.1\r\nhost: h\r\n{head}\r\n\r\n{body}");
+        for (status, text) in [
+            (400, "hello\r\n\r\n".into()),
+            (400, "GET / HTTP/1.1\r\n\r\n".into()),
+            (400, "GET  / HTTP/1.1\r\nhost: h\r\n\r\n".into()),
+            (400, "GET x HTTP/1.1\r\nhost: h\r\n\r\n".into()),
+            (400, "GET /%2 HTTP/1.1\r\nhost: h\r\n\r\n".into()),
+            (400, "GET /%ff HTTP/1.1\r\nhost: h\r\n\r\n".into()),
+            (400, "GET /a/../b HTTP/1.1\r\nhost: h\r\n\r\n".into()),
+            (400, "GET /..%2Fb HTTP/1.1\r\nhost: h\r\n\r\n".into()),
+            (505, "GET / HTTP/2.0\r\nhost: h\r\n\r\n".into()),
+            (400, body("content-length : 1", "a")),
+            (400, body("content-length: 1\r\ncontent-length: 1", "a")),
+            (400, body("content-length: +1", "a")),
+            (400, body("content-length: 1\r\ntransfer-encoding: chunked", "0\r\n\r\n")),
+            (400, body("a: b\r\n c", "")),
+            (400, body("a: b\nc: d", "")),
+            (501, body("transfer-encoding: gzip, chunked", "")),
+            (413, body("content-length: 1001", "")),
+            (413, body("content-length: 99999999999999999999999", "")),
+            (413, body("transfer-encoding: chunked", "3e9\r\n")),
+            (400, body("transfer-encoding: chunked", "-1\r\n")),
+            (400, body("transfer-encoding: chunked", "1\r\nab\r\n")),
+            (400, body("transfer-encoding: chunked", &"1".repeat(MOST_SIZE_LINE + 2))),
+            (431, long), (431, many),
+        ] {
+            let got = read(text.as_bytes(), text.len());
+            assert_eq!(got.1.map(|r| r.0), Some(status), "{text:.200}");
+            assert_eq!(got.0, []);
+        }
+        assert_eq!(read(b"POST / HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\n\r\n\xff", 999).1.unwrap().0, 415);
+    }
+
+    #[test]
+    fn nothing_makes_it_crash() {
+        let good = b"POST /a%20?x=1 HTTP/1.1\r\nhost: h\r\ntransfer-encoding: chunked\r\ncontent-length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        let mut n = 1u64;
+        let mut next = move |most: usize| {
+            n ^= n << 13;
+            n ^= n >> 7;
+            n ^= n << 17;
+            n as usize % most
+        };
+        for _ in 0..50_000 {
+            let mut bytes = good.to_vec();
+            if next(2) == 0 { bytes.drain(60..79); }
+            for _ in 0..next(5) {
+                let at = next(bytes.len());
+                match next(3) {
+                    0 => { bytes.remove(at); }
+                    1 => bytes[at] = next(256) as u8,
+                    _ => bytes.insert(at, b"\r\n:% f0"[next(7)]),
+                }
+            }
+            let whole = read(&bytes, bytes.len());
+            assert_eq!(read(&bytes, 1 + next(20)), whole, "{}", bytes.escape_ascii());
+        }
+    }
+
+    #[test]
+    fn answers() {
+        let mut r = Reader::new(10);
+        let mut answer = |request: &str, status, headers: &[(&str, &str)], body: &str| {
+            r.add(request.as_bytes());
+            r.next().unwrap().unwrap();
+            let all = String::from_utf8(r.answer(status, headers, body)).unwrap();
+            (all.lines().filter(|l| !l.starts_with("date: ")).collect::<Vec<_>>().join("\n"), r.is_over)
+        };
+        let get = "GET / HTTP/1.1\r\nhost: h\r\n\r\n";
+        assert_eq!(answer(get, 200, &[], "é"), ("HTTP/1.1 200 OK\ncontent-type: text/plain; charset=utf-8\ncontent-length: 2\nconnection: keep-alive\n\né".into(), false));
+        assert_eq!(answer(get, 204, &[("Content-Length", "9")], "é"), ("HTTP/1.1 204 No Content\nconnection: keep-alive\n".into(), false));
+        assert_eq!(answer("HEAD / HTTP/1.1\r\nhost: h\r\n\r\n", 200, &[("Content-Type", "a")], "abc"), ("HTTP/1.1 200 OK\nContent-Type: a\ncontent-length: 3\nconnection: keep-alive\n".into(), false));
+        assert_eq!(answer("GET / HTTP/1.0\r\n\r\n", 200, &[], ""), ("HTTP/1.1 200 OK\ncontent-length: 0\nconnection: close\n".into(), true));
+        assert_eq!(date(784111777), "Sun, 06 Nov 1994 08:49:37 GMT");
+        assert_eq!(date(951782400), "Tue, 29 Feb 2000 00:00:00 GMT");
+        assert_eq!(date(1767225599), "Wed, 31 Dec 2025 23:59:59 GMT");
+        assert!(mistake(200, &[("a", "b\r\nc: d")]).is_some() && mistake(101, &[]).is_some() && mistake(404, &[("a b", "")]).is_some() && mistake(599, &[("a", "é")]).is_none());
+    }
+
+    #[test]
+    fn notices_who_only_takes_up_room() {
+        let mut r = Reader::new(10);
+        assert!(!r.is_stale() && r.is_stale()); // silent
+        let mut r = Reader::new(10);
+        r.add(b"GET");
+        assert!(!r.is_stale());
+        r.add(b" ");
+        assert!(r.is_stale()); // a head in tiny pieces
+        let mut r = Reader::new(100);
+        for _ in 0..20 {
+            r.add(b"GET / HTTP/1.1\r\nhost: h\r\n\r\n");
+            assert!(r.next().unwrap().is_some() && !r.is_stale());
+        }
+        r.add(b"POST / HTTP/1.1\r\nhost: h\r\ncontent-length: 99\r\n\r\n");
+        r.next().unwrap();
+        for _ in 0..10 {
+            r.add(b"a");
+            assert!(!r.is_stale());
+        }
+        r.add(b"a");
+        assert!(r.is_stale());
+    }
+}

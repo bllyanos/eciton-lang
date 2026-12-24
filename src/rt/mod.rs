@@ -5,6 +5,7 @@ pub mod actors;
 mod data;
 pub mod decimal;
 pub mod heap;
+mod http;
 mod json;
 pub mod library;
 pub mod list;

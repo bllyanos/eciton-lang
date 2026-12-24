@@ -12,7 +12,7 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{net, text, world};
+use crate::rt::{http, net, text, world};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -288,6 +288,7 @@ struct Connection {
     reads: bool,  // `Ready`, when something comes in
     writes: bool, // to be woken, when there is room to write
     rest: Vec<u8>, // the start of a letter
+    http: Option<Box<http::Reader>>,
 }
 
 struct World {
@@ -869,7 +870,7 @@ fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send
     }
 }
 
-pub fn fetch(url: &str) -> Result<(i64, String), String> {
+pub fn fetch(url: &str) -> Result<world::Page, String> {
     let url = url.to_string();
     elsewhere("a page", move || world::fetch(&url))
 }
@@ -886,7 +887,7 @@ pub fn dial(host: &str, port: i64) -> Result<RawFd, String> {
 pub fn own_connection(fd: RawFd) {
     let mine = me();
     mine.connections.push(fd);
-    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, rest: vec![] }));
+    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, rest: vec![], http: None }));
     net::ask(fd, true, false, false);
 }
 
@@ -930,13 +931,13 @@ pub fn read(fd: RawFd, owner: i64) -> Option<String> {
 
 /// Waits until all of it is on its way.
 pub fn write(fd: RawFd, data: &str, owner: i64) {
-    let mut rest = data.as_bytes();
+    if let Err(e) = write_all(fd, data.as_bytes()) { leave(owner, net::reason(&e)) }
+}
+
+fn write_all(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
     loop {
-        match net::write(fd, rest) {
-            Ok(n) => rest = &rest[n..],
-            Err(e) => leave(owner, net::reason(&e)),
-        }
-        if rest.is_empty() { return }
+        rest = &rest[net::write(fd, rest)?..];
+        if rest.is_empty() { return Ok(()) }
         locked(|w| {
             w.will_wait(None, ("the other side of a connection to read", ""));
             let c = w.connections.get_mut(&fd).unwrap();
@@ -945,6 +946,58 @@ pub fn write(fd: RawFd, data: &str, owner: i64) {
         });
         pause(Pause::Wait);
     }
+}
+
+/// From here on a connection speaks HTTP.
+pub fn begin_http(fd: RawFd) {
+    net::give_up_on_silence(fd);
+    let reader = Box::new(http::Reader::new(http::MOST_BODY));
+    locked(|w| w.connections.get_mut(&fd).unwrap().http = Some(reader));
+}
+
+/// Works with what is known about the requests of a connection. Only its own actor does,
+/// so nobody misses it in the meantime.
+fn with_http<T>(fd: RawFd, f: impl FnOnce(&mut http::Reader) -> T) -> T {
+    let mut reader = locked(|w| w.connections.get_mut(&fd).unwrap().http.take().unwrap());
+    let out = f(&mut reader);
+    locked(|w| w.connections.get_mut(&fd).unwrap().http = Some(reader));
+    out
+}
+
+/// Ends the actor of a connection. Whoever goes away does not have to say why.
+pub fn hang_up() -> ! {
+    end("normal".into(), false, String::new())
+}
+
+/// The next request. None if it is not there yet, and at the end the actor ends too.
+pub fn read_request(fd: RawFd) -> Option<http::Request> {
+    loop {
+        match with_http(fd, |r| r.next()) {
+            Ok(Some(request)) => return Some(request),
+            Ok(None) => {}
+            Err(http::Refusal(status, why)) => if !write_response(fd, status, &[], why) { hang_up() },
+        }
+        if with_http(fd, |r| r.take_greeting()) && write_all(fd, b"HTTP/1.1 100 Continue\r\n\r\n").is_err() { hang_up() }
+        match net::read(fd) {
+            Ok(net::Read::Later) => return None,
+            Ok(net::Read::Some(data)) => with_http(fd, |r| r.add(&data)),
+            Ok(net::Read::End) | Err(_) => hang_up(),
+        }
+    }
+}
+
+/// False if the other side is gone.
+pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &str) -> bool {
+    let (bytes, is_over) = with_http(fd, |r| (r.answer(status, headers, body), r.is_over));
+    if write_all(fd, &bytes).is_err() { return false }
+    // Closed at once, the answer could be lost with what was not read yet. So the other
+    // side hears the end, and closes.
+    if is_over { net::say_end(fd) }
+    true
+}
+
+pub fn is_stale(fd: RawFd) -> bool {
+    with_http(fd, |r| r.is_stale())
 }
 
 /// The receiver of the next message says when it is done with it.

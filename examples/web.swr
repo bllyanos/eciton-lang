@@ -1,0 +1,58 @@
+# A small web service: notes that are kept in memory.
+#   swarm run examples/web.swr
+#   curl localhost:8080/notes -d '{"text": "Buy milk"}'
+
+struct Note do
+  id: Int
+  text: String
+end
+
+registry notebooks: Notebook
+
+server Notebook do
+  state notes: List[Note] = []
+
+  call Add(text: String) Note do
+    note = Note(id: lists.length(notes) + 1, text:)
+    next notes = lists.append(notes, note)
+    note
+  end
+
+  call All() List[Note], do: notes
+end
+
+# Every address is one version of this function.
+fn answer(request: Request) Response
+fn answer(Request(method: "GET", path: [], ..)), do: http.html("<h1>Notes</h1>")
+fn answer(Request(method: "GET", path: ["notes"], ..)), do: http.json(notebooks("main") !? All())
+fn answer(Request(method: "GET", path: ["notes", id], ..)), do: show(strings.parse_int(id))
+fn answer(Request(method: "POST", path: ["notes"], body:, ..)), do: add(json.parse(body))
+fn answer(_), do: http.status(404)
+
+fn show(id: Option[Int]) Response do
+  match notebooks("main") !? All() |> lists.filter(note -> Some(note.id) == id) do
+    [note | _] -> http.json(note)
+    [] -> http.status(404)
+  end
+end
+
+fn add(sent: Result[Json, String]) Response
+fn add(Err(why)), do: http.text(why) with (status: 400)
+fn add(Ok(note)) do
+  match note |> json.get("text") do
+    Some(Text(value:)) -> http.json(notebooks("main") !? Add(value)) with (status: 201)
+    _ -> http.text("a note needs a `text`") with (status: 422)
+  end
+end
+
+supervisor App do
+  restart one
+  child Notebook() as notebooks("main")
+  child HttpServer(8080, answer)
+end
+
+fn main() do
+  spawn App()
+  io.print("http://localhost:8080")
+  time.sleep(time.infinity)
+end

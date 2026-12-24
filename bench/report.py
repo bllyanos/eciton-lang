@@ -126,15 +126,15 @@ page = f'''<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>swarm: progress and benchmarks</title>
 <style>
-:root {{ color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --swarm: #2a78d6; --go: #d9652b; --old: #9a9ca1; --good: #26794e; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --swarm: #5b9bea; --go: #e08150; --old: #7d828b; --good: #7cc79c; }} }}
+:root {{ color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --swarm: #64906c; --go: #0093bd; --old: #9a9ca1; --good: #41714b; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --swarm: #a3c4a4; --go: #1fb4de; --old: #7d828b; --good: #a3c4a4; }} }}
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; background: var(--page); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }}
 main {{ max-width: 940px; margin: 0 auto; padding: 40px 24px 80px; }}
 h1 {{ font-size: 28px; margin: 0; }} h2 {{ font-size: 21px; margin: 56px 0 4px; }} h3 {{ font-size: 16px; margin: 32px 0 8px; }} h3.big {{ font-size: 18px; margin: 44px 0 4px; }}
 p {{ margin: 4px 0; }} .muted, h2 + p {{ color: var(--muted); }}
 code {{ font: .9em ui-monospace, Menlo, Consolas, monospace; }}
-nav {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 16px 0 0; }} a {{ color: var(--swarm); }}
+nav {{ display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 16px 0 0; }} a {{ color: var(--good); }}
 progress {{ width: 100%; height: 10px; margin: 24px 0 4px; accent-color: var(--good); }}
 .checks {{ list-style: none; padding: 0; margin: 12px 0 0; }}
 .checks li {{ display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid var(--edge); }}

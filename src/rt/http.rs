@@ -1,4 +1,5 @@
-//! HTTP/1.1, the side of the server: bytes in, requests out, and back. This is strict on
+//! HTTP/1.1 as in RFC 9110 and RFC 9112, the side of the server: bytes in, requests out,
+//! and back. This is strict on
 //! purpose. What two programs could read in two ways, like a length that is said twice,
 //! lets somebody hide a request in another one, so it is refused.
 
@@ -14,6 +15,7 @@ const MOST_SIZE_LINE: usize = 1024;
 #[derive(Debug, PartialEq)]
 pub struct Request {
     pub method: String,
+    pub target: String, // the address as it was sent
     pub path: Vec<String>,
     pub query: Vec<(String, String)>,
     pub headers: Vec<(String, String)>,
@@ -68,7 +70,35 @@ fn is_token(s: &str) -> bool {
 }
 
 fn is_plain(s: &str) -> bool {
-    s.chars().all(|c| c == '\t' || !c.is_control())
+    s.bytes().all(|b| b == b'\t' || !b.is_ascii_control())
+}
+
+/// Text from bytes that are mostly ASCII. What is not UTF-8 is read as Latin-1, which is
+/// what the web once used for headers.
+fn readable(s: &[u8]) -> String {
+    std::str::from_utf8(s).map_or_else(|_| s.iter().map(|b| *b as char).collect(), String::from)
+}
+
+/// Whether this can be the header `host`: a name or an address, and maybe a port.
+fn is_host(s: &str) -> bool {
+    let (name, port) = match s.strip_prefix('[').and_then(|s| s.split_once(']')) {
+        Some((v6, port)) => {
+            if v6.parse::<std::net::Ipv6Addr>().is_err() { return false }
+            if port.is_empty() { return true }
+            let Some(port) = port.strip_prefix(':') else { return false };
+            ("", port)
+        }
+        None => s.split_once(':').unwrap_or((s, "")),
+    };
+    let mut digits = name.bytes();
+    while let Some(b) = digits.next() {
+        let is_fine = match b {
+            b'%' => (0..2).all(|_| digits.next().is_some_and(|b| b.is_ascii_hexdigit())),
+            b => b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=".contains(&b),
+        };
+        if !is_fine { return false }
+    }
+    port.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Turns `%20` into what it stands for, and in a query `+` into a space.
@@ -137,7 +167,11 @@ impl Reader {
                         self.seen = 0;
                     }
                     let end = find(&self.came, b"\r\n\r\n", self.seen);
-                    if end.unwrap_or(self.came.len()) > MOST_HEAD { return Err(Refusal(431, "the headers are too long")) }
+                    if end.unwrap_or(self.came.len()) > MOST_HEAD {
+                        self.is_head = false;
+                        let is_target = find(&self.came[..MOST_HEAD], b"\r\n", 0).is_none();
+                        return Err(if is_target { Refusal(414, "the address is too long") } else { Refusal(431, "the headers are too long") });
+                    }
                     let Some(end) = end else {
                         self.seen = self.came.len().saturating_sub(3);
                         return Ok(None);
@@ -199,16 +233,23 @@ impl Reader {
     fn begin(&mut self, head: &[u8]) -> Res<()> {
         self.is_head = false;
         self.stays = false;
-        let Ok(head) = std::str::from_utf8(head) else { return bad("the headers are no text in UTF-8") };
-        let mut lines = head.split("\r\n");
+        self.key = None;
+        let head: Vec<String> = head.split(|b| *b == b'\n').map(readable).collect();
+        // A line that ends without a `\r` keeps its `\n`, and nothing takes that.
+        let last = head.len() - 1;
+        if head[..last].iter().any(|l| !l.ends_with('\r')) { return bad("a line ends in another way than the others") }
+        let mut lines = head.iter().enumerate().map(|(i, l)| if i < last { &l[..l.len() - 1] } else { l.as_str() });
         let first: Vec<&str> = lines.next().unwrap().split(' ').collect();
         let [method, target, version] = first[..] else { return bad("the first line has to be like `GET / HTTP/1.1`") };
         if !is_token(method) { return bad("the first line has to be like `GET / HTTP/1.1`") }
         let is_old = match version {
-            "HTTP/1.1" => false,
             "HTTP/1.0" => true,
-            v if v.starts_with("HTTP/") => return Err(Refusal(505, "only HTTP/1.1 and HTTP/1.0 are spoken here")),
-            _ => return bad("the first line has to be like `GET / HTTP/1.1`"),
+            v => match v.strip_prefix("HTTP/").map(str::as_bytes) {
+                // Whoever speaks a newer HTTP/1 understands this one too.
+                Some([b'1', b'.', b'0'..=b'9']) => false,
+                Some([b'0'..=b'9', b'.', b'0'..=b'9']) => return Err(Refusal(505, "only HTTP/1.1 and HTTP/1.0 are spoken here")),
+                _ => return bad("the first line has to be like `GET / HTTP/1.1`"),
+            },
         };
         self.is_head = method == "HEAD";
 
@@ -231,12 +272,20 @@ impl Reader {
         let header = |name: &str| headers.iter().find(|h| h.0 == name).map(|h| h.1.as_str());
         let says = |name: &str, what: &str| header(name).is_some_and(|v| v.split(',').any(|v| v.trim().eq_ignore_ascii_case(what)));
         if !is_old && header("host").is_none() { return bad("the header `host` is missing") }
+        if header("host").is_some_and(|h| !is_host(h)) { return bad("the header `host` names no host") }
+        if method == "CONNECT" { return Err(Refusal(501, "this is no proxy")) }
+        if !is_old && header("expect").is_some_and(|e| !e.eq_ignore_ascii_case("100-continue")) { return Err(Refusal(417, "only `100-continue` can be expected")) }
 
         let stage = match (header("transfer-encoding"), header("content-length")) {
             (Some(_), Some(_)) => return bad("the length of the body is said in two ways"),
             (Some(_), _) if is_old => return bad("HTTP/1.0 has no `transfer-encoding`"),
             (Some(how), _) if how.eq_ignore_ascii_case("chunked") => Stage::Size,
-            (Some(_), _) => return Err(Refusal(501, "a body can only be `chunked`")),
+            (Some(how), _) => {
+                let mut all = how.split(',').map(|x| x.trim().eq_ignore_ascii_case("chunked"));
+                // Otherwise nobody can say where the body ends.
+                if all.next_back() != Some(true) || all.any(|x| x) { return bad("`transfer-encoding` has to end with `chunked`, and say it once") }
+                return Err(Refusal(501, "a body can only be `chunked`"));
+            }
             (None, Some(n)) => {
                 if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) { return bad("`content-length` has to be a number") }
                 match n.parse() {
@@ -247,9 +296,16 @@ impl Reader {
             (None, None) => Stage::Body(0),
         };
 
-        // Proxies are sent the whole address.
+        // Proxies are sent the whole address. Then that says the host, and not the header.
+        let whole = target;
+        let mut host = None;
         let target = match target.split_once("://") {
-            Some((how, rest)) if how.eq_ignore_ascii_case("http") || how.eq_ignore_ascii_case("https") => rest.find(['/', '?']).map_or("/", |i| &rest[i..]),
+            Some((how, rest)) if how.eq_ignore_ascii_case("http") || how.eq_ignore_ascii_case("https") => {
+                let (name, target) = rest.find(['/', '?']).map_or((rest, "/"), |i| rest.split_at(i));
+                if name.is_empty() || name.starts_with(':') || !is_host(name) { return bad("the address names no host") }
+                host = Some(name.to_string());
+                target
+            }
             _ => target,
         };
         if !target.starts_with(['/', '?']) && !(target == "*" && method == "OPTIONS") { return bad("the address has to begin with a `/`") }
@@ -257,11 +313,18 @@ impl Reader {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let (path, query) = (if path == "*" { vec![] } else { path_of(path)? }, query_of(query)?);
 
-        let wants_socket = !is_old && method == "GET" && says("upgrade", "websocket") && says("connection", "upgrade") && header("sec-websocket-version") == Some("13");
-        self.key = header("sec-websocket-key").filter(|k| wants_socket && websocket::is_key(k)).map(String::from);
+        let wants_socket = !is_old && method == "GET" && says("upgrade", "websocket") && says("connection", "upgrade");
+        let is_ours = header("sec-websocket-version") == Some("13");
+        self.key = header("sec-websocket-key").filter(|k| wants_socket && is_ours && websocket::is_key(k)).map(String::from);
         self.greets = !is_old && says("expect", "100-continue") && !matches!(stage, Stage::Body(0));
         self.stays = if is_old { says("connection", "keep-alive") } else { !says("connection", "close") };
-        self.head = Some(Request { method: method.into(), path, query, headers, body: String::new() });
+        if let Some(host) = host {
+            match headers.iter_mut().find(|h| h.0 == "host") {
+                Some(h) => h.1 = host,
+                None => headers.push(("host".into(), host)),
+            }
+        }
+        self.head = Some(Request { method: method.into(), target: whole.into(), path, query, headers, body: String::new() });
         self.stage = stage;
         Ok(())
     }
@@ -282,11 +345,13 @@ impl Reader {
             if !is_own(name) { out += &format!("{name}: {value}\r\n") }
         }
         let has_body = !matches!(status, 204 | 304);
+        let body = if status == 205 { "" } else { body };
         if has_body && !body.is_empty() && !has("content-type") { out += "content-type: text/plain; charset=utf-8\r\n" }
         if has_body { out += &format!("content-length: {}\r\n", body.len()) }
         if !has("date") { out += &format!("date: {}\r\n", date(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))) }
         // The old version closes unless somebody says so.
-        out += if self.is_over { "connection: close\r\n\r\n" } else { "connection: keep-alive\r\n\r\n" };
+        let also = if has("upgrade") { ", upgrade" } else { "" };
+        out += &format!("connection: {}{also}\r\n\r\n", if self.is_over { "close" } else { "keep-alive" });
         if has_body && !self.is_head { out += body }
         out.into_bytes()
     }
@@ -331,13 +396,18 @@ pub fn mistake(status: i64, headers: &[(&str, &str)]) -> Option<String> {
 
 pub fn phrase(status: u16) -> &'static str {
     match status {
-        200 => "OK", 201 => "Created", 202 => "Accepted", 204 => "No Content", 206 => "Partial Content",
-        301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified", 307 => "Temporary Redirect", 308 => "Permanent Redirect",
-        400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 406 => "Not Acceptable",
-        408 => "Request Timeout", 409 => "Conflict", 410 => "Gone", 412 => "Precondition Failed", 413 => "Content Too Large", 415 => "Unsupported Media Type",
-        418 => "I'm a teapot", 422 => "Unprocessable Content", 426 => "Upgrade Required", 429 => "Too Many Requests", 431 => "Request Header Fields Too Large",
+        200 => "OK", 201 => "Created", 202 => "Accepted", 203 => "Non-Authoritative Information", 204 => "No Content", 205 => "Reset Content",
+        206 => "Partial Content", 207 => "Multi-Status", 208 => "Already Reported", 226 => "IM Used",
+        300 => "Multiple Choices", 301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified", 305 => "Use Proxy", 307 => "Temporary Redirect", 308 => "Permanent Redirect",
+        400 => "Bad Request", 401 => "Unauthorized", 402 => "Payment Required", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 406 => "Not Acceptable",
+        407 => "Proxy Authentication Required", 408 => "Request Timeout", 409 => "Conflict", 410 => "Gone", 411 => "Length Required", 412 => "Precondition Failed", 413 => "Content Too Large",
+        414 => "URI Too Long", 415 => "Unsupported Media Type", 416 => "Range Not Satisfiable", 417 => "Expectation Failed", 418 => "I'm a teapot",
+        421 => "Misdirected Request", 422 => "Unprocessable Content", 423 => "Locked", 424 => "Failed Dependency", 425 => "Too Early",
+        426 => "Upgrade Required", 428 => "Precondition Required", 429 => "Too Many Requests", 431 => "Request Header Fields Too Large",
+        451 => "Unavailable For Legal Reasons",
         500 => "Internal Server Error", 501 => "Not Implemented", 502 => "Bad Gateway", 503 => "Service Unavailable", 504 => "Gateway Timeout",
-        505 => "HTTP Version Not Supported",
+        505 => "HTTP Version Not Supported", 506 => "Variant Also Negotiates", 507 => "Insufficient Storage", 508 => "Loop Detected",
+        511 => "Network Authentication Required",
         _ => "",
     }
 }
@@ -415,6 +485,19 @@ mod tests {
             (400, body("a: b\r\n c", "")),
             (400, body("a: b\nc: d", "")),
             (501, body("transfer-encoding: gzip, chunked", "")),
+            (400, body("transfer-encoding: gzip", "")),
+            (400, body("transfer-encoding: chunked, chunked", "0\r\n\r\n")),
+            (417, body("expect: a cake", "")),
+            (501, "CONNECT h:443 HTTP/1.1\r\nhost: h:443\r\n\r\n".into()),
+            (400, "GET / HTTP/1.10\r\nhost: h\r\n\r\n".into()),
+            (400, "GET / http/1.1\r\nhost: h\r\n\r\n".into()),
+            (400, "GET / HTTP/1.1\nhost: h\r\n\r\n".into()),
+            (400, "GET / HTTP/1.1\r\nhost: a b\r\n\r\n".into()),
+            (400, "GET / HTTP/1.1\r\nhost: me@h\r\n\r\n".into()),
+            (400, "GET / HTTP/1.1\r\nhost: h:8o\r\n\r\n".into()),
+            (400, "GET / HTTP/1.1\r\nhost: [::1\r\n\r\n".into()),
+            (400, "GET http:///a HTTP/1.1\r\nhost: h\r\n\r\n".into()),
+            (414, format!("GET /{}", "a".repeat(MOST_HEAD))),
             (413, body("content-length: 1001", "")),
             (413, body("content-length: 99999999999999999999999", "")),
             (413, body("transfer-encoding: chunked", "3e9\r\n")),
@@ -428,6 +511,31 @@ mod tests {
             assert_eq!(got.0, []);
         }
         assert_eq!(read(b"POST / HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\n\r\n\xff", 999).1.unwrap().0, 415);
+    }
+
+    #[test]
+    fn follows_the_small_print() {
+        let one = |text: &[u8]| {
+            let (mut all, refused) = read(text, text.len());
+            assert_eq!(refused, None, "{}", text.escape_ascii());
+            all.remove(0)
+        };
+        let host = |r: &Request| r.headers.iter().find(|h| h.0 == "host").unwrap().1.clone();
+        // The address says the host, if it does.
+        let r = one(b"GET http://real:81/a//b/?c HTTP/1.1\r\nhost: other\r\n\r\n");
+        assert_eq!((host(&r).as_str(), r.target.as_str(), r.path.len()), ("real:81", "http://real:81/a//b/?c", 2));
+        assert_eq!(host(&one(b"GET http://real HTTP/1.0\r\n\r\n")), "real");
+        assert_eq!(one(b"OPTIONS * HTTP/1.1\r\nhost:\r\n\r\n").target, "*");
+        for h in ["", "h", "h:", "a-b.c:80", "127.0.0.1", "[::1]", "[::1]:80", "a%20b"] { assert_eq!(host(&one(format!("GET / HTTP/1.9\r\nhost: {h}\r\n\r\n").as_bytes())), h) }
+        assert_eq!(one(b"GET / HTTP/1.1\r\nhost: h\r\nx: caf\xe9\r\ny: \xc3\xa9\r\n\r\n").headers[1..], [("x", "café"), ("y", "é")].map(|(a, b)| (a.to_string(), b.to_string())));
+
+        let mut r = Reader::new(10);
+        r.add(b"GET / HTTP/1.1\r\nhost: h\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 8\r\n\r\n");
+        assert!(r.next().unwrap().is_some() && r.upgrade(&[]).is_none());
+        let all = String::from_utf8(r.answer(426, &[("upgrade", "websocket")], "")).unwrap();
+        assert!(all.contains("\r\nconnection: keep-alive, upgrade\r\n"));
+        let all = String::from_utf8(r.answer(205, &[], "abc")).unwrap();
+        assert!(all.starts_with("HTTP/1.1 205 Reset Content\r\ncontent-length: 0\r\n") && all.ends_with("\r\n\r\n"));
     }
 
     #[test]

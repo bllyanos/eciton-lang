@@ -3,7 +3,7 @@
 
 ## What somebody asks for. `path` has the parts of the address, so `/users/7` is
 ## `["users", "7"]` and `/` is `[]`. The names of the headers are in small letters. If a
-## name is in the query twice, the last one counts.
+## name is in the query twice, the last one counts. `target` is the address as it was sent.
 pub struct Request do
   method: String
   path: List[String]
@@ -11,6 +11,7 @@ pub struct Request do
   headers: Map[String, String]
   body: String
   peer: String
+  target: String = ""
 end
 
 ## The answer. `url` is where a page was found in the end, and only `http.get` sets it.

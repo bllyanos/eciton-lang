@@ -587,13 +587,14 @@ library! {
         option(actors::read_request(fd as i32).map(|q| {
             let field = |i: usize| shapes(t)[0].fields[i].1;
             let peer = net::peer(fd as i32);
-            let w = make(6, t as i64, 0);
+            let w = make(7, t as i64, 0);
             set(w, 0, text::make(&q.method));
             set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
             set(w, 2, map_of(&q.query, field(2)));
             set(w, 3, map_of(&q.headers, field(3)));
             set(w, 4, text::make(&q.body));
             set(w, 5, text::make(&peer));
+            set(w, 6, text::make(&q.target));
             w
         }), r)
     }

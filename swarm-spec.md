@@ -106,8 +106,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Concurrency model | Actors | Isolated state, talking only through messages. |
 | What an actor is | A server | State plus handlers; the loop is built in. This is GenServer as syntax. |
 | Kinds of messages | call and cast | The server says which messages get a reply. GenServer. |
-| Changing the state | Set the next state | The current state never changes while a message is handled. GenServer. |
-| Answering a call | The result is the reply | A handler answers like a function returns. |
+| Changing the state | At the end, with the reply | reply left with (count: left). One place says how a message ends, and all of the change happens at once. Akka, gen\_server in Erlang. |
 | How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
@@ -433,9 +432,10 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 - Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.
 - An actor handles one message at a time.
-- `next` says what a part of the state is for the next message. Until this one is done, its name still gives the old value, also after `next` and in what was put off with `defer`.
-- The last `next` for a name counts, also in a loop. A part without one stays as it is. Leaving a handler early keeps what `next` set before, and a crash drops all of it.
-- `next` only stands in a handler, and not in a function inside of it. It is no value.
+- A handler that changes the state ends by saying so: `reply left with (count: left)` in a call, and `next with (count: left)` where nobody waits for a reply. Both leave the handler, like `return`.
+- What is not named there stays as it is. If nothing changes, the value alone is the reply.
+- The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.
+- `reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
 - A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
 - Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.
@@ -797,7 +797,7 @@ pub server HealthChecker do
   state watched: List[String] = []
 
   cast Watch(url: String) do
-    next watched = lists.append(watched, url)
+    next with (watched: lists.append(watched, url))
   end
 
   call Report() List[String], do: watched |> lists.map(check)
@@ -844,7 +844,7 @@ pub server Counter do
     if n < 0 do
       panic("negative amount")
     end
-    next count = count + n
+    next with (count: count + n)
   end
 
   call Total() Int, do: count
@@ -919,7 +919,7 @@ test          = "test" , string , block ;
 block         = "do" , { statement } , "end"   (* value: last expression *) ;
 statement     = simple , terminator | compound ;
 terminator    = ";" | NEWLINE ;
-simple        = defer | binding | return | leave | send | next | watch | "stop" |
+simple        = defer | binding | return | leave | send | next | reply | watch | "stop" |
                 expression ;
 compound      = if | match | loop | receive ;
 
@@ -1003,7 +1003,10 @@ for           = "for" , identifier , [ "," , identifier ] , "in" , expression , 
 while         = "while" , expression , block ;
 leave         = ( "break" | "continue" ) ;
 send          = expression , "!" , expression , [ "after" , sum ] ;
-next          = "next" , identifier , "=" , expression ;
+next          = "next" , state_changes ;
+reply         = "reply" , expression , state_changes ;
+state_changes = "with" , "(" , identifier , ":" , expression , { "," , identifier , ":" ,
+                expression } , ")" ;
 watch         = ( "monitor" | "link" ) , expression ;
 receive       = "receive" , "do" , arm , { arm } , [ "after" , expression , "->" , simple
                 ] , "end" ;

@@ -1,0 +1,141 @@
+# `actors.as`: which kind of actor an address leads to.
+
+import actors
+import io
+import maps
+import time
+
+registry guests: Guest
+registry hearers: Hearer
+
+protocol Hearer do
+  cast Hear(text: String)
+end
+
+server Guest(name: String) do
+  cast Hear(text: String), do: io.print(name, "hears", text)
+  cast Leave() do
+    stop
+  end
+end
+
+server Lamp do
+  state is_on: Bool = false
+
+  cast Switch() do
+    next is_on = not is_on
+  end
+
+  cast Leave() do
+    stop
+  end
+end
+
+server Radio do
+  cast Hear(text: String), do: io.print("radio:", text)
+  cast Leave() do
+    stop
+  end
+end
+
+server Room do
+  state guests: Map[Address[Guest], String] = {}
+
+  cast Join(guest: Address[Guest], name: String) do
+    monitor guest
+    next guests = maps.put(guests, guest, name)
+  end
+
+  cast Watch(lamp: Address[Lamp]) do
+    monitor lamp
+  end
+
+  # It can be any of them, and it is gone by now.
+  cast Down(who, _) do
+    match actors.as(who, Guest) do
+      Some(guest) -> do
+        io.print(maps.get(guests, guest), "left")
+        next guests = maps.remove(guests, guest)
+      end
+      None -> io.print("not a guest, a lamp:", actors.as(who, Lamp) == None)
+    end
+  end
+
+  call Names() List[String], do: maps.values(guests)
+end
+
+supervisor House do
+  restart one
+  child Lamp()
+end
+
+fn say(to: Address) do
+  match to |> actors.as(Hearer) do
+    Some(hearer) -> hearer ! Hear("hello")
+    None -> io.print("that one does not listen")
+  end
+  wait()
+end
+
+fn wait() do
+  time.sleep(5)
+end
+
+fn main() do
+  room = spawn Room()
+  ada = spawn Guest("ada")
+  bob = guests("bob")
+  spawn Guest("bob") as bob
+  lamp = spawn Lamp()
+  room ! Join(ada, "ada")
+  room ! Join(bob, "bob")
+  room ! Watch(lamp)
+  io.print(room !? Names())
+
+  # A protocol fits whoever keeps it.
+  radio = spawn Radio()
+  say(ada)
+  say(bob)
+  say(lamp)
+  say(radio)
+  say(spawn House())
+  say(spawn wait())
+  wait()
+
+  ada ! Leave()
+  wait()
+  lamp ! Leave()
+  wait()
+  bob ! Leave()
+  wait()
+  io.print(room !? Names())
+
+  # What nobody has is what its registry holds.
+  io.print(actors.as(guests("nobody"), Guest))
+
+  # A name of a protocol can change hands, and then the messages of before go nowhere.
+  one = hearers("one")
+  io.print(actors.as(one, Guest), actors.as(one, Hearer))
+  spawn Guest("carl") as one
+  carl = actors.as(one, Guest)
+  io.print(carl)
+  monitor one
+  one ! Hear("you")
+  match carl do
+    Some(guest) -> guest ! Leave()
+    None -> panic("carl is a guest")
+  end
+  receive do
+    Down(who, _) -> io.print(actors.as(who, Guest), actors.as(who, Radio), actors.as(who, Hearer))
+  end
+  spawn Radio() as one
+  match carl do
+    Some(guest) -> do
+      guest ! Leave()
+      actors.cast(guest, Hear("lost"), 1)
+    end
+    None -> panic("carl was a guest")
+  end
+  wait()
+  io.print(actors.alive(one), actors.as(one, Radio))
+end

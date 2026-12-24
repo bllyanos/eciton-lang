@@ -263,6 +263,7 @@ pub enum Kind {
     Try(Part, Ty),
     Address(Ref<Registry>, Part),
     Registered(Ref<Registry>),
+    LeadsTo(Part, Ref<Actor>), // whether it does, as an Option
     Spawn(Start, Option<Part>),
     /// Runs a function on its own.
     SpawnCall(Ref<Func>, Vec<Ty>, Vec<Expr>),

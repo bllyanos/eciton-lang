@@ -275,6 +275,28 @@ impl Checker {
         }
     }
 
+    /// `actors.as(who, Guest)`, which knows more about an address if it is one of those.
+    pub fn leads_to_kind(&mut self, who: Expr, kind: Arg, loc: Loc) -> Expr {
+        let Arg::Node(kind) = kind else { return self.report(loc, "`as` needs the name of a server or a protocol") };
+        let named = match kind.kind {
+            Syntax::Name(name) => Some((None, name)),
+            Syntax::Field(object, name) => self.space(object).map(|m| (Some(m), name)),
+            _ => None,
+        };
+        let Some((actor, name, m)) = named.and_then(|(m, name)| self.actor_called(m, name).map(|a| (a, name, m))) else {
+            return self.report(kind.loc, "`as` needs the name of a server or a protocol");
+        };
+        if m.is_none() { self.uses(actor.module, name, kind.loc) }
+        self.mark(kind.loc, name, Thing::Actor(actor));
+        if let Some(m) = m.filter(|_| !actor.is_pub) { return self.report(kind.loc, format!("`{name}` is private to module `{}`", m.name)) }
+        if who.ty.is(Head::Invalid) { return self.nothing(loc) }
+        if let Head::Address(Some(a)) = who.ty.head() && !a.is_protocol() && a != actor {
+            let why = if actor.is_protocol() { lacks(a, actor) } else { Some(format!("It always leads to {}", a.name)) };
+            if let Some(why) = why { return self.report(loc, format!("this {} is never one of {name}. {why}", who.ty)) }
+        }
+        Expr { loc, ty: of(Head::Option, vec![basic(Head::Address(Some(actor)))]), kind: Kind::LeadsTo(Box::new(who), actor) }
+    }
+
     pub fn duration(&mut self, n: N) -> Expr {
         let e = self.value(n, None);
         self.time(e)
@@ -378,13 +400,16 @@ impl Checker {
             Syntax::MethodCall(object, name, args) => (Some(self.space(object)?), *name, args),
             _ => return None,
         };
+        Some((self.actor_called(m, name)?, m, args))
+    }
+
+    fn actor_called(&self, m: Option<Ref<Module>>, name: Str) -> Option<Ref<Actor>> {
         let own = m.unwrap_or(self.m).actors.borrow().get(name).copied();
         // Those of the library need no module in front.
-        let a = own.or_else(|| {
+        own.or_else(|| {
             let library = self.modules.iter().filter(|l| m.is_none() && l.is_library);
             library.filter_map(|l| l.actors.borrow().get(name).copied()).find(|a| a.is_pub)
-        })?;
-        Some((a, m, args))
+        })
     }
 
     /// What `spawn` starts, or a line of a supervisor.

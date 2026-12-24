@@ -135,10 +135,11 @@ impl Compiler {
         let specs = p.actors.into_iter().zip(actors).map(|(a, (init, handlers))| Spec {
             name: a.name.into(), params: a.params, state: a.state, init: get(init),
             handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { name: h.name, params: h.params, ret: h.ret, run: get(id) }).collect(),
+            keeps: a.keeps,
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
         }).collect();
         actors::set_program(actors::Program {
-            specs, registries: p.registries.iter().map(|r| r.to_string()).collect(), files: self.files.clone(),
+            specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.clone(),
             globals: p.globals, constants: get(constants), invoke: get(invoke), address: p.address, down: p.down,
         });
         let out = Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect() };

@@ -112,6 +112,22 @@ io.inspect(tower)          # Tower(dmg: 150, hp: 920)
 `io.print` is for people who use the program: it writes text without quotes, and no names of
 the fields in the shapes of a `type`.
 
+### Which kind of actor
+
+`Down` can come from any actor that is monitored, so its address is a plain `Address`.
+`actors.as` finds out what it is, also when the actor is gone:
+
+```swarm
+cast Down(who, _) do
+  match actors.as(who, Guest) do
+    Some(guest) -> next guests = maps.remove(guests, guest)   # an Address[Guest]
+    None -> io.print("not a guest")
+  end
+end
+```
+
+With a protocol instead of a server, it fits every server that keeps it.
+
 ### Protocols
 
 A protocol names messages. Every server that accepts them all has an address that fits,

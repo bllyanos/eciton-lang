@@ -1,0 +1,18 @@
+["ada", "bob"]
+ada hears hello
+bob hears hello
+that one does not listen
+radio: hello
+that one does not listen
+that one does not listen
+Some("ada") left
+not a guest, a lamp: false
+Some("bob") left
+[]
+Some(guests("nobody"))
+None Some(hearers("one"))
+Some(hearers("one"))
+carl hears you
+Some(hearers("one")) None Some(hearers("one"))
+true Some(hearers("one"))
+--- errors

@@ -65,7 +65,7 @@ struct Lowerer {
 }
 
 fn unused(name: Str) -> Actor {
-    Actor { name, params: vec![], state: vec![], init: None, handlers: vec![], sup: None }
+    Actor { name, params: vec![], state: vec![], init: None, handlers: vec![], sup: None, keeps: vec![] }
 }
 
 pub fn lower(p: check::Program) -> Result<Program, String> {
@@ -126,8 +126,12 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
     }
     if let Some(name) = l.endless { return Err(format!("`{name}` needs itself with ever new types, so there is no end to it")) }
     Ok(Program {
-        forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| r.name).collect(),
-        actors: all.iter().zip(actors).map(|(a, made)| made.unwrap_or_else(|| unused(a.name))).collect(), globals, constants, main, tests, address, down,
+        forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]))).collect(),
+        actors: all.iter().zip(actors).map(|(a, made)| {
+            let is_kept = |p: &check::Actor| p.is_protocol() && !a.is_supervisor();
+            let keeps = (0..all.len()).filter(|i| all[*i] != *a && is_kept(&all[*i]) && check::lacks(*a, all[*i]).is_none()).collect();
+            Actor { keeps, ..made.unwrap_or_else(|| unused(a.name)) }
+        }).collect(), globals, constants, main, tests, address, down,
     })
 }
 
@@ -443,7 +447,7 @@ impl Lowerer {
         self.stack.push(c);
         let mut params = vec![];
         for p in a.params.all() { params.push(self.ty(p.ty)) }
-        let mut out = Actor { name: a.name, params, state: vec![], init: Some(init), handlers: vec![], sup: None };
+        let mut out = Actor { name: a.name, params, state: vec![], init: Some(init), handlers: vec![], sup: None, keeps: vec![] };
         if let Some(sup) = a.sup.get() {
             a.params.all().iter().for_each(|p| self.param(*p));
             let children = sup.children.iter().map(|k| {
@@ -584,6 +588,10 @@ impl Lowerer {
             Kind::Try(value, leave) => Op::Try(self.part(value), self.ty(leave)),
             Kind::Address(r, name) => Op::Address(r.index, self.part(name)),
             Kind::Registered(r) => Op::Registered(r.index),
+            Kind::LeadsTo(who, a) => {
+                let kind = Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(self.actors[a] as i64), line };
+                Op::Runtime("address_as", vec![*self.part(who), kind])
+            }
             Kind::Spawn(start, under) => {
                 let (actor, args, address) = self.start(start);
                 Op::Spawn(actor, args, address, self.maybe(under))

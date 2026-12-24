@@ -562,6 +562,7 @@ library! {
     "tasks_await" (task, limit, _, r, _) { awaited(task, limit, r) }
 
     "sleep" (ms, _, _, _, _) { actors::sleep(ms); 0 }
+    "address_as" (who, spec, _, r, t) { option(actors::is_kind(who, spec as usize).then(|| kept(who, t as usize)), r) }
     "alive" (who, _, _, _, _) { actors::alive(who) as i64 }
     "name" (who, _, _, _, _) { keep(word(who, 2)) }
 

@@ -27,6 +27,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
 - [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
 - [x] The library has to be imported, in PL Studio, the spec and here. Editors add what is missing: a code action, all at once, or with a completion
+- [x] `actors.as(who, Guest)`: an `Option` of the address with its kind
 - [x] `files.read` and `files.lines`, which take a path
 - [x] Tasks: `tasks.async`, `await` and `map`, after those of Elixir. 300,000 of them take 0.7 s
 - [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is a server like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
@@ -39,7 +40,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-80 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+81 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

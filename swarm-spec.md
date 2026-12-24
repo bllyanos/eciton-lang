@@ -109,6 +109,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
 | An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
+| An address of an unknown kind | actors.as(who, Guest) | Gives the address with its kind, if it is one of those. Also for an actor that is gone. |
 | Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
 | Sending with a function too | actors.cast, actors.call | Take the address first, so they stand in a chain of \|\>. The operators stay as short forms. GenServer. |
 | How long a call waits | Five seconds | A single call can set its own limit. GenServer. |
@@ -296,6 +297,7 @@ Files end in `.swr`. Generated with PL Studio.
 | `actors.cast(Address[A], message) -> Address[A]` | Sends a message, maybe after some milliseconds, and gives the address back |
 | `actors.call(Address[A], message) -> reply` | Sends a message and waits for the reply, maybe only for some milliseconds |
 | `actors.alive(Address[A]) -> Bool` | Whether an actor still runs |
+| `actors.as(Address[A], kind) -> Option[Address[B]]` | The same address with its kind, if it leads to this kind of server, or to one that keeps this protocol |
 | `actors.registered(registry) -> List[Address[A]]` | The addresses in a registry |
 
 ### tasks
@@ -392,6 +394,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
 - A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
 - Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.
+- `actors.as(who, Guest)` gives the address with its kind if it leads to a Guest, and else nothing. It also knows this for an actor that is gone. A name that nobody has counts as what its registry holds. With a protocol, it fits every server that keeps it.
 - A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.
 - The handlers of a server are all it accepts, so no message arrives that nobody handles.
 - A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.

@@ -113,7 +113,9 @@ pub fn tokenize(code: Str, mut at: Loc) -> Res<Vec<Token>> {
             let len = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
             let word = &rest[..len];
             let line = rest[len..].split('\n').next().unwrap();
-            let kind = if KEYWORDS.contains(&word) || is_soft_keyword(word, &code[..i], line) {
+            // In `actors.as` it is a name like any other.
+            let is_member = word == "as" && (code[..i].ends_with('.') && !code[..i].ends_with("..") || code[..i].ends_with("extern fn "));
+            let kind = if !is_member && KEYWORDS.contains(&word) || is_soft_keyword(word, &code[..i], line) {
                 Kind::Keyword
             } else if DECLARES_TYPE.contains(&last_word) || is_upper(word) {
                 Kind::Type

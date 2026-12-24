@@ -17,6 +17,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
     match (module, name) {
         ("actors", "cast") => "send",
         ("actors", "call") => "ask",
+        ("actors", "as") => "address_as",
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
         ("files", "read") => "files_read",
@@ -280,6 +281,12 @@ impl Checker {
                 };
                 let Some(r) = registry else { return Ok(self.report(loc, "`registered` needs a registry")) };
                 Ok(Expr { loc, ty: list_of(basic(Head::Address(r.holds))), kind: Kind::Registered(r) })
+            }
+            ("address_as", 2) => {
+                let kind = args.pop().unwrap();
+                let who = self.arg(args.pop().unwrap(), None);
+                let who = self.leads_to(who, "`as` works on");
+                Ok(self.leads_to_kind(who, kind, loc))
             }
             ("alive", 1) => {
                 let who = self.arg(args.remove(0), None);

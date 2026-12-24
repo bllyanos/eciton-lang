@@ -13,5 +13,9 @@ pub extern fn call[M, R](to: Address, message: M, limit: Int) R
 ## Whether an actor still runs.
 pub extern fn alive(actor: Address) Bool
 
+## The same address, if it leads to this kind of server, or to one that keeps this protocol. It
+## also knows for an actor that is gone, so `Down` can ask: `actors.as(who, Guest)`.
+pub extern fn as(address: Address, kind: Address) Option[Address]
+
 ## The addresses in a registry.
 pub extern fn registered(names: fn(String) Address) List[Address]

@@ -75,6 +75,7 @@ impl Thing {
             Thing::Func(f) if f.in_rust == Some("print") => "fn print(values, ...)".into(),
             Thing::Func(f) if f.in_rust == Some("send") => "fn cast(to: Address[A], message, delay?) Address[A]".into(),
             Thing::Func(f) if f.in_rust == Some("ask") => "fn call(to: Address[A], message, limit?) reply".into(),
+            Thing::Func(f) if f.in_rust == Some("address_as") => "fn as(address: Address, A) Option[Address[A]]".into(),
             Thing::Func(f) if f.of.is_some() => format!("fn {}", signature(f).replacen("[Self: ", "\0", 1).split_once('\0').map_or_else(|| signature(f), |(name, rest)| format!("{name}{}", rest.split_once(']').unwrap().1))),
             Thing::Func(f) => format!("fn {}", signature(f)),
             Thing::Builtin(name) => builtins::shown(name, false),

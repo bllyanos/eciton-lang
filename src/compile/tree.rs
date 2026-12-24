@@ -7,7 +7,7 @@ use crate::syntax::Str;
 pub struct Program {
     pub forms: Vec<Form>, // a type is the number of its form
     pub functions: Vec<Function>,
-    pub registries: Vec<Str>,
+    pub registries: Vec<(Str, Option<usize>)>, // with what they hold
     pub actors: Vec<Actor>,
     pub globals: Vec<usize>,
     pub constants: usize, // the function that gives them their values
@@ -24,6 +24,7 @@ pub struct Actor {
     pub init: Option<usize>, // gives the state its first values, or plans a supervisor. Not for protocols
     pub handlers: Vec<Handler>,
     pub sup: Option<Super>,
+    pub keeps: Vec<usize>, // these protocols
 }
 
 pub struct Handler {

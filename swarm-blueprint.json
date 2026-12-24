@@ -105,6 +105,7 @@
     "addressForm": "call",
     "protocol": "checked",
     "protocols": "shape",
+    "addressKind": "as",
     "messageSyntax": "operator",
     "messageCalls": "module",
     "askTimeout": "limit",
@@ -498,6 +499,10 @@
       "label": "An address of more than one kind of server",
       "value": "protocol"
     },
+    "addressKind": {
+      "label": "An address of an unknown kind",
+      "value": "actors.as(who, Guest)"
+    },
     "messageSyntax": {
       "label": "Sending a message",
       "value": "Operators"
@@ -798,6 +803,7 @@
         "`actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.",
         "A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.",
         "Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.",
+        "`actors.as(who, Guest)` gives the address with its kind if it leads to a Guest, and else nothing. It also knows this for an actor that is gone. A name that nobody has counts as what its registry holds. With a protocol, it fits every server that keeps it.",
         "A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.",
         "The handlers of a server are all it accepts, so no message arrives that nobody handles.",
         "A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.",
@@ -1200,6 +1206,10 @@
         {
           "text": "actors.alive(Address[A]) -> Bool",
           "about": "Whether an actor still runs"
+        },
+        {
+          "text": "actors.as(Address[A], kind) -> Option[Address[B]]",
+          "about": "The same address with its kind, if it leads to this kind of server, or to one that keeps this protocol"
         },
         {
           "text": "actors.registered(registry) -> List[Address[A]]",

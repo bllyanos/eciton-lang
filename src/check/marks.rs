@@ -98,7 +98,7 @@ impl Thing {
                 if a.is_protocol() { return format!("protocol {}{lines}", a.name) }
                 format!("{} {}{}{lines}", if a.is_supervisor() { "supervisor" } else { "server" }, a.name, in_parens(a.params.all()))
             }
-            Thing::Handler(h) => format!("{} {}", if h.is_call { "call" } else { "cast" }, signature(&h.func)),
+            Thing::Handler(h) => format!("on {}", signature(&h.func)),
             Thing::Registry(r) => format!("registry {}: {}", r.name, r.holds.map_or("?", |a| a.name)),
             Thing::Annotation(a) => format!("annotation {}{}", a.name, if a.params.all().is_empty() { String::new() } else { in_parens(a.params.all()) }),
             Thing::Module(m) => format!("module {}", m.name),
@@ -301,8 +301,8 @@ impl Checker {
         for f in def.shared.all() { self.offers.push((f.name, Thing::Field(*f, *shape, f.ty.fill(&def.params, &t.now().args)))) }
     }
 
-    pub fn offer_messages(&mut self, a: Ref<Actor>, waits: bool) {
-        let fitting = a.handlers.all().iter().filter(|h| !h.is_news && h.is_call == waits);
+    pub fn offer_messages(&mut self, a: Ref<Actor>) {
+        let fitting = a.handlers.all().iter().filter(|h| !h.is_news);
         self.offers.extend(fitting.map(|h| (h.func.name, Thing::Handler(*h))));
         self.words = Some(&[]);
     }

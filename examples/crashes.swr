@@ -5,14 +5,14 @@ registry counters: Counter
 pub server Counter do
   state count: Int = 0
 
-  cast Add(n: Int) do
+  on Add(n: Int) do
     if n < 0 do
       panic("negative amount")
     end
     next with (count: count + n)
   end
 
-  call Total Int, do: count
+  on Total Int, do: count
 end
 
 pub supervisor App do

@@ -16,38 +16,38 @@ end
 server Log do
   state lines: List[String] = []
 
-  cast Add(line: String) do
+  on Add(line: String) do
     next with (lines: lists.append(lines, line))
   end
 
-  call All() List[String], do: lines
+  on All() List[String], do: lines
 end
 
 server Worker(name: String, factor: Int) do
   state done: Map[Int, Job] = {}
   state last: Option[Job] = None
 
-  cast Do(job: Job) do
-    defer logs("log") ! Add("#{name} did #{job.id}")
+  on Do(job: Job) do
+    defer cast Add("#{name} did #{job.id}") on logs("log")
     if job.id < 0 do
       panic("bad job #{job.id}")
     end
     next with (done: maps.put(done, job.id, job), last: Some(job))
   end
 
-  call Last() Option[Job], do: last
-  call Count() Int, do: maps.length(done) * factor
+  on Last() Option[Job], do: last
+  on Count() Int, do: maps.length(done) * factor
 
-  call Slow(ms: Int) String do
+  on Slow(ms: Int) String do
     time.sleep(ms)
     "slept"
   end
 
-  call Quit() Int do
+  on Quit() Int do
     stop
   end
 
-  call Me() String, do: self.name
+  on Me() String, do: self.name
 end
 
 supervisor Team(factor: Int) do
@@ -60,7 +60,7 @@ end
 
 fn background(n: Int, to: Address[Log]) do
   for i in 1..n do
-    to ! Add("background #{i}")
+    cast Add("background #{i}") on to
   end
 end
 
@@ -69,14 +69,14 @@ fn main() do
   spawn Log() as log
   spawn Team(10)
   one, two, three = (workers("one"), workers("two"), workers("three"))
-  io.print(actors.alive(one), one == workers("one"), one, one !? Me())
+  io.print(actors.alive(one), one == workers("one"), one, call Me on one)
   for i in 1..3 do
-    two ! Do(Job(id: i, tags: ["a", "b#{i}"]))
+    cast Do(Job(id: i, tags: ["a", "b#{i}"])) on two
   end
-  io.print(two !? Count(), two !? Last(), one !? Last())
+  io.print(call Count on two, call Last on two, call Last on one)
   monitor two
   monitor three
-  two ! Do(Job(id: -1, tags: []))
+  cast Do(Job(id: -1, tags: [])) on two
   for _ in 1..2 do
     receive do
       Down(who, reason) -> io.print(who, "ended:", reason)
@@ -84,23 +84,23 @@ fn main() do
         io.print("nobody ended")
     end
   end
-  io.print(two !? Count(), actors.alive(three))
+  io.print(call Count on two, actors.alive(three))
   receive do
     Down(_, _) -> io.print("too much news")
     after 20 ->
       io.print("no more news")
   end
   spawn background(3, log)
-  log ! Add("later") after 30
+  cast Add("later") on log after 30
   time.sleep(60)
-  for line in log !? All() do
+  for line in call All on log do
     io.print("-", line)
   end
   io.print(actors.registered(workers))
   extra = workers("extra")
   spawn Worker("extra", 1) as extra
-  io.print(extra !? Slow(5) within 1000, extra !? Count())
+  io.print(call Slow(5) on extra within 1000, call Count on extra)
   link extra
-  extra ! Do(Job(id: -5, tags: []))
+  cast Do(Job(id: -5, tags: [])) on extra
   time.sleep(time.infinity)
 end

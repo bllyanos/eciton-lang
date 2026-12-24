@@ -5,11 +5,11 @@ import io
 server Shop do
   state n: Int = 0
 
-  call Price(n: Int) Result[Int, String] do
+  on Price(n: Int) Result[Int, String] do
     if n > 5 do Err("too much") else Ok(n * 2) end
   end
 
-  call Plain() Int, do: 5
+  on Plain() Int, do: 5
 end
 
 fn both(shop: Address[Shop], a: Int, b: Int) Result[Int, String] do

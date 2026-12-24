@@ -7,11 +7,11 @@ import time
 
 server Sum(first: Int) do
   state total: Int = first
-  cast Add(n: Int) do
+  on Add(n: Int) do
     next with (total: total + n)
   end
-  call Total() Int, do: total
-  call Half() Result[Int, String] do
+  on Total() Int, do: total
+  on Half() Result[Int, String] do
     if total % 2 == 0 do
       Ok(total / 2)
     else
@@ -48,7 +48,7 @@ fn main() do
   sum |> actors.cast(Add(100), 20)
   io.print(sum |> actors.call(Total()))
   time.sleep(40)
-  io.print(sum !? Total())
+  io.print(call Total on sum)
   spawn Sum(7) as sums("a")
   sums("a") |> actors.cast(Add(1)) |> actors.call(Total(), 1000) |> io.print
   io.print([1, 2] |> lists.map(n -> sum |> actors.cast(Add(n)) |> actors.call(Total())))

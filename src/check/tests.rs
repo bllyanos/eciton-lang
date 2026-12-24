@@ -112,8 +112,8 @@ fn finds_mistakes() {
 
 #[test]
 fn compares_servers_with_protocols() {
-    let start = "protocol Heard do\n cast Heard(text: String)\n call Count() Int\nend\nregistry all: Heard\nregistry others: Other\nfn tell(to: Address[Heard]) do\n to ! Heard(\"hi\")\nend\n";
-    let good = "server Other do\n call Count() Int, do: 1\n cast Heard(text: String), do: io.print(text)\n cast More() do\n stop\n end\nend\n";
+    let start = "protocol Heard do\n on Heard(text: String)\n on Count() Int\nend\nregistry all: Heard\nregistry others: Other\nfn tell(to: Address[Heard]) do\n to ! Heard(\"hi\")\nend\n";
+    let good = "server Other do\n on Count() Int, do: 1\n on Heard(text: String), do: io.print(text)\n on More() do\n stop\n end\nend\n";
     let main = |code: &str| format!("{good}fn main() do\n {code}\nend\n");
     let other = |body: &str| format!("server Other do\n {body}\nend\nfn main() do\n tell(others(\"x\"))\nend\n");
     let cases = [
@@ -123,19 +123,19 @@ fn compares_servers_with_protocols() {
         (main("x: Address[Other] = all(\"x\")\n x ! More()"), "`x` expects Address[Other], got Address[Heard]"),
         (main("spawn Heard()"), "Heard is a protocol, which nothing can start. Start a server that accepts its messages"),
         (main("x: Heard = 1\n io.print(x)"), "`Heard` is a protocol. What leads to it is an Address[Heard]"),
-        (other("call Count() Int, do: 1"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has no `cast Heard(text: String)`"),
-        (other("call Count() String, do: \"\"\n cast Heard(text: String), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `call Count() String`, not `call Count() Int`"),
-        (other("call Count() Int, do: 1\n cast Heard(text: Int), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `cast Heard(text: Int)`, not"),
-        (format!("{}server Not do\n cast Go(), do: io.print(1)\nend\nfn main() do\n spawn Not() as all(\"x\")\nend\n", good), "this registry holds what keeps the protocol Heard. Not has no `cast Heard(text: String)`"),
+        (other("on Count() Int, do: 1"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has no `on Heard(text: String)`"),
+        (other("on Count() String, do: \"\"\n on Heard(text: String), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `on Count() String`, not `on Count() Int`"),
+        (other("on Count() Int, do: 1\n on Heard(text: Int), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `on Heard(text: Int)`, not"),
+        (format!("{}server Not do\n on Go(), do: io.print(1)\nend\nfn main() do\n spawn Not() as all(\"x\")\nend\n", good), "this registry holds what keeps the protocol Heard. Not has no `on Heard(text: String)`"),
         (main("io.print(actors.as(all(\"x\"), Other), actors.as(others(\"x\"), Heard), spawn Other() |> actors.as(Other))"), ""),
         (main("match actors.as(all(\"x\"), Other) do\n Some(other) -> other ! More()\n None -> io.print(1)\n end"), ""),
         (main("io.print(actors.as(all(\"x\"), Int))"), "`as` needs the name of a server or a protocol"),
         (main("io.print(actors.as(1, Other))"), "`as` works on actors, not Int"),
-        (format!("server Not do\n cast Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(others(\"x\"), Not))")), "this Address[Other] is never one of Not. It always leads to Other"),
-        (format!("server Not do\n cast Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(spawn Not(), Heard))")), "this Address[Not] is never one of Heard. Not has no `cast Heard(text: String)`"),
-        (format!("protocol A do\n cast X()\n cast X()\nend\n{}", main("tell(all(\"x\"))")), "A lists X twice"),
-        (format!("protocol A do\n cast X(n)\nend\n{}", main("tell(all(\"x\"))")), "`n` in `X` needs a type"),
-        (format!("protocol A do\n cast X() do\n stop\n end\nend\n{}", main("tell(all(\"x\"))")), "a protocol only names its messages"),
+        (format!("server Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(others(\"x\"), Not))")), "this Address[Other] is never one of Not. It always leads to Other"),
+        (format!("server Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(spawn Not(), Heard))")), "this Address[Not] is never one of Heard. Not has no `on Heard(text: String)`"),
+        (format!("protocol A do\n on X()\n on X()\nend\n{}", main("tell(all(\"x\"))")), "A lists X twice"),
+        (format!("protocol A do\n on X(n)\nend\n{}", main("tell(all(\"x\"))")), "`n` in `X` needs a type"),
+        (format!("protocol A do\n on X() do\n stop\n end\nend\n{}", main("tell(all(\"x\"))")), "a protocol only names its messages"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
         let found = mistakes_in(&format!("protocol-{i}"), &format!("{start}{code}"));
@@ -235,34 +235,34 @@ fn wants_every_name_used() {
 #[test]
 fn checks_how_handlers_end() {
     let cases = [
-        ("cast Add(n: Int), do: next with (count: count + n)", ""),
-        ("call Take(n: Int) Int, do: reply n with (count: count - n)", ""),
-        ("call Set(count: Int) Int, do: reply count with (count:)", ""),
-        ("call Reset(), do: next with (count: 0, name: \"\")", ""),
-        ("call Make() Pair, do: reply (Pair(a: 1) with (a: 2)) with (count: 1)", ""),
-        ("call Make() List[Pair], do: reply [Pair(a: 1) with (a: 2)] with (count: 1)", ""),
-        ("call Max(n: Int) Int, do: reply if n > count do n else count end with (count: n)", ""),
-        ("call Bad() Int do\n if count > 1 do\n reply 1 with (count: 1)\n end\n 2\n end", ""),
-        ("cast Add(n: Int) do\n next count = count + n\n end", "the next state is said at the end of a handler: write `next with (count: ...)`, or `reply ... with (count: ...)` in a call"),
-        ("cast Add(n: Int) do\n count = count + n\n end", "state is never reassigned in swarm: write `next with (count: ...)`"),
-        ("cast Add(n: Int), do: reply n with (count: n)", "nobody waits for a reply to Add: write `next with (...)`"),
-        ("call Take() Int, do: next with (count: 1)", "Take has to reply with Int: write `reply ... with (...)`"),
-        ("call Take(), do: reply 1 with (count: 1)", "Take says no type for its reply"),
-        ("call Take() Int, do: reply \"a\" with (count: 1)", "`Take` expects Int, got String"),
-        ("call Take() Int, do: reply 1", "`reply` also says how the state changes"),
-        ("call Take() Int, do: reply with (count: 1)", "`reply` needs a value before `with`"),
-        ("cast Add(), do: next (count: 1)", "expected `with` after `next`, as in `next with (count: 1)`"),
-        ("cast Add(), do: next with ()", "name the parts of the state that change, like count: 1"),
-        ("cast Add(), do: next with (1)", "name the parts of the state that change, like count: 1"),
-        ("cast Add(), do: next with (total: 1)", "`total` is not part of the state of Sum"),
-        ("cast Add(), do: next with (count: 1, count: 2)", "`count` is given twice"),
-        ("cast Add(), do: next with (count: \"a\")", "`count` expects Int, got String"),
-        ("cast Add() do\n defer next with (count: 1)\n end", "`next` only works inside a message handler"),
-        ("cast Add() do\n lists.map([1], n -> do\n next with (count: n)\n end)\n end", "`next` only works inside a message handler"),
+        ("on Add(n: Int), do: next with (count: count + n)", ""),
+        ("on Take(n: Int) Int, do: reply n with (count: count - n)", ""),
+        ("on Set(count: Int) Int, do: reply count with (count:)", ""),
+        ("on Reset(), do: next with (count: 0, name: \"\")", ""),
+        ("on Make() Pair, do: reply (Pair(a: 1) with (a: 2)) with (count: 1)", ""),
+        ("on Make() List[Pair], do: reply [Pair(a: 1) with (a: 2)] with (count: 1)", ""),
+        ("on Max(n: Int) Int, do: reply if n > count do n else count end with (count: n)", ""),
+        ("on Bad() Int do\n if count > 1 do\n reply 1 with (count: 1)\n end\n 2\n end", ""),
+        ("on Add(n: Int) do\n next count = count + n\n end", "the next state is said at the end of a handler: write `next with (count: ...)`, or `reply ... with (count: ...)` in a call"),
+        ("on Add(n: Int) do\n count = count + n\n end", "state is never reassigned in swarm: write `next with (count: ...)`"),
+        ("on Add(n: Int), do: reply n with (count: n)", "Add says no type for its reply"),
+        ("on Take() Int, do: next with (count: 1)", "Take has to reply with Int: write `reply ... with (...)`"),
+        ("on Take(), do: reply 1 with (count: 1)", "Take says no type for its reply"),
+        ("on Take() Int, do: reply \"a\" with (count: 1)", "`Take` expects Int, got String"),
+        ("on Take() Int, do: reply 1", "`reply` also says how the state changes"),
+        ("on Take() Int, do: reply with (count: 1)", "`reply` needs a value before `with`"),
+        ("on Add(), do: next (count: 1)", "expected `with` after `next`, as in `next with (count: 1)`"),
+        ("on Add(), do: next with ()", "name the parts of the state that change, like count: 1"),
+        ("on Add(), do: next with (1)", "name the parts of the state that change, like count: 1"),
+        ("on Add(), do: next with (total: 1)", "`total` is not part of the state of Sum"),
+        ("on Add(), do: next with (count: 1, count: 2)", "`count` is given twice"),
+        ("on Add(), do: next with (count: \"a\")", "`count` expects Int, got String"),
+        ("on Add() do\n defer next with (count: 1)\n end", "`next` only works inside a message handler"),
+        ("on Add() do\n lists.map([1], n -> do\n next with (count: n)\n end)\n end", "`next` only works inside a message handler"),
     ];
     let mut wrong = vec![];
     for (i, (code, want)) in cases.iter().enumerate() {
-        let found = mistakes_in(&format!("ends-{i}"), &format!("import io\nimport lists\nstruct Pair do\n a: Int\nend\npub server Sum() do\n state count: Int = 0\n state name: String = \"\"\n {code}\n call Both() (Int, String) do\n io.print(lists.length([Pair(a: 1)]))\n (count, name)\n end\nend\nfn main() do\n spawn Sum()\nend\n"));
+        let found = mistakes_in(&format!("ends-{i}"), &format!("import io\nimport lists\nstruct Pair do\n a: Int\nend\npub server Sum() do\n state count: Int = 0\n state name: String = \"\"\n {code}\n on Both() (Int, String) do\n io.print(lists.length([Pair(a: 1)]))\n (count, name)\n end\nend\nfn main() do\n spawn Sum()\nend\n"));
         let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
         if !good { wrong.push(format!("{code}\n  gives: {found:?}\n  wants: {want:?}")) }
     }
@@ -270,28 +270,39 @@ fn checks_how_handlers_end() {
 }
 
 #[test]
+fn declares_messages_with_on() {
+    let cases = [
+        ("server A do\n call B() Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "a message is declared with `on B`"),
+        ("protocol A do\n cast B()\nend\nfn main() do\nend\n", "a message is declared with `on B`"),
+        ("server A do\n on Down(who, why) Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "news about an actor arrive as `on Down(who, reason)`"),
+        ("server A do\n on B, do: stop\n on C Int, do: 1\nend\nfn main() do\n on = spawn A()\n cast C on on\n cast B on on\nend\n", ""),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("on-{i}"), code);
+        let good = if want.is_empty() { found.is_empty() } else { !found.is_empty() && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
 fn checks_messages_of_functions() {
-    let start = "server Sum() do\n state total: Int = 0\n cast Add(n: Int) do\n next with (total: total + n)\n end\n call Total() Int, do: total\nend\nfn main() do\n sum = spawn Sum()\n ";
+    let start = "server Sum() do\n state total: Int = 0\n on Add(n: Int) do\n next with (total: total + n)\n end\n on Total() Int, do: total\nend\nfn main() do\n sum = spawn Sum()\n ";
     let cases = [
         ("sum |> actors.cast(Add(1)) |> actors.cast(Add(2), 10) |> actors.call(Total(), 100) |> io.print", ""),
         ("x: Address[Sum] = actors.cast(sum, Add(1))\n io.print(actors.call(x, Total()) + 1)", ""),
-        ("actors.call(sum, Add(1))", "Add is a cast: it never replies, so do not wait for it"),
-        ("sum |> actors.cast(Total())", "Total is a call: wait for its reply with `call`"),
-        ("sum ! Total()", "Total is a call: wait for its reply with `call`"),
+        ("actors.call(sum, Add(1))\n sum |> actors.cast(Total())\n sum ! Total()\n cast Total on sum\n call Add(1) on sum", ""),
         ("cast Add(1) on sum\n cast Add(2) on sum after 5\n io.print(call Total() on sum + 1, call Total() on sum within 100)", ""),
         ("on = 2\n call = 3\n cast Add(on) on sum\n io.print(call Total() on sum * call)", ""),
         ("sum |> cast Add(1) |> cast Add(2) after 10 |> call Total() within 100 |> io.print", ""),
         ("x: Address[Sum] = sum |> cast Add(1)\n io.print(x)", ""),
         ("cast Add(1) on sum\n _ = call Total on sum\n sum |> cast Add(1) |> call Total |> io.print\n io.print(call Total on sum + 1, sum !? Total, sum |> actors.call(Total))", ""),
-        ("sum |> cast Total", "Total is a call: wait for its reply with `call`"),
+        ("sum |> cast Total |> cast Add(1)", ""),
         ("cast Add on sum", "`Add` "),
-        ("sum |> cast Total()", "Total is a call: wait for its reply with `call`"),
         ("sum |> cast Add(1) on sum", "the address comes from `|>`, so there is no `on` here"),
         ("sum |> cast Add(1) within 100", "nobody waits for a cast"),
         ("cast Add(1) on sum within 100", "nobody waits for a cast"),
         ("io.print(call Total() on sum after 100)", "a call is sent at once"),
-        ("cast Total() on sum", "Total is a call: wait for its reply with `call`"),
-        ("call Add(1) on sum", "Add is a cast: it never replies"),
+        ("x: Int = call Add(1) on sum\n io.print(x)", "`x` expects Int"),
         ("cast Sub(1) on sum", "Sum does not accept Sub"),
         ("cast Add(1) on \"x\"", "a String is no address"),
         ("io.print(call Total())", "expected `on` and an address, as in `call Total on actor`"),
@@ -376,7 +387,7 @@ fn asks_for_imports() {
 
 #[test]
 fn hides_names_in_blocks() {
-    let server = |body: &str| format!("server Counter() do\n state count: Int = 0\n call Get() Int do\n {body}\n count\n end\nend\nfn main() do\n io.print(spawn Counter() !? Get())\nend\n");
+    let server = |body: &str| format!("server Counter() do\n state count: Int = 0\n on Get() Int do\n {body}\n count\n end\nend\nfn main() do\n io.print(spawn Counter() !? Get())\nend\n");
     assert_eq!(mistakes_in("hides-loop", &server("for count in [1] do\n io.print(count)\n end")), []);
     assert_eq!(mistakes_in("hides-arm", &server("match Some(1) do\n Some(count) -> io.print(count)\n None -> io.print(0)\n end")), []);
     let found = mistakes_in("hides-state", &server("count = 1"));

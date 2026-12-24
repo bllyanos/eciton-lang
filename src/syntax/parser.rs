@@ -719,8 +719,9 @@ impl Parser {
         let (mut state, mut handlers) = (vec![], vec![]);
         while !self.at_block_end() {
             let at = self.tok();
-            if at.kind != Tok::Keyword || !at.is_one(&["state", "call", "cast"]) {
-                return self.fail(format!("a server holds `state` and `call` / `cast` handlers, found {}", at.describe()));
+            if at.kind != Tok::Keyword || !at.is_one(&["state", "on"]) {
+                self.not_said()?;
+                return self.fail(format!("a server holds `state` and `on` handlers, found {}", at.describe()));
             }
             self.next();
             if at.value == "state" {
@@ -733,17 +734,22 @@ impl Parser {
             }
             let message = self.name("a message name")?;
             if !message.is_upper() { return self.fail_at(message, "message names start with a capital letter") }
-            let is_call = at.value == "call";
             let params = if self.at("(") { self.params(true)? } else { vec![] };
-            let ret = if is_call { self.return_type()? } else { None };
+            let ret = self.return_type()?;
             let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params: vec![], params, ret, when: None, body: vec![], no_body: false };
             let f = self.body(f)?;
             self.terminate(self.unclosed != Some(at.loc))?;
-            handlers.push(Handler { is_call, f });
+            handlers.push(Handler { f });
         }
         self.close(opener)?;
-        let handlers = join_versions(handlers, |h| Some(&h.f), |h, f| Handler { is_call: h.is_call, f }, false)?;
+        let handlers = join_versions(handlers, |h| Some(&h.f), |_, f| Handler { f }, false)?;
         Ok(node(t.loc, Kind::Server(Server { name, is_pub, params, state, handlers })))
+    }
+
+    /// Stops where a message is declared with a word of those who send it.
+    fn not_said(&self) -> Res<()> {
+        if !self.says("call") && !self.says("cast") { return Ok(()) }
+        self.fail(format!("a message is declared with `on {}`. Whoever sends it picks `call`, to wait for the reply, or `cast`", self.peek(1).value))
     }
 
     fn protocol(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {
@@ -752,19 +758,19 @@ impl Parser {
         let mut messages = vec![];
         while !self.at_block_end() {
             let at = self.tok();
-            if at.kind != Tok::Keyword || !at.is_one(&["call", "cast"]) {
-                return self.fail(format!("a protocol lists messages with `call` / `cast`, found {}", at.describe()));
+            if at.kind != Tok::Keyword || !at.is("on") {
+                self.not_said()?;
+                return self.fail(format!("a protocol lists messages with `on`, found {}", at.describe()));
             }
             self.next();
             let message = self.name("a message name")?;
             if !message.is_upper() { return self.fail_at(message, "message names start with a capital letter") }
-            let is_call = at.value == "call";
             let params = if self.at("(") { self.params(false)? } else { vec![] };
-            let ret = if is_call { self.return_type()? } else { None };
+            let ret = self.return_type()?;
             if self.at_word("do") || self.at(",") { return self.fail("a protocol only names its messages. What happens stands in the server") }
             let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params: vec![], params, ret, when: None, body: vec![], no_body: true };
             self.terminate(false)?;
-            messages.push(Handler { is_call, f });
+            messages.push(Handler { f });
         }
         self.close(opener)?;
         Ok(node(t.loc, Kind::Protocol(Protocol { name, is_pub, messages })))

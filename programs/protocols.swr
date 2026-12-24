@@ -7,13 +7,13 @@ import time
 
 ## Whoever wants to hear what arrives.
 protocol Receiver do
-  cast Received(data: String)
-  call Seen() Int
+  on Received(data: String)
+  on Seen() Int
 end
 
 # Mentions itself, and another one that mentions it.
 protocol Ball do
-  cast Hit(from: Address[Ball], left: Int)
+  on Hit(from: Address[Ball], left: Int)
 end
 
 registry receivers: Receiver
@@ -23,11 +23,11 @@ registry printers: Printer
 server Printer(name: String) do
   state seen: Int = 0
 
-  cast Rename(to: String), do: io.print(name, "is called", to)
+  on Rename(to: String), do: io.print(name, "is called", to)
 
-  call Seen() Int, do: seen
+  on Seen() Int, do: seen
 
-  cast Received(data: String) do
+  on Received(data: String) do
     io.print(name, "got", data)
     next with (seen: seen + 1)
   end
@@ -36,18 +36,18 @@ end
 server Counter do
   state letters: Int = 0
 
-  cast Received(data: String) do
+  on Received(data: String) do
     next with (letters: letters + strings.length(data))
   end
 
-  call Seen() Int, do: letters
+  on Seen() Int, do: letters
 end
 
 server Player(name: String) do
-  cast Hit(from: Address[Ball], left: Int) do
+  on Hit(from: Address[Ball], left: Int) do
     io.print(name, left)
     if left > 0 do
-      from ! Hit(self, left - 1)
+      cast Hit(self, left - 1) on from
     end
   end
 end
@@ -59,15 +59,15 @@ end
 
 fn tell_all(room: Room, data: String) do
   for m in room.members do
-    m ! Received("#{room.name}: #{data}")
+    cast Received("#{room.name}: #{data}") on m
   end
 end
 
 ## Starts what the caller wants to have started.
 fn start(name: String, make: fn(String) Address[Receiver]) Int do
   made = make(name)
-  made ! Received("welcome")
-  made !? Seen()
+  cast Received("welcome") on made
+  call Seen on made
 end
 
 supervisor App do
@@ -80,22 +80,22 @@ fn main() do
   spawn App()
   room = Room(name: "lobby", members: [receivers("ada"), receivers("count"), spawn Counter()])
   tell_all(room, "hi")
-  io.print(room.members |> lists.map(m -> m !? Seen()))
+  io.print(room.members |> lists.map(m -> call Seen on m))
 
   # The registry of another kind of actor fits as well.
   spawn Printer("eve") as printers("eve")
   tell_all(Room(name: "side", members: [printers("eve")]), "psst")
-  printers("eve") ! Rename("Eva")
-  io.print(printers("eve") !? Seen())
+  cast Rename("Eva") on printers("eve")
+  io.print(call Seen on printers("eve"))
 
   io.print(start("fay", name -> spawn Printer(name)), start("", _ -> spawn Counter()))
 
   # Later, and through a protocol.
-  receivers("count") ! Received("abc") after 5
+  cast Received("abc") on receivers("count") after 5
   time.sleep(20)
-  io.print(receivers("count") !? Seen())
+  io.print(call Seen on receivers("count"))
 
   left: Address[Ball] = spawn Player("left")
-  left ! Hit(spawn Player("right"), 3)
+  cast Hit(spawn Player("right"), 3) on left
   time.sleep(20)
 end

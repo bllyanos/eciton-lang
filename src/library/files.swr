@@ -85,29 +85,29 @@ pub server OpenFile(handle: Handle, owner: Address) do
   state file: Int = begin(handle.number, owner)
 
   ## The next line, without what ends it. `None` is the end of the file.
-  call ReadLine() Result[Option[String], String], do: next_line(file)
+  on ReadLine() Result[Option[String], String], do: next_line(file)
 
   ## The next bytes, at most so many. `None` is the end of the file.
-  call Read(most: Int) Result[Option[Bytes], String], do: next_bytes(file, most)
+  on Read(most: Int) Result[Option[Bytes], String], do: next_bytes(file, most)
 
   ## Writes bytes. When the reply comes, the system has them.
-  call Write(data: Bytes) Result[Unit, String], do: put(file, data)
+  on Write(data: Bytes) Result[Unit, String], do: put(file, data)
 
   ## Writes a text and ends the line.
-  call WriteLine(line: String) Result[Unit, String], do: put_line(file, line)
+  on WriteLine(line: String) Result[Unit, String], do: put_line(file, line)
 
   ## Goes on at another position, in bytes from the start.
-  call Seek(position: Int) Result[Unit, String], do: move(file, position)
+  on Seek(position: Int) Result[Unit, String], do: move(file, position)
 
   ## How many bytes the file has.
-  call Size() Result[Int, String], do: size(file)
+  on Size() Result[Int, String], do: size(file)
 
   ## Closes the file, after everything that was sent before.
-  cast Close() do
+  on Close() do
     stop
   end
 
-  cast Down(_, _) do
+  on Down(_, _) do
     stop
   end
 end

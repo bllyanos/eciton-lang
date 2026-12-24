@@ -17,7 +17,7 @@ server Store do
   state users: Map[String, List[Int]] = {}
   state recent: List[String] = []
 
-  cast Add(name: String, n: Int) do
+  on Add(name: String, n: Int) do
     numbers = lists.append(maps.get(users, name) |> options.unwrap_or([]), n)
     names = if lists.length(recent) >= 10 do
       [name]
@@ -27,11 +27,11 @@ server Store do
     next with (users: maps.put(users, name, numbers), recent: names)
   end
 
-  call Trim() Int do
+  on Trim() Int do
     reply maps.length(users) with (users: {})
   end
 
-  call Recent() List[String], do: recent
+  on Recent() List[String], do: recent
 end
 
 fn shapes(n: Int) Shape do
@@ -73,9 +73,9 @@ fn main() do
     assert.is_true(weigh(s) > 0)
     assert.is_true(s == shapes(i))
     _ = both(i)
-    store ! Add("user #{i % 100}", i)
+    cast Add("user #{i % 100}", i) on store
     if i % 1000 == 0 do
-      assert.is_true((store !? Trim()) == 100)
+      assert.is_true((call Trim on store) == 100)
     end
     words = strings.split("a b c d", " ") |> lists.map(w -> w + "#{i}") |> lists.filter(w -> w != "b7")
     assert.is_true(strings.length(lists.join(words, ",")) > 3)
@@ -90,5 +90,5 @@ fn main() do
   big = lists.map(1..100000, x -> [x, x])
   assert.is_true(lists.length(big) == 100000)
   assert.is_true(count(1..1000000, 0) == 1000000)
-  io.print("done", store !? Recent())
+  io.print("done", call Recent on store)
 end

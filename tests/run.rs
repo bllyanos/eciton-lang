@@ -168,7 +168,7 @@ import time
 server Idle(n: Int) do
   state count: Int = n
 
-  call Get() Int, do: count
+  on Get() Int, do: count
 end
 
 fn main() do
@@ -194,7 +194,7 @@ fn keeps_nothing_of_actors_that_are_gone() {
 import time
 
 server Once(n: Int) do
-  cast Take(text: String) do
+  on Take(text: String) do
     stop
   end
 end
@@ -202,7 +202,7 @@ end
 fn main() do
   for i in 1..{count} do
     one = spawn Once(i)
-    one ! Take(\"something\")
+    cast Take(\"something\") on one
     time.sleep(0)
   end
 end
@@ -253,7 +253,7 @@ fn route(_: Request) Response, do: http.status(404)
 
 fn main() do
   taken = spawn HttpServer(0, route)
-  http.serve(taken !? Port(), route)
+  http.serve(call Port on taken, route)
 end
 ");
     assert!(ran.code == 1 && ran.err.contains("address already in use"), "{}", ran.err);
@@ -372,7 +372,7 @@ fn burn(0), do: 0
 fn burn(n), do: burn(n - 1)
 
 server Busy() do
-  cast Go() do
+  on Go() do
     _ = burn(1_000_000_000_000)
   end
 end
@@ -380,8 +380,8 @@ end
 fn main() do
   running = spawn http.HttpServer(0, route)
   busy = spawn Busy()
-  busy ! Go()
-  io.print("#{running !? Port()}")
+  cast Go on busy
+  io.print("#{call Port on running}")
   time.sleep(time.infinity)
 end
 "##;
@@ -447,20 +447,20 @@ import time
 server Holder(size: Int) do
   state items: List[Int] = lists.map(0..size, n -> n)
 
-  call Count() Int, do: lists.length(items)
+  on Count() Int, do: lists.length(items)
 
-  cast Leave() do
+  on Leave() do
     stop
   end
 end
 
 fn main() do
   holders = lists.map(0..5_000, _ -> spawn Holder(500))
-  total = holders |> lists.map(h -> h !? Count()) |> lists.sum()
+  total = holders |> lists.map(h -> call Count on h) |> lists.sum()
   io.print("#{total}")
   time.sleep(300)
   for h in holders do
-    h ! Leave()
+    cast Leave on h
   end
   time.sleep(time.infinity)
 end

@@ -13,18 +13,18 @@ PATH = "/tmp/swarm-open-files.txt"
 server Holder do
   state file: Option[Address[OpenFile]] = None
 
-  call Open(path: String) Address[OpenFile] do
+  on Open(path: String) Address[OpenFile] do
     opened = files.open(path, Reading) |> results.unwrap
     reply opened with (file: Some(opened))
   end
 
-  cast End() do
+  on End() do
     stop
   end
 end
 
 fn show(file: Address[OpenFile]) Result[Unit, String] do
-  match file !? ReadLine()? do
+  match call ReadLine on file? do
     Some(line) -> do
       io.print("-", line)
       show(file)
@@ -36,28 +36,28 @@ end
 # Starts with an empty file, and reads what it wrote.
 fn write() Result[Unit, String] do
   file = files.open(PATH, Writing)?
-  file !? WriteLine("one")?
-  file !? Write(b"two\r\nthr")?
-  file !? WriteLine("ee")?
-  io.print(file !? Size(), file !? ReadLine())
-  file !? Seek(0)?
+  call WriteLine("one") on file?
+  call Write(b"two\r\nthr") on file?
+  call WriteLine("ee") on file?
+  io.print(call Size on file, call ReadLine on file)
+  call Seek(0) on file?
   show(file)?
-  file !? Seek(4)?
-  file !? Write(b"TWO")?
-  io.print(file !? Read(100), file !? Read(100), file !? Read(0), file !? Seek(-1))
-  file ! Close()
+  call Seek(4) on file?
+  call Write(b"TWO") on file?
+  io.print(call Read(100) on file, call Read(100) on file, call Read(0) on file, call Seek(-1) on file)
+  cast Close on file
   Ok(io.print("closed"))
 end
 
 # Many actors write into one file, and no line is broken.
 fn add() Result[Unit, String] do
   log = files.open(PATH, Adding)?
-  io.print(log !? ReadLine())
+  io.print(call ReadLine on log)
   1..200
-    |> tasks.map(n -> log !? WriteLine("line #{n} of many") |> results.unwrap)
+    |> tasks.map(n -> call WriteLine("line #{n} of many") on log |> results.unwrap)
     |> results.unwrap
   # Where it reads has not changed.
-  io.print(log !? ReadLine())
+  io.print(call ReadLine on log)
   lines = files.lines(PATH)?
   whole = lines |> lists.filter(l -> strings.starts_with(l, "line "))
   Ok(io.print(lists.length(lines), lists.length(whole)))
@@ -67,25 +67,25 @@ fn main() do
   io.print(write())
   io.print(add())
   file = files.open(PATH, Changing) |> results.unwrap
-  io.print(file !? Read(3), file !? Write(b"!"), file !? ReadLine(), file !? ReadLine())
+  io.print(call Read(3) on file, call Write(b"!") on file, call ReadLine on file, call ReadLine on file)
 
   # What does not work is an Err.
   io.print(files.open("/tmp/swarm-is-not-here.txt", Reading))
   io.print(files.open("/tmp/swarm-is-not-here/a.txt", Adding))
   io.print(files.open("/tmp", Reading), files.open("/tmp", Writing))
   only = files.open(PATH, Reading) |> results.unwrap
-  io.print(only !? WriteLine("x"))
+  io.print(call WriteLine("x") on only)
   latin = files.open("programs/files/latin.txt", Reading) |> results.unwrap
-  io.print(latin !? ReadLine())
+  io.print(call ReadLine on latin)
   nothing = files.open("/dev/null", Changing) |> results.unwrap
-  io.print(nothing !? WriteLine("x"), nothing !? ReadLine())
+  io.print(call WriteLine("x") on nothing, call ReadLine on nothing)
 
   # The file is closed along with whoever started it.
   holder = spawn Holder()
-  held = holder !? Open(PATH)
-  io.print(held !? ReadLine(), actors.alive(held))
+  held = call Open(PATH) on holder
+  io.print(call ReadLine on held, actors.alive(held))
   monitor held
-  holder ! End()
+  cast End on holder
   receive do
     Down(_, reason) -> io.print("gone:", reason, actors.alive(held))
   end

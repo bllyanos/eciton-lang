@@ -344,7 +344,7 @@ impl Checker {
             }
         };
         let own = actor.name;
-        if is_here(name) { self.offer_messages(actor, waits) }
+        if is_here(name) { self.offer_messages(actor) }
         if actor.is_supervisor() { return self.report(loc, format!("{own} is a supervisor and takes no messages. Send them to its children")) }
         let accepts: Vec<Str> = actor.handlers.all().iter().filter(|h| !h.is_news).map(|h| h.func.name).collect();
         let all = if accepts.is_empty() { "It accepts no messages".into() } else { format!("It accepts {}", accepts.join(", ")) };
@@ -355,8 +355,6 @@ impl Checker {
         let found = actor.handlers.all().iter().enumerate().find(|(_, h)| (!h.is_news || is_own) && h.func.name == name);
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
         self.mark(message.loc, name, Thing::Handler(*h));
-        if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `call`")) }
-        if !h.is_call && waits { return self.report(loc, format!("{name} is a cast: it never replies, so do not wait for it")) }
         let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
         let types: Vec<Ty> = h.func.params.iter().map(|p| p.ty).collect();
         let Some(args) = self.args(name, &names, &types, args, loc) else { return self.nothing(loc) };
@@ -463,7 +461,6 @@ impl Checker {
         };
         let (ret, what) = self.returns();
         let name = self.b.f.name;
-        let is_call = server.handlers.all().iter().any(|h| h.func == self.b.f && h.is_call);
         let (mut first, mut then) = (vec![], vec![]);
         let made = |loc, kind| Expr { loc, ty: basic(Head::Unit), kind };
         let mut keep = |value: Expr| {
@@ -475,11 +472,7 @@ impl Checker {
         match value {
             Some(value) if ret.is(Head::Unit) => {
                 self.value(value, None);
-                self.report(loc, if is_call {
-                    format!("{name} says no type for its reply. Write one after its name, or `next with (...)`")
-                } else {
-                    format!("nobody waits for a reply to {name}: write `next with (...)`")
-                });
+                self.report(loc, format!("{name} says no type for its reply. Write one after its name, or `next with (...)`"));
             }
             Some(value) => answer = Some(keep(self.fitting(value, ret, &what))),
             None if !fits(ret, basic(Head::Unit)) => { self.report(loc, format!("{name} has to reply with {ret}: write `reply ... with (...)`")); }

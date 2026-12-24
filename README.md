@@ -44,14 +44,14 @@ Only `panic` and what makes a value need no module: `Some`, `None`, `Ok`, `Err`,
 
 ### Messages
 
-`cast` sends a message and moves on, and `call` waits for the reply, with the words that a
-server declares them with:
+A server says what it does `on` a message, and with a type, what it replies. Whoever sends it
+picks: `cast` moves on, and `call` waits for the reply.
 
 ```swarm
 cast Add(2) on counter
 io.print(call Total on counter)
 
-call Total on counter within 500    # waits for at most 500 milliseconds
+call Total on counter within 500      # waits for at most 500 milliseconds
 cast Add(3) on counter after 1000     # sends it in a second
 ```
 
@@ -60,6 +60,8 @@ cast Add(3) on counter after 1000     # sends it in a second
 - What follows is about the reply: `call Total on counter + 1` adds to it, and in
   `call ReadLine on file?` the `?` looks at the line. An address that needs a `?` of its own
   stands in parentheses.
+- Any message can be sent both ways. After a `cast`, a reply goes to nobody, also an `Err`. A
+  `call` to a message without a reply waits until it was handled.
 - A message that carries nothing is only its name. `call Total() on counter` is fine too.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
 
@@ -80,19 +82,19 @@ counter
 A handler ends by saying how the state changes, together with its reply:
 
 ```swarm
-call Take(n: Int) Int do
+on Take(n: Int) Int do
   left = count - n
   reply left with (count: left)
 end
 
-cast Add(n: Int), do: next with (count: count + n)
+on Add(n: Int), do: next with (count: count + n)
 ```
 
-- `reply value with (...)` is for a call, and `next with (...)` for whoever gives no reply.
+- `reply value with (...)` is for a message with a reply, and `next with (...)` for one without.
   Both end the handler, like `return`, so nothing after them runs but what was put off with
   `defer`, and that still sees the old state.
 - What is not named stays as it is. If nothing changes, a value alone is the reply, as in any
-  function: `call Total Int, do: count`. `return value` leaves early without a change.
+  function: `on Total Int, do: count`. `return value` leaves early without a change.
 - `(count:)` is short for `(count: count)`, where a parameter or a variable has that name.
 - Everything is worked out with the old state before any of it changes, so
   `next with (a: b, b: a)` swaps the two. If a `?` leaves in there, nothing has changed.
@@ -246,7 +248,7 @@ there are other mistakes only those are shown, and editors can add the comment.
 `actors.as` finds out what it is, also when the actor is gone:
 
 ```swarm
-cast Down(who, _) do
+on Down(who, _) do
   match actors.as(who, Guest) do
     Some(guest) -> next with (guests: maps.remove(guests, guest))   # an Address[Guest]
     None -> io.print("not a guest")
@@ -264,8 +266,8 @@ the protocol.
 
 ```swarm
 protocol Receiver do
-  cast Received(data: String)
-  call Seen Int
+  on Received(data: String)
+  on Seen Int
 end
 
 fn greet(to: Address[Receiver]) Int do
@@ -315,7 +317,7 @@ takes connections, and each gets a `Socket` and a server of the program.
 registry listeners: Listener
 
 server Echo(socket: Address[Socket]) do
-  cast Received(data: String), do: cast Send(data) on socket
+  on Received(data: String), do: cast Send(data) on socket
 end
 
 supervisor App do
@@ -329,10 +331,10 @@ fn main() do
 end
 ```
 
-- A `Listener` accepts `call Port Int` and `cast Close`. Port 0 is any free one.
-- A `Socket` accepts `cast Send(data: String)`, `cast Close` and `call Peer String`.
-- The server of the program has to keep the protocol `Connection`: `cast Received(data: String)`.
-- If one of the two ends, so does the other. With a `cast Down(who, reason)` the server hears that its connection is over, and calls `stop` by itself.
+- A `Listener` accepts `Port Int` and `Close`. Port 0 is any free one.
+- A `Socket` accepts `Send(data: String)`, `Close` and `Peer String`.
+- The server of the program has to keep the protocol `Connection`: `on Received(data: String)`.
+- If one of the two ends, so does the other. With an `on Down(who, reason)` the server hears that its connection is over, and calls `stop` by itself.
 - The next piece is read when `Received` is done, so nobody drowns in data.
 - `tcp.connect(host, port, socket -> spawn Client(socket))` goes the other way.
 - Text comes in pieces of any size: a line can come in two of them, or two lines in one. Bytes that are no text turn into `\u{fffd}`.
@@ -357,7 +359,7 @@ fn main(), do: http.serve(8080, route)
 
 - A `Request` has `method`, `path`, `query`, `headers`, `body` and `peer`. A `Response` has `status`, `headers` and `body`.
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with` changes it.
-- `child HttpServer(8080, route)` puts it under a supervisor. It accepts `call Port` and `cast Close`.
+- `child HttpServer(8080, route)` puts it under a supervisor. It accepts `Port` and `Close`.
 - `http.websocket(socket -> spawn Guest(socket))` goes on as a WebSocket. See below.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not notice.
 - It speaks HTTP/1.1 and 1.0: connections stay open, several requests can come at once, and bodies can come in chunks.
@@ -372,7 +374,7 @@ of the program, which hears `Received` and sends with `Send`:
 
 ```swarm
 server Guest(socket: Address[WebSocket]) do
-  cast Received(text: String), do: cast Send("You said #{text}") on socket
+  on Received(text: String), do: cast Send("You said #{text}") on socket
 end
 
 fn route(request: Request) Response
@@ -380,7 +382,7 @@ fn route(Request(path: ["chat"], ..)), do: http.websocket(socket -> spawn Guest(
 fn route(_), do: http.status(404)
 ```
 
-- `cast Close` ends it, and so does the end of `Guest`: a crash is told as code 1011. If the other side goes, `Guest` ends too, unless it has `cast Down(who, reason)`.
+- `cast Close` ends it, and so does the end of `Guest`: a crash is told as code 1011. If the other side goes, `Guest` ends too, unless it has `on Down(who, reason)`.
 - `Received` always has a whole text, of up to 10 MB. Binary messages are refused, as there is no type for bytes yet.
 - A `ping` every 30 seconds keeps proxies from closing it. Whoever is gone is noticed after a minute or so.
 - Every page in the world may connect. If cookies matter, compare `origin` in the headers before the answer.

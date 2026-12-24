@@ -6,20 +6,20 @@ import time
 
 # Hears about the end, and says so.
 server Echo(socket: Address[WebSocket]) do
-  cast Received(text: String) do
+  on Received(text: String) do
     match text do
       "crash" -> panic("asked to")
       "leave" -> stop
       "close" -> do
-        socket ! Send("bye")
-        socket ! Close()
-        socket ! Send("too late")
+        cast Send("bye") on socket
+        cast Close on socket
+        cast Send("too late") on socket
       end
-      _ -> socket ! Send(text)
+      _ -> cast Send(text) on socket
     end
   end
 
-  cast Down(_, reason) do
+  on Down(_, reason) do
     io.print("the socket is gone:", reason)
     stop
   end
@@ -27,7 +27,7 @@ end
 
 # Has no `Down`, so it ends along with its socket.
 server Quiet(socket: Address[WebSocket]) do
-  cast Received(text: String), do: socket ! Send("quiet #{text}")
+  on Received(text: String), do: cast Send("quiet #{text}") on socket
 end
 
 fn route(request: Request) Response
@@ -41,6 +41,6 @@ fn route(_), do: http.text("page")
 
 fn main() do
   running = spawn HttpServer(0, route)
-  io.print(running !? Port())
+  io.print(call Port on running)
   time.sleep(time.infinity)
 end

@@ -180,9 +180,9 @@ end
 server Store(path: String) do
   state db: Database = results.unwrap(sqlite.open(path))
 
-  call Database() Database, do: db
+  on Database() Database, do: db
 
-  cast Close(), do: stop
+  on Close(), do: stop
 end
 
 fn on_disk() Result[Unit, String] do

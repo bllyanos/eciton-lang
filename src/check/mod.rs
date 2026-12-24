@@ -532,8 +532,8 @@ impl Checker {
             // The servers of the library keep to themselves how they work inside.
             let is_news = is_down || self.m.is_library && ["Ready", "Look"].contains(&h.f.name);
             let func = if is_down {
-                if h.is_call || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
-                    self.report(h.f.loc, "news about an actor arrive as `cast Down(who, reason)`, without types");
+                if h.f.ret.is_some() || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
+                    self.report(h.f.loc, "news about an actor arrive as `on Down(who, reason)`, without types");
                     continue;
                 }
                 let types = [basic(Head::Address(None)), basic(Head::Text)];
@@ -546,7 +546,7 @@ impl Checker {
                 self.report(h.f.loc, format!("{} handles {} twice", a.name, func.name));
                 continue;
             }
-            let handler = Ref::new(Handler { func: Ref::new(func), is_call: h.is_call, is_news });
+            let handler = Ref::new(Handler { func: Ref::new(func), is_news });
             self.mark(h.f.loc, handler.func.name, Thing::Handler(handler));
             handlers.push(handler);
         }
@@ -564,7 +564,7 @@ impl Checker {
                 self.report(h.f.loc, format!("{} lists {} twice", a.name, h.f.name));
                 continue;
             }
-            let handler = Ref::new(Handler { func: Ref::new(self.signature(&h.f)), is_call: h.is_call, is_news: false });
+            let handler = Ref::new(Handler { func: Ref::new(self.signature(&h.f)), is_news: false });
             self.mark(h.f.loc, h.f.name, Thing::Handler(handler));
             messages.push(handler);
         }

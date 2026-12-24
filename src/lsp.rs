@@ -363,7 +363,7 @@ impl Server {
         let first = (line as usize).saturating_sub(30);
         let before = lines.get(first..line as usize)?.iter().map(|l| format!("{l}\n")).collect::<String>() + split(lines.get(line as usize)?, col).0;
         let own = lines[line as usize].trim_start();
-        if (own.starts_with("cast ") || own.starts_with("call ")) && declares(&lines, line as usize) { return None }
+        if own.starts_with("on ") && declares(&lines, line as usize) { return None }
         let (name, mut index) = call_around(&before)?;
         let mut known = doc.known["calls"].clone();
         if known.is_null() {
@@ -401,11 +401,12 @@ impl Server {
         let start = before.trim_end_matches(is_part);
         let word = &before[start.len()..];
         if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
+        // A message that is declared gets a name of its own.
+        if start.trim() == "on" && declares(&lines, line as usize) { return None }
         // The address comes later, so any message can stand after `call` or `cast`.
         let said = start.trim_end().rsplit(|c| !is_part(c)).next().filter(|w| matches!(*w, "call" | "cast") && start.ends_with(' '));
-        if let Some(said) = said.filter(|w| !after.contains(" on ") && !start.trim_end().trim_end_matches(*w).trim_end().ends_with("|>")) {
-            if declares(&lines, line as usize) { return None }
-            return Some(doc.known["messages"][said].clone());
+        if said.filter(|w| !after.contains(" on ") && !start.trim_end().trim_end_matches(*w).trim_end().ends_with("|>")).is_some() {
+            return Some(doc.known["messages"].clone());
         }
         // Somebody who still writes an annotation has not closed it yet.
         let count = |c: char| (before.matches(c).count() + after.matches(c).count()) as isize;
@@ -453,7 +454,7 @@ impl Server {
     }
 }
 
-/// Whether a line stands right in a server or a protocol, where `call` and `cast` declare.
+/// Whether a line stands right in a server or a protocol, where `on` declares a message.
 fn declares(lines: &[impl AsRef<str>], at: usize) -> bool {
     let depth = |l: &str| l.len() - l.trim_start().len();
     let Some(own) = lines.get(at).map(|l| depth(l.as_ref())) else { return false };
@@ -677,11 +678,8 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     }).collect();
     let near = modules.iter().copied().filter(|o| *o == m || o.is_library || m.imports.borrow().values().any(|i| i == o));
     let actors: Vec<_> = near.flat_map(|o| o.all_actors.borrow().iter().filter(|a| a.is_pub || o == m).copied().collect::<Vec<_>>()).collect();
-    let messages = |is_call: bool| {
-        let fitting = actors.iter().flat_map(|a| a.handlers.all()).filter(|h| !h.is_news && h.is_call == is_call);
-        offered(&fitting.map(|h| (h.func.name, Thing::Handler(*h))).collect::<Vec<_>>(), Some(m))
-    };
-    let messages = json!({ "call": messages(true), "cast": messages(false) });
+    let messages = actors.iter().flat_map(|a| a.handlers.all()).filter(|h| !h.is_news);
+    let messages = offered(&messages.map(|h| (h.func.name, Thing::Handler(*h))).collect::<Vec<_>>(), Some(m));
     let mut names = vec![];
     for (name, all) in m.funcs.borrow().iter() { names.push((*name, Thing::Func(all[0]))) }
     for (name, t) in m.types.borrow().iter() { names.push((*name, Thing::Type(*t))) }

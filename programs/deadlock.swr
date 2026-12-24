@@ -5,11 +5,11 @@ registry pairs: Pair
 server Pair(other: String) do
   state n: Int = 0
 
-  call Ask() Int, do: pairs(other) !? Ask()
+  on Ask() Int, do: call Ask on pairs(other)
 end
 
 fn main() do
   spawn Pair("b") as pairs("a")
   spawn Pair("a") as pairs("b")
-  io.print(pairs("a") !? Ask())
+  io.print(call Ask on pairs("a"))
 end

@@ -53,8 +53,8 @@ end
 server Settings(all: Map[String, Int]) do
   state asked: Int = 0
 
-  call Get(key: String) Option[Int], do: reply maps.get(all, key) with (asked: asked + 1)
-  call Asked() Int, do: asked
+  on Get(key: String) Option[Int], do: reply maps.get(all, key) with (asked: asked + 1)
+  on Asked() Int, do: asked
 end
 
 fn show[A](result: Result[A, List[Problem]]) do

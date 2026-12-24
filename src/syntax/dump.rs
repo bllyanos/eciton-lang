@@ -126,14 +126,14 @@ fn node(n: N) -> Value {
             ("state", all(&s.state, |v| object(vec![("loc", at(v.loc)), ("name", v.name.into()), ("ann", ann(&v.ann)), ("value", node(v.value))]))),
             ("handlers", all(&s.handlers, |h| {
                 let mut fields = function("Handler", &h.f);
-                fields.push(("kind", if h.is_call { "call" } else { "cast" }.into()));
+                fields.push(("kind", "on".into()));
                 object(fields)
             })),
         ]),
         Kind::Protocol(p) => ("ProtocolDecl", vec![
             ("name", p.name.into()), ("vis", vis(p.is_pub)),
             ("messages", all(&p.messages, |h| {
-                let kind = if h.is_call { "call" } else { "cast" };
+                let kind = "on";
                 object(vec![("kind", kind.into()), ("name", h.f.name.into()), ("params", params(&h.f.params)), ("ret", ann(&h.f.ret)), ("loc", at(h.f.loc))])
             })),
         ]),

@@ -130,11 +130,11 @@ registry counters: Counter
 server Counter(first: Int) do
   state total: Int = first
 
-  cast Add(n: Int) do
+  on Add(n: Int) do
     next with (total: total + n)
   end
 
-  call Total() Int, do: total
+  on Total() Int, do: total
 end
 
 fn main() do
@@ -177,13 +177,13 @@ fn knows_every_name() {
         (19, 10, "module users", ("users.swr", 0, 0)),
         (19, 16, "fn find(name: String, age: Int) User\n\nLooks somebody up.\nThere is always one.", ("users.swr", 7, 7)),
         (19, 26, "LIMIT: Int\n\nHow many there are.", ("main.swr", 3, 0)),
-        (20, 20, "server Counter(first: Int)\n  cast Add(n: Int)\n  call Total() Int", ("main.swr", 8, 7)),
+        (20, 20, "server Counter(first: Int)\n  on Add(n: Int)\n  on Total() Int", ("main.swr", 8, 7)),
         (20, 34, "registry counters: Counter", ("main.swr", 6, 9)),
-        (21, 13, "cast Add(n: Int)", ("main.swr", 11, 7)),
+        (21, 13, "on Add(n: Int)", ("main.swr", 11, 5)),
         (21, 22, "age: Int", ("users.swr", 2, 2)),
-        (22, 19, "call Total() Int", ("main.swr", 15, 7)),
+        (22, 19, "on Total() Int", ("main.swr", 15, 5)),
         (12, 16, "state total: Int", ("main.swr", 9, 8)),
-        (12, 30, "n: Int", ("main.swr", 11, 11)),
+        (12, 30, "n: Int", ("main.swr", 11, 9)),
         (9, 22, "first: Int", ("main.swr", 8, 15)),
         (23, 10, "Circle(radius: Float)\n# a shape of Shape", ("main.swr", 5, 13)),
         (24, 35, "r: Float", ("main.swr", 24, 19)),
@@ -244,7 +244,7 @@ fn offers_what_fits() {
     assert!(!has(&list, "total") && !has(&list, "swarm_is_here"));
     // Nothing of a module can stand between the messages of a server, and this file is broken
     // further down. What the module has is offered all the same.
-    let inside = MAIN.replace("  cast Add(n", "  lists.\n\n  cast Add(n");
+    let inside = MAIN.replace("  on Add(n", "  lists.\n\n  on Add(n");
     for text in [inside.clone(), with("lists.").replace("Dot ->", "Dot = ->")] {
         let line = text.lines().position(|l| l == "  lists.").unwrap() as u32;
         e.change("src/main.swr", &text);
@@ -354,15 +354,15 @@ fn survives_nonsense() {
 
 #[test]
 fn knows_protocols() {
-    let code = "protocol Heard do\n  cast Heard(text: String)\n  call Count() Int\nend\n\nfn tell(to: Address[Heard]) do\n  to ! He\nend\n\nfn main() do\nend\n";
+    let code = "protocol Heard do\n  on Heard(text: String)\n  on Count() Int\nend\n\nfn tell(to: Address[Heard]) do\n  to ! He\nend\n\nfn main() do\nend\n";
     let mut e = Editor::new("protocols", &[("a.swr", code)]);
     e.open("a.swr");
-    let shown = "protocol Heard\n  cast Heard(text: String)\n  call Count() Int";
+    let shown = "protocol Heard\n  on Heard(text: String)\n  on Count() Int";
     assert_eq!(e.hover("a.swr", 0, 11), shown);
     assert_eq!(e.hover("a.swr", 5, 21), shown);
     assert_eq!(e.definition("a.swr", 5, 21), ("a.swr".into(), 0, 9));
     let list = e.offers("a.swr", 6, 9);
-    assert!(list[0] == "Heard" && !list.contains(&"Count".into()), "{list:?}");
+    assert_eq!(list[..2], ["Count", "Heard"]);
     e.leave();
 }
 
@@ -385,14 +385,14 @@ fn knows_traits() {
 
 #[test]
 fn knows_messages_of_functions() {
-    let code = "server Sum() do\n  cast Add(n: Int), do: io.print(n)\n  call Total() Int, do: 1\nend\n\nfn main() do\n  sum = spawn Sum()\n  sum |> actors.cast(Ad(1))\n  sum |> actors.call(Total()) |> io.print\nend\n";
+    let code = "server Sum() do\n  on Add(n: Int), do: io.print(n)\n  on Total() Int, do: 1\nend\n\nfn main() do\n  sum = spawn Sum()\n  sum |> actors.cast(Ad(1))\n  sum |> actors.call(Total()) |> io.print\nend\n";
     let mut e = Editor::new("calls", &[("a.swr", code)]);
     e.open("a.swr");
     assert!(e.hover("a.swr", 7, 17).starts_with("fn cast(to: Address[A], message, delay?) Address[A]"));
-    assert_eq!(e.hover("a.swr", 8, 22), "call Total() Int");
-    assert_eq!(e.definition("a.swr", 8, 22), ("a.swr".into(), 2, 7));
+    assert_eq!(e.hover("a.swr", 8, 22), "on Total() Int");
+    assert_eq!(e.definition("a.swr", 8, 22), ("a.swr".into(), 2, 5));
     let list = e.offers("a.swr", 7, 23);
-    assert!(list[0] == "Add" && !list.contains(&"Total".into()), "{list:?}");
+    assert!(list[..2] == ["Add", "Total"], "{list:?}");
     e.leave();
 }
 
@@ -443,9 +443,9 @@ fn shows_what_a_call_takes() {
     assert!(at("io.print(1, 2, 3, ").starts_with("print(values, ...) | ... | Writes"));
     assert_eq!(at("io.print(users.find(\"👋\", "), "find(name: String, age: Int) User | age: Int | Looks somebody up.");
     assert!(at("counter |> actors.cast(").contains("| message |"));
-    assert!(at("counter ! Add(").starts_with("cast Add(n: Int) | n: Int |"));
-    assert!(at("cast Add(").starts_with("cast Add(n: Int) | n: Int |"));
-    assert!(at("counter |> cast Add(").starts_with("cast Add(n: Int) | n: Int |"));
+    assert!(at("counter ! Add(").starts_with("on Add(n: Int) | n: Int |"));
+    assert!(at("cast Add(").starts_with("on Add(n: Int) | n: Int |"));
+    assert!(at("counter |> cast Add(").starts_with("on Add(n: Int) | n: Int |"));
     assert!(at("spawn Counter(").starts_with("server Counter(first: Int) | first: Int |"));
     assert!(at("x = Circle(").starts_with("Circle(radius: Float) | radius: Float |"));
     assert!(at("panic(").ends_with("Ends this actor with a message that says why. A supervisor can start it again."));
@@ -532,7 +532,7 @@ fn knows_annotations() {
 /// Where it is clear what fits, nothing else is offered.
 #[test]
 fn offers_only_what_fits() {
-    let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nserver Lamp do\n  state color: Color = Red\n  cast Dim(n: Int), do: io.print(n, color)\n  call Shade() Int, do: 1\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";
+    let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nserver Lamp do\n  state color: Color = Red\n  on Dim(n: Int), do: io.print(n, color)\n  on Shade() Int, do: 1\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";
     let mut e = Editor::new("fits", &[("src/main.swr", code)]);
     e.open("src/main.swr");
     let mut at = |text: &str, old: &str, new: &str| {
@@ -562,18 +562,18 @@ fn offers_only_what_fits() {
     let has = |list: &[String], name: &str| list.iter().any(|l| l == name);
     let mut main = |code: &str| at("", "size = 3", &format!("lamp = spawn Lamp()\n  {code}"));
     let casts = names(main("cast $"));
-    assert!(has(&casts, "Dim") && !has(&casts, "Shade") && !has(&casts, "size"), "{casts:?}");
+    assert!(has(&casts, "Dim") && has(&casts, "Shade") && !has(&casts, "size"), "{casts:?}");
     let calls = names(main("size = call Sh$"));
-    assert!(has(&calls, "Shade") && !has(&calls, "Dim"), "{calls:?}");
-    assert_eq!(names(main("size = call $ on lamp")), ["Shade"]);
-    assert_eq!(names(main("cast $ on lamp")), ["Dim"]);
-    assert_eq!(names(main("lamp |> cast $")), ["Dim"]);
-    assert_eq!(names(main("size = lamp |> cast Dim(1) |> call $")), ["Shade"]);
+    assert!(has(&calls, "Shade") && !has(&calls, "size"), "{calls:?}");
+    assert_eq!(names(main("size = call $ on lamp")), ["Dim", "Shade"]);
+    assert_eq!(names(main("cast $ on lamp")), ["Dim", "Shade"]);
+    assert_eq!(names(main("lamp |> cast $")), ["Dim", "Shade"]);
+    assert_eq!(names(main("size = lamp |> cast Dim(1) |> call $")), ["Dim", "Shade"]);
     for code in ["cast Dim(1) on $", "size = call Shade() on $", "size = call Shade() on la$ + 1"] {
         let first: Vec<String> = main(code).into_iter().filter(|o| o.1.starts_with('0')).map(|o| o.0).collect();
         assert_eq!(first, ["lamp"], "{code}");
     }
-    assert_eq!(names(at("", "  call Shade()", "  call $\n  call Shade()")), Vec::<String>::new());
+    assert_eq!(names(at("", "  on Shade()", "  on $\n  on Shade()")), Vec::<String>::new());
     // Other values can be the start of something that fits, so they only come later.
     let all = at("", "paint(Red)", "paint($)");
     let first: Vec<&str> = all.iter().filter(|o| o.1.starts_with('0')).map(|o| o.0.as_str()).collect();

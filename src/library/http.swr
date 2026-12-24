@@ -28,7 +28,7 @@ end
 ## A program has a server for each WebSocket, and it accepts what comes in. Every text
 ## arrives as a whole.
 pub protocol Receiver do
-  cast Received(text: String)
+  on Received(text: String)
 end
 
 extern fn fetch(url: String) Response
@@ -122,14 +122,14 @@ pub server HttpServer(port: Int, route: fn(Request) Response) do
   state line: Line = listen(port)
 
   ## The port it listens at.
-  call Port() Int, do: port_of(line.number)
+  on Port() Int, do: port_of(line.number)
 
   ## Takes no more connections. Those that are there go on.
-  cast Close() do
+  on Close() do
     stop
   end
 
-  cast Ready() do
+  on Ready() do
     take(line.number, route, 64)
   end
 end
@@ -137,11 +137,11 @@ end
 server HttpConnection(line: Line, route: fn(Request) Response) do
   state worker: Option[Address] = greet(line.number, self)
 
-  cast Ready() do
+  on Ready() do
     next with (worker: go_on(line.number, route, self))
   end
 
-  cast Answer(response: Response) do
+  on Answer(response: Response) do
     match response.socket do
       None -> write(line.number, response)
       Some(start) -> do
@@ -155,14 +155,14 @@ server HttpConnection(line: Line, route: fn(Request) Response) do
     next with (worker: go_on(line.number, route, self))
   end
 
-  cast Down(who, _) do
+  on Down(who, _) do
     if worker == Some(who) do
       write(line.number, status(500))
       next with (worker: go_on(line.number, route, self))
     end
   end
 
-  cast Look() do
+  on Look() do
     if worker == None and is_stale(line.number) do
       stop
     end
@@ -172,38 +172,38 @@ end
 
 ## A connection where both sides send texts whenever they like. It ends when the other
 ## side closes it, and when the server of the program ends. That server ends along with
-## it, unless it has `cast Down(who, reason)`: then it hears about it, and has to `stop`
+## it, unless it has `on Down(who, reason)`: then it hears about it, and has to `stop`
 ## by itself. The reason is "normal" if nothing went wrong.
 pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]) do
   state owner: Address[Receiver] = take_socket(line.number, start, self)
   state is_waiting: Bool = false
 
   ## Sends a text. Whoever sends faster than the other side reads has to wait.
-  cast Send(text: String), do: send(line.number, text, owner)
+  on Send(text: String), do: send(line.number, text, owner)
 
   ## Closes the connection, after everything that was sent before.
-  cast Close(), do: close(line.number, 1000, owner)
+  on Close(), do: close(line.number, 1000, owner)
 
   ## The other side, like `127.0.0.1:50312`.
-  call Peer() String, do: peer(line.number)
+  on Peer() String, do: peer(line.number)
 
   # There may be something to read, or the owner is done with what it got.
-  cast Ready() do
+  on Ready() do
     match hear(line.number, owner) do
       Some(text) -> do
         with_receipt()
-        owner ! Received(text)
+        cast Received(text) on owner
       end
       None -> await(line.number)
     end
   end
 
-  cast Down(_, reason) do
+  on Down(_, reason) do
     close(line.number, if reason == "normal" do 1000 else 1011 end, owner)
   end
 
   # Proxies cut off who is silent, and only what is sent shows that nobody is there.
-  cast Look() do
+  on Look() do
     if is_waiting do
       leave(owner)
     end
@@ -259,7 +259,7 @@ fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
     Some(request) -> do
       worker = spawn HttpRequest(route, me)
       monitor worker
-      worker ! Work(request)
+      cast Work(request) on worker
       Some(worker)
     end
     None -> do
@@ -271,10 +271,10 @@ end
 
 # A server and no function, as a crash in there would end the whole program.
 server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
-  cast Work(request: Request) do
+  on Work(request: Request) do
     response = route(request)
     check(response)
-    to ! Answer(response)
+    cast Answer(response) on to
     stop
   end
 end

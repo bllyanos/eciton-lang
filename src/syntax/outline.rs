@@ -52,12 +52,12 @@ pub fn outline(p: &Program) -> Vec<String> {
             Kind::Server(s) => {
                 add(n.loc, format!("server {}", signature(s.name, &s.params, &None)));
                 for v in &s.state { add(v.loc, format!("  state {}", typed(v.name, &v.ann))) }
-                for h in &s.handlers { add(h.f.loc, format!("  {} {}", if h.is_call { "call" } else { "cast" }, whole(&h.f))) }
+                for h in &s.handlers { add(h.f.loc, format!("  on {}", whole(&h.f))) }
                 continue;
             }
             Kind::Protocol(p) => {
                 add(n.loc, format!("protocol {}", p.name));
-                for h in &p.messages { add(h.f.loc, format!("  {} {}", if h.is_call { "call" } else { "cast" }, whole(&h.f))) }
+                for h in &p.messages { add(h.f.loc, format!("  on {}", whole(&h.f))) }
                 continue;
             }
             Kind::Trait(t) => {

@@ -70,7 +70,7 @@ end
 server Total(first: Float) do
   state sum: Float = first
 
-  call Add(room: Room) Float do
+  on Add(room: Room) Float do
     now = sum + Shape.area(room)
     reply now with (sum: now)
   end
@@ -87,5 +87,5 @@ fn main() do
   io.print(Grow.both(Grow.grow(2, 5)))
 
   total = spawn Total(1.0)
-  io.print(total !? Add(kitchen))
+  io.print(call Add(kitchen) on total)
 end

@@ -64,11 +64,11 @@ fn nested(n, inside), do: nested(n - 1, Array(items: [inside]))
 server Store do
   state docs: List[Json] = []
 
-  cast Add(doc: Json) do
+  on Add(doc: Json) do
     next with (docs: lists.append(docs, doc))
   end
 
-  call All() List[Json], do: docs
+  on All() List[Json], do: docs
 end
 
 fn main() do
@@ -107,9 +107,9 @@ fn main() do
   io.print(json.write(Array(items: [json.from(1), json.from("a"), Null])))
 
   store = spawn Store()
-  store ! Add(config)
-  store ! Add(json.from([1, 2]))
-  io.print(lists.map(store !? All(), describe))
+  cast Add(config) on store
+  cast Add(json.from([1, 2])) on store
+  io.print(lists.map(call All on store, describe))
 
   io.print(strings.length(json.write(nested(120, Null))))
   io.print(nested(128, Null) |> json.write |> json.parse |> results.is_ok)

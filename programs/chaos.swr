@@ -14,33 +14,33 @@ server Tally do
   state done: Int = 0
   state failed: Int = 0
 
-  cast Done() do
+  on Done() do
     next with (done: done + 1)
   end
 
-  cast Failed() do
+  on Failed() do
     next with (failed: failed + 1)
   end
 
-  call Both() (Int, Int), do: (done, failed)
+  on Both() (Int, Int), do: (done, failed)
 end
 
 server Node(name: String) do
   state seen: List[String] = []
 
-  cast Note(text: String) do
+  on Note(text: String) do
     if lists.length(seen) > 20 do
       next with (seen: [text])
     end
     next with (seen: lists.append(seen, text))
   end
 
-  cast Break(why: String) do
-    defer tallies("all") ! Failed()
+  on Break(why: String) do
+    defer cast Failed on tallies("all")
     panic("#{name} broke: #{why}")
   end
 
-  call Seen() List[String], do: seen
+  on Seen() List[String], do: seen
 end
 
 supervisor Team(id: Int) do
@@ -55,13 +55,13 @@ fn client(i: Int, rounds: Int) do
   for r in 1..rounds do
     node = nodes(name_of(i + r))
     if actors.alive(node) do
-      node ! Note("client #{i} in round #{r}")
+      cast Note("client #{i} in round #{r}") on node
     end
     if (i + r) % 37 == 0 do
-      node ! Break("round #{r}")
+      cast Break("round #{r}") on node
     end
   end
-  tallies("all") ! Done()
+  cast Done on tallies("all")
 end
 
 fn name_of(n: Int) String do
@@ -74,15 +74,15 @@ fn name_of(n: Int) String do
 end
 
 server Partner(id: Int) do
-  cast Join(other: Address[Partner]) do
+  on Join(other: Address[Partner]) do
     link other
   end
 
-  cast Leave() do
+  on Leave() do
     stop
   end
 
-  cast Fall() do
+  on Fall() do
     panic("fell")
   end
 end
@@ -96,15 +96,15 @@ end
 fn pair(i: Int) do
   one = spawn Partner(i) under teams_of_pairs("pairs")
   two = spawn Partner(-i) under teams_of_pairs("pairs")
-  one ! Join(two)
-  one ! Fall()
-  tallies("all") ! Done()
+  cast Join(two) on one
+  cast Fall on one
+  cast Done on tallies("all")
 end
 
 registry teams_of_pairs: Pairs
 
 fn wait_for(n: Int) Int do
-  done, failed = tallies("all") !? Both()
+  done, failed = call Both on tallies("all")
   if done >= n do
     failed
   else
@@ -128,7 +128,7 @@ fn main() do
   failed = wait_for(260)
   assert.is_true(failed > 0)
   for i in 0..7 do
-    assert.is_true(lists.length(nodes("a#{i}") !? Seen()) <= 21)
+    assert.is_true(lists.length(call Seen on nodes("a#{i}")) <= 21)
   end
   io.print("all", 260, "are done")
 end

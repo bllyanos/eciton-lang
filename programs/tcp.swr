@@ -18,11 +18,11 @@ registry hubs: Hub
 server Log do
   state lines: List[String] = []
 
-  cast Add(line: String) do
+  on Add(line: String) do
     next with (lines: lists.append(lines, line))
   end
 
-  call Take() List[String] do
+  on Take() List[String] do
     reply lines with (lines: [])
   end
 end
@@ -36,33 +36,33 @@ fn upper(data: Bytes) Bytes do
 end
 
 server Shout(socket: Address[Socket]) do
-  cast Received(data: Bytes)
-  cast Received(b"quit") do
-    socket ! Send(b"bye")
-    socket ! Close()
+  on Received(data: Bytes)
+  on Received(b"quit") do
+    cast Send(b"bye") on socket
+    cast Close on socket
   end
-  cast Received(b"stop") do
-    socket ! Send(b"gone")
+  on Received(b"stop") do
+    cast Send(b"gone") on socket
     stop
   end
-  cast Received(b"crash"), do: panic("asked to")
-  cast Received(data), do: socket ! Send(upper(data))
+  on Received(b"crash"), do: panic("asked to")
+  on Received(data), do: cast Send(upper(data)) on socket
 end
 
 # It has a Down, so it hears how its connection ends.
 server Client(socket: Address[Socket], name: String) do
   state got: Bytes = b""
 
-  cast Received(data: Bytes) do
+  on Received(data: Bytes) do
     next with (got: got + data)
   end
 
-  cast Write(data: String), do: socket ! Send(strings.bytes(data))
-  cast Leave(), do: socket ! Close()
-  call Got() String, do: results.unwrap(strings.from_bytes(got))
+  on Write(data: String), do: cast Send(strings.bytes(data)) on socket
+  on Leave(), do: cast Close on socket
+  on Got() String, do: results.unwrap(strings.from_bytes(got))
 
-  cast Down(who, reason) do
-    logs("log") ! Add("#{name}: #{results.unwrap(strings.from_bytes(got))}, then #{reason}, #{who == socket}")
+  on Down(who, reason) do
+    cast Add("#{name}: #{results.unwrap(strings.from_bytes(got))}, then #{reason}, #{who == socket}") on logs("log")
     stop
   end
 end
@@ -71,11 +71,11 @@ end
 server Hub do
   state all: Bytes = b""
 
-  cast Received(data: Bytes) do
+  on Received(data: Bytes) do
     next with (all: all + data)
   end
 
-  call All() Bytes, do: all
+  on All() Bytes, do: all
 end
 
 supervisor App do
@@ -87,7 +87,7 @@ supervisor App do
 end
 
 fn client(name: String) Address[Client] do
-  port = listeners("shout") !? Port()
+  port = call Port on listeners("shout")
   results.unwrap(tcp.connect("localhost", port, socket -> spawn Client(socket, name) as clients(name)))
   clients(name)
 end
@@ -104,53 +104,53 @@ fn main() do
   spawn App()
 
   a = client("ada")
-  a ! Write("hello")
+  cast Write("hello") on a
   wait()
-  io.print(a !? Got())
-  a ! Write("quit")
+  io.print(call Got on a)
+  cast Write("quit") on a
   wait()
 
   # Every way it can end.
-  client("bob") ! Write("stop")
+  cast Write("stop") on client("bob")
   wait()
-  client("cleo") ! Leave()
+  cast Leave on client("cleo")
   wait()
-  client("dan") ! Write("crash")
+  cast Write("crash") on client("dan")
   wait()
   io.print(actors.alive(clients("ada")), lists.length(actors.registered(clients)))
-  for line in logs("log") !? Take() do
+  for line in call Take on logs("log") do
     io.print(line)
   end
 
   # More than the system keeps for a connection, so whoever writes has to wait.
   long = double("héllo ", 19)
   e = client("eve")
-  e ! Write(long)
+  cast Write(long) on e
   time.sleep(300)
-  io.print((e !? Got()) == strings.replace(strings.upper(long), "É", "é"))
-  e ! Leave()
+  io.print((call Got on e) == strings.replace(strings.upper(long), "É", "é"))
+  cast Leave on e
 
-  hub = listeners("hub") !? Port()
+  hub = call Port on listeners("hub")
   for word in ["x", "y"] do
     socket = results.unwrap(tcp.connect("127.0.0.1", hub, socket -> spawn Client(socket, word)))
-    socket ! Send(strings.bytes(word))
+    cast Send(strings.bytes(word)) on socket
     wait()
-    socket ! Close()
+    cast Close on socket
     wait()
   end
-  io.print(hubs("hub") !? All(), actors.alive(hubs("hub")))
+  io.print(call All on hubs("hub"), actors.alive(hubs("hub")))
 
   # Nobody listens any more, but the one that is there goes on.
   f = client("fay")
-  port = listeners("shout") !? Port()
-  listeners("shout") ! Close()
+  port = call Port on listeners("shout")
+  cast Close on listeners("shout")
   wait()
-  f ! Write("still")
+  cast Write("still") on f
   wait()
-  io.print(f !? Got())
+  io.print(call Got on f)
 
   # A Listener that stops is started again by its supervisor, at another free port.
-  io.print((listeners("shout") !? Port()) != port)
+  io.print((call Port on listeners("shout")) != port)
 
   spawn Listener(70000, socket -> spawn Shout(socket))
   wait()

@@ -78,7 +78,7 @@ fn chance() do
 end
 
 server Late do
-  cast Say() do
+  on Say() do
     time.sleep(50)
     io.print("too late")
   end
@@ -92,7 +92,7 @@ fn main() do
   io.print(system.args(), system.env("SWARM_NOBODY_HAS_THIS"), system.env("a=b"), system.env("PATH") != None)
   io.write("no end")
   io.write(", then one\n")
-  spawn Late() ! Say()
+  cast Say on (spawn Late())
   code = if lists.is_empty(system.args()) do
     3
   else

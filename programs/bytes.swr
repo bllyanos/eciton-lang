@@ -10,11 +10,11 @@ import strings
 server Keeper do
   state all: Bytes = b""
 
-  cast Add(data: Bytes) do
+  on Add(data: Bytes) do
     next with (all: all + data)
   end
 
-  call Take() Bytes do
+  on Take() Bytes do
     reply all with (all: b"")
   end
 end
@@ -69,9 +69,9 @@ fn main() do
 
   keeper = spawn Keeper()
   for n in 0..3 do
-    keeper ! Add(bytes.slice(b"0123456789", n, n + 2))
+    cast Add(bytes.slice(b"0123456789", n, n + 2)) on keeper
   end
-  io.print(keeper !? Take(), keeper !? Take())
+  io.print(call Take on keeper, call Take on keeper)
 
   # They grow in place, so this does not copy it all every time.
   long = grown(b"", 200000)

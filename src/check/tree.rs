@@ -168,7 +168,6 @@ pub struct State {
 /// Answers one kind of message.
 pub struct Handler {
     pub func: Ref<Func>,
-    pub is_call: bool,
     pub is_news: bool,
 }
 

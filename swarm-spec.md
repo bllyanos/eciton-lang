@@ -107,7 +107,7 @@ Files end in `.swr`. Generated with PL Studio.
 | A Result nobody looks at | Does not compile | Give it to \_ to ignore it on purpose. Zig, close to Rust. |
 | Concurrency model | Actors | Isolated state, talking only through messages. |
 | What an actor is | A server | State plus handlers; the loop is built in. This is GenServer as syntax. |
-| Kinds of messages | call and cast | The server says which messages get a reply. GenServer. |
+| Kinds of messages | One kind: on | A server only says what it does on a message. Whoever sends it decides whether to wait. Akka. |
 | Changing the state | At the end, with the reply | reply left with (count: left). One place says how a message ends, and all of the change happens at once. Akka, gen\_server in Erlang. |
 | How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
@@ -115,7 +115,7 @@ Files end in `.swr`. Generated with PL Studio.
 | An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
 | An address of an unknown kind | actors.as(who, Guest) | Gives the address with its kind, if it is one of those. Also for an actor that is gone. |
 | Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
-| Sending with words too | call Total() on counter | Reads like a sentence, with the words that the server declares its messages with. The operators stay as short forms. |
+| Sending with words too | call Total() on counter | Reads like a sentence. The operators stay as short forms. |
 | A message with nothing in it | Total | Only its name, where it is declared and where it is sent. The parentheses may still be there. |
 | Sending with a function too | actors.cast, actors.call | Take the address first, so they stand in a chain of \|\>. The operators stay as short forms. GenServer. |
 | How long a call waits | Five seconds | A single call can set its own limit. GenServer. |
@@ -471,6 +471,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - What is not named there stays as it is. If nothing changes, the value alone is the reply.
 - The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.
 - `reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.
+- Whoever sends a message decides whether to wait for its reply. If nobody does, the reply is dropped, also one that says what went wrong. Waiting for a message without a reply takes until it was handled.
 - A message that carries nothing is only its name: `Total` is `Total()`, where it is declared and where it is sent.
 - `call Total() on counter` is `counter !? Total()`, and `cast Add(1) on counter` is `counter ! Add(1)`. The time comes last: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. A `?` at the end is about the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses. What follows is about the reply too, so `call Total() on counter + 1` adds to it. In a chain the address comes from `|>`, so there is no `on`, and `cast` gives it back: `counter |> cast Add(1) |> call Total()`.
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
@@ -540,7 +541,6 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - **Synergy: LL(1)-friendly generics.** List\[T\] parses with a single token of lookahead.
 - **Synergy: Ids cannot be mixed up.** An order number where a user number belongs does not compile, and costs nothing at run time.
 - **Synergy: Variants meet matching.** The compiler can point at every place that forgot a new shape.
-- **Synergy: Services as a language feature.** State, requests, messages and recovery look the same in every server, and callers survive a restart.
 - **Synergy: Let it crash.** Actors need no code for every failure: a supervisor starts them again, and whoever depends on them is told.
 - **Synergy: Names outlive crashes.** An address leads to whoever holds the name now, so callers never have to look an actor up again.
 - **Synergy: Nothing to set up.** Building, testing and formatting work the same in every project from the first day.
@@ -832,11 +832,11 @@ registry checkers: HealthChecker
 pub server HealthChecker do
   state watched: List[String] = []
 
-  cast Watch(url: String) do
+  on Watch(url: String) do
     next with (watched: lists.append(watched, url))
   end
 
-  call Report List[String], do: watched |> lists.map(check)
+  on Report List[String], do: watched |> lists.map(check)
 end
 
 pub supervisor App do
@@ -875,14 +875,14 @@ registry counters: Counter
 pub server Counter do
   state count: Int = 0
 
-  cast Add(n: Int) do
+  on Add(n: Int) do
     if n < 0 do
       panic("negative amount")
     end
     next with (count: count + n)
   end
 
-  call Total Int, do: count
+  on Total Int, do: count
 end
 
 pub supervisor App do
@@ -1002,13 +1002,10 @@ server        = [ visibility ] , "server" , type_name , [ "(" , [ params ] , ")"
 state         = "state" , typed_name , "=" , expression , terminator ;
 handler       = accepts , body
                 | [ accepts , terminator ] , answer , { answer }   (* one message *) ;
-accepts       = "call" , type_name , [ "(" , [ params ] , ")" ] , [ type ]
-                | "cast" , type_name , [ "(" , [ params ] , ")" ] ;
-answer        = ( "call" | "cast" ) , type_name , [ "(" , [ patterns ] , ")" ] , [
-                condition ] , body ;
+accepts       = "on" , type_name , [ "(" , [ params ] , ")" ] , [ type ] ;
+answer        = "on" , type_name , [ "(" , [ patterns ] , ")" ] , [ condition ] , body ;
 protocol      = [ visibility ] , "protocol" , type_name , "do" , { promised } , "end" ;
-promised      = ( "call" , type_name , [ "(" , [ params ] , ")" ] , [ type ] | "cast" ,
-                type_name , [ "(" , [ params ] , ")" ] ) , terminator ;
+promised      = ( "on" , type_name , [ "(" , [ params ] , ")" ] , [ type ] ) , terminator ;
 supervisor    = [ visibility ] , "supervisor" , type_name , [ "(" , [ params ] , ")" ] ,
                 "do" , { ( strategy | limit | child ) , terminator } , "end" ;
 strategy      = "restart" , ( "one" | "all" | "rest" ) ;

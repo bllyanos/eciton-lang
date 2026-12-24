@@ -3,7 +3,7 @@
 ## A program has a server for each connection, and it accepts what comes in.
 ## Bytes arrive in pieces of any size, so a line can come in two of them, and so can a letter.
 pub protocol Connection do
-  cast Received(data: Bytes)
+  on Received(data: Bytes)
 end
 
 # Nobody else can make one, so only this module starts a Socket.
@@ -30,46 +30,46 @@ pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) d
   state handle: Handle = listen(port)
 
   ## The port it listens at.
-  call Port() Int, do: port_of(handle.number)
+  on Port() Int, do: port_of(handle.number)
 
   ## Takes no more connections. Those that are there go on.
-  cast Close() do
+  on Close() do
     stop
   end
 
-  cast Ready() do
+  on Ready() do
     take(handle.number, start, 64)
   end
 end
 
 ## One connection. It ends when the other side closes it, and when the server of the
-## program ends. That server ends along with it, unless it has `cast Down(who, reason)`:
+## program ends. That server ends along with it, unless it has `on Down(who, reason)`:
 ## then it hears about it, and has to `stop` by itself. The reason is "normal" if
 ## nothing went wrong.
 pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
   state owner: Address[Connection] = begin(handle.number, start, self)
 
   ## Sends some bytes. Whoever sends faster than the other side reads has to wait.
-  cast Send(data: Bytes), do: write(handle.number, data, owner)
+  on Send(data: Bytes), do: write(handle.number, data, owner)
 
   ## Closes the connection, after everything that was sent before.
-  cast Close(), do: leave(owner)
+  on Close(), do: leave(owner)
 
   ## The other side, like `127.0.0.1:50312`.
-  call Peer() String, do: peer(handle.number)
+  on Peer() String, do: peer(handle.number)
 
   # There may be something to read, or the owner is done with what it got.
-  cast Ready() do
+  on Ready() do
     match read(handle.number, owner) do
       Some(data) -> do
         with_receipt()
-        owner ! Received(data)
+        cast Received(data) on owner
       end
       None -> await(handle.number)
     end
   end
 
-  cast Down(_, _), do: leave(owner)
+  on Down(_, _), do: leave(owner)
 end
 
 ## Connects to a port of another machine, or of this one. When this is done, the server
@@ -78,7 +78,7 @@ pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Conne
   number = dial(host, port)?
   socket = spawn Socket(Handle(number:), start)
   # It answers as soon as the server of the program is there.
-  _ = socket !? Peer()
+  _ = call Peer on socket
   Ok(socket)
 end
 

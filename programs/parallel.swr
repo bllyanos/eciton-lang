@@ -4,7 +4,7 @@ import io
 import time
 
 server Counter do
-  call Primes(from: Int, to: Int) Int, do: count(from, to, 0)
+  on Primes(from: Int, to: Int) Int, do: count(from, to, 0)
 end
 
 fn count(n: Int, to: Int, found: Int) Int do
@@ -34,11 +34,11 @@ server Sum(parts: Int) do
   state total: Int = 0
   state left: Int = parts
 
-  cast Add(n: Int) do
+  on Add(n: Int) do
     next with (total: total + n, left: left - 1)
   end
 
-  call Total() Option[Int] do
+  on Total() Option[Int] do
     if left == 0 do
       Some(total)
     else
@@ -50,11 +50,11 @@ end
 fn part(i: Int, size: Int) do
   counter = counters("part #{i}")
   spawn Counter() as counter
-  sums("all") ! Add(counter !? Primes(i * size, i * size + size - 1) within time.infinity)
+  cast Add(call Primes(i * size, i * size + size - 1) on counter within time.infinity) on sums("all")
 end
 
 fn wait_for() Int do
-  match sums("all") !? Total() do
+  match call Total on sums("all") do
     Some(n) -> n
     None -> do
       time.sleep(5)

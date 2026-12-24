@@ -17,14 +17,14 @@ server Sum do
   state total: Int = 0
   state trees: List[Tree] = []
 
-  call Of(tree: Tree) Int do
+  on Of(tree: Tree) Int do
     reply sum_of(tree) with (total: total + sum_of(tree), trees: lists.append(trees, tree))
   end
 
-  call Total() Int, do: total
-  call Same(tree: Tree) Bool, do: lists.contains(trees, tree)
+  on Total() Int, do: total
+  on Same(tree: Tree) Bool, do: lists.contains(trees, tree)
 
-  cast Fall(n: Int) do
+  on Fall(n: Int) do
     defer io.print("put off, after", fall_after(40000))
     io.print("never", fall(n))
   end
@@ -93,13 +93,13 @@ fn walker(i: Int, to: Address[Sum]) do
   f = n -> many(n, "a", [i], 3, 4.5, "e", 6, 7)
   assert.is_true(f(3000) == "a [#{i}] 3 4.5 e 6 7")
   tree = chain(1000 * i, Leaf)
-  assert.is_true((to !? Of(tree)) == sum_of(tree))
-  assert.is_true(to !? Same(tree))
+  assert.is_true((call Of(tree) on to) == sum_of(tree))
+  assert.is_true(call Same(tree) on to)
   assert.is_true(strings.length(strings.from(tree)) > 1000 * i)
 end
 
 server Endless do
-  cast Go() do
+  on Go() do
     io.print(endless(0))
   end
 end
@@ -120,15 +120,15 @@ fn main() do
         io.print("too slow")
     end
   end
-  io.print(sum !? Total())
+  io.print(call Total on sum)
   monitor sum
-  sum ! Fall(30000)
+  cast Fall(30000) on sum
   receive do
     Down(_, reason) -> io.print(reason)
   end
   e = spawn Endless()
   monitor e
-  e ! Go()
+  cast Go on e
   receive do
     Down(_, reason) -> io.print(reason)
   end

@@ -7,21 +7,21 @@ registry workers: Worker
 server Worker do
   state done: Int = 0
 
-  cast Spin() do
+  on Spin() do
     loop do
       _ = done + 1
     end
   end
 
-  cast Dive() do
+  on Dive() do
     next with (done: deep(1))
   end
 
-  cast Grow() do
+  on Grow() do
     next with (done: 9223372036854775807 + done + 1)
   end
 
-  call Double(n: Int) Int, do: n * 2
+  on Double(n: Int) Int, do: n * 2
 end
 
 supervisor App do
@@ -37,12 +37,12 @@ end
 
 fn main() do
   spawn App()
-  workers("spin") ! Spin()
-  workers("dive") ! Dive()
-  workers("grow") ! Grow()
+  cast Spin on workers("spin")
+  cast Dive on workers("dive")
+  cast Grow on workers("grow")
   for i in 1..3 do
-    io.print("calm says", workers("calm") !? Double(i))
+    io.print("calm says", call Double(i) on workers("calm"))
   end
-  io.print("dive again", workers("dive") !? Double(10))
-  io.print("grow again", workers("grow") !? Double(20))
+  io.print("dive again", call Double(10) on workers("dive"))
+  io.print("grow again", call Double(20) on workers("grow"))
 end

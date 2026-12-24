@@ -423,7 +423,7 @@ pub fn lacks(a: Ref<Actor>, protocol: Ref<Actor>) -> Option<String> {
         // Values are not converted on their way: what arrives is what was sent.
         let is_same = own.is_some_and(|h| {
             let (given, taken) = (&m.func.params, &h.func.params);
-            h.is_call == m.is_call && given.len() == taken.len()
+            given.len() == taken.len()
                 && given.iter().zip(taken).all(|(g, t)| fits(t.ty, g.ty)) && fits(m.func.ret, h.func.ret)
         });
         if is_same { return None }

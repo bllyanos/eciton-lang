@@ -50,13 +50,13 @@ server Visitor(socket: Address[Socket]) do
   state got: Bytes = b""
   state is_over: Bool = false
 
-  cast Received(data: Bytes) do
+  on Received(data: Bytes) do
     next with (got: got + data)
   end
 
-  call Look() (Bytes, Bool), do: (got, is_over)
+  on Look() (Bytes, Bool), do: (got, is_over)
 
-  cast Down(_, _) do
+  on Down(_, _) do
     next with (is_over: true)
   end
 end
@@ -74,14 +74,14 @@ fn lines(got: Bytes) List[String] do
 end
 
 fn ask(name: String, pieces: List[String]) do
-  port = servers("web") !? Port()
+  port = call Port on servers("web")
   socket = results.unwrap(tcp.connect("127.0.0.1", port, socket -> spawn Visitor(socket) as visitors(name)))
   for piece in pieces do
-    socket ! Send(strings.bytes(piece))
+    cast Send(strings.bytes(piece)) on socket
     time.sleep(20)
   end
   time.sleep(80)
-  got, is_over = visitors(name) !? Look()
+  got, is_over = call Look on visitors(name)
   io.print("--- #{name}, over: #{is_over}")
   for line in lines(got) do
     if not strings.starts_with(line, "date: ") do
@@ -99,7 +99,7 @@ end
 
 fn main() do
   spawn App()
-  at = "http://localhost:#{servers("web") !? Port()}"
+  at = "http://localhost:#{call Port on servers("web")}"
 
   # The way there and back again.
   home = http.get(at)

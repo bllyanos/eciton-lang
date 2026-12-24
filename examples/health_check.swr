@@ -8,11 +8,11 @@ registry checkers: HealthChecker
 pub server HealthChecker do
   state watched: List[String] = []
 
-  cast Watch(url: String) do
+  on Watch(url: String) do
     next with (watched: lists.append(watched, url))
   end
 
-  call Report List[String], do: watched |> lists.map(check)
+  on Report List[String], do: watched |> lists.map(check)
 end
 
 pub supervisor App do

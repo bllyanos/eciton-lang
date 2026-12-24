@@ -201,7 +201,6 @@ pub struct StateVar {
 }
 
 pub struct Handler {
-    pub is_call: bool,
     pub f: Fn,
 }
 

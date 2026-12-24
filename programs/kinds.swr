@@ -9,12 +9,12 @@ registry guests: Guest
 registry hearers: Hearer
 
 protocol Hearer do
-  cast Hear(text: String)
+  on Hear(text: String)
 end
 
 server Guest(name: String) do
-  cast Hear(text: String), do: io.print(name, "hears", text)
-  cast Leave() do
+  on Hear(text: String), do: io.print(name, "hears", text)
+  on Leave() do
     stop
   end
 end
@@ -22,18 +22,18 @@ end
 server Lamp do
   state is_on: Bool = false
 
-  cast Switch() do
+  on Switch() do
     next with (is_on: not is_on)
   end
 
-  cast Leave() do
+  on Leave() do
     stop
   end
 end
 
 server Radio do
-  cast Hear(text: String), do: io.print("radio:", text)
-  cast Leave() do
+  on Hear(text: String), do: io.print("radio:", text)
+  on Leave() do
     stop
   end
 end
@@ -41,17 +41,17 @@ end
 server Room do
   state guests: Map[Address[Guest], String] = {}
 
-  cast Join(guest: Address[Guest], name: String) do
+  on Join(guest: Address[Guest], name: String) do
     monitor guest
     next with (guests: maps.put(guests, guest, name))
   end
 
-  cast Watch(lamp: Address[Lamp]) do
+  on Watch(lamp: Address[Lamp]) do
     monitor lamp
   end
 
   # It can be any of them, and it is gone by now.
-  cast Down(who, _) do
+  on Down(who, _) do
     match actors.as(who, Guest) do
       Some(guest) -> do
         io.print(maps.get(guests, guest), "left")
@@ -61,7 +61,7 @@ server Room do
     end
   end
 
-  call Names() List[String], do: maps.values(guests)
+  on Names() List[String], do: maps.values(guests)
 end
 
 supervisor House do
@@ -71,7 +71,7 @@ end
 
 fn say(to: Address) do
   match to |> actors.as(Hearer) do
-    Some(hearer) -> hearer ! Hear("hello")
+    Some(hearer) -> cast Hear("hello") on hearer
     None -> io.print("that one does not listen")
   end
   wait()
@@ -87,10 +87,10 @@ fn main() do
   bob = guests("bob")
   spawn Guest("bob") as bob
   lamp = spawn Lamp()
-  room ! Join(ada, "ada")
-  room ! Join(bob, "bob")
-  room ! Watch(lamp)
-  io.print(room !? Names())
+  cast Join(ada, "ada") on room
+  cast Join(bob, "bob") on room
+  cast Watch(lamp) on room
+  io.print(call Names on room)
 
   # A protocol fits whoever keeps it.
   radio = spawn Radio()
@@ -102,13 +102,13 @@ fn main() do
   say(spawn wait())
   wait()
 
-  ada ! Leave()
+  cast Leave on ada
   wait()
-  lamp ! Leave()
+  cast Leave on lamp
   wait()
-  bob ! Leave()
+  cast Leave on bob
   wait()
-  io.print(room !? Names())
+  io.print(call Names on room)
 
   # What nobody has is what its registry holds.
   io.print(actors.as(guests("nobody"), Guest))
@@ -120,9 +120,9 @@ fn main() do
   carl = actors.as(one, Guest)
   io.print(carl)
   monitor one
-  one ! Hear("you")
+  cast Hear("you") on one
   match carl do
-    Some(guest) -> guest ! Leave()
+    Some(guest) -> cast Leave on guest
     None -> panic("carl is a guest")
   end
   receive do
@@ -131,7 +131,7 @@ fn main() do
   spawn Radio() as one
   match carl do
     Some(guest) -> do
-      guest ! Leave()
+      cast Leave on guest
       actors.cast(guest, Hear("lost"), 1)
     end
     None -> panic("carl was a guest")

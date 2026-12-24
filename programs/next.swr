@@ -14,19 +14,19 @@ server Counter(start: Int) do
   state count: Int = start
   state step: Int = 1
 
-  call Both() (Int, Int), do: (count, step)
+  on Both() (Int, Int), do: (count, step)
 
   # What is put off still sees the old state.
-  call Add(n: Int) Int do
+  on Add(n: Int) Int do
     defer io.print("put off sees", count)
     reply count + n with (count: count + n)
   end
 
   # All of it is worked out with the old state.
-  call Swap(), do: next with (count: step, step: count)
+  on Swap(), do: next with (count: step, step: count)
 
   # It ends the handler, and a loop with it.
-  call UpTo(limit: Int) Int do
+  on UpTo(limit: Int) Int do
     for n in 1..100 do
       if n * n > limit do
         reply n with (count: n)
@@ -36,15 +36,15 @@ server Counter(start: Int) do
   end
 
   # The first part is fine, but nothing changes if the second is not.
-  call Read(input: Result[Int, String]) Result[Int, String] do
+  on Read(input: Result[Int, String]) Result[Int, String] do
     reply Ok(count) with (count: 50, step: input?)
   end
 
   # The parameter hides the state on the right, and `count:` is short for `count: count`.
-  call Set(count: Int) Int, do: reply count with (count:)
+  on Set(count: Int) Int, do: reply count with (count:)
 
   # Each branch can end in its own way.
-  call Take(n: Int) Result[Int, String] do
+  on Take(n: Int) Result[Int, String] do
     match count - n do
       left when left < 0 -> Err("only #{count} left")
       left -> reply Ok(left) with (count: left)
@@ -52,11 +52,11 @@ server Counter(start: Int) do
   end
 
   # The first `with` changes the pair, the second one the state.
-  call Split(pair: Pair) Pair do
+  on Split(pair: Pair) Pair do
     reply (pair with (left: count)) with (step: pair.right)
   end
 
-  cast Crash() do
+  on Crash() do
     next with (count: 999, step: panic("boom"))
   end
 end
@@ -68,16 +68,16 @@ end
 fn main() do
   spawn Top()
   c = counters("a")
-  io.print(c !? Add(4), c !? Both())
-  c !? Swap()
-  io.print(c !? Both())
-  io.print(c !? UpTo(30), c !? UpTo(1_000_000), c !? Both())
-  io.print(c !? Read(Err("no")), c !? Both())
-  io.print(c !? Read(Ok(7)), c !? Both())
-  io.print(c !? Set(8), c !? Both())
-  io.print(c !? Take(9), c !? Take(3), c !? Both())
-  io.print(c !? Split(Pair(left: 1, right: 2)), c !? Both())
-  c ! Crash()
+  io.print(call Add(4) on c, call Both on c)
+  call Swap on c
+  io.print(call Both on c)
+  io.print(call UpTo(30) on c, call UpTo(1_000_000) on c, call Both on c)
+  io.print(call Read(Err("no")) on c, call Both on c)
+  io.print(call Read(Ok(7)) on c, call Both on c)
+  io.print(call Set(8) on c, call Both on c)
+  io.print(call Take(9) on c, call Take(3) on c, call Both on c)
+  io.print(call Split(Pair(left: 1, right: 2)) on c, call Both on c)
+  cast Crash on c
   time.sleep(20)
-  io.print(c !? Both())
+  io.print(call Both on c)
 end

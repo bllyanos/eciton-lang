@@ -14,18 +14,18 @@ registry rooms: Room
 server Room do
   state guests: List[Address[Guest]] = []
 
-  cast Join(guest: Address[Guest]) do
+  on Join(guest: Address[Guest]) do
     monitor guest
     next with (guests: lists.append(guests, guest))
   end
 
-  cast Say(text: String) do
+  on Say(text: String) do
     for guest in guests do
       guest |> actors.cast(Hear(text))
     end
   end
 
-  cast Down(who, _) do
+  on Down(who, _) do
     next with (guests: guests |> lists.filter(guest -> guest != who))
   end
 end
@@ -34,9 +34,9 @@ end
 server Guest(socket: Address[WebSocket], name: String) do
   state room: Address[Room] = enter(self, name)
 
-  cast Received(text: String), do: room |> actors.cast(Say("#{name}: #{text}"))
+  on Received(text: String), do: room |> actors.cast(Say("#{name}: #{text}"))
 
-  cast Hear(text: String), do: socket |> actors.cast(Send(text))
+  on Hear(text: String), do: socket |> actors.cast(Send(text))
 end
 
 fn enter(guest: Address[Guest], name: String) Address[Room] do

@@ -8,9 +8,9 @@ registry shops: Shop
 server Shop do
   state sold: Int = 0
 
-  call Price(n: Int) Result[Int, String], do: if n > 5 do Err("too much") else Ok(n * 2) end
-  call Sold Int, do: sold
-  cast Sell(n: Int), do: next with (sold: sold + n)
+  on Price(n: Int) Result[Int, String], do: if n > 5 do Err("too much") else Ok(n * 2) end
+  on Sold Int, do: sold
+  on Sell(n: Int), do: next with (sold: sold + n)
 end
 
 fn open(n: Int) Result[Address[Shop], String], do: if n > 0 do Ok(shops("a")) else Err("closed") end

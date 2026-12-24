@@ -45,7 +45,8 @@ pub enum Kind {
     Assign(N, N),
     Return(Option<N>),
     Defer(N),
-    Next(Str, N),
+    /// `reply value with (count: ...)`, or `next with (...)` without a value: ends a handler and changes the state.
+    Reply(Option<N>, Vec<Arg>),
     Stop,
     Monitor(N),
     Link(N),

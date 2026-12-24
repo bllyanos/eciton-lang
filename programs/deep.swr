@@ -18,9 +18,7 @@ server Sum do
   state trees: List[Tree] = []
 
   call Of(tree: Tree) Int do
-    next total = total + sum_of(tree)
-    next trees = lists.append(trees, tree)
-    sum_of(tree)
+    reply sum_of(tree) with (total: total + sum_of(tree), trees: lists.append(trees, tree))
   end
 
   call Total() Int, do: total

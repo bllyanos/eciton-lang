@@ -35,8 +35,7 @@ server Sum(parts: Int) do
   state left: Int = parts
 
   cast Add(n: Int) do
-    next total = total + n
-    next left = left - 1
+    next with (total: total + n, left: left - 1)
   end
 
   call Total() Option[Int] do

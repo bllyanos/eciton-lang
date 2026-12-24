@@ -8,7 +8,7 @@ import time
 server Sum(first: Int) do
   state total: Int = first
   cast Add(n: Int) do
-    next total = total + n
+    next with (total: total + n)
   end
   call Total() Int, do: total
   call Half() Result[Int, String] do

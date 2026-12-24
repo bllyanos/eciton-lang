@@ -15,7 +15,7 @@ server Counter do
   state count: Int = 0
 
   cast Add(n: Int) do
-    next count = count + n
+    next with (count: count + n)
   end
 
   call Total() Int, do: count

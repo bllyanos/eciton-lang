@@ -131,7 +131,7 @@ server Counter(first: Int) do
   state total: Int = first
 
   cast Add(n: Int) do
-    next total = total + n
+    next with (total: total + n)
   end
 
   call Total() Int, do: total
@@ -182,8 +182,8 @@ fn knows_every_name() {
         (21, 13, "cast Add(n: Int)", ("main.swr", 11, 7)),
         (21, 22, "age: Int", ("users.swr", 2, 2)),
         (22, 19, "call Total() Int", ("main.swr", 15, 7)),
-        (12, 10, "state total: Int", ("main.swr", 9, 8)),
-        (12, 25, "n: Int", ("main.swr", 11, 11)),
+        (12, 16, "state total: Int", ("main.swr", 9, 8)),
+        (12, 30, "n: Int", ("main.swr", 11, 11)),
         (9, 22, "first: Int", ("main.swr", 8, 15)),
         (23, 10, "Circle(radius: Float)\n# a shape of Shape", ("main.swr", 5, 13)),
         (24, 35, "r: Float", ("main.swr", 24, 19)),

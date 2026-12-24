@@ -314,7 +314,7 @@ impl Checker {
         // A new name that hides the state would look like a change of it, and do nothing.
         for name in &l.names {
             if self.b.find(name).is_none() && matches!(self.of_actor(name), Some(OfActor::State(_))) {
-                self.report(loc, format!("state is never reassigned in swarm: write `next {name} = ...`"));
+                self.report(loc, format!("state is never reassigned in swarm: write `next with ({name}: ...)`"));
             }
         }
         if let Some(p) = &l.pattern {

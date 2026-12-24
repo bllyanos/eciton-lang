@@ -19,12 +19,11 @@ server Log do
   state lines: List[String] = []
 
   cast Add(line: String) do
-    next lines = lists.append(lines, line)
+    next with (lines: lists.append(lines, line))
   end
 
   call Take() List[String] do
-    next lines = []
-    lines
+    reply lines with (lines: [])
   end
 end
 
@@ -55,7 +54,7 @@ server Client(socket: Address[Socket], name: String) do
   state got: Bytes = b""
 
   cast Received(data: Bytes) do
-    next got = got + data
+    next with (got: got + data)
   end
 
   cast Write(data: String), do: socket ! Send(strings.bytes(data))
@@ -73,7 +72,7 @@ server Hub do
   state all: Bytes = b""
 
   cast Received(data: Bytes) do
-    next all = all + data
+    next with (all: all + data)
   end
 
   call All() Bytes, do: all

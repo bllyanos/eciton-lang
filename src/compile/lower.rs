@@ -692,6 +692,7 @@ impl Lowerer {
                 let value = self.part(value);
                 Op::Next(self.top().state[&Key::State(*s)], value)
             }
+            Kind::Reply(steps) => Op::Block(steps.iter().map(|s| self.expr(s)).collect()),
             Kind::Stop => Op::Stop,
             Kind::Watch { link, who } => Op::Watch(*link, self.part(who)),
             Kind::Break => Op::Break,

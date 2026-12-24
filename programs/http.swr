@@ -51,13 +51,13 @@ server Visitor(socket: Address[Socket]) do
   state is_over: Bool = false
 
   cast Received(data: Bytes) do
-    next got = got + data
+    next with (got: got + data)
   end
 
   call Look() (Bytes, Bool), do: (got, is_over)
 
   cast Down(_, _) do
-    next is_over = true
+    next with (is_over: true)
   end
 end
 

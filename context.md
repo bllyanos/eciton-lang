@@ -51,7 +51,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-94 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+95 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -103,6 +103,7 @@ To choose from:
 - **Modules of the library are imported** like any other, `import io` too, so the first lines of a file say what it touches, and types like `Request` or `Text` are only there for who wants them. A missing import is one mistake for each module, and editors can add it. A file of the program cannot have the name of one. Plural names (`lists`, `files`) leave the singular to variables.
 - **Values have no methods, and `|>` is the main style.** `value.name()` was a second way to say the same, so it is gone. `?` after a step counts for the whole step: `x |> f(y)?` is `f(x, y)?`. Both are choices or rules in PL Studio, and the design `swarm` saved there has them.
 - **Messages are no values**: `actors.call(to, Total())` looks like a function, but the message is written there, so everything about it is checked. A type for messages would only be needed to store them or to hand them on.
+- **A handler says its next state at its end**, together with the reply: `reply left with (count: left)`, or `next with (...)` without one. `next count = ...` in the middle looked like an assignment, and needed rules for loops and for two of them. It is what `{:reply, left, left}` is in Elixir, with names. All of it is worked out first, so a `?` in there changes nothing.
 - **Traits are said, not guessed**: a type has one through an `impl`, in the file of the trait or of the type. Their functions are called by the name of the trait, so nobody has to guess where `area` comes from. There is no `module` keyword: a file is a module, which already gives the struct + module of Elixir.
 - **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.
 - **Comments in `##` describe what follows**, as the spec says. Editors show those and no others.

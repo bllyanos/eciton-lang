@@ -195,8 +195,45 @@ fn checks_traits() {
 }
 
 #[test]
+fn checks_how_handlers_end() {
+    let cases = [
+        ("cast Add(n: Int), do: next with (count: count + n)", ""),
+        ("call Take(n: Int) Int, do: reply n with (count: count - n)", ""),
+        ("call Set(count: Int) Int, do: reply count with (count:)", ""),
+        ("call Reset(), do: next with (count: 0, name: \"\")", ""),
+        ("call Make() Pair, do: reply (Pair(a: 1) with (a: 2)) with (count: 1)", ""),
+        ("call Make() List[Pair], do: reply [Pair(a: 1) with (a: 2)] with (count: 1)", ""),
+        ("call Max(n: Int) Int, do: reply if n > count do n else count end with (count: n)", ""),
+        ("call Bad() Int do\n if count > 1 do\n reply 1 with (count: 1)\n end\n 2\n end", ""),
+        ("cast Add(n: Int) do\n next count = count + n\n end", "the next state is said at the end of a handler: write `next with (count: ...)`, or `reply ... with (count: ...)` in a call"),
+        ("cast Add(n: Int) do\n count = count + n\n end", "state is never reassigned in swarm: write `next with (count: ...)`"),
+        ("cast Add(n: Int), do: reply n with (count: n)", "nobody waits for a reply to Add: write `next with (...)`"),
+        ("call Take() Int, do: next with (count: 1)", "Take has to reply with Int: write `reply ... with (...)`"),
+        ("call Take(), do: reply 1 with (count: 1)", "Take says no type for its reply"),
+        ("call Take() Int, do: reply \"a\" with (count: 1)", "`Take` expects Int, got String"),
+        ("call Take() Int, do: reply 1", "`reply` also says how the state changes"),
+        ("call Take() Int, do: reply with (count: 1)", "`reply` needs a value before `with`"),
+        ("cast Add(), do: next (count: 1)", "expected `with` after `next`, as in `next with (count: 1)`"),
+        ("cast Add(), do: next with ()", "name the parts of the state that change, like count: 1"),
+        ("cast Add(), do: next with (1)", "name the parts of the state that change, like count: 1"),
+        ("cast Add(), do: next with (total: 1)", "`total` is not part of the state of Sum"),
+        ("cast Add(), do: next with (count: 1, count: 2)", "`count` is given twice"),
+        ("cast Add(), do: next with (count: \"a\")", "`count` expects Int, got String"),
+        ("cast Add() do\n defer next with (count: 1)\n end", "`next` only works inside a message handler"),
+        ("cast Add() do\n lists.map([1], n -> do\n next with (count: n)\n end)\n end", "`next` only works inside a message handler"),
+    ];
+    let mut wrong = vec![];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("ends-{i}"), &format!("import io\nimport lists\nstruct Pair do\n a: Int\nend\npub server Sum() do\n state count: Int = 0\n state name: String = \"\"\n {code}\n call Both() (Int, String) do\n io.print(lists.length([Pair(a: 1)]))\n (count, name)\n end\nend\nfn main() do\n spawn Sum()\nend\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        if !good { wrong.push(format!("{code}\n  gives: {found:?}\n  wants: {want:?}")) }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
 fn checks_messages_of_functions() {
-    let start = "server Sum() do\n state total: Int = 0\n cast Add(n: Int) do\n next total = total + n\n end\n call Total() Int, do: total\nend\nfn main() do\n sum = spawn Sum()\n ";
+    let start = "server Sum() do\n state total: Int = 0\n cast Add(n: Int) do\n next with (total: total + n)\n end\n call Total() Int, do: total\nend\nfn main() do\n sum = spawn Sum()\n ";
     let cases = [
         ("sum |> actors.cast(Add(1)) |> actors.cast(Add(2), 10) |> actors.call(Total(), 100) |> io.print", ""),
         ("x: Address[Sum] = actors.cast(sum, Add(1))\n io.print(actors.call(x, Total()) + 1)", ""),

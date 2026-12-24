@@ -30,6 +30,8 @@ pub struct Parser {
     pub nesting: usize,
     /// Where the last declaration stands that ends with its line instead of `end`.
     unclosed: Option<Loc>,
+    /// Where the value after `reply` starts. A `with` that stands in no bracket after it belongs to `reply`.
+    reply: Option<usize>,
 }
 
 impl Token {
@@ -66,7 +68,7 @@ const ASSIGNS: &[&str] = &["=", ":=", "<-"];
 
 impl Parser {
     pub fn new(toks: Vec<Token>, nesting: usize) -> Self {
-        Parser { toks, pos: 0, nesting, unclosed: None }
+        Parser { toks, pos: 0, nesting, unclosed: None, reply: None }
     }
 
     // ---- tokens
@@ -160,6 +162,20 @@ impl Parser {
         out
     }
 
+    /// Whether a `with` that comes here is the one of `reply`, and does not change what stands before it.
+    pub fn at_end_of_reply(&self) -> bool {
+        let Some(start) = self.reply.filter(|_| self.at_word("with")) else { return false };
+        let depth = |t: &Token| t.is_one(&["(", "[", "{"]) as i32 - t.is_one(&[")", "]", "}"]) as i32;
+        self.toks[start..self.pos].iter().map(depth).sum::<i32>() == 0
+    }
+
+    /// `with (count: 1)`, where every part has a name.
+    fn changes(&mut self, after: &str) -> Res<Vec<Arg>> {
+        let t = self.tok();
+        if !self.eat_word("with") { return self.fail(format!("expected `with` after `{after}`, as in `{after} with (count: 1)`")) }
+        self.named_changes(t, "the parts of the state that change, like count: 1")
+    }
+
     pub fn nested<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
         self.nesting += 1;
         if self.nesting > MOST_NESTING { return fail(self.tok().loc, "this program is nested too deeply") }
@@ -228,7 +244,10 @@ impl Parser {
     // ---- statements
 
     fn statement(&mut self) -> Res<N> {
-        self.nested(Self::read_statement)
+        let around = self.reply.take();
+        let n = self.nested(Self::read_statement);
+        self.reply = around;
+        n
     }
 
     fn read_statement(&mut self) -> Res<N> {
@@ -272,10 +291,23 @@ impl Parser {
                 "for" => return self.for_in(),
                 "next" => {
                     self.next();
-                    let name = self.name("a state name")?.value;
-                    self.expect("=", "after the state name")?;
+                    if self.tok().is_name() && self.peek(1).is("=") {
+                        return self.fail(format!("the next state is said at the end of a handler: write `next with ({}: ...)`, or `reply ... with ({0}: ...)` in a call", self.tok().value));
+                    }
+                    let changes = self.changes("next")?;
+                    return made(Kind::Reply(None, changes));
+                }
+                "reply" => {
+                    self.next();
+                    if self.at_word("with") { return self.fail("`reply` needs a value before `with`. Where nobody waits for one, write `next with (...)`") }
+                    self.reply = Some(self.pos);
                     let value = self.expression()?;
-                    return made(Kind::Next(name, value));
+                    self.reply = None;
+                    if !self.at_word("with") {
+                        return self.fail_at(t, "`reply` also says how the state changes: `reply value with (count: ...)`. If it stays the same, write the value alone, or `return value`");
+                    }
+                    let changes = self.changes("reply")?;
+                    return made(Kind::Reply(Some(value), changes));
                 }
                 "defer" => {
                     self.next();

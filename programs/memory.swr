@@ -18,17 +18,17 @@ server Store do
   state recent: List[String] = []
 
   cast Add(name: String, n: Int) do
-    next users = maps.put(users, name, lists.append(maps.get(users, name) |> options.unwrap_or([]), n))
-    next recent = if lists.length(recent) >= 10 do
+    numbers = lists.append(maps.get(users, name) |> options.unwrap_or([]), n)
+    names = if lists.length(recent) >= 10 do
       [name]
     else
       lists.append(recent, name)
     end
+    next with (users: maps.put(users, name, numbers), recent: names)
   end
 
   call Trim() Int do
-    next users = {}
-    maps.length(users)
+    reply maps.length(users) with (users: {})
   end
 
   call Recent() List[String], do: recent

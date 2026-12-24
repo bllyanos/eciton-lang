@@ -16,7 +16,7 @@ server Room do
 
   cast Join(guest: Address[Guest]) do
     monitor guest
-    next guests = lists.append(guests, guest)
+    next with (guests: lists.append(guests, guest))
   end
 
   cast Say(text: String) do
@@ -26,7 +26,7 @@ server Room do
   end
 
   cast Down(who, _) do
-    next guests = guests |> lists.filter(guest -> guest != who)
+    next with (guests: guests |> lists.filter(guest -> guest != who))
   end
 end
 

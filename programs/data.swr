@@ -65,7 +65,7 @@ server Store do
   state docs: List[Json] = []
 
   cast Add(doc: Json) do
-    next docs = lists.append(docs, doc)
+    next with (docs: lists.append(docs, doc))
   end
 
   call All() List[Json], do: docs

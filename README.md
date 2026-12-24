@@ -58,22 +58,30 @@ counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |>
 
 ### The state of a server
 
-`next` says what a part of the state is for the next message. Nothing changes before this one is done:
+A handler ends by saying how the state changes, together with its reply:
 
 ```swarm
-cast Add(n: Int) do
-  next count = count + n
-  io.print(count)         # still the old value
+call Take(n: Int) Int do
+  left = count - n
+  reply left with (count: left)
 end
+
+cast Add(n: Int), do: next with (count: count + n)
 ```
 
-- The last `next` for a name counts, also in a loop. `next count = count + 1` twice adds 1.
-- All right sides see the old state, so `next a = b` and `next b = a` swap the two.
-- A part without `next` stays as it is. Leaving early with `return` or `?` keeps what was set before.
-- A crash drops everything this message set. A supervisor starts again with the first state.
-- `next` only stands in a handler: not in another function, and not in a lambda. It is no value.
-- Any other name can hide a part of the state, and the left side of `next` still means the state.
-  `count = ...` for a part of the state is a mistake, as `next` is probably what was meant.
+- `reply value with (...)` is for a call, and `next with (...)` for whoever gives no reply.
+  Both end the handler, like `return`, so nothing after them runs but what was put off with
+  `defer`, and that still sees the old state.
+- What is not named stays as it is. If nothing changes, a value alone is the reply, as in any
+  function: `call Total() Int, do: count`. `return value` leaves early without a change.
+- `(count:)` is short for `(count: count)`, where a parameter or a variable has that name.
+- Everything is worked out with the old state before any of it changes, so
+  `next with (a: b, b: a)` swaps the two. If a `?` leaves in there, nothing has changed.
+- A crash changes nothing either. A supervisor starts again with the first state.
+- They only stand in a handler: not in another function, and not in a lambda or after `defer`.
+  In a loop they end the loop too.
+- A struct that changes inside of the reply needs parentheses, because `with` belongs to
+  `reply`: `reply (user with (age: 3)) with (count: 1)`.
 
 ### Files
 
@@ -139,7 +147,7 @@ the fields in the shapes of a `type`.
 ```swarm
 cast Down(who, _) do
   match actors.as(who, Guest) do
-    Some(guest) -> next guests = maps.remove(guests, guest)   # an Address[Guest]
+    Some(guest) -> next with (guests: maps.remove(guests, guest))   # an Address[Guest]
     None -> io.print("not a guest")
   end
 end

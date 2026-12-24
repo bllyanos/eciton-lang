@@ -28,8 +28,8 @@ server Printer(name: String) do
   call Seen() Int, do: seen
 
   cast Received(data: String) do
-    next seen = seen + 1
     io.print(name, "got", data)
+    next with (seen: seen + 1)
   end
 end
 
@@ -37,7 +37,7 @@ server Counter do
   state letters: Int = 0
 
   cast Received(data: String) do
-    next letters = letters + strings.length(data)
+    next with (letters: letters + strings.length(data))
   end
 
   call Seen() Int, do: letters

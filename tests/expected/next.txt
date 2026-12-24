@@ -1,10 +1,12 @@
 put off sees 0
-0 (10, 1)
-(1, 10)
-(4, 10)
-Err("no") (50, 10)
-Ok(1) (60, 10)
-7 (8, 10)
+4 (4, 1)
+(1, 4)
+6 0 (6, 4)
+Err("no") (6, 4)
+Ok(6) (50, 7)
+8 (8, 7)
+Err("only 8 left") Ok(5) (5, 7)
+Pair { left: 5, right: 2 } (5, 2)
 (0, 1)
 --- errors
-[Counter crashed: boom. Top restarted it] next.swr:49
+[Counter crashed: boom. Top restarted it] next.swr:60

@@ -17,7 +17,7 @@ server Log do
   state lines: List[String] = []
 
   cast Add(line: String) do
-    next lines = lists.append(lines, line)
+    next with (lines: lists.append(lines, line))
   end
 
   call All() List[String], do: lines
@@ -32,8 +32,7 @@ server Worker(name: String, factor: Int) do
     if job.id < 0 do
       panic("bad job #{job.id}")
     end
-    next done = maps.put(done, job.id, job)
-    next last = Some(job)
+    next with (done: maps.put(done, job.id, job), last: Some(job))
   end
 
   call Last() Option[Job], do: last

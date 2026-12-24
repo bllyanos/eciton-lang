@@ -23,7 +23,7 @@ pub struct Token {
 
 pub const KEYWORDS: &[&str] = &[
     "None", "and", "as", "break", "continue", "defer", "do", "else", "elsif", "end", "extern", "false", "fn", "for", "if", "impl", "import",
-    "in", "loop", "match", "next", "not", "or", "protocol", "pub", "receive", "registry", "return", "self", "server", "spawn", "state", "stop",
+    "in", "loop", "match", "next", "not", "or", "protocol", "pub", "receive", "registry", "reply", "return", "self", "server", "spawn", "state", "stop",
     "struct", "supervisor", "test", "trait", "true", "type", "under", "while", "with",
 ];
 const DECLARES_TYPE: &[&str] = &["struct", "type", "alias", "newtype", "protocol", "server", "supervisor", "trait", "impl", "annotation"];

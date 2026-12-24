@@ -15,11 +15,11 @@ server Tally do
   state failed: Int = 0
 
   cast Done() do
-    next done = done + 1
+    next with (done: done + 1)
   end
 
   cast Failed() do
-    next failed = failed + 1
+    next with (failed: failed + 1)
   end
 
   call Both() (Int, Int), do: (done, failed)
@@ -29,11 +29,10 @@ server Node(name: String) do
   state seen: List[String] = []
 
   cast Note(text: String) do
-    next seen = if lists.length(seen) > 20 do
-      [text]
-    else
-      lists.append(seen, text)
+    if lists.length(seen) > 20 do
+      next with (seen: [text])
     end
+    next with (seen: lists.append(seen, text))
   end
 
   cast Break(why: String) do

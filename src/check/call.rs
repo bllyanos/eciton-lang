@@ -442,19 +442,57 @@ impl Checker {
         }
     }
 
-    pub fn next(&mut self, name: Str, value: N, loc: Loc) -> Expr {
+    /// `reply value with (count: ...)` and `next with (...)`. All of it is worked out before
+    /// anything changes, so a `?` in there leaves the state as it was.
+    pub fn reply(&mut self, value: Option<N>, changes: &'static [syntax::Arg], loc: Loc) -> Expr {
+        let word = if value.is_some() { "reply" } else { "next" };
         let server = self.b.actor.filter(|a| a.handles(self.b.f) && self.b.lambda.is_none());
         let Some(server) = server else {
-            self.value(value, None);
-            return self.report(loc, "`next` only works inside a message handler");
+            for v in value.into_iter().chain(changes.iter().map(|c| c.value)) { self.value(v, None); }
+            return self.report(loc, format!("`{word}` only works inside a message handler"));
         };
-        let Some(s) = server.state.all().iter().copied().find(|s| s.name == name) else {
-            self.value(value, None);
-            return self.report(loc, format!("`{name}` is not part of the state of {}", server.name));
+        let (ret, what) = self.returns();
+        let name = self.b.f.name;
+        let is_call = server.handlers.all().iter().any(|h| h.func == self.b.f && h.is_call);
+        let (mut first, mut then) = (vec![], vec![]);
+        let made = |loc, kind| Expr { loc, ty: basic(Head::Unit), kind };
+        let mut keep = |value: Expr| {
+            let (v, loc) = (new_var("next", value.ty, value.loc, true), value.loc);
+            first.push(made(loc, Kind::Let(Some(v), Box::new(value))));
+            Box::new(Expr { loc, ty: v.ty, kind: Kind::Var(v) })
         };
-        self.mark(loc, name, Thing::State(s));
-        let value = Box::new(self.fitting(value, s.ty, &quoted(name)));
-        Expr { loc, ty: basic(Head::Unit), kind: Kind::Next(s, value) }
+        let mut answer = None;
+        match value {
+            Some(value) if ret.is(Head::Unit) => {
+                self.value(value, None);
+                self.report(loc, if is_call {
+                    format!("{name} says no type for its reply. Write one after its name, or `next with (...)`")
+                } else {
+                    format!("nobody waits for a reply to {name}: write `next with (...)`")
+                });
+            }
+            Some(value) => answer = Some(keep(self.fitting(value, ret, &what))),
+            None if !fits(ret, basic(Head::Unit)) => { self.report(loc, format!("{name} has to reply with {ret}: write `reply ... with (...)`")); }
+            None => {}
+        }
+        let mut seen: Vec<Str> = vec![];
+        for c in changes {
+            let name = c.name.unwrap();
+            if seen.contains(&name) { self.report(c.loc, format!("`{name}` is given twice")); }
+            seen.push(name);
+            if is_here(name) { self.offers.extend(server.state.all().iter().map(|s| (s.name, Thing::State(*s)))) }
+            let Some(s) = server.state.all().iter().copied().find(|s| s.name == name) else {
+                self.value(c.value, None);
+                self.report(c.loc, format!("`{name}` is not part of the state of {}", server.name));
+                continue;
+            };
+            self.mark(c.loc, name, Thing::State(s));
+            let value = self.fitting(c.value, s.ty, &quoted(name));
+            then.push(made(c.loc, Kind::Next(s, keep(value))));
+        }
+        then.push(Expr { loc, ty: basic(Head::Never), kind: Kind::Return(answer) });
+        first.append(&mut then);
+        Expr { loc, ty: basic(Head::Never), kind: Kind::Reply(first) }
     }
 
     fn is_main(&self) -> bool {

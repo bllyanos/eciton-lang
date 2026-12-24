@@ -10,7 +10,7 @@ pub server Counter do
     if n < 0 do
       panic("negative amount")
     end
-    next count = count + n
+    next with (count: count + n)
   end
 
   call Total() Int, do: count

@@ -100,7 +100,7 @@ impl Checker {
                 (self.b.lambda, self.b.loops) = (lambda, loops);
                 made(Head::Unit, Kind::Defer(value))
             }
-            Syntax::Next(name, value) => self.next(name, value, loc),
+            Syntax::Reply(value, changes) => self.reply(*value, changes, loc),
             Syntax::Stop if self.b.actor.is_none() => self.report(loc, "`stop` only works inside a message handler"),
             Syntax::Stop => made(Head::Never, Kind::Stop),
             Syntax::Monitor(who) => self.watch(who, loc, false),
@@ -209,7 +209,7 @@ impl Checker {
     }
 
     /// What `return` and `?` have to give back here, and who says so.
-    fn returns(&self) -> (Ty, String) {
+    pub fn returns(&self) -> (Ty, String) {
         match self.b.lambda { Some(ret) => (ret, "this function".into()), None => (self.b.f.ret, quoted(self.b.f.name)) }
     }
 

@@ -138,7 +138,7 @@ server HttpConnection(line: Line, route: fn(Request) Response) do
   state worker: Option[Address] = greet(line.number, self)
 
   cast Ready() do
-    next worker = go_on(line.number, route, self)
+    next with (worker: go_on(line.number, route, self))
   end
 
   cast Answer(response: Response) do
@@ -152,13 +152,13 @@ server HttpConnection(line: Line, route: fn(Request) Response) do
       end
     end
     # The next request may be here already.
-    next worker = go_on(line.number, route, self)
+    next with (worker: go_on(line.number, route, self))
   end
 
   cast Down(who, _) do
     if worker == Some(who) do
       write(line.number, status(500))
-      next worker = go_on(line.number, route, self)
+      next with (worker: go_on(line.number, route, self))
     end
   end
 
@@ -207,9 +207,10 @@ pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]
     if is_waiting do
       leave(owner)
     end
-    next is_waiting = is_over(line.number)
+    waits = is_over(line.number)
     ping(line.number, owner)
     self |> actors.cast(Look(), 30_000)
+    next with (is_waiting: waits)
   end
 end
 

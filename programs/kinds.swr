@@ -23,7 +23,7 @@ server Lamp do
   state is_on: Bool = false
 
   cast Switch() do
-    next is_on = not is_on
+    next with (is_on: not is_on)
   end
 
   cast Leave() do
@@ -43,7 +43,7 @@ server Room do
 
   cast Join(guest: Address[Guest], name: String) do
     monitor guest
-    next guests = maps.put(guests, guest, name)
+    next with (guests: maps.put(guests, guest, name))
   end
 
   cast Watch(lamp: Address[Lamp]) do
@@ -55,7 +55,7 @@ server Room do
     match actors.as(who, Guest) do
       Some(guest) -> do
         io.print(maps.get(guests, guest), "left")
-        next guests = maps.remove(guests, guest)
+        next with (guests: maps.remove(guests, guest))
       end
       None -> io.print("not a guest, a lamp:", actors.as(who, Lamp) == None)
     end

@@ -280,6 +280,8 @@ pub enum Kind {
     Return(Option<Part>),
     Defer(Part),
     Next(Ref<State>, Part),
+    /// `reply` and `next`: works everything out, then changes the state and leaves.
+    Reply(Vec<Expr>),
     Stop,
     Watch { link: bool, who: Part },
     Break,

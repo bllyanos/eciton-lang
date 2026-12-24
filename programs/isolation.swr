@@ -9,16 +9,16 @@ server Worker do
 
   cast Spin() do
     loop do
-      next done = 1
+      _ = done + 1
     end
   end
 
   cast Dive() do
-    next done = deep(1)
+    next with (done: deep(1))
   end
 
   cast Grow() do
-    next done = 9223372036854775807 + done + 1
+    next with (done: 9223372036854775807 + done + 1)
   end
 
   call Double(n: Int) Int, do: n * 2

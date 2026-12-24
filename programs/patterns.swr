@@ -52,12 +52,12 @@ server Box() do
   state last: Option[Shape] = None
 
   cast Put(shape: Shape)
-  cast Put(Dot), do: next last = None
+  cast Put(Dot), do: next with (last: None)
   cast Put(Circle(radius:) as circle) do
     io.print("a circle of", radius)
-    next last = Some(circle)
+    next with (last: Some(circle))
   end
-  cast Put(other), do: next last = Some(other)
+  cast Put(other), do: next with (last: Some(other))
 
   call Last() Option[Shape], do: last
 end

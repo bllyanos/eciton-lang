@@ -72,8 +72,7 @@ server Total(first: Float) do
 
   call Add(room: Room) Float do
     now = sum + Shape.area(room)
-    next sum = now
-    now
+    reply now with (sum: now)
   end
 end
 

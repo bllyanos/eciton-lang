@@ -21,8 +21,7 @@ server Notebook do
 
   call Add(text: String) Note do
     note = Note(id: lists.length(notes) + 1, text:)
-    next notes = lists.append(notes, note)
-    note
+    reply note with (notes: lists.append(notes, note))
   end
 
   call All() List[Note], do: notes |> io.inspect

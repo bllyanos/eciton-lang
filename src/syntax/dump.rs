@@ -157,7 +157,7 @@ fn node(n: N) -> Value {
         Kind::Assign(a, b) => ("Assign", vec![("target", node(a)), ("value", node(b))]),
         Kind::Return(value) => ("Return", vec![("value", maybe(value))]),
         Kind::Defer(value) => ("Defer", one("value", value)),
-        Kind::Next(name, value) => ("Next", vec![("name", json!(name)), ("value", node(value))]),
+        Kind::Reply(value, changes) => ("Finish", vec![("value", maybe(value)), ("changes", args(changes))]),
         Kind::Stop => ("Stop", vec![]),
         Kind::Monitor(value) => ("Monitor", one("value", value)),
         Kind::Link(value) => ("Link", one("value", value)),

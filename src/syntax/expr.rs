@@ -122,17 +122,21 @@ impl Parser {
                 });
             } else if self.eat("?") {
                 n = node(t.loc, Kind::Try(n));
-            } else if self.eat_word("with") {
-                self.expect("(", "before the fields that change")?;
-                let changes = self.args()?;
-                if changes.is_empty() || changes.iter().any(|c| c.name.is_none()) {
-                    return self.fail_at(t, "name the fields that change, like price: 5");
-                }
+            } else if !self.at_end_of_reply() && self.eat_word("with") {
+                let changes = self.named_changes(t, "the fields that change, like price: 5")?;
                 n = node(t.loc, Kind::With(n, changes));
             } else {
                 return Ok(n);
             }
         }
+    }
+
+    /// What stands after `with`.
+    pub fn named_changes(&mut self, with: Token, what: &str) -> Res<Vec<Arg>> {
+        self.expect("(", "after `with`")?;
+        let changes = self.args()?;
+        if changes.is_empty() || changes.iter().any(|c| c.name.is_none()) { return self.fail_at(with, format!("name {what}")) }
+        Ok(changes)
     }
 
     fn args(&mut self) -> Res<Vec<Arg>> {

@@ -15,7 +15,7 @@ server Account() do
   state balance: Int = 0
 
   cast Record(event: Event) do
-    next balance = apply(balance, event)
+    next with (balance: apply(balance, event))
   end
 
   call Balance() Int, do: balance

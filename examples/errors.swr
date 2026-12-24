@@ -1,0 +1,120 @@
+# Error handling: orders like "2 tea" are read, checked and paid.
+#
+# 1. What can go wrong is a type, so the compiler knows every case.
+# 2. Functions return a Result, and `?` hands an error on.
+# 3. Errors of others are turned into our own where they come in.
+# 4. Errors become text in one place, and are dealt with at the edge: in `main`.
+# 5. `panic` is for mistakes in the program, never for wrong input.
+
+import files
+import io
+import lists
+import options
+import results
+import strings
+import tasks
+
+# 1. Every error carries what is needed to explain it, and no finished sentence.
+type OrderError = BadOrder(line: String)
+  | BadAmount(text: String)
+  | UnknownItem(name: String)
+  | TooExpensive(price: Int, budget: Int)
+  | NoFile(path: String, reason: String)
+
+struct Order do
+  item: String
+  amount: Int
+end
+
+# 2. Reads from top to bottom, as if nothing could fail. `?` leaves with the first error.
+fn pay(line: String, budget: Int) Result[Int, OrderError] do
+  order = parse(line)?
+  price = price_of(order.item)?
+  total = price * order.amount
+  if total > budget do
+    return Err(TooExpensive(price: total, budget: budget))
+  end
+  Ok(total)
+end
+
+fn parse(line: String) Result[Order, OrderError] do
+  match strings.split(line, " ") do
+    [amount, item] -> Ok(Order(item: item, amount: parse_amount(amount)?))
+    _ -> Err(BadOrder(line: line))
+  end
+end
+
+# 3. `parse_int` only says None. Here we know what that means, so it gets a name.
+fn parse_amount(text: String) Result[Int, OrderError] do
+  amount = strings.parse_int(text) |> options.ok_or(BadAmount(text: text))?
+  if amount > 0 do
+    Ok(amount)
+  else
+    Err(BadAmount(text: text))
+  end
+end
+
+fn price_of(item: String) Result[Int, OrderError]
+fn price_of("tea"), do: Ok(4)
+fn price_of("jam"), do: Ok(7)
+fn price_of(other), do: Err(UnknownItem(name: other))
+
+# 3. The library explains its errors with a text. `map_err` makes it one of ours and
+#    keeps the reason. `defer` closes the file on every way out.
+fn read_orders(path: String) Result[List[String], OrderError] do
+  file = files.open(path) |> results.map_err(reason -> NoFile(path: path, reason: reason))?
+  defer files.close(file)
+  Ok(files.read_all(file) |> strings.trim |> strings.split("\n"))
+end
+
+# 4. The only place with sentences. A new error does not compile until it has one.
+fn explain(error: OrderError) String
+fn explain(BadOrder(line:)), do: "cannot read \"#{line}\", write it like \"2 tea\""
+fn explain(BadAmount(text:)), do: "\"#{text}\" is no amount"
+fn explain(UnknownItem(name:)), do: "we do not sell #{name}"
+fn explain(TooExpensive(price:, budget:)), do: "that is #{price}, and you have #{budget}"
+fn explain(NoFile(path:, reason:)), do: "cannot open #{path}: #{reason}"
+
+# 5. Our own code calls this, and never with 0 people. If it does, that is a bug, and
+#    an Err would only move it somewhere else.
+fn share(total: Int, people: Int) Int do
+  if people == 0 do
+    panic("share needs somebody to pay")
+  end
+  total / people
+end
+
+fn receipt(line: String, budget: Int) String do
+  match pay(line, budget) do
+    Ok(total) -> "paid #{total}"
+    Err(error) -> "sorry, #{explain(error)}"
+  end
+end
+
+fn main() do
+  # 4. Here somebody can do something about it, so here it is handled.
+  ["2 tea", "tea", "x tea", "1 gold", "9 jam"] |> lists.for_each(line -> io.print(receipt(line, 20)))
+
+  # Some errors need an answer of their own. The others stay together.
+  match pay("9 jam", 20) do
+    Err(TooExpensive(price:, budget:)) -> io.print("bring", price - budget, "more")
+    Err(error) -> io.print(explain(error))
+    Ok(_) -> io.print("paid")
+  end
+
+  # If there is a sensible value without it, an error is no problem at all.
+  orders = read_orders("orders.txt") |> results.unwrap_or(["1 jam"])
+  io.print("orders:", orders)
+
+  # Otherwise say why.
+  match read_orders("orders.txt") do
+    Ok(found) -> io.print("orders:", found)
+    Err(error) -> io.print(explain(error))
+  end
+
+  # A bug ends only the actor it happens in. Whoever waits hears of it as an Err.
+  match tasks.await(tasks.async(() -> share(20, 0))) do
+    Ok(each) -> io.print("each pays", each)
+    Err(why) -> io.print("bug:", why)
+  end
+end

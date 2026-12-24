@@ -61,6 +61,7 @@ programs! {
     inspect "programs/inspect.swr" 0
     anagram "examples/anagram.swr" 0
     accounts "examples/accounts.swr" 0
+    errors "examples/errors.swr" 0
     tcp "programs/tcp.swr" 0
     http "programs/http.swr" 0
 }

@@ -56,6 +56,11 @@ counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |>
   right there: it is no value of its own.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
 
+### Errors
+
+`examples/errors.swr` shows how to deal with them: errors as a type, `?`, `results.map_err`, and
+when to use `panic`.
+
 ### Tasks
 
 A task runs a function in an actor of its own, and gives back what comes out:

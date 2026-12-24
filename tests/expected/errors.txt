@@ -1,0 +1,11 @@
+paid 8
+sorry, cannot read "tea", write it like "2 tea"
+sorry, "x" is no amount
+sorry, we do not sell gold
+sorry, that is 63, and you have 20
+bring 43 more
+orders: ["1 jam"]
+cannot open orders.txt: there is no file orders.txt
+bug: a task crashed: share needs somebody to pay
+--- errors
+[a task crashed: share needs somebody to pay. Stopped] errors.swr:82

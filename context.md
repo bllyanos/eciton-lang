@@ -38,7 +38,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-78 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+79 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

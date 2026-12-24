@@ -30,6 +30,7 @@ pub struct Module {
     pub types: RefCell<HashMap<Str, Ref<TypeDef>>>,
     pub aliases: RefCell<HashMap<Str, Ref<Alias>>>,
     pub shapes: RefCell<HashMap<Str, Ref<Shape>>>,
+    pub annotations: RefCell<HashMap<Str, Ref<Annotation>>>,
     pub actors: RefCell<HashMap<Str, Ref<Actor>>>,
     pub all_actors: RefCell<Vec<Ref<Actor>>>,
     pub globals: RefCell<HashMap<Str, Ref<Global>>>,

@@ -27,6 +27,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("http", "as_json") => "json_write",
         ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),
+        ("json", "read") => "json_read",
         ("json", "parse") => "json_parse",
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
@@ -35,6 +36,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("tasks", "await") if takes == 1 => "tasks_await_soon",
         ("tasks", _) => syntax::keep(format!("tasks_{name}")),
         ("tcp", _) => syntax::keep(format!("tcp_{name}")),
+        ("yaml", "read") => "yaml_read",
         ("yaml", "parse") => "yaml_parse",
         ("yaml", "parse_all") => "yaml_parse_all",
         ("yaml", "write") => "yaml_write",
@@ -332,6 +334,7 @@ impl Checker {
         let Some(first) = args.first().map(|a| a.ty.now()) else { return };
         match name {
             "json_from" | "json_write" | "json_pretty" | "yaml_write" => self.needs_data(loc, first),
+            "json_read" | "yaml_read" => self.needs_a_type(loc, ty.now().args[0]),
             "assert_equal" => self.needs_equality(loc, first, "what `equal` looks at"),
             "to_int" => { first.fix(); }
             "round" if matches!(first.head, Head::Sized(_)) => { self.report(loc, format!("`round` works on numbers with a decimal point, not {first}")); }
@@ -363,7 +366,7 @@ impl Checker {
 
 /// Finds what has no place in JSON or YAML: functions, addresses, open files, a Result, and
 /// maps whose keys are no texts or whole numbers.
-fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
+pub fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
     let t = t.now();
     match t.head {
         Head::Bytes | Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Result | Head::Down => return Some(t),

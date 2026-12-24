@@ -30,6 +30,7 @@ pub enum Kind {
     Extern(Fn),
     Type(TypeDecl),
     Alias(Alias),
+    Annotation(Annotation),
     Registry(Str, Option<Type>),
     Server(Server),
     Supervisor(Supervisor),
@@ -128,6 +129,21 @@ pub struct Version {
     pub body: Body,
 }
 
+/// Something that can be noted about fields, shapes and types.
+pub struct Annotation {
+    pub name: Str,
+    pub is_pub: bool,
+    pub params: Vec<Param>,
+}
+
+/// `@json.Name("userName")`, above or before what it is about.
+pub struct Note {
+    pub loc: Loc,
+    pub module: Option<Str>,
+    pub name: Str,
+    pub args: Vec<N>,
+}
+
 /// A struct has one shape with its own name. So has a newtype, with the field `value`.
 pub struct TypeDecl {
     pub form: TypeForm,
@@ -135,6 +151,7 @@ pub struct TypeDecl {
     pub is_pub: bool,
     pub params: Vec<TypeParam>,
     pub shapes: Vec<Shape>,
+    pub notes: Vec<Note>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -147,12 +164,14 @@ pub enum TypeForm {
 pub struct Shape {
     pub name: Str,
     pub fields: Vec<FieldDecl>,
+    pub notes: Vec<Note>,
 }
 
 pub struct FieldDecl {
     pub name: Str,
     pub ann: Option<Type>,
     pub default: Option<N>,
+    pub notes: Vec<Note>,
 }
 
 pub struct Alias {

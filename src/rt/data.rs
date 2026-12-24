@@ -1,11 +1,15 @@
 //! What JSON and YAML have in common: a tree of data, and the way from and to values.
 
-use crate::rt::actors::with_room;
+use crate::rt::actors::{global, with_room};
 use crate::rt::decimal::Decimal;
-use crate::rt::heap::{set, word};
-use crate::rt::values::{base, shapes, shown, tag, ty, Form};
+use crate::rt::heap::{keep, set, word};
+use crate::rt::values::{base, quote, release, shapes, show_float, shown, tag, ty, Form, Shape};
 use crate::rt::{library::make, list, map, text};
 use std::borrow::Cow;
+
+// Where the names of a format are in `Shape::names`, as in `FORMATS` of check/notes.rs.
+pub const JSON: usize = 0;
+pub const YAML: usize = 1;
 
 /// How many lists and objects may stand in each other.
 pub const DEEPEST: usize = 128;
@@ -17,7 +21,7 @@ pub enum Data<'a> {
     Int(i64),
     Float(f64),
     /// A number that is only written, with all its digits.
-    Digits(String),
+    Digits(Cow<'a, str>),
     Text(Cow<'a, str>),
     List(Vec<Data<'a>>),
     Map(Vec<(Cow<'a, str>, Data<'a>)>),
@@ -91,21 +95,21 @@ pub fn build(data: &Data, t: usize) -> Result<i64, String> {
 }
 
 /// Turns any value into data.
-pub fn read(w: i64, t: usize) -> Result<Data<'static>, String> {
-    read_at(w, base(t), 0)
+pub fn read(w: i64, t: usize, format: usize) -> Result<Data<'static>, String> {
+    read_at(w, base(t), format, 0)
 }
 
-fn read_at(w: i64, t: usize, depth: usize) -> Result<Data<'static>, String> {
+fn read_at(w: i64, t: usize, format: usize, depth: usize) -> Result<Data<'static>, String> {
     if depth > DEEPEST { return Err(too_deep()) }
-    let inner = |w: i64, t: usize| with_room(|| read_at(w, base(t), depth + 1));
+    let inner = |w: i64, t: usize| with_room(|| read_at(w, base(t), format, depth + 1));
     Ok(match &ty(t).form {
         Form::Unit => Data::Null,
         Form::Int => Data::Int(w),
-        Form::Sized { .. } => Data::Digits(shown(w, t, false)),
+        Form::Sized { .. } => Data::Digits(shown(w, t, false).into()),
         Form::Float => Data::Float(f64::from_bits(w as u64)),
         Form::Bool => Data::Bool(w != 0),
         Form::Text => Data::Text(text::str(w).into()),
-        Form::Decimal => Data::Digits(Decimal::read(w).show()),
+        Form::Decimal => Data::Digits(Decimal::read(w).show().into()),
         Form::List(item) => Data::List(list::items(w).iter().map(|x| inner(*x, *item)).collect::<Result<_, _>>()?),
         Form::Map(key, value) => {
             let key = base(*key);
@@ -117,12 +121,12 @@ fn read_at(w: i64, t: usize, depth: usize) -> Result<Data<'static>, String> {
         Form::Shapes { name, is_struct, shapes } => {
             let i = tag(w);
             let shape = &shapes[i];
-            let mut parts = shape.fields.iter().enumerate().map(|(i, (name, t))| (name, word(w, i), *t));
+            let mut parts = shape.fields.iter().enumerate().map(|(i, (_, t))| (shape.field_in(format, i), word(w, i), *t));
             // What stands in a Json is no level of its own.
             if is_json(t) {
                 return match i {
                     NULL => Ok(Data::Null),
-                    _ => read_at(word(w, 0), base(shape.fields[0].1), depth),
+                    _ => read_at(word(w, 0), base(shape.fields[0].1), format, depth),
                 };
             }
             match name.as_str() {
@@ -130,11 +134,11 @@ fn read_at(w: i64, t: usize, depth: usize) -> Result<Data<'static>, String> {
                 "" => // a tuple
                     return Ok(Data::List(parts.map(|(_, w, t)| inner(w, t)).collect::<Result<_, _>>()?)),
                 "Function" | "Result" => return Err(no_form(name)),
-                _ if !is_struct && shape.fields.is_empty() => return Ok(Data::Text(shape.name.as_str().into())),
+                _ if !is_struct && shape.fields.is_empty() => return Ok(Data::Text(shape.name_in(format).into())),
                 _ => {}
             }
-            let kind = (!is_struct).then(|| Ok(("type".into(), Data::Text(shape.name.as_str().into()))));
-            let fields = parts.map(|(name, w, t)| Ok((name.as_str().into(), inner(w, t)?)));
+            let kind = (!is_struct).then(|| Ok(("type".into(), Data::Text(shape.name_in(format).into()))));
+            let fields = parts.map(|(name, w, t)| Ok((name.into(), inner(w, t)?)));
             Data::Map(kind.into_iter().chain(fields).collect::<Result<_, String>>()?)
         }
         Form::New(..) => unreachable!("a type behind newtypes"),
@@ -148,4 +152,224 @@ fn read_at(w: i64, t: usize, depth: usize) -> Result<Data<'static>, String> {
 
 fn no_form(what: &str) -> String {
     format!("{what} is no data, so it cannot be written")
+}
+
+/// Why data does not fit a type, and where in it.
+#[derive(Debug)]
+struct Unfit {
+    /// From the inside out: `.name` or `[2]`.
+    path: Vec<String>,
+    why: String,
+}
+
+/// Reads data right into a value of a type.
+pub fn fit(d: &Data, t: usize, format: usize) -> Result<i64, String> {
+    fit_in(d, base(t), format).map_err(|e| {
+        let path: String = e.path.into_iter().rev().collect();
+        match path.trim_start_matches('.') { "" => e.why, path => format!("{path}: {}", e.why) }
+    })
+}
+
+fn unfit<T>(why: String) -> Result<T, Unfit> {
+    Err(Unfit { path: vec![], why })
+}
+
+/// Data in a few words.
+fn seen(d: &Data) -> String {
+    const LONG: usize = 30;
+    match d {
+        Data::Null => "null".into(),
+        Data::Bool(b) => b.to_string(),
+        Data::Int(n) => n.to_string(),
+        Data::Digits(s) => s.to_string(),
+        Data::Float(x) => {
+            let mut s = String::new();
+            show_float(*x, &mut s);
+            s
+        }
+        Data::Text(s) => {
+            let mut out = String::new();
+            let end = s.char_indices().nth(LONG).map_or(s.len(), |c| c.0);
+            quote(&s[..end], &mut out);
+            if end < s.len() { format!("a text that starts with {out}") } else { out }
+        }
+        Data::List(_) => "a list".into(),
+        Data::Map(_) => "an object".into(),
+    }
+}
+
+/// Holds the parts of a value until all of them are there.
+struct Parts(Vec<(i64, usize)>);
+
+impl Parts {
+    fn add(&mut self, w: i64, t: usize) {
+        self.0.push((w, t));
+    }
+
+    fn take(mut self) -> Vec<i64> {
+        std::mem::take(&mut self.0).into_iter().map(|p| p.0).collect()
+    }
+}
+
+impl Drop for Parts {
+    fn drop(&mut self) {
+        for (w, t) in &self.0 { if ty(*t).counted { release(*w) } }
+    }
+}
+
+fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
+    let inner = |d: &Data, t: usize, at: &dyn Fn() -> String| with_room(|| fit_in(d, base(t), format)).map_err(|mut e| {
+        e.path.push(at());
+        e
+    });
+    let wanted = |what: &str| unfit(format!("expected {what}, got {}", seen(d)));
+    match (&ty(t).form, d) {
+        (Form::Unit, Data::Null) => Ok(0),
+        (Form::Unit, _) => wanted("null"),
+        (Form::Int, Data::Int(n)) => Ok(*n),
+        (Form::Int, Data::Digits(s)) if is_whole(s) => unfit(too_big(s)),
+        (Form::Int, _) => wanted("a whole number"),
+        (Form::Sized { name, bits, signed }, Data::Int(_) | Data::Digits(_)) => {
+            let n = match d {
+                Data::Int(n) => *n as i128,
+                Data::Digits(s) if is_whole(s) => s.parse().unwrap_or(i128::MAX),
+                _ => return wanted("a whole number"),
+            };
+            let (low, high) = if *signed { (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1) } else { (0, (1i128 << bits) - 1) };
+            if n < low || n > high { return unfit(format!("{} does not fit in {name}, which goes from {low} to {high}", seen(d))) }
+            Ok(n as i64)
+        }
+        (Form::Sized { .. }, _) => wanted("a whole number"),
+        (Form::Float, Data::Int(n)) => Ok((*n as f64).to_bits() as i64),
+        (Form::Float, Data::Float(x)) => Ok(x.to_bits() as i64),
+        (Form::Float, Data::Digits(s)) => match s.parse::<f64>() {
+            Ok(x) if x.is_finite() => Ok(x.to_bits() as i64),
+            _ => unfit(format!("{s} does not fit in a Float")),
+        },
+        (Form::Float, _) => wanted("a number"),
+        (Form::Decimal, Data::Int(_) | Data::Float(_) | Data::Digits(_)) => match Decimal::parse(&seen(d)) {
+            Some(n) => Ok(n.write()),
+            None => wanted("a number without an exponent"),
+        },
+        (Form::Decimal, _) => wanted("a number"),
+        (Form::Bool, Data::Bool(b)) => Ok(*b as i64),
+        (Form::Bool, _) => wanted("true or false"),
+        (Form::Text, Data::Text(s)) => Ok(text::make(s)),
+        (Form::Text, _) => wanted("a text"),
+        (Form::List(item), Data::List(all)) => {
+            let mut parts = Parts(Vec::with_capacity(all.len()));
+            for (i, x) in all.iter().enumerate() { parts.add(inner(x, *item, &|| format!("[{i}]"))?, *item) }
+            Ok(list::make(t, &parts.take()))
+        }
+        (Form::List(_), _) => wanted("a list"),
+        (Form::Map(key, value), Data::Map(all)) => {
+            let mut m = map::empty(t, all.len());
+            for (name, x) in all {
+                let made = fit_key(name, base(*key)).and_then(|k| match inner(x, *value, &|| format!("[{}]", seen(&Data::Text(name.as_ref().into())))) {
+                    Ok(v) => Ok((k, v)),
+                    Err(e) => {
+                        if ty(*key).counted { release(k) }
+                        Err(e)
+                    }
+                });
+                match made {
+                    Ok((k, v)) => m = map::put(m, k, v),
+                    Err(e) => {
+                        release(m);
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(m)
+        }
+        (Form::Map(..), _) => wanted("an object"),
+        (Form::Shapes { .. }, _) if is_json(t) => build(d, t).or_else(unfit),
+        (Form::Shapes { name, .. }, _) if name == "Option" => match d {
+            Data::Null => Ok(2), // None
+            _ => {
+                let item = shapes(t)[0].fields[0].1;
+                let v = with_room(|| fit_in(d, base(item), format))?;
+                Ok(filled(t, 0, &[v]))
+            }
+        },
+        (Form::Shapes { name, shapes, .. }, _) if name.is_empty() => {
+            let fields = &shapes[0].fields;
+            let all = match d { Data::List(all) if all.len() == fields.len() => all, _ => return wanted(&format!("a list of {}", fields.len())) };
+            let mut parts = Parts(vec![]);
+            for (i, (x, f)) in all.iter().zip(fields).enumerate() { parts.add(inner(x, f.1, &|| format!("[{i}]"))?, f.1) }
+            Ok(filled(t, 0, &parts.take()))
+        }
+        (Form::Shapes { name, is_struct: true, shapes }, _) => match d {
+            Data::Map(all) => fit_shape(all, t, 0, &shapes[0], format),
+            _ => wanted(name),
+        },
+        (Form::Shapes { name, shapes, .. }, _) if name != "Result" && name != "Function" => {
+            let (called, all): (&str, &[_]) = match d {
+                Data::Text(s) => (s, &[]),
+                Data::Map(all) => match all.iter().rev().find(|e| e.0 == "type") {
+                    Some((_, Data::Text(s))) => (s, all),
+                    Some((_, other)) => return Err(Unfit { path: vec![".type".into()], why: format!("expected the name of a shape, got {}", seen(other)) }),
+                    None => return unfit(format!("`type` is missing, which says the shape of {name}")),
+                },
+                _ => return wanted(name),
+            };
+            match shapes.iter().position(|s| s.name_in(format) == called) {
+                Some(i) if matches!(d, Data::Map(_)) || shapes[i].fields.is_empty() => fit_shape(all, t, i, &shapes[i], format),
+                Some(_) => wanted(&format!("an object with the fields of {called}")),
+                None => {
+                    let known: Vec<&str> = shapes.iter().map(|s| s.name_in(format)).collect();
+                    unfit(format!("{} is no shape of {name}, which has {}", seen(&Data::Text(called.into())), known.join(", ")))
+                }
+            }
+        }
+        _ => unfit("values of this type cannot be read from data".into()),
+    }
+}
+
+fn is_whole(digits: &str) -> bool {
+    !digits.contains(['.', 'e', 'E'])
+}
+
+fn fit_key(name: &str, t: usize) -> Result<i64, Unfit> {
+    match ty(t).form {
+        Form::Text => Ok(text::make(name)),
+        _ => match name.parse() {
+            Ok(n) => fit_in(&Data::Int(n), t, JSON),
+            Err(_) => unfit(format!("expected a whole number as a key, got {}", seen(&Data::Text(name.into())))),
+        },
+    }
+}
+
+/// Makes a shape of its parts. One without parts is a small number.
+fn filled(t: usize, tag: usize, parts: &[i64]) -> i64 {
+    if parts.is_empty() { return tag as i64 + 1 }
+    let w = make(parts.len() as i64, t as i64, tag as i64);
+    for (i, p) in parts.iter().enumerate() { set(w, i, *p) }
+    w
+}
+
+fn fit_shape(all: &[(Cow<str>, Data)], t: usize, tag: usize, shape: &Shape, format: usize) -> Result<i64, Unfit> {
+    let mut parts = Parts(Vec::with_capacity(shape.fields.len()));
+    for (i, (_, of)) in shape.fields.iter().enumerate() {
+        let name = shape.field_in(format, i);
+        let is_option = matches!(&ty(base(*of)).form, Form::Shapes { name, .. } if name == "Option");
+        // Of two with one name the last one counts.
+        let found = all.iter().rev().find(|e| e.0 == name);
+        let part = match found {
+            Some((_, d)) => with_room(|| fit_in(d, base(*of), format)).map_err(|mut e| {
+                e.path.push(format!(".{name}"));
+                e
+            })?,
+            None => match shape.defaults.iter().find(|d| d.0 == i) {
+                Some((_, constant)) => {
+                    let w = global(*constant);
+                    if ty(*of).counted { keep(w) } else { w }
+                }
+                None if is_option => 2, // None
+                None => return unfit(format!("`{name}` is missing")),
+            },
+        };
+        parts.add(part, *of);
+    }
+    Ok(filled(t, tag, &parts.take()))
 }

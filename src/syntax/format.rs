@@ -219,7 +219,7 @@ fn ends_value(kind: Kind, value: &str) -> bool {
 
 fn has_space(last: Token, is_unary: bool, t: &Token) -> bool {
     let is_name = last.is_name() || last.is_one(&["self", "?", "]"]);
-    if t.is_one(&[",", ";", ")", "]", "}", ".", "?.", "?", ":"]) || last.is_one(&["(", "[", "{", ".", "?.", ".."]) { return false }
+    if t.is_one(&[",", ";", ")", "]", "}", ".", "?.", "?", ":"]) || last.is_one(&["(", "[", "{", ".", "?.", "..", "@"]) { return false }
     if last.is("-") && is_unary { return false }
     match t.value {
         _ if matches!(t.kind, Kind::Text | Kind::Bytes) => true,

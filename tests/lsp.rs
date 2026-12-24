@@ -485,3 +485,17 @@ fn checks_files_of_the_library() {
     assert_eq!(e.messages("src/library/math.swr"), ["this prototype cannot call C yet"]);
     e.leave();
 }
+
+#[test]
+fn knows_annotations() {
+    let code = "import json\n\nannotation Column(name: String)\n\npub struct User do\n  @json.Name(\"userName\")\n  name: String\nend\n";
+    let mut e = Editor::new("notes", &[("src/main.swr", code)]);
+    e.open("src/main.swr");
+    assert!(e.hover("src/main.swr", 5, 9).starts_with("annotation Name(value: String)"));
+    e.change("src/main.swr", &code.replace("json.Name(\"userName\")", "json."));
+    assert_eq!(e.offers("src/main.swr", 5, 8), ["Name"]);
+    e.change("src/main.swr", &code.replace("json.Name(\"userName\")", ""));
+    let all = e.offers("src/main.swr", 5, 3);
+    assert!(["Column", "json", "yaml"].iter().all(|n| all.iter().any(|o| o == n)), "{all:?}");
+    e.leave();
+}

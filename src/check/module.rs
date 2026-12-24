@@ -68,7 +68,7 @@ fn made(base: &str, file: Str, code: Str, is_library: bool) -> Result<Module, Pr
 fn new(name: Str, file: Str, code: Str, program: syntax::Program, is_library: bool) -> Module {
     Module {
         name, file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
-        all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(),
+        all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(), annotations: Default::default(),
         actors: Default::default(), all_actors: Default::default(), globals: Default::default(), traits: Default::default(), impls: Default::default(), is_trait: false,
     }
 }

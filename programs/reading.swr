@@ -1,0 +1,70 @@
+# Data that is read right into types, and what does not fit.
+
+import io
+import json
+import yaml
+
+annotation Column(name: String, width: Int)
+
+type Role =
+  | Admin
+  | @json.Name("member") Member(since: Int, @json.Name("invitedBy") invited_by: Option[String])
+
+newtype UserId = Int
+
+struct Home do
+  street: String
+  zip: Option[String]
+end
+
+@Column("users", 3)
+struct User do
+  id: UserId
+  @json.Name("userName")
+  @Column("name", 20)
+  name: String
+  role: Role = Member(since: 2020, invited_by: None)
+  tags: List[String] = ["new"]
+  home: Option[Home]
+  score: Float = 1.5
+  price: Decimal = Decimal("0.10")
+  small: U8 = U8(3)
+  prices: Map[String, Decimal] = {}
+end
+
+fn read(text: String) Result[User, String], do: json.read(text)
+
+fn main() do
+  full = """
+  {"id": 7, "userName": "Ada", "role": {"type": "member", "since": 2024, "invitedBy": "Linus"}, "tags": [], "home": {"street": "Main", "zip": null},
+   "score": 3, "price": 12345678901234567890.10, "small": 255, "prices": {"tea": 1.10, "jam": 2}, "more": [1, {}]}
+  """
+  io.inspect(read(full))
+  io.inspect(read("""{"id": 7, "userName": "Ada"}"""))
+  user = read(full)
+  match user do
+    Ok(u) -> io.print(json.write(u))
+    Err(e) -> io.print(e)
+  end
+  io.print(read("""{"id": 7}"""))
+  io.print(read("""{"id": 7, "userName": 5}"""))
+  io.print(read("""{"id": 7, "userName": "x", "home": {}}"""))
+  io.print(read("""{"id": 7, "userName": "x", "small": 256}"""))
+  io.print(read("""{"id": 7, "userName": "x", "tags": ["a", 2]}"""))
+  io.print(read("""{"id": 7, "userName": "x", "role": "Guest"}"""))
+  io.print(read("""{"id": 7, "userName": "x", "role": "member"}"""))
+  io.print(read("""{"id": 7, "userName": "x", "role": {"since": 1}}"""))
+  io.print(read("""{"id": 7, "userName": "x", "prices": {"tea": "free"}}"""))
+  io.print(read("[]"))
+  io.print(read("{"))
+  pairs: Result[List[(Int, Bool)], String] = json.read("[[1, true], [2, false]]")
+  io.inspect(pairs)
+  numbers: Result[Map[Int, String], String] = json.read("""{"1": "one"}""")
+  io.inspect(numbers)
+  wide: Result[U64, String] = json.read("18446744073709551615")
+  io.inspect(wide)
+  tree: Result[Json, String] = json.read("""{"a": [1, 2.5, null]}""")
+  io.inspect(tree)
+  config: Result[Home, String] = yaml.read("street: Main\nzip: '123'")
+  io.inspect(config)
+end

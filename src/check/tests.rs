@@ -289,3 +289,30 @@ fn hides_names_in_blocks() {
     let found = mistakes_in("hides-state", &server("count = 1"));
     assert!(found.len() == 1 && found[0].error.message.starts_with("state is never reassigned"), "{found:?}");
 }
+
+#[test]
+fn checks_annotations() {
+    let main = "fn main() do\n u: Result[User, String] = json.read(\"\")\n io.print(u)\nend\n";
+    let cases = [
+        ("struct User do\n @json.Name(\"userName\")\n name: String\nend\n", ""),
+        ("annotation Column(name: String, width: Int)\n@Column(\"users\", 1)\nstruct User do\n @Column(\"n\", -2) @json.Name(\"b\") name: String\nend\n", ""),
+        ("type User =\n | @json.Name(\"a\") Admin\n | Guest(@json.Name(\"b\") n: Int)\n", ""),
+        ("struct User do\n @json.Nmae(\"a\")\n name: String\nend\n", "module `json` has no annotation called `Nmae`"),
+        ("struct User do\n @Name(\"a\")\n name: String\nend\n", "there is no annotation called `Name` here: write `@json.Name`"),
+        ("struct User do\n @json.Name(5)\n name: String\nend\n", "`value` in `Name`"),
+        ("struct User do\n @json.Name\n name: String\nend\n", "`Name` takes 1 argument, got 0"),
+        ("struct User do\n @json.Name(strings.upper(\"a\"))\n name: String\nend\n", "`@Name` takes values that are written out here"),
+        ("struct User do\n @json.Name(\"b\")\n a: Int\n b: Int\nend\n", "`a` and `b` have the same name for `json`: `b`"),
+        ("type User =\n | Admin\n | Guest(@json.Name(\"type\") n: Int)\n", "`n` cannot be called `type`"),
+        ("@json.Name(\"a\")\nfn f(), do: 1\nstruct User do\n n: Int\nend\n", "an annotation stands before a type, a shape or a field"),
+        ("struct User do\n f: fn(Int) Int\nend\n", "fn(Int) Int, which is in User, cannot be read from data"),
+        ("fn now() Int, do: 1\nstruct User do\n at: Int = now()\nend\n", "`at` in `User` has a default value that is worked out each time"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("notes-{i}"), &format!("{code}{main}"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+    let found = mistakes("notes-open", "match json.read(\"1\") do\n Ok(_) -> io.print(1)\n Err(e) -> io.print(e)\n end");
+    assert!(found.len() == 1 && found[0].error.message.starts_with("nothing says what to read here"), "{found:?}");
+}

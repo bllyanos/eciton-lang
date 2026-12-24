@@ -55,8 +55,13 @@ fn function(kind: &str, f: &Fn) -> Vec<(&'static str, Value)> {
     ]
 }
 
+fn notes(list: &[Note]) -> Value {
+    if list.is_empty() { return Value::Null }
+    all(list, |n| object(vec![("module", json!(n.module)), ("name", n.name.into()), ("args", nodes(&n.args))]))
+}
+
 fn fields(list: &[FieldDecl]) -> Value {
-    all(list, |f| object(vec![("name", f.name.into()), ("ann", ann(&f.ann)), ("default", maybe(&f.default))]))
+    all(list, |f| object(vec![("name", f.name.into()), ("ann", ann(&f.ann)), ("default", maybe(&f.default)), ("notes", notes(&f.notes))]))
 }
 
 fn args(list: &[Arg]) -> Value {
@@ -106,14 +111,15 @@ fn node(n: N) -> Value {
         Kind::Extern(f) => return object(function("ExternDecl", f)),
         Kind::Type(t) => {
             let is_struct = t.form == TypeForm::Struct;
-            let shapes = all(&t.shapes, |s| object(vec![("name", s.name.into()), ("fields", fields(&s.fields))]));
+            let shapes = all(&t.shapes, |s| object(vec![("name", s.name.into()), ("fields", fields(&s.fields)), ("notes", notes(&s.notes))]));
             ("TypeDecl", vec![
                 ("kind", if is_struct { "struct" } else { "adt" }.into()), ("distinct", json!(t.form == TypeForm::New)), ("name", t.name.into()),
-                ("vis", vis(t.is_pub)), ("typeParams", type_params(&t.params)),
+                ("vis", vis(t.is_pub)), ("typeParams", type_params(&t.params)), ("notes", notes(&t.notes)),
                 if is_struct { ("fields", fields(&t.shapes[0].fields)) } else { ("variants", shapes) },
             ])
         }
         Kind::Alias(a) => ("AliasDecl", vec![("name", a.name.into()), ("vis", vis(a.is_pub)), ("typeParams", type_params(&a.params)), ("to", ty(&a.to))]),
+        Kind::Annotation(a) => ("AnnotationDecl", vec![("name", a.name.into()), ("vis", vis(a.is_pub)), ("params", params(&a.params))]),
         Kind::Registry(name, t) => ("RegistryDecl", vec![("name", json!(name)), ("ann", ann(t))]),
         Kind::Server(s) => ("ServerDecl", vec![
             ("name", s.name.into()), ("vis", vis(s.is_pub)), ("params", params(&s.params)),

@@ -259,7 +259,48 @@ fn route(_), do: http.status(404)
 
 `examples/chat.swr` is a chat with a page to try it.
 
-### JSON and YAML
+### Data right into types
+
+`json.read` and `yaml.read` make a value of a type that is known. What does not fit is an
+`Err` that says where.
+
+```swarm
+struct User do
+  @json.Name("userName")
+  name: String
+  age: Int
+  email: Option[String]
+  role: String = "member"
+end
+
+fn user_of(text: String) Result[User, String], do: json.read(text)
+
+user_of("{\"userName\": \"Ada\", \"age\": 36}")     # Ok(User(name: "Ada", age: 36, email: None, role: "member"))
+user_of("{\"userName\": \"Ada\", \"age\": \"x\"}")  # Err("age: expected a whole number, got \"x\"")
+```
+
+- A field that is missing is its default value, or `None` if it is an `Option`. Else it is a mistake. A default for this has to be written out, and cannot call functions.
+- What the type does not have is left out.
+- A `Decimal` keeps every digit, and a `U8` has to fit.
+- `@json.Name` and `@yaml.Name` give a field or a shape another name there, for reading and writing.
+
+### Annotations
+
+A program can declare its own. They stand before a type, a shape or a field, are checked like
+a call, and are only data: by themselves they change nothing.
+
+```swarm
+annotation Column(name: String, width: Int)
+
+struct User do
+  @Column("name", 20)
+  name: String
+end
+```
+
+Reading them back needs the module `reflection`, which does not exist yet.
+
+### JSON and YAML as a tree
 
 Both give the same type, `Json`, so a program looks into them in the same way. Every value
 can be written, but functions, addresses, open files and a `Result` cannot.

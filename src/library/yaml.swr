@@ -1,5 +1,11 @@
 # Data as text in YAML 1.2. It gives the same `Json` as the module `json`.
 
+## What a field or a shape is called in YAML, if it has another name there.
+pub annotation Name(value: String)
+
+## Reads a text in YAML 1.2 right into a type, as `json.read` does.
+pub extern fn read[A](text: String) Result[A, String]
+
 ## Reads a text in YAML 1.2. The error says where the mistake is.
 pub extern fn parse(text: String) Result[Json, String]
 

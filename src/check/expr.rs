@@ -123,7 +123,7 @@ impl Checker {
             }
             Syntax::For { index, name, over, body } => self.for_in(*index, name, over, body, loc),
             Syntax::Import(_) | Syntax::Test(..) | Syntax::Type(_) | Syntax::Alias(_) | Syntax::Server(_) | Syntax::Supervisor(_) | Syntax::Protocol(_) | Syntax::Trait(_) | Syntax::Impl(_)
-            | Syntax::Registry(..) | Syntax::Extern(_) => self.report(loc, "declarations stand at the top level of a file"),
+            | Syntax::Annotation(_) | Syntax::Registry(..) | Syntax::Extern(_) => self.report(loc, "declarations stand at the top level of a file"),
             Syntax::Fn(f) => self.report(loc, format!("functions with a name stand at the top level of a file. Write `{} = x -> ...` here", f.name)),
             Syntax::Block(_) | Syntax::Versions(..) => unreachable!("only stands in a function"),
         }

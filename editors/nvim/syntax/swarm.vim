@@ -2,11 +2,12 @@
 
 if exists("b:current_syntax") | finish | endif
 
-syntax keyword swarmKeyword alias and as break call cast child continue defer do else elsif end extern fn for if impl import in
+syntax keyword swarmKeyword alias and annotation as break call cast child continue defer do else elsif end extern fn for if impl import in
 syntax keyword swarmKeyword limit link loop match monitor newtype next not or protocol pub receive registry return self server spawn
 syntax keyword swarmKeyword state stop struct supervisor test trait type under when while with within
 syntax keyword swarmConstant None true false infinity
 syntax match swarmType "\<\u\w*\>"
+syntax match swarmAnnotation "@\(\l\w*\.\)\?\u\w*"
 syntax match swarmNumber "\<\d[0-9_]*\(\.\d\+\)\?\>"
 syntax match swarmFunction "\<\l\w*\ze("
 syntax match swarmComment "#.*$"
@@ -17,6 +18,7 @@ syntax region swarmString start=+"""+ skip=+\\.+ end=+"""+ contains=swarmPart
 highlight default link swarmKeyword Keyword
 highlight default link swarmConstant Constant
 highlight default link swarmType Type
+highlight default link swarmAnnotation PreProc
 highlight default link swarmNumber Number
 highlight default link swarmFunction Function
 highlight default link swarmComment Comment

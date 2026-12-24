@@ -156,6 +156,28 @@ pub struct TypeDef {
     pub shapes: Later<Vec<Ref<Shape>>>,
     pub shared: Later<Vec<Ref<Field>>>, // what every shape has
     pub loc: Loc,
+    pub notes: Later<Vec<Note>>,
+}
+
+/// `annotation Name(value: String)`: something that can be noted about types, shapes and
+/// fields. It is only data, and changes nothing by itself.
+pub struct Annotation {
+    pub name: Str,
+    pub module: Ref<Module>,
+    pub is_pub: bool,
+    pub loc: Loc,
+    pub params: Later<Vec<Ref<Var>>>,
+}
+
+pub struct Note {
+    pub of: Ref<Annotation>,
+    pub args: Vec<Expr>, // all of them are written out
+}
+
+/// The name that a format like JSON has for something, if it is noted.
+pub fn name_in(format: &str, notes: &Later<Vec<Note>>) -> Option<Str> {
+    let is_it = |n: &&Note| n.of.name == "Name" && n.of.module.is_library && n.of.module.name == format;
+    match notes.get()?.iter().find(is_it)?.args[0].kind { super::Kind::Text(s) => Some(s), _ => None }
 }
 
 impl TypeDef {
@@ -173,6 +195,7 @@ pub struct Shape {
     pub def: Ref<TypeDef>,
     pub index: usize,
     pub fields: Vec<Ref<Field>>,
+    pub notes: Later<Vec<Note>>,
 }
 
 impl Shape {
@@ -185,6 +208,7 @@ pub struct Field {
     pub name: Str,
     pub ty: Ty,
     pub node: Option<N>,
+    pub notes: Later<Vec<Note>>,
     pub default: Later<Expr>, // worked out again for every value that needs it
 }
 

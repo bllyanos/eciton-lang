@@ -14,12 +14,13 @@ pub struct Body {
     pub lambda: Option<Ty>,
     pub loops: Vec<bool>, // whether each loop around has a break
     open: Vec<Ty>,        // variables that get a type at the end
+    pub to_read: Vec<(Ty, Loc)>, // what data becomes, which has to be known by the end
     pub later: Vec<Box<dyn FnOnce(&mut Checker)>>,
 }
 
 impl Body {
     pub fn new(f: Ref<Func>) -> Body {
-        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], hiding: vec![], lambda: None, loops: vec![], open: vec![], later: vec![] }
+        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], hiding: vec![], lambda: None, loops: vec![], open: vec![], to_read: vec![], later: vec![] }
     }
 
     pub fn find(&self, name: &str) -> Option<Ref<Var>> {
@@ -39,6 +40,11 @@ impl Checker {
     }
 
     pub fn leave(&mut self, around: Body) {
+        for (t, loc) in std::mem::take(&mut self.b.to_read) {
+            if !t.has_open() { continue }
+            self.report(loc, "nothing says what to read here. Give the result a type, as in `user: Result[User, String] = json.read(text)`");
+            t.give_up();
+        }
         self.b.open.iter().for_each(|t| t.settle());
         for f in std::mem::take(&mut self.b.later) { f(self) }
         self.close_scope();

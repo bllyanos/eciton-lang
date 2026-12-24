@@ -10,6 +10,15 @@ pub type Json =
   | Array(items: List[Json])
   | Object(fields: Map[String, Json])
 
+## What a field or a shape is called in JSON, if it has another name there.
+pub annotation Name(value: String)
+
+## Reads a text in JSON right into a type, which has to be known:
+## `user: Result[User, String] = json.read(text)`. Fields of the text that the type does not
+## have are left out. A missing one is its default value, or None if it is an Option. The
+## error says where something does not fit.
+pub extern fn read[A](text: String) Result[A, String]
+
 ## Reads a text in JSON. The error says where the mistake is.
 pub extern fn parse(text: String) Result[Json, String]
 

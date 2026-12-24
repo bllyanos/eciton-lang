@@ -7,6 +7,7 @@ mod call;
 mod expr;
 mod marks;
 mod module;
+mod notes;
 mod pattern;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ mod types;
 pub use builtins::is_library;
 pub use marks::{Mark, Thing, HERE};
 pub use module::Problem;
+pub use notes::FORMATS;
 pub use tree::*;
 pub use types::*;
 
@@ -302,13 +304,14 @@ impl Checker {
             Syntax::Type(t) => {
                 if !self.is_taken(t.name, loc) {
                     let params = self.type_params(&t.params, loc);
-                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, shapes: Later::new(), shared: Later::new(), loc };
+                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, shapes: Later::new(), shared: Later::new(), loc, notes: Later::new() };
                     let def = Ref::new(def);
                     self.mark(loc, t.name, Thing::Type(def));
                     m.types.borrow_mut().insert(t.name, def);
                 }
                 return;
             }
+            Syntax::Annotation(a) => return self.declare_annotation(a, loc),
             Syntax::Server(s) => (s.name, s.is_pub),
             Syntax::Supervisor(s) => (s.name, s.is_pub),
             Syntax::Protocol(p) => (p.name, p.is_pub),
@@ -330,6 +333,7 @@ impl Checker {
 
     fn declare_fields(&mut self, n: N) {
         let (m, loc) = (self.m, n.loc);
+        if let Syntax::Annotation(a) = &n.kind { return self.params_of_annotation(a, loc) }
         let Syntax::Type(d) = &n.kind else { return };
         let Some(def) = self.own_type(d, loc) else { return };
         if self.has_no_shapes(d, loc) {
@@ -346,9 +350,9 @@ impl Checker {
                     Some(ann) => self.type_of(ann, &def.params, loc),
                     None => self.report(loc, format!("`{}` in `{}` needs a type", f.name, d.name)).ty,
                 };
-                fields.push(Ref::new(Field { name: f.name, ty, node: f.default, default: Later::new() }));
+                fields.push(Ref::new(Field { name: f.name, ty, node: f.default, notes: Later::new(), default: Later::new() }));
             }
-            let shape = Ref::new(Shape { name, def, index: all.len(), fields });
+            let shape = Ref::new(Shape { name, def, index: all.len(), fields, notes: Later::new() });
             all.push(shape);
             self.mark(loc, name, Thing::Shape(shape));
             let at = m.place(loc, name).unwrap_or(loc);
@@ -433,7 +437,7 @@ impl Checker {
                 let found = m.imports.borrow().get(name).copied();
                 if let Some(other) = found { self.mark(loc, name, Thing::Module(other)) }
             }
-            Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) | Syntax::Trait(_) | Syntax::Impl(_) => {}
+            Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) | Syntax::Trait(_) | Syntax::Impl(_) | Syntax::Annotation(_) => {}
             Syntax::Extern(f) if m.is_library => self.declare_extern(f),
             Syntax::Extern(_) => { self.report(loc, "this prototype cannot call C yet"); }
             Syntax::Fn(f) => {
@@ -689,6 +693,7 @@ impl Checker {
     fn defaults(&mut self, n: N) {
         let Syntax::Type(d) = &n.kind else { return };
         let Some(def) = self.own_type(d, n.loc) else { return };
+        self.notes_on(d, def);
         for f in def.shapes.all().iter().flat_map(|s| &s.fields) {
             let Some(node) = f.node else { continue };
             let around = self.enter(Ref::new(new_func(d.name, self.m, n.loc)));

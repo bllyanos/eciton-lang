@@ -47,6 +47,7 @@ pub fn outline(p: &Program) -> Vec<String> {
                 TypeForm::Shapes => format!("type {} = {}", t.name, t.shapes.iter().map(|s| s.name).collect::<Vec<_>>().join(" | ")),
             },
             Kind::Alias(a) => format!("alias {} = {}", a.name, a.to),
+            Kind::Annotation(a) => format!("annotation {}", signature(a.name, &a.params, &None)),
             Kind::Registry(name, ann) => format!("registry {}", typed(name, ann)),
             Kind::Server(s) => {
                 add(n.loc, format!("server {}", signature(s.name, &s.params, &None)));

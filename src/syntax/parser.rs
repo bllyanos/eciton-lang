@@ -237,13 +237,14 @@ impl Parser {
         if t.is_name() && self.peek(1).is(":") && self.peek(2).kind == Tok::Keyword && self.peek(2).is_one(&["for", "while", "loop"]) {
             return self.fail("loops in swarm have no labels");
         }
+        if t.is("@") { return self.declaration() }
         if t.kind == Tok::Keyword {
             match t.value {
                 "fn" if self.peek(1).is_name() => {
                     let f = self.function(false, t, false)?;
                     return made(Kind::Fn(f));
                 }
-                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "server" | "supervisor" | "protocol" | "trait" | "impl" => return self.declaration(),
+                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "annotation" | "server" | "supervisor" | "protocol" | "trait" | "impl" => return self.declaration(),
                 "return" => {
                     self.next();
                     if self.tok().kind == Tok::NewLine || self.at(";") || self.at_block_end() { return made(Kind::Return(None)) }
@@ -555,8 +556,13 @@ impl Parser {
     // ---- declarations
 
     fn declaration(&mut self) -> Res<N> {
+        let first = self.tok();
+        let notes = self.notes()?;
         let t = self.tok();
         let is_pub = self.eat_word("pub");
+        if !notes.is_empty() && !self.tok().is_one(&["struct", "type", "newtype"]) {
+            return fail(first.loc, "an annotation stands before a type, a shape or a field");
+        }
         if self.at_word("fn") && self.peek(1).is_name() {
             let f = self.function(is_pub, t, false)?;
             return Ok(node(t.loc, Kind::Fn(f)));
@@ -567,7 +573,7 @@ impl Parser {
             return Ok(node(f.loc, Kind::Extern(f)));
         }
         let word = self.tok();
-        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "server", "supervisor", "protocol", "trait", "impl"]) {
+        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "annotation", "server", "supervisor", "protocol", "trait", "impl"]) {
             return self.expected("a declaration");
         }
         self.next();
@@ -578,6 +584,11 @@ impl Parser {
             "protocol" => return self.protocol(t, name, is_pub),
             "trait" => return self.trait_of(t, name, is_pub),
             "impl" => return self.impl_of(t, name, is_pub),
+            "annotation" => {
+                self.unclosed = Some(t.loc);
+                let params = if self.at("(") { self.params(false)? } else { vec![] };
+                return Ok(node(t.loc, Kind::Annotation(Annotation { name, is_pub, params })));
+            }
             _ => {}
         }
         let params = self.type_params()?;
@@ -591,16 +602,17 @@ impl Parser {
             "newtype" => {
                 self.expect("=", "after the new name")?;
                 let ann = Some(self.type_expr()?);
-                (TypeForm::New, vec![Shape { name, fields: vec![FieldDecl { name: "value", ann, default: None }] }])
+                (TypeForm::New, vec![Shape { name, fields: vec![FieldDecl { name: "value", ann, default: None, notes: vec![] }], notes: vec![] }])
             }
             "type" => {
                 self.expect("=", "after the type name")?;
                 self.eat("|");
                 let mut shapes = vec![];
                 loop {
+                    let notes = self.notes()?;
                     let name = self.name("a variant name")?.value;
                     let fields = if self.eat("(") { self.list(")", "to close the fields", Self::field)? } else { vec![] };
-                    shapes.push(Shape { name, fields });
+                    shapes.push(Shape { name, fields, notes });
                     if !self.eat("|") { break }
                 }
                 if shapes.len() == 1 && shapes[0].name == name {
@@ -620,14 +632,33 @@ impl Parser {
                     self.skip_lines();
                 }
                 self.close(opener)?;
-                (TypeForm::Struct, vec![Shape { name, fields }])
+                (TypeForm::Struct, vec![Shape { name, fields, notes: vec![] }])
             }
         };
-        Ok(node(t.loc, Kind::Type(TypeDecl { form, name, is_pub, params, shapes })))
+        Ok(node(t.loc, Kind::Type(TypeDecl { form, name, is_pub, params, shapes, notes })))
+    }
+
+    /// `@json.Name("userName")`, as many as there are.
+    fn notes(&mut self) -> Res<Vec<Note>> {
+        let mut out = vec![];
+        while self.at("@") {
+            let loc = self.next().loc;
+            let mut name = self.name("the name of an annotation")?;
+            let mut module = None;
+            if self.eat(".") {
+                module = Some(name.value);
+                name = self.name("the name of an annotation")?;
+            }
+            let args = if self.eat("(") { self.list(")", "to close the annotation", Self::expression)? } else { vec![] };
+            out.push(Note { loc, module, name: name.value, args });
+            self.skip_lines();
+        }
+        Ok(out)
     }
 
     /// `x: Int = 0`
     fn field(&mut self) -> Res<FieldDecl> {
+        let notes = self.notes()?;
         let t = self.tok();
         if self.eat_word("pub") { return self.fail_at(t, "fields in swarm have no visibility of their own") }
         let (name, ann) = self.annotated("a field name")?;
@@ -636,7 +667,7 @@ impl Parser {
             self.expect("=", "before the default value")?;
             default = Some(self.expression()?);
         }
-        Ok(FieldDecl { name: name.value, ann, default })
+        Ok(FieldDecl { name: name.value, ann, default, notes })
     }
 
     fn server(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {

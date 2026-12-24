@@ -1,0 +1,48 @@
+Ok(
+  User(
+    id: UserId(7),
+    name: "Ada",
+    role: Member(since: 2024, invited_by: Some("Linus")),
+    tags: [],
+    home: Some(Home(street: "Main", zip: None)),
+    score: 3.0,
+    price: 12345678901234567890.10,
+    small: 255,
+    prices: {"tea": 1.10, "jam": 2}
+  )
+)
+Ok(
+  User(
+    id: UserId(7),
+    name: "Ada",
+    role: Member(since: 2020, invited_by: None),
+    tags: ["new"],
+    home: None,
+    score: 1.5,
+    price: 0.10,
+    small: 3,
+    prices: {}
+  )
+)
+{"id":7,"userName":"Ada","role":{"type":"member","since":2024,"invitedBy":"Linus"},"tags":[],"home":{"street":"Main","zip":null},"score":3.0,"price":12345678901234567890.10,"small":255,"prices":{"tea":1.10,"jam":2}}
+Err("`userName` is missing")
+Err("userName: expected a text, got 5")
+Err("home: `street` is missing")
+Err("small: 256 does not fit in U8, which goes from 0 to 255")
+Err("tags[1]: expected a text, got 2")
+Err("role: \"Guest\" is no shape of Role, which has Admin, member")
+Err("role: expected an object with the fields of member, got \"member\"")
+Err("role: `type` is missing, which says the shape of Role")
+Err("prices[\"tea\"]: expected a number, got \"free\"")
+Err("expected User, got a list")
+Err("line 1, column 2: expected a key in double quotes, but the text ends here")
+Ok([(1, true), (2, false)])
+Ok({1: "one"})
+Ok(18446744073709551615)
+Ok(
+  Object(
+    fields: {"a": Array(items: [Whole(value: 1), Number(value: 2.5), Null])}
+  )
+)
+Ok(Home(street: "Main", zip: Some("123")))
+--- errors

@@ -346,10 +346,16 @@ fn parsed(s: i64, r: i64, make: impl Fn(&str, usize) -> Result<i64, String>) -> 
     result(actors::with_room(|| make(&plain, shapes(r as usize)[0].fields[0].1)), r)
 }
 
+fn only_document(s: &str) -> Result<data::Data<'_>, String> {
+    let mut all = yaml::parse(s).map_err(|e| e.shown(s))?;
+    if all.len() > 1 { return Err(format!("there are {} documents in this text, and `yaml.parse_all` reads them", all.len())) }
+    Ok(all.pop().unwrap_or(data::Data::Null))
+}
+
 /// Any value as a text.
-fn written(v: i64, t: i64, write: impl Fn(&data::Data, &mut String) -> Result<(), String>) -> i64 {
+fn written(v: i64, t: i64, format: usize, write: impl Fn(&data::Data, &mut String) -> Result<(), String>) -> i64 {
     let mut out = String::new();
-    or_crash(actors::with_room(|| data::read(v, t as usize).and_then(|d| write(&d, &mut out))));
+    or_crash(actors::with_room(|| data::read(v, t as usize, format).and_then(|d| write(&d, &mut out))));
     text::make(&out)
 }
 
@@ -549,23 +555,19 @@ library! {
     "bytes_from_hex" (s, _, _, r, _) { result(bytes::from_hex(text::str(s)).map(|b| bytes::make(&b)).ok_or("bytes have two digits each, from 0 to f".into()), r) }
 
     "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t)) }
-    "json_from" (v, _, _, r, t) { or_crash(actors::with_room(|| data::build(&data::read(v, t as usize)?, r as usize))) }
-    "json_write" (v, _, _, _, t) { written(v, t, |d, out| json::write(d, None, out)) }
-    "json_pretty" (v, _, _, _, t) { written(v, t, |d, out| json::write(d, Some(0), out)) }
-    "yaml_parse" (s, _, _, r, _) {
-        parsed(s, r, |s, t| {
-            let all = yaml::parse(s).map_err(|e| e.shown(s))?;
-            if all.len() > 1 { return Err(format!("there are {} documents in this text, and `yaml.parse_all` reads them", all.len())) }
-            data::build(all.first().unwrap_or(&data::Data::Null), t)
-        })
-    }
+    "json_read" (s, _, _, r, _) { parsed(s, r, |s, t| data::fit(&json::parse_exactly(s).map_err(|e| e.shown(s))?, t, data::JSON)) }
+    "json_from" (v, _, _, r, t) { or_crash(actors::with_room(|| data::build(&data::read(v, t as usize, data::JSON)?, r as usize))) }
+    "json_write" (v, _, _, _, t) { written(v, t, data::JSON, |d, out| json::write(d, None, out)) }
+    "json_pretty" (v, _, _, _, t) { written(v, t, data::JSON, |d, out| json::write(d, Some(0), out)) }
+    "yaml_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&only_document(s)?, t)) }
+    "yaml_read" (s, _, _, r, _) { parsed(s, r, |s, t| data::fit(&only_document(s)?, t, data::YAML)) }
     "yaml_parse_all" (s, _, _, r, _) {
         parsed(s, r, |s, t| {
             let all = yaml::parse(s).map_err(|e| e.shown(s))?;
             Ok(list::make(t, &all.iter().map(|d| data::build(d, list::item_type(t))).collect::<Result<Vec<_>, _>>()?))
         })
     }
-    "yaml_write" (v, _, _, _, t) { written(v, t, |d, out| { yaml::write(d, 0, out); Ok(()) }) }
+    "yaml_write" (v, _, _, _, t) { written(v, t, data::YAML, |d, out| { yaml::write(d, 0, out); Ok(()) }) }
 
     "tasks_start" (f, _, _, _, _) { actors::start_errand(f) as i64 }
     "tasks_done" (v, _, _, _, t) { actors::errand_is_done(v, t as usize); 0 }

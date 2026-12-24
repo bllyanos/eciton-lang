@@ -41,6 +41,9 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Actors that are gone leave nothing behind. A web server lost 48 bytes with every request
 - [x] Connections without a thread of their own: a request takes two calls to the system. New connections take half the time of before, and requests over 1,000 connections a fifth to a third less
 - [x] What is printed is there within 0.2 ms, also while the program computes. With one thread it came only when nobody had work
+- [x] `json.read` and `yaml.read`: data right into a type, with `@json.Name` for other names
+- [x] Annotations: `annotation Column(name: String)` and `@Column("name")`, checked, on types, shapes and fields
+- [x] A name can hide one from outside its block, as in Rust and Elixir. A name of the state cannot get a value with `=`: that would change nothing
 - [x] Memory goes back to the system when it gets quiet: a second with little to do, after a rush. After 1,000 connections a web server goes from 16 to 11 MB
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is in `bench`
 - [x] Several threads: actors move freely between cores, `--threads=N`
@@ -48,7 +51,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-88 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+91 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -64,7 +67,7 @@ To choose from:
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
-- [ ] Reading JSON right into a type of the program, like `user: Result[User, String] = json.read(text)`
+- [ ] Module `reflection`: the fields and annotations of a type, and `reflection.build`, which makes a value and checks every part
 - [ ] The spec does not know `json`, `yaml`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
 - [ ] Measure several threads on several real cores (`programs/parallel.swr`). So far everything ran on one core only, also with `--threads=8`

@@ -10,12 +10,23 @@ struct Parser<'a> {
     source: &'a str,
     at: usize,
     depth: usize,
+    /// Leaves numbers as they are written, unless they are an Int.
+    keeps_digits: bool,
 }
 
 type Read<T> = Result<T, Bad>;
 
 pub fn parse(source: &str) -> Read<Data<'_>> {
-    let mut p = Parser { source, at: if source.starts_with('\u{feff}') { 3 } else { 0 }, depth: 0 };
+    parse_with(source, false)
+}
+
+/// The same for a type that is known, which may have a better place for a number than a Float.
+pub fn parse_exactly(source: &str) -> Read<Data<'_>> {
+    parse_with(source, true)
+}
+
+fn parse_with(source: &str, keeps_digits: bool) -> Read<Data<'_>> {
+    let mut p = Parser { source, at: if source.starts_with('\u{feff}') { 3 } else { 0 }, depth: 0, keeps_digits };
     let data = p.value()?;
     p.blank();
     if p.at < source.len() { return p.bad("nothing more can stand here") }
@@ -141,6 +152,7 @@ impl<'a> Parser<'a> {
         }
         let digits = &self.source[start..self.at];
         let problem = |message| Err(Bad { at: start, message });
+        if self.keeps_digits { return Ok(digits.parse().ok().filter(|_| is_whole).map_or(Data::Digits(digits.into()), Data::Int)) }
         if is_whole { return digits.parse().map(Data::Int).or_else(|_| problem(too_big(digits))) }
         match digits.parse::<f64>().unwrap() {
             x if x.is_finite() => Ok(Data::Float(x)),

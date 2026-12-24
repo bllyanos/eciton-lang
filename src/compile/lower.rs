@@ -4,7 +4,7 @@
 
 use super::tree::{self, Actor, Expr, Function, Handler, Op, Program, Super};
 use crate::check::{self, basic, Block, Func, Head, Kind, Message, Over, Ref, Start, State, Ty, TypeParam, Var};
-use crate::rt::values::{Form, Shape};
+use crate::rt::values::{Form, Names, Shape};
 use crate::syntax::{Number, Restart, Str};
 use std::collections::HashMap;
 
@@ -58,6 +58,9 @@ struct Lowerer {
     default_at: HashMap<(Ref<check::Field>, usize), usize>,
     queue: Vec<(Context, Job)>,
     globals: HashMap<Ref<check::Global>, usize>,
+    global_types: Vec<usize>,
+    kept_defaults: HashMap<(usize, usize, usize), usize>, // the constant for a type, a shape and a field
+    first: Vec<Expr>, // gives those constants their values
     actors: HashMap<Ref<check::Actor>, usize>,
     needed: Vec<bool>, // which of them something starts or writes to
     stack: Vec<Context>,
@@ -71,7 +74,7 @@ fn unused(name: Str) -> Actor {
 pub fn lower(p: check::Program) -> Result<Program, String> {
     let mut l = Lowerer {
         forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), actors: HashMap::new(), needed: vec![], stack: vec![], endless: None,
+        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), first: vec![], actors: HashMap::new(), needed: vec![], stack: vec![], endless: None,
     };
     // The runtime makes values of these types by itself. Unit has to be the first.
     let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
@@ -85,16 +88,17 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
     let constants = c.at;
     c.is_inner = false;
     l.stack.push(c);
-    let (mut globals, mut body) = (vec![], vec![]);
+    let mut body = vec![];
     for k in &p.constants {
         l.top().file = k.module.file;
         body.push(l.expr(&k.made));
         for (g, v) in &k.globals {
             let ty = l.ty(v.ty);
-            l.globals.insert(*g, globals.len());
+            let at = l.global_types.len();
+            l.globals.insert(*g, at);
             let value = l.read(Key::Var(*v), v.ty, 0);
-            body.push(stmt(0, Op::SetGlobal(globals.len(), Box::new(value))));
-            globals.push(ty);
+            body.push(stmt(0, Op::SetGlobal(at, Box::new(value))));
+            l.global_types.push(ty);
         }
     }
     l.finish(basic(Head::Unit), stmt(0, Op::Block(body)));
@@ -125,13 +129,23 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
         if l.endless.is_some() { break }
     }
     if let Some(name) = l.endless { return Err(format!("`{name}` needs itself with ever new types, so there is no end to it")) }
+    // A constant can read data too, so the defaults for that come first.
+    let c = l.new_function("a constant", "", 0);
+    let start = c.at;
+    l.stack.push(c);
+    let mut first = std::mem::take(&mut l.first);
+    first.push(stmt(0, Op::Call(constants, vec![])));
+    l.finish(basic(Head::Unit), stmt(0, Op::Block(first)));
+    for ((form, shape, field), constant) in &l.kept_defaults {
+        if let Form::Shapes { shapes, .. } = &mut l.forms[*form] { shapes[*shape].defaults.push((*field, *constant)) }
+    }
     Ok(Program {
         forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]))).collect(),
         actors: all.iter().zip(actors).map(|(a, made)| {
             let is_kept = |p: &check::Actor| p.is_protocol() && !a.is_supervisor();
             let keeps = (0..all.len()).filter(|i| all[*i] != *a && is_kept(&all[*i]) && check::lacks(*a, all[*i]).is_none()).collect();
             Actor { keeps, ..made.unwrap_or_else(|| unused(a.name)) }
-        }).collect(), globals, constants, main, tests, address, down,
+        }).collect(), globals: l.global_types, constants: start, main, tests, address, down,
     })
 }
 
@@ -186,7 +200,7 @@ impl Lowerer {
         }
         self.form_at.insert(key, at);
         self.forms.push(Form::Unit); // so it can hold itself
-        let shape = |name: &str, types: &[usize]| Shape { name: name.into(), fields: types.iter().map(|t| (String::new(), *t)).collect() };
+        let shape = |name: &str, types: &[usize]| Shape::new(name, types.iter().map(|t| (String::new(), *t)).collect());
         let shapes = |name: &str, shapes| Form::Shapes { name: name.into(), is_struct: false, shapes };
         self.forms[at] = match head {
             Head::Int => Form::Int,
@@ -215,7 +229,7 @@ impl Lowerer {
                     let inner: Vec<(String, usize)> = fields(&def.shapes.all()[0]);
                     Form::New(def.name.into(), inner[0].1)
                 } else {
-                    let shapes = def.shapes.all().iter().map(|s| Shape { name: s.name.into(), fields: fields(s) }).collect();
+                    let shapes = def.shapes.all().iter().map(|s| Shape { names: check::FORMATS.map(|f| names_in(f, s)), ..Shape::new(s.name, fields(s)) }).collect();
                     Form::Shapes { name: def.name.into(), is_struct: def.is_struct(), shapes }
                 }
             }
@@ -228,7 +242,7 @@ impl Lowerer {
     fn closure(&mut self, kinds: Vec<usize>) -> usize {
         *self.closure_at.entry(kinds).or_insert_with_key(|kinds| {
             let fields = [0].iter().chain(kinds).map(|t| (String::new(), *t)).collect();
-            self.forms.push(Form::Shapes { name: "Function".into(), is_struct: false, shapes: vec![Shape { name: String::new(), fields }] });
+            self.forms.push(Form::Shapes { name: "Function".into(), is_struct: false, shapes: vec![Shape::new("", fields)] });
             self.forms.len() - 1
         })
     }
@@ -408,6 +422,27 @@ impl Lowerer {
         Expr { op: Op::Call(at, vec![]), ty: self.full(f.ty.fill(&def.params, &t.args)), line }
     }
 
+    /// Data can leave out fields with a default value. The runtime takes that from a constant.
+    fn keep_defaults(&mut self, t: Ty, line: u32, seen: &mut Vec<usize>) {
+        let t = t.now();
+        let form = self.full(t);
+        if self.endless.is_some() || seen.contains(&form) { return }
+        seen.push(form);
+        for a in &t.args { self.keep_defaults(a, line, seen) }
+        let Some(def) = t.def() else { return };
+        for (i, s) in def.shapes.all().iter().enumerate() {
+            for (j, f) in s.fields.iter().enumerate() {
+                self.keep_defaults(f.ty.fill(&def.params, &t.args), line, seen);
+                if f.default.get().is_none() || self.kept_defaults.contains_key(&(form, i, j)) { continue }
+                let value = self.default_of(*f, t, line);
+                let at = self.global_types.len();
+                self.global_types.push(value.ty);
+                self.kept_defaults.insert((form, i, j), at);
+                self.first.push(stmt(0, Op::SetGlobal(at, Box::new(value))));
+            }
+        }
+    }
+
     /// A function that stands inside of another one.
     fn inner(&mut self, name: Str, line: u32, params: &[Ref<Var>], ret: Ty, body: impl FnOnce(&mut Self) -> Expr) -> Expr {
         let around = self.stack.last().unwrap();
@@ -547,7 +582,13 @@ impl Lowerer {
                 Op::Call(self.instance(*f, types.clone()), args)
             }
             Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
-            Kind::Builtin(name, args) => self.builtin(name, args),
+            Kind::Builtin(name, args) => {
+                if matches!(*name, "json_read" | "yaml_read") {
+                    let t = self.filled(e.ty);
+                    self.keep_defaults(t.args[0], line, &mut vec![]);
+                }
+                self.builtin(name, args)
+            }
             Kind::Make(shape, parts) if shape.def.is_new() => Op::Same(self.part(parts[0].1.as_ref().unwrap())),
             Kind::Make(shape, parts) => Op::Make(shape.index, parts.iter().map(|(i, value)| {
                 (*i, match value { Some(value) => self.expr(value), None => self.default_of(shape.fields[*i], e.ty, line) })
@@ -718,6 +759,14 @@ impl Lowerer {
             }
         }
     }
+}
+
+/// What a format like JSON calls a shape, if something is noted there.
+fn names_in(format: &str, s: &check::Shape) -> Option<Names> {
+    let own = check::name_in(format, &s.notes);
+    let fields: Vec<_> = s.fields.iter().map(|f| check::name_in(format, &f.notes)).collect();
+    if own.is_none() && fields.iter().all(Option::is_none) { return None }
+    Some(Names { own: own.unwrap_or(s.name).into(), fields: fields.iter().zip(&s.fields).map(|(n, f)| n.unwrap_or(f.name).into()).collect() })
 }
 
 fn is_huge(t: Ty) -> bool {

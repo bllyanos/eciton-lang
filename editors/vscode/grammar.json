@@ -9,10 +9,11 @@
         { "name": "string.quoted.triple.swarm", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
         { "name": "string.quoted.double.swarm", "begin": "\"", "end": "\"", "patterns": [{ "include": "#inside" }] },
         { "name": "constant.language.swarm", "match": "\\b(None|true|false|infinity)\\b" },
-        { "name": "keyword.control.swarm", "match": "\\b(alias|and|as|break|call|cast|child|continue|defer|do|else|elsif|end|extern|fn|for|if|impl|import|in|limit|link|loop|match|monitor|newtype|next|not|or|protocol|pub|receive|registry|return|self|server|spawn|state|stop|struct|supervisor|test|trait|type|under|when|while|with|within)\\b(?!\\s*[:=](?!=))" },
+        { "name": "keyword.control.swarm", "match": "\\b(alias|and|annotation|as|break|call|cast|child|continue|defer|do|else|elsif|end|extern|fn|for|if|impl|import|in|limit|link|loop|match|monitor|newtype|next|not|or|protocol|pub|receive|registry|return|self|server|spawn|state|stop|struct|supervisor|test|trait|type|under|when|while|with|within)\\b(?!\\s*[:=](?!=))" },
         { "name": "entity.name.type.swarm", "match": "\\b\\p{Lu}\\w*" },
         { "name": "constant.numeric.swarm", "match": "\\b\\d[\\d_]*(\\.\\d+)?" },
         { "name": "entity.name.function.swarm", "match": "\\b[\\p{Ll}_]\\w*(?=[(\\[])" },
+        { "name": "storage.type.annotation.swarm", "match": "@(\\p{Ll}\\w*\\.)?\\p{Lu}\\w*" },
         { "name": "keyword.operator.swarm", "match": "\\|>|->|=>|!\\?|[-+*/%=<>!?&|]+" }
       ]
     },

@@ -21,6 +21,7 @@ pub enum Thing {
     Registry(Ref<Registry>),
     Module(Ref<Module>),
     Trait(Ref<Trait>),
+    Annotation(Ref<Annotation>),
 }
 
 pub struct Mark {
@@ -99,6 +100,7 @@ impl Thing {
             }
             Thing::Handler(h) => format!("{} {}", if h.is_call { "call" } else { "cast" }, signature(&h.func)),
             Thing::Registry(r) => format!("registry {}: {}", r.name, r.holds.map_or("?", |a| a.name)),
+            Thing::Annotation(a) => format!("annotation {}{}", a.name, if a.params.all().is_empty() { String::new() } else { in_parens(a.params.all()) }),
             Thing::Module(m) => format!("module {}", m.name),
             Thing::Trait(t) => format!("trait {}{}", t.name, t.funcs().iter().map(|f| format!("\n  {}", Thing::Func(*f).show())).collect::<String>()),
         }
@@ -137,6 +139,7 @@ impl Thing {
             Thing::Registry(r) => (r.module, r.loc, r.name),
             Thing::Module(m) => (*m, Loc { line: 1, col: 1 }, ""),
             Thing::Trait(t) => (t.module, t.loc, t.name),
+            Thing::Annotation(a) => (a.module, a.loc, a.name),
         })
     }
 }

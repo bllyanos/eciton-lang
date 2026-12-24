@@ -26,9 +26,9 @@ pub const KEYWORDS: &[&str] = &[
     "in", "loop", "match", "next", "not", "or", "protocol", "pub", "receive", "registry", "return", "self", "server", "spawn", "state", "stop",
     "struct", "supervisor", "test", "trait", "true", "type", "under", "while", "with",
 ];
-const DECLARES_TYPE: &[&str] = &["struct", "type", "alias", "newtype", "protocol", "server", "supervisor", "trait", "impl"];
+const DECLARES_TYPE: &[&str] = &["struct", "type", "alias", "newtype", "protocol", "server", "supervisor", "trait", "impl", "annotation"];
 const LONG_SIGNS: &[&str] = &["..<", "..", "!?", "|>", "->", "=>", ":=", "<-", "==", "!=", "<=", ">=", "?.", "??", "&&", "||"];
-const SIGNS: &str = "+-*/%=<>!?&|^(){}[],;:.";
+const SIGNS: &str = "+-*/%=<>!?&|^(){}[],;:.@";
 
 fn is_letter(c: char) -> bool {
     c.is_alphabetic() || c == '_'
@@ -57,7 +57,7 @@ fn is_soft_keyword(word: &str, before: &str, after: &str) -> bool {
     let apart = |also: &[char]| before.is_empty() || before.ends_with(|c| is_space(c) || also.contains(&c));
     let digits = rest.starts_with(|c: char| c.is_ascii_digit());
     match word {
-        "alias" | "newtype" | "call" | "cast" => is_upper(rest),
+        "alias" | "newtype" | "annotation" | "call" | "cast" => is_upper(rest),
         "child" => is_upper(rest.strip_prefix('(').unwrap_or(rest)),
         "monitor" | "link" => rest.starts_with('"') || is_name || name == "self",
         "after" | "within" => apart(&['[']) && (is_name || digits || rest.starts_with('(')),

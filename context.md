@@ -116,6 +116,7 @@ To choose from:
 - **A database has a thread of its own**, which does one thing after the other. Whoever is in a transaction holds it, and everybody else waits in line. It is a value and no server, as messages have no types to fill in and a row can become any type.
 - **A statement never leaves a transaction open.** `begin` by hand is a mistake, so a crash can always undo it.
 - **A struct is made by name, and a shape of a type also in order**, like a message. So a struct is easy to tell from a shape, and `Config("port")` stays short.
+- **`json.read` only looks at types, and never at rules.** It is the low level, and `validations.json` stands on top of it. The same goes for `yaml.read`.
 - **A moment is an Int**, milliseconds since 1970, and `Date` is only for its parts. Everything is in UTC. All chance comes from the system, so there is no weak one to take by mistake.
 - **Traits are said, not guessed**: a type has one through an `impl`, in the file of the trait or of the type. Their functions are called by the name of the trait, so nobody has to guess where `area` comes from. There is no `module` keyword: a file is a module, which already gives the struct + module of Elixir.
 - **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.

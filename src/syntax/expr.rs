@@ -140,7 +140,7 @@ impl Parser {
             Kind::Name(name) | Kind::Construct(name, _) | Kind::Call(Node { kind: Kind::Name(name), .. }, _) => name,
             _ => "Message",
         };
-        self.fail(format!("expected `on` and an address, as in `{word} {name}() on actor`"))
+        self.fail(format!("expected `on` and an address, as in `{word} {name} on actor`"))
     }
 
     /// An address after `on`.

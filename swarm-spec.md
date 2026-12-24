@@ -116,6 +116,7 @@ Files end in `.swr`. Generated with PL Studio.
 | An address of an unknown kind | actors.as(who, Guest) | Gives the address with its kind, if it is one of those. Also for an actor that is gone. |
 | Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
 | Sending with words too | call Total() on counter | Reads like a sentence, with the words that the server declares its messages with. The operators stay as short forms. |
+| A message with nothing in it | Total | Only its name, where it is declared and where it is sent. The parentheses may still be there. |
 | Sending with a function too | actors.cast, actors.call | Take the address first, so they stand in a chain of \|\>. The operators stay as short forms. GenServer. |
 | How long a call waits | Five seconds | A single call can set its own limit. GenServer. |
 | When a call gets no answer | The caller crashes too | Its own supervisor deals with it. GenServer. |
@@ -470,6 +471,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - What is not named there stays as it is. If nothing changes, the value alone is the reply.
 - The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.
 - `reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.
+- A message that carries nothing is only its name: `Total` is `Total()`, where it is declared and where it is sent.
 - `call Total() on counter` is `counter !? Total()`, and `cast Add(1) on counter` is `counter ! Add(1)`. The time comes last: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. A `?` at the end is about the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses. What follows is about the reply too, so `call Total() on counter + 1` adds to it. In a chain the address comes from `|>`, so there is no `on`, and `cast` gives it back: `counter |> cast Add(1) |> call Total()`.
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
 - A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
@@ -834,7 +836,7 @@ pub server HealthChecker do
     next with (watched: lists.append(watched, url))
   end
 
-  call Report() List[String], do: watched |> lists.map(check)
+  call Report List[String], do: watched |> lists.map(check)
 end
 
 pub supervisor App do
@@ -854,7 +856,7 @@ fn main() do
   # Watch is sent and forgotten; Report waits for its reply
   cast Watch("/api/v1/health") on checker
   cast Watch("/api/v1/ready") on checker
-  report = call Report() on checker
+  report = call Report on checker
   for line in report do
     io.print(line)
   end
@@ -880,7 +882,7 @@ pub server Counter do
     next with (count: count + n)
   end
 
-  call Total() Int, do: count
+  call Total Int, do: count
 end
 
 pub supervisor App do
@@ -893,14 +895,14 @@ fn main() do
   counter = counters("counter:1")
   monitor counter
   cast Add(5) on counter
-  io.print("Total", call Total() on counter)
+  io.print("Total", call Total on counter)
   cast Add(-1) on counter
   # Whoever monitors an actor is told how it ended
   receive do
     Down(_, reason) -> io.print("Down:", reason)
   end
   # It started over with its first state
-  io.print("Total", call Total() on counter)
+  io.print("Total", call Total on counter)
 end
 ```
 

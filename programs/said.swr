@@ -9,7 +9,7 @@ server Shop do
   state sold: Int = 0
 
   call Price(n: Int) Result[Int, String], do: if n > 5 do Err("too much") else Ok(n * 2) end
-  call Sold() Int, do: sold
+  call Sold Int, do: sold
   cast Sell(n: Int), do: next with (sold: sold + n)
 end
 
@@ -37,8 +37,8 @@ fn main() do
   shops("a")
     |> cast Sell(1)
     |> cast Sell(on)
-    |> call Sold() within 500
+    |> call Sold within 500
     |> io.print
   io.print(half("a"), half("a") |> results.unwrap)
-  io.print("Sold #{call Sold() on shops("a")}")
+  io.print("Sold #{call Sold on shops("a")}")
 end

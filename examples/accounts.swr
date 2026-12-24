@@ -17,7 +17,7 @@ server Account() do
     next with (balance: apply(balance, event))
   end
 
-  call Balance() Int, do: balance
+  call Balance Int, do: balance
 end
 
 fn main() do
@@ -27,7 +27,7 @@ fn main() do
       |> cast Record(Deposit(amount: 100))
       |> cast Record(Withdraw(amount: 30))
       |> cast Record(Withdraw(amount: 500)))
-    |> lists.map(account -> call Balance() on account)
+    |> lists.map(account -> call Balance on account)
     |> lists.sum
     |> io.print
 end

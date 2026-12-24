@@ -49,17 +49,18 @@ server declares them with:
 
 ```swarm
 cast Add(2) on counter
-io.print(call Total() on counter)
+io.print(call Total on counter)
 
-call Total() on counter within 500    # waits for at most 500 milliseconds
+call Total on counter within 500    # waits for at most 500 milliseconds
 cast Add(3) on counter after 1000     # sends it in a second
 ```
 
 - The compiler knows what every actor accepts, and what it replies. So the message is written
   right there: it is no value of its own.
-- What follows is about the reply: `call Total() on counter + 1` adds to it, and in
-  `call ReadLine() on file?` the `?` looks at the line. An address that needs a `?` of its own
+- What follows is about the reply: `call Total on counter + 1` adds to it, and in
+  `call ReadLine on file?` the `?` looks at the line. An address that needs a `?` of its own
   stands in parentheses.
+- A message that carries nothing is only its name. `call Total() on counter` is fine too.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
 
 In a chain the address comes from `|>`, so there is no `on`. `cast` gives it back for the next step:
@@ -68,7 +69,7 @@ In a chain the address comes from `|>`, so there is no `on`. `cast` gives it bac
 counter
   |> cast Add(2)
   |> cast Add(3)
-  |> call Total() within 500
+  |> call Total within 500
   |> io.print
 ```
 
@@ -91,7 +92,7 @@ cast Add(n: Int), do: next with (count: count + n)
   Both end the handler, like `return`, so nothing after them runs but what was put off with
   `defer`, and that still sees the old state.
 - What is not named stays as it is. If nothing changes, a value alone is the reply, as in any
-  function: `call Total() Int, do: count`. `return value` leaves early without a change.
+  function: `call Total Int, do: count`. `return value` leaves early without a change.
 - `(count:)` is short for `(count: count)`, where a parameter or a variable has that name.
 - Everything is worked out with the old state before any of it changes, so
   `next with (a: b, b: a)` swaps the two. If a `?` leaves in there, nothing has changed.
@@ -129,7 +130,7 @@ call WriteLine("ready") on log?
   the end, and `Changing` reads and writes at one position.
 - `ReadLine()` and `Read(most)` give a `Result` with an `Option`: `None` is the end of the file.
   There are `Write(bytes)`, `WriteLine(text)`, `Seek(position)`, `Size()` and `Close()` too.
-- `?` at the end is about the reply, so `call Size() on log? + 1` needs no parentheses.
+- `?` at the end is about the reply, so `call Size on log? + 1` needs no parentheses.
 - The file is closed when the actor that started it ends. Waiting for a pipe holds up only the
   file, and not the other actors.
 
@@ -264,11 +265,11 @@ the protocol.
 ```swarm
 protocol Receiver do
   cast Received(data: String)
-  call Seen() Int
+  call Seen Int
 end
 
 fn greet(to: Address[Receiver]) Int do
-  to |> cast Received("hello") |> call Seen()
+  to |> cast Received("hello") |> call Seen
 end
 ```
 
@@ -328,8 +329,8 @@ fn main() do
 end
 ```
 
-- A `Listener` accepts `call Port() Int` and `cast Close()`. Port 0 is any free one.
-- A `Socket` accepts `cast Send(data: String)`, `cast Close()` and `call Peer() String`.
+- A `Listener` accepts `call Port Int` and `cast Close`. Port 0 is any free one.
+- A `Socket` accepts `cast Send(data: String)`, `cast Close` and `call Peer String`.
 - The server of the program has to keep the protocol `Connection`: `cast Received(data: String)`.
 - If one of the two ends, so does the other. With a `cast Down(who, reason)` the server hears that its connection is over, and calls `stop` by itself.
 - The next piece is read when `Received` is done, so nobody drowns in data.
@@ -356,7 +357,7 @@ fn main(), do: http.serve(8080, route)
 
 - A `Request` has `method`, `path`, `query`, `headers`, `body` and `peer`. A `Response` has `status`, `headers` and `body`.
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with` changes it.
-- `child HttpServer(8080, route)` puts it under a supervisor. It accepts `call Port()` and `cast Close()`.
+- `child HttpServer(8080, route)` puts it under a supervisor. It accepts `call Port` and `cast Close`.
 - `http.websocket(socket -> spawn Guest(socket))` goes on as a WebSocket. See below.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not notice.
 - It speaks HTTP/1.1 and 1.0: connections stay open, several requests can come at once, and bodies can come in chunks.
@@ -379,7 +380,7 @@ fn route(Request(path: ["chat"], ..)), do: http.websocket(socket -> spawn Guest(
 fn route(_), do: http.status(404)
 ```
 
-- `cast Close()` ends it, and so does the end of `Guest`: a crash is told as code 1011. If the other side goes, `Guest` ends too, unless it has `cast Down(who, reason)`.
+- `cast Close` ends it, and so does the end of `Guest`: a crash is told as code 1011. If the other side goes, `Guest` ends too, unless it has `cast Down(who, reason)`.
 - `Received` always has a whole text, of up to 10 MB. Binary messages are refused, as there is no type for bytes yet.
 - A `ping` every 30 seconds keeps proxies from closing it. Whoever is gone is noticed after a minute or so.
 - Every page in the world may connect. If cookies matter, compare `origin` in the headers before the answer.

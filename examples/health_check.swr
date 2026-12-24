@@ -12,7 +12,7 @@ pub server HealthChecker do
     next with (watched: lists.append(watched, url))
   end
 
-  call Report() List[String], do: watched |> lists.map(check)
+  call Report List[String], do: watched |> lists.map(check)
 end
 
 pub supervisor App do
@@ -32,7 +32,7 @@ fn main() do
   # Watch is sent and forgotten; Report waits for its reply
   cast Watch("https://example.com/") on checker
   cast Watch("https://example.com/ready") on checker
-  report = call Report() on checker
+  report = call Report on checker
   for line in report do
     io.print(line)
   end

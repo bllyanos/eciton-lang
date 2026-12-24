@@ -12,7 +12,7 @@ pub server Counter do
     next with (count: count + n)
   end
 
-  call Total() Int, do: count
+  call Total Int, do: count
 end
 
 pub supervisor App do
@@ -25,12 +25,12 @@ fn main() do
   counter = counters("counter:1")
   monitor counter
   cast Add(5) on counter
-  io.print("Total", call Total() on counter)
+  io.print("Total", call Total on counter)
   cast Add(-1) on counter
   # Whoever monitors an actor is told how it ended
   receive do
     Down(_, reason) -> io.print("Down:", reason)
   end
   # It started over with its first state
-  io.print("Total", call Total() on counter)
+  io.print("Total", call Total on counter)
 end

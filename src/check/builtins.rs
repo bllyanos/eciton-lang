@@ -27,7 +27,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
         ("strings", "from") => "str",
-        ("tasks", "await" | "result") if takes == 1 => syntax::keep(format!("tasks_{name}_soon")),
+        ("tasks", "await") if takes == 1 => "tasks_await_soon",
         ("tasks", _) => syntax::keep(format!("tasks_{name}")),
         ("tcp", _) => syntax::keep(format!("tcp_{name}")),
         ("yaml", "parse") => "yaml_parse",
@@ -289,7 +289,7 @@ impl Checker {
                 let time = self.time(time);
                 made(Head::Unit, vec![time])
             }
-            ("tasks_await" | "tasks_result", 2) => {
+            ("tasks_await", 2) => {
                 // The signature says Int, and `time.infinity` is none.
                 let limit = self.arg(args.pop().unwrap(), None);
                 let mut limit = self.time(limit);

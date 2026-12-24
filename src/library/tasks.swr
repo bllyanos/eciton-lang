@@ -18,20 +18,24 @@ extern fn done[A](value: A)
 ## Runs a function in an actor of its own, and goes on at once.
 pub fn async[A](work: fn() A) Task[A], do: Task(started: Number(number: start(() -> done(work()))))
 
-## Waits for a task, and gives what came out. If the task crashed, or takes longer than the
-## limit, this is a crash too. Without a limit, it gives up after 5 seconds.
-pub extern fn await[A](task: Task[A]) A
-pub extern fn await[A](task: Task[A], limit: Int) A
-
-## Waits for a task like `await`, but a crash is an `Err` that says why. After one that says
-## that the task is not done yet, it can be asked again.
-pub extern fn result[A](task: Task[A]) Result[A, String]
-pub extern fn result[A](task: Task[A], limit: Int) Result[A, String]
+## Waits for a task. If it crashed, or takes longer than the limit, this is an `Err` that says
+## why. Without a limit, it gives up after 5 seconds. A task that is not done yet can be asked
+## again.
+pub extern fn await[A](task: Task[A]) Result[A, String]
+pub extern fn await[A](task: Task[A], limit: Int) Result[A, String]
 
 ## Applies a function to every item, all at the same time, and gives the results in the
-## order of the items. It waits as long as it takes.
-pub fn map[A, B](list: List[A], f: fn(A) B) List[B] do
+## order of the items, or the `Err` of the first one that crashed. It waits as long as it
+## takes.
+pub fn map[A, B](list: List[A], f: fn(A) B) Result[List[B], String] do
   list
     |> lists.map(item -> async(() -> f(item)))
-    |> lists.map(task -> await(task, time.infinity))
+    |> gather(0, [])
+end
+
+fn gather[A](started: List[Task[A]], at: Int, found: List[A]) Result[List[A], String] do
+  match lists.get(started, at) do
+    Some(task) -> gather(started, at + 1, lists.append(found, await(task, time.infinity)?))
+    None -> Ok(found)
+  end
 end

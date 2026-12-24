@@ -19,12 +19,17 @@ fn main() do
 
   # Goes on, and only waits where the value is needed.
   tea = tasks.async(() -> price("tea"))
-  io.print("asked for tea")
-  io.print("tea costs", tasks.await(tea))
+  gold = tasks.async(() -> price("gold"))
+  io.print("asked for both")
+  show("tea", tasks.await(tea))
 
-  # A crash stays in the task. `result` says what happened.
-  match tasks.result(tasks.async(() -> price("gold"))) do
-    Ok(found) -> io.print("gold costs", found)
-    Err(why) -> io.print("no gold:", why)
+  # A crash stays in the task, and `await` says what happened.
+  show("gold", tasks.await(gold))
+end
+
+fn show(item: String, found: Result[Int, String]) do
+  match found do
+    Ok(price) -> io.print(item, "costs", price)
+    Err(why) -> io.print("no #{item}:", why)
   end
 end

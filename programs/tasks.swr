@@ -51,11 +51,12 @@ fn slow(n: Int) Int do
   n * n
 end
 
-fn deep(n: Int) Int do
+fn deep(n: Int) Result[Int, String] do
   if n == 0 do
-    1
+    Ok(1)
   else
-    tasks.await(tasks.async(() -> deep(n - 1))) + 1
+    below = tasks.await(tasks.async(() -> deep(n - 1)))?
+    Ok(below? + 1)
   end
 end
 
@@ -77,26 +78,27 @@ fn main() do
   io.print(tasks.await(hello), tasks.await(world))
 
   io.print([1, 2, 3, 4] |> tasks.map(slow))
-  io.print(lists.sum(1..2000 |> tasks.map(n -> n * 2)))
+  io.print(1..2000 |> tasks.map(n -> n * 2) |> results.unwrap |> lists.sum)
+  io.print([2, 0, 1] |> tasks.map(n -> 6 / n))
   io.print(deep(50))
   io.print([] |> tasks.map(slow), tasks.await(tasks.async(() -> first(["ada"]))))
 
-  # A crash is only a crash for who waits with `await`.
+  # A crash stays in the task.
   bad = tasks.async(() -> lists.length([3]) / 0)
-  io.print(tasks.result(bad))
-  io.print(tasks.result(bad))
+  io.print(tasks.await(bad))
+  io.print(tasks.await(bad))
 
   # Too early, and once more.
   patient = tasks.async(() -> do
     time.sleep(60)
     "done"
   end)
-  io.print(tasks.result(patient, 10))
-  io.print(tasks.result(patient, time.infinity), tasks.result(patient, 0))
+  io.print(tasks.await(patient, 10))
+  io.print(tasks.await(patient, time.infinity), tasks.await(patient, 0))
 
   # Only its own actor can wait for a task.
   mine = tasks.async(() -> 1)
-  other = tasks.async(() -> tasks.result(mine))
+  other = tasks.async(() -> tasks.await(mine))
   io.print(tasks.await(other), tasks.await(mine))
 
   spawn App()
@@ -111,6 +113,6 @@ fn main() do
   time.sleep(100)
   io.print(counters("main") !? Total(), actors.alive(single))
 
-  assert.is_true(results.is_ok(tasks.result(tasks.async(() -> io.print("last")))))
-  tasks.await(tasks.async(() -> panic("the end")))
+  assert.is_true(results.is_ok(tasks.await(tasks.async(() -> io.print("last")))))
+  io.print(tasks.await(tasks.async(() -> panic("the end"))))
 end

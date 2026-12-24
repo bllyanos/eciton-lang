@@ -63,13 +63,16 @@ A task runs a function in an actor of its own, and gives back what comes out:
 ```swarm
 page = tasks.async(() -> http.get("https://example.com/"))
 total = count(everything)              # goes on in the meantime
-io.print(tasks.await(page).status, total)
+match tasks.await(page) do
+  Ok(found) -> io.print(found.status, total)
+  Err(why) -> io.print("no page:", why)
+end
 
-urls |> tasks.map(http.get)            # all at once, results in order
+urls |> tasks.map(http.get)            # all at once: Ok([...]) in the same order
 ```
 
-- `tasks.await` crashes if the task did, or if it takes more than 5 seconds. A second argument is another limit.
-- `tasks.result` gives a `Result` instead, so a crash is an `Err` that says why.
+- `tasks.await` gives a `Result`: a task that crashed, or takes more than 5 seconds, is an `Err` that says why. A second argument is another limit. `tasks.await(page)?` hands the `Err` on.
+- `tasks.map` gives the first `Err` if one of them crashed. For each on its own, start and await them with `lists.map`.
 - Only the actor that started a task can wait for it, and once. If that actor ends, its tasks end too.
 - `spawn work()` is for what nobody waits for. A crash in there ends the program.
 

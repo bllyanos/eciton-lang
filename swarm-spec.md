@@ -301,9 +301,8 @@ Files end in `.swr`. Generated with PL Studio.
 | Function | What it does |
 | --- | --- |
 | `tasks.async(fn() A) -> Task[A]` | Runs a function in an actor of its own, and goes on at once |
-| `tasks.await(Task[A]) -> A` | Waits for what comes out of a task, maybe only for some milliseconds. Crashes if there is nothing |
-| `tasks.result(Task[A]) -> Result[A, String]` | The same, but a crash is an error that says why |
-| `tasks.map(List[A], fn(A) B) -> List[B]` | Applies a function to every item, all at the same time, and gives the results in the order of the items |
+| `tasks.await(Task[A]) -> Result[A, String]` | Waits for what comes out of a task, maybe only for some milliseconds. A crash in there is an error here, which says why |
+| `tasks.map(List[A], fn(A) B) -> Result[List[B], String]` | Applies a function to every item, all at the same time, and gives the results in the order of the items, or the first error |
 
 ### assert
 
@@ -389,8 +388,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.
 - An actor handles one message at a time.
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
-- A task is an actor that runs one function. `tasks.await` crashes if the task did, or after 5 seconds. A second argument is another limit in milliseconds. `tasks.result` gives a Result instead, so a crash is an `Err` that says why. After one that says that the task is not done yet, it can be asked again. `tasks.map` waits as long as it takes.
-- Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along, unless it waits with `tasks.await`.
+- A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
+- Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.
 - A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.
 - The handlers of a server are all it accepts, so no message arrives that nobody handles.
 - A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.

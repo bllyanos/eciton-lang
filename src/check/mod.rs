@@ -23,6 +23,7 @@ pub use tree::*;
 pub use types::*;
 
 use crate::syntax::{self, Error, Kind as Syntax, Loc, Str, N};
+pub use body::UNUSED;
 use body::Body;
 use module::Loader;
 use marks::is_here;
@@ -67,6 +68,7 @@ const MOST_ERRORS: usize = 20;
 struct Checker {
     errors: Vec<Problem>,
     warnings: Vec<Problem>,
+    unused: Vec<(Ref<Module>, Problem)>, // names nobody uses
     modules: Vec<Ref<Module>>,
     registries: Vec<Ref<Registry>>,
     constants: Vec<Constant>,
@@ -126,12 +128,13 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
     l.order.extend(l.library.iter());
     let first = l.order[0];
     let mut c = Checker {
-        errors: vec![], warnings: vec![], modules: l.order.clone(), registries: vec![], constants: vec![], tests: vec![],
+        errors: vec![], warnings: vec![], unused: vec![], modules: l.order.clone(), registries: vec![], constants: vec![], tests: vec![],
         builtins: HashMap::new(), marks: Default::default(), offers: vec![], missing: Default::default(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
     };
     c.builtins = c.read_builtins();
     let main = c.run(main, project.is_part);
     c.report_missing();
+    c.report_unused();
     for p in &mut c.errors { if let Some(better) = with_import(&l, p) { p.error.message = better } }
     for list in [&mut c.errors, &mut c.warnings] {
         list.sort_by(|a, b| (a.file, a.error.loc, &a.error.message).cmp(&(b.file, b.error.loc, &b.error.message)));
@@ -188,6 +191,18 @@ impl Checker {
 
     fn warn(&mut self, loc: Loc, message: String) {
         self.warnings.push(Problem { file: self.m.file, error: Error { loc, message } });
+    }
+
+    /// Names nobody uses are mistakes too, unless their line ends with `# --ignore`. Another
+    /// mistake can be the reason that one is not used, so those come first.
+    fn report_unused(&mut self) {
+        let unused = std::mem::take(&mut self.unused);
+        if !self.errors.is_empty() { return }
+        let mut ignored: HashMap<Str, Vec<u32>> = HashMap::new();
+        for (m, p) in unused {
+            let lines = ignored.entry(m.file).or_insert_with(|| syntax::ignored_lines(m.code));
+            if !lines.contains(&p.error.loc.line) { self.errors.push(p) }
+        }
     }
 
     fn each(&mut self, mut f: impl FnMut(&mut Self, N)) {

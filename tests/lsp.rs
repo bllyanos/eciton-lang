@@ -217,7 +217,7 @@ fn shows_mistakes_while_typing() {
     assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
     assert_eq!(e.messages("src/users.swr"), Vec::<String>::new());
     e.change("src/main.swr", &MAIN.replace("  user = ", "  unused = 1\n  user = "));
-    assert_eq!(e.messages("src/main.swr"), ["`unused` is never used. If that is meant, write _ or start the name with it"]);
+    assert_eq!(e.messages("src/main.swr"), ["`unused` is never used. Take it out, write `_` for it, or end the line with `# --ignore`"]);
     e.leave();
 }
 
@@ -265,6 +265,33 @@ fn edited(text: &str, edit: &Value) -> String {
     let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
     lines.insert(line, edit["newText"].as_str().unwrap());
     lines.concat()
+}
+
+#[test]
+fn allows_names_nobody_uses() {
+    let code = "import io\n\nfn main() do\n  a = 1\n  b = 2 # two\n  io.print(3)\nend\n";
+    let mut e = Editor::new("unused", &files());
+    e.open("src/main.swr");
+    e.change("src/main.swr", code);
+    let uri = e.uri("src/main.swr");
+    assert_eq!(e.messages("src/main.swr").len(), 2);
+    let mut text = code.to_string();
+    for line in [3, 4] {
+        let at = json!({ "line": line, "character": 3 });
+        let all = e.ask("textDocument/codeAction", json!({ "textDocument": { "uri": uri }, "range": { "start": at, "end": at }, "context": { "diagnostics": [] } })).as_array().unwrap().clone();
+        assert_eq!(all.len(), 1);
+        // It is put at the end of the line.
+        let edit = &all[0]["edit"]["changes"][&uri][0];
+        let mut lines: Vec<String> = text.split('\n').map(String::from).collect();
+        let end = json!({ "line": line, "character": lines[line].len() });
+        assert_eq!(edit["range"], json!({ "start": end, "end": end }));
+        lines[line] += edit["newText"].as_str().unwrap();
+        text = lines.join("\n");
+    }
+    assert_eq!(text, code.replace("a = 1", "a = 1  # --ignore").replace("# two", "# two  # --ignore"));
+    e.change("src/main.swr", &text);
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+    e.leave();
 }
 
 #[test]

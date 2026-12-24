@@ -17,7 +17,7 @@ mod versions;
 
 pub use dump::json;
 pub use format::format;
-pub use lexer::{is_upper, KEYWORDS};
+pub use lexer::{ignored_lines, is_upper, IGNORE, KEYWORDS};
 pub use outline::outline;
 pub use parser::parse;
 pub use tree::*;

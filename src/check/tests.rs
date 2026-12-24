@@ -195,6 +195,39 @@ fn checks_traits() {
 }
 
 #[test]
+fn wants_every_name_used() {
+    let cases = [
+        ("x = 1", "`x` is never used. Take it out, write `_` for it, or end the line with `# --ignore`"),
+        ("x = 1 # --ignore", ""),
+        ("x = 1 # --ignore: for later", ""),
+        ("x = 1 # one # --ignore", ""),
+        ("x = 1 # --ignored", "`x` is never used"),
+        ("x = 1 # ignore", "`x` is never used"),
+        ("x = \"# --ignore\"", "`x` is never used"),
+        ("# --ignore\n x = 1", "`x` is never used"),
+        ("_x = 1", "`_x` is never used"),
+        ("_ = 1", ""),
+        ("a, b = (1, 2) # --ignore\n io.print(a)", ""),
+        ("for i, x in [1] do\n io.print(x)\n end", "`i` is never used"),
+        ("for i, x in [1] do # --ignore\n io.print(x)\n end", ""),
+        ("match Some(1) do\n Some(n) -> io.print(1)\n None -> io.print(2)\n end", "`n` is never used"),
+        ("match Some(1) do\n Some(n) -> io.print(1) # --ignore\n None -> io.print(2)\n end", ""),
+        ("n = 1\n for x in [1] do\n n = n + x\n end\n io.print(n)", "this `n` is never used, and is gone at the end of its block"),
+        // Another mistake comes first, as it can be the reason.
+        ("x = 1\n io.print(y)", "`y` is not defined"),
+        // Parameters can be there for others.
+        ("f = x -> 1\n io.print(f(2))", ""),
+    ];
+    let mut wrong = vec![];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes(&format!("unused-{i}"), code);
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        if !good { wrong.push(format!("{code}\n  gives: {found:?}\n  wants: {want:?}")) }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+#[test]
 fn checks_how_handlers_end() {
     let cases = [
         ("cast Add(n: Int), do: next with (count: count + n)", ""),

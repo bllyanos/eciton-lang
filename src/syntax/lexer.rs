@@ -93,8 +93,26 @@ fn number_end(s: &str) -> usize {
     end
 }
 
+/// What a comment starts with that allows a name on its line nobody uses.
+pub const IGNORE: &str = "--ignore";
+
+/// The lines that end with `# --ignore`. A reason can follow.
+pub fn ignored_lines(code: Str) -> Vec<u32> {
+    let mut out = vec![];
+    let _ = read(code, Loc { line: 1, col: 1 }, |at, comment| {
+        // It can also stand behind a comment that was there before.
+        let is_mark = |part: &str| part.trim_start().strip_prefix(IGNORE).is_some_and(|rest| !rest.starts_with(|c| is_part(c) || c == '-'));
+        if comment.split('#').any(is_mark) { out.push(at.line) }
+    });
+    out
+}
+
 /// Cuts text into tokens, without spaces and comments. at is where the text starts.
-pub fn tokenize(code: Str, mut at: Loc) -> Res<Vec<Token>> {
+pub fn tokenize(code: Str, at: Loc) -> Res<Vec<Token>> {
+    read(code, at, |_, _| {})
+}
+
+fn read(code: Str, mut at: Loc, mut on_comment: impl FnMut(Loc, Str)) -> Res<Vec<Token>> {
     let mut out = vec![];
     let mut last_word = "";
     let mut i = 0;
@@ -102,6 +120,7 @@ pub fn tokenize(code: Str, mut at: Loc) -> Res<Vec<Token>> {
         let rest = &code[i..];
         let (kind, len) = if is_space(c) || c == '#' {
             let len = if c == '#' { rest.find('\n').unwrap_or(rest.len()) } else { c.len_utf8() };
+            if c == '#' { on_comment(at, &rest[..len]) }
             at = at.after(&rest[..len]);
             i += len;
             continue;

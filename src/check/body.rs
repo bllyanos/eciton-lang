@@ -28,6 +28,9 @@ impl Body {
     }
 }
 
+/// How an editor finds these mistakes again.
+pub const UNUSED: &str = "is never used";
+
 /// A name that belongs to the server or supervisor around.
 pub enum OfActor {
     Param(Ref<Var>),
@@ -56,7 +59,7 @@ impl Checker {
     }
 
     pub fn close_scope(&mut self) {
-        for v in self.b.scopes.pop().unwrap().into_values() { self.warn_unused(v) }
+        for v in self.b.scopes.pop().unwrap().into_values() { self.look_if_used(v) }
     }
 
     pub fn fresh(&mut self) -> Ty {
@@ -284,21 +287,21 @@ impl Checker {
         self.mark(loc, name, Thing::Var(v));
         if name == "_" { return v }
         if let Some(old) = self.b.scopes.last_mut().unwrap().insert(name, v) {
-            self.warn_unused(old);
+            self.look_if_used(old);
             return v;
         }
         if self.b.scopes.iter().rev().skip(1).any(|s| s.contains_key(name)) { self.b.hiding.push(v) }
         v
     }
 
-    fn warn_unused(&mut self, v: Ref<Var>) {
-        if !v.used.get() && !v.name.starts_with('_') && !v.ty.is(Head::Invalid) {
-            if self.b.hiding.contains(&v) {
-                self.warn(v.loc, format!("this `{}` is never used, and is gone at the end of its block. The one outside keeps its value", v.name));
-                return;
-            }
-            self.warn(v.loc, format!("`{}` is never used. If that is meant, write _ or start the name with it", v.name));
-        }
+    fn look_if_used(&mut self, v: Ref<Var>) {
+        if v.used.get() || v.ty.is(Head::Invalid) { return }
+        let message = if self.b.hiding.contains(&v) {
+            format!("this `{}` {UNUSED}, and is gone at the end of its block. The one outside keeps its value", v.name)
+        } else {
+            format!("`{}` {UNUSED}. Take it out, write `_` for it, or end the line with `# --ignore`", v.name)
+        };
+        self.unused.push((self.m, Problem { file: self.m.file, error: Error { loc: v.loc, message } }));
     }
 
     pub fn of_actor(&self, name: &str) -> Option<OfActor> {

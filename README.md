@@ -139,6 +139,18 @@ io.inspect(tower)          # Tower(dmg: 150, hp: 920)
 `io.print` is for people who use the program: it writes text without quotes, and no names of
 the fields in the shapes of a `type`.
 
+### Names nobody uses
+
+A name that is never used does not compile. If that is meant, the line ends with a comment,
+which can have a reason behind it:
+
+```swarm
+total = lists.sum(prices) # --ignore: shown in the next version
+```
+
+`_` alone is for a value nobody needs, as in `fn route(_)`. Parameters may stay unused. While
+there are other mistakes only those are shown, and editors can add the comment.
+
 ### Which kind of actor
 
 `Down` can come from any actor that is monitored, so its address is a plain `Address`.

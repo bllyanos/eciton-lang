@@ -22,6 +22,8 @@ struct Doc {
     known: Value,
     /// The mistakes that an import would mend: what they say, and what to import.
     lacks: Vec<(Value, String)>,
+    /// The mistakes about names nobody uses.
+    unused: Vec<Value>,
 }
 
 struct Server {
@@ -205,7 +207,7 @@ impl Server {
             "textDocument/didOpen" => {
                 let doc = &params["textDocument"];
                 let text = doc["text"].as_str()?.to_string();
-                self.docs.insert(path_of(uri()?)?, Doc { uri: uri()?.into(), text, known: Value::Null, lacks: vec![] });
+                self.docs.insert(path_of(uri()?)?, Doc { uri: uri()?.into(), text, known: Value::Null, lacks: vec![], unused: vec![] });
                 self.is_stale = true;
                 Value::Null
             }
@@ -250,7 +252,7 @@ impl Server {
         let mut problems: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for (path, doc) in &mut self.docs {
             problems.entry(doc.uri.clone()).or_default();
-            let mut lacks = vec![];
+            let (mut lacks, mut unused) = (vec![], vec![]);
             let Some(mut found) = apart(|| look(path, &open)) else {
                 eprintln!("swarm lsp: could not check {}", path.display());
                 continue;
@@ -258,10 +260,12 @@ impl Server {
             for p in found["problems"].as_array_mut().map(std::mem::take).unwrap_or_default() {
                 let import = check::missing_import(p["is"]["message"].as_str().unwrap_or(""));
                 if let Some(import) = import.filter(|_| p["uri"] == doc.uri.as_str()) { lacks.push((p["is"].clone(), import.to_string())) }
+                if p["uri"] == doc.uri.as_str() && p["is"]["message"].as_str().is_some_and(|m| m.contains(check::UNUSED)) { unused.push(p["is"].clone()) }
                 let list = problems.entry(p["uri"].as_str().unwrap_or("").into()).or_default();
                 if !list.contains(&p["is"]) { list.push(p["is"].clone()) }
             }
             doc.lacks = lacks;
+            doc.unused = unused;
             // A file that cannot be read keeps what was known, which is mostly still right.
             if found["is_read"] == true || doc.known.is_null() { doc.known = found }
         }
@@ -270,7 +274,8 @@ impl Server {
         self.shown = problems.into_keys().collect();
     }
 
-    /// Offers to add the imports that are missing: one for each mistake, and all at once.
+    /// Offers to add the imports that are missing, one for each mistake and all at once, and
+    /// to allow a name nobody uses.
     fn actions(&mut self, params: &Value) -> Option<Vec<Value>> {
         self.refresh();
         let doc = self.docs.get(&path_of(params["textDocument"]["uri"].as_str()?)?)?;
@@ -284,6 +289,14 @@ impl Server {
             json!({ "title": title, "kind": kind, "diagnostics": problems, "edit": { "changes": { &doc.uri: [import_edit(&doc.text, &imports)] } } })
         };
         let mut out = vec![];
+        for p in doc.unused.iter().filter(|_| wants("quickfix")) {
+            let at = p["range"]["start"]["line"].as_u64()? as usize;
+            if !(line("start")..=line("end")).contains(&at) { continue }
+            let Some(text) = doc.text.split('\n').nth(at) else { continue };
+            let end = json!({ "line": at, "character": width(text.trim_end_matches('\r')) });
+            let edit = json!({ "range": { "start": end, "end": end }, "newText": format!("  # {}", syntax::IGNORE) });
+            out.push(json!({ "title": "Allow it with `# --ignore`", "kind": "quickfix", "diagnostics": [p], "edit": { "changes": { &doc.uri: [edit] } } }));
+        }
         if doc.lacks.is_empty() { return Some(out) }
         if wants("quickfix") {
             // The mistake is only shown where a module is used first, but this helps everywhere.

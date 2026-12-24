@@ -129,6 +129,7 @@ pub enum Pattern {
     Same(Box<Expr>),
     Shape(usize, usize, Vec<Pattern>),
     Items(Vec<Pattern>, Option<Box<Pattern>>),
+    Whole(Box<Pattern>, usize),
 }
 
 pub struct Function {
@@ -182,6 +183,10 @@ fn names(p: &Pattern, out: &mut Vec<usize>) {
         Pattern::Items(parts, rest) => {
             parts.iter().for_each(|p| names(p, out));
             if let Some(r) = rest { names(r, out) }
+        }
+        Pattern::Whole(p, v) => {
+            names(p, out);
+            out.push(*v);
         }
         _ => {}
     }

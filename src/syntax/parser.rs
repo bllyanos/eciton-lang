@@ -345,7 +345,7 @@ impl Parser {
         Ok(keep(from))
     }
 
-    /// `Point(x:, y:) = p`
+    /// `Point(x:, y:) = p`, or `Point(x:, y:) as start = p`
     fn taken_apart(&mut self) -> Res<Option<N>> {
         let t = self.tok();
         if !t.is_upper() || !self.peek(1).is_one(&["(", "{"]) { return Ok(None) }
@@ -355,7 +355,8 @@ impl Parser {
             if t.is_one(&[")", "]", "}"]) { depth -= 1 }
             depth == 0
         });
-        if !end.is_some_and(|n| self.peek(n + 2).is("=")) { return Ok(None) }
+        let has_value = |n: usize| self.peek(n).is("=") || self.peek(n).is("as") && self.peek(n + 2).is("=");
+        if !end.is_some_and(|n| has_value(n + 2)) { return Ok(None) }
         let pattern = self.pattern()?;
         named_once([&pattern])?;
         self.expect("=", "after the pattern")?;
@@ -469,7 +470,15 @@ impl Parser {
     // ---- patterns
 
     fn pattern(&mut self) -> Res<Pattern> {
-        self.nested(Self::read_pattern)
+        let p = self.nested(Self::read_pattern)?;
+        if !self.eat("as") { return Ok(p) }
+        if matches!(p.kind, PatternKind::Any | PatternKind::Bind(_)) {
+            return fail(p.loc, "this stands for the whole value already, so one name is enough");
+        }
+        let t = self.tok();
+        if !t.is_name() || t.is_upper() || t.value == "_" { return self.expected("a name for the whole value") }
+        self.next();
+        Ok(Pattern { loc: p.loc, kind: PatternKind::Whole(Box::new(p), t.value, t.loc) })
     }
 
     fn read_pattern(&mut self) -> Res<Pattern> {

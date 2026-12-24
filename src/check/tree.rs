@@ -305,6 +305,7 @@ pub enum Pattern {
     Shape(ShapePattern),
     Tuple(Ty, Vec<Pattern>),
     List(Vec<Pattern>, Option<Box<Pattern>>),
+    Whole(Box<Pattern>, Ref<Var>),
 }
 
 /// A declared shape, or Some, None, Ok, Err or Down. Parts are empty or complete.

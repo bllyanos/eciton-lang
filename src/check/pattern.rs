@@ -17,6 +17,10 @@ impl Checker {
                 never(self, &own.to_string());
                 Pattern::Any
             }
+            PatternKind::Whole(p, name, loc) => {
+                let inner = self.pattern(p, t);
+                Pattern::Whole(Box::new(inner), self.introduce(name, t.now(), *loc))
+            }
             PatternKind::Tuple(items) => {
                 let types: Vec<Ty> = items.iter().map(|_| self.fresh()).collect();
                 let mut whole = t.now();
@@ -173,6 +177,7 @@ struct Form {
 fn outside(p: &Pattern) -> Option<Outside> {
     let (key, parts) = match p {
         Pattern::Any | Pattern::Bind(_) => return None,
+        Pattern::Whole(p, _) => return outside(p),
         Pattern::Number(Number::Whole(n), _) => (n.clone(), vec![]),
         Pattern::Number(Number::Float(x), _) => (if x.fract() == 0.0 { format!("{:.0}", x + 0.0) } else { x.to_string() }, vec![]),
         Pattern::Text(s) => (format!("{s:?}"), vec![]),
@@ -293,6 +298,7 @@ pub fn shown(p: &Pattern) -> String {
     match p {
         Pattern::Any => "_".into(),
         Pattern::Bind(v) => v.name.into(),
+        Pattern::Whole(p, _) => shown(p),
         Pattern::Tuple(_, parts) => format!("({})", shown_all(parts)),
         Pattern::List(items, None) => format!("[{}]", shown_all(items)),
         Pattern::List(items, Some(rest)) => format!("[{} | {}]", shown_all(items), shown(rest)),

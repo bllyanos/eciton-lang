@@ -486,7 +486,8 @@ impl Checker {
         let types = [basic(Head::Down)];
         let mut arms = vec![];
         for a in list {
-            match &a.pattern.kind {
+            let inner = if let syntax::PatternKind::Whole(p, ..) = &a.pattern.kind { p } else { &a.pattern };
+            match &inner.kind {
                 syntax::PatternKind::Shape { name, .. } if *name != "Down" => {
                     self.report(a.pattern.loc, format!("{name} never arrives here. Only servers accept messages, and others just hear Down"));
                 }

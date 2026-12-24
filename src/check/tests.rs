@@ -41,6 +41,8 @@ fn finds_mistakes() {
         ("_ = files.open(\"a\")", fine),
         ("match [1] do\n [] -> io.print(\"none\")\n [_] -> io.print(\"one\")\n end", "match is not exhaustive: `[_, _ | _]` not covered"),
         ("match Some(true) do\n Some(true) -> io.print(1)\n None -> io.print(2)\n end", "match is not exhaustive: `Some(false)` not covered"),
+        ("match Some(true) do\n Some(true) as a -> io.print(a)\n None as b -> io.print(b)\n end", "match is not exhaustive: `Some(false)` not covered"),
+        ("match Some(1) do\n Some(n) as all -> io.print(n + all)\n None -> io.print(0)\n end", "cannot apply `+` to Int and Option[Int]"),
         ("match 1 do\n _ -> io.print(1)\n 1 -> io.print(2)\n end", "this never runs, because what stands above covers it already"),
         ("x = if true do\n 1\n else\n \"a\"\n end\n io.print(x)", "this value is Int or String, depending on the branch. It needs one type"),
         ("io.print(let_me)", "`let_me` is not defined"),

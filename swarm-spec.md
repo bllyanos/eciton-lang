@@ -66,6 +66,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Between pattern and result | -\> | OCaml, Kotlin |
 | Condition on a pattern | n when n \> 0 | A word of its own. Elixir, C#, OCaml. |
 | First item and the rest | \[first \| rest\] | Elixir, Erlang, Prolog. |
+| A name for the whole value | Circle(r) as shape | Reads like a sentence. Python, Gleam, OCaml, F#. |
 | Further conditions | elsif | Reads almost like English. Ruby, Perl, Ada. |
 | Choosing a value | if is an expression | One construct for both uses. Rust, Kotlin. |
 | Leaving early | A plain if | Test for the bad case and return. |
@@ -368,6 +369,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Handlers can have versions as well, one for each kind of content a message can have.
 - A branch with a condition may not apply, so it covers nothing.
 - `[first | rest]` takes a list apart in a pattern, and puts one together anywhere else.
+- `pattern as name` also names the whole value, with the type it had before. It can stand at any part of a pattern. A name alone or `_` needs none.
 - A function on one line holds one statement.
 - A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.
 - `?` leaves the function it stands in as well, with or without a name.
@@ -905,7 +907,8 @@ watch         = ( "monitor" | "link" ) , expression ;
 receive       = "receive" , "do" , arm , { arm } , [ "after" , expression , "->" , simple
                 ] , "end" ;
 field_pattern = identifier , ":" , [ pattern ] ;
-pattern       = "_" | literal | identifier
+pattern       = plain_pattern , [ "as" , identifier ] ;
+plain_pattern = "_" | literal | identifier
                 | type_name , [ "(" , pattern , { "," , pattern } , ")" ]
                 | type_name , "(" , [ field_pattern , { "," , field_pattern } ] , [ [ ","
                 ] , ".." ] , ")"
@@ -969,7 +972,7 @@ doc_comment   = "##" , { any } , newline   (* describes what follows *) ;
 | Beginner Friendliness | 60 / 100 |
 | Compiler Build Complexity (lower is easier) | 91 / 100 |
 
-Closest real-world cousins: Gleam (66%), F# (60%), Elixir (60%), OCaml (59%).
+Closest real-world cousins: Gleam (66%), F# (60%), OCaml (59%), Elixir (59%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.

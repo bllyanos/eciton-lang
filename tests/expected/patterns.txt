@@ -1,0 +1,12 @@
+ada by GET nothing at 1
+(Circle(1.5), Circle(3.0)) (Square(3.0), Square(6.0)) (Square(0.5), Square(0.5)) (Dot, Dot)
+[1, 2, 3, 4, 5, 9]
+["ab", "bc", "cd"]
+2 0 7 2 4 else
+lovelace.org 2 true
+3 Point { x: 1, y: 2 }
+1 one (1, "one") Some((1, "one"))
+a circle of 2.0
+Some(Circle(2.0))
+["b", "c"]
+--- errors

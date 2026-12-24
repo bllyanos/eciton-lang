@@ -311,6 +311,13 @@ struct Val {
     owned: bool,
 }
 
+/// A name in a pattern, and the value it gets: all of it, or a list without its first items.
+struct Named {
+    name: usize,
+    value: Value,
+    start: usize,
+}
+
 struct Loop {
     after: Block,
     next: Block,
@@ -923,10 +930,7 @@ impl Builder<'_, '_, '_> {
                 let nowhere = self.b.create_block();
                 let mut names = vec![];
                 self.fits(pattern, v.v, value.ty, nowhere, &mut names);
-                for (name, v) in names {
-                    self.keep(v, self.f.vars[name]);
-                    self.define(name, v);
-                }
+                self.name(names);
                 self.done(v, value.ty);
                 let go = self.b.create_block();
                 self.b.ins().jump(go, &[]);
@@ -1084,10 +1088,7 @@ impl Builder<'_, '_, '_> {
             let mut names = vec![];
             for ((p, v), t) in a.patterns.iter().zip(given).zip(kinds) { self.fits(p, v.v, *t, next, &mut names) }
             self.scopes.push(vec![]);
-            for (name, v) in names {
-                self.keep(v, self.f.vars[name]);
-                self.define(name, v);
-            }
+            self.name(names);
             if let Some(when) = &a.when {
                 let owned: Vec<_> = given.iter().zip(kinds).filter(|(v, t)| v.owned && ty(**t).counted).map(|(v, t)| (v.v, *t)).collect();
                 self.temps.extend(owned);
@@ -1116,10 +1117,10 @@ impl Builder<'_, '_, '_> {
     }
 
     /// Goes to another block if a value does not fit. The names still belong to the value.
-    fn fits(&mut self, p: &Pattern, v: Value, t: usize, other: Block, names: &mut Vec<(usize, Value)>) {
+    fn fits(&mut self, p: &Pattern, v: Value, t: usize, other: Block, names: &mut Vec<Named>) {
         match p {
             Pattern::Any => {}
-            Pattern::Bind(name) => names.push((*name, v)),
+            Pattern::Bind(name) => names.push(Named { name: *name, value: v, start: 0 }),
             Pattern::Same(e) => {
                 let want = self.expr(e, false).v;
                 let same = self.same(v, want, e.ty);
@@ -1150,6 +1151,25 @@ impl Builder<'_, '_, '_> {
             }
             Pattern::Items(parts, rest) => {
                 let t = base(t);
+                // A list in the place of the rest is more of the same list.
+                let (mut parts, mut rest, mut tails) = (parts.iter().collect::<Vec<_>>(), rest.as_deref(), vec![]);
+                while let Some(p) = rest {
+                    match p {
+                        Pattern::Bind(name) => tails.push((*name, parts.len())),
+                        Pattern::Whole(p, name) => {
+                            tails.push((*name, parts.len()));
+                            rest = Some(p);
+                            continue;
+                        }
+                        Pattern::Items(more, after) => {
+                            parts.extend(more);
+                            rest = after.as_deref();
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    break;
+                }
                 let len = self.load(v, list::LEN);
                 let cc = if rest.is_some() { IntCC::SignedGreaterThanOrEqual } else { IntCC::Equal };
                 let enough = self.b.ins().icmp_imm_s(cc, len, parts.len() as i64);
@@ -1160,22 +1180,28 @@ impl Builder<'_, '_, '_> {
                     let part = self.item(v, i);
                     self.fits(p, part, item_of(t), other, names);
                 }
-                match rest.as_deref() {
-                    None | Some(Pattern::Any) => {}
-                    Some(p) => {
-                        let n = self.int(parts.len() as i64);
-                        let rest = self.rt("list::rest", &[v, n]);
-                        if let Pattern::Bind(name) = p {
-                            // Names hold their values once more, and this one is new.
-                            let one = self.int(0);
-                            self.b.ins().store(trusted(), one, rest, COUNT);
-                            names.push((*name, rest));
-                        } else {
-                            self.fits(p, rest, t, other, names);
-                        }
-                    }
-                }
+                names.extend(tails.into_iter().map(|(name, start)| Named { name, value: v, start }));
             }
+            Pattern::Whole(p, name) => {
+                self.fits(p, v, t, other, names);
+                names.push(Named { name: *name, value: v, start: 0 });
+            }
+        }
+    }
+
+    /// Gives the names of a pattern their values, once all of it fits.
+    fn name(&mut self, names: Vec<Named>) {
+        for Named { name, value, start } in names {
+            let value = if start == 0 { value } else {
+                let n = self.int(start as i64);
+                let rest = self.rt("list::rest", &[value, n]);
+                // Names hold their values once more, and this one is new.
+                let one = self.int(0);
+                self.b.ins().store(trusted(), one, rest, COUNT);
+                rest
+            };
+            self.keep(value, self.f.vars[name]);
+            self.define(name, value);
         }
     }
 

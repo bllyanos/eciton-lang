@@ -286,6 +286,8 @@ pub enum PatternKind {
     Shape { name: Str, args: Vec<Pattern>, fields: Vec<(Str, Pattern)>, open: bool },
     List(Vec<Pattern>, Option<Box<Pattern>>),
     Tuple(Vec<Pattern>),
+    /// `Circle(radius:) as shape`: a name for the whole value next to what is in it.
+    Whole(Box<Pattern>, Str, Loc),
 }
 
 impl Pattern {
@@ -294,6 +296,7 @@ impl Pattern {
             PatternKind::Shape { args, fields, .. } => args.iter().chain(fields.iter().map(|f| &f.1)).collect(),
             PatternKind::Tuple(items) => items.iter().collect(),
             PatternKind::List(items, rest) => items.iter().chain(rest.as_deref()).collect(),
+            PatternKind::Whole(p, ..) => vec![p],
             _ => vec![],
         }
     }
@@ -302,5 +305,6 @@ impl Pattern {
     pub fn each_name(&self, f: &mut dyn FnMut(Str, Loc)) {
         if let PatternKind::Bind(name) = self.kind { f(name, self.loc) }
         self.parts().into_iter().for_each(|p| p.each_name(f));
+        if let PatternKind::Whole(_, name, loc) = self.kind { f(name, loc) }
     }
 }

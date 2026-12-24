@@ -699,6 +699,7 @@ impl Lowerer {
         match p {
             P::Any => tree::Pattern::Any,
             P::Bind(v) => tree::Pattern::Bind(self.declare(Key::Var(*v), v.ty)),
+            P::Whole(p, v) => tree::Pattern::Whole(Box::new(self.pattern(p)), self.declare(Key::Var(*v), v.ty)),
             P::Number(n, t) => literal(self.ty(t), self.number(n, t)),
             P::Text(s) => literal(self.ty(basic(Head::Text)), Op::Text(s)),
             P::Bool(b) => literal(self.ty(basic(Head::Bool)), Op::Int(*b as i64)),

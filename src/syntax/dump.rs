@@ -91,6 +91,7 @@ fn pattern(p: &Pattern) -> Value {
         ]),
         PatternKind::List(items, rest) => ("PList", vec![("items", patterns(items)), ("rest", rest.as_ref().map_or(Value::Null, |p| pattern(p)))]),
         PatternKind::Tuple(items) => ("PTuple", vec![("items", patterns(items))]),
+        PatternKind::Whole(p, name, _) => ("PWhole", vec![("pattern", pattern(p)), ("name", json!(name))]),
     };
     fields.extend([("type", kind.into()), ("loc", at(p.loc))]);
     object(fields)

@@ -1,0 +1,96 @@
+# Names for a whole value, next to patterns that take it apart.
+
+import http
+import io
+import lists
+import strings
+import time
+
+type Shape = Circle(radius: Float) | Square(side: Float) | Dot
+newtype Email = String
+struct Point do
+  x: Int
+  y: Int
+end
+
+fn answer(request: Request) String
+fn answer(Request(path: ["chat", name], ..) as request), do: "#{name} by #{request.method}"
+fn answer(Request(path:, ..)), do: "nothing at #{lists.length(path)}"
+
+fn grown(shape: Shape) (Shape, Shape)
+fn grown(Circle(radius:) as old), do: (old, Circle(radius: radius * 2.0))
+fn grown(Square(side:) as old) when side > 1.0, do: (old, Square(side: side * 2.0))
+fn grown(shape), do: (shape, shape)
+
+fn merged(a: List[Int], b: List[Int]) List[Int]
+fn merged([], b), do: b
+fn merged(a, []), do: a
+fn merged([x | xs], [y | _] as all) when x <= y, do: [x | merged(xs, all)]
+fn merged(all, [y | ys]), do: [y | merged(all, ys)]
+
+# The rest of a list can be taken apart and have a name, too.
+fn pairs(list: List[String]) List[String]
+fn pairs([a | [b | _] as rest]), do: [a + b | pairs(rest)]
+fn pairs(_), do: []
+
+fn sizes(list: List[List[Int]]) String
+fn sizes([[_, _] as two, [] as none | [[one] | _] as rest] as all) do
+  "#{lists.length(two)} #{lists.length(none)} #{one} #{lists.length(rest)} #{lists.length(all)}"
+end
+
+fn sizes(_), do: "else"
+
+fn domain(email: Email) String
+fn domain(Email(text) as email) do
+  match strings.split(text, "@") do
+    [_, host] as parts -> "#{host} #{lists.length(parts)} #{email == Email(text)}"
+    _ -> "none"
+  end
+end
+
+server Box() do
+  state last: Option[Shape] = None
+
+  cast Put(shape: Shape)
+  cast Put(Dot), do: next last = None
+  cast Put(Circle(radius:) as circle) do
+    io.print("a circle of", radius)
+    next last = Some(circle)
+  end
+  cast Put(other), do: next last = Some(other)
+
+  call Last() Option[Shape], do: last
+end
+
+fn main() do
+  request = http.Request(method: "GET", path: ["chat", "ada"], query: {}, headers: {}, body: "", peer: "me")
+  io.print(answer(request), answer(request with (path: ["x"])))
+  io.print(grown(Circle(radius: 1.5)), grown(Square(side: 3.0)), grown(Square(side: 0.5)), grown(Dot))
+  io.print(merged([1, 4, 5], [2, 3, 9]))
+  io.print(pairs(["a", "b", "c", "d"]))
+  io.print(sizes([[1, 2], [], [7], [8, 9]]), sizes([[1, 2], [], []]))
+  io.print(domain(Email("ada@lovelace.org")))
+
+  Point(x:, y:) as start = Point(x: 1, y: 2)
+  io.print(x + y, start)
+
+  match Some((1, "one")) do
+    Some((n, word) as pair) as found -> io.print(n, word, pair, found)
+    None -> io.print("none")
+  end
+
+  box = spawn Box()
+  box ! Put(Square(side: 1.0))
+  box ! Put(Circle(radius: 2.0))
+  io.print(box !? Last())
+
+  # Names of a branch that does not fit in the end leave nothing behind.
+  words = ["a", "b", "c"]
+  for n in 1..200000 do
+    match (words, n) do
+      ([_ | [_ | _] as rest] as all, 0) -> io.print(rest, all)
+      ([_ | rest], 100000) -> io.print(rest)
+      _ -> continue
+    end
+  end
+end

@@ -1,0 +1,4 @@
+{"userName":"Ada","tags":["math","code"],"role":{"type":"member","level":3}}
+tags[0]: expected a text, got 1
+`userName` is missing
+--- errors

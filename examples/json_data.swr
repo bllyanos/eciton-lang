@@ -1,0 +1,33 @@
+import io
+import json
+
+## An annotation of this program. Whoever looks at the type finds it there
+annotation Table(name: String)
+
+pub type Role =
+  | Guest
+  | @json.Name("member") Member(level: Int)
+
+## The type says what the text has to look like
+@Table("users")
+pub struct User do
+  @json.Name("userName")
+  name: String
+  tags: List[String]
+  role: Role = Guest
+end
+
+fn read_user(text: String) Result[User, String], do: json.read(text)
+
+fn show(found: Result[User, String]) do
+  match found do
+    Ok(user) -> io.print(json.write(user))
+    Err(why) -> io.print(why)
+  end
+end
+
+fn main() do
+  show(read_user("""{"userName": "Ada", "tags": ["math", "code"], "role": {"type": "member", "level": 3}}"""))
+  show(read_user("""{"userName": "Linus", "tags": [1]}"""))
+  show(read_user("""{"nobody": true}"""))
+end

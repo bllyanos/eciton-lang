@@ -26,7 +26,7 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- | --- |
 | Binding keyword | Implicit | The first assignment declares, as in Python. |
 | Mutability | Purely immutable | No reassignment anywhere in the language. |
-| Shadowing: a second value for a name | In the same block | Step by step a name can get a new value, but a loop or an if cannot hide one from outside. |
+| Shadowing: a second value for a name | Anywhere | Also in an inner block, where it is gone at the end. The old value itself never changes. Rust, Elixir, Gleam. |
 | A value nobody uses | A warning | The program still runs. This is how Rust and Elixir notice a name that was hidden by mistake. |
 | Assignment operator | = | Universal, easy to confuse with ==. |
 | Absence of a value | Option\<T\> | Some / None, unwrapped explicitly. |
@@ -67,6 +67,8 @@ Files end in `.swr`. Generated with PL Studio.
 | Condition on a pattern | n when n \> 0 | A word of its own. Elixir, C#, OCaml. |
 | First item and the rest | \[first \| rest\] | Elixir, Erlang, Prolog. |
 | A name for the whole value | Circle(r) as shape | Reads like a sentence. Python, Gleam, OCaml, F#. |
+| The start of a text | "GET " + path | Joining, read backwards. One part is open, with known text before it, after it or both. Elixir and Gleam know the start only. |
+| Numbers in bytes | \<\<size: U16, data: Bytes(size)\>\> | Each part has a name and says how it is stored. The same form makes the bytes. After Erlang, Elixir and Gleam. |
 | Further conditions | elsif | Reads almost like English. Ruby, Perl, Ada. |
 | Choosing a value | if is an expression | One construct for both uses. Rust, Kotlin. |
 | Leaving early | A plain if | Test for the bad case and return. |
@@ -153,10 +155,17 @@ Files end in `.swr`. Generated with PL Studio.
 | Something public without a description | Is fine | People describe what needs it. Go, Python. |
 | Where people read it | Only in the editor | It shows up where the name is used. There is no page to send to anybody. |
 
-## 7. Standard Library & Evolution
+## 7. Data as Text, Standard Library & Evolution
 
 | Decision | Choice | What it means |
 | --- | --- | --- |
+| Reading JSON | Right into a declared type | The type says what is expected, and the error says where something does not fit. serde in Rust, encoding/json in Go, Codable in Swift. |
+| A field that is missing in the text | Is its default value, or None | Old data stays readable when a type gets another field. Without a default or an Option it is an error. serde, Codable. |
+| A field that the type does not have | Is left out | The other side can add fields without breaking anybody. serde, Go, Swift. |
+| What fields are called there | Like in the program | Searching for a name finds it everywhere. serde, Jackson. |
+| A type with several shapes | A field says which one | {"type": "Card", "number": 4}. Easy to read for other languages, but no field can be called type. TypeScript, OpenAPI. |
+| Notes about types and fields | Declared annotations | @json.Name("userName") before a field. An annotation is declared with its parameters, so a mistake in one does not compile. Java, C#, Kotlin. |
+| Looking at types while running | Reading them and making values | Libraries can fill any type themselves, like json does. Only data: nothing is called by its name, and no value changes. Go, Java, C#. |
 | What comes with the language | Files and network too | Most programs need no packages. Go, Python. |
 | Where its functions stand | In modules | io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang. |
 | Using one of these modules | They are imported | import io at the top, like any other module. The first lines of a file say whether it touches files or the network. Go, Python, Gleam. |
@@ -303,6 +312,13 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- |
 | `http.get(String) -> Response` | Fetches a page |
 
+### json
+
+| Function | What it does |
+| --- | --- |
+| `json.read(String) -> Result[A, String]` | Reads JSON right into the type that is expected here. The error says where something does not fit |
+| `json.write(A) -> String` | Any value as text in JSON, on one line |
+
 ### time
 
 | Function | What it does |
@@ -376,7 +392,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 ### Names and order
 
 - Functions and types can be used before the line that declares them. Variables cannot.
-- A name can get a new value in the block it belongs to, also if it is a parameter. A block inside of that cannot use the name for something else.
+- A new binding counts until the end of its block. After that, the name means what it meant before.
 - Functions of the library stand in modules, and a file imports those it uses, like `import io`. What makes a value or crashes, like `Some` and `panic`, needs no import, and neither do the types of the language. A module of the program cannot have the name of one, and a variable with such a name hides it.
 - Values have no methods from the library. A dot stands before a field, or after a module.
 - `|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.
@@ -389,6 +405,10 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Handlers can have versions as well, one for each kind of content a message can have.
 - A branch with a condition may not apply, so it covers nothing.
 - `[first | rest]` takes a list apart in a pattern, and puts one together anywhere else.
+- `"GET " + path` fits a text that starts like this, and `"/users/" + id + ".json"` one that ends like that as well. One part is open, and may be empty. Bytes work the same: `b"\x89PNG" + rest`.
+- `<<size: U16, data: Bytes(size) | rest>>` takes bytes apart in a pattern, and makes them anywhere else. Parts are `U8` to `U64`, `I8` to `I64`, `Bits(4)` and `Bytes(4)`, or bytes as they are. The first byte of a number is the highest one, and `Little(U16)` turns that around.
+- A size can use the parts before it, with `+`, `-` and `*`. Bytes that are too short or too long do not fit, which is no crash. Without a rest, nothing may be left. Bits have to fill whole bytes.
+- A number that does not fit in its part is a crash where bytes are made.
 - `pattern as name` also names the whole value, with the type it had before. It can stand at any part of a pattern. A name alone or `_` needs none.
 - A function on one line holds one statement.
 - A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.
@@ -413,6 +433,9 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 - Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.
 - An actor handles one message at a time.
+- `next` says what a part of the state is for the next message. Until this one is done, its name still gives the old value, also after `next` and in what was put off with `defer`.
+- The last `next` for a name counts, also in a loop. A part without one stays as it is. Leaving a handler early keeps what `next` set before, and a crash drops all of it.
+- `next` only stands in a handler, and not in a function inside of it. It is no value.
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
 - A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
 - Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.
@@ -440,6 +463,20 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A file with tests is a module of its own. It imports what it tests and sees only what is public.
 - A test in any other file does not compile. Everything in `tests` is for tests only, and never becomes part of the program.
 
+### Data as text
+
+- The type that `json.read` gives has to be known where it is called: from a type that is written there, or from what the function around it gives back. A type parameter is not enough.
+- What does not fit is an `Err` and never a crash. It starts with the place, as in `tags[1]: expected a text, got 2`.
+- Of two fields with the same name in the text, the last one counts.
+- A default value of a field is used where the field is missing, and has to be written out for that. `null` is None, and nothing else.
+- Whole numbers have to fit in their type. A Decimal keeps every digit of the text. The keys of a Map are texts or whole numbers.
+- A type with several shapes is an object with the name of its shape in `type`. A shape without fields is only its name, as a text.
+- A type with one value inside, like `UserId`, is written as that value. Functions, addresses, open files and bytes are no data: a type with one of them does not compile where it is read.
+- An annotation is declared like a type with fields: `annotation Column(name: String)`. `@Column("id")` stands before a type, a shape or a field, and each one only once.
+- Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.
+- `@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.
+- The module `reflection` gives the fields of a type with their names, types and annotations, and makes a value from a list of them. That checks everything a literal would, and gives a Result. It cannot call a function by its name, or change a value.
+
 ### Documentation
 
 - A description belongs to the declaration right below it. With an empty line in between it is an ordinary comment.
@@ -454,6 +491,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - **Note: A goroutine cannot be stopped from outside.** Whoever stops an actor has to wait until it is done with its message.
 - **Note: Too deep a call ends everything.** A stack overflow in Go ends the whole program, and no supervisor can help. The output has to count how deep calls go.
 - **Note: C goes through cgo.** Such calls are slower, and building for another system needs a C compiler for it.
+- **Note: A name can be hidden by mistake.** total = total + n inside a loop makes a new total. The compiler notices because nobody uses the new one, but not if the loop prints it as well.
 - **Note: A service needs main to stay.** Everything stops when main is done, supervisors included. End main with sleep(infinity).
 - **Note: C code does not take turns.** The compiler adds no checks to a C function, so a slow one holds its core. Run those on threads of their own.
 - **Note: C does not know your memory rules.** A value that C holds on to has to be kept alive by hand.
@@ -644,6 +682,44 @@ fn main() do
   io.print("Paid with", describe(ByCard(card:)))
   io.print("Paid with", describe(Voucher(name: "TEA", amount: 5)))
   io.print("Titles:", titled(second), titled(card))
+end
+```
+
+`json_data.swr`
+
+```swr
+import io
+import json
+
+## An annotation of this program. Whoever looks at the type finds it there
+annotation Table(name: String)
+
+pub type Role =
+  | Guest
+  | @json.Name("member") Member(level: Int)
+
+## The type says what the text has to look like
+@Table("users")
+pub struct User do
+  @json.Name("userName")
+  name: String
+  tags: List[String]
+  role: Role = Guest
+end
+
+fn read_user(text: String) Result[User, String], do: json.read(text)
+
+fn show(found: Result[User, String]) do
+  match found do
+    Ok(user) -> io.print(json.write(user))
+    Err(why) -> io.print(why)
+  end
+end
+
+fn main() do
+  show(read_user("""{"userName": "Ada", "tags": ["math", "code"], "role": {"type": "member", "level": 3}}"""))
+  show(read_user("""{"userName": "Linus", "tags": [1]}"""))
+  show(read_user("""{"nobody": true}"""))
 end
 ```
 
@@ -848,8 +924,8 @@ simple        = defer | binding | return | leave | send | next | watch | "stop" 
 compound      = if | match | loop | receive ;
 
 (* Declarations *)
-declaration   = function | extern | struct | variants | alias | newtype | trait | impl |
-                server | protocol | supervisor | registry ;
+declaration   = function | extern | struct | variants | alias | newtype | annotation |
+                trait | impl | server | protocol | supervisor | registry ;
 visibility    = "pub" ;
 signature     = [ visibility ] , "fn" , identifier , [ type_params ] , "(" , [ params ] ,
                 ")" , [ type ] ;
@@ -866,17 +942,22 @@ type_param    = type_name , [ ":" , type_name , { "+" , type_name } ] ;
 params        = param , { "," , param } ;
 param         = typed_name | "self" ;
 typed_name    = identifier , [ ":" , type ] ;
-struct        = [ visibility ] , "struct" , type_name , [ type_params ] , "do" , {
-                field_decl , ( "," | ";" | NEWLINE ) } , "end" ;
-variants      = [ visibility ] , "type" , type_name , [ type_params ] , "=" , [ "|" ] ,
-                variant , { "|" , variant } , terminator ;
-variant       = type_name , [ fields ] ;
+struct        = { note } , [ visibility ] , "struct" , type_name , [ type_params ] , "do" ,
+                { field_decl , ( "," | ";" | NEWLINE ) } , "end" ;
+variants      = { note } , [ visibility ] , "type" , type_name , [ type_params ] , "=" ,
+                [ "|" ] , variant , { "|" , variant } , terminator ;
+variant       = { note } , type_name , [ fields ] ;
 fields        = "(" , [ field_decl , { "," , field_decl } ] , ")" ;
-field_decl    = typed_name , [ "=" , expression ] ;
+field_decl    = { note } , typed_name , [ "=" , expression ] ;
+annotation    = [ visibility ] , "annotation" , type_name , [ "(" , params , ")" ] ,
+                terminator ;
+note          = "@" , [ identifier , "." ] , type_name , [ "(" , [ literal , { "," ,
+                literal } ] , ")" ] , [ NEWLINE ]   (* `literal` is any value that is
+                written out *) ;
 alias         = [ visibility ] , "alias" , type_name , [ type_params ] , "=" , type ,
                 terminator   (* the same type *) ;
-newtype       = [ visibility ] , "newtype" , type_name , [ type_params ] , "=" , type ,
-                terminator   (* a type of its own *) ;
+newtype       = { note } , [ visibility ] , "newtype" , type_name , [ type_params ] , "=" ,
+                type , terminator   (* a type of its own *) ;
 trait         = [ visibility ] , "trait" , type_name , "do" , { signature , ( "," | ";" |
                 NEWLINE ) } , "end" ;
 impl          = "impl" , type_name , "for" , type_name , [ type_params ] , "do" , {
@@ -933,7 +1014,19 @@ plain_pattern = "_" | literal | identifier
                 | type_name , "(" , [ field_pattern , { "," , field_pattern } ] , [ [ ","
                 ] , ".." ] , ")"
                 | "(" , pattern , { "," , pattern } , ")"
-                | "[" , [ pattern , { "," , pattern } , [ "|" , pattern ] ] , "]" ;
+                | "[" , [ pattern , { "," , pattern } , [ "|" , pattern ] ] , "]"
+                | joined
+                | packed ;
+joined        = known , "+" , part , [ "+" , known ]
+                | part , "+" , known ;
+known         = string | bytes ;
+part          = "_" | identifier ;
+packed        = "<<" , stored , { "," , stored } , [ "|" , sum ] , ">>"   (* parts are
+                sums where bytes are made, and names, "_" or numbers in a pattern *) ;
+stored        = bytes | sum , ":" , unit ;
+unit          = number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number ,
+                ")" | "Bytes" , [ "(" , sum , ")" ] ;
+number_type   = ( "U" | "I" ) , ( "8" | "16" | "32" | "64" ) ;
 condition     = "when" , or ;
 
 (* Expressions, loosest binding first *)
@@ -956,7 +1049,8 @@ arguments     = "(" , [ argument , { "," , argument } ] , ")" ;
 argument      = expression ;
 update        = "with" , "(" , change , { "," , change } , ")" ;
 primary       = literal | identifier | type_name , "." , identifier | "self" | construct
-                | list | map | "(" , expression , { "," , expression } , ")" | if | match ;
+                | packed | list | map | "(" , expression , { "," , expression } , ")" |
+                if | match ;
 construct     = type_name , [ "(" , [ field , { "," , field } ] , ")" ] ;
 field         = identifier , ":" , [ expression ] ;
 change        = identifier , ":" , expression ;
@@ -993,7 +1087,7 @@ doc_comment   = "##" , { any } , newline   (* describes what follows *) ;
 | Beginner Friendliness | 60 / 100 |
 | Compiler Build Complexity (lower is easier) | 91 / 100 |
 
-Closest real-world cousins: Gleam (66%), F# (60%), OCaml (59%), Elixir (59%).
+Closest real-world cousins: Gleam (67%), F# (60%), Elixir (60%), OCaml (59%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.

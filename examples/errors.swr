@@ -60,11 +60,9 @@ fn price_of("jam"), do: Ok(7)
 fn price_of(other), do: Err(UnknownItem(name: other))
 
 # 3. The library explains its errors with a text. `map_err` makes it one of ours and
-#    keeps the reason. `defer` closes the file on every way out.
+#    keeps the reason.
 fn read_orders(path: String) Result[List[String], OrderError] do
-  file = files.open(path) |> results.map_err(reason -> NoFile(path: path, reason: reason))?
-  defer files.close(file)
-  Ok(files.read_all(file) |> strings.trim |> strings.split("\n"))
+  files.lines(path) |> results.map_err(reason -> NoFile(path: path, reason: reason))
 end
 
 # 4. The only place with sentences. A new error does not compile until it has one.

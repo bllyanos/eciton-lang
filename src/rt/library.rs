@@ -635,6 +635,10 @@ library! {
         });
         result(file, r)
     }
+    "files_read" (path, _, _, r, _) { result(actors::read_file(text::str(path)).map(|s| text::make(&s)), r) }
+    "files_lines" (path, _, _, r, _) {
+        result(actors::read_file(text::str(path)).map(|s| texts(s.lines(), shapes(r as usize)[0].fields[0].1 as i64)), r)
+    }
     "read_all" (f, _, _, _, _) { text::make(&or_crash(world::read_all(word(f, 0)))) }
     "read_line" (f, _, _, r, _) { option(or_crash(world::read_line(word(f, 0))).map(|s| text::make(&s)), r) }
     "write_line" (f, line, _, _, _) { or_crash(world::write_line(word(f, 0), text::str(line))); 0 }

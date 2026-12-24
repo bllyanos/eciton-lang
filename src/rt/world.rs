@@ -40,6 +40,17 @@ pub fn open(path: &str) -> Result<i64, String> {
 
 type Failing<T> = Result<T, String>;
 
+/// Whether reading it takes no time worth mentioning. A pipe may have to wait for others.
+pub fn is_small(path: &str) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() < 1 << 20)
+}
+
+/// Everything in a file that nobody opened.
+pub fn read(path: &str) -> Failing<String> {
+    let all = std::fs::read(path).map_err(|e| if e.kind() == ErrorKind::IsADirectory { format!("{path} is a folder") } else { reason(path, e) })?;
+    String::from_utf8(all).map_err(|_| format!("{path} is no text in UTF-8"))
+}
+
 fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>) -> std::io::Result<T>) -> Failing<T> {
     let open = opened(i);
     match &mut *open.file.lock().unwrap() {

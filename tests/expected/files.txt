@@ -1,0 +1,10 @@
+Ok("tea 4\r\njam 7\n\nsalt 1")
+Ok(["tea 4", "jam 7", "", "salt 1"])
+Ok("") Ok([])
+Err("there is no file programs/files/nothing.txt")
+Err("programs/files is a folder")
+Err("programs/files/latin.txt is no text in UTF-8")
+Err("there is no file ")
+Ok("")
+2000
+--- errors

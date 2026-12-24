@@ -1,4 +1,12 @@
-# Files with text in them. What an actor opens is closed when it ends.
+# Files with text in them. `files.read` and `files.lines` take a path and are all it takes to
+# read one. An open file is for going through it step by step, and for writing. What an actor
+# opens is closed when it ends.
+
+## Everything in a file. An `Err` says why it cannot be read.
+pub extern fn read(path: String) Result[String, String]
+
+## The lines of a file, without what ends them. An `Err` says why it cannot be read.
+pub extern fn lines(path: String) Result[List[String], String]
 
 ## Opens a file.
 pub extern fn open(path: String) Result[File, String]

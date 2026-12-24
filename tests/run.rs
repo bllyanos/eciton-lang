@@ -55,6 +55,7 @@ programs! {
     messages "programs/messages.swr" 0
     tasks "programs/tasks.swr" 0
     data "programs/data.swr" 1
+    files "programs/files.swr" 0
     protocols "programs/protocols.swr" 0
     traits "programs/traits.swr" 0
     calls "programs/calls.swr" 0

@@ -1,0 +1,4 @@
+tea 4
+jam 7
+
+salt 1

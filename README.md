@@ -56,6 +56,18 @@ counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |>
   right there: it is no value of its own.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
 
+### Files
+
+```swarm
+match files.lines("orders.txt") do
+  Ok(lines) -> lines |> lists.for_each(io.print)
+  Err(why) -> io.print(why)            # there is no file orders.txt
+end
+```
+
+`files.read` gives the whole text. Neither leaves anything to close. `files.open` is for going
+through a file line by line with `files.read_line`, and for adding lines.
+
 ### Errors
 
 `examples/errors.swr` shows how to deal with them: errors as a type, `?`, `results.map_err`, and

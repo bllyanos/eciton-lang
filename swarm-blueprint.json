@@ -1132,6 +1132,14 @@
       "pack": null,
       "rows": [
         {
+          "text": "files.read(String) -> Result[String, String]",
+          "about": "Everything in a file, by its path"
+        },
+        {
+          "text": "files.lines(String) -> Result[List[String], String]",
+          "about": "The lines of a file, by its path"
+        },
+        {
           "text": "files.open(String) -> Result[File, String]",
           "about": "Opens a file"
         },

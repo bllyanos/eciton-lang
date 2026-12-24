@@ -8,4 +8,4 @@ orders: ["1 jam"]
 cannot open orders.txt: there is no file orders.txt
 bug: a task crashed: share needs somebody to pay
 --- errors
-[a task crashed: share needs somebody to pay. Stopped] errors.swr:82
+[a task crashed: share needs somebody to pay. Stopped] errors.swr:80

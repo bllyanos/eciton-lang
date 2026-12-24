@@ -929,6 +929,13 @@ pub fn fetch(url: &str) -> Result<world::Page, String> {
     elsewhere("a page", move || world::fetch(&url))
 }
 
+/// Everything in a file. What is small is there at once, and a thread for it would cost more.
+pub fn read_file(path: &str) -> Result<String, String> {
+    if world::is_small(path) { return world::read(path) }
+    let path = path.to_string();
+    elsewhere("a file", move || world::read(&path))
+}
+
 // ---- connections
 
 /// Connects to another machine. Whoever gets the number has to own it.

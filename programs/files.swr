@@ -1,0 +1,30 @@
+# Reading whole files.
+
+import files
+import io
+import lists
+import results
+import strings
+import tasks
+
+fn main() do
+  io.inspect(files.read("programs/files/prices.txt"))
+  io.inspect(files.lines("programs/files/prices.txt"))
+  io.print(files.read("programs/files/empty.txt"), files.lines("programs/files/empty.txt"))
+
+  # What cannot be read is an Err.
+  io.print(files.read("programs/files/nothing.txt"))
+  io.print(files.lines("programs/files"))
+  io.print(files.read("programs/files/latin.txt"))
+  io.print(files.read(""))
+
+  # A pipe or a large file is read beside the actors.
+  io.print(files.read("/dev/null"))
+
+  # Many at once.
+  1..500
+    |> tasks.map(_ -> files.lines("programs/files/prices.txt") |> results.unwrap |> lists.length)
+    |> results.unwrap
+    |> lists.sum
+    |> io.print
+end

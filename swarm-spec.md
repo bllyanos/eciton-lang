@@ -268,6 +268,8 @@ Files end in `.swr`. Generated with PL Studio.
 
 | Function | What it does |
 | --- | --- |
+| `files.read(String) -> Result[String, String]` | Everything in a file, by its path |
+| `files.lines(String) -> Result[List[String], String]` | The lines of a file, by its path |
 | `files.open(String) -> Result[File, String]` | Opens a file |
 | `files.read_all(File) -> String` | Everything in an open file |
 | `files.read_line(File) -> Option[String]` | The next line, if there is one |

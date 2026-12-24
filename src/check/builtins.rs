@@ -19,6 +19,8 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("actors", "call") => "ask",
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
+        ("files", "read") => "files_read",
+        ("files", "lines") => "files_lines",
         ("http", "as_json") => "json_write",
         ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),

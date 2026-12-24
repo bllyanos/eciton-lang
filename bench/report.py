@@ -111,7 +111,7 @@ def ramp_charts():
 {chart("Requests per second. More is better", "rps", "requests")}
 {chart("Latency at the 99th percentile, in ms. Less is better, and each line is ten times the one below", "p99", "ms")}
 {chart("Memory, in MB. Less is better", "mb", "MB")}
-<p class="muted">This is what the program holds, not what it uses. When the connections are gone, only Go gives memory back to the system in this time. The allocator that swarm and axum have in common (glibc) keeps what was freed for the next time.</p>'''
+<p class="muted">This is what the program holds, not what it uses. The allocator that swarm and axum have in common (glibc) keeps what was freed for the next time. Go gives memory back bit by bit, and swarm all at once, after a second with little to do.</p>'''
 
 
 cases = runs(table('cases.csv'))

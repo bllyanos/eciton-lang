@@ -1,3 +1,5 @@
+# Connections to other programs, with text going both ways.
+
 ## A program has a server for each connection, and it accepts what comes in.
 ## Text arrives in pieces of any size, so a line can come in two of them.
 pub protocol Connection do

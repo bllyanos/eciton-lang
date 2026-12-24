@@ -604,6 +604,7 @@ impl Checker {
             let actor = if t.args.len() == 1 { self.actor(t.args[0].name) } else { None };
             return match actor {
                 Some(a) => {
+                    self.mark(t.loc, name, Thing::BuiltinType(name));
                     self.mark(t.args[0].loc, a.name, Thing::Actor(a));
                     basic(Head::Address(Some(a)))
                 }
@@ -618,9 +619,15 @@ impl Checker {
         let (head, takes) = match name {
             "Tuple" => (Head::Tuple, args.len()),
             "Function" => (Head::Function, args.len()),
-            "Address" => (Head::Address(None), 0),
+            "Address" => {
+                self.mark(t.loc, name, Thing::BuiltinType(name));
+                (Head::Address(None), 0)
+            }
             _ => match built_in(name) {
-                Some(found) => found,
+                Some(found) => {
+                    self.mark(t.loc, name, Thing::BuiltinType(name));
+                    found
+                }
                 None => {
                     let find = |m: Ref<Module>| {
                         let alias = m.aliases.borrow().get(name).map(|a| (Err(*a), a.node.is_pub));

@@ -38,26 +38,73 @@ fn name_in_rust(module: &str, name: Str) -> Str {
 /// What makes a value has the name of a shape or type, and stands on its own like it.
 /// So does `panic`, which ends an actor as `return` ends a function.
 const SIGNATURES: &str = "
+## Ends this actor with a message that says why. A supervisor can start it again.
 extern fn panic[A](message: A)
+## A value that is there, where it could be missing: an `Option`.
 extern fn Some[A](value: A) Option[A]
+## Something worked, and this came out: a `Result`.
 extern fn Ok[A, B](value: A) Result[A, B]
+## Something failed, and this is why: a `Result`.
 extern fn Err[A, B](error: B) Result[A, B]
+## A number with exact decimals, for money, made from a text or a whole number.
 extern fn Decimal[A](number: A) Decimal
+## A whole number from 0 to 255. Crashes if it does not fit.
 extern fn U8[A](number: A) U8
+## A whole number from 0 to 65535. Crashes if it does not fit.
 extern fn U16[A](number: A) U16
+## A whole number from 0 to 4294967295. Crashes if it does not fit.
 extern fn U32[A](number: A) U32
+## A whole number from 0 to 18446744073709551615. Crashes if it does not fit.
 extern fn U64[A](number: A) U64
+## A whole number from -128 to 127. Crashes if it does not fit.
 extern fn I8[A](number: A) I8
+## A whole number from -32768 to 32767. Crashes if it does not fit.
 extern fn I16[A](number: A) I16
+## A whole number from -2147483648 to 2147483647. Crashes if it does not fit.
 extern fn I32[A](number: A) I32
+## A whole number from -9223372036854775808 to 9223372036854775807. Crashes if it does not fit.
 extern fn I64[A](number: A) I64
 ";
 
+/// The names that have no signature: types of the language, and two values.
+const WORDS: &[(&str, &str, &str)] = &[
+    ("None", "None: Option[A]", "Nothing is there: an `Option` without a value."),
+    ("infinity", "infinity: Infinity", "A time that never ends, for `time.sleep` and the limits of messages."),
+    ("Int", "type Int", "A whole number with 64 bits. Leaving that range is a crash."),
+    ("Float", "type Float", "A number with a decimal point, with 64 bits. It is not exact: use `Decimal` for money."),
+    ("Bool", "type Bool", "`true` or `false`."),
+    ("String", "type String", "A text in UTF-8. The module `strings` works on it."),
+    ("Unit", "type Unit", "What a function gives that gives nothing."),
+    ("File", "type File", "An open file, from `files.open`."),
+    ("List", "type List[A]", "Values of one type in a row. The module `lists` works on them."),
+    ("Map", "type Map[K, V]", "Values that are found by a key. The module `maps` works on them."),
+    ("Option", "type Option[A] = Some(A) | None", "A value that may be missing. The module `options` works on it."),
+    ("Result", "type Result[A, B] = Ok(A) | Err(B)", "What came out, or why it failed. The module `results` works on it."),
+    ("Address", "type Address[A]", "What leads to an actor: messages are sent to it."),
+];
+
+/// What is known about a name of the language itself.
+pub fn about(name: &str, is_type: bool) -> String {
+    let word = WORDS.iter().find(|w| w.0 == name).map(|w| w.2.to_string());
+    let above = |l: &str| {
+        let lines: Vec<&str> = SIGNATURES.lines().collect();
+        let i = lines.iter().position(|o| *o == l)?;
+        Some(lines[i - 1].trim_start_matches("## ").to_string())
+    };
+    let made = signature_of(name).and_then(above);
+    // `U8(1)` can crash, and the type cannot.
+    word.or(made.map(|m| if is_type { m.replace(" Crashes if it does not fit.", "").replace(", made from a text or a whole number", "") } else { m })).unwrap_or_default()
+}
+
+fn signature_of(name: &str) -> Option<&'static str> {
+    SIGNATURES.lines().find(|l| l.strip_prefix("extern fn ").and_then(|l| l.strip_prefix(name)).is_some_and(|l| l.starts_with(['(', '['])))
+}
+
 /// How one of them is used.
-pub fn shown(name: &str) -> String {
-    if name == "infinity" { return "infinity: Infinity".into() }
-    let own = |l: &&str| l.strip_prefix("extern fn ").and_then(|l| l.strip_prefix(name)).is_some_and(|l| l.starts_with(['(', '[']));
-    SIGNATURES.lines().find(own).map_or(name.into(), |l| l["extern ".len()..].into())
+pub fn shown(name: &str, is_type: bool) -> String {
+    if let Some(w) = WORDS.iter().find(|w| w.0 == name) { return w.1.into() }
+    if is_type { return format!("type {name}") }
+    signature_of(name).map_or(name.into(), |l| l["extern ".len()..].into())
 }
 
 #[derive(Clone)]

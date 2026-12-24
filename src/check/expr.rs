@@ -16,7 +16,10 @@ impl Checker {
             Syntax::Number(x) => Expr { loc, ty: self.number(x, loc), kind: Kind::Number(x.clone()) },
             Syntax::Text(s) => made(Head::Text, Kind::Text(s)),
             Syntax::Bool(b) => made(Head::Bool, Kind::Bool(*b)),
-            Syntax::None => Expr { loc, ty: of(Head::Option, vec![self.fresh()]), kind: Kind::Builtin("None", vec![]) },
+            Syntax::None => {
+                self.mark(loc, "None", Thing::Builtin("None"));
+                Expr { loc, ty: of(Head::Option, vec![self.fresh()]), kind: Kind::Builtin("None", vec![]) }
+            }
             Syntax::Template(parts) => {
                 let parts = parts.iter().map(|p| self.known(p)).collect();
                 made(Head::Text, Kind::Template(parts))

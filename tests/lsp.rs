@@ -242,6 +242,16 @@ fn offers_what_fits() {
     let list = e.offers("src/main.swr", 22, 8);
     assert!(["user", "users", "counter", "LIMIT", "main", "io", "panic", "Circle", "match"].iter().all(|n| has(&list, n)), "{list:?}");
     assert!(!has(&list, "total") && !has(&list, "swarm_is_here"));
+    // Nothing of a module can stand between the messages of a server, and this file is broken
+    // further down. What the module has is offered all the same.
+    let inside = MAIN.replace("  cast Add(n", "  lists.\n\n  cast Add(n");
+    for text in [inside.clone(), with("lists.").replace("Dot ->", "Dot = ->")] {
+        let line = text.lines().position(|l| l == "  lists.").unwrap() as u32;
+        e.change("src/main.swr", &text);
+        assert!(has(&e.offers("src/main.swr", line, 8), "map"));
+    }
+    e.change("src/main.swr", &inside.replace("lists.", "users."));
+    assert_eq!(e.offers("src/main.swr", 11, 8), ["User", "find"]);
     // Nothing fits after this, but the names of the file are known from before.
     e.change("src/main.swr", &with("x = = us"));
     assert!(has(&e.offers("src/main.swr", 22, 10), "main"));
@@ -356,5 +366,66 @@ fn knows_messages_of_functions() {
     assert_eq!(e.definition("a.swr", 8, 22), ("a.swr".into(), 2, 7));
     let list = e.offers("a.swr", 7, 23);
     assert!(list[0] == "Add" && !list.contains(&"Total".into()), "{list:?}");
+    e.leave();
+}
+
+/// Every name of the library says what it is for, on hover, in completions and in calls.
+#[test]
+fn explains_the_library() {
+    let mut e = Editor::new("library", &files());
+    e.open("src/main.swr");
+    let modules = ["actors", "assert", "files", "http", "io", "json", "lists", "maps", "math", "options", "results", "strings", "tcp", "time", "yaml"];
+    for m in modules {
+        let text = format!("import {m}\n\nfn main() do\n  {m}.\nend\n");
+        e.change("src/main.swr", &text.replace(&format!("  {m}.\n"), ""));
+        assert!(!e.hover("src/main.swr", 0, 8).trim_start_matches(&format!("module {m}")).is_empty(), "{m}");
+        e.change("src/main.swr", &text);
+        let list = e.at("completion", "src/main.swr", 3, m.len() as u32 + 3);
+        assert!(!list.as_array().unwrap().is_empty());
+        for o in list.as_array().unwrap() {
+            // The shapes of Json say it themselves.
+            assert!(o["documentation"]["value"].is_string() || o["kind"] == 20, "{m}: {o}");
+        }
+    }
+    let text = "import http\nimport tcp\n\nfn f(r: Request, s: Address[Socket], n: Option[Int]) U8 do\n  s ! Send(\"a\")\n  x = None\n  panic(r.path, x, n, Some(1))\nend\n";
+    e.change("src/main.swr", text);
+    for (line, col, want) in [(3, 9, "What somebody asks for."), (3, 22, "What leads to an actor"), (3, 31, "One connection."), (3, 42, "A value that may be missing"), (3, 49, "A whole number with 64"),
+        (3, 55, "A whole number from 0 to 255"), (4, 7, "Sends a text."), (5, 7, "Nothing is there"), (6, 3, "Ends this actor"), (6, 24, "A value that is there")] {
+        let shown = e.hover("src/main.swr", line, col);
+        assert!(shown.contains(want), "at {line}:{col}: {shown}");
+    }
+    e.leave();
+}
+
+#[test]
+fn shows_what_a_call_takes() {
+    let mut e = Editor::new("calls", &files());
+    e.open("src/main.swr");
+    let mut at = |line: &str| {
+        e.change("src/main.swr", &MAIN.replace("  sum = counter", &format!("  {line}\n  sum = counter")));
+        let help = e.at("signatureHelp", "src/main.swr", 22, 2 + line.encode_utf16().count() as u32);
+        let Some(n) = help["activeSignature"].as_u64() else { return "nothing".to_string() };
+        let one = &help["signatures"][n as usize];
+        let label = one["label"].as_str().unwrap();
+        let part = &one["parameters"][help["activeParameter"].as_u64().unwrap() as usize]["label"];
+        let part = part[0].as_u64().map_or("-", |a| &label[a as usize..part[1].as_u64().unwrap() as usize]);
+        format!("{label} | {part} | {}", one["documentation"]["value"].as_str().unwrap().lines().next().unwrap_or(""))
+    };
+    assert_eq!(at("lists.map("), "map[A, B](list: List[A], f: fn(A) B) List[B] | list: List[A] | Applies a function to every item.");
+    assert!(at("[1] |> lists.map(").contains("| f: fn(A) B |"));
+    assert!(at("io.print(1, 2, 3, ").starts_with("print(values, ...) | ... | Writes"));
+    assert_eq!(at("io.print(users.find(\"👋\", "), "find(name: String, age: Int) User | age: Int | Looks somebody up.");
+    assert!(at("counter |> actors.cast(").contains("| message |"));
+    assert!(at("counter ! Add(").starts_with("cast Add(n: Int) | n: Int |"));
+    assert!(at("spawn Counter(").starts_with("server Counter(first: Int) | first: Int |"));
+    assert!(at("x = Circle(").starts_with("Circle(radius: Float) | radius: Float |"));
+    assert!(at("panic(").ends_with("Ends this actor with a message that says why. A supervisor can start it again."));
+    assert_eq!(at("x = ("), "nothing");
+    e.leave();
+    // A file that never could be read knows the library anyway.
+    let mut e = Editor::new("calls-broken", &[("a.swr", "import b\nfn main() do\n  io.print(b.f("), ("packages/b/b.swr", "pub fn f(n: Int) Int, do: n\n")]);
+    e.open("a.swr");
+    assert_eq!(e.at("signatureHelp", "a.swr", 2, 11)["signatures"][0]["label"], "print(values, ...)");
+    assert_eq!(e.at("signatureHelp", "a.swr", 2, 15)["signatures"][0]["label"], "f(n: Int) Int");
     e.leave();
 }

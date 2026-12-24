@@ -1,3 +1,5 @@
+# Files with text in them. What an actor opens is closed when it ends.
+
 ## Opens a file.
 pub extern fn open(path: String) Result[File, String]
 

@@ -11,6 +11,7 @@ pub enum Thing {
     Global(Ref<Global>, Ref<Module>),
     Func(Ref<Func>),
     Builtin(Str),
+    BuiltinType(Str),
     Type(Ref<TypeDef>),
     Alias(Ref<Alias>),
     Shape(Ref<Shape>),
@@ -76,7 +77,8 @@ impl Thing {
             Thing::Func(f) if f.in_rust == Some("ask") => "fn call(to: Address[A], message, limit?) reply".into(),
             Thing::Func(f) if f.of.is_some() => format!("fn {}", signature(f).replacen("[Self: ", "\0", 1).split_once('\0').map_or_else(|| signature(f), |(name, rest)| format!("{name}{}", rest.split_once(']').unwrap().1))),
             Thing::Func(f) => format!("fn {}", signature(f)),
-            Thing::Builtin(name) => builtins::shown(name),
+            Thing::Builtin(name) => builtins::shown(name, false),
+            Thing::BuiltinType(name) => builtins::shown(name, true),
             Thing::Type(d) => {
                 let (name, types) = (d.name, in_brackets(&d.params));
                 match (d.shapes.all(), d.form) {
@@ -101,6 +103,21 @@ impl Thing {
         }
     }
 
+    /// The comment that describes it.
+    pub fn about(&self, used_in: Ref<Module>) -> String {
+        match self {
+            Thing::Builtin(name) => builtins::about(name, false),
+            Thing::BuiltinType(name) => builtins::about(name, true),
+            Thing::Module(m) => m.about(),
+            // Only the first of several versions has the comment.
+            Thing::Func(f) if f.of.is_none() => {
+                let all = f.module.funcs.borrow().get(f.name).cloned().unwrap_or_default();
+                all.iter().filter_map(|f| Some(f.module.comment(f.module.place(f.loc, f.name)?))).find(|a| !a.is_empty()).unwrap_or_default()
+            }
+            _ => self.declared(used_in).and_then(|(m, loc, name)| Some(m.comment(m.place(loc, name)?))).unwrap_or_default(),
+        }
+    }
+
     /// Where it is declared: the module, a place shortly before the name, and the name.
     /// Variables and state are in the module they are used in.
     pub fn declared(&self, used_in: Ref<Module>) -> Option<(Ref<Module>, Loc, Str)> {
@@ -109,7 +126,7 @@ impl Thing {
             Thing::State(s) => (used_in, s.loc, s.name),
             Thing::Global(g, m) => (*m, g.loc, g.name),
             Thing::Func(f) => (f.module, f.loc, f.name),
-            Thing::Builtin(_) => return None,
+            Thing::Builtin(_) | Thing::BuiltinType(_) => return None,
             Thing::Type(d) => (d.module, d.loc, d.name),
             Thing::Alias(a) => (a.module, a.loc, a.node.name),
             Thing::Shape(s) => (s.def.module, s.def.loc, s.name),
@@ -145,10 +162,17 @@ impl Module {
         None
     }
 
+    /// The comment at the top of the file, if an empty line follows.
+    pub fn about(&self) -> String {
+        let lines: Vec<&str> = self.code.lines().take_while(|l| l.starts_with('#') && !l.starts_with("##")).collect();
+        if !self.code.lines().nth(lines.len()).is_some_and(|l| l.trim().is_empty()) { return String::new() }
+        lines.iter().map(|l| l[1..].strip_prefix(' ').unwrap_or(&l[1..])).collect::<Vec<_>>().join("\n")
+    }
+
     /// The lines that start with `##` right above a declaration.
     pub fn comment(&self, loc: Loc) -> String {
         let above: Vec<&str> = self.code.split('\n').take((loc.line as usize).saturating_sub(1)).collect();
-        let lines: Vec<&str> = above.iter().rev().map_while(|l| l.strip_prefix("##")).map(|l| l.strip_prefix(' ').unwrap_or(l)).collect();
+        let lines: Vec<&str> = above.iter().rev().map_while(|l| l.trim_start().strip_prefix("##")).map(|l| l.strip_prefix(' ').unwrap_or(l)).collect();
         lines.into_iter().rev().collect::<Vec<_>>().join("\n")
     }
 }

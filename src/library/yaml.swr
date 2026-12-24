@@ -1,3 +1,5 @@
+# Data as text in YAML 1.2. It gives the same `Json` as the module `json`.
+
 ## Reads a text in YAML 1.2. The error says where the mistake is.
 pub extern fn parse(text: String) Result[Json, String]
 

@@ -1,3 +1,5 @@
+# What a test expects. A test that crashes has failed.
+
 ## Crashes if it is false.
 pub extern fn is_true(ok: Bool)
 

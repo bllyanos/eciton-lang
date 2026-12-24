@@ -1,3 +1,5 @@
+# Values that are found by a key. A map never changes: `put` gives a new one.
+
 ## A map made from a list of pairs.
 pub fn from[K, V](pairs: List[(K, V)]) Map[K, V], do: add_from(pairs, 0, {})
 

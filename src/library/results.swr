@@ -1,3 +1,5 @@
+# What can fail: `Ok(value)` or `Err(error)`. `?` leaves a function with the error.
+
 ## Whether it worked.
 pub fn is_ok[A, B](result: Result[A, B]) Bool
 pub fn is_ok(Ok(_)), do: true

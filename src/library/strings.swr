@@ -1,3 +1,5 @@
+# Text. It never changes: every function gives a new one.
+
 ## Any value as text.
 pub extern fn from[A](value: A) String
 

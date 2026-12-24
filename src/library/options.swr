@@ -1,3 +1,5 @@
+# Values that may be missing: `Some(value)` or `None`. `?` leaves a function with `None`.
+
 ## Whether there is a value.
 pub fn is_some[A](option: Option[A]) Bool
 pub fn is_some(Some(_)), do: true

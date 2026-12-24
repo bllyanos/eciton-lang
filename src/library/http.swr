@@ -1,3 +1,6 @@
+# Web pages: a server that answers requests, and fetching a page.
+# `http.serve(8080, answer)` is all that a small server needs.
+
 ## What somebody asks for. `path` has the parts of the address, so `/users/7` is
 ## `["users", "7"]` and `/` is `[]`. The names of the headers are in small letters. If a
 ## name is in the query twice, the last one counts.

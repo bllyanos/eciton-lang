@@ -4,7 +4,7 @@
 //! program happens in a copy of this process (`apart`), which ends right after. If
 //! something goes wrong in there, the editor only misses one answer.
 
-use crate::check::{self, Look, Project, Thing, HERE};
+use crate::check::{self, Look, Module, Project, Ref, Thing, HERE};
 use crate::syntax::{self, Kind, Loc, Str};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -195,6 +195,7 @@ impl Server {
                     "definitionProvider": true,
                     "documentSymbolProvider": true,
                     "codeActionProvider": { "codeActionKinds": ["quickfix", ADD_ALL] },
+                    "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
                     "completionProvider": { "triggerCharacters": ["."] },
                 },
                 "serverInfo": { "name": "swarm" },
@@ -234,6 +235,7 @@ impl Server {
                 self.docs.get(&path_of(uri()?)?)?.known["symbols"].clone()
             }
             "textDocument/codeAction" => self.actions(params).unwrap_or_default().into(),
+            "textDocument/signatureHelp" => self.signatures(params).unwrap_or_default(),
             "textDocument/completion" => self.complete(params).unwrap_or_default(),
             _ => return None,
         })
@@ -309,6 +311,42 @@ impl Server {
         is_same.then(|| m.clone())
     }
 
+    /// What the call around the cursor takes, and which argument the cursor is at.
+    fn signatures(&mut self, params: &Value) -> Option<Value> {
+        self.refresh();
+        let (path, line, col) = at(params)?;
+        let doc = self.docs.get(&path)?;
+        let lines: Vec<&str> = doc.text.split('\n').collect();
+        let first = (line as usize).saturating_sub(30);
+        let before = lines.get(first..line as usize)?.iter().map(|l| format!("{l}\n")).collect::<String>() + split(lines.get(line as usize)?, col).0;
+        let (name, mut index) = call_around(&before)?;
+        let mut known = doc.known["calls"].clone();
+        if known.is_null() {
+            // The file could never be read. Maybe it can be without this line, and if not,
+            // what it imports can be.
+            let mut open: HashMap<PathBuf, String> = self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
+            let without = lines.iter().enumerate().map(|(i, l)| if i == line as usize { "" } else { l }).collect::<Vec<_>>().join("\n");
+            for text in [without, import_lines(&doc.text)] {
+                open.insert(path.clone(), text);
+                known = apart(|| look(&path, &open))?["calls"].take();
+                if !known.is_null() { break }
+            }
+        }
+        let all = known[&name.0].as_array()?;
+        index += name.1 as usize;
+        let mut signatures = vec![];
+        for one in all {
+            let label = one["label"].as_str()?;
+            let parts: Vec<Value> = parameters(label).into_iter().map(|(from, to)| json!({ "label": [width(&label[..from]), width(&label[..to])] })).collect();
+            signatures.push(json!({ "label": label, "documentation": { "kind": "markdown", "value": one["about"] }, "parameters": parts }));
+        }
+        let count = |s: &Value| s["parameters"].as_array().map_or(0, Vec::len);
+        let active = signatures.iter().position(|s| count(s) > index).unwrap_or(signatures.len() - 1);
+        // The last one of `print` stands for many.
+        let index = if name.0 == "io.print" { index.min(1) } else { index };
+        Some(json!({ "signatures": signatures, "activeSignature": active, "activeParameter": index }))
+    }
+
     fn complete(&mut self, params: &Value) -> Option<Value> {
         self.refresh();
         let (path, line, col) = at(params)?;
@@ -324,9 +362,19 @@ impl Server {
         let tries = HERE.iter().map(|name| format!("{start}{name}{after}")).collect::<Vec<_>>();
         let is_member = start.trim_end().ends_with('.') && !start.trim_end().ends_with("..");
         let mut open: HashMap<PathBuf, String> = self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
+        let mut texts = vec![];
         for i in if is_upper { [1, 0] } else { [0, 1] } {
             lines[line as usize] = tries[i].clone();
-            open.insert(path.clone(), lines.join("\n"));
+            texts.push(lines.join("\n"));
+        }
+        if is_member && !module.is_empty() {
+            // The file may be broken somewhere else, or nothing can stand here. What a
+            // module has does not depend on that.
+            let imports = import_lines(&doc.text);
+            texts.push(format!("{imports}fn main() do\n  {module}.{}\nend\n", HERE[0]));
+        }
+        for text in texts {
+            open.insert(path.clone(), text);
             let Some(mut found) = apart(|| offers(&path, &open)) else { continue };
             let Value::Array(mut list) = found["list"].take() else { continue };
             if list.is_empty() { continue }
@@ -355,6 +403,10 @@ impl Server {
 /// Adds every import that a file needs. Editors can do this when a file is saved.
 const ADD_ALL: &str = "source.addMissingImports";
 
+fn import_lines(text: &str) -> String {
+    text.lines().filter(|l| l.starts_with("import ")).map(|l| format!("{l}\n")).collect()
+}
+
 fn imports(text: &str, name: &str) -> bool {
     text.lines().any(|l| l.strip_prefix("import ").is_some_and(|l| l.trim() == name))
 }
@@ -380,6 +432,99 @@ fn import_edit(text: &str, names: &[&str]) -> Value {
     };
     let place = json!({ "line": at, "character": 0 });
     json!({ "range": { "start": place, "end": place }, "newText": new })
+}
+
+// ---- calls
+
+/// The call that is still open at the end of a text: its name, whether `|>` hands it
+/// the first argument, and how many commas there are.
+fn call_around(text: &str) -> Option<((String, bool), usize)> {
+    let mut open: Vec<(usize, usize)> = vec![]; // where a bracket stands, and the commas since
+    let mut quotes: Vec<&str> = vec![]; // `"` or `"""`, for each text around a `#{`
+    let mut in_text = false;
+    let mut i = 0;
+    while let Some(c) = text[i..].chars().next() {
+        let rest = &text[i..];
+        i += c.len_utf8();
+        if in_text {
+            let end = quotes.last()?;
+            if c == '\\' { i += text[i..].chars().next().map_or(0, char::len_utf8) }
+            else if rest.starts_with("#{") {
+                open.push((i, 0));
+                i += 1;
+                in_text = false;
+            } else if rest.starts_with(end) {
+                i += end.len() - 1;
+                quotes.pop();
+                in_text = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                quotes.push(if rest.starts_with("\"\"\"") { "\"\"\"" } else { "\"" });
+                i += quotes.last()?.len() - 1;
+                in_text = true;
+            }
+            '#' => i += rest.find('\n').unwrap_or(rest.len()) - 1,
+            '(' | '[' | '{' => open.push((i - 1, 0)),
+            ')' | ']' => { open.pop(); }
+            // That can be the end of a value inside a text.
+            '}' => if open.pop().is_some_and(|(at, _)| text[..at].ends_with('#')) { in_text = !quotes.is_empty() },
+            ',' => if let Some(last) = open.last_mut() { last.1 += 1 },
+            _ => {}
+        }
+    }
+    if in_text { return None }
+    let (at, commas) = *open.last()?;
+    if !text[at..].starts_with('(') { return None }
+    let start = text[..at].trim_end_matches(|c| is_part(c) || c == '.');
+    let name = &text[start.len()..at];
+    // A declaration names what it takes itself.
+    let word = start.trim_end().rsplit(|c| !is_part(c)).next()?;
+    if name.is_empty() || ["fn", "cast", "call", "server", "supervisor"].contains(&word) { return None }
+    Some(((name.into(), start.trim_end().ends_with("|>")), commas))
+}
+
+/// Where the parameters stand in `name[A](one: Int, two: fn(Int) Int) Int`.
+fn parameters(label: &str) -> Vec<(usize, usize)> {
+    let mut depth = 0;
+    let mut out = vec![];
+    let mut start = 0;
+    for (i, c) in label.char_indices() {
+        match c {
+            '(' if depth == 0 => {
+                depth = 1;
+                start = i + 1;
+            }
+            // The brackets behind the name are not the ones that are looked for.
+            '[' if depth == 0 => depth = -1,
+            ']' if depth == -1 => depth = 0,
+            '(' | '[' if depth > 0 => depth += 1,
+            ')' | ']' if depth > 1 => depth -= 1,
+            ',' | ')' if depth == 1 => {
+                if i > start { out.push((start, i)) }
+                start = i + 2;
+                if c == ')' { return out }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn finds_the_call_around() {
+    let of = |text: &str| call_around(text).map(|((name, is_step), n)| format!("{name} {is_step} {n}"));
+    let cases = [
+        ("lists.map(", Some("lists.map false 0")), ("x |> lists.map(", Some("lists.map true 0")), ("f(1, [2, 3], g(4, 5), ", Some("f false 3")),
+        ("f(g(1, ", Some("g false 1")), ("f(1)", None), ("f([1, ", None), ("f(\"a(, #{g(1, \"b\", ", Some("g false 2")), ("f(\"a(, #{g(1)}, \", ", Some("f false 1")),
+        ("f(\"a, ", None), ("f(\"\"\"a \"b\", \"\"\", ", Some("f false 1")), ("f(1, # g(\n 2, ", Some("f false 2")), ("fn f(a: Int, ", None), ("  cast Add(", None), ("f({\"a\": 1}, ", Some("f false 1")),
+    ];
+    for (text, want) in cases { assert_eq!(of(text).as_deref(), want, "{text}") }
+    let of = |label: &str| parameters(label).into_iter().map(|(a, b)| label[a..b].to_string()).collect::<Vec<_>>();
+    assert_eq!(of("f[A: X, B](a: Map[A, B], f: fn(A, B) A) (A, B)"), ["a: Map[A, B]", "f: fn(A, B) A"]);
+    assert_eq!(of("f() Int"), Vec::<String>::new());
 }
 
 fn publish(uri: &str, list: &[Value]) {
@@ -411,26 +556,31 @@ fn kind_of(thing: &Thing) -> u32 {
         Thing::Module(_) => 9,
         Thing::Shape(_) => 20,
         Thing::Global(..) => 21,
-        Thing::Type(_) | Thing::Alias(_) | Thing::Registry(_) => 22,
+        Thing::BuiltinType(_) | Thing::Type(_) | Thing::Alias(_) | Thing::Registry(_) => 22,
         Thing::Handler(_) => 23,
     }
 }
 
-fn offered(list: &[(Str, Thing)]) -> Vec<Value> {
+fn offered(list: &[(Str, Thing)], m: Option<Ref<Module>>) -> Vec<Value> {
     let mut seen = HashSet::new();
     let mut out: Vec<Value> = vec![];
     // Names of the innermost block come last, and hide others.
     for (name, thing) in list.iter().rev().filter(|(n, _)| !HERE.contains(n)) {
-        if seen.insert(*name) { out.push(json!({ "label": name, "kind": kind_of(thing), "detail": thing.show() })) }
+        if !seen.insert(*name) { continue }
+        let mut item = json!({ "label": name, "kind": kind_of(thing), "detail": thing.show() });
+        if let Some(about) = m.map(|m| thing.about(m)).filter(|a| !a.is_empty()) { item["documentation"] = json!({ "kind": "markdown", "value": about }) }
+        out.push(item);
     }
     out.sort_by(|a, b| a["label"].as_str().cmp(&b["label"].as_str()));
     out
 }
 
 fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
-    let Look { errors, offers, .. } = check::look(&project(path, open));
+    let p = project(path, open);
+    let Look { errors, offers, modules, .. } = check::look(&p);
+    let own = modules.iter().copied().find(|m| Some(m.file) == p.main.as_deref().or(p.tests.first().map(String::as_str)));
     let lacks: Vec<&str> = errors.iter().filter_map(|e| check::missing_import(&e.error.message)).collect();
-    json!({ "list": offered(&offers), "lacks": lacks })
+    json!({ "list": offered(&offers, own), "lacks": lacks })
 }
 
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
@@ -449,14 +599,42 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
         let place = m.place(k.loc, k.name)?;
         if !seen.insert(place) { return None }
         let declared = k.thing.declared(m).and_then(|(m, loc, name)| Some((m, m.place(loc, name)?, name)));
-        let about = declared.map_or(String::new(), |(m, place, _)| if let Thing::Module(_) = k.thing { String::new() } else { m.comment(place) });
         let declared = declared.filter(|d| !d.0.is_library).map(|(m, place, name)| json!({ "uri": uri(m.file), "range": range(place, width(name)) }));
-        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": about, "declared": declared }))
+        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": k.thing.about(m), "declared": declared }))
     }).collect();
     let mut names = vec![];
     for (name, all) in m.funcs.borrow().iter() { names.push((*name, Thing::Func(all[0]))) }
     for (name, t) in m.types.borrow().iter() { names.push((*name, Thing::Type(*t))) }
-    json!({ "problems": problems, "is_read": true, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names) })
+    json!({ "problems": problems, "is_read": true, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names, Some(m)), "calls": calls(m, &modules) })
+}
+
+/// Everything that can be called in a file, by how it is written there. A name can have
+/// several, like the versions of a function with other numbers of arguments.
+fn calls(m: Ref<Module>, modules: &[Ref<Module>]) -> Value {
+    let mut all: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut add = |name: String, thing: Thing| {
+        let show = thing.show();
+        let label = show.lines().next().unwrap_or("");
+        let label = label.strip_prefix("fn ").unwrap_or(label);
+        if label.contains('(') { all.entry(name).or_default().push(json!({ "label": label, "about": thing.about(m) })) }
+    };
+    for name in ["panic", "Some", "Ok", "Err", "Decimal", "U8", "U16", "U32", "U64", "I8", "I16", "I32", "I64"] { add(name.into(), Thing::Builtin(name)) }
+    let near = |o: &Ref<Module>| *o == m || o.is_library || m.imports.borrow().values().any(|i| i == o);
+    for o in modules.iter().filter(|o| near(o)) {
+        let is_seen = |is_pub: bool| is_pub || *o == m;
+        let full = |name: &str| if *o == m { name.to_string() } else { format!("{}.{name}", o.name) };
+        for f in o.all_funcs.borrow().iter().filter(|f| is_seen(f.is_pub)) { add(full(f.name), Thing::Func(*f)) }
+        for t in o.traits.borrow().values().filter(|t| is_seen(t.is_pub)) { for f in t.funcs() { add(format!("{}.{}", t.name, f.name), Thing::Func(f)) } }
+        for s in o.shapes.borrow().values().filter(|s| is_seen(s.def.is_pub)) {
+            add(s.name.into(), Thing::Shape(*s));
+            if *o != m { add(full(s.name), Thing::Shape(*s)) }
+        }
+        for a in o.all_actors.borrow().iter().filter(|a| is_seen(a.is_pub)) {
+            add(a.name.into(), Thing::Actor(*a));
+            for h in a.handlers.all().iter().filter(|h| !h.is_news) { add(h.func.name.into(), Thing::Handler(*h)) }
+        }
+    }
+    json!(all)
 }
 
 /// What a file declares, for the outline of an editor.

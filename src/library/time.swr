@@ -1,5 +1,7 @@
-## `infinity`, a time that never ends, is here as well. No type can be written for
-## it, so the checker knows it by name.
+# Waiting. All times are in milliseconds.
+
+# `infinity`, a time that never ends, is here as well. No type can be written for
+# it, so the checker knows it by name.
 
 ## Waits this many milliseconds, or forever with `time.infinity`.
 pub extern fn sleep(ms: Int)

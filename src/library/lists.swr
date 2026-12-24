@@ -1,5 +1,7 @@
-## What calls a function of the program is written in swarm, so it takes turns and can
-## crash like the rest. Lists grow in place as long as nobody else holds them.
+# Values in a row. A list never changes: every function gives a new one.
+
+# What calls a function of the program is written in swarm, so it takes turns and can
+# crash like the rest. Lists grow in place as long as nobody else holds them.
 
 ## How many items there are.
 pub extern fn length[A](list: List[A]) Int

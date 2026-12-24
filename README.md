@@ -150,6 +150,32 @@ urls |> tasks.map(http.get)            # all at once: Ok([...]) in the same orde
 
 `examples/tasks.swr` shows all of it.
 
+### Making values
+
+A struct always has the names of its fields. A shape of a type can go without them, like a
+message to an actor:
+
+```swarm
+struct User do
+  name: String
+  age: Int
+end
+
+type Shape =
+  | Rect(width: Int, height: Int)
+  | Dot
+
+ada = User(name: "ada", age: 36)
+wide = Rect(3, 4)
+same = Rect(width: 3, height: 4)
+
+fn area(shape: Shape) Int
+fn area(Rect(w, h)), do: w * h
+fn area(Dot), do: 0
+```
+
+With names the order does not matter, and nobody mixes up two fields of the same type.
+
 ### Looking at values
 
 `io.inspect` writes a value as it is made in a program, and gives it back. So it can stand in

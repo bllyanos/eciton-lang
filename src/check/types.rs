@@ -202,6 +202,11 @@ impl Shape {
     pub fn field(&self, name: &str) -> Option<usize> {
         self.fields.iter().position(|f| f.name == name)
     }
+
+    /// Whether its fields can go without their names, as in a message. Those of a struct cannot.
+    pub fn goes_in_order(&self) -> bool {
+        !self.def.is_struct()
+    }
 }
 
 pub struct Field {

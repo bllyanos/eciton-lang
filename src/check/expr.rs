@@ -539,7 +539,7 @@ impl Checker {
         if syntax::is_upper(name) {
             match self.shape_in(m, name, loc) {
                 Ok(Some(s)) if s.fields.is_empty() => return self.make(s, vec![], loc, want),
-                Ok(Some(s)) if s.def.is_new() => return self.as_function(1, loc, want, |c, args| c.make(s, args, loc, None)),
+                Ok(Some(s)) if s.def.is_new() || s.goes_in_order() => return self.as_function(s.fields.len(), loc, want, |c, args| c.make(s, args, loc, None)),
                 Ok(Some(s)) => return self.report(loc, format!("`{name}` is made by name, like `{}`", pattern::like(s, "..."))),
                 Err(e) => return e,
                 Ok(None) => {}

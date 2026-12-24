@@ -106,6 +106,14 @@ impl Checker {
             }
             return made(vec![self.pattern(&args[0], part(0))]);
         }
+        if !args.is_empty() && fields.is_empty() && !open && shape.goes_in_order() {
+            if args.len() != shape.fields.len() {
+                self.report(loc, format!("`{name}` has {} field{}, got {}. Write `_` for one that does not matter, or `{name}(..)` for all of them", shape.fields.len(), if shape.fields.len() == 1 { "" } else { "s" }, args.len()));
+                p.each_name(&mut |name, loc| self.introduce(name, invalid(), loc).used.set(true));
+                return Pattern::Any;
+            }
+            return made(args.iter().enumerate().map(|(i, p)| self.pattern(p, part(i))).collect());
+        }
         if !args.is_empty() {
             self.report(loc, format!("`{name}` is taken apart by name, like `{}`", like(shape, "_")));
             return Pattern::Any;

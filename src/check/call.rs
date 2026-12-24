@@ -191,17 +191,19 @@ impl Checker {
     pub fn make(&mut self, shape: Ref<Shape>, args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
         self.mark(loc, shape.name, Thing::Shape(shape));
         let def = shape.def;
-        if !def.is_new() && !shape.fields.is_empty() && (!args.is_empty() || shape.fields.iter().any(|f| f.node.is_none())) {
+        if !def.is_new() && (args.is_empty() || !shape.goes_in_order()) && !shape.fields.is_empty() && (!args.is_empty() || shape.fields.iter().any(|f| f.node.is_none())) {
             self.drop_args(args);
             return self.report(loc, format!("the fields of `{}` are given by name, like `{}`", shape.name, pattern::like(shape, "...")));
         }
         let types = self.types_for(def, want);
         let ty = of(Head::Def(def), types.clone());
         if !def.is_new() && args.is_empty() { return self.with_defaults(shape, vec![], ty, loc) }
-        let names: Vec<Str> = shape.fields.iter().map(|f| f.name).collect();
-        let wants: Vec<Ty> = shape.fields.iter().map(|f| f.ty.fill(&def.params, &types)).collect();
+        // Fields at the end that have a default can be left out.
+        let given = if args.len() < shape.fields.len() && shape.fields[args.len()..].iter().all(|f| f.node.is_some()) { args.len() } else { shape.fields.len() };
+        let names: Vec<Str> = shape.fields[..given].iter().map(|f| f.name).collect();
+        let wants: Vec<Ty> = shape.fields[..given].iter().map(|f| f.ty.fill(&def.params, &types)).collect();
         let Some(args) = self.args(shape.name, &names, &wants, args, loc) else { return self.nothing(loc) };
-        Expr { loc, ty, kind: Kind::Make(shape, args.into_iter().map(Some).enumerate().collect()) }
+        self.with_defaults(shape, args.into_iter().map(Some).enumerate().collect(), ty, loc)
     }
 
     fn with_defaults(&mut self, shape: Ref<Shape>, mut parts: Vec<(usize, Option<Expr>)>, ty: Ty, loc: Loc) -> Expr {

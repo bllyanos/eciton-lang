@@ -391,3 +391,24 @@ fn checks_annotations() {
     let found = mistakes("notes-open", "match json.read(\"1\") do\n Ok(_) -> io.print(1)\n Err(e) -> io.print(e)\n end");
     assert!(found.len() == 1 && found[0].error.message.starts_with("nothing says what to read here"), "{found:?}");
 }
+
+#[test]
+fn makes_shapes_in_order() {
+    let start = "type Shape =\n | Rect(w: Int, h: Int = 1)\n | Dot\nstruct One do\n x: Int\nend\n";
+    let cases = [
+        ("io.print(Rect(3, 4), Rect(3), Rect(h: 1, w: 2), [1] |> lists.map(w -> Rect(w)), 3 |> Rect(4))", ""),
+        ("match Rect(1, 2) do\n Rect(0, _) -> io.print(1)\n Rect(w, h) -> io.print(w, h)\n Dot -> io.print(0)\n end", ""),
+        ("match Rect(1, 2) do\n Rect(0, h) -> io.print(h)\n Dot -> io.print(0)\n end", "match is not exhaustive"),
+        ("match Rect(1, 2) do\n Rect(_) -> io.print(1)\n Dot -> io.print(0)\n end", "`Rect` has 2 fields, got 1"),
+        ("io.print(Rect())", "the fields of `Rect` are given by name"),
+        ("io.print(Rect(1, 2, 3))", "`Rect` takes 2 arguments, got 3"),
+        ("io.print(Rect(1, h: 2))", "the fields of `Rect` are given by name"),
+        ("io.print(One(1))", "the fields of `One` are given by name, like `One(x: ...)`"),
+        ("One(x) = One(x: 1)\n io.print(1)", "`One` is taken apart by name"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("order-{i}"), &format!("{start}fn main() do\n {code}\nend\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.iter().any(|f| f.error.message.starts_with(want)) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}

@@ -751,7 +751,7 @@ impl Parser {
             handlers.push(Handler { f });
         }
         self.close(opener)?;
-        let handlers = join_versions(handlers, |h| Some(&h.f), |_, f| Handler { f }, false)?;
+        let handlers = join_versions(handlers, |h| Some(&h.f), |_, f| Handler { f }, true)?;
         Ok(node(t.loc, Kind::Server(Server { name, is_pub, params, state, handlers })))
     }
 

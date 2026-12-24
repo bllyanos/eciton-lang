@@ -40,6 +40,9 @@ server Library do
   on Largest[A: Ord](a: A, b: A) A, do: if a > b do a else b end
   on Later[A](value: A) List[A], do: delegate [value, value]
   on Asked() Int, do: asked
+
+  # With another number of values it is another message.
+  on Largest[A](a: A) A, do: a
 end
 
 fn ask(shelf: Address[Shelf]) (Float, String) do
@@ -55,6 +58,7 @@ fn main() do
   slow = spawn Asker(reports)
   quick = spawn Asker(reports)
   cast Get(3) on slow
+  time.sleep(2)
   cast Get(1) on quick
   time.sleep(5)
   io.print("started", call Started on reports)
@@ -69,7 +73,7 @@ fn main() do
   library = spawn Library()
   io.print(call First([3, 4], 0) on library, call First(["a"], "b") on library, ask(library))
   io.print(call Largest("a", "b") on library, call Largest(2, 1) on library, call Later((1, "x")) on library)
-  io.print(call Asked on library)
+  io.print(call Asked on library, call Largest(9) on library)
 
   cast Broken() on reports
   time.sleep(5)

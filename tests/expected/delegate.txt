@@ -7,10 +7,10 @@ log: hello
 log: bye
 3 a (1.5, "map")
 b 2 [(1, "x"), (1, "x")]
-4
+4 9
 still here 2
 --- errors
 [Reports.Broken crashed: no paper. Stopped] delegate.swr:18
 [Reports.Broken crashed: no paper. Stopped] delegate.swr:18
 main crashed: Reports.Broken crashed while answering: no paper
-  at delegate.swr:77
+  at delegate.swr:81

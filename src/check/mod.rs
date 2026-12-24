@@ -530,7 +530,7 @@ impl Checker {
         for h in &s.handlers {
             let is_down = h.f.name == "Down";
             // The servers of the library keep to themselves how they work inside.
-            let is_news = is_down || self.m.is_library && ["Ready", "Look"].contains(&h.f.name);
+            let is_news = is_down || self.m.is_library && ["Ready", "Look", "Begin", "Finish", "Leave"].contains(&h.f.name);
             let func = if is_down {
                 if h.f.ret.is_some() || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
                     self.report(h.f.loc, "news about an actor arrive as `on Down(who, reason)`, without types");
@@ -542,7 +542,7 @@ impl Checker {
             } else {
                 self.signature(&h.f)
             };
-            if handlers.iter().any(|o| o.func.name == func.name) {
+            if handlers.iter().any(|o| o.func.is_same_message(&func)) {
                 self.report(h.f.loc, format!("{} handles {} twice", a.name, func.name));
                 continue;
             }
@@ -560,7 +560,7 @@ impl Checker {
                 self.report(h.f.loc, "Down comes from `monitor`, so no protocol lists it");
                 continue;
             }
-            if messages.iter().any(|o| o.func.name == h.f.name) {
+            if messages.iter().any(|o| o.func.name == h.f.name && o.func.params.len() == h.f.params.len()) {
                 self.report(h.f.loc, format!("{} lists {} twice", a.name, h.f.name));
                 continue;
             }

@@ -444,11 +444,11 @@ end
 
 fn work() Result[Unit, String] do
   db = sqlite.open("app.db")?
-  sqlite.run(db, "create table if not exists users (id integer primary key, name text, age integer)")?
-  sqlite.run(db, "insert into users (name, age) values (?, ?)", ("ada", 36))?
+  call Run("create table if not exists users (id integer primary key, name text, age integer)") on db?
+  call Run("insert into users (name, age) values (?, ?)", ("ada", 36)) on db?
 
-  adults: List[User] = sqlite.query(db, "select * from users where age >= ?", 18)?
-  count: Option[Int] = sqlite.first(db, "select count(*) from users")?
+  adults: List[User] = call Query("select * from users where age >= ?", 18) on db?
+  count: Option[Int] = call First("select count(*) from users") on db?
   Ok(io.print(adults, count))
 end
 ```
@@ -464,18 +464,29 @@ end
   a crash nothing has happened, and other actors never see it half done:
 
   ```swarm
-  sqlite.transaction(db, () -> do
-    sqlite.run(db, "update accounts set sum = sum - ? where id = ?", (10, from))?
-    sqlite.run(db, "update accounts set sum = sum + ? where id = ?", (10, to))
+  sqlite.transaction(db, tx -> do
+    call Run("update accounts set sum = sum - ? where id = ?", (10, from)) on tx?
+    call Run("update accounts set sum = sum + ? where id = ?", (10, to)) on tx
   end)
   ```
 
-  A transaction inside of another one can fail on its own.
-- **Any actor can use a database**, one after the other. It has a thread of its own, so nobody
-  else has to wait while it works, and it closes when the actor that opened it ends. A server
-  that opens it in its state is a good place.
-- `":memory:"` is a database without a file. Every write on its own waits for the disk, so many
-  of them belong in one transaction. `pragma journal_mode = wal` makes them faster too.
+  Only what is sent to `tx` belongs to it. A `cast` to `tx` that fails makes the whole
+  transaction fail, as nobody else would hear of it. `sqlite.transaction(tx, ...)` is one inside
+  of another, which can fail on its own.
+- **A database is an actor**, and only hands the work on. A process of its own does every
+  statement, so one that crashes or takes long holds up nobody else. Any actor can use the
+  address. The database closes when the actor that opened it ends, so a server that opens it in
+  its state is a good place. `call Close on db` does it earlier.
+- **One connection writes, and up to four read at the same time.** Whoever reads does not wait
+  for whoever writes. What one actor sends is done in its order, so it always sees what it has
+  written, also with `cast Run(...) on db`.
+- **Who waits too long gets an `Err`.** If it is not the turn of a statement a little before its
+  `call` would give up, it is not done at all, and the `Err` says so. `call ... on db within 60_000`
+  waits longer.
+- A file is opened with `journal_mode = wal` and `synchronous = normal`: after a power cut the
+  last changes can be missing, but the file is fine. `call Run("pragma synchronous = full") on db`
+  waits for the disk each time. While it is open, two more files lie next to it.
+- `":memory:"` is a database without a file, with a single connection.
 
 SQLite itself is part of `swarm`, so there is nothing to install. `examples/todo.swr` is a small
 program with it.

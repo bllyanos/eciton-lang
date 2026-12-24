@@ -56,7 +56,9 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Module `validations`: rules as annotations (`Min`, `Max`, `Email`, `Url`), with numbers from a function, and every mistake at once
 - [x] `delegate work(n)`: another process works out the reply, and the server goes on
 - [x] Messages with open types: `on First[A](of: List[A]) A`. Every use gets a handler of its own, also behind a protocol
+- [x] A message with another number of values is another message, as with functions: `Query(sql)` and `Query(sql, values)`
 - [x] SQLite in the module `sqlite`, with the crate `rusqlite`: values in places, rows right into types, transactions as functions
+- [x] A database is an actor: every statement is delegated to a process of its own, with one connection that writes and up to four that read. What one actor sends stays in order (`src/rt/database.rs`)
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
 

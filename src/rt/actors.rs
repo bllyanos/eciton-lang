@@ -168,6 +168,9 @@ enum News {
 /// Instead of the number of a call: the sender only wants to know when the message is done.
 const RECEIPT: u64 = u64::MAX;
 
+/// Who sent this waits for nothing.
+const NOBODY: u64 = u64::MAX - 1;
+
 /// An address outside of any heap.
 #[derive(Clone, PartialEq)]
 pub enum Who {
@@ -225,7 +228,6 @@ struct Mine {
     later: Vec<i64>, // functions that were put off
     files: Rare<Vec<i64>>,
     databases: Rare<Vec<i64>>,
-    transactions: Rare<Vec<i64>>,
     connections: Rare<Vec<RawFd>>,
     receipt: bool, // for the next message it sends
     serving: Option<(usize, u64)>,
@@ -737,8 +739,8 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
 pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
     let at = if delay > 0 { moment(delay) } else { None };
     if delay > 0 && at.is_none() { return }
-    let receipt = std::mem::take(&mut me().receipt).then(|| (me().id, RECEIPT));
-    let message = message(spec, tag, args, receipt);
+    let call = if std::mem::take(&mut me().receipt) { RECEIPT } else { NOBODY };
+    let message = message(spec, tag, args, Some((me().id, call)));
     match at {
         None => { deliver(to, message, None); }
         Some(at) => {
@@ -750,16 +752,17 @@ pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
 
 pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -> i64 {
     let now = me().id;
+    let limit = limit.unwrap_or(PATIENCE);
+    let until = moment(limit);
     let (id, name, call) = or_crash(locked(|_| {
         let id = must_find(to)?;
         let a = actor(now).unwrap();
         a.calls += 1;
+        a.until = until;
         a.reply = None;
         Ok((id, actor(id).unwrap().name, a.calls))
     }));
     if id == now { crash("an actor that waits for its own reply would wait forever") }
-    let limit = limit.unwrap_or(PATIENCE);
-    let until = moment(limit);
     let h = handler(spec, tag);
     match deliver(to, message(spec, tag, args, Some((now, call))), until) {
         Sent::Yes => {}
@@ -862,7 +865,7 @@ fn serve(own: usize) {
 
 /// Answers whoever waits, if somebody does. Takes the value.
 fn reply(t: usize, value: i64) {
-    if let Some(caller) = me().serving.take() {
+    if let Some(caller) = me().serving.take().filter(|c| c.1 != NOBODY) {
         let reply = if caller.1 == RECEIPT { Reply::Failed(String::new()) } else { Reply::Value(pack(&[t], &[value])) };
         locked(|w| w.answer(caller, reply));
     }
@@ -1010,17 +1013,16 @@ pub fn watch(at: i64, link: bool) {
     }))
 }
 
-pub fn own_number() -> usize {
-    me().id
-}
 
 pub fn own_database(i: i64) {
     me().databases.push(i);
 }
 
-/// While it is in there, a transaction ends with the actor.
-pub fn transactions() -> &'static mut Vec<i64> {
-    &mut me().transactions
+/// Who sent the message that this server has now, whether they wait for a reply, and until when.
+pub fn who_asks() -> (usize, bool, Option<Instant>) {
+    let Some((id, call)) = me().serving else { return (me().id, false, None) };
+    if call >= NOBODY { return (id, false, None) }
+    (id, true, locked(|_| actor(id).and_then(|a| a.until)))
 }
 
 pub fn owns_file(i: i64) {
@@ -1047,6 +1049,12 @@ fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send
 
 /// Waits for something that another thread makes. `begin` starts that, and gets what hands it in.
 pub fn handed_in<T: Send + 'static>(what: &'static str, begin: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> T {
+    handed_in_until(what, None, begin, || false).unwrap()
+}
+
+/// The same, but not for ever. When the time is over, `withdraw` says whether nothing will come
+/// any more, and then this gives nothing.
+pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Instant>, begin: impl FnOnce(Box<dyn FnOnce(T) + Send>), withdraw: impl FnOnce() -> bool) -> Option<T> {
     let id = me().id;
     let (number, call) = locked(|w| {
         w.fetching += 1;
@@ -1064,13 +1072,22 @@ pub fn handed_in<T: Send + 'static>(what: &'static str, begin: impl FnOnce(Box<d
             world().ring();
         }
     }));
+    let (mut until, mut withdraw) = (until, Some(withdraw));
     loop {
         let found = locked(|w| {
             let found = actor(id).unwrap().fetched.take();
-            if found.is_none() { w.will_wait(None, (what, "")) }
+            if found.is_none() { w.will_wait(until, (what, "")) }
             found
         });
-        if let Some(found) = found { return *found.downcast().unwrap() }
+        if let Some(found) = found { return Some(*found.downcast().unwrap()) }
+        if is_over(until) {
+            until = None;
+            if withdraw.take().is_some_and(|w| w()) {
+                locked(|w| w.fetching -= 1);
+                return None;
+            }
+            continue;
+        }
         pause(Pause::Wait);
     }
 }
@@ -1439,9 +1456,12 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     w.flush();
     let over = w.over.clone().unwrap();
     // After main the whole program ends, whatever the others are at.
-    if !is_test { return over }
     drop(held);
-    for t in workers { t.join().ok(); }
+    if is_test {
+        for t in workers { t.join().ok(); }
+    }
+    database::close_all();
+    if !is_test { return over }
     let _held = lock();
     let mut w = unsafe { Box::from_raw(std::mem::replace(&mut *(&raw mut WORLD), std::ptr::null_mut())) };
     for a in w.actors.iter() { cut_off(a) }
@@ -1646,7 +1666,6 @@ fn cut_off(a: &mut Actor) {
     if let Some(Life::Stands(mut life)) = a.life.take() { unsafe { life.force_reset() } }
     (a.mine.large, a.mine.is_large) = (None, false);
     a.mine.files.take().into_iter().for_each(world::forget);
-    for i in a.mine.transactions.take() { database::abandon(i, a.mine.id) }
     a.mine.databases.take().into_iter().for_each(database::forget);
     a.mine.receipt = false;
     for fd in a.mine.connections.take() {
@@ -1681,7 +1700,7 @@ impl World {
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
         let mine = Box::new(Mine {
             id, job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), transactions: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
         });
         self.actors.push(Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,

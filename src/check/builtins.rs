@@ -366,7 +366,7 @@ impl Checker {
         }
     }
 
-    fn needs_data(&mut self, loc: Loc, t: Ty, has_bytes: bool) {
+    pub fn needs_data(&mut self, loc: Loc, t: Ty, has_bytes: bool) {
         self.later(move |c| {
             let Some(part) = no_data(t, has_bytes, &mut vec![]) else { return };
             let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t}") };

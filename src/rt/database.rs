@@ -1,34 +1,105 @@
-//! Databases of SQLite. Each one has a thread of its own that does everything in it, one thing
-//! after the other, so the actors that ask for something wait as for a file.
+//! Databases of SQLite. Each one has a connection that writes and a few that only read, and
+//! every connection has a thread of its own. So actors wait for them as for a file, readers do
+//! not wait for whoever writes, and writers wait for each other.
+//!
+//! Everything that is asked for takes its turn when the actor of the database hears about it.
+//! What one actor sends is done in its order, so it always sees what it has written. What
+//! different actors send does not wait for each other, as long as there is a connection.
 
-use crate::rt::actors::{self, handed_in};
+use crate::rt::actors;
 use crate::rt::data::Data;
 use rusqlite::types::{Value, ValueRef};
-use rusqlite::{Batch, Connection, Error, Statement, fallible_iterator::FallibleIterator};
-use std::collections::VecDeque;
-use std::sync::Mutex;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use rusqlite::{Batch, Connection, Error, OpenFlags, Statement, fallible_iterator::FallibleIterator};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 type Failing<T> = Result<T, String>;
 
-/// Something to do for an actor.
-type Order = (usize, Box<dyn FnOnce(&mut Open) + Send>);
+/// So many connections read at the same time.
+const READERS: usize = 4;
 
-struct Desk {
-    orders: Sender<Order>,
-    thread: JoinHandle<()>,
+/// So long SQLite waits for other programs that have the file.
+const PATIENCE: Duration = Duration::from_secs(4);
+
+/// How somebody gets into a database: from anywhere, or in one transaction.
+#[derive(Clone)]
+struct Door {
+    pool: Arc<Pool>,
+    lease: Option<i64>,
 }
 
-/// None is closed.
-static DESKS: Mutex<Vec<Option<Desk>>> = Mutex::new(Vec::new());
+static DOORS: Mutex<Option<HashMap<i64, Door>>> = Mutex::new(None);
+static TURNS: Mutex<Option<HashMap<i64, Turn>>> = Mutex::new(None);
+static COUNT: AtomicI64 = AtomicI64::new(1);
 
-struct Open {
-    conn: Connection,
-    /// The actor whose transaction goes on. Everybody else has to wait.
-    holder: Option<usize>,
-    /// How many transactions stand in each other.
-    depth: usize,
+/// The place of something in the order that its sender asked for things.
+#[derive(Clone)]
+struct Turn {
+    door: Door,
+    sender: usize,
+    /// Somebody waits for what comes out.
+    is_heard: bool,
+    /// Whoever waits has given up by then.
+    until: Option<Instant>,
+}
+
+struct Pool {
+    path: String,
+    desk: Mutex<Desk>,
+    writes: Condvar,
+    reads: Condvar,
+    threads: Mutex<Vec<JoinHandle<()>>>,
+}
+
+#[derive(Default)]
+struct Desk {
+    /// What each sender asked for and is not done yet, in its order.
+    lines: HashMap<(Option<i64>, usize), VecDeque<i64>>,
+    /// What came in before its turn.
+    early: HashMap<i64, Order>,
+    writes: VecDeque<Order>,
+    reads: VecDeque<Order>,
+    /// The transactions that go on, each one in the one before it.
+    leases: Vec<Lease>,
+    /// Those whose actor is gone.
+    abandoned: Vec<i64>,
+    readers: usize,
+    idle: usize,
+    most: usize,
+    is_closed: bool,
+    /// The program ends, so nobody waits for anything.
+    is_over: bool,
+}
+
+struct Lease {
+    number: i64,
+    /// What went wrong without anybody to hear it. Then the transaction must not count.
+    failed: Option<String>,
+}
+
+enum What {
+    Run,
+    Read(usize),
+    Begin,
+    End(bool),
+}
+
+/// Something to do for an actor.
+struct Order {
+    number: i64,
+    turn: Turn,
+    what: What,
+    sql: String,
+    given: Given,
+    give: Box<dyn FnOnce(Failing<Answer>) + Send>,
+}
+
+enum Answer {
+    Count(i64),
+    Found(Found),
 }
 
 /// What goes in the places of a statement.
@@ -47,201 +118,387 @@ pub struct Found {
 fn shown(e: Error) -> String {
     match e {
         Error::SqliteFailure(_, Some(message)) | Error::SqlInputError { msg: message, .. } => message,
-        Error::MultipleStatement => "these are several statements, and only `sqlite.run` without values takes them".into(),
+        Error::MultipleStatement => "these are several statements, and only `Run` without values takes them".into(),
         Error::Empty => "there is no statement in this text".into(),
         e => e.to_string(),
     }
 }
 
-/// Goes on until nobody can ask any more.
-fn serve(mut open: Open, orders: Receiver<Order>) {
-    let mut waiting: VecDeque<Order> = VecDeque::new();
-    loop {
-        let next = waiting.iter().position(|w| open.is_free_for(w.0)).and_then(|i| waiting.remove(i));
-        let Some((who, work)) = next.or_else(|| orders.recv().ok()) else {
-            // It is closed, so this transaction gets no end. The others asked before that.
-            open.release();
-            if waiting.is_empty() { return }
-            continue;
-        };
-        if open.is_free_for(who) { work(&mut open) } else { waiting.push_back((who, work)) }
-    }
+fn new_number() -> i64 {
+    COUNT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Gives an order, if the database is still open.
-fn order(at: i64, who: usize, work: impl FnOnce(Option<&mut Open>) + Send + 'static) {
-    let desks = DESKS.lock().unwrap();
-    match &desks[at as usize] {
-        Some(desk) => desk.orders.send((who, Box::new(move |open| work(Some(open))))).expect("a database that is open has a thread"),
-        None => {
-            drop(desks);
-            work(None)
-        }
-    }
-}
-
-fn ask<T: Send + 'static>(at: i64, work: impl FnOnce(&mut Open) -> Failing<T> + Send + 'static) -> Failing<T> {
-    let who = actors::own_number();
-    handed_in("a database", |give| order(at, who, move |open| give(match open {
-        Some(open) => work(open),
-        None => Err("this database is closed".into()),
-    })))
-}
-
-/// Whoever gets the number has to own it.
+/// Opens a database, and gives the number of its door.
 pub fn open(path: &str) -> Failing<i64> {
     let path = path.to_string();
-    let (orders, receiver) = channel();
-    let mut thread = None;
-    handed_in("a database", |give| thread = Some(std::thread::spawn(move || {
-        let made = Connection::open(&path).and_then(|conn| {
-            conn.set_prepared_statement_cache_capacity(128);
-            // A file that is no database is only noticed when something is read.
-            conn.query_row("pragma schema_version", [], |_| Ok(()))?;
-            Ok(conn)
-        });
-        match made {
-            Ok(conn) => {
-                give(Ok(()));
-                serve(Open { conn, holder: None, depth: 0 }, receiver);
+    let pool = actors::handed_in("a database", |give| {
+        std::thread::spawn(move || {
+            let made = connect(&path, false).and_then(|conn| {
+                // A file that is no database is only noticed when something is read.
+                conn.query_row("pragma schema_version", [], |_| Ok(()))?;
+                // Then nobody who reads waits for whoever writes. Not every place can have
+                // that, and a database in memory has only the one connection.
+                let mode: String = conn.query_row("pragma journal_mode = wal", [], |r| r.get(0)).unwrap_or_default();
+                if mode == "wal" { conn.execute_batch("pragma synchronous = normal")? }
+                Ok((conn, mode == "wal"))
+            });
+            match made {
+                Ok((conn, is_shared)) => {
+                    let desk = Desk { most: if is_shared { READERS } else { 0 }, ..Desk::default() };
+                    let pool = Arc::new(Pool { path, desk: Mutex::new(desk), writes: Condvar::new(), reads: Condvar::new(), threads: Mutex::default() });
+                    let own = pool.clone();
+                    let writer = std::thread::spawn(move || own.write(conn));
+                    pool.threads.lock().unwrap().push(writer);
+                    give(Ok(pool));
+                }
+                Err(e) => give(Err(match shown(e) {
+                    e if e.contains(&path) => e,
+                    e => format!("{path}: {e}"),
+                })),
             }
-            Err(e) => give(Err(match shown(e) {
-                e if e.contains(&path) => e,
-                e => format!("{path}: {e}"),
-            })),
-        }
-    })))?;
-    let mut desks = DESKS.lock().unwrap();
-    desks.push(Some(Desk { orders, thread: thread.unwrap() }));
-    Ok(desks.len() as i64 - 1)
+        });
+    })?;
+    Ok(door(Door { pool, lease: None }))
 }
 
-/// Closes it when everything that was asked for is done.
-pub fn close(at: i64) {
-    let Some(desk) = DESKS.lock().unwrap()[at as usize].take() else { return };
-    drop(desk.orders);
-    handed_in("a database", |give| {
-        std::thread::spawn(move || give(desk.thread.join().is_ok()));
+fn connect(path: &str, only_reads: bool) -> rusqlite::Result<Connection> {
+    let conn = if only_reads {
+        Connection::open_with_flags(path, OpenFlags::default() & !OpenFlags::SQLITE_OPEN_CREATE)?
+    } else {
+        Connection::open(path)?
+    };
+    conn.set_prepared_statement_cache_capacity(128);
+    conn.busy_timeout(PATIENCE)?;
+    if only_reads { conn.execute_batch("pragma query_only = 1")? }
+    Ok(conn)
+}
+
+fn door(door: Door) -> i64 {
+    let number = new_number();
+    DOORS.lock().unwrap().get_or_insert_default().insert(number, door);
+    number
+}
+
+/// Closes the door of an actor that is gone. What was asked for before is still done, but a
+/// transaction without an end has not happened.
+pub fn forget(number: i64) {
+    let Some(door) = DOORS.lock().unwrap().get_or_insert_default().remove(&number) else { return };
+    let mut desk = door.pool.desk();
+    match door.lease {
+        Some(lease) => desk.abandoned.push(lease),
+        None => desk.is_closed = true,
+    }
+    drop(desk);
+    door.pool.wake_all();
+}
+
+/// Closes a database, and waits until everything is done that was asked for before.
+pub fn close(number: i64) {
+    let Some(door) = DOORS.lock().unwrap().get_or_insert_default().get(&number).cloned() else { return };
+    forget(number);
+    if door.lease.is_some() { return }
+    actors::handed_in("a database", |give| {
+        std::thread::spawn(move || give(door.pool.join()));
     });
 }
 
-/// The same for an actor that is gone, and waits for nothing.
-pub fn forget(at: i64) {
-    DESKS.lock().unwrap()[at as usize] = None;
+/// Closes everything, as the program ends. What runs right now has a moment to get done.
+pub fn close_all() {
+    let doors = DOORS.lock().unwrap().take().unwrap_or_default();
+    *TURNS.lock().unwrap() = None;
+    let pools: Vec<Arc<Pool>> = doors.into_values().filter(|d| d.lease.is_none()).map(|d| d.pool).collect();
+    for p in &pools {
+        p.desk().is_over = true;
+        p.wake_all();
+    }
+    let until = Instant::now() + Duration::from_secs(1);
+    for t in pools.iter().flat_map(|p| std::mem::take(&mut *p.threads.lock().unwrap())) {
+        while !t.is_finished() && Instant::now() < until { std::thread::sleep(Duration::from_micros(200)) }
+    }
 }
 
-/// Ends what an actor that is gone had begun.
-pub fn abandon(at: i64, who: usize) {
-    order(at, who, move |open| if let Some(open) = open && open.holder == Some(who) { open.release() });
+/// Takes a turn for the message that the running actor has now. 0 if the door is closed.
+pub fn line_up(number: i64) -> i64 {
+    let Some(door) = DOORS.lock().unwrap().get_or_insert_default().get(&number).cloned() else { return 0 };
+    let (sender, is_heard, until) = actors::who_asks();
+    let turn = new_number();
+    door.pool.desk().lines.entry((door.lease, sender)).or_default().push_back(turn);
+    TURNS.lock().unwrap().get_or_insert_default().insert(turn, Turn { door, sender, is_heard, until });
+    turn
 }
 
-pub fn run(at: i64, sql: &str, given: Given) -> Failing<i64> {
-    let sql = sql.to_string();
-    ask(at, move |open| open.run(&sql, given))
+fn ask(number: i64, what: What, sql: &str, given: Failing<Given>) -> Failing<Answer> {
+    let Some(turn) = TURNS.lock().unwrap().get_or_insert_default().remove(&number) else { return Err("this database is closed".into()) };
+    let pool = turn.door.pool.clone();
+    let given = given.inspect_err(|_| pool.clone().is_done(number, &turn))?;
+    let (until, sql) = (turn.until, sql.to_string());
+    // This answers a little before whoever waits gives up, so they hear why.
+    let started = Instant::now();
+    let until = until.map(|u| started + u.saturating_duration_since(started).mul_f64(0.8));
+    let own = pool.clone();
+    let made = actors::handed_in_until("a database", until, move |give| own.take(Order { number, turn, what, sql, given, give }), || pool.withdraw(number));
+    made.unwrap_or_else(|| Err(format!("the database is busy: after {} ms it was still not the turn of this, so nothing was done. Inside of a transaction, use the address that it gives", started.elapsed().as_millis())))
+}
+
+pub fn run(turn: i64, sql: &str, given: Failing<Given>) -> Failing<i64> {
+    count(ask(turn, What::Run, sql, given))
 }
 
 /// The rows of a query, or only the first ones.
-pub fn query(at: i64, sql: &str, given: Given, limit: usize) -> Failing<Found> {
-    let sql = sql.to_string();
-    ask(at, move |open| open.query(&sql, given, limit))
+pub fn query(turn: i64, sql: &str, given: Failing<Given>, limit: usize) -> Failing<Found> {
+    match ask(turn, What::Read(limit), sql, given)? {
+        Answer::Found(found) => Ok(found),
+        Answer::Count(_) => unreachable!("a query gives rows"),
+    }
 }
 
-pub fn begin(at: i64) -> Failing<()> {
-    let who = actors::own_number();
-    ask(at, move |open| open.begin(who))
+/// Begins a transaction, and gives its door. Whoever gets that has to own it.
+pub fn begin(turn: i64) -> Failing<i64> {
+    count(ask(turn, What::Begin, "", Ok(Given::None)))
 }
 
-pub fn commit(at: i64) -> Failing<()> {
-    ask(at, |open| open.end(true))
+pub fn end(turn: i64, keeps: bool) -> Failing<()> {
+    count(ask(turn, What::End(keeps), "", Ok(Given::None))).map(|_| ())
 }
 
-pub fn undo(at: i64) -> Failing<()> {
-    ask(at, |open| open.end(false))
+fn count(a: Failing<Answer>) -> Failing<i64> {
+    a.map(|a| match a { Answer::Count(n) => n, Answer::Found(_) => unreachable!("only a query gives rows") })
 }
 
-impl Open {
-    fn is_free_for(&self, who: usize) -> bool {
-        self.holder.is_none_or(|h| h == who)
+/// Whether only the connection that writes can say this: what it did last, and what it is set to.
+fn is_about_writer(sql: &str) -> bool {
+    let sql = sql.trim_start().to_ascii_lowercase();
+    sql.starts_with("pragma") || sql.contains("last_insert_rowid") || sql.contains("changes(")
+}
+
+impl Pool {
+    fn desk(&self) -> MutexGuard<'_, Desk> {
+        self.desk.lock().unwrap()
     }
 
-    /// Undoes whatever has not ended.
-    fn release(&mut self) {
-        if !self.conn.is_autocommit() { self.conn.execute_batch("rollback").ok(); }
-        (self.holder, self.depth) = (None, 0);
+    fn wake_all(&self) {
+        // Nobody misses this between looking and falling asleep.
+        let _desk = self.desk();
+        self.writes.notify_all();
+        self.reads.notify_all();
     }
 
-    fn begin(&mut self, who: usize) -> Failing<()> {
-        let sql = match self.depth {
-            // Whoever reads first and then writes would fail if another program came between.
-            0 if !self.conn.is_readonly("main").unwrap_or(false) => "begin immediate".into(),
-            0 => "begin".into(),
-            n => {
-                self.goes_on()?;
-                format!("savepoint s{n}")
+    fn join(&self) {
+        // Those who read can only start another thread while they still have work.
+        loop {
+            let Some(t) = self.threads.lock().unwrap().pop() else { return };
+            t.join().ok();
+        }
+    }
+
+    /// Takes an order, which may have to wait for others of its sender.
+    fn take(self: Arc<Pool>, order: Order) {
+        let mut desk = self.desk();
+        let line = &desk.lines[&(order.turn.door.lease, order.turn.sender)];
+        if line.front() == Some(&order.number) {
+            self.hand_on(&mut desk, order);
+        } else {
+            desk.early.insert(order.number, order);
+        }
+    }
+
+    /// Gives an order to whoever can do it.
+    fn hand_on(self: &Arc<Pool>, desk: &mut Desk, order: Order) {
+        let is_read = matches!(order.what, What::Read(_)) && order.turn.door.lease.is_none();
+        if !is_read || desk.most == 0 || is_about_writer(&order.sql) {
+            desk.writes.push_back(order);
+            return self.writes.notify_one();
+        }
+        desk.reads.push_back(order);
+        if desk.reads.len() > desk.idle && desk.readers < desk.most {
+            desk.readers += 1;
+            let own = self.clone();
+            self.threads.lock().unwrap().push(std::thread::spawn(move || own.read()));
+        } else {
+            self.reads.notify_one();
+        }
+    }
+
+    /// The next one of this sender can go on.
+    fn is_done(self: Arc<Pool>, number: i64, turn: &Turn) {
+        self.has_done(&mut self.desk(), number, turn);
+    }
+
+    fn has_done(self: &Arc<Pool>, desk: &mut Desk, number: i64, turn: &Turn) {
+        let key = (turn.door.lease, turn.sender);
+        let line = desk.lines.get_mut(&key).expect("a line for every turn");
+        line.retain(|n| *n != number);
+        match line.front().copied() {
+            Some(next) => if let Some(order) = desk.early.remove(&next) { self.hand_on(desk, order) },
+            None => {
+                desk.lines.remove(&key);
+                // Those who wait for the end look again.
+                if desk.is_closed && desk.lines.is_empty() {
+                    self.writes.notify_all();
+                    self.reads.notify_all();
+                }
             }
+        }
+    }
+
+    /// Takes an order back, if nobody has begun with it.
+    fn withdraw(self: Arc<Pool>, number: i64) -> bool {
+        let mut desk = self.desk();
+        let from = |list: &mut VecDeque<Order>| list.iter().position(|o| o.number == number).and_then(|i| list.remove(i));
+        let found = desk.early.remove(&number).or_else(|| from(&mut desk.writes)).or_else(|| from(&mut desk.reads));
+        let Some(order) = found else { return false };
+        self.has_done(&mut desk, number, &order.turn);
+        true
+    }
+
+    fn answer(self: &Arc<Pool>, order: Order, made: Failing<Answer>) {
+        let mut desk = self.desk();
+        if let (Err(e), false, Some(lease)) = (&made, order.turn.is_heard, order.turn.door.lease) {
+            if let Some(l) = desk.leases.iter_mut().find(|l| l.number == lease) { l.failed.get_or_insert_with(|| e.clone()); }
+        }
+        self.has_done(&mut desk, order.number, &order.turn);
+        drop(desk);
+        (order.give)(made);
+    }
+
+    /// What the thread of a connection does that only reads.
+    fn read(self: Arc<Pool>) {
+        self.read_with(connect(&self.path, true).ok());
+        self.desk().readers -= 1;
+        self.writes.notify_all();
+    }
+
+    fn read_with(self: &Arc<Pool>, conn: Option<Connection>) {
+        loop {
+            let mut desk = self.desk();
+            let order = loop {
+                if desk.is_over { return }
+                if let Some(order) = desk.reads.pop_front() { break order }
+                if desk.is_closed && desk.lines.is_empty() { return }
+                desk.idle += 1;
+                desk = self.reads.wait(desk).unwrap();
+                desk.idle -= 1;
+            };
+            drop(desk);
+            let What::Read(limit) = order.what else { unreachable!("only queries come here") };
+            // It may write after all, or needs something that only the other connection has. That
+            // one also knows best what is wrong.
+            let mut order = order;
+            let found = conn.as_ref().and_then(|c| {
+                let mut s = c.prepare_cached(&order.sql).ok()?;
+                if !s.readonly() || s.column_count() == 0 { return None }
+                Some(found_by(&mut s, std::mem::replace(&mut order.given, Given::None), limit))
+            });
+            match found {
+                Some(found) => self.answer(order, found.map(Answer::Found)),
+                None => {
+                    let mut desk = self.desk();
+                    desk.writes.push_back(order);
+                    if conn.is_none() { desk.most = 0 }
+                    self.writes.notify_one();
+                }
+            }
+        }
+    }
+
+    /// What the thread of the connection does that writes.
+    fn write(self: Arc<Pool>, conn: Connection) {
+        loop {
+            let mut desk = self.desk();
+            let order = loop {
+                for lease in std::mem::take(&mut desk.abandoned) {
+                    if let Some(i) = desk.leases.iter().position(|l| l.number == lease) {
+                        desk.leases.truncate(i);
+                        undo(&conn, i);
+                    }
+                }
+                // Whoever closes the file last cleans up behind all of them.
+                let is_empty = desk.is_closed && desk.lines.is_empty() && desk.leases.is_empty();
+                if (desk.is_over || is_empty) && desk.readers == 0 { return }
+                let now = desk.leases.last().map(|l| l.number);
+                let is_next = |o: &Order| o.turn.door.lease == now || o.turn.door.lease.is_some_and(|l| desk.leases.iter().all(|x| x.number != l));
+                let next = desk.writes.iter().position(is_next);
+                if let Some(order) = next.and_then(|i| desk.writes.remove(i)).filter(|_| !desk.is_over) { break order }
+                desk = self.writes.wait(desk).unwrap();
+            };
+            let lease = order.turn.door.lease;
+            let has_ended = lease.is_some() && desk.leases.last().map(|l| l.number) != lease;
+            drop(desk);
+            let mut order = order;
+            let made = if has_ended { Err(ENDED.into()) } else { self.work(&conn, &mut order) };
+            self.answer(order, made);
+        }
+    }
+
+    fn work(self: &Arc<Pool>, conn: &Connection, order: &mut Order) -> Failing<Answer> {
+        let depth = self.desk().leases.len();
+        if let What::End(keeps) = order.what {
+            let lease = self.desk().leases.pop().expect("a transaction that goes on");
+            return finish(conn, depth - 1, keeps, lease.failed).map(|()| Answer::Count(0));
+        }
+        // Some mistakes make SQLite end a transaction, and what comes then would stand alone.
+        if depth > 0 && conn.is_autocommit() { return Err(ENDED.into()) }
+        let given = std::mem::replace(&mut order.given, Given::None);
+        let made = match order.what {
+            What::Begin => {
+                let sql = match depth {
+                    // Whoever reads first and then writes would fail if another program came between.
+                    0 if !conn.is_readonly("main").unwrap_or(false) => "begin immediate".into(),
+                    0 => "begin".into(),
+                    n => format!("savepoint s{n}"),
+                };
+                conn.execute_batch(&sql).map_err(shown)?;
+                let number = new_number();
+                self.desk().leases.push(Lease { number, failed: None });
+                return Ok(Answer::Count(door(Door { pool: self.clone(), lease: Some(number) })));
+            }
+            What::Run => match given {
+                Given::None => run_all(conn, &order.sql),
+                given => conn.prepare_cached(&order.sql).map_err(shown).and_then(|mut s| {
+                    bind(&mut s, given)?;
+                    step(conn, &mut s).map_err(shown)
+                }),
+            }.map(Answer::Count),
+            What::Read(limit) => conn.prepare_cached(&order.sql).map_err(shown).and_then(|mut s| {
+                if s.column_count() == 0 { return Err("this statement gives no rows. `Run` is for those".into()) }
+                found_by(&mut s, given, limit)
+            }).map(Answer::Found),
+            What::End(_) => unreachable!("that came first"),
         };
-        self.conn.execute_batch(&sql).map_err(shown)?;
-        self.holder = Some(who);
-        self.depth += 1;
-        Ok(())
-    }
-
-    fn end(&mut self, keeps: bool) -> Failing<()> {
-        if self.conn.is_autocommit() {
-            self.depth = self.depth.saturating_sub(1);
-            if self.depth == 0 { self.holder = None }
-            return if keeps { Err(ENDED.into()) } else { Ok(()) };
+        // Nobody may leave a transaction open that nobody ends.
+        if depth == 0 && !conn.is_autocommit() {
+            undo(conn, 0);
+            return Err("a transaction is a function here: `sqlite.transaction(db, tx -> ...)`".into());
         }
-        if self.depth <= 1 {
-            let done = if keeps { self.conn.execute_batch("commit").map_err(shown) } else { Ok(()) };
-            self.release();
-            return done;
-        }
-        self.depth -= 1;
-        let n = self.depth;
-        self.conn.execute_batch(&if keeps { format!("release s{n}") } else { format!("rollback to s{n}; release s{n}") }).map_err(shown)
-    }
-
-    /// Some mistakes make SQLite end a transaction, and what comes then would stand alone.
-    fn goes_on(&self) -> Failing<()> {
-        if self.holder.is_some() && self.conn.is_autocommit() { Err(ENDED.into()) } else { Ok(()) }
-    }
-
-    /// Nobody may leave a transaction open that nobody ends.
-    fn after<T>(&mut self, done: Failing<T>) -> Failing<T> {
-        if self.holder.is_none() && !self.conn.is_autocommit() {
-            self.release();
-            return Err("a transaction is a function here: `sqlite.transaction(db, () -> ...)`".into());
-        }
-        done
-    }
-
-    fn run(&mut self, sql: &str, given: Given) -> Failing<i64> {
-        self.goes_on()?;
-        let done = match given {
-            Given::None => run_all(&self.conn, sql),
-            given => self.conn.prepare_cached(sql).map_err(shown).and_then(|mut s| {
-                bind(&mut s, given)?;
-                step(&self.conn, &mut s).map_err(shown)
-            }),
-        };
-        self.after(done)
-    }
-
-    fn query(&mut self, sql: &str, given: Given, limit: usize) -> Failing<Found> {
-        self.goes_on()?;
-        let found = self.conn.prepare_cached(sql).map_err(shown).and_then(|mut s| {
-            if s.column_count() == 0 { return Err("this statement gives no rows. `sqlite.run` is for those".into()) }
-            bind(&mut s, given)?;
-            let rows = rows_of(&mut s, limit)?;
-            // Only known for sure now: a table may have changed since this was prepared.
-            Ok(Found { names: s.column_names().into_iter().map(String::from).collect(), rows })
-        });
-        self.after(found)
+        made
     }
 }
 
 const ENDED: &str = "this transaction has already ended";
+
+/// Takes back what a transaction did, and those in it. So many stand around it.
+fn undo(conn: &Connection, depth: usize) {
+    if conn.is_autocommit() { return }
+    conn.execute_batch(&if depth == 0 { "rollback".into() } else { format!("rollback to s{depth}; release s{depth}") }).ok();
+}
+
+fn finish(conn: &Connection, depth: usize, keeps: bool, failed: Option<String>) -> Failing<()> {
+    if conn.is_autocommit() { return if keeps { Err(ENDED.into()) } else { Ok(()) } }
+    if !keeps || failed.is_some() {
+        undo(conn, depth);
+        return if keeps { Err(failed.unwrap()) } else { Ok(()) };
+    }
+    let done = conn.execute_batch(&if depth == 0 { "commit".into() } else { format!("release s{depth}") }).map_err(shown);
+    if done.is_err() { undo(conn, depth) }
+    done
+}
+
+fn found_by(s: &mut Statement, given: Given, limit: usize) -> Failing<Found> {
+    bind(s, given)?;
+    let rows = rows_of(s, limit)?;
+    // Only known for sure now: a table may have changed since this was prepared.
+    Ok(Found { names: s.column_names().into_iter().map(String::from).collect(), rows })
+}
 
 fn run_all(conn: &Connection, sql: &str) -> Failing<i64> {
     let mut changed = 0;

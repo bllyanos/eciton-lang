@@ -95,11 +95,11 @@ fn finds_mistakes() {
         ("spawn Socket(1, _ -> panic(\"no\"))", "`handle` in `Socket` expects Handle, got Int"),
         ("x = spawn Listener(0, s -> panic(\"no\"))\n x ! Ready()", "Listener does not accept Ready. It accepts Port, Close"),
         ("s = http.websocket(w -> do\n w ! Look()\n panic(\"no\")\n end)\n io.print(s.status)", "WebSocket does not accept Look. It accepts Send, Close, Peer"),
-        ("sqlite.run(sqlite.open(\"a\"), \"\")", "`db` in `run` expects Database, got Result[Database, String]"),
-        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(sqlite.run(db, \"\", (1, None, b\"a\")))\n x: Result[List[Bytes], String] = sqlite.query(db, \"\", [1])\n io.print(x)", fine),
-        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(sqlite.run(db, \"\", (1, x -> 1)))", "fn(Unit) Int, which is in (Int, fn(Unit) Int), cannot be written as data"),
-        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(sqlite.query(db, \"\"))", "nothing says what to read here"),
-        ("db = results.unwrap(sqlite.open(\"a\"))\n x: Result[Option[Address], String] = sqlite.first(db, \"\")\n io.print(x)", "Address cannot be read from data"),
+        ("call Run(\"\") on (sqlite.open(\"a\"))", "messages go to actors, not Result[Address[Database], String]"),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Run(\"\", (1, None, b\"a\")) on db)\n x: Result[List[Bytes], String] = call Query(\"\", [1]) on db\n io.print(x)", fine),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Run(\"\", (1, x -> 1)) on db)", "fn(Unit) Int, which is in (Int, fn(Unit) Int), cannot be written as data"),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Query(\"\") on db)", "nothing says what to read here"),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n x: Result[Option[Address], String] = call First(\"\") on db\n io.print(x)", "Address cannot be read from data"),
         ("tcp.listen(80)", "`listen` is private to module `tcp`"),
         ("for _ in 1..2 do\n defer break\n end", "`break` only works inside a loop"),
     ];
@@ -110,6 +110,7 @@ fn finds_mistakes() {
     }
 }
 
+const TWO: &str = "server Two do\n on Find Int, do: 1\n on Find[A](a: A) A, do: a\nend\n";
 const OPEN: &str = "protocol Open do\n on Get[A](a: A) A\nend\nserver Any() do\n on Get[B](b: B) B, do: b\nend\nserver Sorted() do\n on Get[B: Ord](b: B) B, do: b\nend\nserver Fixed() do\n on Get(b: Int) Int, do: b\nend\n";
 
 #[test]
@@ -140,6 +141,8 @@ fn compares_servers_with_protocols() {
         (format!("{OPEN}{}", main("io.print(call Get([1]) on (spawn Sorted()))")), "`Get` needs a type that can"),
         (format!("{OPEN}{}", main("x: Address[Open] = spawn Sorted()\n io.print(x)")), "`x` expects Address[Open], got Address[Sorted]. Sorted has `on Get[B: Ord](b: B) B`, not `on Get[A](a: A) A`"),
         (format!("{OPEN}{}", main("x: Address[Open] = spawn Fixed()\n io.print(x)")), "`x` expects Address[Open], got Address[Fixed]"),
+        (format!("{TWO}{}", main("a = spawn Two()\n io.print(call Find on a, call Find(1) on a)")), ""),
+        (format!("{TWO}{}", main("a = spawn Two()\n io.print(call Find(1, 2) on a)")), "Find carries 0 or 1 values, got 2"),
         (format!("protocol A do\n on X()\n on X()\nend\n{}", main("tell(all(\"x\"))")), "A lists X twice"),
         (format!("protocol A do\n on X(n)\nend\n{}", main("tell(all(\"x\"))")), "`n` in `X` needs a type"),
         (format!("protocol A do\n on X() do\n stop\n end\nend\n{}", main("tell(all(\"x\"))")), "a protocol only names its messages"),

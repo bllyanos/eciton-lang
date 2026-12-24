@@ -22,10 +22,10 @@ Some(Everything { whole: -9223372036854775807, small: 255, number: 0.1, money: 1
   a `?` takes its value from a list or a tuple. A place for a field has its name, like `:name`
   18446744073709551615 does not fit in a column, which has 64 bits. Write it as a text
   `:id`: a list, a map or a struct does not fit in a column. `json.write` makes a text of it
-  these are several statements, and only `sqlite.run` without values takes them
-  a transaction is a function here: `sqlite.transaction(db, () -> ...)`
+  these are several statements, and only `Run` without values takes them
+  a transaction is a function here: `sqlite.transaction(db, tx -> ...)`
   there is no statement in this text
-  this statement gives no rows. `sqlite.run` is for those
+  this statement gives no rows. `Run` is for those
   row 1: this has 2 columns, which do not fit in one value. Read them into a struct or a tuple
   row 2: expected a whole number, got "x"
   row 1: `name` is missing
@@ -39,7 +39,14 @@ inner Err("FOREIGN KEY constraint failed")
 Err("a task crashed: in the middle") 4
 Err("this transaction has already ended") 4
 counted Some(50)
-Err("this database is closed")
+Err("FOREIGN KEY constraint failed") 4
+true
+inside Some(0) outside Some(1000)
+Err("no")
+own Some(480400)
+[1, 2]
+Ok([Some(1), Some(2), Some(3), Some(4), Some(5), Some(6), Some(7), Some(8), Some(9), Some(10), Some(11), Some(12), Some(13), Some(14), Some(15), Some(16), Some(17), Some(18), Some(19), Some(20)])
+closed: normal
 kept Some(500500)
 Err("this database is closed")
 true

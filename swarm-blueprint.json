@@ -848,7 +848,7 @@
         "The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.",
         "The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.",
         "Versions that miss a case do not compile, and neither does one that can never run.",
-        "The same name with another number of parameters is a function of its own. Methods and messages always have one number.",
+        "The same name with another number of parameters is a function of its own, and so it is with messages. Methods always have one number.",
         "Handlers can have versions as well, one for each kind of content a message can have.",
         "A branch with a condition may not apply, so it covers nothing.",
         "`[first | rest]` takes a list apart in a pattern, and puts one together anywhere else.",

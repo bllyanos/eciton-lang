@@ -419,7 +419,8 @@ pub fn lacks(a: Ref<Actor>, protocol: Ref<Actor>) -> Option<String> {
     if a.is_supervisor() { return Some(format!("{} is a supervisor and takes no messages", a.name)) }
     COMPARED.with_borrow_mut(|all| all.push((a, protocol)));
     let missing = protocol.handlers.all().iter().find_map(|m| {
-        let own = a.handlers.all().iter().find(|h| h.func.name == m.func.name);
+        let named = || a.handlers.all().iter().filter(|h| h.func.name == m.func.name);
+        let own = named().find(|h| h.func.is_same_message(&m.func)).or(named().next());
         // Values are not converted on their way: what arrives is what was sent.
         let is_same = own.is_some_and(|h| {
             let (given, taken) = (&m.func.params, &h.func.params);

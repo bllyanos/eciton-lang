@@ -1,9 +1,9 @@
 # Databases of SQLite: a whole database in one file, and nothing to install.
 #
 #   db = sqlite.open("app.db")?
-#   sqlite.run(db, "create table if not exists users (id integer primary key, name text)")?
-#   sqlite.run(db, "insert into users (name) values (?)", "ada")?
-#   users: List[User] = sqlite.query(db, "select id, name from users")?
+#   call Run("create table if not exists users (id integer primary key, name text)") on db?
+#   call Run("insert into users (name) values (?)", "ada") on db?
+#   users: List[User] = call Query("select id, name from users") on db?
 #
 # Values never stand in the text of a statement: they go in its places, so nobody can break out
 # of them. A tuple or a list fills every `?` in its order, one value fills the only one, and a
@@ -11,66 +11,126 @@
 #
 # A row becomes a struct by the names of its columns, a tuple by their order, and where there is
 # one column, that value. NULL is `None`, a Bool is 0 or 1, and a Decimal is kept as a text.
-
-# Nobody else can make one, so every database has been opened.
-struct Number do
-  number: Int
-end
-
-## A database that is open. Every actor can use it, one after the other. It is closed when the
-## actor that opened it ends.
-pub struct Database do
-  opened: Number
-end
+#
+# A database is an actor that does nothing itself. A process of its own does every statement,
+# with one of its connections: one writes, and a few read at the same time. What one actor sends
+# is done in its order, so it always sees what it has written.
 
 ## What a field is called in tables, or a shape, if it has another name there:
 ## `@sqlite.Name("created_at")` stands before it.
 pub annotation Name(value: String)
 
+# Nobody else can make one, so every Database has been opened.
+struct Door do
+  number: Int
+end
+
 extern fn connect(path: String) Result[Int, String]
-extern fn begin(db: Database) Result[Unit, String]
-extern fn commit(db: Database) Result[Unit, String]
-extern fn undo(db: Database) Result[Unit, String]
+extern fn own(door: Int)
+extern fn opener() Address
+extern fn line_up(door: Int) Int
+extern fn shut(door: Int)
+extern fn run(turn: Int, sql: String) Result[Int, String]
+extern fn run[A](turn: Int, sql: String, values: A) Result[Int, String]
+extern fn query[A](turn: Int, sql: String) Result[List[A], String]
+extern fn query[A, B](turn: Int, sql: String, values: B) Result[List[A], String]
+extern fn first[A](turn: Int, sql: String) Result[Option[A], String]
+extern fn first[A, B](turn: Int, sql: String, values: B) Result[Option[A], String]
+extern fn begin(turn: Int) Result[Int, String]
+extern fn finish(turn: Int, keeps: Bool) Result[Unit, String]
+
+## A database that is open, for every actor that has its address. It closes along with the actor
+## that opened it.
+pub server Database(door: Door, owner: Address) do
+  state number: Int = enter(door.number, owner)
+
+  ## Runs statements that give no rows, one or several with `;` between them, and says how many
+  ## rows they changed.
+  on Run(sql: String) Result[Int, String] do
+    turn = line_up(number)
+    delegate run(turn, sql)
+  end
+
+  ## Runs a statement with values for its places, and says how many rows it changed.
+  on Run[A](sql: String, values: A) Result[Int, String] do
+    turn = line_up(number)
+    delegate run(turn, sql, values)
+  end
+
+  ## All rows of a query, each as an `A`. Statements with `returning` give rows too.
+  on Query[A](sql: String) Result[List[A], String] do
+    turn = line_up(number)
+    delegate query(turn, sql)
+  end
+
+  ## All rows of a query with values for its places, each as an `A`.
+  on Query[A, B](sql: String, values: B) Result[List[A], String] do
+    turn = line_up(number)
+    delegate query(turn, sql, values)
+  end
+
+  ## The first row of a query, if there is any.
+  on First[A](sql: String) Result[Option[A], String] do
+    turn = line_up(number)
+    delegate first(turn, sql)
+  end
+
+  ## The first row of a query with values for its places, if there is any.
+  on First[A, B](sql: String, values: B) Result[Option[A], String] do
+    turn = line_up(number)
+    delegate first(turn, sql, values)
+  end
+
+  ## Closes the database, after everything that was sent before. Afterwards every statement is
+  ## an `Err`.
+  on Close(), do: shut(number)
+
+  on Begin(by: Address) Result[Address[Database], String] do
+    turn = line_up(number)
+    delegate Ok(spawn Database(Door(number: begin(turn)?), by))
+  end
+
+  on Finish(keeps: Bool) Result[Unit, String] do
+    turn = line_up(number)
+    delegate finish(turn, keeps)
+  end
+
+  on Leave(), do: stop
+  on Down(_, _), do: stop
+end
+
+fn enter(number: Int, owner: Address) Int do
+  own(number)
+  monitor owner
+  number
+end
 
 ## Opens a database, and makes the file if there is none. `:memory:` is one without a file.
-pub fn open(path: String) Result[Database, String], do: Ok(Database(opened: Number(number: connect(path)?)))
-
-## Runs statements that give no rows, one or several with `;` between them, and says how many
-## rows they changed.
-pub extern fn run(db: Database, sql: String) Result[Int, String]
-
-## Runs a statement with values for its places, and says how many rows it changed.
-pub extern fn run[A](db: Database, sql: String, values: A) Result[Int, String]
-
-## All rows of a query, each as an `A`. Statements with `returning` give rows too.
-pub extern fn query[A](db: Database, sql: String) Result[List[A], String]
-
-## All rows of a query with values for its places, each as an `A`.
-pub extern fn query[A, B](db: Database, sql: String, values: B) Result[List[A], String]
-
-## The first row of a query, if there is any.
-pub extern fn first[A](db: Database, sql: String) Result[Option[A], String]
-
-## The first row of a query with values for its places, if there is any.
-pub extern fn first[A, B](db: Database, sql: String, values: B) Result[Option[A], String]
+pub fn open(path: String) Result[Address[Database], String] do
+  number = connect(path)?
+  Ok(spawn Database(Door(number:), opener()))
+end
 
 ## Runs a function whose changes count all together or not at all. They count if it gives an
-## `Ok`. If it gives an `Err` or crashes, nothing has happened. Other actors wait until it is
-## over, so the function must not wait for one that needs the same database. A transaction in
-## another one can fail on its own.
-pub fn transaction[A](db: Database, work: fn() Result[A, String]) Result[A, String] do
-  begin(db)?
-  match work() do
+## `Ok`. If it gives an `Err` or crashes, nothing has happened. What belongs to the transaction is
+## what is sent to the address that the function gets. Others can read meanwhile, and wait with
+## what they write. A transaction in another one can fail on its own.
+pub fn transaction[A](db: Address[Database], work: fn(Address[Database]) Result[A, String]) Result[A, String] do
+  tx = (call Begin(opener()) on db within 15_000)?
+  match work(tx) do
     Ok(value) -> do
-      commit(db)?
+      leave(tx, true)?
       Ok(value)
     end
-    Err(error) -> do
-      undo(db)?
-      Err(error)
+    Err(problem) -> do
+      leave(tx, false)?
+      Err(problem)
     end
   end
 end
 
-## Closes a database. What was asked for before is still done.
-pub extern fn close(db: Database)
+fn leave(tx: Address[Database], keeps: Bool) Result[Unit, String] do
+  done = call Finish(keeps) on tx within time.infinity
+  cast Leave on tx
+  done
+end

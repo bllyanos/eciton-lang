@@ -77,6 +77,11 @@ impl Func {
     pub fn full_name(&self) -> String {
         self.of.map_or(self.name.into(), |(t, _)| format!("{}.{}", t.name, self.name))
     }
+
+    /// Whether two handlers take the same message: one with this name and so many values.
+    pub fn is_same_message(&self, other: &Func) -> bool {
+        self.name == other.name && self.params.len() == other.params.len()
+    }
 }
 
 /// Functions that types can have in common. From outside, each of them takes any type

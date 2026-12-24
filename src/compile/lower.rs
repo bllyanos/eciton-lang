@@ -85,6 +85,11 @@ struct Lowerer {
     endless: Option<Str>,
 }
 
+/// What the receiver finds a message by.
+fn message_name(f: &Func) -> Str {
+    if matches!(f.name, "Down" | "Ready") { f.name } else { crate::syntax::keep(format!("{}/{}", f.name, f.params.len())) }
+}
+
 fn unused(name: Str) -> Actor {
     Actor { name, params: vec![], state: vec![], init: None, handlers: vec![], sup: None, keeps: vec![] }
 }
@@ -141,8 +146,8 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
                 for p in keeps_of(i) {
                     for n in 0..l.instances[p].len() {
                         let (of, types) = (l.instances[p][n].of, l.instances[p][n].types.clone());
-                        let name = all[p].handlers.all()[of].func.name;
-                        let own = all[i].handlers.all().iter().position(|h| h.func.name == name).unwrap();
+                        let sent = all[p].handlers.all()[of].func;
+                        let own = all[i].handlers.all().iter().position(|h| h.func.is_same_message(&sent)).unwrap();
                         l.handler_at(i, own, types);
                     }
                 }
@@ -615,7 +620,7 @@ impl Lowerer {
             let handlers = a.handlers.all().iter().map(|h| {
                 if !h.func.type_params.is_empty() { return Handler { name: h.func.name, params: vec![], ret: 0, func: None } }
                 let params = h.func.params.iter().map(|p| self.ty(p.ty)).collect();
-                Handler { name: h.func.name, params, ret: self.ty(h.func.ret), func: None }
+                Handler { name: message_name(&h.func), params, ret: self.ty(h.func.ret), func: None }
             }).collect();
             return Actor { handlers, ..unused(a.name) };
         }
@@ -659,7 +664,7 @@ impl Lowerer {
             let params = f.params.iter().map(|p| self.ty(p.ty)).collect();
             let ret = self.ty(f.ret);
             self.handler(f);
-            out.handlers.push(Handler { name: f.name, params, ret, func: Some(func) });
+            out.handlers.push(Handler { name: message_name(&f), params, ret, func: Some(func) });
         }
         out
     }
@@ -689,7 +694,7 @@ impl Lowerer {
         let mut ty = |t: Ty| self.full(t.fill(&f.type_params, &types));
         let (params, ret) = (f.params.iter().map(|p| ty(p.ty)).collect(), ty(f.ret));
         // The receiver finds it by its name, also if it was sent to a protocol.
-        let name = crate::syntax::keep(format!("{}{forms:?}", f.name));
+        let name = crate::syntax::keep(format!("{}{forms:?}", message_name(&f)));
         let func = (!a.is_protocol()).then(|| {
             let c = self.handler_of(a, f);
             let at = c.at;

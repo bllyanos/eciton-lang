@@ -395,18 +395,13 @@ fn problems(all: &[rules::Problem], t: usize) -> i64 {
     }).collect::<Vec<_>>())
 }
 
-/// The number in a `Database`.
-fn database_of(db: i64) -> i64 {
-    word(word(db, 0), 0)
-}
-
 fn values_for(v: i64, t: i64) -> Result<database::Given, String> {
     actors::with_room(|| database::given(data::read(v, t as usize, data::SQLITE)?))
 }
 
 /// The rows of a query, in a list of the type l.
-fn rows(db: i64, sql: i64, given: Result<database::Given, String>, limit: usize, item: usize) -> Result<Vec<i64>, String> {
-    let found = database::query(database_of(db), text::str(sql), given?, limit)?;
+fn rows(turn: i64, sql: i64, given: Result<database::Given, String>, limit: usize, item: usize) -> Result<Vec<i64>, String> {
+    let found = database::query(turn, text::str(sql), given, limit)?;
     let mut out = Vec::with_capacity(found.rows.len());
     for (i, row) in found.rows.into_iter().enumerate() {
         match actors::with_room(|| data::fit_row(&found.names, row, item)) {
@@ -672,30 +667,19 @@ library! {
     }
     "yaml_write" (v, _, _, _, t) { written(v, t, data::YAML, |d, out| { yaml::write(d, 0, out); Ok(()) }) }
 
-    "sqlite_connect" (path, _, _, r, _) { result(database::open(text::str(path)).inspect(|i| actors::own_database(*i)), r) }
-    "sqlite_close" (db, _, _, _, _) { database::close(database_of(db)); 0 }
-    "sqlite_run" (db, sql, v, r, t) { result(values_for(v, t).and_then(|v| database::run(database_of(db), text::str(sql), v)), r) }
-    "sqlite_run_plain" (db, sql, _, r, _) { result(database::run(database_of(db), text::str(sql), database::Given::None), r) }
+    "sqlite_connect" (path, _, _, r, _) { result(database::open(text::str(path)), r) }
+    "sqlite_own" (door, _, _, _, _) { actors::own_database(door); 0 }
+    "sqlite_opener" (_, _, _, _, _) { own_address() }
+    "sqlite_line_up" (door, _, _, _, _) { database::line_up(door) }
+    "sqlite_shut" (door, _, _, _, _) { database::close(door); 0 }
+    "sqlite_run" (db, sql, v, r, t) { result(database::run(db, text::str(sql), values_for(v, t)), r) }
+    "sqlite_run_plain" (db, sql, _, r, _) { result(database::run(db, text::str(sql), Ok(database::Given::None)), r) }
     "sqlite_query" (db, sql, v, r, t) { queried(db, sql, values_for(v, t), r) }
     "sqlite_query_plain" (db, sql, _, r, _) { queried(db, sql, Ok(database::Given::None), r) }
     "sqlite_first" (db, sql, v, r, t) { first_row(db, sql, values_for(v, t), r) }
     "sqlite_first_plain" (db, sql, _, r, _) { first_row(db, sql, Ok(database::Given::None), r) }
-    "sqlite_begin" (db, _, _, r, _) {
-        let i = database_of(db);
-        // It may end while this waits, and then somebody has to undo what comes.
-        actors::transactions().push(i);
-        done(database::begin(i).inspect_err(|_| { actors::transactions().pop(); }), r)
-    }
-    "sqlite_commit" (db, _, _, r, _) {
-        let ended = database::commit(database_of(db));
-        actors::transactions().pop();
-        done(ended, r)
-    }
-    "sqlite_undo" (db, _, _, r, _) {
-        let ended = database::undo(database_of(db));
-        actors::transactions().pop();
-        done(ended, r)
-    }
+    "sqlite_begin" (turn, _, _, r, _) { result(database::begin(turn), r) }
+    "sqlite_finish" (turn, keeps, _, r, _) { done(database::end(turn, keeps != 0), r) }
 
     "tasks_start" (f, _, _, _, _) { actors::start_errand(f) as i64 }
     "tasks_done" (v, _, _, _, t) { actors::errand_is_done(v, t as usize); 0 }

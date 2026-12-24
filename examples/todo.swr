@@ -29,26 +29,26 @@ TABLE = """
   )
 """
 
-fn open() Result[Database, String] do
+fn open() Result[Address[Database], String] do
   db = sqlite.open(options.unwrap_or(system.env("TODO_DB"), "/tmp/todo.db"))?
-  sqlite.run(db, TABLE)?
+  call Run(TABLE) on db?
   Ok(db)
 end
 
-fn add(db: Database, text: String) Result[String, String] do
-  sqlite.run(db, "insert into todos (text, created) values (?, ?)", (text, time.now()))?
+fn add(db: Address[Database], text: String) Result[String, String] do
+  call Run("insert into todos (text, created) values (?, ?)", (text, time.now())) on db?
   Ok("added: #{text}")
 end
 
-fn finish(db: Database, id: Int) Result[String, String] do
-  match sqlite.run(db, "update todos set is_done = 1 where id = ?", id)? do
+fn finish(db: Address[Database], id: Int) Result[String, String] do
+  match call Run("update todos set is_done = 1 where id = ?", id) on db? do
     0 -> Err("there is no number #{id}")
     _ -> Ok("well done")
   end
 end
 
-fn show(db: Database) Result[String, String] do
-  todos: List[Todo] = sqlite.query(db, "select * from todos order by is_done, id")?
+fn show(db: Address[Database]) Result[String, String] do
+  todos: List[Todo] = call Query("select * from todos order by is_done, id") on db?
   Ok(todos |> lists.map(line) |> lists.join("\n"))
 end
 

@@ -352,7 +352,14 @@ impl Checker {
             return self.report(loc, format!("write the message to {own} where it is sent, so it can be checked. {all}"));
         }
         let is_own = self.m.is_library && name != "Down";
-        let found = actor.handlers.all().iter().enumerate().find(|(_, h)| (!h.is_news || is_own) && h.func.name == name);
+        let named = || actor.handlers.all().iter().enumerate().filter(|(_, h)| (!h.is_news || is_own) && h.func.name == name);
+        let found = named().find(|(_, h)| h.func.params.len() == args.len()).or(named().next());
+        if named().count() > 1 && found.is_some_and(|(_, h)| h.func.params.len() != args.len()) {
+            let takes: Vec<String> = named().map(|(_, h)| h.func.params.len().to_string()).collect();
+            let n = args.len();
+            self.drop_args(args);
+            return self.report(loc, format!("{name} carries {} values, got {n}", takes.join(" or ")));
+        }
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
         self.mark(message.loc, name, Thing::Handler(*h));
         let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
@@ -362,6 +369,10 @@ impl Checker {
         let args = self.args(name, &names, &types, args, loc);
         if self.errors.len() > before { open.iter().for_each(|t| t.give_up()) }
         let Some(args) = args else { return self.nothing(loc) };
+        if actor.module.is_library && actor.module.name == "sqlite" && !open.is_empty() {
+            if name != "Run" { self.needs_a_type(loc, open[0], true) }
+            if args.len() == 2 { self.needs_data(loc, open[open.len() - 1], true) }
+        }
         let time = time.map(|t| {
             let t = self.arg(t, None);
             Box::new(self.time(t))

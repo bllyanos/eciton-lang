@@ -76,6 +76,7 @@
     "shapeForm": "own",
     "typeAlias": "both",
     "construct": "names",
+    "fieldNames": "shapes",
     "fieldShorthand": "on",
     "fieldRest": "marked",
     "fieldDefaults": "on",
@@ -413,6 +414,10 @@
     "construct": {
       "label": "Making a value, and taking it apart",
       "value": "By name"
+    },
+    "fieldNames": {
+      "label": "Leaving the names out",
+      "value": "Also in shapes of a type"
     },
     "fieldShorthand": {
       "label": "A variable with the name of the field",
@@ -796,6 +801,7 @@
         "Only numbers and texts have an order. Sorting anything else needs `lists.sort_by`.",
         "A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.",
         "Fields can be given in any order.",
+        "A shape of a type can be made and taken apart in order, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be left out.",
         "What a message carries is given and taken apart in order, like the arguments of a function.",
         "A binding can take a value apart if its type has one shape. Several shapes need branches.",
         "A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time.",

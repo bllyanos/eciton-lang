@@ -85,6 +85,7 @@ Files end in `.swr`. Generated with PL Studio.
 | What such a shape can be | Only fields of its own | A type that exists goes inside, as one of the fields. Rust, Haskell, Gleam. |
 | A new name for a type | Both | Two words, so everyone sees which is meant. Rust, Go, Kotlin. |
 | Making a value, and taking it apart | By name | Like a call with named arguments. Kotlin, Swift, Gleam. |
+| Leaving the names out | Also in shapes of a type | Rect(3, 4) reads like a message. A struct still needs its names. Swift. |
 | A variable with the name of the field | Is written once | Rust, JavaScript. |
 | Fields a pattern leaves out | Shown with .. | Rust, Gleam. |
 | Fields with a default value | In the declaration | A value can leave them out. Kotlin, Swift, Python, Elixir. |
@@ -407,6 +408,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Only numbers and texts have an order. Sorting anything else needs `lists.sort_by`.
 - A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.
 - Fields can be given in any order.
+- A shape of a type can be made and taken apart in order, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be left out.
 - What a message carries is given and taken apart in order, like the arguments of a function.
 - A binding can take a value apart if its type has one shape. Several shapes need branches.
 - A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time.

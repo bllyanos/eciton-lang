@@ -1,6 +1,11 @@
 # Files and folders. `files.read` and `files.write` take a path and are all it takes for a whole
 # file. An open file is for going through it step by step, and for writing. What an actor
 # opens is closed when it ends.
+#
+# With an `Access`, `files.open` gives a file that is an actor, so many can use it, one message after the other:
+#
+#   log = files.open("app.log", Adding)?
+#   (log !? WriteLine("ready"))?
 
 ## Everything in a file. An `Err` says why it cannot be read.
 pub extern fn read(path: String) Result[String, String]
@@ -33,7 +38,7 @@ pub extern fn list(folder: String) Result[List[String], String]
 ## Makes a folder, and those around it. It is fine if it is there already.
 pub extern fn make_folder(path: String) Result[Unit, String]
 
-## Opens a file.
+## Opens a file for this actor alone, to read it and to add lines.
 pub extern fn open(path: String) Result[File, String]
 
 ## Everything in an open file.
@@ -47,3 +52,80 @@ pub extern fn write_line(file: File, line: String)
 
 ## Closes a file.
 pub extern fn close(file: File)
+
+## What an actor with a file is there for.
+pub type Access =
+  ## Only reads, from the start. The file has to be there.
+  | Reading
+  ## Starts with an empty file, also if there was something in it.
+  | Writing
+  ## Keeps what is there and writes at the end, wherever it reads.
+  | Adding
+  ## Keeps what is there, and reads and writes at one position.
+  | Changing
+
+# Nobody else can make one, so every OpenFile has a file.
+struct Handle do
+  number: Int
+end
+
+extern fn attach(path: String, access: Int) Result[Int, String]
+extern fn own(file: Int)
+extern fn opener() Address
+extern fn next_line(file: Int) Result[Option[String], String]
+extern fn next_bytes(file: Int, most: Int) Result[Option[Bytes], String]
+extern fn put(file: Int, data: Bytes) Result[Unit, String]
+extern fn put_line(file: Int, line: String) Result[Unit, String]
+extern fn move(file: Int, position: Int) Result[Unit, String]
+extern fn size(file: Int) Result[Int, String]
+
+## An open file. It does one thing after the other, so lines of several actors never mix. It ends,
+## and closes the file, along with the actor that started it.
+pub server OpenFile(handle: Handle, owner: Address) do
+  state file: Int = begin(handle.number, owner)
+
+  ## The next line, without what ends it. `None` is the end of the file.
+  call ReadLine() Result[Option[String], String], do: next_line(file)
+
+  ## The next bytes, at most so many. `None` is the end of the file.
+  call Read(most: Int) Result[Option[Bytes], String], do: next_bytes(file, most)
+
+  ## Writes bytes. When the reply comes, the system has them.
+  call Write(data: Bytes) Result[Unit, String], do: put(file, data)
+
+  ## Writes a text and ends the line.
+  call WriteLine(line: String) Result[Unit, String], do: put_line(file, line)
+
+  ## Goes on at another position, in bytes from the start.
+  call Seek(position: Int) Result[Unit, String], do: move(file, position)
+
+  ## How many bytes the file has.
+  call Size() Result[Int, String], do: size(file)
+
+  ## Closes the file, after everything that was sent before.
+  cast Close() do
+    stop
+  end
+
+  cast Down(_, _) do
+    stop
+  end
+end
+
+## Opens a file as an actor of its own. An `Err` says why it cannot be opened.
+pub fn open(path: String, access: Access) Result[Address[OpenFile], String] do
+  number = attach(path, code(access))?
+  Ok(spawn OpenFile(Handle(number:), opener()))
+end
+
+fn code(access: Access) Int
+fn code(Reading), do: 0
+fn code(Writing), do: 1
+fn code(Adding), do: 2
+fn code(Changing), do: 3
+
+fn begin(number: Int, owner: Address) Int do
+  own(number)
+  monitor owner
+  number
+end

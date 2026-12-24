@@ -371,6 +371,13 @@ fn built(fields: i64, t: i64, r: i64, format: usize) -> i64 {
     result(actors::with_room(|| data::fit(&data::read(fields, t as usize, data::PLAIN)?, to, format)), r)
 }
 
+/// What takes long enough to read or write that others should go on.
+const LARGE: i64 = 1 << 20;
+
+fn put(i: i64, data: Vec<u8>) -> Result<(), String> {
+    actors::with_file(i, data.len() as i64 > LARGE, move || world::put(i, &data))
+}
+
 /// A list of what is wrong, of the type t.
 fn problems(all: &[rules::Problem], t: usize) -> i64 {
     let of = base(list::item_type(t));
@@ -773,6 +780,22 @@ library! {
     "files_write" (path, s, _, r, _) { done(actors::write_file(text::str(path), text::str(s).as_bytes(), false), r) }
     "files_write_bytes" (path, data, _, r, _) { done(actors::write_file(text::str(path), bytes::data(data), false), r) }
     "files_append" (path, s, _, r, _) { done(actors::write_file(text::str(path), text::str(s).as_bytes(), true), r) }
+    "files_attach" (path, access, _, r, _) { result(actors::attach_file(text::str(path), access), r) }
+    "files_own" (i, _, _, _, _) { actors::owns_file(i); 0 }
+    "files_opener" (_, _, _, _, _) { own_address() }
+    "files_next_line" (i, _, _, r, _) {
+        let line = actors::with_file(i, false, move || world::next_line(i));
+        result(line.map(|l| option(l.map(|s| text::make(&s)), shapes(r as usize)[0].fields[0].1 as i64)), r)
+    }
+    "files_next_bytes" (i, most, _, r, _) {
+        if most < 1 { return result(Err(format!("nobody can read {most} bytes")), r) }
+        let data = actors::with_file(i, most > LARGE, move || world::next_bytes(i, most as usize));
+        result(data.map(|d| option(d.map(|b| bytes::make(&b)), shapes(r as usize)[0].fields[0].1 as i64)), r)
+    }
+    "files_put" (i, data, _, r, _) { done(put(i, bytes::data(data).to_vec()), r) }
+    "files_put_line" (i, line, _, r, _) { done(put(i, format!("{}\n", text::str(line)).into_bytes()), r) }
+    "files_move" (i, position, _, r, _) { done(world::seek(i, position), r) }
+    "files_size" (i, _, _, r, _) { result(world::size(i), r) }
     "files_exists" (path, _, _, _, _) { std::fs::exists(text::str(path)).unwrap_or(false) as i64 }
     "files_delete" (path, _, _, r, _) { done(world::delete(text::str(path)), r) }
     "files_list" (path, _, _, r, _) {

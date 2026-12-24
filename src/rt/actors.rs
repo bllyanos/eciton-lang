@@ -1008,6 +1008,17 @@ pub fn owns_file(i: i64) {
     me().files.push(i);
 }
 
+pub fn attach_file(path: &str, access: i64) -> Result<i64, String> {
+    if !world::is_special(path) { return world::attach(path, access) }
+    let path = path.to_string();
+    elsewhere("a file", move || world::attach(&path, access))
+}
+
+/// Does something with an open file. A pipe has to wait for others.
+pub fn with_file<T: Send + 'static>(i: i64, is_large: bool, f: impl FnOnce() -> T + Send + 'static) -> T {
+    if world::is_slow(i) || is_large { elsewhere("a file", f) } else { f() }
+}
+
 /// Does something that takes long in a thread of its own, so the other actors go on.
 fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
     handed_in(what, |give| {

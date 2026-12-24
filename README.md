@@ -92,12 +92,27 @@ match files.lines("orders.txt") do
 end
 ```
 
-`files.read` gives the whole text. Neither leaves anything to close. `files.open` is for going
+`files.read` gives the whole text. Neither leaves anything to close. `files.open(path)` is for going
 through a file line by line with `files.read_line`, and for adding lines.
 
 `files.write` makes a file or puts a new one in its place, and `files.append` adds to its end.
 There are `files.exists`, `files.delete`, `files.list` and `files.make_folder` too. Those that
 can fail give a `Result`, so a failure cannot go unnoticed: `files.write(path, text)?`.
+
+With one more argument, `files.open` gives an actor for the file, and everything goes by messages. So many
+actors can use one file, and their lines never mix:
+
+```swarm
+log = files.open("app.log", Adding)?      # Address[OpenFile]
+(log !? WriteLine("ready"))?
+```
+
+- `Reading` needs the file to be there. `Writing` starts with an empty one, `Adding` writes at
+  the end, and `Changing` reads and writes at one position.
+- `ReadLine()` and `Read(most)` give a `Result` with an `Option`: `None` is the end of the file.
+  There are `Write(bytes)`, `WriteLine(text)`, `Seek(position)`, `Size()` and `Close()` too.
+- The file is closed when the actor that started it ends. Waiting for a pipe holds up only the
+  file, and not the other actors.
 
 ### Around a program
 

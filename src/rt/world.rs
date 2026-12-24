@@ -10,7 +10,12 @@ struct Open {
     path: String,
     file: Mutex<Option<BufReader<File>>>, // None once it is closed
     writes: bool,
+    adds: bool,
+    /// A pipe, a terminal: it has no positions, and may have to wait for others.
+    is_special: bool,
 }
+
+type Failing<T> = Result<T, String>;
 
 static FILES: Mutex<Vec<&'static Open>> = Mutex::new(Vec::new());
 
@@ -33,13 +38,84 @@ pub fn open(path: &str) -> Result<i64, String> {
     let both = OpenOptions::new().read(true).append(true).open(path);
     let writes = both.is_ok();
     let file = both.or_else(|_| File::open(path)).map_err(|e| reason(path, e))?;
-    if file.metadata().is_ok_and(|m| m.is_dir()) { return Err(format!("{path} is a folder")) }
+    keep(path, file, writes, writes)
+}
+
+fn keep(path: &str, file: File, writes: bool, adds: bool) -> Failing<i64> {
+    let kind = file.metadata().map_err(|e| reason(path, e))?;
+    if kind.is_dir() { return Err(format!("{path} is a folder")) }
     let mut files = FILES.lock().unwrap();
-    files.push(Box::leak(Box::new(Open { path: path.into(), file: Mutex::new(Some(BufReader::new(file))), writes })));
+    files.push(Box::leak(Box::new(Open { path: path.into(), file: Mutex::new(Some(BufReader::new(file))), writes, adds, is_special: !kind.is_file() })));
     Ok(files.len() as i64 - 1)
 }
 
-type Failing<T> = Result<T, String>;
+/// Opens a file for an actor: to read, to write anew, to add, or to change.
+pub fn attach(path: &str, access: i64) -> Failing<i64> {
+    let mut how = OpenOptions::new();
+    // Not every pipe can be read by whoever writes to it.
+    how.read(access != 1 || !is_special(path));
+    match access { 0 => &mut how, 1 => how.write(true).create(true).truncate(true), 2 => how.append(true).create(true), _ => how.write(true).create(true).truncate(false) };
+    let file = how.open(path).map_err(|e| match e.kind() {
+        ErrorKind::IsADirectory => format!("{path} is a folder"),
+        ErrorKind::NotFound if access != 0 => format!("there is no folder for {path}"),
+        _ => reason(path, e),
+    })?;
+    keep(path, file, access != 0, access == 2)
+}
+
+/// Whether using it can take a while.
+pub fn is_slow(i: i64) -> bool {
+    opened(i).is_special
+}
+
+/// The next line, if it is a text.
+pub fn next_line(i: i64) -> Failing<Option<String>> {
+    let mut line = vec![];
+    if using(i, |r| r.read_until(b'\n', &mut line))? == 0 { return Ok(None) }
+    if line.ends_with(b"\n") { line.pop(); }
+    if line.ends_with(b"\r") { line.pop(); }
+    String::from_utf8(line).map(Some).map_err(|_| format!("{} is no text in UTF-8", path_of(i)))
+}
+
+pub fn next_bytes(i: i64, most: usize) -> Failing<Option<Vec<u8>>> {
+    let special = is_slow(i);
+    let data = using(i, |r| {
+        let mut data = vec![];
+        if special {
+            // What is there now is enough.
+            let all = r.fill_buf()?;
+            data.extend_from_slice(&all[..all.len().min(most)]);
+            r.consume(data.len());
+        } else {
+            r.take(most as u64).read_to_end(&mut data)?;
+        }
+        Ok(data)
+    })?;
+    Ok((!data.is_empty()).then_some(data))
+}
+
+/// Writes where it stands, or at the end if it is there to add.
+pub fn put(i: i64, data: &[u8]) -> Failing<()> {
+    let open = opened(i);
+    if !open.writes { return Err(format!("{} can only be read", open.path)) }
+    using(i, |r| {
+        if open.is_special { return r.get_mut().write_all(data) }
+        let at = r.stream_position()?;
+        r.seek(SeekFrom::Start(at))?; // forgets what was read ahead
+        r.get_mut().write_all(data)?;
+        if open.adds { r.seek(SeekFrom::Start(at))?; }
+        Ok(())
+    })
+}
+
+pub fn seek(i: i64, position: i64) -> Failing<()> {
+    if position < 0 { return Err(format!("there is no position {position} in a file")) }
+    using(i, |r| r.seek(SeekFrom::Start(position as u64)).map(|_| ()))
+}
+
+pub fn size(i: i64) -> Failing<i64> {
+    using(i, |r| Ok(r.get_ref().metadata()?.len() as i64))
+}
 
 /// Whether reading it takes no time worth mentioning. A pipe may have to wait for others.
 pub fn is_small(path: &str) -> bool {

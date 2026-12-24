@@ -20,7 +20,7 @@ given, and `swarm parse --json` the tree of a file.
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
 `actors`, `args`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
-`random`, `reflection`, `results`, `sqlite`, `strings`, `system`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
+`random`, `reflection`, `results`, `sqlite`, `strings`, `system`, `tables`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
 import io
@@ -205,6 +205,44 @@ urls |> tasks.map(http.get)            # all at once: Ok([...]) in the same orde
 - `spawn work()` is for what nobody waits for. A crash in there ends the program.
 
 `examples/tasks.swr` shows all of it.
+
+### Tables
+
+A server has its state for itself, and answers one question after the other. That is right for most
+things. What very many actors look up all the time can stand in a table instead:
+
+```swarm
+server Rates(table: Table[String, Float]) do
+  on Save(code: String, rate: Float), do: tables.put(table, code, rate)
+end
+
+fn main() do
+  table: Table[String, Float] = tables.new()
+  rates = spawn Rates(table)
+  view = tables.view(table)
+
+  call Save("USD", 16_500.0) on rates
+  io.print(tables.get(view, "USD"))      # Some(16500.0), without a message
+end
+```
+
+- **A `View` can only be read**, so the types say who writes. A `Table` goes wherever a `View` is
+  wanted, and never the other way.
+- **What goes in or comes out is a copy**, so actors still share nothing. A large value takes its time.
+- **Every call is one step, and nothing holds two of them together.** Leave what depends on the value
+  before to one server, or count with `tables.add(table, key, 1)`.
+- **A table is there as long as anybody has it.** One that is made in `main` outlives a crash of the
+  server that writes to it. It is only in memory: what has to stay belongs in SQLite.
+
+Reads each second, 1,000 keys and 32 actors that look, on a Ryzen 5 5600G:
+
+| | 1 core | 4 cores | 8 threads |
+| --- | --- | --- | --- |
+| One server with a map | 1.9 million | 0.6 million | 0.3 million |
+| A table | 18 million | 53 million | 71 to 83 million |
+| A table, with a write for every ten reads | 14 million | 35 million | 52 million |
+
+Everybody at the same key is slower: 18 to 26 million, however many cores there are.
 
 ### Making values
 

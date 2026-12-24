@@ -4,7 +4,7 @@ use crate::rt::actors::with_room;
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::rules::Rule;
-use crate::rt::{bytes, list, map, text};
+use crate::rt::{bytes, list, map, table, text};
 use std::cmp::Ordering;
 use std::fmt::Write;
 
@@ -26,6 +26,8 @@ pub enum Form {
     Function,
     Address,
     File,
+    /// With the type of a map that has the same keys and values.
+    Table(usize),
 }
 
 pub struct Shape {
@@ -119,7 +121,7 @@ fn each_part(w: i64, mut f: impl FnMut(*mut i64)) {
         }
         Kind::Map => map::each_part(w, f),
         Kind::Address => f(slot(w, 2)),
-        Kind::Text | Kind::Decimal | Kind::File => {}
+        Kind::Text | Kind::Decimal | Kind::File | Kind::Table => {}
     }
 }
 
@@ -135,6 +137,7 @@ pub extern "C" fn destroy(first: i64) {
     if matches!(head(first).kind, Kind::Text | Kind::Decimal | Kind::File) { return drop_shell(first) }
     let mut rest = vec![first];
     while let Some(w) = rest.pop() {
+        if head(w).kind == Kind::Table { table::leave(w) }
         each_part(w, |p| {
             let part = unsafe { *p };
             if is_object(part) && !lasts(part) {
@@ -191,11 +194,13 @@ fn copy_with(root: *mut i64, count: i64) {
                     Kind::Decimal => Decimal::bytes(old),
                     Kind::Address => 24,
                     Kind::File => 8,
+                    Kind::Table => table::LINK,
                     Kind::List | Kind::Bytes => unreachable!(),
                 };
                 let new = new(kind, t, h.tag as usize, bytes);
                 unsafe { std::ptr::copy_nonoverlapping(slot(old, 0) as *const u8, slot(new, 0) as *mut u8, bytes) }
                 if kind == Kind::Text { set(new, 1, text::str(old).len() as i64) }
+                if kind == Kind::Table { table::copied(new) }
                 new
             }
         };
@@ -247,6 +252,7 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
         }
         Form::Address => word(a, 0) == word(b, 0) && if word(a, 0) < 0 { word(a, 1) == word(b, 1) } else { text::str(word(a, 2)) == text::str(word(b, 2)) },
         Form::File => word(a, 0) == word(b, 0),
+        Form::Table(_) => table::place(a) == table::place(b),
         Form::Function => a == b,
     }
 }
@@ -297,6 +303,7 @@ pub fn hash(w: i64, t: usize) -> u64 {
         }
         Form::Address => if word(w, 0) < 0 { mix(word(w, 1) as u64, 19) } else { mix(word(w, 0) as u64, text::hash(text::raw(word(w, 2)))) },
         Form::File => word(w, 0) as u64,
+        Form::Table(_) => mix(table::place(w) as u64, 23),
         Form::Function => w as u64,
     }
 }
@@ -386,6 +393,7 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
         }),
         Form::Address => crate::rt::actors::show_address(w, out),
         Form::File => write!(out, "<File {}>", crate::rt::world::path_of(word(w, 0))).unwrap(),
+        Form::Table(_) => out.push_str("<Table>"),
         Form::Function => out.push_str("<Function>"),
     }
 }

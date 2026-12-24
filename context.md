@@ -59,10 +59,11 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] A message with another number of values is another message, as with functions: `Query(sql)` and `Query(sql, values)`
 - [x] SQLite in the module `sqlite`, with the crate `rusqlite`: values in places, rows right into types, transactions as functions
 - [x] A database is an actor: every statement is delegated to a process of its own, with one connection that writes and up to four that read. What one actor sends stays in order (`src/rt/database.rs`)
+- [x] Tables in the module `tables`: values that many actors look up without a message (`src/rt/table.rs`)
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
 
-117 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+119 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -84,7 +85,7 @@ To choose from:
 - [ ] Time zones other than UTC
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
-- [ ] Measure several threads on several real cores (`programs/parallel.swr`). So far everything ran on one core only, also with `--threads=8`
+- [ ] Messages between threads: one server that 32 actors ask answers 1.9 million calls a second on one core, 0.6 on four and 0.3 on eight. The one lock for what actors share is the first suspect
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
 - [ ] `swarm build`: a program as a file of its own
 - [ ] `extern fn`: calling C
@@ -115,6 +116,8 @@ To choose from:
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.
 - **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.
 - **Modules of the library are imported** like any other, `import io` too, so the first lines of a file say what it touches, and types like `Request` or `Text` are only there for who wants them. A missing import is one mistake for each module, and editors can add it. A file of the program cannot have the name of one. Plural names (`lists`, `files`) leave the singular to variables.
+- **Tables are parts with a lock and a heap each**, outside of all actors. What goes in or out is copied, so no count is ever touched by two threads. An actor never pauses or crashes with such a lock. A heap goes without looking at what is in it, so it has a list of what leads to tables from there. A table that holds itself, through one in its values, never goes.
+- **`Table` and `View` are two types**, not one with a rule: who may write is seen in a signature. A `View` may show its values as something wider (`Address[Protocol]`), a `Table` may not, as somebody could put another actor in.
 - **Values have no methods, and `|>` is the main style.** `value.name()` was a second way to say the same, so it is gone. `?` after a step counts for the whole step: `x |> f(y)?` is `f(x, y)?`. Both are choices or rules in PL Studio, and the design `swarm` saved there has them.
 - **Messages are no values**: `actors.call(to, Total())` looks like a function, but the message is written there, so everything about it is checked. A type for messages would only be needed to store them or to hand them on.
 - **A handler says its next state at its end**, together with the reply: `reply left with (count: left)`, or `next with (...)` without one. `next count = ...` in the middle looked like an assignment, and needed rules for loops and for two of them. It is what `{:reply, left, left}` is in Elixir, with names. All of it is worked out first, so a `?` in there changes nothing.

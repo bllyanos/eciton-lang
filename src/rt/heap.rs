@@ -5,8 +5,14 @@
 //! Every actor has a heap of its own. When it ends, also in a crash, the whole
 //! heap goes at once, so nothing has to be cleaned up on the way out.
 
+use crate::rt::table::{self, Link};
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::cell::Cell;
+
+/// Where the row of what leads to tables begins, in the heap in use.
+pub fn tables() -> &'static mut *mut Link {
+    &mut heap().tables
+}
 
 /// What stands before the parts of an object.
 #[repr(C)]
@@ -30,6 +36,7 @@ pub enum Kind {
     Decimal,
     Address,
     File,
+    Table, // leads to one, see table.rs
 }
 
 pub const HEAD: usize = 16;
@@ -64,6 +71,7 @@ pub struct Heap {
     left: usize,
     chunks: *mut Chunk,
     large: *mut Large,
+    tables: *mut Link, // what leads to tables from here
 }
 
 fn layout(size: usize) -> Layout {
@@ -78,7 +86,7 @@ fn take(size: usize) -> *mut u8 {
 
 impl Heap {
     pub const fn new() -> Heap {
-        Heap { free: Vec::new(), at: std::ptr::null_mut(), left: 0, chunks: std::ptr::null_mut(), large: std::ptr::null_mut() }
+        Heap { free: Vec::new(), at: std::ptr::null_mut(), left: 0, chunks: std::ptr::null_mut(), large: std::ptr::null_mut(), tables: std::ptr::null_mut() }
     }
 
     fn alloc(&mut self, size: usize) -> (*mut u8, u8) {
@@ -139,6 +147,7 @@ impl Heap {
 
 impl Drop for Heap {
     fn drop(&mut self) {
+        table::leave_all(self.tables);
         while !self.large.is_null() {
             unsafe {
                 let next = (*self.large).next;

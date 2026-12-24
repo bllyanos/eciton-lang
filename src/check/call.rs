@@ -212,6 +212,7 @@ impl Checker {
     }
 
     fn with_defaults(&mut self, shape: Ref<Shape>, mut parts: Vec<(usize, Option<Expr>)>, ty: Ty, loc: Loc) -> Expr {
+        if shape.def.is_table() { return self.report(loc, format!("nobody writes a {0}: it comes from `tables.{1}`", shape.name, if shape.name == "View" { "view" } else { "new" })) }
         let left: Vec<usize> = (0..shape.fields.len()).filter(|i| parts.iter().all(|p| p.0 != *i)).collect();
         let missing: Vec<String> = left.iter().map(|i| shape.fields[*i]).filter(|f| f.node.is_none()).map(|f| quoted(f.name)).collect();
         if !missing.is_empty() { return self.report(loc, format!("{} is missing {}", shape.name, missing.join(", "))) }

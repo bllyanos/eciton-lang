@@ -1,0 +1,17 @@
+empty None 0
+saved 1
+saved 2
+again 2
+looked Some(Place { name: "Oslo", tags: ["snow"] }) false
+left 1 None
+down: on purpose
+still there Some(Place { name: "Oslo", tags: ["snow"] })
+counted Some(20000) Some(20000)
+sum 0.1 0.3
+too much Err("a task crashed: 260 does not fit in a U8, which goes from 0 to 255") Some(250) 255
+nested Some("seven") <Table> true
+in values 100
+short lives
+--- errors
+[Places crashed: on purpose. Stopped] tables.swr:23
+[a task crashed: 260 does not fit in a U8, which goes from 0 to 255. Stopped] tables.swr:66

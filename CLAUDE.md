@@ -46,7 +46,7 @@ Always use `--release`, for tests too.
 | `src/compile/lower.rs` | one copy of a function for each set of types |
 | `src/compile/tree.rs` | the tree machine code is made of, and last uses |
 | `src/compile/code.rs` | machine code |
-| `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, pages), `net.rs` (connections), `data.rs` with `json.rs` and `yaml.rs` |
+| `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, pages), `net.rs` (connections), `table.rs` (what many actors look at), `data.rs` with `json.rs` and `yaml.rs` |
 | `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
 | `src/lsp.rs`, `editors/` | the language server, and how editors start it |
 | `tests/lsp.rs` | talks to it as an editor does |

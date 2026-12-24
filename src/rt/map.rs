@@ -46,9 +46,14 @@ fn kinds(w: i64) -> (usize, usize) {
     match values::ty(head(w).ty as usize).form { Form::Map(k, v) => (k, v), _ => unreachable!() }
 }
 
-/// Never the hash of a gap.
 fn hash_of(w: i64, key: i64) -> i64 {
-    (hash(key, kinds(w).0) | 1 << 63) as i64
+    hash_in(head(w).ty as usize, key)
+}
+
+/// The hash of a key in maps of a type, and never that of a gap.
+pub fn hash_in(t: usize, key: i64) -> i64 {
+    let Form::Map(k, _) = values::ty(t).form else { unreachable!() };
+    (hash(key, k) | 1 << 63) as i64
 }
 
 fn place(w: i64, key: i64, h: i64) -> Option<usize> {
@@ -64,7 +69,11 @@ fn place(w: i64, key: i64, h: i64) -> Option<usize> {
 
 pub fn find(w: i64, key: i64) -> Option<i64> {
     if len(w) == 0 { return None }
-    place(w, key, hash_of(w, key)).map(|at| word(w, at + 2))
+    find_hashed(w, key, hash_of(w, key))
+}
+
+pub fn find_hashed(w: i64, key: i64, h: i64) -> Option<i64> {
+    place(w, key, h).map(|at| word(w, at + 2))
 }
 
 /// The next entry that is no gap, or -1.

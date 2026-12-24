@@ -16,6 +16,7 @@ mod net;
 pub mod rules;
 mod stack;
 pub mod system;
+mod table;
 pub mod text;
 pub mod values;
 mod websocket;

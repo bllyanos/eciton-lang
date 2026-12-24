@@ -129,6 +129,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Watching another actor | monitor and link | monitor hears that an actor ended. link makes two actors end together. Erlang, Elixir. |
 | How a server hears it | As a message | Down is handled like any other message. Akka. |
 | Work that gives a value back | tasks.async, tasks.await | A function runs in an actor of its own, and whoever started it waits for what comes out. Elixir Task. |
+| Values that many actors look up | tables.get, tables.put | A table stands outside of all actors, and those who have it look at the same time. A View of it can only be read. ETS in Erlang and Elixir. |
 | Data sent to another task | Handed over | The data moves without being copied, and is copied only if the sender still needs it. Programs cannot tell, because nothing ever changes. |
 | How tasks share the processor | Everyone gets a turn | The compiler adds checks to loops and calls, so nobody can hog a core. Erlang, Go. |
 | When main is done | The program ends | Whatever still runs is cut off. Go, Rust, C. |
@@ -378,6 +379,19 @@ Files end in `.swr`. Generated with PL Studio.
 | `tasks.await(Task[A]) -> Result[A, String]` | Waits for what comes out of a task, maybe only for some milliseconds. A crash in there is an error here, which says why |
 | `tasks.map(List[A], fn(A) B) -> Result[List[B], String]` | Applies a function to every item, all at the same time, and gives the results in the order of the items, or the first error |
 
+### tables
+
+| Function | What it does |
+| --- | --- |
+| `tables.new() -> Table[K, V]` | A new table without entries. All who have it see the same |
+| `tables.view(Table[K, V]) -> View[K, V]` | The same table, for somebody who only looks |
+| `tables.get(View[K, V], K) -> Option[V]` | The value at a key, if there is one |
+| `tables.has_key(View[K, V], K) -> Bool` | Whether the key is there |
+| `tables.length(View[K, V]) -> Int` | How many entries there are |
+| `tables.put(Table[K, V], K, V)` | Adds an entry, or replaces its value |
+| `tables.remove(Table[K, V], K)` | Takes an entry out, if it is there |
+| `tables.add(Table[K, V], K, V) -> V` | Adds to a number and gives the sum, in one step. A key that is not there counts as 0 |
+
 ### assert
 
 | Function | What it does |
@@ -482,6 +496,9 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
 - A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
 - Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.
+- A table stands outside of all actors, and everybody who has it sees the same, at the same time and without a message. What goes in or comes out is a copy. It is there as long as anybody has it, also when the actor that made it is gone, and only in memory.
+- Every call on a table does one thing as a whole. Between two calls others can change it, so a value that depends on the one before belongs to one server, or to `tables.add`.
+- A `Table` goes wherever a `View` of the same types is wanted, and never the other way. A program cannot make either by itself, and they are no data that can be written.
 - `actors.as(who, Guest)` gives the address with its kind if it leads to a Guest, and else nothing. It also knows this for an actor that is gone. A name that nobody has counts as what its registry holds. With a protocol, it fits every server that keeps it.
 - A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.
 - The handlers of a server are all it accepts, so no message arrives that nobody handles.

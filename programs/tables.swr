@@ -1,0 +1,126 @@
+# Tables: values that many actors look up at the same time, without a message.
+
+import io
+import lists
+import maps
+import math
+import tables
+import tasks
+import time
+
+struct Place do
+  name: String
+  tags: List[String]
+end
+
+# Who writes is a server here, and it can crash without losing what it wrote.
+server Places(table: Table[Int, Place]) do
+  on Save(id: Int, place: Place) Int do
+    tables.put(table, id, place)
+    tables.length(table)
+  end
+
+  on Break(), do: panic("on purpose")
+end
+
+fn main() do
+  places: Table[Int, Place] = tables.new()
+  view = tables.view(places)
+  writer = spawn Places(places)
+  io.print("empty", tables.get(view, 1), tables.length(view))
+  io.print("saved", call Save(1, Place(name: "Oslo", tags: ["fjord", "#{1 + 1} museums"])) on writer)
+  io.print("saved", call Save(2, Place(name: "Lima", tags: [])) on writer)
+  io.print("again", call Save(1, Place(name: "Oslo", tags: ["snow"])) on writer)
+  io.print("looked", tables.get(view, 1), tables.has_key(view, 3))
+  tables.remove(places, 2)
+  tables.remove(places, 9)
+  io.print("left", tables.length(view), tables.get(view, 2))
+
+  monitor writer
+  cast Break on writer
+  receive do
+    Down(_, why) -> io.print("down:", why)
+  end
+  io.print("still there", tables.get(view, 1))
+
+  counting()
+  nested()
+  in_values(tables.new(), 2000)
+  short_lives()
+end
+
+# Nobody comes between in `add`, whoever counts.
+fn counting() do
+  counts: Table[String, Int] = tables.new()
+  all = lists.map(numbers(8), n -> tasks.async(() -> count(counts, "key #{n % 2}", 5000)))
+  for task in all do
+    _ = tasks.await(task)
+  end
+  io.print("counted", tables.get(counts, "key 0"), tables.get(counts, "key 1"))
+
+  sums: Table[String, Decimal] = tables.new()
+  io.print("sum", tables.add(sums, "a", Decimal("0.1")), tables.add(sums, "a", Decimal("0.2")))
+
+  small: Table[Int, U8] = tables.new()
+  tables.put(small, 1, U8(250))
+  over = tasks.await(tasks.async(() -> tables.add(small, 1, U8(10))))
+  io.print("too much", over, tables.get(small, 1), tables.add(small, 1, U8(5)))
+end
+
+fn count(counts: Table[String, Int], key: String, left: Int) do
+  if left > 0 do
+    _ = tables.add(counts, key, 1)
+    count(counts, key, left - 1)
+  end
+end
+
+# A table can stand in another one, and is the same everywhere.
+fn nested() do
+  outer: Table[String, View[Int, String]] = tables.new()
+  inner: Table[Int, String] = tables.new()
+  tables.put(outer, "inner", inner)
+  tables.put(inner, 7, "seven")
+  match tables.get(outer, "inner") do
+    Some(found) -> io.print("nested", tables.get(found, 7), found, found == tables.view(inner))
+    None -> io.print("nested: gone")
+  end
+end
+
+# What leads to a table comes and goes along with the values it stands in.
+fn in_values(table: Table[Int, String], left: Int) do
+  if left == 0 do
+    io.print("in values", tables.length(table))
+  else
+    pair = [(left, table)]
+    write = n -> tables.put(pair[0][1], n, "number #{n}")
+    write(left % 100)
+    write(left % 100)
+    in_values(pair[0][1], left - 1)
+  end
+end
+
+# Tables go with the last actor that has them. If they stayed, this would need gigabytes.
+fn short_lives() do
+  for _ in 1..300 do
+    done = tasks.await(tasks.async(() -> fill(tables.new(), 20_000)))
+    if done != Ok(20_000) do
+      io.print("lost", done)
+    end
+  end
+  io.print("short lives")
+end
+
+fn fill(table: Table[Int, String], left: Int) Int do
+  if left == 0 do
+    tables.length(table)
+  else
+    tables.put(table, left, "a text that is not in the program: #{left}")
+    fill(table, left - 1)
+  end
+end
+
+fn numbers(most: Int) List[Int], do: lists.map(lists.enumerate(maps.keys(up_to(most, {}))), pair -> math.abs(pair[1]))
+
+fn up_to(most: Int, found: Map[Int, Bool]) Map[Int, Bool] do
+  if most == 0 do found else up_to(most - 1, maps.put(found, most, true)) end
+end

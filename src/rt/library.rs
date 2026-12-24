@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, data, database, http, json, list, map, net, rules, system, text, websocket, world, yaml};
+use crate::rt::{bytes, data, database, http, json, list, map, net, rules, system, table, text, websocket, world, yaml};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -587,6 +587,28 @@ library! {
     "has_key" (m, key, _, _, _) { map::find(m, key).is_some() as i64 }
     "keys" (m, _, _, r, _) { list::of(r as usize, &map::entries(m).map(|e| e.0).collect::<Vec<_>>()) }
     "values" (m, _, _, r, _) { list::of(r as usize, &map::entries(m).map(|e| e.1).collect::<Vec<_>>()) }
+
+    "tables_new" (_, _, _, r, _) { table::new_table(r as usize) }
+    "tables_get" (w, key, _, r, _) { option(table::get(w, key), r) }
+    "tables_has_key" (w, key, _, _, _) { table::has(w, key) as i64 }
+    "tables_length" (w, _, _, _, _) { table::len(w) }
+    "tables_put" (w, key, value, _, _) { table::put(w, key, value); 0 }
+    "tables_remove" (w, key, _, _, _) { table::remove(w, key); 0 }
+    "tables_add" (w, key, amount, r, _) {
+        let r = r as usize;
+        let mut old = 0;
+        // Nothing may crash before the table is free again.
+        let new = table::change(w, key, |now| match (now, &ty(r).form) {
+            (None, _) => Some(kept(amount, r)),
+            (Some(now), Form::Float | Form::Decimal) => Some(add(now, amount, r)),
+            (Some(now), _) => {
+                old = now;
+                let (low, high) = limits(r);
+                Some(whole(now, r) + whole(amount, r)).filter(|n| (low..=high).contains(n)).map(|n| n as i64)
+            }
+        });
+        new.unwrap_or_else(|| add(old, amount, r))
+    }
 
     "join" (l, sep, _, _, t) {
         let item = list::item_type(t as usize);

@@ -70,7 +70,7 @@ fn finds_mistakes() {
         ("assert.equal(1, \"a\")", "`want` in `equal` expects Int, got String"),
         ("x = lists.map([1], n -> do\n if n > 1 do\n return \"big\"\n end\n \"small\"\n end)\n io.print(x)", fine),
         ("print(1)", "`print` belongs to module `io`: write `io.print`"),
-        ("io.print(length([1]))", "`length` belongs to the modules bytes, lists, maps and strings: write `strings.length`, for example"),
+        ("io.print(length([1]))", "`length` belongs to the modules bytes, lists, maps, strings and tables: write `lists.length`, for example"),
         ("io.print(str(1))", "`str` is called `strings.from`"),
         ("time.sleep(infinity)", "`infinity` is called `time.infinity`"),
         ("assert(true)", "`assert` is a module: write `assert.` and one of its functions"),
@@ -436,6 +436,28 @@ fn checks_annotations() {
     }
     let found = mistakes("notes-open", "match json.read(\"1\") do\n Ok(_) -> io.print(1)\n Err(e) -> io.print(e)\n end");
     assert!(found.len() == 1 && found[0].error.message.starts_with("nothing says what to read here"), "{found:?}");
+}
+
+#[test]
+fn checks_tables() {
+    let start = "import io\nimport json\nimport lists\nimport tables\nprotocol Any do\n on Hi()\nend\nserver A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Table[Int, String] = tables.new()\n v = tables.view(t)\n a: Table[Int, Address[A]] = tables.new()\n io.print(v, a)\n ";
+    let cases = [
+        ("io.print(tables.get(v, 1), tables.get(t, 1), t |> tables.length)", ""),
+        ("w: View[Int, String] = t\n io.print(w, [v] |> lists.map(x -> tables.length(x)))", ""),
+        ("w: View[Int, Address[Any]] = a\n io.print(w)", ""),
+        ("w: Table[Int, Address[Any]] = a\n io.print(w)", "`w` expects Table[Int, Address[Any]], got Table[Int, Address[A]]"),
+        ("tables.put(v, 1, \"a\")", "`table` in `put` expects Table[_, _], got View[Int, String]"),
+        ("tables.put(t, 1, 2)", "`value` in `put` expects String, got Int"),
+        ("io.print(tables.add(t, 1, \"a\"))", "`add` needs a type that can be calculated with, and String cannot"),
+        ("w: Table[Int, Int] = tables.Table()\n io.print(w)", "nobody writes a Table: it comes from `tables.new`"),
+        ("w: View[Int, Int] = tables.View()\n io.print(w)", "nobody writes a View: it comes from `tables.view`"),
+        ("io.print(json.write(t))", "Table[Int, String] cannot be written as data"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("tables-{i}"), &format!("{start}{code}\nend\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
 }
 
 #[test]

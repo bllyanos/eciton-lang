@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "reflection" "results" "sqlite" "strings" "system" "tasks" "tcp" "time" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "reflection" "results" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -20,6 +20,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("actors", "as") => "address_as",
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
+        ("tables", _) => syntax::keep(format!("tables_{name}")),
         ("bytes", _) => syntax::keep(format!("bytes_{name}")),
         ("files", "open" | "read_all" | "read_line" | "write_line" | "close") => name,
         ("files", _) => syntax::keep(format!("files_{name}")),
@@ -224,7 +225,8 @@ impl Checker {
         Some(if first.is_empty() {
             format!("`{name}` belongs to module `{last}`: write `{last}.{name}`")
         } else {
-            format!("`{name}` belongs to the modules {} and {last}: write `{last}.{name}`, for example", first.join(", "))
+            let like = if first.contains(&"lists") { "lists" } else { last };
+            format!("`{name}` belongs to the modules {} and {last}: write `{like}.{name}`, for example", first.join(", "))
         })
     }
 
@@ -393,6 +395,7 @@ pub fn no_data(t: Ty, has_bytes: bool, seen: &mut Vec<Ref<TypeDef>>) -> Option<T
         Head::Bytes if has_bytes => {}
         Head::Bytes | Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
+        Head::Def(def) if def.is_table() => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {
             seen.push(def);
             let fields = def.shapes.all().iter().flat_map(|s| &s.fields);

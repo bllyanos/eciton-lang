@@ -193,6 +193,11 @@ impl TypeDef {
         self.form == crate::syntax::TypeForm::New
     }
 
+    /// Whether this is a Table or a View, which only the module `tables` makes.
+    pub fn is_table(&self) -> bool {
+        self.module.is_library && self.module.name == "tables"
+    }
+
     pub fn is_struct(&self) -> bool {
         self.form == crate::syntax::TypeForm::Struct
     }
@@ -457,6 +462,11 @@ pub fn fits(want: Ty, got: Ty) -> bool {
             (Some(w), Some(g)) => w == g || w.is_protocol() && lacks(g, w).is_none(),
             (w, _) => w.is_none(),
         };
+    }
+    if let (Head::Def(w), Head::Def(g)) = (want.head, got.head) && w.is_table() && g.is_table() {
+        // Who only looks may look at a value as something wider. Who writes may not.
+        let mut args = want.args.iter().zip(&got.args);
+        return if w.name == "View" { args.all(|(w, g)| fits(w, g)) } else { w == g && args.all(|(w, g)| fits(w, g) && fits(g, w)) };
     }
     if want.head != got.head || want.args.len() != got.args.len() { return false }
     let last = want.args.len().wrapping_sub(1);

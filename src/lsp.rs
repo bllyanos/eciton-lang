@@ -232,7 +232,15 @@ impl Server {
                 if let Some(about) = m["about"].as_str().filter(|a| !a.is_empty()) { text += &format!("\n\n{about}") }
                 json!({ "contents": { "kind": "markdown", "value": text }, "range": m["range"] })
             }),
-            "textDocument/definition" => self.mark_at(params).map_or(Value::Null, |m| m["declared"].clone()),
+            "textDocument/definition" => self.mark_at(params).map_or(Value::Null, |m| {
+                let mut place = m["declared"].clone();
+                // Of the library only the name is known, as it may have no file yet.
+                if let Some(name) = place["library"].as_str() {
+                    let Some(file) = check::library_file(name) else { return Value::Null };
+                    place = json!({ "uri": uri_of(&file), "range": place["range"] });
+                }
+                place
+            }),
             "textDocument/documentSymbol" => {
                 self.refresh();
                 self.docs.get(&path_of(uri()?)?)?.known["symbols"].clone()
@@ -391,7 +399,10 @@ impl Server {
         let start = before.trim_end_matches(is_part);
         let word = &before[start.len()..];
         if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
-        let after = after.trim_start_matches(is_part);
+        // Somebody who still writes an annotation has not closed it yet.
+        let count = |c: char| (before.matches(c).count() + after.matches(c).count()) as isize;
+        let lacks = if before.trim_start().starts_with('@') { count('(') - count(')') } else { 0 };
+        let after = format!("{}{}", after.trim_start_matches(is_part), ")".repeat(lacks.max(0) as usize));
         let is_upper = word.starts_with(char::is_uppercase);
         let module = start.trim_end().trim_end_matches('.').rsplit(|c| !is_part(c)).next().unwrap_or("").to_string();
         let tries = HERE.iter().map(|name| format!("{start}{name}{after}")).collect::<Vec<_>>();
@@ -412,7 +423,8 @@ impl Server {
             open.insert(path.clone(), text);
             let Some(mut found) = apart(|| offers(&path, &open)) else { continue };
             let Value::Array(mut list) = found["list"].take() else { continue };
-            if list.is_empty() { continue }
+            let only = found["words"].take();
+            if list.is_empty() && only.is_null() { continue }
             // Whoever takes something of a module gets its import too.
             for item in &mut list {
                 let name = if is_member { &*module } else if item["kind"] == 9 { item["label"].as_str().unwrap_or("") } else { continue };
@@ -423,7 +435,7 @@ impl Server {
                     item["additionalTextEdits"] = json!([edit]);
                 }
             }
-            if !is_member { list.extend(words()) }
+            if !is_member { list.extend(words().filter(|w| only.as_array().is_none_or(|only| only.contains(&w["label"])))) }
             return Some(list.into());
         }
         if is_member { return None }
@@ -612,10 +624,17 @@ fn offered(list: &[(Str, Thing)], m: Option<Ref<Module>>) -> Vec<Value> {
 
 fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     let p = project(path, open);
-    let Look { errors, offers, modules, .. } = check::look(&p);
+    let Look { errors, offers, modules, words, likely, .. } = check::look(&p);
     let own = modules.iter().copied().find(|m| Some(m.file) == p.main.as_deref().or(p.tests.first().map(String::as_str)));
     let lacks: Vec<&str> = errors.iter().filter_map(|e| check::missing_import(&e.error.message)).collect();
-    json!({ "list": offered(&offers, own), "lacks": lacks, "is_library": own.is_some_and(|m| m.is_library) })
+    let mut list = offered(&offers, own);
+    if !likely.is_empty() {
+        for item in &mut list {
+            let name = item["label"].as_str().unwrap_or("");
+            item["sortText"] = format!("{}{name}", if likely.contains(&name) { 0 } else { 1 }).into();
+        }
+    }
+    json!({ "list": list, "words": words, "lacks": lacks, "is_library": own.is_some_and(|m| m.is_library) })
 }
 
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
@@ -634,7 +653,10 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
         let place = m.place(k.loc, k.name)?;
         if !seen.insert(place) { return None }
         let declared = k.thing.declared(m).and_then(|(m, loc, name)| Some((m, m.place(loc, name)?, name)));
-        let declared = declared.filter(|d| !d.0.file.is_empty()).map(|(m, place, name)| json!({ "uri": uri(m.file), "range": range(place, width(name)) }));
+        let declared = declared.map(|(m, place, name)| {
+            let range = range(place, width(name));
+            if m.file.is_empty() { json!({ "library": m.name, "range": range }) } else { json!({ "uri": uri(m.file), "range": range }) }
+        });
         Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": k.thing.about(m), "declared": declared }))
     }).collect();
     let mut names = vec![];

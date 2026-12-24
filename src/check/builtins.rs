@@ -91,6 +91,7 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Bytes", "type Bytes", "Bytes as they are, written `b\"...\"`. The module `bytes` works on them."),
     ("Unit", "type Unit", "What a function gives that gives nothing."),
     ("File", "type File", "An open file, from `files.open`."),
+    ("Type", "type Type[A]", "A type itself, written as its name. The module `reflection` looks at it."),
     ("List", "type List[A]", "Values of one type in a row. The module `lists` works on them."),
     ("Map", "type Map[K, V]", "Values that are found by a key. The module `maps` works on them."),
     ("Option", "type Option[A] = Some(A) | None", "A value that may be missing. The module `options` works on it."),
@@ -116,6 +117,10 @@ fn signature_of(name: &str) -> Option<&'static str> {
 }
 
 /// How one of them is used.
+pub const TYPES: &[&str] = &[
+    "Int", "Float", "Decimal", "String", "Bytes", "Bool", "Unit", "File", "Address", "List", "Map", "Option", "Result", "Type", "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64",
+];
+
 pub fn shown(name: &str, is_type: bool) -> String {
     if let Some(w) = WORDS.iter().find(|w| w.0 == name) { return w.1.into() }
     if is_type { return format!("type {name}") }

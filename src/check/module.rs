@@ -4,6 +4,8 @@ use super::{builtins::LIBRARY, Project};
 use crate::syntax::{self, keep, Kind, Loc, Str};
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
 
 /// A mistake or a warning, with the file it is in: its path from the project root.
 #[derive(Clone, PartialEq, Debug)]
@@ -39,13 +41,42 @@ pub fn library() -> Vec<Ref<Module>> {
     LIBRARY.iter().map(|(name, code)| Ref::new(made(name, "", code, true).expect("a module of the library"))).collect()
 }
 
+/// Marks a folder with a copy of the library, which editors show.
+const IS_LIBRARY: &str = ".swarm-library";
+
+/// A file with a module of the library, for somebody who wants to read it: the one that this
+/// swarm was built from, or else a copy of what is in here.
+pub fn library_file(name: &str) -> Option<PathBuf> {
+    let code = LIBRARY.iter().find(|l| l.0 == name)?.1;
+    let is_same = |file: &Path| std::fs::read_to_string(file).is_ok_and(|text| text == code);
+    let file = format!("src/library/{name}.swr");
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join(&file);
+    if is_same(&own) { return Some(own) }
+    let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?;
+    // Another swarm has its own copy, so none changes under an editor.
+    let mut hash = std::hash::DefaultHasher::new();
+    LIBRARY.hash(&mut hash);
+    let root = cache.join(format!("swarm/library-{:016x}", hash.finish()));
+    let copy = root.join(&file);
+    if is_same(&copy) { return Some(copy) }
+    std::fs::create_dir_all(copy.parent()?).ok()?;
+    std::fs::write(root.join(IS_LIBRARY), "").ok()?;
+    let part = copy.with_extension(format!("part{}", std::process::id()));
+    std::fs::write(&part, code).ok()?;
+    let mut rights = std::fs::metadata(&part).ok()?.permissions();
+    rights.set_readonly(true); // changes would do nothing
+    std::fs::set_permissions(&part, rights).ok()?;
+    std::fs::rename(part, &copy).ok()?;
+    Some(copy)
+}
+
 /// Reads a module of the library from its file instead, if the project is swarm itself and
 /// starts there. Then somebody works on it.
 pub fn own_library(project: &Project, library: &mut [Ref<Module>]) -> Result<bool, Problem> {
     let Some(file) = &project.main else { return Ok(false) };
     let name = file.strip_prefix("src/library/").and_then(|f| f.strip_suffix(".swr"));
     let Some(m) = library.iter_mut().find(|m| Some(m.name) == name) else { return Ok(false) };
-    if !project.root.join("src/rt/library.rs").is_file() { return Ok(false) }
+    if !project.root.join("src/rt/library.rs").is_file() && !project.root.join(IS_LIBRARY).is_file() { return Ok(false) }
     let file = keep(file.clone());
     let code = match project.open.get(file) {
         Some(text) => text.clone(),

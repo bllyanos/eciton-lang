@@ -187,7 +187,7 @@ fn knows_every_name() {
         (9, 22, "first: Int", ("main.swr", 8, 15)),
         (23, 10, "Circle(radius: Float)\n# a shape of Shape", ("main.swr", 5, 13)),
         (24, 35, "r: Float", ("main.swr", 24, 19)),
-        (24, 29, "fn print(values, ...)\n\nWrites its arguments on one line, with spaces between them.", ("", 0, 0)),
+        (24, 29, "fn print(values, ...)\n\nWrites its arguments on one line, with spaces between them.", ("io.swr", 3, 14)),
         (18, 0, "", ("", 0, 0)),
     ];
     for (line, col, show, (file, to, at)) in cases {
@@ -401,7 +401,7 @@ fn knows_messages_of_functions() {
 fn explains_the_library() {
     let mut e = Editor::new("library", &files());
     e.open("src/main.swr");
-    let modules = ["actors", "assert", "bytes", "files", "http", "io", "json", "lists", "maps", "math", "options", "results", "strings", "tasks", "tcp", "time", "yaml"];
+    let modules = ["actors", "assert", "bytes", "files", "http", "io", "json", "lists", "maps", "math", "options", "random", "reflection", "results", "sqlite", "strings", "system", "tasks", "tcp", "time", "validations", "yaml", "args"];
     for m in modules {
         let text = format!("import {m}\n\nfn main() do\n  {m}.\nend\n");
         e.change("src/main.swr", &text.replace(&format!("  {m}.\n"), ""));
@@ -524,5 +524,60 @@ fn knows_annotations() {
     e.change("src/main.swr", &code.replace("json.Name(\"userName\")", ""));
     let all = e.offers("src/main.swr", 5, 3);
     assert!(["Column", "json", "yaml"].iter().all(|n| all.iter().any(|o| o == n)), "{all:?}");
+    e.leave();
+}
+
+/// Where it is clear what fits, nothing else is offered.
+#[test]
+fn offers_only_what_fits() {
+    let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nserver Lamp do\n  state color: Color = Red\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";
+    let mut e = Editor::new("fits", &[("src/main.swr", code)]);
+    e.open("src/main.swr");
+    let mut at = |text: &str, old: &str, new: &str| {
+        let new = code.replace("  @HERE\n", if old == "@HERE" { text } else { "" }).replace(if old.is_empty() { "\0" } else { old }, new);
+        let i = new.find('$').unwrap();
+        let line = new[..i].matches('\n').count();
+        let col = i - new[..i].rfind('\n').map_or(0, |n| n + 1);
+        e.change("src/main.swr", &new.replace('$', ""));
+        let list = e.at("completion", "src/main.swr", line as u32, col as u32);
+        list.as_array().unwrap().iter().map(|o| (o["label"].as_str().unwrap().to_string(), o["sortText"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>()
+    };
+    let names = |l: Vec<(String, String)>| l.into_iter().map(|o| o.0).collect::<Vec<_>>();
+    let mut note = |text: &str| names(at(&format!("  {text}\n"), "@HERE", "@HERE"));
+    // In an annotation, also while it is written.
+    assert_eq!(note("@validations.Max($)"), ["Config", "Fixed"]);
+    assert_eq!(note("@validations.Max($"), ["Config", "Fixed"]);
+    assert_eq!(note("@validations.Max(Fi$)"), ["Config", "Fixed"]);
+    assert_eq!(note("@validations.Max(Fixed($))"), Vec::<String>::new());
+    // Types.
+    let types = names(at("", "size: Int", "size: $"));
+    assert!(["Int", "List", "Color", "Room", "Problem", "fn"].iter().all(|n| types.iter().any(|t| t == n)), "{types:?}");
+    assert!(!["io", "paint", "Red", "do"].iter().any(|n| types.iter().any(|t| t == n)), "{types:?}");
+    assert_eq!(names(at("", "size: Int", "size: Address[$]")), ["Lamp"]);
+    // Patterns.
+    assert_eq!(names(at("", "size = 3", "size = match Red do\n    $ -> 1\n    _ -> 2\n  end")), ["Blue", "Red"]);
+    // Other values can be the start of something that fits, so they only come later.
+    let all = at("", "paint(Red)", "paint($)");
+    let first: Vec<&str> = all.iter().filter(|o| o.1.starts_with('0')).map(|o| o.0.as_str()).collect();
+    assert_eq!(first, ["Blue", "Red"]);
+    assert!(all.iter().any(|o| o.0 == "paint"));
+    let all = at("", "paint(Red), size", "paint(Red) + $, size");
+    assert!(all.iter().any(|o| o.0 == "size"));
+    e.leave();
+}
+
+/// Names of the library lead into its files.
+#[test]
+fn goes_into_the_library() {
+    let code = "import args\nimport io\nimport validations\n\nstruct Room do\n  @args.Short(\"s\")\n  @validations.Max(Fixed(5))\n  size: Int\nend\n\nfn main() do\n  io.print(Room(size: 1))\nend\n";
+    let mut e = Editor::new("into", &[("src/main.swr", code)]);
+    e.open("src/main.swr");
+    let code_of = |name: &str| std::fs::read_to_string(format!("{}/src/library/{name}.swr", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    for (line, col, file, start) in [(5, 9, "args", "pub annotation Short"), (6, 17, "validations", "pub annotation Max"), (6, 21, "validations", "  | Fixed("), (11, 6, "io", "pub extern fn print"), (0, 8, "args", "#")] {
+        let (to, at, _) = e.definition("src/main.swr", line, col);
+        assert_eq!(to, format!("{file}.swr"));
+        assert!(code_of(file).lines().nth(at as usize).unwrap().starts_with(start), "{file}:{at}");
+    }
+    assert!(e.hover("src/main.swr", 6, 21).starts_with("Fixed(value: Int)"), "{}", e.hover("src/main.swr", 6, 21));
     e.leave();
 }

@@ -17,7 +17,7 @@ mod types;
 
 pub use builtins::is_library;
 pub use marks::{Mark, Thing, HERE};
-pub use module::Problem;
+pub use module::{library_file, Problem};
 pub use notes::{is_written_out, FORMATS};
 pub use tree::*;
 pub use types::*;
@@ -50,6 +50,8 @@ pub struct Look {
     pub modules: Vec<Ref<Module>>,
     pub marks: Vec<Mark>,
     pub offers: Vec<(Str, Thing)>, // what could stand at the name HERE
+    pub words: Option<&'static [&'static str]>, // the only words that could too, if it is clear
+    pub likely: Vec<Str>, // which of those have the type that is wanted
 }
 
 /// A program without mistakes.
@@ -76,6 +78,10 @@ struct Checker {
     builtins: HashMap<Str, builtins::Builtin>,
     marks: RefCell<Vec<Mark>>,
     offers: Vec<(Str, Thing)>,
+    words: Option<&'static [&'static str]>,
+    likely: Vec<Str>,
+    wanted: Option<Ty>, // where the name stands that is looked at
+    is_note: bool, // inside of an annotation
     missing: RefCell<Vec<Missing>>,
     m: Ref<Module>, // whose names are in reach
     b: Body,
@@ -110,7 +116,7 @@ pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
 /// Reads and checks a program for an editor.
 pub fn look(project: &Project) -> Look {
     match look_at(project) {
-        Ok((c, _)) => Look { errors: c.errors, warnings: c.warnings, modules: c.modules, marks: c.marks.into_inner(), offers: c.offers },
+        Ok((c, _)) => Look { errors: c.errors, warnings: c.warnings, modules: c.modules, marks: c.marks.into_inner(), offers: c.offers, words: c.words, likely: c.likely },
         Err(p) => Look { errors: vec![p], ..Look::default() },
     }
 }
@@ -129,7 +135,7 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
     let first = l.order[0];
     let mut c = Checker {
         errors: vec![], warnings: vec![], unused: vec![], modules: l.order.clone(), registries: vec![], constants: vec![], tests: vec![],
-        builtins: HashMap::new(), marks: Default::default(), offers: vec![], missing: Default::default(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
+        builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
     };
     c.builtins = c.read_builtins();
     let main = c.run(main, project.is_part);
@@ -625,9 +631,10 @@ impl Checker {
 
     fn type_of(&mut self, t: &syntax::Type, params: &[Ref<TypeParam>], loc: Loc) -> Ty {
         let name = t.name;
-        if is_here(name) { self.offer_names() }
+        if is_here(name) { self.offer_types(params) }
         if name == "Tuple" && t.args.len() == 1 { return self.type_of(&t.args[0], params, loc) }
         if name == "Address" && !t.args.is_empty() {
+            if is_here(t.args[0].name) { self.offer_actors() }
             let actor = if t.args.len() == 1 { self.actor(t.args[0].name) } else { None };
             return match actor {
                 Some(a) => {

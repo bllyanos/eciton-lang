@@ -77,7 +77,7 @@ impl Checker {
         let loc = p.loc;
         let found = self.find_shape(name, loc);
         let Ok(Some(shape)) = found else {
-            if is_here(name) { self.offer_names() }
+            if is_here(name) { self.offer_shapes(t) }
             if found.is_ok() {
                 self.report(loc, match t.def() {
                     Some(def) => format!("{} has no variant `{name}`", def.name),

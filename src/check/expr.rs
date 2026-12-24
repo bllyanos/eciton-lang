@@ -553,7 +553,10 @@ impl Checker {
             let n = self.builtins[name].params.len();
             return self.as_function(n, loc, want, |c, args| c.builtin(name, args, loc, None));
         }
-        self.undefined(name, loc)
+        self.wanted = want;
+        let out = self.undefined(name, loc);
+        self.wanted = None;
+        out
     }
 
     pub fn undefined(&mut self, name: Str, loc: Loc) -> Expr {

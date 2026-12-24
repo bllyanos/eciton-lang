@@ -49,7 +49,9 @@ impl Checker {
             let around = self.enter(Ref::new(new_func(of.name, self.m, n.loc)));
             let names: Vec<Str> = of.params.all().iter().map(|p| p.name).collect();
             let types: Vec<Ty> = of.params.all().iter().map(|p| p.ty).collect();
+            self.is_note = true;
             let args = self.args(of.name, &names, &types, n.args.iter().map(|a| call::Arg::Node(a)).collect(), n.loc);
+            self.is_note = false;
             self.leave(around);
             let Some(args) = args else { continue };
             if let Some(a) = args.iter().find(|a| !a.ty.is(Head::Invalid) && !is_written_out(a)) {

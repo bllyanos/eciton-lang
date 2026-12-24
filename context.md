@@ -32,6 +32,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Tasks: `tasks.async`, `await` and `map`, after those of Elixir. 300,000 of them take 0.7 s
 - [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is a server like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
 - [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
+- [x] Language server: only what fits is offered in annotations, types and patterns, and first elsewhere. Definitions lead into the library: its files in this repo, or a copy in the cache
 - [x] Language server: what a call takes while its arguments are typed, and a comment for every name of the library. Completion of `module.` works in files that are broken elsewhere
 - [x] HTTP server: `http.serve(port, route)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 32,000 requests per second on one core, shared with the program that asked
 - [x] `Bytes`: data that is no text, as `b"..."`, with a module of its own. Files, `tcp` and the bodies of HTTP use it
@@ -56,7 +57,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
 
-110 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+112 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

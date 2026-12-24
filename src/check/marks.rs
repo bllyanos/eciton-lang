@@ -208,7 +208,76 @@ impl Checker {
     }
 
     /// Offers every name that means something here.
+    /// Everything with a name. What has the type that is wanted here comes first, and in an
+    /// annotation nothing else fits.
     pub fn offer_names(&mut self) {
+        let want = self.wanted.map(|t| t.now()).filter(|t| !matches!(t.head, Head::Open | Head::Invalid | Head::Param(_)));
+        if self.is_note {
+            self.words = Some(&[]);
+            if let Some(t) = want { self.offer_values(t) }
+            return;
+        }
+        self.offer_all_names();
+        let Some(want) = want else { return };
+        let gives = |thing: &Thing| match thing {
+            Thing::Var(v) => Some(v.ty),
+            Thing::State(s) => Some(s.ty),
+            Thing::Global(g, _) => g.ty.get().copied(),
+            Thing::Func(f) => Some(f.ret),
+            _ => None,
+        };
+        let same = |t: Ty| t.now().head == want.head || t.is_whole() && want.is_whole();
+        self.likely = self.offers.iter().filter(|(_, thing)| gives(thing).is_some_and(same)).map(|o| o.0).collect();
+        let before = self.offers.len();
+        self.offer_values(want);
+        self.words = None;
+        self.likely.extend(self.offers[before..].iter().map(|o| o.0));
+    }
+
+    /// How a value of a type is written out.
+    fn offer_values(&mut self, t: Ty) {
+        self.words = Some(if t.is(Head::Bool) { &["true", "false"] } else { &[] });
+        match t.now().head {
+            Head::Def(def) => self.offers.extend(def.shapes.all().iter().map(|s| (s.name, Thing::Shape(*s)))),
+            Head::Option => self.offers.extend(["Some", "None"].map(|n| (n, Thing::Builtin(n)))),
+            Head::Result => self.offers.extend(["Ok", "Err"].map(|n| (n, Thing::Builtin(n)))),
+            Head::Decimal => self.offers.push(("Decimal", Thing::Builtin("Decimal"))),
+            Head::Sized(size) => {
+                let name = syntax::keep(size.to_string());
+                self.offers.push((name, Thing::Builtin(name)));
+            }
+            _ => {}
+        }
+    }
+
+    /// What a pattern for a value of this type can start with.
+    pub fn offer_shapes(&mut self, t: Ty) {
+        if matches!(t.now().head, Head::Def(_) | Head::Option | Head::Result | Head::Bool) { self.offer_values(t) } else { self.offer_all_names() }
+    }
+
+    /// The types that can be written here. Those of the library need its import.
+    pub fn offer_types(&mut self, params: &[Ref<TypeParam>]) {
+        self.words = Some(&["fn"]);
+        self.offers.extend(builtins::TYPES.iter().map(|n| (*n, Thing::BuiltinType(n))));
+        self.offers.extend(params.iter().map(|p| (p.name, Thing::BuiltinType(p.name))));
+        let imported: Vec<Ref<Module>> = self.m.imports.borrow().values().copied().collect();
+        for m in imported.into_iter().chain([self.m]) {
+            let seen = |is_pub: bool| is_pub || m == self.m;
+            self.offers.extend(m.types.borrow().iter().filter(|(_, d)| seen(d.is_pub)).map(|(n, d)| (*n, Thing::Type(*d))));
+            self.offers.extend(m.aliases.borrow().iter().filter(|(_, a)| seen(a.node.is_pub)).map(|(n, a)| (*n, Thing::Alias(*a))));
+        }
+    }
+
+    /// What can stand in `Address[...]`.
+    pub fn offer_actors(&mut self) {
+        self.words = Some(&[]);
+        let imported: Vec<Ref<Module>> = self.m.imports.borrow().values().copied().collect();
+        for m in imported.into_iter().chain([self.m]) {
+            self.offers.extend(m.actors.borrow().iter().filter(|(_, a)| a.is_pub || m == self.m).map(|(n, a)| (*n, Thing::Actor(*a))));
+        }
+    }
+
+    fn offer_all_names(&mut self) {
         let vars: Vec<_> = self.b.scopes.iter().flat_map(|s| s.iter().map(|(n, v)| (*n, Thing::Var(*v)))).collect();
         self.offers.extend(vars);
         if let Some(a) = self.b.actor.or(self.b.around) {

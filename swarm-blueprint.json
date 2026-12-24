@@ -947,6 +947,14 @@
         {
           "text": "io.inspect(A) -> A",
           "about": "Writes a value as it is made, maybe after a label, and gives it back"
+        },
+        {
+          "text": "io.write(String)",
+          "about": "Writes a text without ending the line"
+        },
+        {
+          "text": "io.read_line() -> Option[String]",
+          "about": "The next line somebody types, if there is one"
         }
       ]
     },
@@ -1303,6 +1311,22 @@
         {
           "text": "files.close(File)",
           "about": "Closes a file"
+        },
+        {
+          "text": "files.write(String, String) -> Result[Unit, String]",
+          "about": "Makes a file with this text, or puts it in the place of what was there"
+        },
+        {
+          "text": "files.append(String, String) -> Result[Unit, String]",
+          "about": "Adds a text at the end of a file, and makes the file if there is none"
+        },
+        {
+          "text": "files.exists(String) -> Bool",
+          "about": "Whether there is such a file"
+        },
+        {
+          "text": "files.delete(String) -> Result[Unit, String]",
+          "about": "Deletes a file"
         }
       ]
     },
@@ -1341,6 +1365,70 @@
         {
           "text": "time.infinity",
           "about": "A time that never ends, wherever a number of milliseconds goes"
+        },
+        {
+          "text": "time.now() -> Int",
+          "about": "This moment, in milliseconds since 1970"
+        },
+        {
+          "text": "time.ticks() -> Int",
+          "about": "Milliseconds that only go up, to see how long something takes"
+        },
+        {
+          "text": "time.weekday(Int) -> Int",
+          "about": "The day of the week of a moment, from 1 for Monday to 7 for Sunday, in UTC"
+        },
+        {
+          "text": "time.to_iso(Int) -> String",
+          "about": "A moment as other programs write it, like 2026-12-24T07:27:35.599Z"
+        },
+        {
+          "text": "time.parse_iso(String) -> Option[Int]",
+          "about": "The moment a text like 2026-12-24 or 2026-12-24T07:27:35+07:00 stands for, if it is one"
+        }
+      ]
+    },
+    {
+      "title": "random",
+      "pack": null,
+      "rows": [
+        {
+          "text": "random.int(Int, Int) -> Int",
+          "about": "Any whole number between these two, which can come up themselves"
+        },
+        {
+          "text": "random.float() -> Float",
+          "about": "A number from 0.0 up to 1.0, but never 1.0 itself"
+        },
+        {
+          "text": "random.bytes(Int) -> Bytes",
+          "about": "So many bytes that nobody can guess"
+        },
+        {
+          "text": "random.pick(List[A]) -> Option[A]",
+          "about": "One of a list, if there is any"
+        },
+        {
+          "text": "random.shuffle(List[A]) -> List[A]",
+          "about": "The same list in any order"
+        }
+      ]
+    },
+    {
+      "title": "system",
+      "pack": null,
+      "rows": [
+        {
+          "text": "system.args() -> List[String]",
+          "about": "What stands behind the program on the command line"
+        },
+        {
+          "text": "system.env(String) -> Option[String]",
+          "about": "What a name stands for in the environment, if it is there"
+        },
+        {
+          "text": "system.exit(Int)",
+          "about": "Ends the whole program at once. 0 says that all went well"
         }
       ]
     },

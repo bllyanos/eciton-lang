@@ -188,6 +188,8 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- |
 | `io.print(A)` | Writes its arguments on one line, with spaces between them |
 | `io.inspect(A) -> A` | Writes a value as it is made, maybe after a label, and gives it back |
+| `io.write(String)` | Writes a text without ending the line |
+| `io.read_line() -> Option[String]` | The next line somebody types, if there is one |
 
 ### lists
 
@@ -305,6 +307,10 @@ Files end in `.swr`. Generated with PL Studio.
 | `files.read_line(File) -> Option[String]` | The next line, if there is one |
 | `files.write_line(File, String)` | Adds a line at the end |
 | `files.close(File)` | Closes a file |
+| `files.write(String, String) -> Result[Unit, String]` | Makes a file with this text, or puts it in the place of what was there |
+| `files.append(String, String) -> Result[Unit, String]` | Adds a text at the end of a file, and makes the file if there is none |
+| `files.exists(String) -> Bool` | Whether there is such a file |
+| `files.delete(String) -> Result[Unit, String]` | Deletes a file |
 
 ### http
 
@@ -325,6 +331,29 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- |
 | `time.sleep(Int)` | Waits this many milliseconds, or forever with infinity |
 | `time.infinity` | A time that never ends, wherever a number of milliseconds goes |
+| `time.now() -> Int` | This moment, in milliseconds since 1970 |
+| `time.ticks() -> Int` | Milliseconds that only go up, to see how long something takes |
+| `time.weekday(Int) -> Int` | The day of the week of a moment, from 1 for Monday to 7 for Sunday, in UTC |
+| `time.to_iso(Int) -> String` | A moment as other programs write it, like 2026-12-24T07:27:35.599Z |
+| `time.parse_iso(String) -> Option[Int]` | The moment a text like 2026-12-24 or 2026-12-24T07:27:35+07:00 stands for, if it is one |
+
+### random
+
+| Function | What it does |
+| --- | --- |
+| `random.int(Int, Int) -> Int` | Any whole number between these two, which can come up themselves |
+| `random.float() -> Float` | A number from 0.0 up to 1.0, but never 1.0 itself |
+| `random.bytes(Int) -> Bytes` | So many bytes that nobody can guess |
+| `random.pick(List[A]) -> Option[A]` | One of a list, if there is any |
+| `random.shuffle(List[A]) -> List[A]` | The same list in any order |
+
+### system
+
+| Function | What it does |
+| --- | --- |
+| `system.args() -> List[String]` | What stands behind the program on the command line |
+| `system.env(String) -> Option[String]` | What a name stands for in the environment, if it is there |
+| `system.exit(Int)` | Ends the whole program at once. 0 says that all went well |
 
 ### actors
 

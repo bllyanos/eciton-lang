@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "tasks" "tcp" "time" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "results" "strings" "system" "tasks" "tcp" "time" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -21,18 +21,21 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
         ("bytes", _) => syntax::keep(format!("bytes_{name}")),
-        ("files", "read_bytes") => "files_read_bytes",
-        ("files", "read") => "files_read",
-        ("files", "lines") => "files_lines",
+        ("files", "open" | "read_all" | "read_line" | "write_line" | "close") => name,
+        ("files", _) => syntax::keep(format!("files_{name}")),
         ("http", "as_json") => "json_write",
         ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),
+        ("io", "write" | "read_line" | "read_all") => syntax::keep(format!("io_{name}")),
         ("json", "read") => "json_read",
         ("json", "parse") => "json_parse",
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
+        ("random" | "system", _) => syntax::keep(format!("{module}_{name}")),
         ("strings", "from") => "str",
+        ("time", "sleep") => name,
+        ("time", _) => syntax::keep(format!("time_{name}")),
         ("tasks", "await") if takes == 1 => "tasks_await_soon",
         ("tasks", _) => syntax::keep(format!("tasks_{name}")),
         ("tcp", _) => syntax::keep(format!("tcp_{name}")),

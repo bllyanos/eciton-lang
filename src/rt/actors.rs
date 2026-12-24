@@ -1040,6 +1040,22 @@ pub fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
     elsewhere("a file", move || world::read_bytes(&path))
 }
 
+/// Writing something large, or into a pipe, may take a while.
+pub fn write_file(path: &str, data: &[u8], adds: bool) -> Result<(), String> {
+    if data.len() < 1 << 20 && !world::is_special(path) { return world::write(path, data, adds) }
+    let (path, data) = (path.to_string(), data.to_vec());
+    elsewhere("a file", move || world::write(&path, &data, adds))
+}
+
+pub fn read_input_line() -> Result<Option<String>, String> {
+    if world::has_input_line() { return world::read_input_line() }
+    elsewhere("somebody to type", world::read_input_line)
+}
+
+pub fn read_input() -> Result<String, String> {
+    elsewhere("somebody to type", world::read_input)
+}
+
 // ---- connections
 
 /// Connects to another machine. Whoever gets the number has to own it.
@@ -1313,6 +1329,22 @@ pub fn print(line: &str) {
         w.out.push(b'\n');
         if w.out.len() > 8192 { w.flush() }
     })
+}
+
+/// Writes a text without ending the line, so it has to be seen at once.
+pub fn write_out(text: &str) {
+    locked(|w| {
+        if w.over.is_some() { return }
+        w.out.extend(text.as_bytes());
+        w.flush();
+    })
+}
+
+/// Ends the program. The first who does so decides how.
+pub fn exit(code: i32) -> ! {
+    if locked(|w| w.is_test) { crash("a test cannot end the program") }
+    locked(|w| { w.over.get_or_insert((code, String::new())); });
+    loop { pause(Pause::Wait) }
 }
 
 fn globals() -> &'static mut Vec<AtomicI64> {

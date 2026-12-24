@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, data, http, json, list, map, net, text, websocket, world, yaml};
+use crate::rt::{bytes, data, http, json, list, map, net, system, text, websocket, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -301,6 +301,11 @@ fn result(v: Result<i64, String>, t: i64) -> i64 {
     let w = make(1, t, tag);
     set(w, 0, v);
     w
+}
+
+/// Something worked, and there is nothing to say about it.
+fn done(v: Result<(), String>, t: i64) -> i64 {
+    result(v.map(|()| 0), t)
 }
 
 fn kept(v: i64, t: usize) -> i64 {
@@ -654,6 +659,47 @@ library! {
     "files_read_bytes" (path, _, _, r, _) { result(actors::read_bytes(text::str(path)).map(|b| bytes::make(&b)), r) }
     "files_lines" (path, _, _, r, _) {
         result(actors::read_file(text::str(path)).map(|s| texts(s.lines(), shapes(r as usize)[0].fields[0].1 as i64)), r)
+    }
+    "files_write" (path, s, _, r, _) { done(actors::write_file(text::str(path), text::str(s).as_bytes(), false), r) }
+    "files_write_bytes" (path, data, _, r, _) { done(actors::write_file(text::str(path), bytes::data(data), false), r) }
+    "files_append" (path, s, _, r, _) { done(actors::write_file(text::str(path), text::str(s).as_bytes(), true), r) }
+    "files_exists" (path, _, _, _, _) { std::fs::exists(text::str(path)).unwrap_or(false) as i64 }
+    "files_delete" (path, _, _, r, _) { done(world::delete(text::str(path)), r) }
+    "files_list" (path, _, _, r, _) {
+        result(world::list(text::str(path)).map(|l| texts(l.iter().map(String::as_str), shapes(r as usize)[0].fields[0].1 as i64)), r)
+    }
+    "files_make_folder" (path, _, _, r, _) { done(world::make_folder(text::str(path)), r) }
+    "io_write" (s, _, _, _, _) { actors::write_out(text::str(s)); 0 }
+    "io_read_line" (_, _, _, r, _) { option(or_crash(actors::read_input_line()).map(|s| text::make(&s)), r) }
+    "io_read_all" (_, _, _, _, _) { text::make(&or_crash(actors::read_input())) }
+
+    "system_args" (_, _, _, r, _) { texts(system::ARGS.get().map_or(&[][..], |a| a).iter().map(String::as_str), r) }
+    "system_env" (name, _, _, r, _) { option(system::env(text::str(name)).map(|s| text::make(&s)), r) }
+    "system_exit" (code, _, _, _, _) {
+        if !(0..=255).contains(&code) { crash(format!("a program ends with a number from 0 to 255, not {code}")) }
+        actors::exit(code as i32)
+    }
+    "time_now" (_, _, _, _, _) { system::now() }
+    "time_ticks" (_, _, _, _, _) { system::ticks() }
+    "time_date" (ms, _, _, r, _) {
+        let w = make(7, r, 0);
+        for (i, part) in system::parts(ms).into_iter().enumerate() { set(w, i, part) }
+        w
+    }
+    "time_moment" (date, _, _, _, _) {
+        system::moment(std::array::from_fn(|i| word(date, i))).unwrap_or_else(|| crash("this date is too far away for an Int"))
+    }
+    "time_weekday" (ms, _, _, _, _) { system::weekday(ms) }
+    "time_to_iso" (ms, _, _, _, _) { text::make(&system::to_iso(ms)) }
+    "time_parse_iso" (s, _, _, r, _) { option(system::parse_iso(text::str(s)), r) }
+    "random_int" (from, to, _, _, _) {
+        if from > to { crash(format!("there is no number from {from} to {to}")) }
+        system::random_int(from, to)
+    }
+    "random_float" (_, _, _, _, _) { of_float(system::random_float()) }
+    "random_bytes" (n, _, _, _, _) {
+        if !(0..=1 << 30).contains(&n) { crash(format!("cannot make {n} bytes")) }
+        bytes::make(&system::random_bytes(n as usize))
     }
     "read_all" (f, _, _, _, _) { text::make(&or_crash(world::read_all(word(f, 0)))) }
     "read_line" (f, _, _, r, _) { option(or_crash(world::read_line(word(f, 0))).map(|s| text::make(&s)), r) }

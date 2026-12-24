@@ -29,7 +29,7 @@ lim cargo test --release check::   # only the checker
 lim cargo test --release --test run library   # one whole program
 YAML_SUITE=folder lim cargo test --release yaml::   # also the suite of yaml.org: github.com/yaml/yaml-test-suite, branch data
 target/release/swarm format src examples programs   # the style of all .swr files here
-target/release/swarm run file.swr --time      # --ir shows what Cranelift is given, --threads=4 sets the threads
+target/release/swarm run --time file.swr      # --ir shows what Cranelift is given, --threads=4 sets the threads
 ```
 
 Always use `--release`, for tests too.

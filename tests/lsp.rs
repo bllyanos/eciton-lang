@@ -232,7 +232,7 @@ fn offers_what_fits() {
     e.change("src/main.swr", &with("io.print(user.a)"));
     assert_eq!(e.offers("src/main.swr", 22, 17), ["age", "name"]);
     e.change("src/main.swr", &with("time."));
-    assert_eq!(e.offers("src/main.swr", 22, 7), ["infinity", "sleep"]);
+    assert_eq!(e.offers("src/main.swr", 22, 7), ["Date", "date", "infinity", "moment", "now", "parse_iso", "sleep", "ticks", "to_iso", "weekday"]);
     e.change("src/main.swr", &with("user.name |> strings.up"));
     let list = e.offers("src/main.swr", 22, 25);
     assert!(has(&list, "upper") && !has(&list, "sort"), "{list:?}");

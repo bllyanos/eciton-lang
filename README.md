@@ -13,14 +13,14 @@ target/release/swarm format examples/project
 cargo test --release
 ```
 
-`--time` shows how long it took and how much memory it used, `--ir` what Cranelift is
+`--time`, before the file, shows how long it took and how much memory it used, `--ir` what Cranelift is
 given, and `swarm parse --json` the tree of a file.
 
 ## The library
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
-`actors`, `assert`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
-`results`, `strings`, `tcp`, `time` and `yaml`. Their files in `src/library/` say what is in them.
+`actors`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
+`random`, `results`, `strings`, `system`, `tasks`, `tcp`, `time` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
 import io
@@ -94,6 +94,34 @@ end
 
 `files.read` gives the whole text. Neither leaves anything to close. `files.open` is for going
 through a file line by line with `files.read_line`, and for adding lines.
+
+`files.write` makes a file or puts a new one in its place, and `files.append` adds to its end.
+There are `files.exists`, `files.delete`, `files.list` and `files.make_folder` too. Those that
+can fail give a `Result`, so a failure cannot go unnoticed: `files.write(path, text)?`.
+
+### Around a program
+
+```swarm
+fn main() do
+  match system.args() do
+    ["add", text] -> add(text)
+    _ -> do
+      io.print("usage: swarm run notes.swr add <text>")
+      system.exit(2)
+    end
+  end
+end
+```
+
+- What stands behind the file on the command line is for the program, so `--time` and
+  `--threads=1` stand before it: `swarm run --time notes.swr add milk`.
+- `system.env("PORT")` is an `Option`. `io.read_line()` gives the next line somebody types, and
+  `None` at the end. `io.write` writes without ending the line.
+- `time.now()` is a moment: milliseconds since 1970. `time.date` makes a `Date` of it with
+  `year`, `month` and so on, always in UTC, and `time.moment` goes back. `time.to_iso` and
+  `time.parse_iso` are for other programs. `time.ticks()` measures how long something takes.
+- `random.int(1, 6)`, `random.float()`, `random.pick(list)`, `random.shuffle(list)` and
+  `random.bytes(16)`. Nobody can guess them, so they are good for tokens too.
 
 ### Errors
 

@@ -1,5 +1,5 @@
-# Files with text in them. `files.read` and `files.lines` take a path and are all it takes to
-# read one. An open file is for going through it step by step, and for writing. What an actor
+# Files and folders. `files.read` and `files.write` take a path and are all it takes for a whole
+# file. An open file is for going through it step by step, and for writing. What an actor
 # opens is closed when it ends.
 
 ## Everything in a file. An `Err` says why it cannot be read.
@@ -10,6 +10,28 @@ pub extern fn read_bytes(path: String) Result[Bytes, String]
 
 ## The lines of a file, without what ends them. An `Err` says why it cannot be read.
 pub extern fn lines(path: String) Result[List[String], String]
+
+## Makes a file with this text, or puts it in the place of what was there. An `Err` says why it
+## cannot be written.
+pub extern fn write(path: String, text: String) Result[Unit, String]
+
+## The same with bytes.
+pub extern fn write_bytes(path: String, data: Bytes) Result[Unit, String]
+
+## Adds a text at the end of a file, and makes the file if there is none.
+pub extern fn append(path: String, text: String) Result[Unit, String]
+
+## Whether there is a file or a folder.
+pub extern fn exists(path: String) Bool
+
+## Deletes a file, or a folder with nothing in it.
+pub extern fn delete(path: String) Result[Unit, String]
+
+## The names of what is in a folder, sorted.
+pub extern fn list(folder: String) Result[List[String], String]
+
+## Makes a folder, and those around it. It is fine if it is there already.
+pub extern fn make_folder(path: String) Result[Unit, String]
 
 ## Opens a file.
 pub extern fn open(path: String) Result[File, String]

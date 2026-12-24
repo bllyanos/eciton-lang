@@ -1602,7 +1602,7 @@ impl Builder<'_, '_, '_> {
             let call = g.b.ins().call_indirect(sig, code, &all);
             g.b.inst_results(call)[0]
         });
-        if name == "panic" {
+        if name == "panic" || name == "system_exit" {
             self.b.ins().trap(TrapCode::unwrap_user(1));
             return self.dead();
         }

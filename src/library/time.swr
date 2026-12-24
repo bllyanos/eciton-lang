@@ -1,7 +1,42 @@
-# Waiting. All times are in milliseconds.
+# Clocks, dates and waiting. All times are in milliseconds, and a moment is how many of them
+# have passed since 1970. Dates are in UTC, as a moment is the same everywhere.
 
 # `infinity`, a time that never ends, is here as well. No type can be written for
 # it, so the checker knows it by name.
 
+## A day and a time, in UTC. Months and days begin at 1.
+pub struct Date do
+  year: Int
+  month: Int = 1
+  day: Int = 1
+  hour: Int = 0
+  minute: Int = 0
+  second: Int = 0
+  millisecond: Int = 0
+end
+
 ## Waits this many milliseconds, or forever with `time.infinity`.
 pub extern fn sleep(ms: Int)
+
+## This moment. The clock can be set, so use `time.ticks` to see how long something takes.
+pub extern fn now() Int
+
+## Milliseconds that only go up. One alone says nothing, but the difference of two does.
+pub extern fn ticks() Int
+
+## The date of a moment.
+pub extern fn date(moment: Int) Date
+
+## The moment of a date. What is too much goes on, so the 32nd of January is the first of
+## February: `date with (day: date.day + 30)` is 30 days later.
+pub extern fn moment(date: Date) Int
+
+## The day of the week, from 1 for Monday to 7 for Sunday.
+pub extern fn weekday(moment: Int) Int
+
+## A moment as other programs write it: `2026-12-24T07:27:35.599Z`.
+pub extern fn to_iso(moment: Int) String
+
+## The moment a text like `2026-12-24` or `2026-12-24T07:27:35+07:00` stands for, if it is
+## one. Without a zone it is UTC.
+pub extern fn parse_iso(text: String) Option[Int]

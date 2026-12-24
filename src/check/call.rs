@@ -104,6 +104,7 @@ impl Checker {
             let Some(name) = f.in_rust else { return Expr { loc, ty, kind: Kind::Call(f, types, args) } };
             if args.iter().any(|a| a.ty.is(Head::Invalid)) { return self.nothing(loc) }
             self.look_closer(name, &args, ty, loc);
+            if name == "system_exit" { return Expr { loc, ty: basic(Head::Never), kind: Kind::Builtin(name, args) } }
             return Expr { loc, ty, kind: Kind::Builtin(name, args) };
         }
         if within.globals.borrow().contains_key(name) {

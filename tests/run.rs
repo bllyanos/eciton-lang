@@ -28,7 +28,7 @@ fn prints(path: &str, code: i32) {
     let name = path.rsplit('/').next().unwrap().trim_end_matches(".swr");
     let want = std::fs::read_to_string(format!("{}/tests/expected/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
     for threads in ["--threads=1", "--threads=4"] {
-        let ran = swarm(&["run", path, threads]);
+        let ran = swarm(&["run", threads, path]);
         assert_eq!(format!("{}--- errors\n{}", ran.out, ran.err), want, "{path} {threads}");
         assert_eq!(ran.code, code, "{path} {threads}");
     }
@@ -71,6 +71,45 @@ programs! {
     json_data "examples/json_data.swr" 0
     tcp "programs/tcp.swr" 0
     http "programs/http.swr" 0
+    system "programs/system.swr" 3
+}
+
+#[test]
+fn takes_arguments_and_input() {
+    use std::io::Write;
+    let code = r#"import io
+import system
+fn count(n: Int) Int do
+  match io.read_line() do
+    Some("rest") -> do
+      io.inspect(io.read_all())
+      n
+    end
+    Some(line) -> do
+      io.print("[#{line}]")
+      count(n + 1)
+    end
+    None -> n
+  end
+end
+fn main() do
+  io.print(system.args())
+  io.write("name? ")
+  io.print(count(0), io.read_line())
+end
+"#;
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-input.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let run = |flags: &[&str], args: &[&str], input: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").args(flags).arg(&file).args(args)
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    // What follows the file is for the program, also if it looks like something for swarm.
+    assert_eq!(run(&["--threads=1"], &["add", "--time", "-x", ""], "ada\r\n\nend"), "[\"add\", \"--time\", \"-x\", \"\"]\nname? [ada]\n[]\n[end]\n3 None\n");
+    assert_eq!(run(&[], &[], "a\nrest\nb\nc\n"), "[]\nname? [a]\n\"b\\nc\\n\"\n1 None\n");
+    std::fs::remove_file(file).unwrap();
 }
 
 #[test]
@@ -91,9 +130,9 @@ fn gives_memory_back() {
 #[test]
 fn deadlock() {
     let want = std::fs::read_to_string(format!("{}/tests/expected/deadlock.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
-    let alone = swarm(&["run", "programs/deadlock.swr", "--threads=1"]);
+    let alone = swarm(&["run", "--threads=1", "programs/deadlock.swr"]);
     assert_eq!((alone.code, format!("{}--- errors\n{}", alone.out, alone.err)), (1, want));
-    let ran = swarm(&["run", "programs/deadlock.swr", "--threads=4"]);
+    let ran = swarm(&["run", "--threads=4", "programs/deadlock.swr"]);
     assert!(ran.code == 1 && ran.err.contains("Pair did not answer within 5000 ms"), "{}", ran.err);
 }
 
@@ -101,14 +140,14 @@ fn deadlock() {
 #[test]
 fn survives_chaos() {
     for threads in 1..=8 {
-        let ran = swarm(&["run", "programs/chaos.swr", &format!("--threads={threads}")]);
+        let ran = swarm(&["run", &format!("--threads={threads}"), "programs/chaos.swr"]);
         assert_eq!((ran.code, ran.out.as_str()), (0, "all 260 are done\n"), "{threads} threads: {}", ran.err);
     }
 }
 
 #[test]
 fn shares_work_between_threads() {
-    let ran = swarm(&["run", "programs/parallel.swr", "--threads=4"]);
+    let ran = swarm(&["run", "--threads=4", "programs/parallel.swr"]);
     assert_eq!((ran.code, ran.out.as_str()), (0, "230209 primes\n"), "{}", ran.err);
 }
 

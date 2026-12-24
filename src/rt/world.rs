@@ -2,8 +2,9 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::os::fd::FromRawFd;
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 struct Open {
     path: String,
@@ -52,6 +53,65 @@ pub fn read_bytes(path: &str) -> Failing<Vec<u8>> {
 
 pub fn read(path: &str) -> Failing<String> {
     String::from_utf8(read_bytes(path)?).map_err(|_| format!("{path} is no text in UTF-8"))
+}
+
+/// Whether it is there, and neither a file nor a folder.
+pub fn is_special(path: &str) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| !m.is_file() && !m.is_dir())
+}
+
+pub fn write(path: &str, data: &[u8], adds: bool) -> Failing<()> {
+    let mut how = OpenOptions::new();
+    how.create(true);
+    if adds { how.append(true) } else { how.write(true).truncate(true) };
+    how.open(path).and_then(|mut f| f.write_all(data)).map_err(|e| match e.kind() {
+        ErrorKind::IsADirectory => format!("{path} is a folder"),
+        ErrorKind::NotFound => format!("there is no folder for {path}"),
+        _ => reason(path, e),
+    })
+}
+
+pub fn delete(path: &str) -> Failing<()> {
+    // A link is deleted itself, and not what it leads to.
+    let is_folder = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
+    if is_folder { std::fs::remove_dir(path) } else { std::fs::remove_file(path) }.map_err(|e| reason(path, e))
+}
+
+pub fn list(path: &str) -> Failing<Vec<String>> {
+    let why = |e: std::io::Error| match e.kind() {
+        ErrorKind::NotFound => format!("there is no folder {path}"),
+        ErrorKind::NotADirectory => format!("{path} is no folder"),
+        _ => reason(path, e),
+    };
+    let mut out = std::fs::read_dir(path).map_err(why)?.map(|e| Ok(e?.file_name().to_string_lossy().into_owned())).collect::<std::io::Result<Vec<_>>>().map_err(why)?;
+    out.sort();
+    Ok(out)
+}
+
+pub fn make_folder(path: &str) -> Failing<()> {
+    std::fs::create_dir_all(path).map_err(|e| reason(path, e))
+}
+
+static INPUT: LazyLock<Mutex<BufReader<File>>> = LazyLock::new(|| Mutex::new(BufReader::with_capacity(1 << 16, unsafe { File::from_raw_fd(0) })));
+
+/// Whether the next line came already, along with the last one. Mostly so if a file comes in.
+pub fn has_input_line() -> bool {
+    INPUT.try_lock().is_ok_and(|r| r.buffer().contains(&b'\n'))
+}
+
+/// The next line of what comes in, without its end.
+pub fn read_input_line() -> Failing<Option<String>> {
+    let mut line = vec![];
+    if INPUT.lock().unwrap().read_until(b'\n', &mut line).map_err(|e| reason("the input", e))? == 0 { return Ok(None) }
+    if line.ends_with(b"\n") { line.pop(); }
+    if line.ends_with(b"\r") { line.pop(); }
+    Ok(Some(String::from_utf8_lossy(&line).into_owned()))
+}
+
+pub fn read_input() -> Failing<String> {
+    let mut all = vec![];
+    INPUT.lock().unwrap().read_to_end(&mut all).map_err(|e| reason("the input", e))?;
+    Ok(String::from_utf8_lossy(&all).into_owned())
 }
 
 fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>) -> std::io::Result<T>) -> Failing<T> {

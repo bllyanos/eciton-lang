@@ -1,0 +1,30 @@
+# Chance. It all comes from the system and nobody can guess it, so it is good for passwords
+# and tokens too.
+
+import lists
+
+## Any whole number between these two, which can come up themselves: `random.int(1, 6)`.
+pub extern fn int(from: Int, to: Int) Int
+
+## A number from 0.0 up to 1.0, but never 1.0 itself.
+pub extern fn float() Float
+
+## So many bytes: `random.bytes(16) |> bytes.to_hex` makes a token.
+pub extern fn bytes(length: Int) Bytes
+
+## One of a list, if there is any.
+pub fn pick[A](list: List[A]) Option[A] do
+  if lists.is_empty(list) do
+    None
+  else
+    lists.get(list, int(0, lists.length(list) - 1))
+  end
+end
+
+## The same list in any order.
+pub fn shuffle[A](list: List[A]) List[A] do
+  list
+    |> lists.map(item -> (float(), item))
+    |> lists.sort_by(placed -> placed[0])
+    |> lists.map(placed -> placed[1])
+end

@@ -1,7 +1,16 @@
-# Writing to the terminal.
+# Writing to the terminal, and reading from it.
 
 ## Writes its arguments on one line, with spaces between them.
 pub extern fn print[A](values: A)
+
+## Writes a text as it is, without ending the line: for a question.
+pub extern fn write(text: String)
+
+## The next line somebody types, or that another program sends. `None` if nothing more comes.
+pub extern fn read_line() Option[String]
+
+## Everything until nothing more comes: `swarm run count.swr < words.txt`.
+pub extern fn read_all() String
 
 ## Writes a value as it is made in a program, with the names of its fields, and gives it
 ## back. So it can stand in the middle of a chain. The label goes in front.

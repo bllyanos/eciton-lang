@@ -13,7 +13,7 @@ use std::process::exit;
 use std::time::Instant;
 
 const USAGE: &str = "usage:
-  swarm run [file.swr | folder]        runs a program
+  swarm run [file.swr | folder] ...    runs a program. What follows is for the program
   swarm test [folder]                  runs the tests of a project
   swarm check [file.swr | folder]      only looks for mistakes
   swarm format [--check] [file | folder] ...   writes files in the style of swarm
@@ -21,7 +21,8 @@ const USAGE: &str = "usage:
   swarm lsp                            answers an editor over stdin and stdout
 
 run and test also take --time and --ir, to see how long it took and what Cranelift
-is given, and --threads=1 or more. Without it, all cores are used.";
+is given, and --threads=1 or more. Without it, all cores are used. For run they stand
+before the file.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
 pub const STACK: usize = 512 << 20;
@@ -39,7 +40,13 @@ fn fail(what: impl std::fmt::Display) -> ! {
 }
 
 fn run() -> i32 {
-    let (flags, args): (Vec<String>, Vec<String>) = std::env::args().skip(1).partition(|a| a.starts_with("--"));
+    let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    // What stands behind the program is its own, also if it looks like something for swarm.
+    let mut words = (0..all.len()).filter(|i| !all[*i].starts_with("--"));
+    if let (Some(command), Some(file)) = (words.next(), words.next()) && all[command] == "run" {
+        rt::system::ARGS.set(all.split_off(file + 1)).unwrap();
+    }
+    let (flags, args): (Vec<String>, Vec<String>) = all.into_iter().partition(|a| a.starts_with("--"));
     let Some((command, args)) = args.split_first() else { return usage() };
     let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test"));
     let threads = match threads.last().map(|t| t["--threads=".len()..].parse()) {

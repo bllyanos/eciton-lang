@@ -1,16 +1,17 @@
-//! Connections. Nothing here waits: a thread of its own asks the system what is ready,
-//! and tells the actor that has the connection.
+//! Connections. Nobody waits for a single one: a thread without work asks the system for
+//! news about all of them, and tells the actors that have them.
 
-use crate::rt::actors;
 use std::io;
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 /// How long a connection may take to come about.
 const PATIENCE: Duration = Duration::from_secs(10);
-const PIECE: usize = 64 * 1024;
+/// So much is read at once. If less came, there was no more.
+pub const PIECE: usize = 64 * 1024;
 
 fn check(n: libc::c_int) -> io::Result<libc::c_int> {
     if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n) }
@@ -20,11 +21,12 @@ pub fn reason(e: &io::Error) -> String {
     e.to_string().split(" (os error").next().unwrap().to_lowercase()
 }
 
-/// What asks the system. The thread starts with the first connection.
-fn poll() -> RawFd {
-    static POLL: OnceLock<RawFd> = OnceLock::new();
+/// What asks the system, and what rings when somebody should stop asking.
+fn poll() -> (RawFd, RawFd) {
+    static POLL: OnceLock<(RawFd, RawFd)> = OnceLock::new();
     *POLL.get_or_init(|| {
         let poll = check(unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) }).expect("epoll");
+        let bell = check(unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) }).expect("eventfd");
         // Every connection is an open file, and the usual limit is low.
         unsafe {
             let mut limit = std::mem::zeroed();
@@ -33,32 +35,62 @@ fn poll() -> RawFd {
                 libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
             }
         }
-        std::thread::spawn(move || {
-            let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
-            loop {
-                let n = unsafe { libc::epoll_wait(poll, events.as_mut_ptr(), events.len() as i32, -1) };
-                if n <= 0 { continue }
-                let ends = (libc::EPOLLHUP | libc::EPOLLERR | libc::EPOLLRDHUP) as u32;
-                let ready = events[..n as usize].iter().map(|e| {
-                    let (what, fd) = (e.events, e.u64 as RawFd);
-                    (fd, what & (libc::EPOLLIN as u32 | ends) != 0, what & (libc::EPOLLOUT as u32 | ends) != 0)
-                });
-                actors::are_ready(ready);
-            }
-        });
-        poll
+        // It is news every time it rings, so nobody has to read what is in there.
+        let mut event = libc::epoll_event { events: (libc::EPOLLIN | libc::EPOLLET) as u32, u64: BELL };
+        check(unsafe { libc::epoll_ctl(poll, libc::EPOLL_CTL_ADD, bell, &mut event) }).expect("epoll_ctl");
+        (poll, bell)
     })
 }
 
-/// Asks once for news about a connection. It has to be open.
-pub fn ask(fd: RawFd, is_new: bool, reads: bool, writes: bool) {
-    let mut what = libc::EPOLLONESHOT;
-    if reads { what |= libc::EPOLLIN | libc::EPOLLRDHUP }
-    if writes { what |= libc::EPOLLOUT }
-    // Without a wish it would still hear about errors, once.
-    let mut event = libc::epoll_event { events: what as u32, u64: fd as u64 };
-    let how = if is_new { libc::EPOLL_CTL_ADD } else { libc::EPOLL_CTL_MOD };
-    check(unsafe { libc::epoll_ctl(poll(), how, fd, &mut event) }).expect("epoll_ctl");
+const BELL: u64 = u64::MAX;
+
+/// Something happened to a connection.
+pub struct News {
+    pub fd: RawFd,
+    /// Numbers of files are used again, so this says which connection it was.
+    pub serial: u32,
+    pub came: bool,
+    /// Nothing more will come after what is there.
+    pub ended: bool,
+    pub room: bool,
+}
+
+/// From here on there is news about a connection whenever something changes, and first
+/// about how it is now. That ends when it is closed.
+pub fn watch(fd: RawFd, serial: u32) {
+    let what = libc::EPOLLIN | libc::EPOLLOUT | libc::EPOLLRDHUP | libc::EPOLLET;
+    let mut event = libc::epoll_event { events: what as u32, u64: (serial as u64) << 32 | fd as u64 };
+    check(unsafe { libc::epoll_ctl(poll().0, libc::EPOLL_CTL_ADD, fd, &mut event) }).expect("epoll_ctl");
+}
+
+/// Waits for news, but not longer than this.
+pub fn wait(time: Option<Duration>, tell: impl FnMut(News)) {
+    /// Not every system has the call that knows parts of a millisecond.
+    static IS_OLD: AtomicBool = AtomicBool::new(false);
+    let mut events = [libc::epoll_event { events: 0, u64: 0 }; 128];
+    let (poll, room) = (poll().0, events.len() as i32);
+    let mut n = -1;
+    if !IS_OLD.load(Relaxed) {
+        let time = time.map(|t| libc::timespec { tv_sec: t.as_secs().min(1 << 30) as _, tv_nsec: t.subsec_nanos() as _ });
+        let at = time.as_ref().map_or(std::ptr::null(), |t| t as *const _);
+        n = unsafe { libc::syscall(libc::SYS_epoll_pwait2, poll, events.as_mut_ptr(), room, at, std::ptr::null::<libc::sigset_t>(), 0usize) } as i32;
+        if n < 0 && matches!(io::Error::last_os_error().raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) { IS_OLD.store(true, Relaxed) }
+    }
+    if IS_OLD.load(Relaxed) {
+        let ms = time.map_or(-1, |t| t.as_nanos().div_ceil(1_000_000).min(1 << 30) as i32);
+        n = unsafe { libc::epoll_wait(poll, events.as_mut_ptr(), room, ms) };
+    }
+    events[..n.max(0) as usize].iter().filter(|e| { e.u64 } != BELL).map(|e| {
+        let (what, which) = (e.events as i32, e.u64);
+        let ended = what & (libc::EPOLLHUP | libc::EPOLLERR | libc::EPOLLRDHUP) != 0;
+        News { fd: which as u32 as RawFd, serial: (which >> 32) as u32, came: ended || what & libc::EPOLLIN != 0, ended, room: ended || what & libc::EPOLLOUT != 0 }
+    }).for_each(tell);
+}
+
+/// Whoever waits for news stops waiting.
+pub fn ring() {
+    let one = 1u64;
+    unsafe { libc::write(poll().1, (&raw const one).cast(), 8) };
 }
 
 pub fn close(fd: RawFd) {

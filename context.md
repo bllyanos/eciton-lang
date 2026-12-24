@@ -39,13 +39,15 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] HTTP follows RFC 9110 and RFC 9112 for what it does
 - [x] `bench/http/run.py` compares the HTTP server with `net/http` of Go, and `bench/report.py` makes `report.html` of the results and of this file
 - [x] Actors that are gone leave nothing behind. A web server lost 48 bytes with every request
+- [x] Connections without a thread of their own: a request takes two calls to the system, and with 1,000 connections or a new one each time about half the time of before
+- [x] What is printed is there within 0.2 ms, also while the program computes. With one thread it came only when nobody had work
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is the server to compare with, in `bench/http/go`
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-86 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+87 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -56,7 +58,6 @@ To choose from:
 - [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
 - [ ] TLS for `http` and `tcp`, probably with the crate `rustls`
 - [ ] HTTP/2 (RFC 9113)
-- [ ] Less work for each new HTTP connection: it takes 1.5 times what Go needs, and a request goes from 24 to 35 µs between 200 and 1,000 connections, while Go stays at 24
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
@@ -87,6 +88,8 @@ To choose from:
 
 - **Cranelift, not Go.** The spec was exported while Go was the target and still says so. It should be changed in PL Studio and exported again.
 - **Own scheduler**, preemptive, so one busy actor cannot stop the others.
+- **Whoever has nothing to do waits for news about connections**, instead of a thread that only does that and hands everything on. The system tells each change once (`EPOLLET`), so what is known about a connection is forgotten before somebody tries to read or write, and never after.
+- **What is begun gets done first.** News about connections waits until no actor is ready, at most 0.2 ms, so a server with 1,000 connections works on few at a time, whose memory is still in the cache.
 - **One lock for what actors share**, and none for what they own. Simple first: split it when measurements ask for it.
 - **Ends that take others along wait until nobody runs**, so an actor is never stopped in the middle of something. That is at most one turn away.
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.

@@ -291,3 +291,98 @@ fn websocket() {
     out.read_to_string(&mut rest).unwrap();
     assert_eq!(rest, "the socket is gone: normal\n".repeat(2));
 }
+
+/// The system only tells what changes about a connection, so whatever is missed never
+/// comes again. These are the cases where that could happen.
+#[test]
+fn misses_nothing_about_connections() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::time::Duration;
+    let code = r##"
+import http
+import io
+import results
+import strings
+import time
+
+fn route(request: Request) Response
+fn route(Request(path: ["big"], ..)), do: http.text(double("0123456789", 19))
+fn route(Request(path: ["size"], ..) as request) do
+  text = http.body_text(request) |> results.unwrap()
+  http.text("#{strings.length(text)}")
+end
+
+fn route(_), do: http.text("hello")
+
+fn double(text: String, times: Int) String
+fn double(text, 0), do: text
+fn double(text, times), do: double(text + text, times - 1)
+
+fn burn(n: Int) Int
+fn burn(0), do: 0
+fn burn(n), do: burn(n - 1)
+
+server Busy() do
+  cast Go() do
+    _ = burn(1_000_000_000_000)
+  end
+end
+
+fn main() do
+  running = spawn http.HttpServer(0, route)
+  busy = spawn Busy()
+  busy ! Go()
+  io.print("#{running !? Port()}")
+  time.sleep(time.infinity)
+end
+"##;
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-news.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    for threads in ["--threads=1", "--threads=3"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", threads, file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut port = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
+        let open = || {
+            let s = std::net::TcpStream::connect(("127.0.0.1", port.trim().parse::<u16>().unwrap())).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            s
+        };
+        let rest = |mut s: std::net::TcpStream| {
+            let mut all = vec![];
+            s.read_to_end(&mut all).unwrap();
+            String::from_utf8(all).unwrap()
+        };
+        let get = |path: &str, more: &str| format!("GET {path} HTTP/1.1\r\nhost: h\r\n{more}\r\n");
+        let last = "connection: close\r\n";
+        // The end comes along with the request.
+        for _ in 0..50 {
+            let mut s = open();
+            s.write_all(get("/", "").as_bytes()).unwrap();
+            s.shutdown(std::net::Shutdown::Write).unwrap();
+            assert!(rest(s).ends_with("hello"));
+        }
+        // Many requests at once, and one in two pieces after a while.
+        let mut s = open();
+        s.write_all(get("/", "").repeat(200).as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let one = get("/", last);
+        s.write_all(&one.as_bytes()[..20]).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        s.write_all(&one.as_bytes()[20..]).unwrap();
+        assert_eq!(rest(s).matches("hello").count(), 201);
+        // Bodies around the size of what is read at once.
+        for size in [65_400, 65_535, 65_536, 65_537, 131_072, 3_000_000] {
+            let mut s = open();
+            s.write_all(format!("POST /size HTTP/1.1\r\nhost: h\r\ncontent-length: {size}\r\n{last}\r\n{}", "a".repeat(size)).as_bytes()).unwrap();
+            assert!(rest(s).ends_with(&format!("\r\n{size}")));
+        }
+        // Whoever reads late still gets everything.
+        let mut s = open();
+        s.write_all(get("/big", last).as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(rest(s).split("\r\n\r\n").nth(1).unwrap().len(), 10 << 19);
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    std::fs::remove_file(file).unwrap();
+}

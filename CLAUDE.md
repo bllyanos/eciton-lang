@@ -73,7 +73,7 @@ Always use `--release`, for tests too.
 - A task is an actor with `Job::Errand`. What comes out waits in `errands` of the actor that started it, where `None` means that it still runs. `ended` and `stop_children` take those along.
 - `HttpServer` is written in swarm too (`src/library/http.swr`), and has its connections itself, without a `Socket`: that one only gives text. `src/rt/http.rs` turns bytes into requests, knows nothing about actors, and has its own tests.
 - `http.websocket` hands a connection from `HttpConnection` to a `WebSocket` (`upgrade`, then `take_over`). `cast Ready()` and `cast Look()` of servers in the library are their own business: programs neither see nor send them.
-- `Listener` and `Socket` are written in swarm (`src/library/tcp.swr`). A thread asks epoll and puts `News::Ready` into the mailbox of whoever has the connection, once for each `await`. No actor ever waits in a system call. `cast Ready()` in a module of the library is such news, so programs cannot send it.
+- `Listener` and `Socket` are written in swarm (`src/library/tcp.swr`). A thread without work asks epoll (`net::wait`), and so does `look_at_news` now and then while there is work. `News::Ready` goes into the mailbox of whoever has the connection, once for each `await`. No actor ever waits in a system call. `cast Ready()` in a module of the library is such news, so programs cannot send it.
 - What takes long and cannot be asked for with epoll (names, pages) runs in a thread: `elsewhere`.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.

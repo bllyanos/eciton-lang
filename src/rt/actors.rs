@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,9 @@ pub const PATIENCE: i64 = 5000;
 pub const FOR_EVER: i64 = i64::MAX;
 /// How often a thread without work looks for some, while others are busy.
 const GLANCE: Duration = Duration::from_millis(1);
+/// How long news about connections and printed lines can wait, while there is something
+/// else to do.
+const SLICE: Duration = Duration::from_micros(200);
 
 /// What compiled code reads directly. The offsets are in code.rs.
 #[repr(C)]
@@ -289,11 +292,17 @@ impl Eq for Timer {}
 impl PartialOrd for Timer { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
 impl Ord for Timer { fn cmp(&self, o: &Self) -> std::cmp::Ordering { (self.0, self.1).cmp(&(o.0, o.1)) } }
 
-/// An open connection, and what its actor wants to hear.
+/// An open connection, what its actor wants to hear, and what is known. The system only
+/// tells what changes, so this is forgotten before somebody tries, and never after.
 struct Connection {
     actor: usize,
-    reads: bool,  // `Ready`, when something comes in
-    writes: bool, // to be woken, when there is room to write
+    serial: u32,
+    is_watched: bool, // the system tells what happens to it
+    reads: bool,      // `Ready`, when something comes in
+    writes: bool,     // to be woken, when there is room to write
+    came: bool,       // there may be something to read
+    ended: bool,      // and nothing more after that
+    room: bool,       // there may be room to write
     http: Option<Box<http::Reader>>,
     socket: Option<Box<websocket::Reader>>,
 }
@@ -352,17 +361,20 @@ struct World {
     lasting: Heap,
     fetching: usize,
     connections: HashMap<RawFd, Connection>,
+    news: VecDeque<net::News>, // about connections, and nobody heard it yet
+    calm: Instant,             // when there was nothing else to do, or somebody looked for news
     ends: VecDeque<End>, // they wait until no actor runs
     running: usize,
     idle: usize,   // threads
-    watched: bool, // one of those looks around from time to time
+    watched: bool, // one of those waits for news and for timers
+    rung: bool,    // and it was told to stop waiting
     out: Vec<u8>,
     is_test: bool,
     over: Option<(i32, String)>,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
-/// There may be something to do.
+/// There may be something to do. Whoever waits for news does not hear it: see `ring`.
 static BELL: Condvar = Condvar::new();
 /// The program is over.
 static OVER: Condvar = Condvar::new();
@@ -988,8 +1000,10 @@ fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send
         let found = Box::new(f());
         let _lock = lock();
         // That world may be gone by now.
-        if !unsafe { WORLD }.is_null() && world().number == number { world().arrived(id, call, found) }
-        BELL.notify_one();
+        if !unsafe { WORLD }.is_null() && world().number == number {
+            world().arrived(id, call, found);
+            world().ring();
+        }
     });
     loop {
         let found = locked(|w| {
@@ -1030,35 +1044,72 @@ pub fn dial(host: &str, port: i64) -> Result<RawFd, String> {
 
 /// From here on it is closed when the running actor ends.
 pub fn own_connection(fd: RawFd) {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
     let mine = me();
     mine.connections.push(fd);
-    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, http: None, socket: None }));
-    net::ask(fd, true, false, false);
+    let serial = COUNT.fetch_add(1, Ordering::Relaxed);
+    // Often something is there already, so the first one just tries.
+    let c = Connection { actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, http: None, socket: None };
+    locked(|w| w.connections.insert(fd, c));
 }
 
 /// `Ready` comes when there is something to read or to accept.
 pub fn await_connection(fd: RawFd) {
     locked(|w| {
         let c = w.connections.get_mut(&fd).unwrap();
+        if c.came {
+            let id = c.actor;
+            actor(id).unwrap().mailbox.push_back(News::Ready);
+            return w.tell(id);
+        }
         c.reads = true;
-        net::ask(fd, false, true, c.writes);
+        c.watch(fd);
     })
+}
+
+impl Connection {
+    fn watch(&mut self, fd: RawFd) {
+        if !std::mem::replace(&mut self.is_watched, true) { net::watch(fd, self.serial) }
+    }
+}
+
+/// Whether it is worth to try. What comes from here on is news.
+fn may_come(fd: RawFd) -> bool {
+    locked(|w| {
+        let c = w.connections.get_mut(&fd).unwrap();
+        std::mem::replace(&mut c.came, c.ended)
+    })
+}
+
+fn may_be_more(fd: RawFd) {
+    locked(|w| w.connections.get_mut(&fd).unwrap().came = true)
 }
 
 /// The next connection. If there can be no more now, that may pass.
 pub fn accept(fd: RawFd) -> Option<RawFd> {
-    match net::accept(fd) {
-        Ok(next) => next,
-        Err(_) => {
-            sleep(100);
-            None
-        }
+    if !may_come(fd) { return None }
+    let next = net::accept(fd);
+    if !matches!(next, Ok(None)) { may_be_more(fd) }
+    next.unwrap_or_else(|_| {
+        sleep(100);
+        None
+    })
+}
+
+fn read_piece(fd: RawFd) -> std::io::Result<net::Read> {
+    if !may_come(fd) { return Ok(net::Read::Later) }
+    let piece = net::read(fd);
+    match &piece {
+        Ok(net::Read::Later) => {}
+        Ok(net::Read::Some(data)) if data.len() < net::PIECE => {}
+        _ => may_be_more(fd),
     }
+    piece
 }
 
 /// What came in. None if there is nothing yet, and at the end the actor ends too.
 pub fn read(fd: RawFd, owner: i64) -> Option<Vec<u8>> {
-    match net::read(fd) {
+    match read_piece(fd) {
         Ok(net::Read::Later) => None,
         Ok(net::Read::Some(data)) => Some(data),
         Ok(net::Read::End) => leave(owner, "normal".into()),
@@ -1075,13 +1126,15 @@ fn write_all(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
     loop {
         rest = &rest[net::write(fd, rest)?..];
         if rest.is_empty() { return Ok(()) }
-        locked(|w| {
-            w.will_wait(None, ("the other side of a connection to read", ""));
+        let waits = locked(|w| {
             let c = w.connections.get_mut(&fd).unwrap();
+            if std::mem::take(&mut c.room) { return false }
             c.writes = true;
-            net::ask(fd, false, c.reads, true);
+            c.watch(fd);
+            w.will_wait(None, ("the other side of a connection to read", ""));
+            true
         });
-        pause(Pause::Wait);
+        if waits { pause(Pause::Wait) }
     }
 }
 
@@ -1115,7 +1168,7 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
             Err(http::Refusal(status, why)) => if !write_response(fd, status, &[], why.as_bytes()) { hang_up() },
         }
         if with_http(fd, |r| r.take_greeting()) && write_all(fd, b"HTTP/1.1 100 Continue\r\n\r\n").is_err() { hang_up() }
-        match net::read(fd) {
+        match read_piece(fd) {
             Ok(net::Read::Later) => return None,
             Ok(net::Read::Some(data)) => with_http(fd, |r| r.add(&data)),
             Ok(net::Read::End) | Err(_) => hang_up(),
@@ -1191,7 +1244,7 @@ pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
             }
             None => {}
         }
-        match net::read(fd) {
+        match read_piece(fd) {
             Ok(net::Read::Later) => return None,
             Ok(net::Read::Some(data)) => with_socket(fd, |r| r.add(&data)),
             Ok(net::Read::End) => leave(owner, "normal".into()),
@@ -1247,28 +1300,6 @@ pub fn leave(owner: i64, reason: String) -> ! {
     end(reason, false, String::new())
 }
 
-/// Called by the thread that asks the system: what can be read from, and written to.
-pub fn are_ready(all: impl Iterator<Item = (RawFd, bool, bool)>) {
-    let _lock = lock();
-    if unsafe { WORLD }.is_null() { return }
-    let w = world();
-    for (fd, reads, writes) in all {
-        // It may be closed by now, or even another one. Then this is a false alarm, and
-        // whoever hears it tries in vain and asks again.
-        let Some(c) = w.connections.get_mut(&fd) else { continue };
-        let (reads, writes, id) = (reads && c.reads, writes && c.writes, c.actor);
-        c.reads &= !reads;
-        c.writes &= !writes;
-        if c.reads || c.writes { net::ask(fd, false, c.reads, c.writes) }
-        if reads {
-            actor(id).unwrap().mailbox.push_back(News::Ready);
-            w.tell(id);
-        }
-        if writes { w.wake(id); }
-    }
-    BELL.notify_one();
-}
-
 pub fn print(line: &str) {
     locked(|w| {
         if w.over.is_some() { return }
@@ -1305,8 +1336,8 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     unsafe {
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::default(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
-            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), ends: VecDeque::new(),
-            running: 0, idle: 0, watched: false, out: vec![], is_test, over: None,
+            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), news: VecDeque::new(), calm: Instant::now(), ends: VecDeque::new(),
+            running: 0, idle: 0, watched: false, rung: false, out: vec![], is_test, over: None,
         }))
     }
     let w = world();
@@ -1335,6 +1366,7 @@ fn work() {
         if w.over.is_some() {
             OVER.notify_all();
             BELL.notify_all();
+            if w.watched { net::ring() }
             return;
         }
         if !w.ends.is_empty() && w.running == 0 {
@@ -1344,14 +1376,16 @@ fn work() {
             continue;
         }
         if w.ends.is_empty() {
-            w.look_at_timers();
+            let now = Instant::now();
+            w.look_at_timers(now);
+            w.look_at_news(now);
             if let Some(id) = w.ready.pop_front() {
                 let Some(a) = actor(id) else { continue };
                 a.is_ready = false;
                 let Some(life) = a.life.take() else { continue };
                 w.running += 1;
                 // One after the other gets up, and only if there is more to do.
-                if w.idle > 0 && (!w.ready.is_empty() || !w.watched) { BELL.notify_one() }
+                if w.idle > 0 && (!w.ready.is_empty() || !w.news.is_empty() || !w.watched) { w.ring() }
                 let mine: *mut Mine = &mut *a.mine;
                 drop(held);
                 let (out, life) = resume(mine, life, &mut stacks);
@@ -1367,6 +1401,7 @@ fn work() {
                     }
                     Pause::End { reason, failed, place } => {
                         a.mine.is_done = true;
+                        a.life = Some(stacks.keep(a.life.take().unwrap()));
                         let end = End { id, life: a.lives, reason, failed, place };
                         if w.takes_others_along(id, failed) { w.ends.push_back(end) } else { w.ended(end) }
                     }
@@ -1379,13 +1414,16 @@ fn work() {
         let next = w.timers.peek().map(|t| t.0.0.saturating_duration_since(Instant::now()));
         let next = if w.running > 0 { Some(next.map_or(GLANCE, |t| t.min(GLANCE))) } else { next };
         w.idle += 1;
-        match next.filter(|_| !w.watched) {
-            Some(time) => {
-                w.watched = true;
-                held = BELL.wait_timeout(held, time).unwrap_or_else(|e| e.into_inner()).0;
-                w.watched = false;
-            }
-            None => held = BELL.wait(held).unwrap_or_else(|e| e.into_inner()),
+        if w.watched {
+            held = BELL.wait(held).unwrap_or_else(|e| e.into_inner());
+        } else {
+            w.watched = true;
+            drop(held);
+            let mut news = vec![];
+            net::wait(next, |n| news.push(n));
+            held = lock();
+            (w.watched, w.rung) = (false, false);
+            w.news.extend(news);
         }
         w.idle -= 1;
     }
@@ -1393,29 +1431,43 @@ fn work() {
 
 /// The stacks that one thread keeps at hand, for actors that rest. They are warm, and
 /// need no lock.
-struct Stacks(Vec<Standing>);
+struct Stacks {
+    ready: Vec<Standing>,
+    empty: Vec<Own>, // of actors that ended
+}
+
+const AT_HAND: usize = 4;
 
 impl Stacks {
     fn new() -> Stacks {
-        Stacks(vec![])
+        Stacks { ready: vec![], empty: vec![] }
     }
 
     fn take(&mut self) -> Standing {
-        self.0.pop().unwrap_or_else(|| {
-            let stack = Own::new(&SMALL);
+        self.ready.pop().unwrap_or_else(|| {
+            let stack = self.empty.pop().unwrap_or_else(|| Own::new(&SMALL));
             let limit = stack.limit();
             Coroutine::with_stack(stack, move |yielder: &Yielder<(), Pause>, ()| live(yielder, limit))
         })
     }
 
     fn give_back(&mut self, mut stack: Standing) {
-        if self.0.len() < 4 { self.0.push(stack) } else { unsafe { stack.force_reset() } }
+        if self.ready.len() < AT_HAND { self.ready.push(stack) } else { unsafe { stack.force_reset() } }
+    }
+
+    /// Takes the stack of an actor that ended. What stands on it is not needed again.
+    fn keep(&mut self, life: Life) -> Life {
+        if let Life::Stands(mut stack) = life {
+            unsafe { stack.force_reset() }
+            if self.empty.len() < AT_HAND { self.empty.push(stack.into_stack()) }
+        }
+        Life::Rests
     }
 }
 
 impl Drop for Stacks {
     fn drop(&mut self) {
-        for s in &mut self.0 { unsafe { s.force_reset() } }
+        for s in &mut self.ready { unsafe { s.force_reset() } }
     }
 }
 
@@ -1573,7 +1625,7 @@ impl World {
 
     /// Whether somebody else should run now.
     fn is_wanted(&self) -> bool {
-        !self.ready.is_empty() || !self.ends.is_empty() || self.over.is_some() || self.timers.peek().is_some_and(|t| t.0.0 <= Instant::now())
+        !self.ready.is_empty() || !self.news.is_empty() || (!self.out.is_empty() || !self.connections.is_empty() && !self.watched) && self.calm.elapsed() > SLICE || !self.ends.is_empty() || self.over.is_some() || self.timers.peek().is_some_and(|t| t.0.0 <= Instant::now())
     }
 
     /// Says what the running actor is going to wait for. Whatever wakes it from here on
@@ -1627,8 +1679,47 @@ impl World {
         if !a.asleep || a.waits.is_some_and(|w| w.0 == TASK) { self.wake(starter); }
     }
 
-    fn look_at_timers(&mut self) {
-        let now = Instant::now();
+    /// Somebody without work should look for some.
+    fn ring(&mut self) {
+        if self.idle > self.watched as usize {
+            BELL.notify_one();
+        } else if self.watched && !std::mem::replace(&mut self.rung, true) {
+            net::ring();
+        }
+    }
+
+    /// What is begun gets done first: news waits until nothing else is ready, and then one
+    /// after the other gets heard. So a server with many connections works on few at a
+    /// time, whose memory is at hand. But nobody who computes for long keeps news away.
+    fn look_at_news(&mut self, now: Instant) {
+        let is_calm = self.ready.is_empty();
+        if !is_calm && now.saturating_duration_since(self.calm) <= SLICE { return }
+        self.calm = now;
+        // What was printed should not wait for long either.
+        if !is_calm { self.flush() }
+        if !is_calm && !self.watched && !self.connections.is_empty() {
+            let news = &mut self.news;
+            net::wait(Some(Duration::ZERO), |n| news.push_back(n));
+        }
+        while !is_calm || self.ready.is_empty() {
+            let Some(n) = self.news.pop_front() else { return };
+            // It may be closed by now.
+            let Some(c) = self.connections.get_mut(&n.fd).filter(|c| c.serial == n.serial) else { continue };
+            c.came |= n.came;
+            c.ended |= n.ended;
+            c.room |= n.room;
+            let (reads, writes, id) = (c.reads && c.came, c.writes && c.room, c.actor);
+            c.reads &= !reads;
+            c.writes &= !writes;
+            if reads {
+                actor(id).unwrap().mailbox.push_back(News::Ready);
+                self.tell(id);
+            }
+            if writes { self.wake(id); }
+        }
+    }
+
+    fn look_at_timers(&mut self, now: Instant) {
         while self.timers.peek().is_some_and(|t| t.0.0 <= now) {
             let Reverse(Timer(_, _, what)) = self.timers.pop().unwrap();
             match what {

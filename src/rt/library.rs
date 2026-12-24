@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, data, http, json, list, map, net, system, text, websocket, world, yaml};
+use crate::rt::{bytes, data, database, http, json, list, map, net, system, text, websocket, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -357,6 +357,42 @@ fn only_document(s: &str) -> Result<data::Data<'_>, String> {
     Ok(all.pop().unwrap_or(data::Data::Null))
 }
 
+/// The number in a `Database`.
+fn database_of(db: i64) -> i64 {
+    word(word(db, 0), 0)
+}
+
+fn values_for(v: i64, t: i64) -> Result<database::Given, String> {
+    actors::with_room(|| database::given(data::read(v, t as usize, data::SQLITE)?))
+}
+
+/// The rows of a query, in a list of the type l.
+fn rows(db: i64, sql: i64, given: Result<database::Given, String>, limit: usize, item: usize) -> Result<Vec<i64>, String> {
+    let found = database::query(database_of(db), text::str(sql), given?, limit)?;
+    let mut out = Vec::with_capacity(found.rows.len());
+    for (i, row) in found.rows.into_iter().enumerate() {
+        match actors::with_room(|| data::fit_row(&found.names, row, item)) {
+            Ok(w) => out.push(w),
+            Err(e) => {
+                if ty(item).counted { out.into_iter().for_each(release) }
+                return Err(format!("row {}: {e}", i + 1));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn queried(db: i64, sql: i64, given: Result<database::Given, String>, r: i64) -> i64 {
+    let l = shapes(r as usize)[0].fields[0].1;
+    result(rows(db, sql, given, usize::MAX, list::item_type(l)).map(|all| list::make(l, &all)), r)
+}
+
+fn first_row(db: i64, sql: i64, given: Result<database::Given, String>, r: i64) -> i64 {
+    let o = shapes(r as usize)[0].fields[0].1;
+    let found = rows(db, sql, given, 1, shapes(o)[0].fields[0].1);
+    result(found.map(|mut all| option(all.pop(), o as i64)), r)
+}
+
 /// Any value as a text.
 fn written(v: i64, t: i64, format: usize, write: impl Fn(&data::Data, &mut String) -> Result<(), String>) -> i64 {
     let mut out = String::new();
@@ -573,6 +609,31 @@ library! {
         })
     }
     "yaml_write" (v, _, _, _, t) { written(v, t, data::YAML, |d, out| { yaml::write(d, 0, out); Ok(()) }) }
+
+    "sqlite_connect" (path, _, _, r, _) { result(database::open(text::str(path)).inspect(|i| actors::own_database(*i)), r) }
+    "sqlite_close" (db, _, _, _, _) { database::close(database_of(db)); 0 }
+    "sqlite_run" (db, sql, v, r, t) { result(values_for(v, t).and_then(|v| database::run(database_of(db), text::str(sql), v)), r) }
+    "sqlite_run_plain" (db, sql, _, r, _) { result(database::run(database_of(db), text::str(sql), database::Given::None), r) }
+    "sqlite_query" (db, sql, v, r, t) { queried(db, sql, values_for(v, t), r) }
+    "sqlite_query_plain" (db, sql, _, r, _) { queried(db, sql, Ok(database::Given::None), r) }
+    "sqlite_first" (db, sql, v, r, t) { first_row(db, sql, values_for(v, t), r) }
+    "sqlite_first_plain" (db, sql, _, r, _) { first_row(db, sql, Ok(database::Given::None), r) }
+    "sqlite_begin" (db, _, _, r, _) {
+        let i = database_of(db);
+        // It may end while this waits, and then somebody has to undo what comes.
+        actors::transactions().push(i);
+        done(database::begin(i).inspect_err(|_| { actors::transactions().pop(); }), r)
+    }
+    "sqlite_commit" (db, _, _, r, _) {
+        let ended = database::commit(database_of(db));
+        actors::transactions().pop();
+        done(ended, r)
+    }
+    "sqlite_undo" (db, _, _, r, _) {
+        let ended = database::undo(database_of(db));
+        actors::transactions().pop();
+        done(ended, r)
+    }
 
     "tasks_start" (f, _, _, _, _) { actors::start_errand(f) as i64 }
     "tasks_done" (v, _, _, _, t) { actors::errand_is_done(v, t as usize); 0 }

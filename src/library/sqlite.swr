@@ -1,0 +1,76 @@
+# Databases of SQLite: a whole database in one file, and nothing to install.
+#
+#   db = sqlite.open("app.db")?
+#   sqlite.run(db, "create table if not exists users (id integer primary key, name text)")?
+#   sqlite.run(db, "insert into users (name) values (?)", "ada")?
+#   users: List[User] = sqlite.query(db, "select id, name from users")?
+#
+# Values never stand in the text of a statement: they go in its places, so nobody can break out
+# of them. A tuple or a list fills every `?` in its order, one value fills the only one, and a
+# struct or a map fills places with names, like `:name`.
+#
+# A row becomes a struct by the names of its columns, a tuple by their order, and where there is
+# one column, that value. NULL is `None`, a Bool is 0 or 1, and a Decimal is kept as a text.
+
+# Nobody else can make one, so every database has been opened.
+struct Number do
+  number: Int
+end
+
+## A database that is open. Every actor can use it, one after the other. It is closed when the
+## actor that opened it ends.
+pub struct Database do
+  opened: Number
+end
+
+## What a field is called in tables, or a shape, if it has another name there:
+## `@sqlite.Name("created_at")` stands before it.
+pub annotation Name(value: String)
+
+extern fn connect(path: String) Result[Int, String]
+extern fn begin(db: Database) Result[Unit, String]
+extern fn commit(db: Database) Result[Unit, String]
+extern fn undo(db: Database) Result[Unit, String]
+
+## Opens a database, and makes the file if there is none. `:memory:` is one without a file.
+pub fn open(path: String) Result[Database, String], do: Ok(Database(opened: Number(number: connect(path)?)))
+
+## Runs statements that give no rows, one or several with `;` between them, and says how many
+## rows they changed.
+pub extern fn run(db: Database, sql: String) Result[Int, String]
+
+## Runs a statement with values for its places, and says how many rows it changed.
+pub extern fn run[A](db: Database, sql: String, values: A) Result[Int, String]
+
+## All rows of a query, each as an `A`. Statements with `returning` give rows too.
+pub extern fn query[A](db: Database, sql: String) Result[List[A], String]
+
+## All rows of a query with values for its places, each as an `A`.
+pub extern fn query[A, B](db: Database, sql: String, values: B) Result[List[A], String]
+
+## The first row of a query, if there is any.
+pub extern fn first[A](db: Database, sql: String) Result[Option[A], String]
+
+## The first row of a query with values for its places, if there is any.
+pub extern fn first[A, B](db: Database, sql: String, values: B) Result[Option[A], String]
+
+## Runs a function whose changes count all together or not at all. They count if it gives an
+## `Ok`. If it gives an `Err` or crashes, nothing has happened. Other actors wait until it is
+## over, so the function must not wait for one that needs the same database. A transaction in
+## another one can fail on its own.
+pub fn transaction[A](db: Database, work: fn() Result[A, String]) Result[A, String] do
+  begin(db)?
+  match work() do
+    Ok(value) -> do
+      commit(db)?
+      Ok(value)
+    end
+    Err(error) -> do
+      undo(db)?
+      Err(error)
+    end
+  end
+end
+
+## Closes a database. What was asked for before is still done.
+pub extern fn close(db: Database)

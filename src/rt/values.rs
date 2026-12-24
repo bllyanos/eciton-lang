@@ -30,8 +30,8 @@ pub enum Form {
 pub struct Shape {
     pub name: String,
     pub fields: Vec<(String, usize)>,
-    /// What JSON and YAML call it and its fields, where that is something else.
-    pub names: [Option<Names>; 2],
+    /// What JSON, YAML and tables call it and its fields, where that is something else.
+    pub names: [Option<Names>; 3],
     /// The constants that hold the default values of its fields, for `json.read`.
     pub defaults: Vec<(usize, usize)>,
 }
@@ -43,7 +43,7 @@ pub struct Names {
 
 impl Shape {
     pub fn new(name: &str, fields: Vec<(String, usize)>) -> Shape {
-        Shape { name: name.into(), fields, names: [None, None], defaults: vec![] }
+        Shape { name: name.into(), fields, names: [None, None, None], defaults: vec![] }
     }
 
     pub fn name_in(&self, format: usize) -> &str {

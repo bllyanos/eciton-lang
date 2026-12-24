@@ -72,6 +72,7 @@ programs! {
     tcp "programs/tcp.swr" 0
     http "programs/http.swr" 0
     system "programs/system.swr" 3
+    sqlite "programs/sqlite.swr" 0
 }
 
 #[test]

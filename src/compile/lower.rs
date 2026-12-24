@@ -583,7 +583,7 @@ impl Lowerer {
             }
             Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
             Kind::Builtin(name, args) => {
-                if matches!(*name, "json_read" | "yaml_read") {
+                if matches!(*name, "json_read" | "yaml_read" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
                     let t = self.filled(e.ty);
                     self.keep_defaults(t.args[0], line, &mut vec![]);
                 }

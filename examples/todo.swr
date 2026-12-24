@@ -1,0 +1,79 @@
+# A list of things to do, kept in a database.
+#
+#   swarm run examples/todo.swr add buy milk
+#   swarm run examples/todo.swr done 1
+#   swarm run examples/todo.swr
+
+import io
+import lists
+import math
+import options
+import sqlite
+import strings
+import system
+import time
+
+struct Todo do
+  id: Int
+  text: String
+  is_done: Bool
+  created: Int
+end
+
+TABLE = """
+  create table if not exists todos (
+    id integer primary key,
+    text text not null,
+    is_done integer not null default 0,
+    created integer not null
+  )
+"""
+
+fn open() Result[Database, String] do
+  db = sqlite.open(options.unwrap_or(system.env("TODO_DB"), "/tmp/todo.db"))?
+  sqlite.run(db, TABLE)?
+  Ok(db)
+end
+
+fn add(db: Database, text: String) Result[String, String] do
+  sqlite.run(db, "insert into todos (text, created) values (?, ?)", (text, time.now()))?
+  Ok("added: #{text}")
+end
+
+fn finish(db: Database, id: Int) Result[String, String] do
+  match sqlite.run(db, "update todos set is_done = 1 where id = ?", id)? do
+    0 -> Err("there is no number #{id}")
+    _ -> Ok("well done")
+  end
+end
+
+fn show(db: Database) Result[String, String] do
+  todos: List[Todo] = sqlite.query(db, "select * from todos order by is_done, id")?
+  Ok(todos |> lists.map(line) |> lists.join("\n"))
+end
+
+fn line(todo: Todo) String, do: "#{mark(todo.is_done)} #{todo.id} #{todo.text} (#{time.to_iso(todo.created)})"
+
+fn mark(is_done: Bool) String
+fn mark(true), do: "[x]"
+fn mark(false), do: "[ ]"
+
+fn answer(words: List[String]) Result[String, String] do
+  db = open()?
+  match words do
+    [] -> show(db)
+    ["add", first | rest] -> add(db, lists.join([first | rest], " "))
+    ["done", id] -> finish(db, options.ok_or(strings.parse_int(id), "#{id} is no number")?)
+    _ -> Err("use it as: add <text>, done <number>, or nothing to see all")
+  end
+end
+
+fn main() do
+  match answer(system.args()) do
+    Ok(text) -> io.print(text)
+    Err(problem) -> do
+      io.print(problem)
+      system.exit(1)
+    end
+  end
+end

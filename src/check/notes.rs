@@ -4,7 +4,7 @@ use super::builtins::no_data;
 use super::*;
 
 /// The modules of the library with an annotation `Name`.
-pub const FORMATS: [&str; 2] = ["json", "yaml"];
+pub const FORMATS: [&str; 3] = ["json", "yaml", "sqlite"];
 
 impl Checker {
     pub fn declare_annotation(&mut self, a: &'static syntax::Annotation, loc: Loc) {
@@ -106,11 +106,11 @@ impl Checker {
     }
 
     /// Checks that data can be read into a type.
-    pub fn needs_a_type(&mut self, loc: Loc, t: Ty) {
+    pub fn needs_a_type(&mut self, loc: Loc, t: Ty, has_bytes: bool) {
         self.b.to_read.push((t, loc));
         self.later(move |c| {
             if t.is(Head::Invalid) { return }
-            if let Some(part) = no_data(t, &mut vec![]) {
+            if let Some(part) = no_data(t, has_bytes, &mut vec![]) {
                 let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t},") };
                 c.report(loc, format!("{part}{whole} cannot be read from data"));
                 return;

@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "results" "strings" "system" "tasks" "tcp" "time" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "results" "sqlite" "strings" "system" "tasks" "tcp" "time" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -33,6 +33,8 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
         ("random" | "system", _) => syntax::keep(format!("{module}_{name}")),
+        ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
+        ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",
         ("time", "sleep") => name,
         ("time", _) => syntax::keep(format!("time_{name}")),
@@ -336,8 +338,13 @@ impl Checker {
     pub fn look_closer(&mut self, name: Str, args: &[Expr], ty: Ty, loc: Loc) {
         let Some(first) = args.first().map(|a| a.ty.now()) else { return };
         match name {
-            "json_from" | "json_write" | "json_pretty" | "yaml_write" => self.needs_data(loc, first),
-            "json_read" | "yaml_read" => self.needs_a_type(loc, ty.now().args[0]),
+            "json_from" | "json_write" | "json_pretty" | "yaml_write" => self.needs_data(loc, first, false),
+            "sqlite_run" | "sqlite_query" | "sqlite_first" => {
+                self.needs_data(loc, args[2].ty, true);
+                if name != "sqlite_run" { self.needs_a_type(loc, ty.now().args[0].now().args[0], true) }
+            }
+            "sqlite_query_plain" | "sqlite_first_plain" => self.needs_a_type(loc, ty.now().args[0].now().args[0], true),
+            "json_read" | "yaml_read" => self.needs_a_type(loc, ty.now().args[0], false),
             "assert_equal" => self.needs_equality(loc, first, "what `equal` looks at"),
             "to_int" => { first.fix(); }
             "round" if matches!(first.head, Head::Sized(_)) => { self.report(loc, format!("`round` works on numbers with a decimal point, not {first}")); }
@@ -348,9 +355,9 @@ impl Checker {
         }
     }
 
-    fn needs_data(&mut self, loc: Loc, t: Ty) {
+    fn needs_data(&mut self, loc: Loc, t: Ty, has_bytes: bool) {
         self.later(move |c| {
-            let Some(part) = no_data(t, &mut vec![]) else { return };
+            let Some(part) = no_data(t, has_bytes, &mut vec![]) else { return };
             let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t}") };
             c.report(loc, format!("{part}{whole}, cannot be written as data").replacen(", cannot", if whole.is_empty() { " cannot" } else { ", cannot" }, 1));
         });
@@ -369,19 +376,20 @@ impl Checker {
 
 /// Finds what has no place in JSON or YAML: functions, addresses, open files, a Result, and
 /// maps whose keys are no texts or whole numbers.
-pub fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
+pub fn no_data(t: Ty, has_bytes: bool, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
     let t = t.now();
     match t.head {
+        Head::Bytes if has_bytes => {}
         Head::Bytes | Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {
             seen.push(def);
             let fields = def.shapes.all().iter().flat_map(|s| &s.fields);
-            if let Some(found) = fields.map(|f| f.ty.fill(&def.params, &t.args)).find_map(|f| no_data(f, seen)) { return Some(found) }
+            if let Some(found) = fields.map(|f| f.ty.fill(&def.params, &t.args)).find_map(|f| no_data(f, has_bytes, seen)) { return Some(found) }
         }
         _ => {}
     }
-    t.args.iter().find_map(|a| no_data(a, seen))
+    t.args.iter().find_map(|a| no_data(a, has_bytes, seen))
 }
 
 fn is_key(t: Ty) -> bool {

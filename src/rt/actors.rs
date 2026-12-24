@@ -12,7 +12,7 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{http, net, text, websocket, world};
+use crate::rt::{database, http, net, text, websocket, world};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -223,6 +223,8 @@ struct Mine {
     yielder: *const Yielder<(), Pause>,
     later: Vec<i64>, // functions that were put off
     files: Rare<Vec<i64>>,
+    databases: Rare<Vec<i64>>,
+    transactions: Rare<Vec<i64>>,
     connections: Rare<Vec<RawFd>>,
     receipt: bool, // for the next message it sends
     serving: Option<(usize, u64)>,
@@ -374,6 +376,7 @@ struct World {
     idle: usize,   // threads
     watched: bool, // one of those waits for news and for timers
     rung: bool,    // and it was told to stop waiting
+    watched_until: Option<Instant>, // when it stops by itself
     out: Vec<u8>,
     is_test: bool,
     over: Option<(i32, String)>,
@@ -988,12 +991,32 @@ pub fn watch(at: i64, link: bool) {
     }))
 }
 
+pub fn own_number() -> usize {
+    me().id
+}
+
+pub fn own_database(i: i64) {
+    me().databases.push(i);
+}
+
+/// While it is in there, a transaction ends with the actor.
+pub fn transactions() -> &'static mut Vec<i64> {
+    &mut me().transactions
+}
+
 pub fn owns_file(i: i64) {
     me().files.push(i);
 }
 
 /// Does something that takes long in a thread of its own, so the other actors go on.
 fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    handed_in(what, |give| {
+        std::thread::spawn(move || give(f()));
+    })
+}
+
+/// Waits for something that another thread makes. `begin` starts that, and gets what hands it in.
+pub fn handed_in<T: Send + 'static>(what: &'static str, begin: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> T {
     let id = me().id;
     let (number, call) = locked(|w| {
         w.fetching += 1;
@@ -1002,15 +1025,15 @@ fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send
         a.fetched = None;
         (w.number, a.calls)
     });
-    std::thread::spawn(move || {
-        let found = Box::new(f());
+    begin(Box::new(move |found| {
+        let found = Box::new(found);
         let _lock = lock();
         // That world may be gone by now.
         if !unsafe { WORLD }.is_null() && world().number == number {
             world().arrived(id, call, found);
             world().ring();
         }
-    });
+    }));
     loop {
         let found = locked(|w| {
             let found = actor(id).unwrap().fetched.take();
@@ -1375,7 +1398,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::default(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
             ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), news: VecDeque::new(), calm: Instant::now(), ends: VecDeque::new(), turns: 0, looked: (Instant::now(), 0), given_back: 0,
-            running: 0, idle: 0, watched: false, rung: false, out: vec![], is_test, over: None,
+            running: 0, idle: 0, watched: false, rung: false, watched_until: None, out: vec![], is_test, over: None,
         }))
     }
     let w = world();
@@ -1454,11 +1477,14 @@ fn work() {
         let next = if w.running > 0 { Some(next.map_or(GLANCE, |t| t.min(GLANCE))) } else { next };
         w.idle += 1;
         if w.watched {
+            // Who watches may have begun before there was this timer.
+            if let Some(t) = w.timers.peek() && w.watched_until.is_none_or(|until| t.0.0 < until) && !std::mem::replace(&mut w.rung, true) { net::ring() }
             held = BELL.wait(held).unwrap_or_else(|e| e.into_inner());
         } else {
             w.watched = true;
             let (is_quiet, look) = w.is_quiet();
             let next = next.into_iter().chain(look).min();
+            w.watched_until = next.map(|t| Instant::now() + t);
             drop(held);
             if is_quiet { give_back() }
             let mut news = vec![];
@@ -1584,6 +1610,8 @@ fn cut_off(a: &mut Actor) {
     if let Some(Life::Stands(mut life)) = a.life.take() { unsafe { life.force_reset() } }
     (a.mine.large, a.mine.is_large) = (None, false);
     a.mine.files.take().into_iter().for_each(world::forget);
+    for i in a.mine.transactions.take() { database::abandon(i, a.mine.id) }
+    a.mine.databases.take().into_iter().for_each(database::forget);
     a.mine.receipt = false;
     for fd in a.mine.connections.take() {
         if !unsafe { WORLD }.is_null() { world().connections.remove(&fd); }
@@ -1617,7 +1645,7 @@ impl World {
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
         let mine = Box::new(Mine {
             id, job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), transactions: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
         });
         self.actors.push(Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,

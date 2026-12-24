@@ -20,7 +20,7 @@ given, and `swarm parse --json` the tree of a file.
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
 `actors`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
-`random`, `results`, `strings`, `system`, `tasks`, `tcp`, `time` and `yaml`. Their files in `src/library/` say what is in them.
+`random`, `results`, `sqlite`, `strings`, `system`, `tasks`, `tcp`, `time` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
 import io
@@ -350,6 +350,53 @@ user_of("{\"userName\": \"Ada\", \"age\": \"x\"}")  # Err("age: expected a whole
 - What the type does not have is left out.
 - A `Decimal` keeps every digit, and a `U8` has to fit.
 - `@json.Name` and `@yaml.Name` give a field or a shape another name there, for reading and writing.
+
+### SQLite
+
+```swarm
+struct User do
+  id: Int
+  name: String
+  age: Option[Int]
+end
+
+fn work() Result[Unit, String] do
+  db = sqlite.open("app.db")?
+  sqlite.run(db, "create table if not exists users (id integer primary key, name text, age integer)")?
+  sqlite.run(db, "insert into users (name, age) values (?, ?)", ("ada", 36))?
+
+  adults: List[User] = sqlite.query(db, "select * from users where age >= ?", 18)?
+  count: Option[Int] = sqlite.first(db, "select count(*) from users")?
+  Ok(io.print(adults, count))
+end
+```
+
+- **Values go in places**, never into the text of a statement. A tuple or a list fills every `?`
+  in its order, one value alone fills the only one, and a struct or a map fills places with
+  names: `values (:name, :age)`.
+- **Rows become types.** A struct takes the columns by name, a tuple by their order, and where
+  there is one column a row is that value. An `Option` takes NULL, `Bool` is 0 or 1, `Bytes` is a
+  blob, and a `Decimal` is kept as a text with all of its digits. `@sqlite.Name("created_at")`
+  gives a field another name in tables.
+- **A transaction is a function.** What it changes counts if it gives an `Ok`. After an `Err` or
+  a crash nothing has happened, and other actors never see it half done:
+
+  ```swarm
+  sqlite.transaction(db, () -> do
+    sqlite.run(db, "update accounts set sum = sum - ? where id = ?", (10, from))?
+    sqlite.run(db, "update accounts set sum = sum + ? where id = ?", (10, to))
+  end)
+  ```
+
+  A transaction inside of another one can fail on its own.
+- **Any actor can use a database**, one after the other. It has a thread of its own, so nobody
+  else has to wait while it works, and it closes when the actor that opened it ends. A server
+  that opens it in its state is a good place.
+- `":memory:"` is a database without a file. Every write on its own waits for the disk, so many
+  of them belong in one transaction. `pragma journal_mode = wal` makes them faster too.
+
+SQLite itself is part of `swarm`, so there is nothing to install. `examples/todo.swr` is a small
+program with it.
 
 ### Annotations
 

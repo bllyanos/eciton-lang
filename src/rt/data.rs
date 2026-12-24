@@ -4,12 +4,13 @@ use crate::rt::actors::{global, with_room};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::{keep, set, word};
 use crate::rt::values::{base, quote, release, shapes, show_float, shown, tag, ty, Form, Shape};
-use crate::rt::{library::make, list, map, text};
+use crate::rt::{bytes, library::make, list, map, text};
 use std::borrow::Cow;
 
 // Where the names of a format are in `Shape::names`, as in `FORMATS` of check/notes.rs.
 pub const JSON: usize = 0;
 pub const YAML: usize = 1;
+pub const SQLITE: usize = 2;
 
 /// How many lists and objects may stand in each other.
 pub const DEEPEST: usize = 128;
@@ -23,6 +24,8 @@ pub enum Data<'a> {
     /// A number that is only written, with all its digits.
     Digits(Cow<'a, str>),
     Text(Cow<'a, str>),
+    /// Only a database has a place for them.
+    Bytes(Vec<u8>),
     List(Vec<Data<'a>>),
     Map(Vec<(Cow<'a, str>, Data<'a>)>),
 }
@@ -82,6 +85,7 @@ pub fn build(data: &Data, t: usize) -> Result<i64, String> {
         Data::Digits(s) if s.contains('.') => shape(NUMBER, s.parse::<f64>().unwrap().to_bits() as i64),
         Data::Digits(s) => shape(WHOLE, s.parse().map_err(|_| too_big(s))?),
         Data::Text(s) => shape(TEXT, text::make(s)),
+        Data::Bytes(_) => return Err(no_form("bytes")),
         Data::List(all) => {
             let items = all.iter().map(|x| with_room(|| build(x, t))).collect::<Result<Vec<i64>, _>>()?;
             shape(ARRAY, list::make(part(ARRAY), &items))
@@ -146,6 +150,7 @@ fn read_at(w: i64, t: usize, format: usize, depth: usize) -> Result<Data<'static
         Form::Function => return Err(no_form("a function")),
         Form::Address => return Err(no_form("an address")),
         Form::File => return Err(no_form("a file")),
+        Form::Bytes if format == SQLITE => Data::Bytes(bytes::data(w).to_vec()),
         Form::Bytes => return Err(no_form("bytes")),
     })
 }
@@ -168,6 +173,25 @@ pub fn fit(d: &Data, t: usize, format: usize) -> Result<i64, String> {
         let path: String = e.path.into_iter().rev().collect();
         match path.trim_start_matches('.') { "" => e.why, path => format!("{path}: {}", e.why) }
     })
+}
+
+/// Reads a row of a table into a value. Its columns are the fields of a struct, the parts of a
+/// tuple, or if there is only one, the value itself.
+pub fn fit_row(names: &[String], mut row: Vec<Data<'static>>, t: usize) -> Result<i64, String> {
+    let t = base(t);
+    let has_names = match &ty(t).form {
+        Form::Map(..) => true,
+        Form::Shapes { name, .. } if name == "Option" => false,
+        Form::Shapes { is_struct, .. } => *is_struct || is_json(t) || row.len() > 1,
+        _ => false,
+    };
+    let d = match &ty(t).form {
+        Form::Shapes { name, .. } if name.is_empty() => Data::List(row),
+        _ if has_names => Data::Map(names.iter().map(|n| n.clone().into()).zip(row).collect()),
+        _ if row.len() == 1 => row.pop().unwrap(),
+        _ => return Err(format!("this has {} columns, which do not fit in one value. Read them into a struct or a tuple", row.len())),
+    };
+    fit(&d, t, SQLITE)
 }
 
 fn unfit<T>(why: String) -> Result<T, Unfit> {
@@ -193,6 +217,7 @@ fn seen(d: &Data) -> String {
             quote(&s[..end], &mut out);
             if end < s.len() { format!("a text that starts with {out}") } else { out }
         }
+        Data::Bytes(_) => "bytes".into(),
         Data::List(_) => "a list".into(),
         Data::Map(_) => "an object".into(),
     }
@@ -251,11 +276,15 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
             Some(n) => Ok(n.write()),
             None => wanted("a number without an exponent"),
         },
+        (Form::Decimal, Data::Text(s)) if format == SQLITE => Decimal::parse(s).map_or_else(|| wanted("a number"), |n| Ok(n.write())),
         (Form::Decimal, _) => wanted("a number"),
         (Form::Bool, Data::Bool(b)) => Ok(*b as i64),
+        (Form::Bool, Data::Int(n @ (0 | 1))) if format == SQLITE => Ok(*n),
         (Form::Bool, _) => wanted("true or false"),
         (Form::Text, Data::Text(s)) => Ok(text::make(s)),
         (Form::Text, _) => wanted("a text"),
+        (Form::Bytes, Data::Bytes(b)) => Ok(bytes::make(b)),
+        (Form::Bytes, _) => wanted("bytes"),
         (Form::List(item), Data::List(all)) => {
             let mut parts = Parts(Vec::with_capacity(all.len()));
             for (i, x) in all.iter().enumerate() { parts.add(inner(x, *item, &|| format!("[{i}]"))?, *item) }

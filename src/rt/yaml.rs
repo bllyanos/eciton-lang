@@ -989,6 +989,7 @@ fn in_quotes(s: &str, out: &mut String) {
 
 fn simple(data: &Data, out: &mut String) {
     match data {
+        Data::Bytes(_) => unreachable!("bytes are refused before"),
         Data::Null => out.push_str("null"),
         Data::Bool(b) => write!(out, "{b}").unwrap(),
         Data::Int(n) => write!(out, "{n}").unwrap(),

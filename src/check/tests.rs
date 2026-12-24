@@ -95,6 +95,11 @@ fn finds_mistakes() {
         ("spawn Socket(1, _ -> panic(\"no\"))", "`handle` in `Socket` expects Handle, got Int"),
         ("x = spawn Listener(0, s -> panic(\"no\"))\n x ! Ready()", "Listener does not accept Ready. It accepts Port, Close"),
         ("s = http.websocket(w -> do\n w ! Look()\n panic(\"no\")\n end)\n io.print(s.status)", "WebSocket does not accept Look. It accepts Send, Close, Peer"),
+        ("sqlite.run(sqlite.open(\"a\"), \"\")", "`db` in `run` expects Database, got Result[Database, String]"),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(sqlite.run(db, \"\", (1, None, b\"a\")))\n x: Result[List[Bytes], String] = sqlite.query(db, \"\", [1])\n io.print(x)", fine),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(sqlite.run(db, \"\", (1, x -> 1)))", "fn(Unit) Int, which is in (Int, fn(Unit) Int), cannot be written as data"),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(sqlite.query(db, \"\"))", "nothing says what to read here"),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n x: Result[Option[Address], String] = sqlite.first(db, \"\")\n io.print(x)", "Address cannot be read from data"),
         ("tcp.listen(80)", "`listen` is private to module `tcp`"),
         ("for _ in 1..2 do\n defer break\n end", "`break` only works inside a loop"),
     ];

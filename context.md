@@ -49,10 +49,11 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
+- [x] SQLite in the module `sqlite`, with the crate `rusqlite`: values in places, rows right into types, transactions as functions
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
 
-102 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+103 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -67,7 +68,6 @@ To choose from:
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
-- [ ] SQLite: a server holds the connection, with parameters, transactions and rows right into types. With the crate `rusqlite`
 - [ ] Module `crypto`: what WebCrypto has (hashes, HMAC, AES-GCM, signatures, keys from passwords), as plain functions with bytes in and out, and a `Result` where something can fail. With a crate, which has to be agreed on first
 - [ ] Time zones other than UTC
 - [ ] Module `reflection`: the fields and annotations of a type, and `reflection.build`, which makes a value and checks every part
@@ -109,6 +109,8 @@ To choose from:
 - **A handler says its next state at its end**, together with the reply: `reply left with (count: left)`, or `next with (...)` without one. `next count = ...` in the middle looked like an assignment, and needed rules for loops and for two of them. It is what `{:reply, left, left}` is in Elixir, with names. All of it is worked out first, so a `?` in there changes nothing.
 - **A name nobody uses is a mistake**, and `# --ignore` at the end of its line allows it. Not `_name`: that would be a second way, and the name has to change once it is used.
 - **What follows the file on the command line is for the program**, as with Node and Python, so what is for `swarm run` stands before it.
+- **A database has a thread of its own**, which does one thing after the other. Whoever is in a transaction holds it, and everybody else waits in line. It is a value and no server, as messages have no types to fill in and a row can become any type.
+- **A statement never leaves a transaction open.** `begin` by hand is a mistake, so a crash can always undo it.
 - **A moment is an Int**, milliseconds since 1970, and `Date` is only for its parts. Everything is in UTC. All chance comes from the system, so there is no weak one to take by mistake.
 - **Traits are said, not guessed**: a type has one through an `impl`, in the file of the trait or of the type. Their functions are called by the name of the trait, so nobody has to guess where `area` comes from. There is no `module` keyword: a file is a module, which already gives the struct + module of Elixir.
 - **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.

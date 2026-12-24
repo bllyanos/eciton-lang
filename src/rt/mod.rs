@@ -4,6 +4,7 @@
 pub mod actors;
 pub mod bytes;
 mod data;
+mod database;
 pub mod decimal;
 pub mod heap;
 mod http;

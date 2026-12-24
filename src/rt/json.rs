@@ -232,6 +232,7 @@ pub fn write(data: &Data, indent: Option<usize>, out: &mut String) -> Result<(),
         Data::Float(x) => show_float(*x, out),
         Data::Digits(s) => out.push_str(s),
         Data::Text(s) => crate::rt::values::quote(s, out),
+        Data::Bytes(_) => unreachable!("bytes are refused before"),
         Data::List(all) if all.is_empty() => out.push_str("[]"),
         Data::Map(all) if all.is_empty() => out.push_str("{}"),
         Data::List(all) => {

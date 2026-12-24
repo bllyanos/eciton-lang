@@ -1,0 +1,47 @@
+made 0
+one 1
+named 1
+id Some(3)
+User { id: 1, name: "ada", age: Some(36), role: Member, joined: 0 }
+User { id: 2, name: "x'); drop table users; --", age: None, role: Admin, joined: 0 }
+User { id: 3, name: "bob", age: None, role: Member, joined: 7 }
+[("ada", Some(36)), ("bob", None)]
+["bob", "ada"]
+Some(3) Some(None) None
+Some({"a": 1, "b": 2})
+changed 3 0
+several 3
+Some(Everything { whole: -9223372036854775807, small: 255, number: 0.1, money: 12345678901234567890.10, flag: true, raw: b"\x00\xff", none: None })
+  near "selec": syntax error
+  near "nothing": syntax error
+  UNIQUE constraint failed: users.name
+  FOREIGN KEY constraint failed
+  this statement needs 2 values, got 1
+  this statement needs 1 value, and there are none
+  there is no value for `:id`
+  a `?` takes its value from a list or a tuple. A place for a field has its name, like `:name`
+  18446744073709551615 does not fit in a column, which has 64 bits. Write it as a text
+  `:id`: a list, a map or a struct does not fit in a column. `json.write` makes a text of it
+  these are several statements, and only `sqlite.run` without values takes them
+  a transaction is a function here: `sqlite.transaction(db, () -> ...)`
+  there is no statement in this text
+  this statement gives no rows. `sqlite.run` is for those
+  row 1: this has 2 columns, which do not fit in one value. Read them into a struct or a tuple
+  row 2: expected a whole number, got "x"
+  row 1: `name` is missing
+  row 1: name: expected a text, got null
+  row 1: "boss" is no shape of Role, which has Admin, member
+  unable to open database file: /tmp/no/such/folder/x.db
+Ok(1) 2
+Err("FOREIGN KEY constraint failed") 2
+inner Err("FOREIGN KEY constraint failed")
+4
+Err("a task crashed: in the middle") 4
+Err("this transaction has already ended") 4
+counted Some(50)
+Err("this database is closed")
+kept Some(500500)
+Err("this database is closed")
+true
+--- errors
+[a task crashed: in the middle. Stopped] sqlite.swr:153

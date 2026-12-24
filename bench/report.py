@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Makes report.html: what is done and what is not, from context.md, and the results of bench/http/run.py --save."""
-import csv, html, os, re, subprocess
+import csv, html, math, os, re, subprocess
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 read = lambda path: open(f'{root}/{path}').read()
@@ -49,7 +49,7 @@ def bars(rows, key, unit, digits=0):
     return f'<div class="bars">{"".join(out)}</div>'
 
 
-def lines(series, about, tell, ticks, H=330, tells=None):
+def lines(series, about, tell, ticks, H=330, tells=None, is_log=False):
     """(name, class, [(x, y)]) for each line. `tell` says what a point is."""
     W, L, R, T, B = 860, 48, 130, 12, 34
     if tells: R = 24
@@ -57,19 +57,28 @@ def lines(series, about, tell, ticks, H=330, tells=None):
     top = max(y for _, _, p in series for _, y in p)
     step = next(s for s in (n * 10 ** e for e in range(7) for n in (1, 2, 5)) if top / s <= (5 if H > 250 else 4))
     high = step * -int(-top // step)
-    X, Y = (lambda v: L + (W - L - R) * v / most), (lambda v: H - B - (H - T - B) * v / high)
+    digits = math.ceil(math.log10(top)) if top > 1 else 1 # where each line is ten times the one below
+    X, Y = (lambda v: L + (W - L - R) * v / most), (lambda v: H - B - (H - T - B) * (math.log10(max(v, 1)) / digits if is_log else v / high))
+    ends = {}
+    for i in sorted(range(len(series)), key=lambda i: -series[i][2][-1][1]): ends[i] = max(Y(series[i][2][-1][1]) + 4, max(ends.values(), default=0) + 17)
     out = [f'<svg class="lines" viewBox="0 0 {W} {H}" role="img" aria-label="{about}">']
-    for v in range(0, high + 1, step): out.append(f'<line class="grid" x1="{L}" x2="{W - R}" y1="{Y(v):.1f}" y2="{Y(v):.1f}"/><text x="{L - 8}" y="{Y(v) + 4:.1f}" text-anchor="end">{short(v)}</text>')
+    for v in ([10 ** i for i in range(digits + 1)] if is_log else range(0, high + 1, step)): out.append(f'<line class="grid" x1="{L}" x2="{W - R}" y1="{Y(v):.1f}" y2="{Y(v):.1f}"/><text x="{L - 8}" y="{Y(v) + 4:.1f}" text-anchor="end">{short(v)}</text>')
     for v, name in ticks: out.append(f'<text x="{X(v):.1f}" y="{H - B + 21}" text-anchor="middle">{name}</text>')
     for i, (name, kind, points) in enumerate(series):
         if tells: tell = tells[i]
         out.append(f'<polyline class="{kind}" points="{" ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in points)}"/>')
         out += [f'<circle class="{kind}" cx="{X(x):.1f}" cy="{Y(y):.1f}" r="7"><title>{tell(name, x, y)}</title></circle>' for x, y in points]
-        out.append(f'<text class="name" x="{W - R + 10}" y="{Y(points[-1][1]) + 4:.1f}">{name}</text>')
+        out.append(f'<text class="name" x="{W - R + 10}" y="{ends[i]:.1f}">{name}</text>')
     return '\n'.join(out) + '</svg>'
 
 
-legend = '<p class="legend"><i class="swarm"></i>swarm <i class="go"></i>Go</p>'
+SERVERS = {'swarm': 'swarm', 'go': 'Go', 'plug': 'Plug (Elixir)', 'axum': 'axum (Rust)'}
+legend = '<p class="legend">' + ''.join(f'<span><i class="{key}"></i>{name}</span>' for key, name in SERVERS.items()) + '</p>'
+
+
+def is_other(a, b):
+    """Whether swarm itself changed between two commits. If not, two runs only differ by chance."""
+    return subprocess.run(['git', 'diff', '--quiet', a, b, '--', 'src', 'Cargo.lock'], cwd=root).returncode == 1
 
 
 def ramp_charts():
@@ -79,19 +88,20 @@ def ramp_charts():
     shape = lambda rows: [r['connections'] for r in rows if r['server'] == 'swarm']
     # The run before, if it went up and down in the same way.
     before = [(k, r) for k, r in every[:-1] if shape(r) == shape(rows) and k[2] == threads][-1:]
+    before = [b for b in before if is_other(b[0][1], commit)]
     seconds = max(int(r['second']) for r in rows)
     ticks = [(v, f'{v} s') for v in range(0, seconds + 1, 5)]
     most = max(int(r['connections']) for r in rows)
 
     def chart(title, key, unit, H=210):
         points = lambda rows, server: [(int(r['second']), float(r[key])) for r in rows if r['server'] == server and (key == 'mb' or int(r['connections']))]
-        series = [(f'swarm at {k[1]}', 'old', points(old, 'swarm')) for k, old in before] + [('swarm', 'swarm', points(rows, 'swarm')), ('Go', 'go', points(rows, 'go'))]
+        series = [(f'swarm at {k[1]}', 'old', points(old, 'swarm')) for k, old in before] + [(name, server, points(rows, server)) for server, name in SERVERS.items() if points(rows, server)]
         if key == 'connections': series = [('both', 'plain', [(int(r['second']), int(r['connections'])) for r in rows if r['server'] == 'swarm'])]
         # Names at the end of lines that nearly meet would cover each other, so the legend has them.
         named = [('', kind, points) for _, kind, points in series]
         words = dict((kind, name) for name, kind, _ in series)
         tell = lambda kind: lambda _, x, y: f'{words[kind]}, second {x}: {y:,g} {unit}'
-        return f'<h3>{title}</h3>' + lines(named, title, None, ticks, H, [tell(kind) for _, kind, _ in series])
+        return f'<h3>{title}</h3>' + lines(named, title, None, ticks, H, [tell(kind) for _, kind, _ in series], key == 'p99')
 
     return f'''<h3 class="big">From 0 to {most:,} connections and back</h3>
 <p class="muted">Route and JSON, {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each. Every connection asks again as soon as it has its answer.{f" The dashed line is swarm at <code>{before[0][0][1]}</code>." if before else ""}</p>
@@ -99,8 +109,9 @@ def ramp_charts():
 {chart("Connections", "connections", "connections", 150)}
 {chart("Time the server spends on a request, in µs. Less is better", "us", "µs")}
 {chart("Requests per second. More is better", "rps", "requests")}
-{chart("Latency at the 99th percentile, in ms. Less is better", "p99", "ms")}
-{chart("Memory, in MB. Less is better", "mb", "MB")}'''
+{chart("Latency at the 99th percentile, in ms. Less is better, and each line is ten times the one below", "p99", "ms")}
+{chart("Memory, in MB. Less is better", "mb", "MB")}
+<p class="muted">This is what the program holds, not what it uses. When the connections are gone, only Go gives memory back to the system in this time. The allocator that swarm and axum have in common (glibc) keeps what was freed for the next time.</p>'''
 
 
 cases = runs(table('cases.csv'))
@@ -109,14 +120,24 @@ value = lambda rows, case, server, key: next((float(r[key]) for r in rows if r['
 
 memory = runs(table('memory.csv'))
 points = lambda rows, server: [(int(r['requests']), float(r['mb'])) for r in rows if r['server'] == server]
-curves = [(f'swarm {points(memory[-1][1], "swarm")[-1][1]:.0f} MB', 'swarm', points(memory[-1][1], 'swarm')), (f'Go {points(memory[-1][1], "go")[-1][1]:.0f} MB', 'go', points(memory[-1][1], 'go'))]
-if len(memory) > 1: curves.insert(0, (f'swarm at {memory[-2][0][1]}', 'old', points(memory[-2][1], 'swarm')))
+curves = [(f'{name.split()[0]} {p[-1][1]:.0f} MB', server, p) for server, name in SERVERS.items() if (p := points(memory[-1][1], server))]
+old = [m for m in memory[:-1] if is_other(m[0][1], memory[-1][0][1])][-1:] if len(memory) > 1 and is_other(memory[-2][0][1], memory[-1][0][1]) else []
+curves = [(f'swarm at {k[1]}', 'old', points(m, 'swarm')) for k, m in old] + curves
+requests = curves[-1][2][-1][0]
 
 names = list(dict.fromkeys(r['case'] for r in last))
 history = ''.join(f'<tr><td>{d}</td><td><code>{c}</code></td><td>{t}</td>' + ''.join('<td>' + (f'{v:,.0f}' if (v := value(rows, n, 'swarm', 'rps')) else '') + '</td>' for n in names) + '</tr>' for (d, c, t), rows in reversed(cases))
 full = ''.join(f'<tr><td>{r["case"]}</td><td>{r["server"]}</td><td>{int(r["rps"]):,}</td><td>{r["us"]}</td><td>{r["p50"]}</td><td>{r["p99"]}</td><td>{r["mb"]}</td><td>{r["errors"]}</td></tr>' for r in last)
-ahead = [n for n in names if value(last, n, 'swarm', 'us') < value(last, n, 'go', 'us')]
-behind = [n for n in names if n not in ahead]
+
+
+def compared():
+    """How much time swarm needs for a request, if another server needs 1."""
+    rivals = [k for k in SERVERS if k != 'swarm' and value(last, names[0], k, 'us')]
+    cell = lambda x: f'<td class="{"good" if x < 0.9 else "bad" if x > 1.1 else ""}">{x:.2f}</td>'
+    rows = ''.join(f'<tr><td>{n}</td>' + ''.join(cell(value(last, n, 'swarm', 'us') / value(last, n, k, 'us')) for k in rivals) + '</tr>' for n in names)
+    return '<div class="wide"><table><tr><th>Time of swarm, if the other needs 1</th>' + ''.join(f'<th>{SERVERS[k]}</th>' for k in rivals) + f'</tr>{rows}</table></div>'
+
+
 total = len(done) + len(todo) + len(later)
 state = subprocess.run(['git', 'log', '-1', '--format=%h, %cs'], cwd=root, capture_output=True, text=True).stdout.strip()
 
@@ -126,8 +147,8 @@ page = f'''<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>swarm: progress and benchmarks</title>
 <style>
-:root {{ color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --swarm: #64906c; --go: #0093bd; --old: #9a9ca1; --good: #41714b; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --swarm: #a3c4a4; --go: #1fb4de; --old: #7d828b; --good: #a3c4a4; }} }}
+:root {{ color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --swarm: #64906c; --go: #0093bd; --axum: #b5451f; --plug: #7a4fa8; --old: #9a9ca1; --good: #41714b; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --swarm: #a3c4a4; --go: #1fb4de; --axum: #e58a61; --plug: #8f62cc; --old: #7d828b; --good: #a3c4a4; }} }}
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; background: var(--page); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }}
 main {{ max-width: 940px; margin: 0 auto; padding: 40px 24px 80px; }}
@@ -141,15 +162,16 @@ progress {{ width: 100%; height: 10px; margin: 24px 0 4px; accent-color: var(--g
 .checks b {{ font-weight: 600; }} .checks p {{ color: var(--muted); font-size: 15px; margin: 0; }}
 .box {{ flex: none; width: 18px; height: 18px; margin-top: 3px; border: 1.5px solid var(--old); border-radius: 4px; }}
 .done .box {{ border-color: var(--good); }} .box svg {{ display: block; fill: none; stroke: var(--good); stroke-width: 2; }}
-.legend {{ display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }} .legend i {{ width: 12px; height: 12px; border-radius: 3px; }} .legend i + i, .legend .go {{ margin-left: 12px; }}
-i.swarm {{ background: var(--swarm); }} i.go {{ background: var(--go); }}
+.legend {{ display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }} .legend i {{ width: 12px; height: 12px; border-radius: 3px; }} .legend span {{ display: flex; align-items: center; gap: 6px; margin-right: 14px; }}
+i.swarm {{ background: var(--swarm); }} i.go {{ background: var(--go); }} i.axum {{ background: var(--axum); }} i.plug {{ background: var(--plug); }}
 .case {{ display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; padding: 7px 0; font-size: 15px; }}
 .bar {{ display: flex; align-items: center; gap: 8px; height: 18px; margin: 2px 0; padding-right: 70px; }} .bar i {{ height: 14px; border-radius: 0 4px 4px 0; }} .bar span {{ font-size: 13px; color: var(--muted); margin-right: -70px; }}
 .lines {{ display: block; width: 100%; height: auto; font-size: 13px; fill: var(--muted); }} .grid {{ stroke: var(--edge); }} .name {{ fill: var(--text); }}
-polyline {{ fill: none; stroke-width: 2; stroke-linejoin: round; }} polyline.swarm {{ stroke: var(--swarm); }} polyline.go {{ stroke: var(--go); }} polyline.plain {{ stroke: var(--muted); }} polyline.old {{ stroke: var(--old); stroke-dasharray: 5 4; }}
-circle {{ fill: transparent; }} circle.swarm:hover {{ fill: var(--swarm); }} circle.go:hover {{ fill: var(--go); }} circle.old:hover, circle.plain:hover {{ fill: var(--old); }}
+polyline {{ fill: none; stroke-width: 2; stroke-linejoin: round; }} polyline.swarm {{ stroke: var(--swarm); }} polyline.go {{ stroke: var(--go); }} polyline.axum {{ stroke: var(--axum); }} polyline.plug {{ stroke: var(--plug); }} polyline.plain {{ stroke: var(--muted); }} polyline.old {{ stroke: var(--old); stroke-dasharray: 5 4; }}
+circle {{ fill: transparent; }} circle.swarm:hover {{ fill: var(--swarm); }} circle.go:hover {{ fill: var(--go); }} circle.axum:hover {{ fill: var(--axum); }} circle.plug:hover {{ fill: var(--plug); }} circle.old:hover, circle.plain:hover {{ fill: var(--old); }}
 .wide {{ overflow-x: auto; }} table {{ border-collapse: collapse; font-size: 14px; width: 100%; font-variant-numeric: tabular-nums; }}
 th, td {{ text-align: right; padding: 6px 10px; border-top: 1px solid var(--edge); }} th {{ font-weight: 600; border: 0; vertical-align: bottom; }} th:first-child, td:first-child {{ text-align: left; padding-left: 0; }}
+.good {{ color: var(--good); font-weight: 600; }} .bad {{ color: var(--axum); font-weight: 600; }}
 details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted); }}
 @media (max-width: 600px) {{ .case {{ grid-template-columns: 1fr; gap: 2px; }} }}
 </style>
@@ -166,9 +188,10 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <h3>Later</h3>
 {checklist(later, False)}
 
-<h2 id="bench">HTTP server against Go</h2>
-<p>The same three routes in swarm and in Go's <code>net/http</code>. {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each.</p>
-<p class="muted">Needs less server time than Go: {"; ".join(ahead) or "nowhere"}. Needs more: {"; ".join(behind) or "nowhere"}. Between runs these numbers move by about 10 %, so small differences mean nothing.</p>
+<h2 id="bench">HTTP server against Go, Elixir and Rust</h2>
+<p>The same three routes in swarm, in Go's <code>net/http</code>, in Elixir with <code>Plug</code> on <code>Bandit</code>, and in Rust with <code>axum</code>. {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each.</p>
+{compared()}
+<p class="muted">Green is less, red is more. Runs differ by about 10 %, so what is closer to 1 counts as the same.</p>
 
 {ramp_charts()}
 
@@ -184,8 +207,8 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <h3>Most memory during a run, in MB. Less is better</h3>
 {legend}{bars(last, 'mb', 'MB')}
 <h3>Memory as requests go by, in MB</h3>
-<p class="muted">JSON echo with 100 connections, {memory[-1][0][0]}. The dashed line is the measurement before.</p>
-{lines(curves, 'Memory by requests', lambda name, x, y: f'{name}: {y:g} MB after {short(x)} requests', [(v, short(v)) for v in range(0, points(memory[-1][1], 'go')[-1][0] + 1, points(memory[-1][1], 'go')[-1][0] // 5)])}
+<p class="muted">JSON echo with 100 connections, {memory[-1][0][0]}.{f" The dashed line is swarm at <code>{old[0][0][1]}</code>." if old else ""}</p>
+{lines(curves, 'Memory by requests', lambda name, x, y: f'{name}: {y:g} MB after {short(x)} requests', [(v, short(v)) for v in range(0, requests + 1, requests // 5)])}
 <details><summary>All numbers of the last run</summary><div class="wide"><table><tr><th>Case</th><th>Server</th><th>req/s</th><th>µs per request</th><th>p50 ms</th><th>p99 ms</th><th>MB</th><th>Errors</th></tr>{full}</table></div></details>
 <h3>Requests per second of swarm, run by run</h3>
 <div class="wide"><table><tr><th>When</th><th>Commit</th><th>Threads</th>{"".join(f"<th>{n}</th>" for n in names)}</tr>{history}</table></div>

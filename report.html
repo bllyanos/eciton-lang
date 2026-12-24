@@ -4,8 +4,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>swarm: progress and benchmarks</title>
 <style>
-:root { color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --swarm: #64906c; --go: #0093bd; --old: #9a9ca1; --good: #41714b; }
-@media (prefers-color-scheme: dark) { :root { --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --swarm: #a3c4a4; --go: #1fb4de; --old: #7d828b; --good: #a3c4a4; } }
+:root { color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --swarm: #64906c; --go: #0093bd; --axum: #b5451f; --plug: #7a4fa8; --old: #9a9ca1; --good: #41714b; }
+@media (prefers-color-scheme: dark) { :root { --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --swarm: #a3c4a4; --go: #1fb4de; --axum: #e58a61; --plug: #8f62cc; --old: #7d828b; --good: #a3c4a4; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }
 main { max-width: 940px; margin: 0 auto; padding: 40px 24px 80px; }
@@ -19,38 +19,40 @@ progress { width: 100%; height: 10px; margin: 24px 0 4px; accent-color: var(--go
 .checks b { font-weight: 600; } .checks p { color: var(--muted); font-size: 15px; margin: 0; }
 .box { flex: none; width: 18px; height: 18px; margin-top: 3px; border: 1.5px solid var(--old); border-radius: 4px; }
 .done .box { border-color: var(--good); } .box svg { display: block; fill: none; stroke: var(--good); stroke-width: 2; }
-.legend { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; } .legend i { width: 12px; height: 12px; border-radius: 3px; } .legend i + i, .legend .go { margin-left: 12px; }
-i.swarm { background: var(--swarm); } i.go { background: var(--go); }
+.legend { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; } .legend i { width: 12px; height: 12px; border-radius: 3px; } .legend span { display: flex; align-items: center; gap: 6px; margin-right: 14px; }
+i.swarm { background: var(--swarm); } i.go { background: var(--go); } i.axum { background: var(--axum); } i.plug { background: var(--plug); }
 .case { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; padding: 7px 0; font-size: 15px; }
 .bar { display: flex; align-items: center; gap: 8px; height: 18px; margin: 2px 0; padding-right: 70px; } .bar i { height: 14px; border-radius: 0 4px 4px 0; } .bar span { font-size: 13px; color: var(--muted); margin-right: -70px; }
 .lines { display: block; width: 100%; height: auto; font-size: 13px; fill: var(--muted); } .grid { stroke: var(--edge); } .name { fill: var(--text); }
-polyline { fill: none; stroke-width: 2; stroke-linejoin: round; } polyline.swarm { stroke: var(--swarm); } polyline.go { stroke: var(--go); } polyline.plain { stroke: var(--muted); } polyline.old { stroke: var(--old); stroke-dasharray: 5 4; }
-circle { fill: transparent; } circle.swarm:hover { fill: var(--swarm); } circle.go:hover { fill: var(--go); } circle.old:hover, circle.plain:hover { fill: var(--old); }
+polyline { fill: none; stroke-width: 2; stroke-linejoin: round; } polyline.swarm { stroke: var(--swarm); } polyline.go { stroke: var(--go); } polyline.axum { stroke: var(--axum); } polyline.plug { stroke: var(--plug); } polyline.plain { stroke: var(--muted); } polyline.old { stroke: var(--old); stroke-dasharray: 5 4; }
+circle { fill: transparent; } circle.swarm:hover { fill: var(--swarm); } circle.go:hover { fill: var(--go); } circle.axum:hover { fill: var(--axum); } circle.plug:hover { fill: var(--plug); } circle.old:hover, circle.plain:hover { fill: var(--old); }
 .wide { overflow-x: auto; } table { border-collapse: collapse; font-size: 14px; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: right; padding: 6px 10px; border-top: 1px solid var(--edge); } th { font-weight: 600; border: 0; vertical-align: bottom; } th:first-child, td:first-child { text-align: left; padding-left: 0; }
+.good { color: var(--good); font-weight: 600; } .bad { color: var(--axum); font-weight: 600; }
 details { margin-top: 16px; } summary { cursor: pointer; color: var(--muted); }
 @media (max-width: 600px) { .case { grid-template-columns: 1fr; gap: 2px; } }
 </style>
 <main>
 <h1>swarm: progress and benchmarks</h1>
-<p class="muted">As of 71e168e, 2026-12-24. 87 tests.</p>
+<p class="muted">As of 45cccca, 2026-12-24. 87 tests.</p>
 <nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
-<progress max="55" value="37"></progress>
-<p>37 done, 15 to come, 3 for later</p>
+<progress max="57" value="37"></progress>
+<p>37 done, 17 to come, 3 for later</p>
 
 <h2 id="next">Not done yet</h2>
 <p>What comes next, and what waits.</p>
-<ul class="checks"><li class="open"><span class="box"></span><div><b>Texts taken apart in patterns</b><p><code>"GET " + path</code>. In PL Studio, not here yet</p></div></li><li class="open"><span class="box"></span><div><b>Bytes taken apart and made by how they are stored</b><p><code>&lt;&lt;size: U16, data: Bytes(size) | rest&gt;&gt;</code>. In PL Studio, not here yet</p></div></li><li class="open"><span class="box"></span><div><b>HTTP bodies in pieces</b><p>While they are read, and while they are made. Server-sent events need it</p></div></li><li class="open"><span class="box"></span><div><b>TLS for <code>http</code> and <code>tcp</code>, probably with the crate <code>rustls</code></b></div></li><li class="open"><span class="box"></span><div><b>HTTP/2 (RFC 9113)</b></div></li><li class="open"><span class="box"></span><div><b>Less work for each request with very many connections</b><p>From 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet</p></div></li><li class="open"><span class="box"></span><div><b>An HTTP client of our own</b><p>It can send more than a GET, and needs no <code>curl</code></p></div></li><li class="open"><span class="box"></span><div><b>More for <code>tcp</code></b><p>Whole lines instead of pieces, listening at one address only</p></div></li><li class="open"><span class="box"></span><div><b>Rest of the basic library</b><p>Arguments of the program, environment, standard input, clock and dates, random numbers, folders</p></div></li><li class="open"><span class="box"></span><div><b>Reading JSON right into a type of the program, like <code>user: Result[User, String] = json.read(text)</code></b></div></li><li class="open"><span class="box"></span><div><b>The spec does not know <code>json</code>, <code>yaml</code>, <code>tcp</code> and the HTTP server yet</b><p>They have to get into PL Studio</p></div></li><li class="open"><span class="box"></span><div><b>Measure several threads on several real cores (<code>programs/parallel.swr</code>)</b><p>So far everything ran on one core only, also with <code>--threads=8</code></p></div></li><li class="open"><span class="box"></span><div><b>Actors that wait in the middle of a function still hold 4 KB of stack</b><p>What is used of it could move to the heap after a second or so</p></div></li><li class="open"><span class="box"></span><div><b><code>swarm build</code></b><p>A program as a file of its own</p></div></li><li class="open"><span class="box"></span><div><b><code>extern fn</code></b><p>Calling C</p></div></li></ul>
+<ul class="checks"><li class="open"><span class="box"></span><div><b>Texts taken apart in patterns</b><p><code>"GET " + path</code>. In PL Studio, not here yet</p></div></li><li class="open"><span class="box"></span><div><b>Bytes taken apart and made by how they are stored</b><p><code>&lt;&lt;size: U16, data: Bytes(size) | rest&gt;&gt;</code>. In PL Studio, not here yet</p></div></li><li class="open"><span class="box"></span><div><b>HTTP bodies in pieces</b><p>While they are read, and while they are made. Server-sent events need it</p></div></li><li class="open"><span class="box"></span><div><b>TLS for <code>http</code> and <code>tcp</code>, probably with the crate <code>rustls</code></b></div></li><li class="open"><span class="box"></span><div><b>HTTP/2 (RFC 9113)</b></div></li><li class="open"><span class="box"></span><div><b>Give memory back to the system when a server gets quiet</b><p>After 1,000 connections it uses 2 MB but holds 16, and <code>malloc_trim</code> brings that to 11. Programs in Rust with the same allocator hold on to it too, and only Go lets go by itself</p></div></li><li class="open"><span class="box"></span><div><b>Less work for each request in general</b><p>Axum shows what is possible, with half the time of swarm</p></div></li><li class="open"><span class="box"></span><div><b>Less work for each request with very many connections</b><p>From 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet</p></div></li><li class="open"><span class="box"></span><div><b>An HTTP client of our own</b><p>It can send more than a GET, and needs no <code>curl</code></p></div></li><li class="open"><span class="box"></span><div><b>More for <code>tcp</code></b><p>Whole lines instead of pieces, listening at one address only</p></div></li><li class="open"><span class="box"></span><div><b>Rest of the basic library</b><p>Arguments of the program, environment, standard input, clock and dates, random numbers, folders</p></div></li><li class="open"><span class="box"></span><div><b>Reading JSON right into a type of the program, like <code>user: Result[User, String] = json.read(text)</code></b></div></li><li class="open"><span class="box"></span><div><b>The spec does not know <code>json</code>, <code>yaml</code>, <code>tcp</code> and the HTTP server yet</b><p>They have to get into PL Studio</p></div></li><li class="open"><span class="box"></span><div><b>Measure several threads on several real cores (<code>programs/parallel.swr</code>)</b><p>So far everything ran on one core only, also with <code>--threads=8</code></p></div></li><li class="open"><span class="box"></span><div><b>Actors that wait in the middle of a function still hold 4 KB of stack</b><p>What is used of it could move to the heap after a second or so</p></div></li><li class="open"><span class="box"></span><div><b><code>swarm build</code></b><p>A program as a file of its own</p></div></li><li class="open"><span class="box"></span><div><b><code>extern fn</code></b><p>Calling C</p></div></li></ul>
 <h3>Later</h3>
 <ul class="checks"><li class="open"><span class="box"></span><div><b>Packages from Git repositories, with a lockfile</b></div></li><li class="open"><span class="box"></span><div><b>Language server</b><p>References, renaming</p></div></li><li class="open"><span class="box"></span><div><b>Documentation generator</b></div></li></ul>
 
-<h2 id="bench">HTTP server against Go</h2>
-<p>The same three routes in swarm and in Go's <code>net/http</code>. 2026-12-24 14:22, commit <code>134edb3</code>, 1 thread each.</p>
-<p class="muted">Needs less server time than Go: text; text, 1 connection; text, new connections; route and JSON; JSON echo, 1040 bytes. Needs more: text, 1000 connections. Between runs these numbers move by about 10 %, so small differences mean nothing.</p>
+<h2 id="bench">HTTP server against Go, Elixir and Rust</h2>
+<p>The same three routes in swarm, in Go's <code>net/http</code>, in Elixir with <code>Plug</code> on <code>Bandit</code>, and in Rust with <code>axum</code>. 2026-12-24 14:54, commit <code>45cccca</code>, 1 thread each.</p>
+<div class="wide"><table><tr><th>Time of swarm, if the other needs 1</th><th>Go</th><th>Plug (Elixir)</th><th>axum (Rust)</th></tr><tr><td>text</td><td class="good">0.71</td><td class="good">0.18</td><td class="bad">1.72</td></tr><tr><td>text, 1 connection</td><td class="">0.98</td><td class="good">0.39</td><td class="bad">1.87</td></tr><tr><td>text, 1000 connections</td><td class="good">0.77</td><td class="good">0.21</td><td class="bad">1.89</td></tr><tr><td>text, new connections</td><td class="good">0.70</td><td class="good">0.27</td><td class="bad">1.14</td></tr><tr><td>route and JSON</td><td class="good">0.75</td><td class="good">0.21</td><td class="bad">2.10</td></tr><tr><td>JSON echo, 1040 bytes</td><td class="good">0.59</td><td class="good">0.52</td><td class="bad">1.55</td></tr></table></div>
+<p class="muted">Green is less, red is more. Runs differ by about 10 %, so what is closer to 1 counts as the same.</p>
 
 <h3 class="big">From 0 to 1,000 connections and back</h3>
-<p class="muted">Route and JSON, 2026-12-24 14:21, commit <code>134edb3</code>, 1 thread each. Every connection asks again as soon as it has its answer. The dashed line is swarm at <code>e2bf502</code>.</p>
-<p class="legend"><i class="swarm"></i>swarm <i class="go"></i>Go</p>
+<p class="muted">Route and JSON, 2026-12-24 14:53, commit <code>45cccca</code>, 1 thread each. Every connection asks again as soon as it has its answer.</p>
+<p class="legend"><span><i class="swarm"></i>swarm</span><span><i class="go"></i>Go</span><span><i class="plug"></i>Plug (Elixir)</span><span><i class="axum"></i>axum (Rust)</span></p>
 <h3>Connections</h3><svg class="lines" viewBox="0 0 860 150" role="img" aria-label="Connections">
 <line class="grid" x1="48" x2="836" y1="116.0" y2="116.0"/><text x="40" y="120.0" text-anchor="end">0</text>
 <line class="grid" x1="48" x2="836" y1="64.0" y2="64.0"/><text x="40" y="68.0" text-anchor="end">500</text>
@@ -96,10 +98,10 @@ details { margin-top: 16px; } summary { cursor: pointer; color: var(--muted); }
 <text class="name" x="846" y="120.0"></text></svg>
 <h3>Time the server spends on a request, in µs. Less is better</h3><svg class="lines" viewBox="0 0 860 210" role="img" aria-label="Time the server spends on a request, in µs. Less is better">
 <line class="grid" x1="48" x2="836" y1="176.0" y2="176.0"/><text x="40" y="180.0" text-anchor="end">0</text>
-<line class="grid" x1="48" x2="836" y1="135.0" y2="135.0"/><text x="40" y="139.0" text-anchor="end">10</text>
-<line class="grid" x1="48" x2="836" y1="94.0" y2="94.0"/><text x="40" y="98.0" text-anchor="end">20</text>
-<line class="grid" x1="48" x2="836" y1="53.0" y2="53.0"/><text x="40" y="57.0" text-anchor="end">30</text>
-<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">40</text>
+<line class="grid" x1="48" x2="836" y1="135.0" y2="135.0"/><text x="40" y="139.0" text-anchor="end">20</text>
+<line class="grid" x1="48" x2="836" y1="94.0" y2="94.0"/><text x="40" y="98.0" text-anchor="end">40</text>
+<line class="grid" x1="48" x2="836" y1="53.0" y2="53.0"/><text x="40" y="57.0" text-anchor="end">60</text>
+<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">80</text>
 <text x="48.0" y="197" text-anchor="middle">0 s</text>
 <text x="179.3" y="197" text-anchor="middle">5 s</text>
 <text x="310.7" y="197" text-anchor="middle">10 s</text>
@@ -107,98 +109,128 @@ details { margin-top: 16px; } summary { cursor: pointer; color: var(--muted); }
 <text x="573.3" y="197" text-anchor="middle">20 s</text>
 <text x="704.7" y="197" text-anchor="middle">25 s</text>
 <text x="836.0" y="197" text-anchor="middle">30 s</text>
-<polyline class="old" points="74.3,80.1 100.5,76.8 126.8,65.3 153.1,62.0 179.3,62.4 205.6,59.6 231.9,54.6 258.1,52.6 284.4,43.2 310.7,52.2 336.9,29.6 363.2,34.1 389.5,35.0 415.7,44.4 442.0,30.4 468.3,41.1 494.5,37.4 520.8,37.0 547.1,52.2 573.3,41.5 599.6,43.2 625.9,60.0 652.1,64.5 678.4,59.2 704.7,75.5 730.9,72.3 757.2,64.1"/>
-<circle class="old" cx="74.3" cy="80.1" r="7"><title>swarm at e2bf502, second 1: 23.4 µs</title></circle>
-<circle class="old" cx="100.5" cy="76.8" r="7"><title>swarm at e2bf502, second 2: 24.2 µs</title></circle>
-<circle class="old" cx="126.8" cy="65.3" r="7"><title>swarm at e2bf502, second 3: 27 µs</title></circle>
-<circle class="old" cx="153.1" cy="62.0" r="7"><title>swarm at e2bf502, second 4: 27.8 µs</title></circle>
-<circle class="old" cx="179.3" cy="62.4" r="7"><title>swarm at e2bf502, second 5: 27.7 µs</title></circle>
-<circle class="old" cx="205.6" cy="59.6" r="7"><title>swarm at e2bf502, second 6: 28.4 µs</title></circle>
-<circle class="old" cx="231.9" cy="54.6" r="7"><title>swarm at e2bf502, second 7: 29.6 µs</title></circle>
-<circle class="old" cx="258.1" cy="52.6" r="7"><title>swarm at e2bf502, second 8: 30.1 µs</title></circle>
-<circle class="old" cx="284.4" cy="43.2" r="7"><title>swarm at e2bf502, second 9: 32.4 µs</title></circle>
-<circle class="old" cx="310.7" cy="52.2" r="7"><title>swarm at e2bf502, second 10: 30.2 µs</title></circle>
-<circle class="old" cx="336.9" cy="29.6" r="7"><title>swarm at e2bf502, second 11: 35.7 µs</title></circle>
-<circle class="old" cx="363.2" cy="34.1" r="7"><title>swarm at e2bf502, second 12: 34.6 µs</title></circle>
-<circle class="old" cx="389.5" cy="35.0" r="7"><title>swarm at e2bf502, second 13: 34.4 µs</title></circle>
-<circle class="old" cx="415.7" cy="44.4" r="7"><title>swarm at e2bf502, second 14: 32.1 µs</title></circle>
-<circle class="old" cx="442.0" cy="30.4" r="7"><title>swarm at e2bf502, second 15: 35.5 µs</title></circle>
-<circle class="old" cx="468.3" cy="41.1" r="7"><title>swarm at e2bf502, second 16: 32.9 µs</title></circle>
-<circle class="old" cx="494.5" cy="37.4" r="7"><title>swarm at e2bf502, second 17: 33.8 µs</title></circle>
-<circle class="old" cx="520.8" cy="37.0" r="7"><title>swarm at e2bf502, second 18: 33.9 µs</title></circle>
-<circle class="old" cx="547.1" cy="52.2" r="7"><title>swarm at e2bf502, second 19: 30.2 µs</title></circle>
-<circle class="old" cx="573.3" cy="41.5" r="7"><title>swarm at e2bf502, second 20: 32.8 µs</title></circle>
-<circle class="old" cx="599.6" cy="43.2" r="7"><title>swarm at e2bf502, second 21: 32.4 µs</title></circle>
-<circle class="old" cx="625.9" cy="60.0" r="7"><title>swarm at e2bf502, second 22: 28.3 µs</title></circle>
-<circle class="old" cx="652.1" cy="64.5" r="7"><title>swarm at e2bf502, second 23: 27.2 µs</title></circle>
-<circle class="old" cx="678.4" cy="59.2" r="7"><title>swarm at e2bf502, second 24: 28.5 µs</title></circle>
-<circle class="old" cx="704.7" cy="75.5" r="7"><title>swarm at e2bf502, second 25: 24.5 µs</title></circle>
-<circle class="old" cx="730.9" cy="72.3" r="7"><title>swarm at e2bf502, second 26: 25.3 µs</title></circle>
-<circle class="old" cx="757.2" cy="64.1" r="7"><title>swarm at e2bf502, second 27: 27.3 µs</title></circle>
-<text class="name" x="846" y="68.1"></text>
-<polyline class="swarm" points="74.3,97.3 100.5,92.8 126.8,83.8 153.1,89.9 179.3,77.6 205.6,82.5 231.9,82.9 258.1,80.1 284.4,79.7 310.7,74.7 336.9,71.0 363.2,64.5 389.5,60.0 415.7,63.2 442.0,56.3 468.3,63.7 494.5,67.8 520.8,62.8 547.1,72.7 573.3,81.7 599.6,74.3 625.9,74.7 652.1,87.0 678.4,81.7 704.7,80.9 730.9,98.9 757.2,86.6"/>
-<circle class="swarm" cx="74.3" cy="97.3" r="7"><title>swarm, second 1: 19.2 µs</title></circle>
-<circle class="swarm" cx="100.5" cy="92.8" r="7"><title>swarm, second 2: 20.3 µs</title></circle>
-<circle class="swarm" cx="126.8" cy="83.8" r="7"><title>swarm, second 3: 22.5 µs</title></circle>
-<circle class="swarm" cx="153.1" cy="89.9" r="7"><title>swarm, second 4: 21 µs</title></circle>
-<circle class="swarm" cx="179.3" cy="77.6" r="7"><title>swarm, second 5: 24 µs</title></circle>
-<circle class="swarm" cx="205.6" cy="82.5" r="7"><title>swarm, second 6: 22.8 µs</title></circle>
-<circle class="swarm" cx="231.9" cy="82.9" r="7"><title>swarm, second 7: 22.7 µs</title></circle>
-<circle class="swarm" cx="258.1" cy="80.1" r="7"><title>swarm, second 8: 23.4 µs</title></circle>
-<circle class="swarm" cx="284.4" cy="79.7" r="7"><title>swarm, second 9: 23.5 µs</title></circle>
-<circle class="swarm" cx="310.7" cy="74.7" r="7"><title>swarm, second 10: 24.7 µs</title></circle>
-<circle class="swarm" cx="336.9" cy="71.0" r="7"><title>swarm, second 11: 25.6 µs</title></circle>
-<circle class="swarm" cx="363.2" cy="64.5" r="7"><title>swarm, second 12: 27.2 µs</title></circle>
-<circle class="swarm" cx="389.5" cy="60.0" r="7"><title>swarm, second 13: 28.3 µs</title></circle>
-<circle class="swarm" cx="415.7" cy="63.2" r="7"><title>swarm, second 14: 27.5 µs</title></circle>
-<circle class="swarm" cx="442.0" cy="56.3" r="7"><title>swarm, second 15: 29.2 µs</title></circle>
-<circle class="swarm" cx="468.3" cy="63.7" r="7"><title>swarm, second 16: 27.4 µs</title></circle>
-<circle class="swarm" cx="494.5" cy="67.8" r="7"><title>swarm, second 17: 26.4 µs</title></circle>
-<circle class="swarm" cx="520.8" cy="62.8" r="7"><title>swarm, second 18: 27.6 µs</title></circle>
-<circle class="swarm" cx="547.1" cy="72.7" r="7"><title>swarm, second 19: 25.2 µs</title></circle>
-<circle class="swarm" cx="573.3" cy="81.7" r="7"><title>swarm, second 20: 23 µs</title></circle>
-<circle class="swarm" cx="599.6" cy="74.3" r="7"><title>swarm, second 21: 24.8 µs</title></circle>
-<circle class="swarm" cx="625.9" cy="74.7" r="7"><title>swarm, second 22: 24.7 µs</title></circle>
-<circle class="swarm" cx="652.1" cy="87.0" r="7"><title>swarm, second 23: 21.7 µs</title></circle>
-<circle class="swarm" cx="678.4" cy="81.7" r="7"><title>swarm, second 24: 23 µs</title></circle>
-<circle class="swarm" cx="704.7" cy="80.9" r="7"><title>swarm, second 25: 23.2 µs</title></circle>
-<circle class="swarm" cx="730.9" cy="98.9" r="7"><title>swarm, second 26: 18.8 µs</title></circle>
-<circle class="swarm" cx="757.2" cy="86.6" r="7"><title>swarm, second 27: 21.8 µs</title></circle>
-<text class="name" x="846" y="90.6"></text>
-<polyline class="go" points="74.3,86.6 100.5,84.6 126.8,86.2 153.1,82.1 179.3,80.5 205.6,82.9 231.9,79.7 258.1,76.8 284.4,73.5 310.7,73.5 336.9,74.3 363.2,80.1 389.5,72.3 415.7,76.4 442.0,76.4 468.3,77.6 494.5,73.1 520.8,76.8 547.1,73.5 573.3,75.1 599.6,74.3 625.9,71.9 652.1,76.4 678.4,81.7 704.7,85.0 730.9,80.9 757.2,78.0"/>
-<circle class="go" cx="74.3" cy="86.6" r="7"><title>Go, second 1: 21.8 µs</title></circle>
-<circle class="go" cx="100.5" cy="84.6" r="7"><title>Go, second 2: 22.3 µs</title></circle>
-<circle class="go" cx="126.8" cy="86.2" r="7"><title>Go, second 3: 21.9 µs</title></circle>
-<circle class="go" cx="153.1" cy="82.1" r="7"><title>Go, second 4: 22.9 µs</title></circle>
-<circle class="go" cx="179.3" cy="80.5" r="7"><title>Go, second 5: 23.3 µs</title></circle>
-<circle class="go" cx="205.6" cy="82.9" r="7"><title>Go, second 6: 22.7 µs</title></circle>
-<circle class="go" cx="231.9" cy="79.7" r="7"><title>Go, second 7: 23.5 µs</title></circle>
-<circle class="go" cx="258.1" cy="76.8" r="7"><title>Go, second 8: 24.2 µs</title></circle>
-<circle class="go" cx="284.4" cy="73.5" r="7"><title>Go, second 9: 25 µs</title></circle>
-<circle class="go" cx="310.7" cy="73.5" r="7"><title>Go, second 10: 25 µs</title></circle>
-<circle class="go" cx="336.9" cy="74.3" r="7"><title>Go, second 11: 24.8 µs</title></circle>
-<circle class="go" cx="363.2" cy="80.1" r="7"><title>Go, second 12: 23.4 µs</title></circle>
-<circle class="go" cx="389.5" cy="72.3" r="7"><title>Go, second 13: 25.3 µs</title></circle>
-<circle class="go" cx="415.7" cy="76.4" r="7"><title>Go, second 14: 24.3 µs</title></circle>
-<circle class="go" cx="442.0" cy="76.4" r="7"><title>Go, second 15: 24.3 µs</title></circle>
-<circle class="go" cx="468.3" cy="77.6" r="7"><title>Go, second 16: 24 µs</title></circle>
-<circle class="go" cx="494.5" cy="73.1" r="7"><title>Go, second 17: 25.1 µs</title></circle>
-<circle class="go" cx="520.8" cy="76.8" r="7"><title>Go, second 18: 24.2 µs</title></circle>
-<circle class="go" cx="547.1" cy="73.5" r="7"><title>Go, second 19: 25 µs</title></circle>
-<circle class="go" cx="573.3" cy="75.1" r="7"><title>Go, second 20: 24.6 µs</title></circle>
-<circle class="go" cx="599.6" cy="74.3" r="7"><title>Go, second 21: 24.8 µs</title></circle>
-<circle class="go" cx="625.9" cy="71.9" r="7"><title>Go, second 22: 25.4 µs</title></circle>
-<circle class="go" cx="652.1" cy="76.4" r="7"><title>Go, second 23: 24.3 µs</title></circle>
-<circle class="go" cx="678.4" cy="81.7" r="7"><title>Go, second 24: 23 µs</title></circle>
-<circle class="go" cx="704.7" cy="85.0" r="7"><title>Go, second 25: 22.2 µs</title></circle>
-<circle class="go" cx="730.9" cy="80.9" r="7"><title>Go, second 26: 23.2 µs</title></circle>
-<circle class="go" cx="757.2" cy="78.0" r="7"><title>Go, second 27: 23.9 µs</title></circle>
-<text class="name" x="846" y="82.0"></text></svg>
+<polyline class="swarm" points="74.3,130.9 100.5,124.3 126.8,132.1 153.1,126.4 179.3,125.6 205.6,129.7 231.9,124.3 258.1,121.1 284.4,126.0 310.7,121.1 336.9,115.5 363.2,117.6 389.5,117.2 415.7,113.9 442.0,115.7 468.3,115.1 494.5,116.1 520.8,117.2 547.1,127.2 573.3,127.2 599.6,127.0 625.9,128.8 652.1,126.8 678.4,128.6 704.7,131.9 730.9,130.7 757.2,129.7"/>
+<circle class="swarm" cx="74.3" cy="130.9" r="7"><title>swarm, second 1: 22 µs</title></circle>
+<circle class="swarm" cx="100.5" cy="124.3" r="7"><title>swarm, second 2: 25.2 µs</title></circle>
+<circle class="swarm" cx="126.8" cy="132.1" r="7"><title>swarm, second 3: 21.4 µs</title></circle>
+<circle class="swarm" cx="153.1" cy="126.4" r="7"><title>swarm, second 4: 24.2 µs</title></circle>
+<circle class="swarm" cx="179.3" cy="125.6" r="7"><title>swarm, second 5: 24.6 µs</title></circle>
+<circle class="swarm" cx="205.6" cy="129.7" r="7"><title>swarm, second 6: 22.6 µs</title></circle>
+<circle class="swarm" cx="231.9" cy="124.3" r="7"><title>swarm, second 7: 25.2 µs</title></circle>
+<circle class="swarm" cx="258.1" cy="121.1" r="7"><title>swarm, second 8: 26.8 µs</title></circle>
+<circle class="swarm" cx="284.4" cy="126.0" r="7"><title>swarm, second 9: 24.4 µs</title></circle>
+<circle class="swarm" cx="310.7" cy="121.1" r="7"><title>swarm, second 10: 26.8 µs</title></circle>
+<circle class="swarm" cx="336.9" cy="115.5" r="7"><title>swarm, second 11: 29.5 µs</title></circle>
+<circle class="swarm" cx="363.2" cy="117.6" r="7"><title>swarm, second 12: 28.5 µs</title></circle>
+<circle class="swarm" cx="389.5" cy="117.2" r="7"><title>swarm, second 13: 28.7 µs</title></circle>
+<circle class="swarm" cx="415.7" cy="113.9" r="7"><title>swarm, second 14: 30.3 µs</title></circle>
+<circle class="swarm" cx="442.0" cy="115.7" r="7"><title>swarm, second 15: 29.4 µs</title></circle>
+<circle class="swarm" cx="468.3" cy="115.1" r="7"><title>swarm, second 16: 29.7 µs</title></circle>
+<circle class="swarm" cx="494.5" cy="116.1" r="7"><title>swarm, second 17: 29.2 µs</title></circle>
+<circle class="swarm" cx="520.8" cy="117.2" r="7"><title>swarm, second 18: 28.7 µs</title></circle>
+<circle class="swarm" cx="547.1" cy="127.2" r="7"><title>swarm, second 19: 23.8 µs</title></circle>
+<circle class="swarm" cx="573.3" cy="127.2" r="7"><title>swarm, second 20: 23.8 µs</title></circle>
+<circle class="swarm" cx="599.6" cy="127.0" r="7"><title>swarm, second 21: 23.9 µs</title></circle>
+<circle class="swarm" cx="625.9" cy="128.8" r="7"><title>swarm, second 22: 23 µs</title></circle>
+<circle class="swarm" cx="652.1" cy="126.8" r="7"><title>swarm, second 23: 24 µs</title></circle>
+<circle class="swarm" cx="678.4" cy="128.6" r="7"><title>swarm, second 24: 23.1 µs</title></circle>
+<circle class="swarm" cx="704.7" cy="131.9" r="7"><title>swarm, second 25: 21.5 µs</title></circle>
+<circle class="swarm" cx="730.9" cy="130.7" r="7"><title>swarm, second 26: 22.1 µs</title></circle>
+<circle class="swarm" cx="757.2" cy="129.7" r="7"><title>swarm, second 27: 22.6 µs</title></circle>
+<text class="name" x="846" y="133.7"></text>
+<polyline class="go" points="74.3,128.6 100.5,131.3 126.8,128.8 153.1,129.3 179.3,129.7 205.6,124.5 231.9,126.0 258.1,127.8 284.4,127.4 310.7,128.0 336.9,127.6 363.2,127.2 389.5,128.4 415.7,125.0 442.0,129.3 468.3,126.6 494.5,128.2 520.8,126.8 547.1,126.4 573.3,128.4 599.6,127.4 625.9,126.2 652.1,128.4 678.4,126.0 704.7,131.5 730.9,131.7 757.2,133.4"/>
+<circle class="go" cx="74.3" cy="128.6" r="7"><title>Go, second 1: 23.1 µs</title></circle>
+<circle class="go" cx="100.5" cy="131.3" r="7"><title>Go, second 2: 21.8 µs</title></circle>
+<circle class="go" cx="126.8" cy="128.8" r="7"><title>Go, second 3: 23 µs</title></circle>
+<circle class="go" cx="153.1" cy="129.3" r="7"><title>Go, second 4: 22.8 µs</title></circle>
+<circle class="go" cx="179.3" cy="129.7" r="7"><title>Go, second 5: 22.6 µs</title></circle>
+<circle class="go" cx="205.6" cy="124.5" r="7"><title>Go, second 6: 25.1 µs</title></circle>
+<circle class="go" cx="231.9" cy="126.0" r="7"><title>Go, second 7: 24.4 µs</title></circle>
+<circle class="go" cx="258.1" cy="127.8" r="7"><title>Go, second 8: 23.5 µs</title></circle>
+<circle class="go" cx="284.4" cy="127.4" r="7"><title>Go, second 9: 23.7 µs</title></circle>
+<circle class="go" cx="310.7" cy="128.0" r="7"><title>Go, second 10: 23.4 µs</title></circle>
+<circle class="go" cx="336.9" cy="127.6" r="7"><title>Go, second 11: 23.6 µs</title></circle>
+<circle class="go" cx="363.2" cy="127.2" r="7"><title>Go, second 12: 23.8 µs</title></circle>
+<circle class="go" cx="389.5" cy="128.4" r="7"><title>Go, second 13: 23.2 µs</title></circle>
+<circle class="go" cx="415.7" cy="125.0" r="7"><title>Go, second 14: 24.9 µs</title></circle>
+<circle class="go" cx="442.0" cy="129.3" r="7"><title>Go, second 15: 22.8 µs</title></circle>
+<circle class="go" cx="468.3" cy="126.6" r="7"><title>Go, second 16: 24.1 µs</title></circle>
+<circle class="go" cx="494.5" cy="128.2" r="7"><title>Go, second 17: 23.3 µs</title></circle>
+<circle class="go" cx="520.8" cy="126.8" r="7"><title>Go, second 18: 24 µs</title></circle>
+<circle class="go" cx="547.1" cy="126.4" r="7"><title>Go, second 19: 24.2 µs</title></circle>
+<circle class="go" cx="573.3" cy="128.4" r="7"><title>Go, second 20: 23.2 µs</title></circle>
+<circle class="go" cx="599.6" cy="127.4" r="7"><title>Go, second 21: 23.7 µs</title></circle>
+<circle class="go" cx="625.9" cy="126.2" r="7"><title>Go, second 22: 24.3 µs</title></circle>
+<circle class="go" cx="652.1" cy="128.4" r="7"><title>Go, second 23: 23.2 µs</title></circle>
+<circle class="go" cx="678.4" cy="126.0" r="7"><title>Go, second 24: 24.4 µs</title></circle>
+<circle class="go" cx="704.7" cy="131.5" r="7"><title>Go, second 25: 21.7 µs</title></circle>
+<circle class="go" cx="730.9" cy="131.7" r="7"><title>Go, second 26: 21.6 µs</title></circle>
+<circle class="go" cx="757.2" cy="133.4" r="7"><title>Go, second 27: 20.8 µs</title></circle>
+<text class="name" x="846" y="150.7"></text>
+<polyline class="plug" points="74.3,39.9 100.5,45.4 126.8,48.3 153.1,32.3 179.3,31.5 205.6,31.5 231.9,24.9 258.1,24.1 284.4,28.2 310.7,23.5 336.9,30.0 363.2,27.4 389.5,25.5 415.7,28.0 442.0,31.7 468.3,28.8 494.5,27.8 520.8,29.0 547.1,25.3 573.3,26.1 599.6,22.7 625.9,29.6 652.1,30.0 678.4,35.8 704.7,46.8 730.9,53.0 757.2,49.5"/>
+<circle class="plug" cx="74.3" cy="39.9" r="7"><title>Plug (Elixir), second 1: 66.4 µs</title></circle>
+<circle class="plug" cx="100.5" cy="45.4" r="7"><title>Plug (Elixir), second 2: 63.7 µs</title></circle>
+<circle class="plug" cx="126.8" cy="48.3" r="7"><title>Plug (Elixir), second 3: 62.3 µs</title></circle>
+<circle class="plug" cx="153.1" cy="32.3" r="7"><title>Plug (Elixir), second 4: 70.1 µs</title></circle>
+<circle class="plug" cx="179.3" cy="31.5" r="7"><title>Plug (Elixir), second 5: 70.5 µs</title></circle>
+<circle class="plug" cx="205.6" cy="31.5" r="7"><title>Plug (Elixir), second 6: 70.5 µs</title></circle>
+<circle class="plug" cx="231.9" cy="24.9" r="7"><title>Plug (Elixir), second 7: 73.7 µs</title></circle>
+<circle class="plug" cx="258.1" cy="24.1" r="7"><title>Plug (Elixir), second 8: 74.1 µs</title></circle>
+<circle class="plug" cx="284.4" cy="28.2" r="7"><title>Plug (Elixir), second 9: 72.1 µs</title></circle>
+<circle class="plug" cx="310.7" cy="23.5" r="7"><title>Plug (Elixir), second 10: 74.4 µs</title></circle>
+<circle class="plug" cx="336.9" cy="30.0" r="7"><title>Plug (Elixir), second 11: 71.2 µs</title></circle>
+<circle class="plug" cx="363.2" cy="27.4" r="7"><title>Plug (Elixir), second 12: 72.5 µs</title></circle>
+<circle class="plug" cx="389.5" cy="25.5" r="7"><title>Plug (Elixir), second 13: 73.4 µs</title></circle>
+<circle class="plug" cx="415.7" cy="28.0" r="7"><title>Plug (Elixir), second 14: 72.2 µs</title></circle>
+<circle class="plug" cx="442.0" cy="31.7" r="7"><title>Plug (Elixir), second 15: 70.4 µs</title></circle>
+<circle class="plug" cx="468.3" cy="28.8" r="7"><title>Plug (Elixir), second 16: 71.8 µs</title></circle>
+<circle class="plug" cx="494.5" cy="27.8" r="7"><title>Plug (Elixir), second 17: 72.3 µs</title></circle>
+<circle class="plug" cx="520.8" cy="29.0" r="7"><title>Plug (Elixir), second 18: 71.7 µs</title></circle>
+<circle class="plug" cx="547.1" cy="25.3" r="7"><title>Plug (Elixir), second 19: 73.5 µs</title></circle>
+<circle class="plug" cx="573.3" cy="26.1" r="7"><title>Plug (Elixir), second 20: 73.1 µs</title></circle>
+<circle class="plug" cx="599.6" cy="22.7" r="7"><title>Plug (Elixir), second 21: 74.8 µs</title></circle>
+<circle class="plug" cx="625.9" cy="29.6" r="7"><title>Plug (Elixir), second 22: 71.4 µs</title></circle>
+<circle class="plug" cx="652.1" cy="30.0" r="7"><title>Plug (Elixir), second 23: 71.2 µs</title></circle>
+<circle class="plug" cx="678.4" cy="35.8" r="7"><title>Plug (Elixir), second 24: 68.4 µs</title></circle>
+<circle class="plug" cx="704.7" cy="46.8" r="7"><title>Plug (Elixir), second 25: 63 µs</title></circle>
+<circle class="plug" cx="730.9" cy="53.0" r="7"><title>Plug (Elixir), second 26: 60 µs</title></circle>
+<circle class="plug" cx="757.2" cy="49.5" r="7"><title>Plug (Elixir), second 27: 61.7 µs</title></circle>
+<text class="name" x="846" y="53.5"></text>
+<polyline class="axum" points="74.3,161.2 100.5,161.7 126.8,160.8 153.1,159.6 179.3,160.6 205.6,159.8 231.9,159.2 258.1,160.4 284.4,160.2 310.7,159.4 336.9,160.0 363.2,160.0 389.5,159.2 415.7,160.4 442.0,159.8 468.3,159.2 494.5,158.8 520.8,146.3 547.1,143.8 573.3,146.3 599.6,138.7 625.9,147.3 652.1,150.6 678.4,161.0 704.7,160.8 730.9,161.0 757.2,161.9"/>
+<circle class="axum" cx="74.3" cy="161.2" r="7"><title>axum (Rust), second 1: 7.2 µs</title></circle>
+<circle class="axum" cx="100.5" cy="161.7" r="7"><title>axum (Rust), second 2: 7 µs</title></circle>
+<circle class="axum" cx="126.8" cy="160.8" r="7"><title>axum (Rust), second 3: 7.4 µs</title></circle>
+<circle class="axum" cx="153.1" cy="159.6" r="7"><title>axum (Rust), second 4: 8 µs</title></circle>
+<circle class="axum" cx="179.3" cy="160.6" r="7"><title>axum (Rust), second 5: 7.5 µs</title></circle>
+<circle class="axum" cx="205.6" cy="159.8" r="7"><title>axum (Rust), second 6: 7.9 µs</title></circle>
+<circle class="axum" cx="231.9" cy="159.2" r="7"><title>axum (Rust), second 7: 8.2 µs</title></circle>
+<circle class="axum" cx="258.1" cy="160.4" r="7"><title>axum (Rust), second 8: 7.6 µs</title></circle>
+<circle class="axum" cx="284.4" cy="160.2" r="7"><title>axum (Rust), second 9: 7.7 µs</title></circle>
+<circle class="axum" cx="310.7" cy="159.4" r="7"><title>axum (Rust), second 10: 8.1 µs</title></circle>
+<circle class="axum" cx="336.9" cy="160.0" r="7"><title>axum (Rust), second 11: 7.8 µs</title></circle>
+<circle class="axum" cx="363.2" cy="160.0" r="7"><title>axum (Rust), second 12: 7.8 µs</title></circle>
+<circle class="axum" cx="389.5" cy="159.2" r="7"><title>axum (Rust), second 13: 8.2 µs</title></circle>
+<circle class="axum" cx="415.7" cy="160.4" r="7"><title>axum (Rust), second 14: 7.6 µs</title></circle>
+<circle class="axum" cx="442.0" cy="159.8" r="7"><title>axum (Rust), second 15: 7.9 µs</title></circle>
+<circle class="axum" cx="468.3" cy="159.2" r="7"><title>axum (Rust), second 16: 8.2 µs</title></circle>
+<circle class="axum" cx="494.5" cy="158.8" r="7"><title>axum (Rust), second 17: 8.4 µs</title></circle>
+<circle class="axum" cx="520.8" cy="146.3" r="7"><title>axum (Rust), second 18: 14.5 µs</title></circle>
+<circle class="axum" cx="547.1" cy="143.8" r="7"><title>axum (Rust), second 19: 15.7 µs</title></circle>
+<circle class="axum" cx="573.3" cy="146.3" r="7"><title>axum (Rust), second 20: 14.5 µs</title></circle>
+<circle class="axum" cx="599.6" cy="138.7" r="7"><title>axum (Rust), second 21: 18.2 µs</title></circle>
+<circle class="axum" cx="625.9" cy="147.3" r="7"><title>axum (Rust), second 22: 14 µs</title></circle>
+<circle class="axum" cx="652.1" cy="150.6" r="7"><title>axum (Rust), second 23: 12.4 µs</title></circle>
+<circle class="axum" cx="678.4" cy="161.0" r="7"><title>axum (Rust), second 24: 7.3 µs</title></circle>
+<circle class="axum" cx="704.7" cy="160.8" r="7"><title>axum (Rust), second 25: 7.4 µs</title></circle>
+<circle class="axum" cx="730.9" cy="161.0" r="7"><title>axum (Rust), second 26: 7.3 µs</title></circle>
+<circle class="axum" cx="757.2" cy="161.9" r="7"><title>axum (Rust), second 27: 6.9 µs</title></circle>
+<text class="name" x="846" y="167.7"></text></svg>
 <h3>Requests per second. More is better</h3><svg class="lines" viewBox="0 0 860 210" role="img" aria-label="Requests per second. More is better">
 <line class="grid" x1="48" x2="836" y1="176.0" y2="176.0"/><text x="40" y="180.0" text-anchor="end">0</text>
-<line class="grid" x1="48" x2="836" y1="121.3" y2="121.3"/><text x="40" y="125.3" text-anchor="end">10k</text>
-<line class="grid" x1="48" x2="836" y1="66.7" y2="66.7"/><text x="40" y="70.7" text-anchor="end">20k</text>
-<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">30k</text>
+<line class="grid" x1="48" x2="836" y1="135.0" y2="135.0"/><text x="40" y="139.0" text-anchor="end">10k</text>
+<line class="grid" x1="48" x2="836" y1="94.0" y2="94.0"/><text x="40" y="98.0" text-anchor="end">20k</text>
+<line class="grid" x1="48" x2="836" y1="53.0" y2="53.0"/><text x="40" y="57.0" text-anchor="end">30k</text>
+<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">40k</text>
 <text x="48.0" y="197" text-anchor="middle">0 s</text>
 <text x="179.3" y="197" text-anchor="middle">5 s</text>
 <text x="310.7" y="197" text-anchor="middle">10 s</text>
@@ -206,99 +238,127 @@ details { margin-top: 16px; } summary { cursor: pointer; color: var(--muted); }
 <text x="573.3" y="197" text-anchor="middle">20 s</text>
 <text x="704.7" y="197" text-anchor="middle">25 s</text>
 <text x="836.0" y="197" text-anchor="middle">30 s</text>
-<polyline class="old" points="74.3,63.9 100.5,65.3 126.8,78.8 153.1,79.7 179.3,81.1 205.6,81.7 231.9,87.2 258.1,87.0 284.4,93.2 310.7,89.1 336.9,100.9 363.2,101.8 389.5,98.1 415.7,92.7 442.0,100.5 468.3,94.7 494.5,96.6 520.8,97.0 547.1,87.4 573.3,94.3 599.6,93.4 625.9,81.5 652.1,79.7 678.4,82.1 704.7,66.5 730.9,72.4 757.2,77.7"/>
-<circle class="old" cx="74.3" cy="63.9" r="7"><title>swarm at e2bf502, second 1: 20,498 requests</title></circle>
-<circle class="old" cx="100.5" cy="65.3" r="7"><title>swarm at e2bf502, second 2: 20,250 requests</title></circle>
-<circle class="old" cx="126.8" cy="78.8" r="7"><title>swarm at e2bf502, second 3: 17,774 requests</title></circle>
-<circle class="old" cx="153.1" cy="79.7" r="7"><title>swarm at e2bf502, second 4: 17,609 requests</title></circle>
-<circle class="old" cx="179.3" cy="81.1" r="7"><title>swarm at e2bf502, second 5: 17,351 requests</title></circle>
-<circle class="old" cx="205.6" cy="81.7" r="7"><title>swarm at e2bf502, second 6: 17,254 requests</title></circle>
-<circle class="old" cx="231.9" cy="87.2" r="7"><title>swarm at e2bf502, second 7: 16,242 requests</title></circle>
-<circle class="old" cx="258.1" cy="87.0" r="7"><title>swarm at e2bf502, second 8: 16,289 requests</title></circle>
-<circle class="old" cx="284.4" cy="93.2" r="7"><title>swarm at e2bf502, second 9: 15,140 requests</title></circle>
-<circle class="old" cx="310.7" cy="89.1" r="7"><title>swarm at e2bf502, second 10: 15,901 requests</title></circle>
-<circle class="old" cx="336.9" cy="100.9" r="7"><title>swarm at e2bf502, second 11: 13,730 requests</title></circle>
-<circle class="old" cx="363.2" cy="101.8" r="7"><title>swarm at e2bf502, second 12: 13,565 requests</title></circle>
-<circle class="old" cx="389.5" cy="98.1" r="7"><title>swarm at e2bf502, second 13: 14,249 requests</title></circle>
-<circle class="old" cx="415.7" cy="92.7" r="7"><title>swarm at e2bf502, second 14: 15,243 requests</title></circle>
-<circle class="old" cx="442.0" cy="100.5" r="7"><title>swarm at e2bf502, second 15: 13,802 requests</title></circle>
-<circle class="old" cx="468.3" cy="94.7" r="7"><title>swarm at e2bf502, second 16: 14,877 requests</title></circle>
-<circle class="old" cx="494.5" cy="96.6" r="7"><title>swarm at e2bf502, second 17: 14,518 requests</title></circle>
-<circle class="old" cx="520.8" cy="97.0" r="7"><title>swarm at e2bf502, second 18: 14,456 requests</title></circle>
-<circle class="old" cx="547.1" cy="87.4" r="7"><title>swarm at e2bf502, second 19: 16,202 requests</title></circle>
-<circle class="old" cx="573.3" cy="94.3" r="7"><title>swarm at e2bf502, second 20: 14,952 requests</title></circle>
-<circle class="old" cx="599.6" cy="93.4" r="7"><title>swarm at e2bf502, second 21: 15,110 requests</title></circle>
-<circle class="old" cx="625.9" cy="81.5" r="7"><title>swarm at e2bf502, second 22: 17,286 requests</title></circle>
-<circle class="old" cx="652.1" cy="79.7" r="7"><title>swarm at e2bf502, second 23: 17,625 requests</title></circle>
-<circle class="old" cx="678.4" cy="82.1" r="7"><title>swarm at e2bf502, second 24: 17,177 requests</title></circle>
-<circle class="old" cx="704.7" cy="66.5" r="7"><title>swarm at e2bf502, second 25: 20,026 requests</title></circle>
-<circle class="old" cx="730.9" cy="72.4" r="7"><title>swarm at e2bf502, second 26: 18,948 requests</title></circle>
-<circle class="old" cx="757.2" cy="77.7" r="7"><title>swarm at e2bf502, second 27: 17,974 requests</title></circle>
-<text class="name" x="846" y="81.7"></text>
-<polyline class="swarm" points="74.3,39.5 100.5,38.6 126.8,49.8 153.1,48.2 179.3,57.4 205.6,56.3 231.9,50.8 258.1,57.1 284.4,57.4 310.7,61.1 336.9,67.3 363.2,75.4 389.5,79.5 415.7,74.7 442.0,78.5 468.3,76.1 494.5,70.4 520.8,76.9 547.1,63.1 573.3,54.7 599.6,61.4 625.9,58.9 652.1,50.3 678.4,54.9 704.7,55.9 730.9,33.6 757.2,45.7"/>
-<circle class="swarm" cx="74.3" cy="39.5" r="7"><title>swarm, second 1: 24,969 requests</title></circle>
-<circle class="swarm" cx="100.5" cy="38.6" r="7"><title>swarm, second 2: 25,129 requests</title></circle>
-<circle class="swarm" cx="126.8" cy="49.8" r="7"><title>swarm, second 3: 23,081 requests</title></circle>
-<circle class="swarm" cx="153.1" cy="48.2" r="7"><title>swarm, second 4: 23,374 requests</title></circle>
-<circle class="swarm" cx="179.3" cy="57.4" r="7"><title>swarm, second 5: 21,690 requests</title></circle>
-<circle class="swarm" cx="205.6" cy="56.3" r="7"><title>swarm, second 6: 21,896 requests</title></circle>
-<circle class="swarm" cx="231.9" cy="50.8" r="7"><title>swarm, second 7: 22,905 requests</title></circle>
-<circle class="swarm" cx="258.1" cy="57.1" r="7"><title>swarm, second 8: 21,750 requests</title></circle>
-<circle class="swarm" cx="284.4" cy="57.4" r="7"><title>swarm, second 9: 21,703 requests</title></circle>
-<circle class="swarm" cx="310.7" cy="61.1" r="7"><title>swarm, second 10: 21,015 requests</title></circle>
-<circle class="swarm" cx="336.9" cy="67.3" r="7"><title>swarm, second 11: 19,887 requests</title></circle>
-<circle class="swarm" cx="363.2" cy="75.4" r="7"><title>swarm, second 12: 18,407 requests</title></circle>
-<circle class="swarm" cx="389.5" cy="79.5" r="7"><title>swarm, second 13: 17,655 requests</title></circle>
-<circle class="swarm" cx="415.7" cy="74.7" r="7"><title>swarm, second 14: 18,539 requests</title></circle>
-<circle class="swarm" cx="442.0" cy="78.5" r="7"><title>swarm, second 15: 17,832 requests</title></circle>
-<circle class="swarm" cx="468.3" cy="76.1" r="7"><title>swarm, second 16: 18,276 requests</title></circle>
-<circle class="swarm" cx="494.5" cy="70.4" r="7"><title>swarm, second 17: 19,314 requests</title></circle>
-<circle class="swarm" cx="520.8" cy="76.9" r="7"><title>swarm, second 18: 18,124 requests</title></circle>
-<circle class="swarm" cx="547.1" cy="63.1" r="7"><title>swarm, second 19: 20,656 requests</title></circle>
-<circle class="swarm" cx="573.3" cy="54.7" r="7"><title>swarm, second 20: 22,180 requests</title></circle>
-<circle class="swarm" cx="599.6" cy="61.4" r="7"><title>swarm, second 21: 20,960 requests</title></circle>
-<circle class="swarm" cx="625.9" cy="58.9" r="7"><title>swarm, second 22: 21,426 requests</title></circle>
-<circle class="swarm" cx="652.1" cy="50.3" r="7"><title>swarm, second 23: 22,998 requests</title></circle>
-<circle class="swarm" cx="678.4" cy="54.9" r="7"><title>swarm, second 24: 22,161 requests</title></circle>
-<circle class="swarm" cx="704.7" cy="55.9" r="7"><title>swarm, second 25: 21,978 requests</title></circle>
-<circle class="swarm" cx="730.9" cy="33.6" r="7"><title>swarm, second 26: 26,053 requests</title></circle>
-<circle class="swarm" cx="757.2" cy="45.7" r="7"><title>swarm, second 27: 23,843 requests</title></circle>
-<text class="name" x="846" y="49.7"></text>
-<polyline class="go" points="74.3,48.0 100.5,48.2 126.8,43.8 153.1,54.5 179.3,54.2 205.6,53.3 231.9,59.9 258.1,63.1 284.4,64.4 310.7,64.7 336.9,63.7 363.2,61.7 389.5,66.0 415.7,63.6 442.0,63.6 468.3,62.3 494.5,67.3 520.8,62.8 547.1,62.5 573.3,62.7 599.6,63.7 625.9,62.0 652.1,58.9 678.4,54.7 704.7,50.2 730.9,53.3 757.2,56.9"/>
-<circle class="go" cx="74.3" cy="48.0" r="7"><title>Go, second 1: 23,408 requests</title></circle>
-<circle class="go" cx="100.5" cy="48.2" r="7"><title>Go, second 2: 23,370 requests</title></circle>
-<circle class="go" cx="126.8" cy="43.8" r="7"><title>Go, second 3: 24,187 requests</title></circle>
-<circle class="go" cx="153.1" cy="54.5" r="7"><title>Go, second 4: 22,223 requests</title></circle>
-<circle class="go" cx="179.3" cy="54.2" r="7"><title>Go, second 5: 22,277 requests</title></circle>
-<circle class="go" cx="205.6" cy="53.3" r="7"><title>Go, second 6: 22,442 requests</title></circle>
-<circle class="go" cx="231.9" cy="59.9" r="7"><title>Go, second 7: 21,244 requests</title></circle>
-<circle class="go" cx="258.1" cy="63.1" r="7"><title>Go, second 8: 20,661 requests</title></circle>
-<circle class="go" cx="284.4" cy="64.4" r="7"><title>Go, second 9: 20,417 requests</title></circle>
-<circle class="go" cx="310.7" cy="64.7" r="7"><title>Go, second 10: 20,364 requests</title></circle>
-<circle class="go" cx="336.9" cy="63.7" r="7"><title>Go, second 11: 20,549 requests</title></circle>
-<circle class="go" cx="363.2" cy="61.7" r="7"><title>Go, second 12: 20,900 requests</title></circle>
-<circle class="go" cx="389.5" cy="66.0" r="7"><title>Go, second 13: 20,124 requests</title></circle>
-<circle class="go" cx="415.7" cy="63.6" r="7"><title>Go, second 14: 20,556 requests</title></circle>
-<circle class="go" cx="442.0" cy="63.6" r="7"><title>Go, second 15: 20,555 requests</title></circle>
-<circle class="go" cx="468.3" cy="62.3" r="7"><title>Go, second 16: 20,798 requests</title></circle>
-<circle class="go" cx="494.5" cy="67.3" r="7"><title>Go, second 17: 19,881 requests</title></circle>
-<circle class="go" cx="520.8" cy="62.8" r="7"><title>Go, second 18: 20,699 requests</title></circle>
-<circle class="go" cx="547.1" cy="62.5" r="7"><title>Go, second 19: 20,768 requests</title></circle>
-<circle class="go" cx="573.3" cy="62.7" r="7"><title>Go, second 20: 20,733 requests</title></circle>
-<circle class="go" cx="599.6" cy="63.7" r="7"><title>Go, second 21: 20,548 requests</title></circle>
-<circle class="go" cx="625.9" cy="62.0" r="7"><title>Go, second 22: 20,861 requests</title></circle>
-<circle class="go" cx="652.1" cy="58.9" r="7"><title>Go, second 23: 21,417 requests</title></circle>
-<circle class="go" cx="678.4" cy="54.7" r="7"><title>Go, second 24: 22,191 requests</title></circle>
-<circle class="go" cx="704.7" cy="50.2" r="7"><title>Go, second 25: 23,021 requests</title></circle>
-<circle class="go" cx="730.9" cy="53.3" r="7"><title>Go, second 26: 22,452 requests</title></circle>
-<circle class="go" cx="757.2" cy="56.9" r="7"><title>Go, second 27: 21,787 requests</title></circle>
-<text class="name" x="846" y="60.9"></text></svg>
-<h3>Latency at the 99th percentile, in ms. Less is better</h3><svg class="lines" viewBox="0 0 860 210" role="img" aria-label="Latency at the 99th percentile, in ms. Less is better">
-<line class="grid" x1="48" x2="836" y1="176.0" y2="176.0"/><text x="40" y="180.0" text-anchor="end">0</text>
-<line class="grid" x1="48" x2="836" y1="135.0" y2="135.0"/><text x="40" y="139.0" text-anchor="end">50</text>
-<line class="grid" x1="48" x2="836" y1="94.0" y2="94.0"/><text x="40" y="98.0" text-anchor="end">100</text>
-<line class="grid" x1="48" x2="836" y1="53.0" y2="53.0"/><text x="40" y="57.0" text-anchor="end">150</text>
-<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">200</text>
+<polyline class="swarm" points="74.3,84.8 100.5,91.3 126.8,80.3 153.1,88.1 179.3,91.1 205.6,83.7 231.9,91.6 258.1,94.9 284.4,90.1 310.7,94.9 336.9,105.2 363.2,102.7 389.5,104.5 415.7,107.1 442.0,104.9 468.3,104.3 494.5,104.5 520.8,103.1 547.1,86.5 573.3,88.2 599.6,85.0 625.9,84.9 652.1,87.3 678.4,87.4 704.7,80.8 730.9,81.6 757.2,85.1"/>
+<circle class="swarm" cx="74.3" cy="84.8" r="7"><title>swarm, second 1: 22,255 requests</title></circle>
+<circle class="swarm" cx="100.5" cy="91.3" r="7"><title>swarm, second 2: 20,662 requests</title></circle>
+<circle class="swarm" cx="126.8" cy="80.3" r="7"><title>swarm, second 3: 23,336 requests</title></circle>
+<circle class="swarm" cx="153.1" cy="88.1" r="7"><title>swarm, second 4: 21,446 requests</title></circle>
+<circle class="swarm" cx="179.3" cy="91.1" r="7"><title>swarm, second 5: 20,696 requests</title></circle>
+<circle class="swarm" cx="205.6" cy="83.7" r="7"><title>swarm, second 6: 22,520 requests</title></circle>
+<circle class="swarm" cx="231.9" cy="91.6" r="7"><title>swarm, second 7: 20,597 requests</title></circle>
+<circle class="swarm" cx="258.1" cy="94.9" r="7"><title>swarm, second 8: 19,782 requests</title></circle>
+<circle class="swarm" cx="284.4" cy="90.1" r="7"><title>swarm, second 9: 20,941 requests</title></circle>
+<circle class="swarm" cx="310.7" cy="94.9" r="7"><title>swarm, second 10: 19,782 requests</title></circle>
+<circle class="swarm" cx="336.9" cy="105.2" r="7"><title>swarm, second 11: 17,280 requests</title></circle>
+<circle class="swarm" cx="363.2" cy="102.7" r="7"><title>swarm, second 12: 17,880 requests</title></circle>
+<circle class="swarm" cx="389.5" cy="104.5" r="7"><title>swarm, second 13: 17,432 requests</title></circle>
+<circle class="swarm" cx="415.7" cy="107.1" r="7"><title>swarm, second 14: 16,814 requests</title></circle>
+<circle class="swarm" cx="442.0" cy="104.9" r="7"><title>swarm, second 15: 17,344 requests</title></circle>
+<circle class="swarm" cx="468.3" cy="104.3" r="7"><title>swarm, second 16: 17,495 requests</title></circle>
+<circle class="swarm" cx="494.5" cy="104.5" r="7"><title>swarm, second 17: 17,436 requests</title></circle>
+<circle class="swarm" cx="520.8" cy="103.1" r="7"><title>swarm, second 18: 17,771 requests</title></circle>
+<circle class="swarm" cx="547.1" cy="86.5" r="7"><title>swarm, second 19: 21,839 requests</title></circle>
+<circle class="swarm" cx="573.3" cy="88.2" r="7"><title>swarm, second 20: 21,423 requests</title></circle>
+<circle class="swarm" cx="599.6" cy="85.0" r="7"><title>swarm, second 21: 22,185 requests</title></circle>
+<circle class="swarm" cx="625.9" cy="84.9" r="7"><title>swarm, second 22: 22,213 requests</title></circle>
+<circle class="swarm" cx="652.1" cy="87.3" r="7"><title>swarm, second 23: 21,637 requests</title></circle>
+<circle class="swarm" cx="678.4" cy="87.4" r="7"><title>swarm, second 24: 21,601 requests</title></circle>
+<circle class="swarm" cx="704.7" cy="80.8" r="7"><title>swarm, second 25: 23,226 requests</title></circle>
+<circle class="swarm" cx="730.9" cy="81.6" r="7"><title>swarm, second 26: 23,028 requests</title></circle>
+<circle class="swarm" cx="757.2" cy="85.1" r="7"><title>swarm, second 27: 22,172 requests</title></circle>
+<text class="name" x="846" y="96.6"></text>
+<polyline class="go" points="74.3,85.6 100.5,78.3 126.8,81.3 153.1,84.4 179.3,83.3 205.6,91.2 231.9,90.1 258.1,88.6 284.4,86.2 310.7,88.4 336.9,87.3 363.2,88.3 389.5,89.5 415.7,90.5 442.0,88.1 468.3,89.3 494.5,86.2 520.8,88.9 547.1,89.6 573.3,86.0 599.6,87.8 625.9,88.4 652.1,84.0 678.4,86.9 704.7,77.8 730.9,77.1 757.2,75.6"/>
+<circle class="go" cx="74.3" cy="85.6" r="7"><title>Go, second 1: 22,055 requests</title></circle>
+<circle class="go" cx="100.5" cy="78.3" r="7"><title>Go, second 2: 23,838 requests</title></circle>
+<circle class="go" cx="126.8" cy="81.3" r="7"><title>Go, second 3: 23,086 requests</title></circle>
+<circle class="go" cx="153.1" cy="84.4" r="7"><title>Go, second 4: 22,351 requests</title></circle>
+<circle class="go" cx="179.3" cy="83.3" r="7"><title>Go, second 5: 22,600 requests</title></circle>
+<circle class="go" cx="205.6" cy="91.2" r="7"><title>Go, second 6: 20,680 requests</title></circle>
+<circle class="go" cx="231.9" cy="90.1" r="7"><title>Go, second 7: 20,941 requests</title></circle>
+<circle class="go" cx="258.1" cy="88.6" r="7"><title>Go, second 8: 21,314 requests</title></circle>
+<circle class="go" cx="284.4" cy="86.2" r="7"><title>Go, second 9: 21,900 requests</title></circle>
+<circle class="go" cx="310.7" cy="88.4" r="7"><title>Go, second 10: 21,359 requests</title></circle>
+<circle class="go" cx="336.9" cy="87.3" r="7"><title>Go, second 11: 21,637 requests</title></circle>
+<circle class="go" cx="363.2" cy="88.3" r="7"><title>Go, second 12: 21,389 requests</title></circle>
+<circle class="go" cx="389.5" cy="89.5" r="7"><title>Go, second 13: 21,093 requests</title></circle>
+<circle class="go" cx="415.7" cy="90.5" r="7"><title>Go, second 14: 20,855 requests</title></circle>
+<circle class="go" cx="442.0" cy="88.1" r="7"><title>Go, second 15: 21,451 requests</title></circle>
+<circle class="go" cx="468.3" cy="89.3" r="7"><title>Go, second 16: 21,152 requests</title></circle>
+<circle class="go" cx="494.5" cy="86.2" r="7"><title>Go, second 17: 21,891 requests</title></circle>
+<circle class="go" cx="520.8" cy="88.9" r="7"><title>Go, second 18: 21,246 requests</title></circle>
+<circle class="go" cx="547.1" cy="89.6" r="7"><title>Go, second 19: 21,063 requests</title></circle>
+<circle class="go" cx="573.3" cy="86.0" r="7"><title>Go, second 20: 21,955 requests</title></circle>
+<circle class="go" cx="599.6" cy="87.8" r="7"><title>Go, second 21: 21,511 requests</title></circle>
+<circle class="go" cx="625.9" cy="88.4" r="7"><title>Go, second 22: 21,378 requests</title></circle>
+<circle class="go" cx="652.1" cy="84.0" r="7"><title>Go, second 23: 22,451 requests</title></circle>
+<circle class="go" cx="678.4" cy="86.9" r="7"><title>Go, second 24: 21,732 requests</title></circle>
+<circle class="go" cx="704.7" cy="77.8" r="7"><title>Go, second 25: 23,943 requests</title></circle>
+<circle class="go" cx="730.9" cy="77.1" r="7"><title>Go, second 26: 24,125 requests</title></circle>
+<circle class="go" cx="757.2" cy="75.6" r="7"><title>Go, second 27: 24,486 requests</title></circle>
+<text class="name" x="846" y="79.6"></text>
+<polyline class="plug" points="74.3,137.1 100.5,136.1 126.8,135.2 153.1,140.3 179.3,140.5 205.6,140.0 231.9,141.5 258.1,141.7 284.4,141.3 310.7,142.4 336.9,140.9 363.2,140.9 389.5,141.4 415.7,141.3 442.0,140.5 468.3,140.6 494.5,140.8 520.8,140.5 547.1,142.0 573.3,141.8 599.6,142.0 625.9,140.4 652.1,139.7 678.4,139.5 704.7,135.0 730.9,134.3 757.2,134.1"/>
+<circle class="plug" cx="74.3" cy="137.1" r="7"><title>Plug (Elixir), second 1: 9,491 requests</title></circle>
+<circle class="plug" cx="100.5" cy="136.1" r="7"><title>Plug (Elixir), second 2: 9,728 requests</title></circle>
+<circle class="plug" cx="126.8" cy="135.2" r="7"><title>Plug (Elixir), second 3: 9,954 requests</title></circle>
+<circle class="plug" cx="153.1" cy="140.3" r="7"><title>Plug (Elixir), second 4: 8,707 requests</title></circle>
+<circle class="plug" cx="179.3" cy="140.5" r="7"><title>Plug (Elixir), second 5: 8,647 requests</title></circle>
+<circle class="plug" cx="205.6" cy="140.0" r="7"><title>Plug (Elixir), second 6: 8,789 requests</title></circle>
+<circle class="plug" cx="231.9" cy="141.5" r="7"><title>Plug (Elixir), second 7: 8,413 requests</title></circle>
+<circle class="plug" cx="258.1" cy="141.7" r="7"><title>Plug (Elixir), second 8: 8,372 requests</title></circle>
+<circle class="plug" cx="284.4" cy="141.3" r="7"><title>Plug (Elixir), second 9: 8,455 requests</title></circle>
+<circle class="plug" cx="310.7" cy="142.4" r="7"><title>Plug (Elixir), second 10: 8,198 requests</title></circle>
+<circle class="plug" cx="336.9" cy="140.9" r="7"><title>Plug (Elixir), second 11: 8,563 requests</title></circle>
+<circle class="plug" cx="363.2" cy="140.9" r="7"><title>Plug (Elixir), second 12: 8,556 requests</title></circle>
+<circle class="plug" cx="389.5" cy="141.4" r="7"><title>Plug (Elixir), second 13: 8,444 requests</title></circle>
+<circle class="plug" cx="415.7" cy="141.3" r="7"><title>Plug (Elixir), second 14: 8,454 requests</title></circle>
+<circle class="plug" cx="442.0" cy="140.5" r="7"><title>Plug (Elixir), second 15: 8,661 requests</title></circle>
+<circle class="plug" cx="468.3" cy="140.6" r="7"><title>Plug (Elixir), second 16: 8,632 requests</title></circle>
+<circle class="plug" cx="494.5" cy="140.8" r="7"><title>Plug (Elixir), second 17: 8,579 requests</title></circle>
+<circle class="plug" cx="520.8" cy="140.5" r="7"><title>Plug (Elixir), second 18: 8,651 requests</title></circle>
+<circle class="plug" cx="547.1" cy="142.0" r="7"><title>Plug (Elixir), second 19: 8,294 requests</title></circle>
+<circle class="plug" cx="573.3" cy="141.8" r="7"><title>Plug (Elixir), second 20: 8,348 requests</title></circle>
+<circle class="plug" cx="599.6" cy="142.0" r="7"><title>Plug (Elixir), second 21: 8,293 requests</title></circle>
+<circle class="plug" cx="625.9" cy="140.4" r="7"><title>Plug (Elixir), second 22: 8,680 requests</title></circle>
+<circle class="plug" cx="652.1" cy="139.7" r="7"><title>Plug (Elixir), second 23: 8,849 requests</title></circle>
+<circle class="plug" cx="678.4" cy="139.5" r="7"><title>Plug (Elixir), second 24: 8,913 requests</title></circle>
+<circle class="plug" cx="704.7" cy="135.0" r="7"><title>Plug (Elixir), second 25: 10,000 requests</title></circle>
+<circle class="plug" cx="730.9" cy="134.3" r="7"><title>Plug (Elixir), second 26: 10,166 requests</title></circle>
+<circle class="plug" cx="757.2" cy="134.1" r="7"><title>Plug (Elixir), second 27: 10,218 requests</title></circle>
+<text class="name" x="846" y="138.1"></text>
+<polyline class="axum" points="74.3,21.7 100.5,24.1 126.8,31.1 153.1,37.1 179.3,33.3 205.6,36.7 231.9,40.5 258.1,35.4 284.4,37.1 310.7,44.6 336.9,40.0 363.2,39.2 389.5,45.3 415.7,41.1 442.0,41.3 468.3,40.6 494.5,38.9 520.8,62.7 547.1,63.6 573.3,62.8 599.6,76.9 625.9,56.1 652.1,50.3 678.4,35.8 704.7,21.1 730.9,23.9 757.2,16.1"/>
+<circle class="axum" cx="74.3" cy="21.7" r="7"><title>axum (Rust), second 1: 37,635 requests</title></circle>
+<circle class="axum" cx="100.5" cy="24.1" r="7"><title>axum (Rust), second 2: 37,052 requests</title></circle>
+<circle class="axum" cx="126.8" cy="31.1" r="7"><title>axum (Rust), second 3: 35,347 requests</title></circle>
+<circle class="axum" cx="153.1" cy="37.1" r="7"><title>axum (Rust), second 4: 33,885 requests</title></circle>
+<circle class="axum" cx="179.3" cy="33.3" r="7"><title>axum (Rust), second 5: 34,801 requests</title></circle>
+<circle class="axum" cx="205.6" cy="36.7" r="7"><title>axum (Rust), second 6: 33,982 requests</title></circle>
+<circle class="axum" cx="231.9" cy="40.5" r="7"><title>axum (Rust), second 7: 33,057 requests</title></circle>
+<circle class="axum" cx="258.1" cy="35.4" r="7"><title>axum (Rust), second 8: 34,296 requests</title></circle>
+<circle class="axum" cx="284.4" cy="37.1" r="7"><title>axum (Rust), second 9: 33,868 requests</title></circle>
+<circle class="axum" cx="310.7" cy="44.6" r="7"><title>axum (Rust), second 10: 32,048 requests</title></circle>
+<circle class="axum" cx="336.9" cy="40.0" r="7"><title>axum (Rust), second 11: 33,175 requests</title></circle>
+<circle class="axum" cx="363.2" cy="39.2" r="7"><title>axum (Rust), second 12: 33,366 requests</title></circle>
+<circle class="axum" cx="389.5" cy="45.3" r="7"><title>axum (Rust), second 13: 31,884 requests</title></circle>
+<circle class="axum" cx="415.7" cy="41.1" r="7"><title>axum (Rust), second 14: 32,908 requests</title></circle>
+<circle class="axum" cx="442.0" cy="41.3" r="7"><title>axum (Rust), second 15: 32,860 requests</title></circle>
+<circle class="axum" cx="468.3" cy="40.6" r="7"><title>axum (Rust), second 16: 33,015 requests</title></circle>
+<circle class="axum" cx="494.5" cy="38.9" r="7"><title>axum (Rust), second 17: 33,429 requests</title></circle>
+<circle class="axum" cx="520.8" cy="62.7" r="7"><title>axum (Rust), second 18: 27,637 requests</title></circle>
+<circle class="axum" cx="547.1" cy="63.6" r="7"><title>axum (Rust), second 19: 27,414 requests</title></circle>
+<circle class="axum" cx="573.3" cy="62.8" r="7"><title>axum (Rust), second 20: 27,612 requests</title></circle>
+<circle class="axum" cx="599.6" cy="76.9" r="7"><title>axum (Rust), second 21: 24,177 requests</title></circle>
+<circle class="axum" cx="625.9" cy="56.1" r="7"><title>axum (Rust), second 22: 29,243 requests</title></circle>
+<circle class="axum" cx="652.1" cy="50.3" r="7"><title>axum (Rust), second 23: 30,662 requests</title></circle>
+<circle class="axum" cx="678.4" cy="35.8" r="7"><title>axum (Rust), second 24: 34,191 requests</title></circle>
+<circle class="axum" cx="704.7" cy="21.1" r="7"><title>axum (Rust), second 25: 37,773 requests</title></circle>
+<circle class="axum" cx="730.9" cy="23.9" r="7"><title>axum (Rust), second 26: 37,098 requests</title></circle>
+<circle class="axum" cx="757.2" cy="16.1" r="7"><title>axum (Rust), second 27: 39,011 requests</title></circle>
+<text class="name" x="846" y="20.1"></text></svg>
+<h3>Latency at the 99th percentile, in ms. Less is better, and each line is ten times the one below</h3><svg class="lines" viewBox="0 0 860 210" role="img" aria-label="Latency at the 99th percentile, in ms. Less is better, and each line is ten times the one below">
+<line class="grid" x1="48" x2="836" y1="176.0" y2="176.0"/><text x="40" y="180.0" text-anchor="end">1</text>
+<line class="grid" x1="48" x2="836" y1="121.3" y2="121.3"/><text x="40" y="125.3" text-anchor="end">10</text>
+<line class="grid" x1="48" x2="836" y1="66.7" y2="66.7"/><text x="40" y="70.7" text-anchor="end">100</text>
+<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">1k</text>
 <text x="48.0" y="197" text-anchor="middle">0 s</text>
 <text x="179.3" y="197" text-anchor="middle">5 s</text>
 <text x="310.7" y="197" text-anchor="middle">10 s</text>
@@ -306,98 +366,127 @@ details { margin-top: 16px; } summary { cursor: pointer; color: var(--muted); }
 <text x="573.3" y="197" text-anchor="middle">20 s</text>
 <text x="704.7" y="197" text-anchor="middle">25 s</text>
 <text x="836.0" y="197" text-anchor="middle">30 s</text>
-<polyline class="old" points="74.3,154.3 100.5,164.5 126.8,163.9 153.1,152.1 179.3,150.9 205.6,149.7 231.9,126.3 258.1,137.1 284.4,135.1 310.7,118.5 336.9,109.4 363.2,106.1 389.5,91.0 415.7,98.9 442.0,91.0 468.3,109.4 494.5,115.6 520.8,112.6 547.1,126.3 573.3,137.1 599.6,133.1 625.9,140.7 652.1,149.7 678.4,150.9 704.7,155.4 730.9,164.5 757.2,163.9"/>
-<circle class="old" cx="74.3" cy="154.3" r="7"><title>swarm at e2bf502, second 1: 26.43 ms</title></circle>
-<circle class="old" cx="100.5" cy="164.5" r="7"><title>swarm at e2bf502, second 2: 14.02 ms</title></circle>
-<circle class="old" cx="126.8" cy="163.9" r="7"><title>swarm at e2bf502, second 3: 14.72 ms</title></circle>
-<circle class="old" cx="153.1" cy="152.1" r="7"><title>swarm at e2bf502, second 4: 29.14 ms</title></circle>
-<circle class="old" cx="179.3" cy="150.9" r="7"><title>swarm at e2bf502, second 5: 30.59 ms</title></circle>
-<circle class="old" cx="205.6" cy="149.7" r="7"><title>swarm at e2bf502, second 6: 32.12 ms</title></circle>
-<circle class="old" cx="231.9" cy="126.3" r="7"><title>swarm at e2bf502, second 7: 60.57 ms</title></circle>
-<circle class="old" cx="258.1" cy="137.1" r="7"><title>swarm at e2bf502, second 8: 47.46 ms</title></circle>
-<circle class="old" cx="284.4" cy="135.1" r="7"><title>swarm at e2bf502, second 9: 49.83 ms</title></circle>
-<circle class="old" cx="310.7" cy="118.5" r="7"><title>swarm at e2bf502, second 10: 70.12 ms</title></circle>
-<circle class="old" cx="336.9" cy="109.4" r="7"><title>swarm at e2bf502, second 11: 81.18 ms</title></circle>
-<circle class="old" cx="363.2" cy="106.1" r="7"><title>swarm at e2bf502, second 12: 85.23 ms</title></circle>
-<circle class="old" cx="389.5" cy="91.0" r="7"><title>swarm at e2bf502, second 13: 103.6 ms</title></circle>
-<circle class="old" cx="415.7" cy="98.9" r="7"><title>swarm at e2bf502, second 14: 93.97 ms</title></circle>
-<circle class="old" cx="442.0" cy="91.0" r="7"><title>swarm at e2bf502, second 15: 103.6 ms</title></circle>
-<circle class="old" cx="468.3" cy="109.4" r="7"><title>swarm at e2bf502, second 16: 81.18 ms</title></circle>
-<circle class="old" cx="494.5" cy="115.6" r="7"><title>swarm at e2bf502, second 17: 73.63 ms</title></circle>
-<circle class="old" cx="520.8" cy="112.6" r="7"><title>swarm at e2bf502, second 18: 77.31 ms</title></circle>
-<circle class="old" cx="547.1" cy="126.3" r="7"><title>swarm at e2bf502, second 19: 60.57 ms</title></circle>
-<circle class="old" cx="573.3" cy="137.1" r="7"><title>swarm at e2bf502, second 20: 47.46 ms</title></circle>
-<circle class="old" cx="599.6" cy="133.1" r="7"><title>swarm at e2bf502, second 21: 52.33 ms</title></circle>
-<circle class="old" cx="625.9" cy="140.7" r="7"><title>swarm at e2bf502, second 22: 43.05 ms</title></circle>
-<circle class="old" cx="652.1" cy="149.7" r="7"><title>swarm at e2bf502, second 23: 32.12 ms</title></circle>
-<circle class="old" cx="678.4" cy="150.9" r="7"><title>swarm at e2bf502, second 24: 30.59 ms</title></circle>
-<circle class="old" cx="704.7" cy="155.4" r="7"><title>swarm at e2bf502, second 25: 25.17 ms</title></circle>
-<circle class="old" cx="730.9" cy="164.5" r="7"><title>swarm at e2bf502, second 26: 14.02 ms</title></circle>
-<circle class="old" cx="757.2" cy="163.9" r="7"><title>swarm at e2bf502, second 27: 14.72 ms</title></circle>
-<text class="name" x="846" y="167.9"></text>
-<polyline class="swarm" points="74.3,167.4 100.5,167.0 126.8,167.4 153.1,156.3 179.3,158.2 205.6,159.0 231.9,142.4 258.1,148.3 284.4,150.9 310.7,140.7 336.9,135.1 363.2,137.1 389.5,126.3 415.7,126.3 442.0,123.8 468.3,126.3 494.5,135.1 520.8,137.1 547.1,137.1 573.3,150.9 599.6,150.9 625.9,148.3 652.1,158.2 678.4,159.0 704.7,158.2 730.9,167.0 757.2,167.4"/>
-<circle class="swarm" cx="74.3" cy="167.4" r="7"><title>swarm, second 1: 10.46 ms</title></circle>
-<circle class="swarm" cx="100.5" cy="167.0" r="7"><title>swarm, second 2: 10.98 ms</title></circle>
-<circle class="swarm" cx="126.8" cy="167.4" r="7"><title>swarm, second 3: 10.46 ms</title></circle>
-<circle class="swarm" cx="153.1" cy="156.3" r="7"><title>swarm, second 4: 23.97 ms</title></circle>
-<circle class="swarm" cx="179.3" cy="158.2" r="7"><title>swarm, second 5: 21.74 ms</title></circle>
-<circle class="swarm" cx="205.6" cy="159.0" r="7"><title>swarm, second 6: 20.71 ms</title></circle>
-<circle class="swarm" cx="231.9" cy="142.4" r="7"><title>swarm, second 7: 41 ms</title></circle>
-<circle class="swarm" cx="258.1" cy="148.3" r="7"><title>swarm, second 8: 33.73 ms</title></circle>
-<circle class="swarm" cx="284.4" cy="150.9" r="7"><title>swarm, second 9: 30.59 ms</title></circle>
-<circle class="swarm" cx="310.7" cy="140.7" r="7"><title>swarm, second 10: 43.05 ms</title></circle>
-<circle class="swarm" cx="336.9" cy="135.1" r="7"><title>swarm, second 11: 49.83 ms</title></circle>
-<circle class="swarm" cx="363.2" cy="137.1" r="7"><title>swarm, second 12: 47.46 ms</title></circle>
-<circle class="swarm" cx="389.5" cy="126.3" r="7"><title>swarm, second 13: 60.57 ms</title></circle>
-<circle class="swarm" cx="415.7" cy="126.3" r="7"><title>swarm, second 14: 60.57 ms</title></circle>
-<circle class="swarm" cx="442.0" cy="123.8" r="7"><title>swarm, second 15: 63.6 ms</title></circle>
-<circle class="swarm" cx="468.3" cy="126.3" r="7"><title>swarm, second 16: 60.57 ms</title></circle>
-<circle class="swarm" cx="494.5" cy="135.1" r="7"><title>swarm, second 17: 49.83 ms</title></circle>
-<circle class="swarm" cx="520.8" cy="137.1" r="7"><title>swarm, second 18: 47.46 ms</title></circle>
-<circle class="swarm" cx="547.1" cy="137.1" r="7"><title>swarm, second 19: 47.46 ms</title></circle>
-<circle class="swarm" cx="573.3" cy="150.9" r="7"><title>swarm, second 20: 30.59 ms</title></circle>
-<circle class="swarm" cx="599.6" cy="150.9" r="7"><title>swarm, second 21: 30.59 ms</title></circle>
-<circle class="swarm" cx="625.9" cy="148.3" r="7"><title>swarm, second 22: 33.73 ms</title></circle>
-<circle class="swarm" cx="652.1" cy="158.2" r="7"><title>swarm, second 23: 21.74 ms</title></circle>
-<circle class="swarm" cx="678.4" cy="159.0" r="7"><title>swarm, second 24: 20.71 ms</title></circle>
-<circle class="swarm" cx="704.7" cy="158.2" r="7"><title>swarm, second 25: 21.74 ms</title></circle>
-<circle class="swarm" cx="730.9" cy="167.0" r="7"><title>swarm, second 26: 10.98 ms</title></circle>
-<circle class="swarm" cx="757.2" cy="167.4" r="7"><title>swarm, second 27: 10.46 ms</title></circle>
-<text class="name" x="846" y="171.4"></text>
-<polyline class="go" points="74.3,115.6 100.5,112.6 126.8,128.7 153.1,102.6 179.3,95.1 205.6,102.6 231.9,72.7 258.1,82.3 284.4,67.6 310.7,77.7 336.9,37.6 363.2,56.5 389.5,50.5 415.7,23.4 442.0,50.5 468.3,67.6 494.5,67.6 520.8,50.5 547.1,37.6 573.3,72.7 599.6,67.6 625.9,72.7 652.1,102.6 678.4,98.9 704.7,126.3 730.9,121.2 757.2,118.5"/>
-<circle class="go" cx="74.3" cy="115.6" r="7"><title>Go, second 1: 73.63 ms</title></circle>
-<circle class="go" cx="100.5" cy="112.6" r="7"><title>Go, second 2: 77.31 ms</title></circle>
-<circle class="go" cx="126.8" cy="128.7" r="7"><title>Go, second 3: 57.69 ms</title></circle>
-<circle class="go" cx="153.1" cy="102.6" r="7"><title>Go, second 4: 89.5 ms</title></circle>
-<circle class="go" cx="179.3" cy="95.1" r="7"><title>Go, second 5: 98.67 ms</title></circle>
-<circle class="go" cx="205.6" cy="102.6" r="7"><title>Go, second 6: 89.5 ms</title></circle>
-<circle class="go" cx="231.9" cy="72.7" r="7"><title>Go, second 7: 125.93 ms</title></circle>
-<circle class="go" cx="258.1" cy="82.3" r="7"><title>Go, second 8: 114.22 ms</title></circle>
-<circle class="go" cx="284.4" cy="67.6" r="7"><title>Go, second 9: 132.23 ms</title></circle>
-<circle class="go" cx="310.7" cy="77.7" r="7"><title>Go, second 10: 119.93 ms</title></circle>
-<circle class="go" cx="336.9" cy="37.6" r="7"><title>Go, second 11: 168.76 ms</title></circle>
-<circle class="go" cx="363.2" cy="56.5" r="7"><title>Go, second 12: 145.78 ms</title></circle>
-<circle class="go" cx="389.5" cy="50.5" r="7"><title>Go, second 13: 153.07 ms</title></circle>
-<circle class="go" cx="415.7" cy="23.4" r="7"><title>Go, second 14: 186.06 ms</title></circle>
-<circle class="go" cx="442.0" cy="50.5" r="7"><title>Go, second 15: 153.07 ms</title></circle>
-<circle class="go" cx="468.3" cy="67.6" r="7"><title>Go, second 16: 132.23 ms</title></circle>
-<circle class="go" cx="494.5" cy="67.6" r="7"><title>Go, second 17: 132.23 ms</title></circle>
-<circle class="go" cx="520.8" cy="50.5" r="7"><title>Go, second 18: 153.07 ms</title></circle>
-<circle class="go" cx="547.1" cy="37.6" r="7"><title>Go, second 19: 168.76 ms</title></circle>
-<circle class="go" cx="573.3" cy="72.7" r="7"><title>Go, second 20: 125.93 ms</title></circle>
-<circle class="go" cx="599.6" cy="67.6" r="7"><title>Go, second 21: 132.23 ms</title></circle>
-<circle class="go" cx="625.9" cy="72.7" r="7"><title>Go, second 22: 125.93 ms</title></circle>
-<circle class="go" cx="652.1" cy="102.6" r="7"><title>Go, second 23: 89.5 ms</title></circle>
-<circle class="go" cx="678.4" cy="98.9" r="7"><title>Go, second 24: 93.97 ms</title></circle>
-<circle class="go" cx="704.7" cy="126.3" r="7"><title>Go, second 25: 60.57 ms</title></circle>
-<circle class="go" cx="730.9" cy="121.2" r="7"><title>Go, second 26: 66.78 ms</title></circle>
-<circle class="go" cx="757.2" cy="118.5" r="7"><title>Go, second 27: 70.12 ms</title></circle>
-<text class="name" x="846" y="122.5"></text></svg>
+<polyline class="swarm" points="74.3,118.0 100.5,116.8 126.8,118.0 153.1,100.6 179.3,104.0 205.6,104.0 231.9,92.5 258.1,91.3 284.4,93.6 310.7,85.5 336.9,83.2 363.2,83.2 389.5,79.7 415.7,77.4 442.0,77.4 468.3,78.6 494.5,83.2 520.8,83.2 547.1,85.5 573.3,94.8 599.6,94.8 625.9,97.1 652.1,101.7 678.4,101.7 704.7,104.0 730.9,120.3 757.2,113.3"/>
+<circle class="swarm" cx="74.3" cy="118.0" r="7"><title>swarm, second 1: 11.53 ms</title></circle>
+<circle class="swarm" cx="100.5" cy="116.8" r="7"><title>swarm, second 2: 12.11 ms</title></circle>
+<circle class="swarm" cx="126.8" cy="118.0" r="7"><title>swarm, second 3: 11.53 ms</title></circle>
+<circle class="swarm" cx="153.1" cy="100.6" r="7"><title>swarm, second 4: 23.97 ms</title></circle>
+<circle class="swarm" cx="179.3" cy="104.0" r="7"><title>swarm, second 5: 20.71 ms</title></circle>
+<circle class="swarm" cx="205.6" cy="104.0" r="7"><title>swarm, second 6: 20.71 ms</title></circle>
+<circle class="swarm" cx="231.9" cy="92.5" r="7"><title>swarm, second 7: 33.73 ms</title></circle>
+<circle class="swarm" cx="258.1" cy="91.3" r="7"><title>swarm, second 8: 35.42 ms</title></circle>
+<circle class="swarm" cx="284.4" cy="93.6" r="7"><title>swarm, second 9: 32.12 ms</title></circle>
+<circle class="swarm" cx="310.7" cy="85.5" r="7"><title>swarm, second 10: 45.2 ms</title></circle>
+<circle class="swarm" cx="336.9" cy="83.2" r="7"><title>swarm, second 11: 49.83 ms</title></circle>
+<circle class="swarm" cx="363.2" cy="83.2" r="7"><title>swarm, second 12: 49.83 ms</title></circle>
+<circle class="swarm" cx="389.5" cy="79.7" r="7"><title>swarm, second 13: 57.69 ms</title></circle>
+<circle class="swarm" cx="415.7" cy="77.4" r="7"><title>swarm, second 14: 63.6 ms</title></circle>
+<circle class="swarm" cx="442.0" cy="77.4" r="7"><title>swarm, second 15: 63.6 ms</title></circle>
+<circle class="swarm" cx="468.3" cy="78.6" r="7"><title>swarm, second 16: 60.57 ms</title></circle>
+<circle class="swarm" cx="494.5" cy="83.2" r="7"><title>swarm, second 17: 49.83 ms</title></circle>
+<circle class="swarm" cx="520.8" cy="83.2" r="7"><title>swarm, second 18: 49.83 ms</title></circle>
+<circle class="swarm" cx="547.1" cy="85.5" r="7"><title>swarm, second 19: 45.2 ms</title></circle>
+<circle class="swarm" cx="573.3" cy="94.8" r="7"><title>swarm, second 20: 30.59 ms</title></circle>
+<circle class="swarm" cx="599.6" cy="94.8" r="7"><title>swarm, second 21: 30.59 ms</title></circle>
+<circle class="swarm" cx="625.9" cy="97.1" r="7"><title>swarm, second 22: 27.75 ms</title></circle>
+<circle class="swarm" cx="652.1" cy="101.7" r="7"><title>swarm, second 23: 22.83 ms</title></circle>
+<circle class="swarm" cx="678.4" cy="101.7" r="7"><title>swarm, second 24: 22.83 ms</title></circle>
+<circle class="swarm" cx="704.7" cy="104.0" r="7"><title>swarm, second 25: 20.71 ms</title></circle>
+<circle class="swarm" cx="730.9" cy="120.3" r="7"><title>swarm, second 26: 10.46 ms</title></circle>
+<circle class="swarm" cx="757.2" cy="113.3" r="7"><title>swarm, second 27: 14.02 ms</title></circle>
+<text class="name" x="846" y="132.8"></text>
+<polyline class="go" points="74.3,77.4 100.5,77.4 126.8,80.9 153.1,62.4 179.3,67.0 205.6,65.8 231.9,60.0 258.1,57.7 284.4,57.7 310.7,57.7 336.9,57.7 363.2,57.7 389.5,58.9 415.7,53.1 442.0,56.6 468.3,45.0 494.5,56.6 520.8,54.2 547.1,58.9 573.3,61.2 599.6,53.1 625.9,64.7 652.1,61.2 678.4,64.7 704.7,82.0 730.9,79.7 757.2,77.4"/>
+<circle class="go" cx="74.3" cy="77.4" r="7"><title>Go, second 1: 63.6 ms</title></circle>
+<circle class="go" cx="100.5" cy="77.4" r="7"><title>Go, second 2: 63.6 ms</title></circle>
+<circle class="go" cx="126.8" cy="80.9" r="7"><title>Go, second 3: 54.94 ms</title></circle>
+<circle class="go" cx="153.1" cy="62.4" r="7"><title>Go, second 4: 119.93 ms</title></circle>
+<circle class="go" cx="179.3" cy="67.0" r="7"><title>Go, second 5: 98.67 ms</title></circle>
+<circle class="go" cx="205.6" cy="65.8" r="7"><title>Go, second 6: 103.6 ms</title></circle>
+<circle class="go" cx="231.9" cy="60.0" r="7"><title>Go, second 7: 132.23 ms</title></circle>
+<circle class="go" cx="258.1" cy="57.7" r="7"><title>Go, second 8: 145.78 ms</title></circle>
+<circle class="go" cx="284.4" cy="57.7" r="7"><title>Go, second 9: 145.78 ms</title></circle>
+<circle class="go" cx="310.7" cy="57.7" r="7"><title>Go, second 10: 145.78 ms</title></circle>
+<circle class="go" cx="336.9" cy="57.7" r="7"><title>Go, second 11: 145.78 ms</title></circle>
+<circle class="go" cx="363.2" cy="57.7" r="7"><title>Go, second 12: 145.78 ms</title></circle>
+<circle class="go" cx="389.5" cy="58.9" r="7"><title>Go, second 13: 138.84 ms</title></circle>
+<circle class="go" cx="415.7" cy="53.1" r="7"><title>Go, second 14: 177.2 ms</title></circle>
+<circle class="go" cx="442.0" cy="56.6" r="7"><title>Go, second 15: 153.07 ms</title></circle>
+<circle class="go" cx="468.3" cy="45.0" r="7"><title>Go, second 16: 249.33 ms</title></circle>
+<circle class="go" cx="494.5" cy="56.6" r="7"><title>Go, second 17: 153.07 ms</title></circle>
+<circle class="go" cx="520.8" cy="54.2" r="7"><title>Go, second 18: 168.76 ms</title></circle>
+<circle class="go" cx="547.1" cy="58.9" r="7"><title>Go, second 19: 138.84 ms</title></circle>
+<circle class="go" cx="573.3" cy="61.2" r="7"><title>Go, second 20: 125.93 ms</title></circle>
+<circle class="go" cx="599.6" cy="53.1" r="7"><title>Go, second 21: 177.2 ms</title></circle>
+<circle class="go" cx="625.9" cy="64.7" r="7"><title>Go, second 22: 108.78 ms</title></circle>
+<circle class="go" cx="652.1" cy="61.2" r="7"><title>Go, second 23: 125.93 ms</title></circle>
+<circle class="go" cx="678.4" cy="64.7" r="7"><title>Go, second 24: 108.78 ms</title></circle>
+<circle class="go" cx="704.7" cy="82.0" r="7"><title>Go, second 25: 52.33 ms</title></circle>
+<circle class="go" cx="730.9" cy="79.7" r="7"><title>Go, second 26: 57.69 ms</title></circle>
+<circle class="go" cx="757.2" cy="77.4" r="7"><title>Go, second 27: 63.6 ms</title></circle>
+<text class="name" x="846" y="81.4"></text>
+<polyline class="plug" points="74.3,87.8 100.5,101.7 126.8,102.9 153.1,53.1 179.3,83.2 205.6,83.2 231.9,36.9 258.1,72.8 284.4,72.8 310.7,26.4 336.9,67.0 363.2,67.0 389.5,20.7 415.7,61.2 442.0,62.4 468.3,62.4 494.5,67.0 520.8,68.1 547.1,67.0 573.3,73.9 599.6,73.9 625.9,72.8 652.1,84.4 678.4,84.4 704.7,83.2 730.9,102.9 757.2,101.7"/>
+<circle class="plug" cx="74.3" cy="87.8" r="7"><title>Plug (Elixir), second 1: 41 ms</title></circle>
+<circle class="plug" cx="100.5" cy="101.7" r="7"><title>Plug (Elixir), second 2: 22.83 ms</title></circle>
+<circle class="plug" cx="126.8" cy="102.9" r="7"><title>Plug (Elixir), second 3: 21.74 ms</title></circle>
+<circle class="plug" cx="153.1" cy="53.1" r="7"><title>Plug (Elixir), second 4: 177.2 ms</title></circle>
+<circle class="plug" cx="179.3" cy="83.2" r="7"><title>Plug (Elixir), second 5: 49.83 ms</title></circle>
+<circle class="plug" cx="205.6" cy="83.2" r="7"><title>Plug (Elixir), second 6: 49.83 ms</title></circle>
+<circle class="plug" cx="231.9" cy="36.9" r="7"><title>Plug (Elixir), second 7: 350.84 ms</title></circle>
+<circle class="plug" cx="258.1" cy="72.8" r="7"><title>Plug (Elixir), second 8: 77.31 ms</title></circle>
+<circle class="plug" cx="284.4" cy="72.8" r="7"><title>Plug (Elixir), second 9: 77.31 ms</title></circle>
+<circle class="plug" cx="310.7" cy="26.4" r="7"><title>Plug (Elixir), second 10: 544.26 ms</title></circle>
+<circle class="plug" cx="336.9" cy="67.0" r="7"><title>Plug (Elixir), second 11: 98.67 ms</title></circle>
+<circle class="plug" cx="363.2" cy="67.0" r="7"><title>Plug (Elixir), second 12: 98.67 ms</title></circle>
+<circle class="plug" cx="389.5" cy="20.7" r="7"><title>Plug (Elixir), second 13: 694.63 ms</title></circle>
+<circle class="plug" cx="415.7" cy="61.2" r="7"><title>Plug (Elixir), second 14: 125.93 ms</title></circle>
+<circle class="plug" cx="442.0" cy="62.4" r="7"><title>Plug (Elixir), second 15: 119.93 ms</title></circle>
+<circle class="plug" cx="468.3" cy="62.4" r="7"><title>Plug (Elixir), second 16: 119.93 ms</title></circle>
+<circle class="plug" cx="494.5" cy="67.0" r="7"><title>Plug (Elixir), second 17: 98.67 ms</title></circle>
+<circle class="plug" cx="520.8" cy="68.1" r="7"><title>Plug (Elixir), second 18: 93.97 ms</title></circle>
+<circle class="plug" cx="547.1" cy="67.0" r="7"><title>Plug (Elixir), second 19: 98.67 ms</title></circle>
+<circle class="plug" cx="573.3" cy="73.9" r="7"><title>Plug (Elixir), second 20: 73.63 ms</title></circle>
+<circle class="plug" cx="599.6" cy="73.9" r="7"><title>Plug (Elixir), second 21: 73.63 ms</title></circle>
+<circle class="plug" cx="625.9" cy="72.8" r="7"><title>Plug (Elixir), second 22: 77.31 ms</title></circle>
+<circle class="plug" cx="652.1" cy="84.4" r="7"><title>Plug (Elixir), second 23: 47.46 ms</title></circle>
+<circle class="plug" cx="678.4" cy="84.4" r="7"><title>Plug (Elixir), second 24: 47.46 ms</title></circle>
+<circle class="plug" cx="704.7" cy="83.2" r="7"><title>Plug (Elixir), second 25: 49.83 ms</title></circle>
+<circle class="plug" cx="730.9" cy="102.9" r="7"><title>Plug (Elixir), second 26: 21.74 ms</title></circle>
+<circle class="plug" cx="757.2" cy="101.7" r="7"><title>Plug (Elixir), second 27: 22.83 ms</title></circle>
+<text class="name" x="846" y="115.8"></text>
+<polyline class="axum" points="74.3,97.1 100.5,94.8 126.8,85.5 153.1,80.9 179.3,75.1 205.6,80.9 231.9,70.5 258.1,69.3 284.4,65.8 310.7,56.6 336.9,58.9 363.2,60.0 389.5,53.1 415.7,55.4 442.0,48.5 468.3,48.5 494.5,57.7 520.8,56.6 547.1,64.7 573.3,71.6 599.6,69.3 625.9,70.5 652.1,80.9 678.4,73.9 704.7,87.8 730.9,94.8 757.2,94.8"/>
+<circle class="axum" cx="74.3" cy="97.1" r="7"><title>axum (Rust), second 1: 27.75 ms</title></circle>
+<circle class="axum" cx="100.5" cy="94.8" r="7"><title>axum (Rust), second 2: 30.59 ms</title></circle>
+<circle class="axum" cx="126.8" cy="85.5" r="7"><title>axum (Rust), second 3: 45.2 ms</title></circle>
+<circle class="axum" cx="153.1" cy="80.9" r="7"><title>axum (Rust), second 4: 54.94 ms</title></circle>
+<circle class="axum" cx="179.3" cy="75.1" r="7"><title>axum (Rust), second 5: 70.12 ms</title></circle>
+<circle class="axum" cx="205.6" cy="80.9" r="7"><title>axum (Rust), second 6: 54.94 ms</title></circle>
+<circle class="axum" cx="231.9" cy="70.5" r="7"><title>axum (Rust), second 7: 85.23 ms</title></circle>
+<circle class="axum" cx="258.1" cy="69.3" r="7"><title>axum (Rust), second 8: 89.5 ms</title></circle>
+<circle class="axum" cx="284.4" cy="65.8" r="7"><title>axum (Rust), second 9: 103.6 ms</title></circle>
+<circle class="axum" cx="310.7" cy="56.6" r="7"><title>axum (Rust), second 10: 153.07 ms</title></circle>
+<circle class="axum" cx="336.9" cy="58.9" r="7"><title>axum (Rust), second 11: 138.84 ms</title></circle>
+<circle class="axum" cx="363.2" cy="60.0" r="7"><title>axum (Rust), second 12: 132.23 ms</title></circle>
+<circle class="axum" cx="389.5" cy="53.1" r="7"><title>axum (Rust), second 13: 177.2 ms</title></circle>
+<circle class="axum" cx="415.7" cy="55.4" r="7"><title>axum (Rust), second 14: 160.72 ms</title></circle>
+<circle class="axum" cx="442.0" cy="48.5" r="7"><title>axum (Rust), second 15: 215.38 ms</title></circle>
+<circle class="axum" cx="468.3" cy="48.5" r="7"><title>axum (Rust), second 16: 215.38 ms</title></circle>
+<circle class="axum" cx="494.5" cy="57.7" r="7"><title>axum (Rust), second 17: 145.78 ms</title></circle>
+<circle class="axum" cx="520.8" cy="56.6" r="7"><title>axum (Rust), second 18: 153.07 ms</title></circle>
+<circle class="axum" cx="547.1" cy="64.7" r="7"><title>axum (Rust), second 19: 108.78 ms</title></circle>
+<circle class="axum" cx="573.3" cy="71.6" r="7"><title>axum (Rust), second 20: 81.18 ms</title></circle>
+<circle class="axum" cx="599.6" cy="69.3" r="7"><title>axum (Rust), second 21: 89.5 ms</title></circle>
+<circle class="axum" cx="625.9" cy="70.5" r="7"><title>axum (Rust), second 22: 85.23 ms</title></circle>
+<circle class="axum" cx="652.1" cy="80.9" r="7"><title>axum (Rust), second 23: 54.94 ms</title></circle>
+<circle class="axum" cx="678.4" cy="73.9" r="7"><title>axum (Rust), second 24: 73.63 ms</title></circle>
+<circle class="axum" cx="704.7" cy="87.8" r="7"><title>axum (Rust), second 25: 41 ms</title></circle>
+<circle class="axum" cx="730.9" cy="94.8" r="7"><title>axum (Rust), second 26: 30.59 ms</title></circle>
+<circle class="axum" cx="757.2" cy="94.8" r="7"><title>axum (Rust), second 27: 30.59 ms</title></circle>
+<text class="name" x="846" y="98.8"></text></svg>
 <h3>Memory, in MB. Less is better</h3><svg class="lines" viewBox="0 0 860 210" role="img" aria-label="Memory, in MB. Less is better">
 <line class="grid" x1="48" x2="836" y1="176.0" y2="176.0"/><text x="40" y="180.0" text-anchor="end">0</text>
-<line class="grid" x1="48" x2="836" y1="121.3" y2="121.3"/><text x="40" y="125.3" text-anchor="end">20</text>
-<line class="grid" x1="48" x2="836" y1="66.7" y2="66.7"/><text x="40" y="70.7" text-anchor="end">40</text>
-<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">60</text>
+<line class="grid" x1="48" x2="836" y1="121.3" y2="121.3"/><text x="40" y="125.3" text-anchor="end">50</text>
+<line class="grid" x1="48" x2="836" y1="66.7" y2="66.7"/><text x="40" y="70.7" text-anchor="end">100</text>
+<line class="grid" x1="48" x2="836" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">150</text>
 <text x="48.0" y="197" text-anchor="middle">0 s</text>
 <text x="179.3" y="197" text-anchor="middle">5 s</text>
 <text x="310.7" y="197" text-anchor="middle">10 s</text>
@@ -405,200 +494,255 @@ details { margin-top: 16px; } summary { cursor: pointer; color: var(--muted); }
 <text x="573.3" y="197" text-anchor="middle">20 s</text>
 <text x="704.7" y="197" text-anchor="middle">25 s</text>
 <text x="836.0" y="197" text-anchor="middle">30 s</text>
-<polyline class="old" points="74.3,145.7 100.5,145.7 126.8,145.7 153.1,142.1 179.3,142.1 205.6,142.1 231.9,138.6 258.1,138.3 284.4,138.3 310.7,135.8 336.9,134.7 363.2,134.7 389.5,133.6 415.7,132.0 442.0,131.7 468.3,132.0 494.5,132.0 520.8,134.2 547.1,134.2 573.3,134.2 599.6,134.2 625.9,134.2 652.1,134.2 678.4,134.2 704.7,134.5 730.9,134.5 757.2,134.5 783.5,134.5 809.7,134.5 836.0,134.5"/>
-<circle class="old" cx="74.3" cy="145.7" r="7"><title>swarm at e2bf502, second 1: 11.1 MB</title></circle>
-<circle class="old" cx="100.5" cy="145.7" r="7"><title>swarm at e2bf502, second 2: 11.1 MB</title></circle>
-<circle class="old" cx="126.8" cy="145.7" r="7"><title>swarm at e2bf502, second 3: 11.1 MB</title></circle>
-<circle class="old" cx="153.1" cy="142.1" r="7"><title>swarm at e2bf502, second 4: 12.4 MB</title></circle>
-<circle class="old" cx="179.3" cy="142.1" r="7"><title>swarm at e2bf502, second 5: 12.4 MB</title></circle>
-<circle class="old" cx="205.6" cy="142.1" r="7"><title>swarm at e2bf502, second 6: 12.4 MB</title></circle>
-<circle class="old" cx="231.9" cy="138.6" r="7"><title>swarm at e2bf502, second 7: 13.7 MB</title></circle>
-<circle class="old" cx="258.1" cy="138.3" r="7"><title>swarm at e2bf502, second 8: 13.8 MB</title></circle>
-<circle class="old" cx="284.4" cy="138.3" r="7"><title>swarm at e2bf502, second 9: 13.8 MB</title></circle>
-<circle class="old" cx="310.7" cy="135.8" r="7"><title>swarm at e2bf502, second 10: 14.7 MB</title></circle>
-<circle class="old" cx="336.9" cy="134.7" r="7"><title>swarm at e2bf502, second 11: 15.1 MB</title></circle>
-<circle class="old" cx="363.2" cy="134.7" r="7"><title>swarm at e2bf502, second 12: 15.1 MB</title></circle>
-<circle class="old" cx="389.5" cy="133.6" r="7"><title>swarm at e2bf502, second 13: 15.5 MB</title></circle>
-<circle class="old" cx="415.7" cy="132.0" r="7"><title>swarm at e2bf502, second 14: 16.1 MB</title></circle>
-<circle class="old" cx="442.0" cy="131.7" r="7"><title>swarm at e2bf502, second 15: 16.2 MB</title></circle>
-<circle class="old" cx="468.3" cy="132.0" r="7"><title>swarm at e2bf502, second 16: 16.1 MB</title></circle>
-<circle class="old" cx="494.5" cy="132.0" r="7"><title>swarm at e2bf502, second 17: 16.1 MB</title></circle>
-<circle class="old" cx="520.8" cy="134.2" r="7"><title>swarm at e2bf502, second 18: 15.3 MB</title></circle>
-<circle class="old" cx="547.1" cy="134.2" r="7"><title>swarm at e2bf502, second 19: 15.3 MB</title></circle>
-<circle class="old" cx="573.3" cy="134.2" r="7"><title>swarm at e2bf502, second 20: 15.3 MB</title></circle>
-<circle class="old" cx="599.6" cy="134.2" r="7"><title>swarm at e2bf502, second 21: 15.3 MB</title></circle>
-<circle class="old" cx="625.9" cy="134.2" r="7"><title>swarm at e2bf502, second 22: 15.3 MB</title></circle>
-<circle class="old" cx="652.1" cy="134.2" r="7"><title>swarm at e2bf502, second 23: 15.3 MB</title></circle>
-<circle class="old" cx="678.4" cy="134.2" r="7"><title>swarm at e2bf502, second 24: 15.3 MB</title></circle>
-<circle class="old" cx="704.7" cy="134.5" r="7"><title>swarm at e2bf502, second 25: 15.2 MB</title></circle>
-<circle class="old" cx="730.9" cy="134.5" r="7"><title>swarm at e2bf502, second 26: 15.2 MB</title></circle>
-<circle class="old" cx="757.2" cy="134.5" r="7"><title>swarm at e2bf502, second 27: 15.2 MB</title></circle>
-<circle class="old" cx="783.5" cy="134.5" r="7"><title>swarm at e2bf502, second 28: 15.2 MB</title></circle>
-<circle class="old" cx="809.7" cy="134.5" r="7"><title>swarm at e2bf502, second 29: 15.2 MB</title></circle>
-<circle class="old" cx="836.0" cy="134.5" r="7"><title>swarm at e2bf502, second 30: 15.2 MB</title></circle>
-<text class="name" x="846" y="138.5"></text>
-<polyline class="swarm" points="74.3,145.9 100.5,145.9 126.8,145.9 153.1,142.9 179.3,142.9 205.6,142.7 231.9,139.1 258.1,139.6 284.4,139.6 310.7,137.7 336.9,136.1 363.2,136.1 389.5,134.2 415.7,132.5 442.0,132.5 468.3,132.5 494.5,132.5 520.8,132.5 547.1,132.5 573.3,132.5 599.6,132.5 625.9,132.5 652.1,132.5 678.4,132.5 704.7,132.5 730.9,132.5 757.2,132.5 783.5,132.5 809.7,132.5 836.0,132.5"/>
-<circle class="swarm" cx="74.3" cy="145.9" r="7"><title>swarm, second 1: 11 MB</title></circle>
-<circle class="swarm" cx="100.5" cy="145.9" r="7"><title>swarm, second 2: 11 MB</title></circle>
-<circle class="swarm" cx="126.8" cy="145.9" r="7"><title>swarm, second 3: 11 MB</title></circle>
-<circle class="swarm" cx="153.1" cy="142.9" r="7"><title>swarm, second 4: 12.1 MB</title></circle>
-<circle class="swarm" cx="179.3" cy="142.9" r="7"><title>swarm, second 5: 12.1 MB</title></circle>
-<circle class="swarm" cx="205.6" cy="142.7" r="7"><title>swarm, second 6: 12.2 MB</title></circle>
-<circle class="swarm" cx="231.9" cy="139.1" r="7"><title>swarm, second 7: 13.5 MB</title></circle>
-<circle class="swarm" cx="258.1" cy="139.6" r="7"><title>swarm, second 8: 13.3 MB</title></circle>
-<circle class="swarm" cx="284.4" cy="139.6" r="7"><title>swarm, second 9: 13.3 MB</title></circle>
-<circle class="swarm" cx="310.7" cy="137.7" r="7"><title>swarm, second 10: 14 MB</title></circle>
-<circle class="swarm" cx="336.9" cy="136.1" r="7"><title>swarm, second 11: 14.6 MB</title></circle>
-<circle class="swarm" cx="363.2" cy="136.1" r="7"><title>swarm, second 12: 14.6 MB</title></circle>
-<circle class="swarm" cx="389.5" cy="134.2" r="7"><title>swarm, second 13: 15.3 MB</title></circle>
-<circle class="swarm" cx="415.7" cy="132.5" r="7"><title>swarm, second 14: 15.9 MB</title></circle>
-<circle class="swarm" cx="442.0" cy="132.5" r="7"><title>swarm, second 15: 15.9 MB</title></circle>
-<circle class="swarm" cx="468.3" cy="132.5" r="7"><title>swarm, second 16: 15.9 MB</title></circle>
-<circle class="swarm" cx="494.5" cy="132.5" r="7"><title>swarm, second 17: 15.9 MB</title></circle>
-<circle class="swarm" cx="520.8" cy="132.5" r="7"><title>swarm, second 18: 15.9 MB</title></circle>
-<circle class="swarm" cx="547.1" cy="132.5" r="7"><title>swarm, second 19: 15.9 MB</title></circle>
-<circle class="swarm" cx="573.3" cy="132.5" r="7"><title>swarm, second 20: 15.9 MB</title></circle>
-<circle class="swarm" cx="599.6" cy="132.5" r="7"><title>swarm, second 21: 15.9 MB</title></circle>
-<circle class="swarm" cx="625.9" cy="132.5" r="7"><title>swarm, second 22: 15.9 MB</title></circle>
-<circle class="swarm" cx="652.1" cy="132.5" r="7"><title>swarm, second 23: 15.9 MB</title></circle>
-<circle class="swarm" cx="678.4" cy="132.5" r="7"><title>swarm, second 24: 15.9 MB</title></circle>
-<circle class="swarm" cx="704.7" cy="132.5" r="7"><title>swarm, second 25: 15.9 MB</title></circle>
-<circle class="swarm" cx="730.9" cy="132.5" r="7"><title>swarm, second 26: 15.9 MB</title></circle>
-<circle class="swarm" cx="757.2" cy="132.5" r="7"><title>swarm, second 27: 15.9 MB</title></circle>
-<circle class="swarm" cx="783.5" cy="132.5" r="7"><title>swarm, second 28: 15.9 MB</title></circle>
-<circle class="swarm" cx="809.7" cy="132.5" r="7"><title>swarm, second 29: 15.9 MB</title></circle>
-<circle class="swarm" cx="836.0" cy="132.5" r="7"><title>swarm, second 30: 15.9 MB</title></circle>
-<text class="name" x="846" y="136.5"></text>
-<polyline class="go" points="74.3,123.2 100.5,123.2 126.8,122.7 153.1,105.5 179.3,105.2 205.6,105.2 231.9,88.3 258.1,88.3 284.4,88.3 310.7,71.3 336.9,71.0 363.2,71.0 389.5,54.1 415.7,54.1 442.0,54.1 468.3,64.2 494.5,64.8 520.8,65.3 547.1,80.6 573.3,81.4 599.6,82.0 625.9,97.0 652.1,99.5 678.4,98.6 704.7,115.3 730.9,114.2 757.2,114.5 783.5,114.5 809.7,114.5 836.0,114.5"/>
-<circle class="go" cx="74.3" cy="123.2" r="7"><title>Go, second 1: 19.3 MB</title></circle>
-<circle class="go" cx="100.5" cy="123.2" r="7"><title>Go, second 2: 19.3 MB</title></circle>
-<circle class="go" cx="126.8" cy="122.7" r="7"><title>Go, second 3: 19.5 MB</title></circle>
-<circle class="go" cx="153.1" cy="105.5" r="7"><title>Go, second 4: 25.8 MB</title></circle>
-<circle class="go" cx="179.3" cy="105.2" r="7"><title>Go, second 5: 25.9 MB</title></circle>
-<circle class="go" cx="205.6" cy="105.2" r="7"><title>Go, second 6: 25.9 MB</title></circle>
-<circle class="go" cx="231.9" cy="88.3" r="7"><title>Go, second 7: 32.1 MB</title></circle>
-<circle class="go" cx="258.1" cy="88.3" r="7"><title>Go, second 8: 32.1 MB</title></circle>
-<circle class="go" cx="284.4" cy="88.3" r="7"><title>Go, second 9: 32.1 MB</title></circle>
-<circle class="go" cx="310.7" cy="71.3" r="7"><title>Go, second 10: 38.3 MB</title></circle>
-<circle class="go" cx="336.9" cy="71.0" r="7"><title>Go, second 11: 38.4 MB</title></circle>
-<circle class="go" cx="363.2" cy="71.0" r="7"><title>Go, second 12: 38.4 MB</title></circle>
-<circle class="go" cx="389.5" cy="54.1" r="7"><title>Go, second 13: 44.6 MB</title></circle>
-<circle class="go" cx="415.7" cy="54.1" r="7"><title>Go, second 14: 44.6 MB</title></circle>
-<circle class="go" cx="442.0" cy="54.1" r="7"><title>Go, second 15: 44.6 MB</title></circle>
-<circle class="go" cx="468.3" cy="64.2" r="7"><title>Go, second 16: 40.9 MB</title></circle>
-<circle class="go" cx="494.5" cy="64.8" r="7"><title>Go, second 17: 40.7 MB</title></circle>
-<circle class="go" cx="520.8" cy="65.3" r="7"><title>Go, second 18: 40.5 MB</title></circle>
-<circle class="go" cx="547.1" cy="80.6" r="7"><title>Go, second 19: 34.9 MB</title></circle>
-<circle class="go" cx="573.3" cy="81.4" r="7"><title>Go, second 20: 34.6 MB</title></circle>
-<circle class="go" cx="599.6" cy="82.0" r="7"><title>Go, second 21: 34.4 MB</title></circle>
-<circle class="go" cx="625.9" cy="97.0" r="7"><title>Go, second 22: 28.9 MB</title></circle>
-<circle class="go" cx="652.1" cy="99.5" r="7"><title>Go, second 23: 28 MB</title></circle>
-<circle class="go" cx="678.4" cy="98.6" r="7"><title>Go, second 24: 28.3 MB</title></circle>
-<circle class="go" cx="704.7" cy="115.3" r="7"><title>Go, second 25: 22.2 MB</title></circle>
-<circle class="go" cx="730.9" cy="114.2" r="7"><title>Go, second 26: 22.6 MB</title></circle>
-<circle class="go" cx="757.2" cy="114.5" r="7"><title>Go, second 27: 22.5 MB</title></circle>
-<circle class="go" cx="783.5" cy="114.5" r="7"><title>Go, second 28: 22.5 MB</title></circle>
-<circle class="go" cx="809.7" cy="114.5" r="7"><title>Go, second 29: 22.5 MB</title></circle>
-<circle class="go" cx="836.0" cy="114.5" r="7"><title>Go, second 30: 22.5 MB</title></circle>
-<text class="name" x="846" y="118.5"></text></svg>
+<polyline class="swarm" points="74.3,164.1 100.5,164.1 126.8,164.1 153.1,162.8 179.3,162.8 205.6,162.7 231.9,161.8 258.1,161.8 284.4,161.8 310.7,160.9 336.9,160.3 363.2,160.1 389.5,159.6 415.7,159.3 442.0,159.3 468.3,159.3 494.5,159.6 520.8,159.6 547.1,159.6 573.3,159.6 599.6,159.6 625.9,159.6 652.1,159.6 678.4,159.6 704.7,159.6 730.9,159.6 757.2,159.6 783.5,159.6 809.7,159.6 836.0,159.6"/>
+<circle class="swarm" cx="74.3" cy="164.1" r="7"><title>swarm, second 1: 10.9 MB</title></circle>
+<circle class="swarm" cx="100.5" cy="164.1" r="7"><title>swarm, second 2: 10.9 MB</title></circle>
+<circle class="swarm" cx="126.8" cy="164.1" r="7"><title>swarm, second 3: 10.9 MB</title></circle>
+<circle class="swarm" cx="153.1" cy="162.8" r="7"><title>swarm, second 4: 12.1 MB</title></circle>
+<circle class="swarm" cx="179.3" cy="162.8" r="7"><title>swarm, second 5: 12.1 MB</title></circle>
+<circle class="swarm" cx="205.6" cy="162.7" r="7"><title>swarm, second 6: 12.2 MB</title></circle>
+<circle class="swarm" cx="231.9" cy="161.8" r="7"><title>swarm, second 7: 13 MB</title></circle>
+<circle class="swarm" cx="258.1" cy="161.8" r="7"><title>swarm, second 8: 13 MB</title></circle>
+<circle class="swarm" cx="284.4" cy="161.8" r="7"><title>swarm, second 9: 13 MB</title></circle>
+<circle class="swarm" cx="310.7" cy="160.9" r="7"><title>swarm, second 10: 13.8 MB</title></circle>
+<circle class="swarm" cx="336.9" cy="160.3" r="7"><title>swarm, second 11: 14.4 MB</title></circle>
+<circle class="swarm" cx="363.2" cy="160.1" r="7"><title>swarm, second 12: 14.5 MB</title></circle>
+<circle class="swarm" cx="389.5" cy="159.6" r="7"><title>swarm, second 13: 15 MB</title></circle>
+<circle class="swarm" cx="415.7" cy="159.3" r="7"><title>swarm, second 14: 15.3 MB</title></circle>
+<circle class="swarm" cx="442.0" cy="159.3" r="7"><title>swarm, second 15: 15.3 MB</title></circle>
+<circle class="swarm" cx="468.3" cy="159.3" r="7"><title>swarm, second 16: 15.3 MB</title></circle>
+<circle class="swarm" cx="494.5" cy="159.6" r="7"><title>swarm, second 17: 15 MB</title></circle>
+<circle class="swarm" cx="520.8" cy="159.6" r="7"><title>swarm, second 18: 15 MB</title></circle>
+<circle class="swarm" cx="547.1" cy="159.6" r="7"><title>swarm, second 19: 15 MB</title></circle>
+<circle class="swarm" cx="573.3" cy="159.6" r="7"><title>swarm, second 20: 15 MB</title></circle>
+<circle class="swarm" cx="599.6" cy="159.6" r="7"><title>swarm, second 21: 15 MB</title></circle>
+<circle class="swarm" cx="625.9" cy="159.6" r="7"><title>swarm, second 22: 15 MB</title></circle>
+<circle class="swarm" cx="652.1" cy="159.6" r="7"><title>swarm, second 23: 15 MB</title></circle>
+<circle class="swarm" cx="678.4" cy="159.6" r="7"><title>swarm, second 24: 15 MB</title></circle>
+<circle class="swarm" cx="704.7" cy="159.6" r="7"><title>swarm, second 25: 15 MB</title></circle>
+<circle class="swarm" cx="730.9" cy="159.6" r="7"><title>swarm, second 26: 15 MB</title></circle>
+<circle class="swarm" cx="757.2" cy="159.6" r="7"><title>swarm, second 27: 15 MB</title></circle>
+<circle class="swarm" cx="783.5" cy="159.6" r="7"><title>swarm, second 28: 15 MB</title></circle>
+<circle class="swarm" cx="809.7" cy="159.6" r="7"><title>swarm, second 29: 15 MB</title></circle>
+<circle class="swarm" cx="836.0" cy="159.6" r="7"><title>swarm, second 30: 15 MB</title></circle>
+<text class="name" x="846" y="189.9"></text>
+<polyline class="go" points="74.3,154.8 100.5,154.7 126.8,154.8 153.1,147.9 179.3,148.3 205.6,147.9 231.9,140.9 258.1,140.9 284.4,140.9 310.7,134.0 336.9,134.0 363.2,133.9 389.5,129.4 415.7,127.1 442.0,127.1 468.3,132.3 494.5,132.3 520.8,132.3 547.1,139.4 573.3,139.3 599.6,139.3 625.9,145.8 652.1,145.5 678.4,146.3 704.7,151.7 730.9,152.3 757.2,151.9 783.5,151.9 809.7,151.9 836.0,151.9"/>
+<circle class="go" cx="74.3" cy="154.8" r="7"><title>Go, second 1: 19.4 MB</title></circle>
+<circle class="go" cx="100.5" cy="154.7" r="7"><title>Go, second 2: 19.5 MB</title></circle>
+<circle class="go" cx="126.8" cy="154.8" r="7"><title>Go, second 3: 19.4 MB</title></circle>
+<circle class="go" cx="153.1" cy="147.9" r="7"><title>Go, second 4: 25.7 MB</title></circle>
+<circle class="go" cx="179.3" cy="148.3" r="7"><title>Go, second 5: 25.3 MB</title></circle>
+<circle class="go" cx="205.6" cy="147.9" r="7"><title>Go, second 6: 25.7 MB</title></circle>
+<circle class="go" cx="231.9" cy="140.9" r="7"><title>Go, second 7: 32.1 MB</title></circle>
+<circle class="go" cx="258.1" cy="140.9" r="7"><title>Go, second 8: 32.1 MB</title></circle>
+<circle class="go" cx="284.4" cy="140.9" r="7"><title>Go, second 9: 32.1 MB</title></circle>
+<circle class="go" cx="310.7" cy="134.0" r="7"><title>Go, second 10: 38.4 MB</title></circle>
+<circle class="go" cx="336.9" cy="134.0" r="7"><title>Go, second 11: 38.4 MB</title></circle>
+<circle class="go" cx="363.2" cy="133.9" r="7"><title>Go, second 12: 38.5 MB</title></circle>
+<circle class="go" cx="389.5" cy="129.4" r="7"><title>Go, second 13: 42.6 MB</title></circle>
+<circle class="go" cx="415.7" cy="127.1" r="7"><title>Go, second 14: 44.7 MB</title></circle>
+<circle class="go" cx="442.0" cy="127.1" r="7"><title>Go, second 15: 44.7 MB</title></circle>
+<circle class="go" cx="468.3" cy="132.3" r="7"><title>Go, second 16: 40 MB</title></circle>
+<circle class="go" cx="494.5" cy="132.3" r="7"><title>Go, second 17: 40 MB</title></circle>
+<circle class="go" cx="520.8" cy="132.3" r="7"><title>Go, second 18: 40 MB</title></circle>
+<circle class="go" cx="547.1" cy="139.4" r="7"><title>Go, second 19: 33.5 MB</title></circle>
+<circle class="go" cx="573.3" cy="139.3" r="7"><title>Go, second 20: 33.6 MB</title></circle>
+<circle class="go" cx="599.6" cy="139.3" r="7"><title>Go, second 21: 33.6 MB</title></circle>
+<circle class="go" cx="625.9" cy="145.8" r="7"><title>Go, second 22: 27.6 MB</title></circle>
+<circle class="go" cx="652.1" cy="145.5" r="7"><title>Go, second 23: 27.9 MB</title></circle>
+<circle class="go" cx="678.4" cy="146.3" r="7"><title>Go, second 24: 27.2 MB</title></circle>
+<circle class="go" cx="704.7" cy="151.7" r="7"><title>Go, second 25: 22.2 MB</title></circle>
+<circle class="go" cx="730.9" cy="152.3" r="7"><title>Go, second 26: 21.7 MB</title></circle>
+<circle class="go" cx="757.2" cy="151.9" r="7"><title>Go, second 27: 22 MB</title></circle>
+<circle class="go" cx="783.5" cy="151.9" r="7"><title>Go, second 28: 22 MB</title></circle>
+<circle class="go" cx="809.7" cy="151.9" r="7"><title>Go, second 29: 22 MB</title></circle>
+<circle class="go" cx="836.0" cy="151.9" r="7"><title>Go, second 30: 22 MB</title></circle>
+<text class="name" x="846" y="155.9"></text>
+<polyline class="plug" points="74.3,62.5 100.5,64.5 126.8,66.7 153.1,57.3 179.3,57.3 205.6,57.3 231.9,45.5 258.1,45.5 284.4,45.5 310.7,32.0 336.9,32.0 363.2,32.0 389.5,32.0 415.7,32.0 442.0,32.0 468.3,32.0 494.5,32.0 520.8,32.0 547.1,32.0 573.3,32.0 599.6,32.0 625.9,32.0 652.1,32.0 678.4,32.0 704.7,34.2 730.9,34.2 757.2,34.2 783.5,34.2 809.7,34.2 836.0,34.2"/>
+<circle class="plug" cx="74.3" cy="62.5" r="7"><title>Plug (Elixir), second 1: 103.8 MB</title></circle>
+<circle class="plug" cx="100.5" cy="64.5" r="7"><title>Plug (Elixir), second 2: 102 MB</title></circle>
+<circle class="plug" cx="126.8" cy="66.7" r="7"><title>Plug (Elixir), second 3: 100 MB</title></circle>
+<circle class="plug" cx="153.1" cy="57.3" r="7"><title>Plug (Elixir), second 4: 108.6 MB</title></circle>
+<circle class="plug" cx="179.3" cy="57.3" r="7"><title>Plug (Elixir), second 5: 108.6 MB</title></circle>
+<circle class="plug" cx="205.6" cy="57.3" r="7"><title>Plug (Elixir), second 6: 108.6 MB</title></circle>
+<circle class="plug" cx="231.9" cy="45.5" r="7"><title>Plug (Elixir), second 7: 119.4 MB</title></circle>
+<circle class="plug" cx="258.1" cy="45.5" r="7"><title>Plug (Elixir), second 8: 119.4 MB</title></circle>
+<circle class="plug" cx="284.4" cy="45.5" r="7"><title>Plug (Elixir), second 9: 119.4 MB</title></circle>
+<circle class="plug" cx="310.7" cy="32.0" r="7"><title>Plug (Elixir), second 10: 131.7 MB</title></circle>
+<circle class="plug" cx="336.9" cy="32.0" r="7"><title>Plug (Elixir), second 11: 131.7 MB</title></circle>
+<circle class="plug" cx="363.2" cy="32.0" r="7"><title>Plug (Elixir), second 12: 131.7 MB</title></circle>
+<circle class="plug" cx="389.5" cy="32.0" r="7"><title>Plug (Elixir), second 13: 131.7 MB</title></circle>
+<circle class="plug" cx="415.7" cy="32.0" r="7"><title>Plug (Elixir), second 14: 131.7 MB</title></circle>
+<circle class="plug" cx="442.0" cy="32.0" r="7"><title>Plug (Elixir), second 15: 131.7 MB</title></circle>
+<circle class="plug" cx="468.3" cy="32.0" r="7"><title>Plug (Elixir), second 16: 131.7 MB</title></circle>
+<circle class="plug" cx="494.5" cy="32.0" r="7"><title>Plug (Elixir), second 17: 131.7 MB</title></circle>
+<circle class="plug" cx="520.8" cy="32.0" r="7"><title>Plug (Elixir), second 18: 131.7 MB</title></circle>
+<circle class="plug" cx="547.1" cy="32.0" r="7"><title>Plug (Elixir), second 19: 131.7 MB</title></circle>
+<circle class="plug" cx="573.3" cy="32.0" r="7"><title>Plug (Elixir), second 20: 131.7 MB</title></circle>
+<circle class="plug" cx="599.6" cy="32.0" r="7"><title>Plug (Elixir), second 21: 131.7 MB</title></circle>
+<circle class="plug" cx="625.9" cy="32.0" r="7"><title>Plug (Elixir), second 22: 131.7 MB</title></circle>
+<circle class="plug" cx="652.1" cy="32.0" r="7"><title>Plug (Elixir), second 23: 131.7 MB</title></circle>
+<circle class="plug" cx="678.4" cy="32.0" r="7"><title>Plug (Elixir), second 24: 131.7 MB</title></circle>
+<circle class="plug" cx="704.7" cy="34.2" r="7"><title>Plug (Elixir), second 25: 129.7 MB</title></circle>
+<circle class="plug" cx="730.9" cy="34.2" r="7"><title>Plug (Elixir), second 26: 129.7 MB</title></circle>
+<circle class="plug" cx="757.2" cy="34.2" r="7"><title>Plug (Elixir), second 27: 129.7 MB</title></circle>
+<circle class="plug" cx="783.5" cy="34.2" r="7"><title>Plug (Elixir), second 28: 129.7 MB</title></circle>
+<circle class="plug" cx="809.7" cy="34.2" r="7"><title>Plug (Elixir), second 29: 129.7 MB</title></circle>
+<circle class="plug" cx="836.0" cy="34.2" r="7"><title>Plug (Elixir), second 30: 129.7 MB</title></circle>
+<text class="name" x="846" y="38.2"></text>
+<polyline class="axum" points="74.3,169.1 100.5,169.1 126.8,169.1 153.1,166.2 179.3,166.2 205.6,166.2 231.9,163.2 258.1,163.2 284.4,163.2 310.7,160.3 336.9,160.3 363.2,160.3 389.5,157.3 415.7,157.3 442.0,157.3 468.3,157.3 494.5,157.3 520.8,157.3 547.1,157.3 573.3,157.3 599.6,157.3 625.9,157.3 652.1,157.3 678.4,157.3 704.7,157.3 730.9,157.3 757.2,157.3 783.5,157.4 809.7,157.4 836.0,157.4"/>
+<circle class="axum" cx="74.3" cy="169.1" r="7"><title>axum (Rust), second 1: 6.3 MB</title></circle>
+<circle class="axum" cx="100.5" cy="169.1" r="7"><title>axum (Rust), second 2: 6.3 MB</title></circle>
+<circle class="axum" cx="126.8" cy="169.1" r="7"><title>axum (Rust), second 3: 6.3 MB</title></circle>
+<circle class="axum" cx="153.1" cy="166.2" r="7"><title>axum (Rust), second 4: 9 MB</title></circle>
+<circle class="axum" cx="179.3" cy="166.2" r="7"><title>axum (Rust), second 5: 9 MB</title></circle>
+<circle class="axum" cx="205.6" cy="166.2" r="7"><title>axum (Rust), second 6: 9 MB</title></circle>
+<circle class="axum" cx="231.9" cy="163.2" r="7"><title>axum (Rust), second 7: 11.7 MB</title></circle>
+<circle class="axum" cx="258.1" cy="163.2" r="7"><title>axum (Rust), second 8: 11.7 MB</title></circle>
+<circle class="axum" cx="284.4" cy="163.2" r="7"><title>axum (Rust), second 9: 11.7 MB</title></circle>
+<circle class="axum" cx="310.7" cy="160.3" r="7"><title>axum (Rust), second 10: 14.4 MB</title></circle>
+<circle class="axum" cx="336.9" cy="160.3" r="7"><title>axum (Rust), second 11: 14.4 MB</title></circle>
+<circle class="axum" cx="363.2" cy="160.3" r="7"><title>axum (Rust), second 12: 14.4 MB</title></circle>
+<circle class="axum" cx="389.5" cy="157.3" r="7"><title>axum (Rust), second 13: 17.1 MB</title></circle>
+<circle class="axum" cx="415.7" cy="157.3" r="7"><title>axum (Rust), second 14: 17.1 MB</title></circle>
+<circle class="axum" cx="442.0" cy="157.3" r="7"><title>axum (Rust), second 15: 17.1 MB</title></circle>
+<circle class="axum" cx="468.3" cy="157.3" r="7"><title>axum (Rust), second 16: 17.1 MB</title></circle>
+<circle class="axum" cx="494.5" cy="157.3" r="7"><title>axum (Rust), second 17: 17.1 MB</title></circle>
+<circle class="axum" cx="520.8" cy="157.3" r="7"><title>axum (Rust), second 18: 17.1 MB</title></circle>
+<circle class="axum" cx="547.1" cy="157.3" r="7"><title>axum (Rust), second 19: 17.1 MB</title></circle>
+<circle class="axum" cx="573.3" cy="157.3" r="7"><title>axum (Rust), second 20: 17.1 MB</title></circle>
+<circle class="axum" cx="599.6" cy="157.3" r="7"><title>axum (Rust), second 21: 17.1 MB</title></circle>
+<circle class="axum" cx="625.9" cy="157.3" r="7"><title>axum (Rust), second 22: 17.1 MB</title></circle>
+<circle class="axum" cx="652.1" cy="157.3" r="7"><title>axum (Rust), second 23: 17.1 MB</title></circle>
+<circle class="axum" cx="678.4" cy="157.3" r="7"><title>axum (Rust), second 24: 17.1 MB</title></circle>
+<circle class="axum" cx="704.7" cy="157.3" r="7"><title>axum (Rust), second 25: 17.1 MB</title></circle>
+<circle class="axum" cx="730.9" cy="157.3" r="7"><title>axum (Rust), second 26: 17.1 MB</title></circle>
+<circle class="axum" cx="757.2" cy="157.3" r="7"><title>axum (Rust), second 27: 17.1 MB</title></circle>
+<circle class="axum" cx="783.5" cy="157.4" r="7"><title>axum (Rust), second 28: 17 MB</title></circle>
+<circle class="axum" cx="809.7" cy="157.4" r="7"><title>axum (Rust), second 29: 17 MB</title></circle>
+<circle class="axum" cx="836.0" cy="157.4" r="7"><title>axum (Rust), second 30: 17 MB</title></circle>
+<text class="name" x="846" y="172.9"></text></svg>
+<p class="muted">This is what the program holds, not what it uses. When the connections are gone, only Go gives memory back to the system in this time. The allocator that swarm and axum have in common (glibc) keeps what was freed for the next time.</p>
 
 <h3 class="big">With a fixed number of connections</h3>
 <p class="muted">100 connections, where nothing else is said.</p>
 <h3>Time the server spends on a request, in µs. Less is better</h3>
-<p class="legend"><i class="swarm"></i>swarm <i class="go"></i>Go</p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 12.7 µs"><i class="swarm" style="width:14.4%"></i><span>12.7</span></div><div class="bar" title="text, go: 16.3 µs"><i class="go" style="width:18.5%"></i><span>16.3</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 25.1 µs"><i class="swarm" style="width:28.5%"></i><span>25.1</span></div><div class="bar" title="text, 1 connection, go: 26.0 µs"><i class="go" style="width:29.5%"></i><span>26.0</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 21.6 µs"><i class="swarm" style="width:24.5%"></i><span>21.6</span></div><div class="bar" title="text, 1000 connections, go: 19.5 µs"><i class="go" style="width:22.2%"></i><span>19.5</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 42.6 µs"><i class="swarm" style="width:48.4%"></i><span>42.6</span></div><div class="bar" title="text, new connections, go: 54.6 µs"><i class="go" style="width:62.0%"></i><span>54.6</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 14.5 µs"><i class="swarm" style="width:16.5%"></i><span>14.5</span></div><div class="bar" title="route and JSON, go: 21.8 µs"><i class="go" style="width:24.8%"></i><span>21.8</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 51.6 µs"><i class="swarm" style="width:58.6%"></i><span>51.6</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 88.0 µs"><i class="go" style="width:100.0%"></i><span>88.0</span></div></div></div></div>
+<p class="legend"><span><i class="swarm"></i>swarm</span><span><i class="go"></i>Go</span><span><i class="plug"></i>Plug (Elixir)</span><span><i class="axum"></i>axum (Rust)</span></p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 12.4 µs"><i class="swarm" style="width:8.1%"></i><span>12.4</span></div><div class="bar" title="text, go: 17.5 µs"><i class="go" style="width:11.5%"></i><span>17.5</span></div><div class="bar" title="text, plug: 69.5 µs"><i class="plug" style="width:45.5%"></i><span>69.5</span></div><div class="bar" title="text, axum: 7.2 µs"><i class="axum" style="width:4.7%"></i><span>7.2</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 25.2 µs"><i class="swarm" style="width:16.5%"></i><span>25.2</span></div><div class="bar" title="text, 1 connection, go: 25.7 µs"><i class="go" style="width:16.8%"></i><span>25.7</span></div><div class="bar" title="text, 1 connection, plug: 65.2 µs"><i class="plug" style="width:42.7%"></i><span>65.2</span></div><div class="bar" title="text, 1 connection, axum: 13.5 µs"><i class="axum" style="width:8.8%"></i><span>13.5</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 16.8 µs"><i class="swarm" style="width:11.0%"></i><span>16.8</span></div><div class="bar" title="text, 1000 connections, go: 21.9 µs"><i class="go" style="width:14.3%"></i><span>21.9</span></div><div class="bar" title="text, 1000 connections, plug: 81.0 µs"><i class="plug" style="width:53.0%"></i><span>81.0</span></div><div class="bar" title="text, 1000 connections, axum: 8.9 µs"><i class="axum" style="width:5.8%"></i><span>8.9</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 41.6 µs"><i class="swarm" style="width:27.2%"></i><span>41.6</span></div><div class="bar" title="text, new connections, go: 59.3 µs"><i class="go" style="width:38.8%"></i><span>59.3</span></div><div class="bar" title="text, new connections, plug: 152.8 µs"><i class="plug" style="width:100.0%"></i><span>152.8</span></div><div class="bar" title="text, new connections, axum: 36.4 µs"><i class="axum" style="width:23.8%"></i><span>36.4</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 14.5 µs"><i class="swarm" style="width:9.5%"></i><span>14.5</span></div><div class="bar" title="route and JSON, go: 19.4 µs"><i class="go" style="width:12.7%"></i><span>19.4</span></div><div class="bar" title="route and JSON, plug: 68.3 µs"><i class="plug" style="width:44.7%"></i><span>68.3</span></div><div class="bar" title="route and JSON, axum: 6.9 µs"><i class="axum" style="width:4.5%"></i><span>6.9</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 50.0 µs"><i class="swarm" style="width:32.7%"></i><span>50.0</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 84.8 µs"><i class="go" style="width:55.5%"></i><span>84.8</span></div><div class="bar" title="JSON echo, 1040 bytes, plug: 95.9 µs"><i class="plug" style="width:62.8%"></i><span>95.9</span></div><div class="bar" title="JSON echo, 1040 bytes, axum: 32.3 µs"><i class="axum" style="width:21.1%"></i><span>32.3</span></div></div></div></div>
 <h3>Requests per second. More is better</h3>
 <p class="muted">Server and client shared one core here, so this says how fast both are together.</p>
-<p class="legend"><i class="swarm"></i>swarm <i class="go"></i>Go</p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 34,318 requests per second"><i class="swarm" style="width:100.0%"></i><span>34,318</span></div><div class="bar" title="text, go: 29,448 requests per second"><i class="go" style="width:85.8%"></i><span>29,448</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 19,901 requests per second"><i class="swarm" style="width:58.0%"></i><span>19,901</span></div><div class="bar" title="text, 1 connection, go: 18,790 requests per second"><i class="go" style="width:54.8%"></i><span>18,790</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 18,758 requests per second"><i class="swarm" style="width:54.7%"></i><span>18,758</span></div><div class="bar" title="text, 1000 connections, go: 19,736 requests per second"><i class="go" style="width:57.5%"></i><span>19,736</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 5,830 requests per second"><i class="swarm" style="width:17.0%"></i><span>5,830</span></div><div class="bar" title="text, new connections, go: 5,253 requests per second"><i class="go" style="width:15.3%"></i><span>5,253</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 31,823 requests per second"><i class="swarm" style="width:92.7%"></i><span>31,823</span></div><div class="bar" title="route and JSON, go: 23,304 requests per second"><i class="go" style="width:67.9%"></i><span>23,304</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 12,437 requests per second"><i class="swarm" style="width:36.2%"></i><span>12,437</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 8,096 requests per second"><i class="go" style="width:23.6%"></i><span>8,096</span></div></div></div></div>
+<p class="legend"><span><i class="swarm"></i>swarm</span><span><i class="go"></i>Go</span><span><i class="plug"></i>Plug (Elixir)</span><span><i class="axum"></i>axum (Rust)</span></p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 34,603 requests per second"><i class="swarm" style="width:79.1%"></i><span>34,603</span></div><div class="bar" title="text, go: 27,934 requests per second"><i class="go" style="width:63.8%"></i><span>27,934</span></div><div class="bar" title="text, plug: 8,971 requests per second"><i class="plug" style="width:20.5%"></i><span>8,971</span></div><div class="bar" title="text, axum: 41,559 requests per second"><i class="axum" style="width:95.0%"></i><span>41,559</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 19,469 requests per second"><i class="swarm" style="width:44.5%"></i><span>19,469</span></div><div class="bar" title="text, 1 connection, go: 18,676 requests per second"><i class="go" style="width:42.7%"></i><span>18,676</span></div><div class="bar" title="text, 1 connection, plug: 9,809 requests per second"><i class="plug" style="width:22.4%"></i><span>9,809</span></div><div class="bar" title="text, 1 connection, axum: 26,815 requests per second"><i class="axum" style="width:61.3%"></i><span>26,815</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 21,563 requests per second"><i class="swarm" style="width:49.3%"></i><span>21,563</span></div><div class="bar" title="text, 1000 connections, go: 20,334 requests per second"><i class="go" style="width:46.5%"></i><span>20,334</span></div><div class="bar" title="text, 1000 connections, plug: 7,546 requests per second"><i class="plug" style="width:17.2%"></i><span>7,546</span></div><div class="bar" title="text, 1000 connections, axum: 28,204 requests per second"><i class="axum" style="width:64.5%"></i><span>28,204</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 5,957 requests per second"><i class="swarm" style="width:13.6%"></i><span>5,957</span></div><div class="bar" title="text, new connections, go: 5,189 requests per second"><i class="go" style="width:11.9%"></i><span>5,189</span></div><div class="bar" title="text, new connections, plug: 3,545 requests per second"><i class="plug" style="width:8.1%"></i><span>3,545</span></div><div class="bar" title="text, new connections, axum: 6,299 requests per second"><i class="axum" style="width:14.4%"></i><span>6,299</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 32,622 requests per second"><i class="swarm" style="width:74.6%"></i><span>32,622</span></div><div class="bar" title="route and JSON, go: 25,144 requests per second"><i class="go" style="width:57.5%"></i><span>25,144</span></div><div class="bar" title="route and JSON, plug: 9,280 requests per second"><i class="plug" style="width:21.2%"></i><span>9,280</span></div><div class="bar" title="route and JSON, axum: 43,758 requests per second"><i class="axum" style="width:100.0%"></i><span>43,758</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 13,129 requests per second"><i class="swarm" style="width:30.0%"></i><span>13,129</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 8,415 requests per second"><i class="go" style="width:19.2%"></i><span>8,415</span></div><div class="bar" title="JSON echo, 1040 bytes, plug: 7,438 requests per second"><i class="plug" style="width:17.0%"></i><span>7,438</span></div><div class="bar" title="JSON echo, 1040 bytes, axum: 15,999 requests per second"><i class="axum" style="width:36.6%"></i><span>15,999</span></div></div></div></div>
 <h3>Latency at the 99th percentile, in ms. Less is better</h3>
-<p class="legend"><i class="swarm"></i>swarm <i class="go"></i>Go</p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 5.4 ms"><i class="swarm" style="width:2.2%"></i><span>5.4</span></div><div class="bar" title="text, go: 9.2 ms"><i class="go" style="width:3.8%"></i><span>9.2</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 0.1 ms"><i class="swarm" style="width:0.0%"></i><span>0.1</span></div><div class="bar" title="text, 1 connection, go: 0.1 ms"><i class="go" style="width:0.0%"></i><span>0.1</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 246.3 ms"><i class="swarm" style="width:100.0%"></i><span>246.3</span></div><div class="bar" title="text, 1000 connections, go: 180.2 ms"><i class="go" style="width:73.2%"></i><span>180.2</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 37.9 ms"><i class="swarm" style="width:15.4%"></i><span>37.9</span></div><div class="bar" title="text, new connections, go: 38.8 ms"><i class="go" style="width:15.7%"></i><span>38.8</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 5.9 ms"><i class="swarm" style="width:2.4%"></i><span>5.9</span></div><div class="bar" title="route and JSON, go: 31.2 ms"><i class="go" style="width:12.7%"></i><span>31.2</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 9.0 ms"><i class="swarm" style="width:3.7%"></i><span>9.0</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 140.5 ms"><i class="go" style="width:57.1%"></i><span>140.5</span></div></div></div></div>
+<p class="legend"><span><i class="swarm"></i>swarm</span><span><i class="go"></i>Go</span><span><i class="plug"></i>Plug (Elixir)</span><span><i class="axum"></i>axum (Rust)</span></p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 5.4 ms"><i class="swarm" style="width:0.6%"></i><span>5.4</span></div><div class="bar" title="text, go: 15.2 ms"><i class="go" style="width:1.6%"></i><span>15.2</span></div><div class="bar" title="text, plug: 13.1 ms"><i class="plug" style="width:1.4%"></i><span>13.1</span></div><div class="bar" title="text, axum: 5.5 ms"><i class="axum" style="width:0.6%"></i><span>5.5</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 0.1 ms"><i class="swarm" style="width:0.0%"></i><span>0.1</span></div><div class="bar" title="text, 1 connection, go: 0.1 ms"><i class="go" style="width:0.0%"></i><span>0.1</span></div><div class="bar" title="text, 1 connection, plug: 0.1 ms"><i class="plug" style="width:0.0%"></i><span>0.1</span></div><div class="bar" title="text, 1 connection, axum: 0.1 ms"><i class="axum" style="width:0.0%"></i><span>0.1</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 285.3 ms"><i class="swarm" style="width:29.5%"></i><span>285.3</span></div><div class="bar" title="text, 1000 connections, go: 170.9 ms"><i class="go" style="width:17.7%"></i><span>170.9</span></div><div class="bar" title="text, 1000 connections, plug: 967.3 ms"><i class="plug" style="width:100.0%"></i><span>967.3</span></div><div class="bar" title="text, 1000 connections, axum: 297.8 ms"><i class="axum" style="width:30.8%"></i><span>297.8</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 36.8 ms"><i class="swarm" style="width:3.8%"></i><span>36.8</span></div><div class="bar" title="text, new connections, go: 40.5 ms"><i class="go" style="width:4.2%"></i><span>40.5</span></div><div class="bar" title="text, new connections, plug: 32.4 ms"><i class="plug" style="width:3.3%"></i><span>32.4</span></div><div class="bar" title="text, new connections, axum: 34.1 ms"><i class="axum" style="width:3.5%"></i><span>34.1</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 5.7 ms"><i class="swarm" style="width:0.6%"></i><span>5.7</span></div><div class="bar" title="route and JSON, go: 27.0 ms"><i class="go" style="width:2.8%"></i><span>27.0</span></div><div class="bar" title="route and JSON, plug: 14.5 ms"><i class="plug" style="width:1.5%"></i><span>14.5</span></div><div class="bar" title="route and JSON, axum: 5.0 ms"><i class="axum" style="width:0.5%"></i><span>5.0</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 8.8 ms"><i class="swarm" style="width:0.9%"></i><span>8.8</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 124.5 ms"><i class="go" style="width:12.9%"></i><span>124.5</span></div><div class="bar" title="JSON echo, 1040 bytes, plug: 18.1 ms"><i class="plug" style="width:1.9%"></i><span>18.1</span></div><div class="bar" title="JSON echo, 1040 bytes, axum: 7.7 ms"><i class="axum" style="width:0.8%"></i><span>7.7</span></div></div></div></div>
 <h3>Most memory during a run, in MB. Less is better</h3>
-<p class="legend"><i class="swarm"></i>swarm <i class="go"></i>Go</p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 10 MB"><i class="swarm" style="width:23.8%"></i><span>10</span></div><div class="bar" title="text, go: 17 MB"><i class="go" style="width:40.5%"></i><span>17</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 10 MB"><i class="swarm" style="width:23.8%"></i><span>10</span></div><div class="bar" title="text, 1 connection, go: 15 MB"><i class="go" style="width:35.7%"></i><span>15</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 15 MB"><i class="swarm" style="width:35.7%"></i><span>15</span></div><div class="bar" title="text, 1000 connections, go: 42 MB"><i class="go" style="width:100.0%"></i><span>42</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 12 MB"><i class="swarm" style="width:28.6%"></i><span>12</span></div><div class="bar" title="text, new connections, go: 17 MB"><i class="go" style="width:40.5%"></i><span>17</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 10 MB"><i class="swarm" style="width:23.8%"></i><span>10</span></div><div class="bar" title="route and JSON, go: 17 MB"><i class="go" style="width:40.5%"></i><span>17</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 11 MB"><i class="swarm" style="width:26.2%"></i><span>11</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 19 MB"><i class="go" style="width:45.2%"></i><span>19</span></div></div></div></div>
+<p class="legend"><span><i class="swarm"></i>swarm</span><span><i class="go"></i>Go</span><span><i class="plug"></i>Plug (Elixir)</span><span><i class="axum"></i>axum (Rust)</span></p><div class="bars"><div class="case"><span>text</span><div><div class="bar" title="text, swarm: 10 MB"><i class="swarm" style="width:6.3%"></i><span>10</span></div><div class="bar" title="text, go: 17 MB"><i class="go" style="width:10.8%"></i><span>17</span></div><div class="bar" title="text, plug: 94 MB"><i class="plug" style="width:59.5%"></i><span>94</span></div><div class="bar" title="text, axum: 5 MB"><i class="axum" style="width:3.2%"></i><span>5</span></div></div></div><div class="case"><span>text, 1 connection</span><div><div class="bar" title="text, 1 connection, swarm: 9 MB"><i class="swarm" style="width:5.7%"></i><span>9</span></div><div class="bar" title="text, 1 connection, go: 15 MB"><i class="go" style="width:9.5%"></i><span>15</span></div><div class="bar" title="text, 1 connection, plug: 91 MB"><i class="plug" style="width:57.6%"></i><span>91</span></div><div class="bar" title="text, 1 connection, axum: 4 MB"><i class="axum" style="width:2.5%"></i><span>4</span></div></div></div><div class="case"><span>text, 1000 connections</span><div><div class="bar" title="text, 1000 connections, swarm: 15 MB"><i class="swarm" style="width:9.5%"></i><span>15</span></div><div class="bar" title="text, 1000 connections, go: 42 MB"><i class="go" style="width:26.6%"></i><span>42</span></div><div class="bar" title="text, 1000 connections, plug: 158 MB"><i class="plug" style="width:100.0%"></i><span>158</span></div><div class="bar" title="text, 1000 connections, axum: 20 MB"><i class="axum" style="width:12.7%"></i><span>20</span></div></div></div><div class="case"><span>text, new connections</span><div><div class="bar" title="text, new connections, swarm: 12 MB"><i class="swarm" style="width:7.6%"></i><span>12</span></div><div class="bar" title="text, new connections, go: 15 MB"><i class="go" style="width:9.5%"></i><span>15</span></div><div class="bar" title="text, new connections, plug: 96 MB"><i class="plug" style="width:60.8%"></i><span>96</span></div><div class="bar" title="text, new connections, axum: 5 MB"><i class="axum" style="width:3.2%"></i><span>5</span></div></div></div><div class="case"><span>route and JSON</span><div><div class="bar" title="route and JSON, swarm: 10 MB"><i class="swarm" style="width:6.3%"></i><span>10</span></div><div class="bar" title="route and JSON, go: 17 MB"><i class="go" style="width:10.8%"></i><span>17</span></div><div class="bar" title="route and JSON, plug: 102 MB"><i class="plug" style="width:64.6%"></i><span>102</span></div><div class="bar" title="route and JSON, axum: 5 MB"><i class="axum" style="width:3.2%"></i><span>5</span></div></div></div><div class="case"><span>JSON echo, 1040 bytes</span><div><div class="bar" title="JSON echo, 1040 bytes, swarm: 11 MB"><i class="swarm" style="width:7.0%"></i><span>11</span></div><div class="bar" title="JSON echo, 1040 bytes, go: 17 MB"><i class="go" style="width:10.8%"></i><span>17</span></div><div class="bar" title="JSON echo, 1040 bytes, plug: 107 MB"><i class="plug" style="width:67.7%"></i><span>107</span></div><div class="bar" title="JSON echo, 1040 bytes, axum: 5 MB"><i class="axum" style="width:3.2%"></i><span>5</span></div></div></div></div>
 <h3>Memory as requests go by, in MB</h3>
-<p class="muted">JSON echo with 100 connections, 2026-12-24 14:24. The dashed line is the measurement before.</p>
+<p class="muted">JSON echo with 100 connections, 2026-12-24 14:56.</p>
 <svg class="lines" viewBox="0 0 860 330" role="img" aria-label="Memory by requests">
 <line class="grid" x1="48" x2="730" y1="296.0" y2="296.0"/><text x="40" y="300.0" text-anchor="end">0</text>
-<line class="grid" x1="48" x2="730" y1="225.0" y2="225.0"/><text x="40" y="229.0" text-anchor="end">5</text>
-<line class="grid" x1="48" x2="730" y1="154.0" y2="154.0"/><text x="40" y="158.0" text-anchor="end">10</text>
-<line class="grid" x1="48" x2="730" y1="83.0" y2="83.0"/><text x="40" y="87.0" text-anchor="end">15</text>
-<line class="grid" x1="48" x2="730" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">20</text>
+<line class="grid" x1="48" x2="730" y1="201.3" y2="201.3"/><text x="40" y="205.3" text-anchor="end">50</text>
+<line class="grid" x1="48" x2="730" y1="106.7" y2="106.7"/><text x="40" y="110.7" text-anchor="end">100</text>
+<line class="grid" x1="48" x2="730" y1="12.0" y2="12.0"/><text x="40" y="16.0" text-anchor="end">150</text>
 <text x="48.0" y="317" text-anchor="middle">0</text>
-<text x="184.4" y="317" text-anchor="middle">100k</text>
-<text x="320.8" y="317" text-anchor="middle">200k</text>
-<text x="457.2" y="317" text-anchor="middle">300k</text>
-<text x="593.6" y="317" text-anchor="middle">400k</text>
-<text x="730.0" y="317" text-anchor="middle">500k</text>
-<polyline class="old" points="48.0,161.1 82.1,145.5 116.2,145.5 150.3,145.5 184.4,145.5 218.5,145.5 252.6,145.5 286.7,145.5 320.8,145.5 354.9,145.5 389.0,144.1 423.1,142.6 457.2,142.6 491.3,142.6 525.4,142.6 559.5,142.6 593.6,142.6 627.7,142.6 661.8,142.6 695.9,142.6 730.0,142.6"/>
-<circle class="old" cx="48.0" cy="161.1" r="7"><title>swarm at ef2fbcd: 9.5 MB after 0 requests</title></circle>
-<circle class="old" cx="82.1" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 25k requests</title></circle>
-<circle class="old" cx="116.2" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 50k requests</title></circle>
-<circle class="old" cx="150.3" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 75k requests</title></circle>
-<circle class="old" cx="184.4" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 100k requests</title></circle>
-<circle class="old" cx="218.5" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 125k requests</title></circle>
-<circle class="old" cx="252.6" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 150k requests</title></circle>
-<circle class="old" cx="286.7" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 175k requests</title></circle>
-<circle class="old" cx="320.8" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 200k requests</title></circle>
-<circle class="old" cx="354.9" cy="145.5" r="7"><title>swarm at ef2fbcd: 10.6 MB after 225k requests</title></circle>
-<circle class="old" cx="389.0" cy="144.1" r="7"><title>swarm at ef2fbcd: 10.7 MB after 250k requests</title></circle>
-<circle class="old" cx="423.1" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 275k requests</title></circle>
-<circle class="old" cx="457.2" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 300k requests</title></circle>
-<circle class="old" cx="491.3" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 325k requests</title></circle>
-<circle class="old" cx="525.4" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 350k requests</title></circle>
-<circle class="old" cx="559.5" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 375k requests</title></circle>
-<circle class="old" cx="593.6" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 400k requests</title></circle>
-<circle class="old" cx="627.7" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 425k requests</title></circle>
-<circle class="old" cx="661.8" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 450k requests</title></circle>
-<circle class="old" cx="695.9" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 475k requests</title></circle>
-<circle class="old" cx="730.0" cy="142.6" r="7"><title>swarm at ef2fbcd: 10.8 MB after 500k requests</title></circle>
-<text class="name" x="740" y="146.6">swarm at ef2fbcd</text>
-<polyline class="swarm" points="48.0,161.1 82.1,146.9 116.2,145.5 150.3,145.5 184.4,145.5 218.5,145.5 252.6,144.1 286.7,144.1 320.8,144.1 354.9,144.1 389.0,144.1 423.1,142.6 457.2,142.6 491.3,142.6 525.4,142.6 559.5,142.6 593.6,142.6 627.7,142.6 661.8,142.6 695.9,142.6 730.0,142.6"/>
-<circle class="swarm" cx="48.0" cy="161.1" r="7"><title>swarm 11 MB: 9.5 MB after 0 requests</title></circle>
-<circle class="swarm" cx="82.1" cy="146.9" r="7"><title>swarm 11 MB: 10.5 MB after 25k requests</title></circle>
-<circle class="swarm" cx="116.2" cy="145.5" r="7"><title>swarm 11 MB: 10.6 MB after 50k requests</title></circle>
-<circle class="swarm" cx="150.3" cy="145.5" r="7"><title>swarm 11 MB: 10.6 MB after 75k requests</title></circle>
-<circle class="swarm" cx="184.4" cy="145.5" r="7"><title>swarm 11 MB: 10.6 MB after 100k requests</title></circle>
-<circle class="swarm" cx="218.5" cy="145.5" r="7"><title>swarm 11 MB: 10.6 MB after 125k requests</title></circle>
-<circle class="swarm" cx="252.6" cy="144.1" r="7"><title>swarm 11 MB: 10.7 MB after 150k requests</title></circle>
-<circle class="swarm" cx="286.7" cy="144.1" r="7"><title>swarm 11 MB: 10.7 MB after 175k requests</title></circle>
-<circle class="swarm" cx="320.8" cy="144.1" r="7"><title>swarm 11 MB: 10.7 MB after 200k requests</title></circle>
-<circle class="swarm" cx="354.9" cy="144.1" r="7"><title>swarm 11 MB: 10.7 MB after 225k requests</title></circle>
-<circle class="swarm" cx="389.0" cy="144.1" r="7"><title>swarm 11 MB: 10.7 MB after 250k requests</title></circle>
-<circle class="swarm" cx="423.1" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 275k requests</title></circle>
-<circle class="swarm" cx="457.2" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 300k requests</title></circle>
-<circle class="swarm" cx="491.3" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 325k requests</title></circle>
-<circle class="swarm" cx="525.4" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 350k requests</title></circle>
-<circle class="swarm" cx="559.5" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 375k requests</title></circle>
-<circle class="swarm" cx="593.6" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 400k requests</title></circle>
-<circle class="swarm" cx="627.7" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 425k requests</title></circle>
-<circle class="swarm" cx="661.8" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 450k requests</title></circle>
-<circle class="swarm" cx="695.9" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 475k requests</title></circle>
-<circle class="swarm" cx="730.0" cy="142.6" r="7"><title>swarm 11 MB: 10.8 MB after 500k requests</title></circle>
-<text class="name" x="740" y="146.6">swarm 11 MB</text>
-<polyline class="go" points="48.0,169.6 82.1,47.5 116.2,47.5 150.3,46.1 184.4,46.1 218.5,46.1 252.6,46.1 286.7,46.1 320.8,46.1 354.9,44.7 389.0,44.7 423.1,44.7 457.2,44.7 491.3,47.5 525.4,46.1 559.5,46.1 593.6,46.1 627.7,46.1 661.8,46.1 695.9,46.1 730.0,46.1"/>
-<circle class="go" cx="48.0" cy="169.6" r="7"><title>Go 18 MB: 8.9 MB after 0 requests</title></circle>
-<circle class="go" cx="82.1" cy="47.5" r="7"><title>Go 18 MB: 17.5 MB after 25k requests</title></circle>
-<circle class="go" cx="116.2" cy="47.5" r="7"><title>Go 18 MB: 17.5 MB after 50k requests</title></circle>
-<circle class="go" cx="150.3" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 75k requests</title></circle>
-<circle class="go" cx="184.4" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 100k requests</title></circle>
-<circle class="go" cx="218.5" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 125k requests</title></circle>
-<circle class="go" cx="252.6" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 150k requests</title></circle>
-<circle class="go" cx="286.7" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 175k requests</title></circle>
-<circle class="go" cx="320.8" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 200k requests</title></circle>
-<circle class="go" cx="354.9" cy="44.7" r="7"><title>Go 18 MB: 17.7 MB after 225k requests</title></circle>
-<circle class="go" cx="389.0" cy="44.7" r="7"><title>Go 18 MB: 17.7 MB after 250k requests</title></circle>
-<circle class="go" cx="423.1" cy="44.7" r="7"><title>Go 18 MB: 17.7 MB after 275k requests</title></circle>
-<circle class="go" cx="457.2" cy="44.7" r="7"><title>Go 18 MB: 17.7 MB after 300k requests</title></circle>
-<circle class="go" cx="491.3" cy="47.5" r="7"><title>Go 18 MB: 17.5 MB after 325k requests</title></circle>
-<circle class="go" cx="525.4" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 350k requests</title></circle>
-<circle class="go" cx="559.5" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 375k requests</title></circle>
-<circle class="go" cx="593.6" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 400k requests</title></circle>
-<circle class="go" cx="627.7" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 425k requests</title></circle>
-<circle class="go" cx="661.8" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 450k requests</title></circle>
-<circle class="go" cx="695.9" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 475k requests</title></circle>
-<circle class="go" cx="730.0" cy="46.1" r="7"><title>Go 18 MB: 17.6 MB after 500k requests</title></circle>
-<text class="name" x="740" y="50.1">Go 18 MB</text></svg>
-<details><summary>All numbers of the last run</summary><div class="wide"><table><tr><th>Case</th><th>Server</th><th>req/s</th><th>µs per request</th><th>p50 ms</th><th>p99 ms</th><th>MB</th><th>Errors</th></tr><tr><td>text</td><td>swarm</td><td>34,318</td><td>12.7</td><td>2.8</td><td>5.38</td><td>10</td><td>0</td></tr><tr><td>text</td><td>go</td><td>29,448</td><td>16.3</td><td>3.47</td><td>9.24</td><td>17</td><td>0</td></tr><tr><td>text, 1 connection</td><td>swarm</td><td>19,901</td><td>25.1</td><td>0.05</td><td>0.07</td><td>10</td><td>0</td></tr><tr><td>text, 1 connection</td><td>go</td><td>18,790</td><td>26.0</td><td>0.05</td><td>0.1</td><td>15</td><td>0</td></tr><tr><td>text, 1000 connections</td><td>swarm</td><td>18,758</td><td>21.6</td><td>48.08</td><td>246.27</td><td>15</td><td>0</td></tr><tr><td>text, 1000 connections</td><td>go</td><td>19,736</td><td>19.5</td><td>47.15</td><td>180.22</td><td>42</td><td>0</td></tr><tr><td>text, new connections</td><td>swarm</td><td>5,830</td><td>42.6</td><td>17.37</td><td>37.94</td><td>12</td><td>0</td></tr><tr><td>text, new connections</td><td>go</td><td>5,253</td><td>54.6</td><td>18.63</td><td>38.77</td><td>17</td><td>0</td></tr><tr><td>route and JSON</td><td>swarm</td><td>31,823</td><td>14.5</td><td>3.0</td><td>5.92</td><td>10</td><td>0</td></tr><tr><td>route and JSON</td><td>go</td><td>23,304</td><td>21.8</td><td>3.16</td><td>31.21</td><td>17</td><td>0</td></tr><tr><td>JSON echo, 1040 bytes</td><td>swarm</td><td>12,437</td><td>51.6</td><td>8.0</td><td>9.04</td><td>11</td><td>0</td></tr><tr><td>JSON echo, 1040 bytes</td><td>go</td><td>8,096</td><td>88.0</td><td>0.13</td><td>140.53</td><td>19</td><td>0</td></tr></table></div></details>
+<text x="184.4" y="317" text-anchor="middle">40k</text>
+<text x="320.8" y="317" text-anchor="middle">80k</text>
+<text x="457.2" y="317" text-anchor="middle">120k</text>
+<text x="593.6" y="317" text-anchor="middle">160k</text>
+<text x="730.0" y="317" text-anchor="middle">200k</text>
+<polyline class="swarm" points="48.0,278.0 82.1,276.3 116.2,276.1 150.3,275.9 184.4,275.9 218.5,275.9 252.6,275.9 286.7,275.9 320.8,275.9 354.9,275.9 389.0,275.7 423.1,275.6 457.2,275.6 491.3,275.6 525.4,275.6 559.5,275.6 593.6,275.6 627.7,275.6 661.8,275.6 695.9,275.4 730.0,275.4"/>
+<circle class="swarm" cx="48.0" cy="278.0" r="7"><title>swarm 11 MB: 9.5 MB after 0 requests</title></circle>
+<circle class="swarm" cx="82.1" cy="276.3" r="7"><title>swarm 11 MB: 10.4 MB after 10k requests</title></circle>
+<circle class="swarm" cx="116.2" cy="276.1" r="7"><title>swarm 11 MB: 10.5 MB after 20k requests</title></circle>
+<circle class="swarm" cx="150.3" cy="275.9" r="7"><title>swarm 11 MB: 10.6 MB after 30k requests</title></circle>
+<circle class="swarm" cx="184.4" cy="275.9" r="7"><title>swarm 11 MB: 10.6 MB after 40k requests</title></circle>
+<circle class="swarm" cx="218.5" cy="275.9" r="7"><title>swarm 11 MB: 10.6 MB after 50k requests</title></circle>
+<circle class="swarm" cx="252.6" cy="275.9" r="7"><title>swarm 11 MB: 10.6 MB after 60k requests</title></circle>
+<circle class="swarm" cx="286.7" cy="275.9" r="7"><title>swarm 11 MB: 10.6 MB after 70k requests</title></circle>
+<circle class="swarm" cx="320.8" cy="275.9" r="7"><title>swarm 11 MB: 10.6 MB after 80k requests</title></circle>
+<circle class="swarm" cx="354.9" cy="275.9" r="7"><title>swarm 11 MB: 10.6 MB after 90k requests</title></circle>
+<circle class="swarm" cx="389.0" cy="275.7" r="7"><title>swarm 11 MB: 10.7 MB after 100k requests</title></circle>
+<circle class="swarm" cx="423.1" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 110k requests</title></circle>
+<circle class="swarm" cx="457.2" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 120k requests</title></circle>
+<circle class="swarm" cx="491.3" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 130k requests</title></circle>
+<circle class="swarm" cx="525.4" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 140k requests</title></circle>
+<circle class="swarm" cx="559.5" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 150k requests</title></circle>
+<circle class="swarm" cx="593.6" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 160k requests</title></circle>
+<circle class="swarm" cx="627.7" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 170k requests</title></circle>
+<circle class="swarm" cx="661.8" cy="275.6" r="7"><title>swarm 11 MB: 10.8 MB after 180k requests</title></circle>
+<circle class="swarm" cx="695.9" cy="275.4" r="7"><title>swarm 11 MB: 10.9 MB after 190k requests</title></circle>
+<circle class="swarm" cx="730.0" cy="275.4" r="7"><title>swarm 11 MB: 10.9 MB after 200k requests</title></circle>
+<text class="name" x="740" y="283.5">swarm 11 MB</text>
+<polyline class="go" points="48.0,279.1 82.1,262.9 116.2,263.1 150.3,262.7 184.4,263.1 218.5,263.1 252.6,262.9 286.7,262.7 320.8,262.7 354.9,262.7 389.0,262.7 423.1,262.7 457.2,263.1 491.3,262.7 525.4,262.5 559.5,262.5 593.6,262.5 627.7,262.5 661.8,262.5 695.9,262.5 730.0,262.5"/>
+<circle class="go" cx="48.0" cy="279.1" r="7"><title>Go 18 MB: 8.9 MB after 0 requests</title></circle>
+<circle class="go" cx="82.1" cy="262.9" r="7"><title>Go 18 MB: 17.5 MB after 10k requests</title></circle>
+<circle class="go" cx="116.2" cy="263.1" r="7"><title>Go 18 MB: 17.4 MB after 20k requests</title></circle>
+<circle class="go" cx="150.3" cy="262.7" r="7"><title>Go 18 MB: 17.6 MB after 30k requests</title></circle>
+<circle class="go" cx="184.4" cy="263.1" r="7"><title>Go 18 MB: 17.4 MB after 40k requests</title></circle>
+<circle class="go" cx="218.5" cy="263.1" r="7"><title>Go 18 MB: 17.4 MB after 50k requests</title></circle>
+<circle class="go" cx="252.6" cy="262.9" r="7"><title>Go 18 MB: 17.5 MB after 60k requests</title></circle>
+<circle class="go" cx="286.7" cy="262.7" r="7"><title>Go 18 MB: 17.6 MB after 70k requests</title></circle>
+<circle class="go" cx="320.8" cy="262.7" r="7"><title>Go 18 MB: 17.6 MB after 80k requests</title></circle>
+<circle class="go" cx="354.9" cy="262.7" r="7"><title>Go 18 MB: 17.6 MB after 90k requests</title></circle>
+<circle class="go" cx="389.0" cy="262.7" r="7"><title>Go 18 MB: 17.6 MB after 100k requests</title></circle>
+<circle class="go" cx="423.1" cy="262.7" r="7"><title>Go 18 MB: 17.6 MB after 110k requests</title></circle>
+<circle class="go" cx="457.2" cy="263.1" r="7"><title>Go 18 MB: 17.4 MB after 120k requests</title></circle>
+<circle class="go" cx="491.3" cy="262.7" r="7"><title>Go 18 MB: 17.6 MB after 130k requests</title></circle>
+<circle class="go" cx="525.4" cy="262.5" r="7"><title>Go 18 MB: 17.7 MB after 140k requests</title></circle>
+<circle class="go" cx="559.5" cy="262.5" r="7"><title>Go 18 MB: 17.7 MB after 150k requests</title></circle>
+<circle class="go" cx="593.6" cy="262.5" r="7"><title>Go 18 MB: 17.7 MB after 160k requests</title></circle>
+<circle class="go" cx="627.7" cy="262.5" r="7"><title>Go 18 MB: 17.7 MB after 170k requests</title></circle>
+<circle class="go" cx="661.8" cy="262.5" r="7"><title>Go 18 MB: 17.7 MB after 180k requests</title></circle>
+<circle class="go" cx="695.9" cy="262.5" r="7"><title>Go 18 MB: 17.7 MB after 190k requests</title></circle>
+<circle class="go" cx="730.0" cy="262.5" r="7"><title>Go 18 MB: 17.7 MB after 200k requests</title></circle>
+<text class="name" x="740" y="266.5">Go 18 MB</text>
+<polyline class="plug" points="48.0,128.6 82.1,94.0 116.2,101.6 150.3,101.6 184.4,86.4 218.5,86.4 252.6,86.4 286.7,86.4 320.8,86.4 354.9,86.4 389.0,86.4 423.1,86.4 457.2,86.4 491.3,86.4 525.4,86.4 559.5,86.4 593.6,86.4 627.7,86.4 661.8,86.4 695.9,86.4 730.0,86.4"/>
+<circle class="plug" cx="48.0" cy="128.6" r="7"><title>Plug 111 MB: 88.4 MB after 0 requests</title></circle>
+<circle class="plug" cx="82.1" cy="94.0" r="7"><title>Plug 111 MB: 106.7 MB after 10k requests</title></circle>
+<circle class="plug" cx="116.2" cy="101.6" r="7"><title>Plug 111 MB: 102.7 MB after 20k requests</title></circle>
+<circle class="plug" cx="150.3" cy="101.6" r="7"><title>Plug 111 MB: 102.7 MB after 30k requests</title></circle>
+<circle class="plug" cx="184.4" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 40k requests</title></circle>
+<circle class="plug" cx="218.5" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 50k requests</title></circle>
+<circle class="plug" cx="252.6" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 60k requests</title></circle>
+<circle class="plug" cx="286.7" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 70k requests</title></circle>
+<circle class="plug" cx="320.8" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 80k requests</title></circle>
+<circle class="plug" cx="354.9" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 90k requests</title></circle>
+<circle class="plug" cx="389.0" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 100k requests</title></circle>
+<circle class="plug" cx="423.1" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 110k requests</title></circle>
+<circle class="plug" cx="457.2" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 120k requests</title></circle>
+<circle class="plug" cx="491.3" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 130k requests</title></circle>
+<circle class="plug" cx="525.4" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 140k requests</title></circle>
+<circle class="plug" cx="559.5" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 150k requests</title></circle>
+<circle class="plug" cx="593.6" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 160k requests</title></circle>
+<circle class="plug" cx="627.7" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 170k requests</title></circle>
+<circle class="plug" cx="661.8" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 180k requests</title></circle>
+<circle class="plug" cx="695.9" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 190k requests</title></circle>
+<circle class="plug" cx="730.0" cy="86.4" r="7"><title>Plug 111 MB: 110.7 MB after 200k requests</title></circle>
+<text class="name" x="740" y="90.4">Plug 111 MB</text>
+<polyline class="axum" points="48.0,289.4 82.1,286.5 116.2,286.0 150.3,285.8 184.4,285.8 218.5,285.8 252.6,285.8 286.7,285.8 320.8,285.8 354.9,285.8 389.0,285.8 423.1,285.8 457.2,285.8 491.3,285.8 525.4,285.8 559.5,285.8 593.6,285.8 627.7,285.8 661.8,285.8 695.9,285.8 730.0,285.8"/>
+<circle class="axum" cx="48.0" cy="289.4" r="7"><title>axum 5 MB: 3.5 MB after 0 requests</title></circle>
+<circle class="axum" cx="82.1" cy="286.5" r="7"><title>axum 5 MB: 5 MB after 10k requests</title></circle>
+<circle class="axum" cx="116.2" cy="286.0" r="7"><title>axum 5 MB: 5.3 MB after 20k requests</title></circle>
+<circle class="axum" cx="150.3" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 30k requests</title></circle>
+<circle class="axum" cx="184.4" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 40k requests</title></circle>
+<circle class="axum" cx="218.5" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 50k requests</title></circle>
+<circle class="axum" cx="252.6" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 60k requests</title></circle>
+<circle class="axum" cx="286.7" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 70k requests</title></circle>
+<circle class="axum" cx="320.8" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 80k requests</title></circle>
+<circle class="axum" cx="354.9" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 90k requests</title></circle>
+<circle class="axum" cx="389.0" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 100k requests</title></circle>
+<circle class="axum" cx="423.1" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 110k requests</title></circle>
+<circle class="axum" cx="457.2" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 120k requests</title></circle>
+<circle class="axum" cx="491.3" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 130k requests</title></circle>
+<circle class="axum" cx="525.4" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 140k requests</title></circle>
+<circle class="axum" cx="559.5" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 150k requests</title></circle>
+<circle class="axum" cx="593.6" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 160k requests</title></circle>
+<circle class="axum" cx="627.7" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 170k requests</title></circle>
+<circle class="axum" cx="661.8" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 180k requests</title></circle>
+<circle class="axum" cx="695.9" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 190k requests</title></circle>
+<circle class="axum" cx="730.0" cy="285.8" r="7"><title>axum 5 MB: 5.4 MB after 200k requests</title></circle>
+<text class="name" x="740" y="300.5">axum 5 MB</text></svg>
+<details><summary>All numbers of the last run</summary><div class="wide"><table><tr><th>Case</th><th>Server</th><th>req/s</th><th>µs per request</th><th>p50 ms</th><th>p99 ms</th><th>MB</th><th>Errors</th></tr><tr><td>text</td><td>swarm</td><td>34,603</td><td>12.4</td><td>2.76</td><td>5.44</td><td>10</td><td>0</td></tr><tr><td>text</td><td>go</td><td>27,934</td><td>17.5</td><td>3.36</td><td>15.21</td><td>17</td><td>0</td></tr><tr><td>text</td><td>plug</td><td>8,971</td><td>69.5</td><td>11.06</td><td>13.1</td><td>94</td><td>0</td></tr><tr><td>text</td><td>axum</td><td>41,559</td><td>7.2</td><td>2.26</td><td>5.48</td><td>5</td><td>0</td></tr><tr><td>text, 1 connection</td><td>swarm</td><td>19,469</td><td>25.2</td><td>0.05</td><td>0.07</td><td>9</td><td>0</td></tr><tr><td>text, 1 connection</td><td>go</td><td>18,676</td><td>25.7</td><td>0.05</td><td>0.1</td><td>15</td><td>0</td></tr><tr><td>text, 1 connection</td><td>plug</td><td>9,809</td><td>65.2</td><td>0.1</td><td>0.13</td><td>91</td><td>0</td></tr><tr><td>text, 1 connection</td><td>axum</td><td>26,815</td><td>13.5</td><td>0.04</td><td>0.06</td><td>4</td><td>0</td></tr><tr><td>text, 1000 connections</td><td>swarm</td><td>21,563</td><td>16.8</td><td>0.04</td><td>285.27</td><td>15</td><td>0</td></tr><tr><td>text, 1000 connections</td><td>go</td><td>20,334</td><td>21.9</td><td>37.72</td><td>170.95</td><td>42</td><td>0</td></tr><tr><td>text, 1000 connections</td><td>plug</td><td>7,546</td><td>81.0</td><td>99.66</td><td>967.29</td><td>158</td><td>0</td></tr><tr><td>text, 1000 connections</td><td>axum</td><td>28,204</td><td>8.9</td><td>0.03</td><td>297.84</td><td>20</td><td>0</td></tr><tr><td>text, new connections</td><td>swarm</td><td>5,957</td><td>41.6</td><td>16.75</td><td>36.84</td><td>12</td><td>0</td></tr><tr><td>text, new connections</td><td>go</td><td>5,189</td><td>59.3</td><td>18.59</td><td>40.53</td><td>15</td><td>0</td></tr><tr><td>text, new connections</td><td>plug</td><td>3,545</td><td>152.8</td><td>28.14</td><td>32.4</td><td>96</td><td>0</td></tr><tr><td>text, new connections</td><td>axum</td><td>6,299</td><td>36.4</td><td>16.16</td><td>34.06</td><td>5</td><td>0</td></tr><tr><td>route and JSON</td><td>swarm</td><td>32,622</td><td>14.5</td><td>2.96</td><td>5.65</td><td>10</td><td>0</td></tr><tr><td>route and JSON</td><td>go</td><td>25,144</td><td>19.4</td><td>3.16</td><td>27.03</td><td>17</td><td>0</td></tr><tr><td>route and JSON</td><td>plug</td><td>9,280</td><td>68.3</td><td>10.73</td><td>14.47</td><td>102</td><td>0</td></tr><tr><td>route and JSON</td><td>axum</td><td>43,758</td><td>6.9</td><td>2.16</td><td>4.96</td><td>5</td><td>0</td></tr><tr><td>JSON echo, 1040 bytes</td><td>swarm</td><td>13,129</td><td>50.0</td><td>7.62</td><td>8.75</td><td>11</td><td>0</td></tr><tr><td>JSON echo, 1040 bytes</td><td>go</td><td>8,415</td><td>84.8</td><td>0.14</td><td>124.49</td><td>17</td><td>0</td></tr><tr><td>JSON echo, 1040 bytes</td><td>plug</td><td>7,438</td><td>95.9</td><td>13.19</td><td>18.09</td><td>107</td><td>0</td></tr><tr><td>JSON echo, 1040 bytes</td><td>axum</td><td>15,999</td><td>32.3</td><td>6.75</td><td>7.67</td><td>5</td><td>0</td></tr></table></div></details>
 <h3>Requests per second of swarm, run by run</h3>
-<div class="wide"><table><tr><th>When</th><th>Commit</th><th>Threads</th><th>text</th><th>text, 1 connection</th><th>text, 1000 connections</th><th>text, new connections</th><th>route and JSON</th><th>JSON echo, 1040 bytes</th></tr><tr><td>2026-12-24 14:22</td><td><code>134edb3</code></td><td>1</td><td>34,318</td><td>19,901</td><td>18,758</td><td>5,830</td><td>31,823</td><td>12,437</td></tr><tr><td>2026-12-24 13:56</td><td><code>ef2fbcd</code></td><td>1</td><td>25,355</td><td>18,587</td><td>13,203</td><td>4,213</td><td>23,829</td><td>10,698</td></tr><tr><td>2026-12-24 13:44</td><td><code>570863f</code></td><td>1</td><td>26,957</td><td>19,129</td><td>13,837</td><td>4,302</td><td>26,406</td><td>11,214</td></tr></table></div>
+<div class="wide"><table><tr><th>When</th><th>Commit</th><th>Threads</th><th>text</th><th>text, 1 connection</th><th>text, 1000 connections</th><th>text, new connections</th><th>route and JSON</th><th>JSON echo, 1040 bytes</th></tr><tr><td>2026-12-24 14:54</td><td><code>45cccca</code></td><td>1</td><td>34,603</td><td>19,469</td><td>21,563</td><td>5,957</td><td>32,622</td><td>13,129</td></tr><tr><td>2026-12-24 14:22</td><td><code>134edb3</code></td><td>1</td><td>34,318</td><td>19,901</td><td>18,758</td><td>5,830</td><td>31,823</td><td>12,437</td></tr><tr><td>2026-12-24 13:56</td><td><code>ef2fbcd</code></td><td>1</td><td>25,355</td><td>18,587</td><td>13,203</td><td>4,213</td><td>23,829</td><td>10,698</td></tr><tr><td>2026-12-24 13:44</td><td><code>570863f</code></td><td>1</td><td>26,957</td><td>19,129</td><td>13,837</td><td>4,302</td><td>26,406</td><td>11,214</td></tr></table></div>
 
 <h2 id="limits">Known limits</h2>
 <p>What works, but not as far as one might think.</p>
@@ -606,6 +750,6 @@ details { margin-top: 16px; } summary { cursor: pointer; color: var(--muted); }
 
 <h2 id="done">Done</h2>
 <p>Everything that works.</p>
-<ul class="checks"><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Language design in PL Studio, exported to <code>swarm-spec.md</code> and <code>swarm-blueprint.json</code></b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Lexer and parser, compared with those of PL Studio</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Type checker</b><p>Generics, exhaustive matches, typed messages and registries, modules</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Machine code with Cranelift, compiled in memory</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Memory</b><p>Counted values, reuse in place, a heap for each actor</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Actors</b><p>Preemptive scheduler, servers, supervisors, registries, links, monitors, timers, bounded mailboxes, deadlock reports</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Library</b><p>Numbers, Decimal, text, lists, maps, bytes, files, <code>http_get</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>json</code> and <code>yaml</code></b><p>One type for both, reading, looking inside, and writing any value. The YAML test suite passes, except for the cases about unknown tags, which are mistakes here</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>swarm run</code>, <code>test</code>, <code>check</code>, <code>parse</code></b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Language server</b><p>Mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Every function of the library stands in a module (<code>io.print</code>)</b><p>Only <code>panic</code> and what makes a value are without one</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>The spec says so too</b><p>PL Studio has the choice "Where its functions stand", and the files here were exported with it</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>io.inspect</code></b><p>Writes a value with the names of its fields, on several lines if it is wide, and gives it back</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>actors.cast</code> and <code>actors.call</code>, beside <code>!</code> and <code>!?</code>, so messages stand in a chain of <code>|&gt;</code></b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>trait</code> and <code>impl</code></b><p>Functions that many types have, called as <code>Shape.area(x)</code>, in PL Studio, the spec and here</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>protocol</code></b><p>One address type for every server that accepts the same messages, in PL Studio, the spec and here</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>tcp</code></b><p><code>Listener</code>, <code>Socket</code> and <code>tcp.connect</code>, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>The library has to be imported, in PL Studio, the spec and here</b><p>Editors add what is missing: a code action, all at once, or with a completion</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>actors.as(who, Guest)</code></b><p>An <code>Option</code> of the address with its kind</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>files.read</code> and <code>files.lines</code>, which take a path</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Tasks</b><p><code>tasks.async</code>, <code>await</code> and <code>map</code>, after those of Elixir. 300,000 of them take 0.7 s</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>WebSocket</b><p><code>http.websocket(start)</code> as the answer to a request. <code>WebSocket</code> is a server like <code>Socket</code>, and <code>rt/websocket.rs</code> knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Formatter</b><p><code>swarm format</code>, <code>--check</code>, <code>-</code> for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Language server</b><p>What a call takes while its arguments are typed, and a comment for every name of the library. Completion of <code>module.</code> works in files that are broken elsewhere</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>HTTP server</b><p><code>http.serve(port, route)</code> and <code>HttpServer</code>, one function from <code>Request</code> to <code>Response</code>. HTTP/1.1 with open connections, chunks, limits and timeouts. About 32,000 requests per second on one core, shared with the program that asked</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>Bytes</code></b><p>Data that is no text, as <code>b"..."</code>, with a module of its own. Files, <code>tcp</code> and the bodies of HTTP use it</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>A name for the whole value next to its pattern</b><p><code>Request(path:, ..) as request</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>HTTP follows RFC 9110 and RFC 9112 for what it does</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>bench/http/run.py</code> compares the HTTP server with <code>net/http</code> of Go, and <code>bench/report.py</code> makes <code>report.html</code> of the results and of this file</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Actors that are gone leave nothing behind</b><p>A web server lost 48 bytes with every request</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Connections without a thread of their own</b><p>A request takes two calls to the system. New connections take half the time of before, and requests over 1,000 connections a fifth to a third less</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>What is printed is there within 0.2 ms, also while the program computes. With one thread it came only when nobody had work</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>The compiler to Go removed (<code>19734e9</code>)</b><p>What is left in Go is the server to compare with, in <code>bench/http/go</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Several threads</b><p>Actors move freely between cores, <code>--threads=N</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Stacks no longer take 2 MB each (huge pages are off for them)</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Small actors</b><p>Idle servers have no stack, heaps start empty, stacks start small and grow</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Recursion that builds a list or a text takes no stack</b></div></li></ul>
+<ul class="checks"><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Language design in PL Studio, exported to <code>swarm-spec.md</code> and <code>swarm-blueprint.json</code></b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Lexer and parser, compared with those of PL Studio</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Type checker</b><p>Generics, exhaustive matches, typed messages and registries, modules</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Machine code with Cranelift, compiled in memory</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Memory</b><p>Counted values, reuse in place, a heap for each actor</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Actors</b><p>Preemptive scheduler, servers, supervisors, registries, links, monitors, timers, bounded mailboxes, deadlock reports</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Library</b><p>Numbers, Decimal, text, lists, maps, bytes, files, <code>http_get</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>json</code> and <code>yaml</code></b><p>One type for both, reading, looking inside, and writing any value. The YAML test suite passes, except for the cases about unknown tags, which are mistakes here</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>swarm run</code>, <code>test</code>, <code>check</code>, <code>parse</code></b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Language server</b><p>Mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Every function of the library stands in a module (<code>io.print</code>)</b><p>Only <code>panic</code> and what makes a value are without one</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>The spec says so too</b><p>PL Studio has the choice "Where its functions stand", and the files here were exported with it</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>io.inspect</code></b><p>Writes a value with the names of its fields, on several lines if it is wide, and gives it back</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>actors.cast</code> and <code>actors.call</code>, beside <code>!</code> and <code>!?</code>, so messages stand in a chain of <code>|&gt;</code></b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>trait</code> and <code>impl</code></b><p>Functions that many types have, called as <code>Shape.area(x)</code>, in PL Studio, the spec and here</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>protocol</code></b><p>One address type for every server that accepts the same messages, in PL Studio, the spec and here</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>tcp</code></b><p><code>Listener</code>, <code>Socket</code> and <code>tcp.connect</code>, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>The library has to be imported, in PL Studio, the spec and here</b><p>Editors add what is missing: a code action, all at once, or with a completion</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>actors.as(who, Guest)</code></b><p>An <code>Option</code> of the address with its kind</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>files.read</code> and <code>files.lines</code>, which take a path</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Tasks</b><p><code>tasks.async</code>, <code>await</code> and <code>map</code>, after those of Elixir. 300,000 of them take 0.7 s</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>WebSocket</b><p><code>http.websocket(start)</code> as the answer to a request. <code>WebSocket</code> is a server like <code>Socket</code>, and <code>rt/websocket.rs</code> knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Formatter</b><p><code>swarm format</code>, <code>--check</code>, <code>-</code> for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Language server</b><p>What a call takes while its arguments are typed, and a comment for every name of the library. Completion of <code>module.</code> works in files that are broken elsewhere</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>HTTP server</b><p><code>http.serve(port, route)</code> and <code>HttpServer</code>, one function from <code>Request</code> to <code>Response</code>. HTTP/1.1 with open connections, chunks, limits and timeouts. About 32,000 requests per second on one core, shared with the program that asked</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>Bytes</code></b><p>Data that is no text, as <code>b"..."</code>, with a module of its own. Files, <code>tcp</code> and the bodies of HTTP use it</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>A name for the whole value next to its pattern</b><p><code>Request(path:, ..) as request</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>HTTP follows RFC 9110 and RFC 9112 for what it does</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b><code>bench/http/run.py</code> compares the HTTP server with <code>net/http</code> of Go, <code>axum</code> of Rust and <code>Plug</code> on <code>Bandit</code> of Elixir, and <code>bench/report.py</code> makes <code>report.html</code> of the results and of this file</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Actors that are gone leave nothing behind</b><p>A web server lost 48 bytes with every request</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Connections without a thread of their own</b><p>A request takes two calls to the system. New connections take half the time of before, and requests over 1,000 connections a fifth to a third less</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>What is printed is there within 0.2 ms, also while the program computes. With one thread it came only when nobody had work</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>The compiler to Go removed (<code>19734e9</code>)</b><p>What is left in Go is in <code>bench</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Several threads</b><p>Actors move freely between cores, <code>--threads=N</code></p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Stacks no longer take 2 MB each (huge pages are off for them)</b></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Small actors</b><p>Idle servers have no stack, heaps start empty, stacks start small and grow</p></div></li><li class="done"><span class="box"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg></span><div><b>Recursion that builds a list or a text takes no stack</b></div></li></ul>
 </main>
 </html>

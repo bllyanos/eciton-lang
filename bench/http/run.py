@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compares the HTTP server of swarm with net/http of Go. Needs `swarm`, `go` and `bombardier`.
+"""Compares the HTTP server of swarm with net/http of Go, with axum, which is Rust, and with
+Plug on Bandit, which is Elixir. Needs `swarm`, `go`, `cargo`, `mix` and `bombardier`.
 
     bench/http/run.py                                     one thread each, on whatever core is free
     bench/http/run.py --threads 4 --server-cpus 0-3 --client-cpus 4-7
@@ -10,7 +11,7 @@
 If both sides share a core, requests per second say how fast server and client are together.
 The time the server spends on each request (us/req) does not depend on the client.
 """
-import argparse, csv, datetime, json, os, signal, socket, statistics, subprocess, tempfile, time
+import argparse, csv, datetime, glob, json, os, signal, socket, statistics, subprocess, tempfile, time, urllib.request
 
 here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
@@ -40,10 +41,21 @@ on = lambda cpus: ['taskset', '-c', cpus] if cpus else []
 folder = tempfile.mkdtemp()
 built, asker = f'{folder}/server', f'{folder}/load'
 subprocess.run(['go', 'build', '-o', built, '.'], cwd=f'{here}/go', check=True)
+subprocess.run(['cargo', 'build', '--release', '--quiet'], cwd=f'{here}/axum', check=True)
+about = "IO.puts(:code.lib_dir(:elixir)); IO.puts(:erlang.system_info(:otp_release)); IO.puts(:erlang.system_info(:emu_flavor))"
+elixir, otp, flavor = subprocess.run(['elixir', '-e', about], capture_output=True, text=True, check=True).stdout.split()
+if flavor != 'jit': raise SystemExit('this Erlang was built without its JIT, so Elixir would look slower than it is. Put another one first in PATH')
+plug = f'{here}/plug/_build/otp-{otp}'
+subprocess.run('mix deps.get --only prod && mix compile', shell=True, cwd=f'{here}/plug', env={**os.environ, 'MIX_ENV': 'prod', 'MIX_BUILD_PATH': plug}, check=True, stdout=subprocess.DEVNULL)
+# Its threads would look for work for a while before they sleep, which counts as work here.
+sleepy = [w for kind in ('', 'dcpu', 'dio') for w in (f'+sbwt{kind}', 'none')]
+beam = ['erl', '-noshell', '+S', f'{a.threads}:{a.threads}', *sleepy, '-pa', *glob.glob(f'{plug}/lib/*/ebin'), *glob.glob(f'{elixir}/../*/ebin'), '-eval', '{ok, _} = application:ensure_all_started(plug_server)']
 if a.ramp: subprocess.run(['go', 'build', '-o', asker, '.'], cwd=f'{here}/load', check=True)
 SERVERS = {
     'swarm': (18201, ['swarm', 'run', f'--threads={a.threads}', f'{here}/server.swr'], {}),
     'go': (18202, [built], {'GOMAXPROCS': str(a.threads)}),
+    'plug': (18204, beam, {}),
+    'axum': (18203, [f'{here}/axum/target/release/axum-server'], {'THREADS': str(a.threads)}),
 }
 TICK = os.sysconf('SC_CLK_TCK')
 
@@ -65,7 +77,9 @@ def load(port, args, *much):
     *flags, path = args
     out = subprocess.run([*on(a.client_cpus), 'bombardier', *much, '-l', '-t', '10s', '-p', 'r', '-o', 'json', *flags, f'http://127.0.0.1:{port}{path}'],
                          check=True, capture_output=True, text=True).stdout
-    return json.loads(out)['result']
+    r = json.loads(out)['result']
+    if not r['req2xx']: raise SystemExit(f'port {port} refuses {path}: {r}')
+    return r
 
 
 class Server:
@@ -75,7 +89,7 @@ class Server:
     def __enter__(self):
         port, command, env = SERVERS[self.name]
         self.p = subprocess.Popen([*on(a.server_cpus), *command], env={**os.environ, **env}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(200):
+        for _ in range(500):
             try: socket.create_connection(('127.0.0.1', port)).close(); break
             except OSError: time.sleep(0.02)
         return port, self.p.pid
@@ -120,6 +134,22 @@ def save(file, head, rows):
         w = csv.writer(f, lineterminator='\n')
         if new: w.writerow(['date', 'commit', 'threads', *head])
         w.writerows([datetime.datetime.now().isoformat(' ', 'minutes'), commit, a.threads, *r] for r in rows)
+
+
+def compare():
+    """Every server has to give the same answers, or the numbers mean nothing."""
+    def answer(port, path, body=None):
+        with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}{path}', data=body, headers={'content-type': ''})) as r:
+            text = r.read().decode()
+            return r.status, r.headers['content-type'].split(';')[0], json.loads(text) if path != '/' else text
+    want = [(200, 'text/plain', 'hello'), (200, 'application/json', {'name': 'ada', 'age': 3}), (200, 'application/json', json.loads(BODY))]
+    for name in SERVERS:
+        with Server(name) as (port, _):
+            got = [answer(port, '/'), answer(port, '/users/ada'), answer(port, '/echo', BODY.encode())]
+            if got != want: raise SystemExit(f'{name} answers something else: {got}')
+
+
+compare()
 
 
 def ramp():

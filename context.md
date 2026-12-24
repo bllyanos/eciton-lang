@@ -37,11 +37,11 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `Bytes`: data that is no text, as `b"..."`, with a module of its own. Files, `tcp` and the bodies of HTTP use it
 - [x] A name for the whole value next to its pattern: `Request(path:, ..) as request`
 - [x] HTTP follows RFC 9110 and RFC 9112 for what it does
-- [x] `bench/http/run.py` compares the HTTP server with `net/http` of Go, and `bench/report.py` makes `report.html` of the results and of this file
+- [x] `bench/http/run.py` compares the HTTP server with `net/http` of Go, `axum` of Rust and `Plug` on `Bandit` of Elixir, and `bench/report.py` makes `report.html` of the results and of this file
 - [x] Actors that are gone leave nothing behind. A web server lost 48 bytes with every request
 - [x] Connections without a thread of their own: a request takes two calls to the system. New connections take half the time of before, and requests over 1,000 connections a fifth to a third less
 - [x] What is printed is there within 0.2 ms, also while the program computes. With one thread it came only when nobody had work
-- [x] The compiler to Go removed (`19734e9`). What is left in Go is the server to compare with, in `bench/http/go`
+- [x] The compiler to Go removed (`19734e9`). What is left in Go is in `bench`
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
@@ -58,6 +58,8 @@ To choose from:
 - [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
 - [ ] TLS for `http` and `tcp`, probably with the crate `rustls`
 - [ ] HTTP/2 (RFC 9113)
+- [ ] Give memory back to the system when a server gets quiet. After 1,000 connections it uses 2 MB but holds 16, and `malloc_trim` brings that to 11. Programs in Rust with the same allocator hold on to it too, and only Go lets go by itself
+- [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
@@ -106,7 +108,7 @@ To choose from:
 - **The HTTP server stops at the protocol.** Reading requests safely belongs into the library, as everybody gets it wrong in another way. Routes are patterns of a function. Sessions, templates and the like are for packages.
 - **What comes from outside is `Bytes`**: the body of a request or response and what a TCP connection receives. `strings.from_bytes` makes a text of it and gives a `Result`, so nothing that is no text gets lost silently. Bytes are a view, like lists: a piece costs nothing, and a text shares its memory with its bytes.
 - **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
-- **The color of swarm is sage green** (`#64906c`, on dark `#a3c4a4`). In charts Go has its own light blue.
+- **The color of swarm is sage green** (`#64906c`, on dark `#a3c4a4`). In charts Go has its own light blue, Elixir purple and Rust orange.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value in the same block.
 

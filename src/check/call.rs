@@ -319,7 +319,8 @@ impl Checker {
         if !syntax::is_upper(name) {
             return self.report(loc, format!("write the message to {own} where it is sent, so it can be checked. {all}"));
         }
-        let found = actor.handlers.all().iter().enumerate().find(|(_, h)| !h.is_news && h.func.name == name);
+        let is_own = self.m.is_library && name != "Down";
+        let found = actor.handlers.all().iter().enumerate().find(|(_, h)| (!h.is_news || is_own) && h.func.name == name);
         let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
         self.mark(message.loc, name, Thing::Handler(*h));
         if h.is_call && !waits { return self.report(loc, format!("{name} is a call: wait for its reply with `{}`", if gives { "actors.call" } else { "!?" })) }

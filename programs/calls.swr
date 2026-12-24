@@ -36,10 +36,10 @@ end
 fn main() do
   sum = spawn Sum(0)
   sum
-  |> both
-  |> actors.cast(Add(3))
-  |> actors.call(Total())
-  |> io.print
+    |> both
+    |> actors.cast(Add(3))
+    |> actors.call(Total())
+    |> io.print
   actors.cast(sum, Add(4))
   quiet(sum)
   io.print(actors.call(sum, Total(), 500), half(sum))

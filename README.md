@@ -63,9 +63,9 @@ the middle of a chain, and be taken out again without changing anything:
 
 ```swarm
 [3, 1, 2]
-|> io.inspect("before")    # before: [3, 1, 2]
-|> lists.sort
-|> io.inspect("after")     # after: [1, 2, 3]
+  |> io.inspect("before")    # before: [3, 1, 2]
+  |> lists.sort
+  |> io.inspect("after")     # after: [1, 2, 3]
 
 io.inspect(tower)          # Tower(dmg: 150, hp: 920)
 ```
@@ -175,6 +175,7 @@ fn main(), do: http.serve(8080, answer)
 - A `Request` has `method`, `path`, `query`, `headers`, `body` and `peer`. A `Response` has `status`, `headers` and `body`.
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with` changes it.
 - `child HttpServer(8080, answer)` puts it under a supervisor. It accepts `call Port()` and `cast Close()`.
+- `http.websocket(socket -> spawn Guest(socket))` goes on as a WebSocket. See below.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not notice.
 - It speaks HTTP/1.1 and 1.0: connections stay open, several requests can come at once, and bodies can come in chunks.
 - Headers can have 64 KB and a body 10 MB. Whoever is silent for a minute is cut off.
@@ -182,6 +183,26 @@ fn main(), do: http.serve(8080, answer)
 - TLS, compression and HTTP/2 are for a proxy in front, like Caddy or nginx.
 
 `examples/web.swr` is a small service with JSON.
+
+A WebSocket is another answer to a request, at the same port. Every connection gets a server
+of the program, which hears `Received` and sends with `Send`:
+
+```swarm
+server Guest(socket: Address[WebSocket]) do
+  cast Received(text: String), do: socket |> actors.cast(Send("You said #{text}"))
+end
+
+fn answer(request: Request) Response
+fn answer(Request(path: ["chat"], ..)), do: http.websocket(socket -> spawn Guest(socket))
+fn answer(_), do: http.status(404)
+```
+
+- `cast Close()` ends it, and so does the end of `Guest`: a crash is told as code 1011. If the other side goes, `Guest` ends too, unless it has `cast Down(who, reason)`.
+- `Received` always has a whole text, of up to 10 MB. Binary messages are refused, as there is no type for bytes yet.
+- A `ping` every 30 seconds keeps proxies from closing it. Whoever is gone is noticed after a minute or so.
+- Every page in the world may connect. If cookies matter, compare `origin` in the headers before the answer.
+
+`examples/chat.swr` is a chat with a page to try it.
 
 ### JSON and YAML
 

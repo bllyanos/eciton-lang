@@ -23,12 +23,12 @@ end
 
 fn main() do
   1..100_000
-  |> lists.map(_ -> spawn Account())
-  |> lists.map(account -> account
-    |> actors.cast(Record(Deposit(amount: 100)))
-    |> actors.cast(Record(Withdraw(amount: 30)))
-    |> actors.cast(Record(Withdraw(amount: 500))))
-  |> lists.map(account -> account |> actors.call(Balance()))
-  |> lists.sum
-  |> io.print
+    |> lists.map(_ -> spawn Account())
+    |> lists.map(account -> account
+      |> actors.cast(Record(Deposit(amount: 100)))
+      |> actors.cast(Record(Withdraw(amount: 30)))
+      |> actors.cast(Record(Withdraw(amount: 500))))
+    |> lists.map(account -> account |> actors.call(Balance()))
+    |> lists.sum
+    |> io.print
 end

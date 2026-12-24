@@ -27,6 +27,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
 - [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
 - [x] The library has to be imported, in PL Studio, the spec and here. Editors add what is missing: a code action, all at once, or with a completion
+- [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is a server like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
 - [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
 - [x] Language server: what a call takes while its arguments are typed, and a comment for every name of the library. Completion of `module.` works in files that are broken elsewhere
 - [x] HTTP server: `http.serve(port, answer)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 30,000 requests per second on one core, shared with the program that asked
@@ -36,14 +37,14 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-72 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+77 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
 
 - [ ] `Bytes`: data that is no text, for files, `tcp` and HTTP. Pictures and uploads need it
-- [ ] HTTP: answers in pieces (server-sent events), WebSocket, sending more than a GET
+- [ ] HTTP: answers in pieces (server-sent events), sending more than a GET
 - [ ] `tcp`: whole lines instead of pieces, bytes that are no text, TLS, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
 - [ ] Reading JSON right into a type of the program, like `user: Result[User, String] = json.read(text)`

@@ -502,7 +502,8 @@ impl Checker {
         let mut handlers: Vec<Ref<Handler>> = vec![];
         for h in &s.handlers {
             let is_down = h.f.name == "Down";
-            let is_news = is_down || self.m.is_library && h.f.name == "Ready";
+            // The servers of the library keep to themselves how they work inside.
+            let is_news = is_down || self.m.is_library && ["Ready", "Look"].contains(&h.f.name);
             let func = if is_down {
                 if h.is_call || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
                     self.report(h.f.loc, "news about an actor arrive as `cast Down(who, reason)`, without types");

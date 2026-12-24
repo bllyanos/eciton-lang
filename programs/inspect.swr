@@ -24,11 +24,11 @@ fn main() do
   io.inspect("a \"quoted\" text")
   io.print("a plain text")
   [3, 1, 2]
-  |> io.inspect("before")
-  |> lists.sort
-  |> io.inspect("after")
-  |> lists.map(twice)
-  |> io.inspect
+    |> io.inspect("before")
+    |> lists.sort
+    |> io.inspect("after")
+    |> lists.map(twice)
+    |> io.inspect
   hero = Hero(dmg: 1, hp: 2, attributes: Attributes(strength: 20, title: "the brave"))
   io.inspect(hero)
   io.inspect([hero, tower, Gone, hero], "units")

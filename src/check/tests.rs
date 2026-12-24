@@ -86,6 +86,7 @@ fn finds_mistakes() {
         ("spawn Listener(0, 1)", "`start` in `Listener` expects fn(Address[Socket]) Address[Connection], got Int"),
         ("spawn Socket(1, _ -> panic(\"no\"))", "`handle` in `Socket` expects Handle, got Int"),
         ("x = spawn Listener(0, s -> panic(\"no\"))\n x ! Ready()", "Listener does not accept Ready. It accepts Port, Close"),
+        ("s = http.websocket(w -> do\n w ! Look()\n panic(\"no\")\n end)\n io.print(s.status)", "WebSocket does not accept Look. It accepts Send, Close, Peer"),
         ("tcp.listen(80)", "`listen` is private to module `tcp`"),
         ("for _ in 1..2 do\n defer break\n end", "`break` only works inside a loop"),
     ];

@@ -1,0 +1,46 @@
+# WebSockets that give back what they get. tests/run.rs talks to them.
+
+import http
+import io
+import time
+
+# Hears about the end, and says so.
+server Echo(socket: Address[WebSocket]) do
+  cast Received(text: String) do
+    match text do
+      "crash" -> panic("asked to")
+      "leave" -> stop
+      "close" -> do
+        socket ! Send("bye")
+        socket ! Close()
+        socket ! Send("too late")
+      end
+      _ -> socket ! Send(text)
+    end
+  end
+
+  cast Down(_, reason) do
+    io.print("the socket is gone:", reason)
+    stop
+  end
+end
+
+# Has no `Down`, so it ends along with its socket.
+server Quiet(socket: Address[WebSocket]) do
+  cast Received(text: String), do: socket ! Send("quiet #{text}")
+end
+
+fn answer(request: Request) Response
+fn answer(Request(path: ["echo"], ..)), do: http.websocket(socket -> spawn Echo(socket))
+fn answer(Request(path: ["quiet"], ..)) do
+  http.websocket(socket -> spawn Quiet(socket)) with (headers: [("sec-websocket-protocol", "calm")])
+end
+
+fn answer(Request(path: ["never"], ..)), do: http.websocket(_ -> panic("no server"))
+fn answer(_), do: http.text("page")
+
+fn main() do
+  running = spawn HttpServer(0, answer)
+  io.print(running !? Port())
+  time.sleep(time.infinity)
+end

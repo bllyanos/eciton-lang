@@ -12,7 +12,7 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{http, net, text, world};
+use crate::rt::{http, net, text, websocket, world};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -289,6 +289,7 @@ struct Connection {
     writes: bool, // to be woken, when there is room to write
     rest: Vec<u8>, // the start of a letter
     http: Option<Box<http::Reader>>,
+    socket: Option<Box<websocket::Reader>>,
 }
 
 struct World {
@@ -887,7 +888,7 @@ pub fn dial(host: &str, port: i64) -> Result<RawFd, String> {
 pub fn own_connection(fd: RawFd) {
     let mine = me();
     mine.connections.push(fd);
-    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, rest: vec![], http: None }));
+    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, rest: vec![], http: None, socket: None }));
     net::ask(fd, true, false, false);
 }
 
@@ -998,6 +999,85 @@ pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &s
 
 pub fn is_stale(fd: RawFd) -> bool {
     with_http(fd, |r| r.is_stale())
+}
+
+/// Makes a connection a WebSocket, if the last request asked for that. If not, this is
+/// the answer to it. Whoever takes it from here has to `take_over`.
+pub fn upgrade(fd: RawFd, headers: &[(&str, &str)]) -> bool {
+    let Some((hello, came)) = with_http(fd, |r| r.upgrade(headers)) else {
+        let more = [("upgrade", "websocket"), ("sec-websocket-version", "13")];
+        if !write_response(fd, 426, &more, "this address speaks WebSocket") { hang_up() }
+        return false;
+    };
+    if write_all(fd, &hello).is_err() { hang_up() }
+    let reader = Box::new(websocket::Reader::new(came, websocket::MOST));
+    locked(|w| {
+        let c = w.connections.get_mut(&fd).unwrap();
+        (c.http, c.socket) = (None, Some(reader));
+    });
+    me().connections.retain(|c| *c != fd);
+    true
+}
+
+pub fn take_over(fd: RawFd) {
+    let mine = me();
+    mine.connections.push(fd);
+    locked(|w| w.connections.get_mut(&fd).unwrap().actor = mine.id);
+}
+
+fn with_socket<T>(fd: RawFd, f: impl FnOnce(&mut websocket::Reader) -> T) -> T {
+    let mut reader = locked(|w| w.connections.get_mut(&fd).unwrap().socket.take().unwrap());
+    let out = f(&mut reader);
+    locked(|w| w.connections.get_mut(&fd).unwrap().socket = Some(reader));
+    out
+}
+
+/// The next text of a WebSocket. None if it is not there yet, and at the end the actor
+/// ends too.
+pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
+    use websocket::News::*;
+    let send = |data: &[u8]| if let Err(e) = write_all(fd, data) { leave(owner, net::reason(&e)) };
+    loop {
+        match with_socket(fd, |r| r.next()) {
+            Some(Text(text)) => return Some(text),
+            Some(Reply(data)) => {
+                send(&data);
+                continue;
+            }
+            Some(Goodbye(data)) => {
+                send(&data);
+                leave(owner, "normal".into())
+            }
+            // Closed at once, this could be lost with what was not read yet.
+            Some(Mistake(data)) => {
+                send(&data);
+                net::say_end(fd);
+            }
+            None => {}
+        }
+        match net::read(fd) {
+            Ok(net::Read::Later) => return None,
+            Ok(net::Read::Some(data)) => with_socket(fd, |r| r.add(&data)),
+            Ok(net::Read::End) => leave(owner, "normal".into()),
+            Err(e) => leave(owner, net::reason(&e)),
+        }
+    }
+}
+
+/// Sends something over a WebSocket. After the last word nothing goes out any more.
+pub fn write_socket(fd: RawFd, data: &[u8], owner: i64, is_last: bool) {
+    if with_socket(fd, |r| {
+        let was_over = r.is_over;
+        r.is_over |= is_last;
+        was_over
+    }) { return }
+    if let Err(e) = write_all(fd, data) { leave(owner, net::reason(&e)) }
+    if is_last { net::say_end(fd) }
+}
+
+/// Whether this side is done, and only waits for the other one.
+pub fn is_done(fd: RawFd) -> bool {
+    with_socket(fd, |r| r.is_over)
 }
 
 /// The receiver of the next message says when it is done with it.

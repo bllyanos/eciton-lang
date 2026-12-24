@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{data, http, json, list, map, net, text, world, yaml};
+use crate::rt::{data, http, json, list, map, net, text, websocket, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -558,11 +558,12 @@ library! {
             crash(format!("cannot fetch {s}: it has to start with http:// or https://"))
         }
         let page = or_crash(actors::fetch(s));
-        let w = make(4, r, 0);
+        let w = make(5, r, 0);
         set(w, 0, page.status);
         set(w, 1, pairs(&page.headers, shapes(r as usize)[0].fields[1].1));
         set(w, 2, text::make(&page.body));
         set(w, 3, text::make(&page.url));
+        set(w, 4, option(None, 0));
         w
     }
     "http_phrase" (status, _, _, _, _) { text::make(u16::try_from(status).map_or("", http::phrase)) }
@@ -592,6 +593,13 @@ library! {
         0
     }
     "http_is_stale" (fd, _, _, _, _) { actors::is_stale(fd as i32) as i64 }
+    "http_upgrade" (fd, response, _, _, _) { actors::upgrade(fd as i32, &headers_of(response)) as i64 }
+    "http_take_over" (fd, _, _, _, _) { actors::take_over(fd as i32); 0 }
+    "http_hear" (fd, owner, _, r, _) { option(actors::read_socket(fd as i32, owner).map(|s| text::make(&s)), r) }
+    "http_send" (fd, s, owner, _, _) { actors::write_socket(fd as i32, &websocket::text(text::str(s)), owner, false); 0 }
+    "http_ping" (fd, owner, _, _, _) { actors::write_socket(fd as i32, &websocket::ping(), owner, false); 0 }
+    "http_close" (fd, code, owner, _, _) { actors::write_socket(fd as i32, &websocket::close(code as u16, ""), owner, true); 0 }
+    "http_is_over" (fd, _, _, _, _) { actors::is_done(fd as i32) as i64 }
     "tcp_bind" (port, _, _, _, _) { or_crash(net::bind(port)) as i64 }
     "tcp_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32).map(i64::from), r) }
     "tcp_dial" (host, port, _, r, _) { result(actors::dial(text::str(host), port).map(i64::from), r) }

@@ -14,11 +14,19 @@ pub struct Request do
 end
 
 ## The answer. `url` is where a page was found in the end, and only `http.get` sets it.
+## `socket` is what `http.websocket` sets.
 pub struct Response do
   status: Int = 200
   headers: List[(String, String)] = []
   body: String = ""
   url: String = ""
+  socket: Option[fn(Address[WebSocket]) Address[Receiver]] = None
+end
+
+## A program has a server for each WebSocket, and it accepts what comes in. Every text
+## arrives as a whole.
+pub protocol Receiver do
+  cast Received(text: String)
 end
 
 extern fn fetch(url: String) Response
@@ -46,14 +54,21 @@ pub fn status(code: Int) Response, do: Response(status: code, body: phrase(code)
 ## Sends the browser to another address.
 pub fn redirect(to: String) Response, do: Response(status: 303, headers: [("location", to)])
 
+## Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the
+## server that gets them. A browser lets every page in the world connect, cookies
+## included: where that matters, look at `origin` in the headers of the request first.
+pub fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response do
+  Response(socket: Some(start))
+end
+
 ## Text as it can stand in HTML.
 pub fn escape(text: String) String do
   text
-  |> strings.replace("&", "&amp;")
-  |> strings.replace("<", "&lt;")
-  |> strings.replace(">", "&gt;")
-  |> strings.replace("\"", "&quot;")
-  |> strings.replace("'", "&#39;")
+    |> strings.replace("&", "&amp;")
+    |> strings.replace("<", "&lt;")
+    |> strings.replace(">", "&gt;")
+    |> strings.replace("\"", "&quot;")
+    |> strings.replace("'", "&#39;")
 end
 
 ## Answers requests at a port, for as long as the program runs.
@@ -75,6 +90,17 @@ extern fn read(handle: Int) Option[Request]
 extern fn check(response: Response)
 extern fn write(handle: Int, response: Response)
 extern fn is_stale(handle: Int) Bool
+extern fn upgrade(handle: Int, response: Response) Bool
+extern fn take_over(handle: Int)
+extern fn hear(handle: Int, owner: Address) Option[String]
+extern fn send(handle: Int, text: String, owner: Address)
+extern fn ping(handle: Int, owner: Address)
+extern fn close(handle: Int, code: Int, owner: Address)
+extern fn is_over(handle: Int) Bool
+extern fn peer(handle: Int) String
+extern fn with_receipt()
+extern fn tell_end(owner: Address)
+extern fn leave(owner: Address)
 
 # Nobody else can make one, so only this module starts a connection.
 struct Line do
@@ -108,7 +134,15 @@ server HttpConnection(line: Line, answer: fn(Request) Response) do
   end
 
   cast Answer(response: Response) do
-    write(line.number, response)
+    match response.socket do
+      None -> write(line.number, response)
+      Some(start) -> do
+        if upgrade(line.number, response) do
+          spawn WebSocket(line, start)
+          stop
+        end
+      end
+    end
     # The next request may be here already.
     next worker = go_on(line.number, answer, self)
   end
@@ -126,6 +160,60 @@ server HttpConnection(line: Line, answer: fn(Request) Response) do
     end
     self |> actors.cast(Look(), 30_000)
   end
+end
+
+## A connection where both sides send texts whenever they like. It ends when the other
+## side closes it, and when the server of the program ends. That server ends along with
+## it, unless it has `cast Down(who, reason)`: then it hears about it, and has to `stop`
+## by itself. The reason is "normal" if nothing went wrong.
+pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]) do
+  state owner: Address[Receiver] = take_socket(line.number, start, self)
+  state is_waiting: Bool = false
+
+  ## Sends a text. Whoever sends faster than the other side reads has to wait.
+  cast Send(text: String), do: send(line.number, text, owner)
+
+  ## Closes the connection, after everything that was sent before.
+  cast Close(), do: close(line.number, 1000, owner)
+
+  ## The other side, like `127.0.0.1:50312`.
+  call Peer() String, do: peer(line.number)
+
+  # There may be something to read, or the owner is done with what it got.
+  cast Ready() do
+    match hear(line.number, owner) do
+      Some(text) -> do
+        with_receipt()
+        owner ! Received(text)
+      end
+      None -> await(line.number)
+    end
+  end
+
+  cast Down(_, reason) do
+    close(line.number, if reason == "normal" do 1000 else 1011 end, owner)
+  end
+
+  # Proxies cut off who is silent, and only what is sent shows that nobody is there.
+  cast Look() do
+    if is_waiting do
+      leave(owner)
+    end
+    next is_waiting = is_over(line.number)
+    ping(line.number, owner)
+    self |> actors.cast(Look(), 30_000)
+  end
+end
+
+fn take_socket(number: Int, start: fn(Address[WebSocket]) Address[Receiver], me: Address[WebSocket]) Address[Receiver] do
+  take_over(number)
+  owner = start(me)
+  monitor owner
+  tell_end(owner)
+  # Something may have come along with the request.
+  me |> actors.cast(Ready())
+  me |> actors.cast(Look(), 30_000)
+  owner
 end
 
 fn listen(port: Int) Line do

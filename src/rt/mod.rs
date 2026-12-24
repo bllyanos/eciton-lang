@@ -14,5 +14,6 @@ mod net;
 mod stack;
 pub mod text;
 pub mod values;
+mod websocket;
 mod world;
 mod yaml;

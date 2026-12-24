@@ -210,3 +210,49 @@ fn formats_files() {
     assert_eq!(run(&["--check", "a.swr", "b.swr"]), (0, "0 of 2 files need formatting\n".into()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The client is written here, as a program cannot send bytes that are no text.
+#[test]
+fn websocket() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/websocket.swr"])
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut port = String::new();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    out.read_line(&mut port).unwrap();
+    let frame = |first: u8, data: &[u8]| {
+        let mut all = vec![first, 0x80 | data.len() as u8, 9, 8, 7, 6];
+        all.extend(data.iter().enumerate().map(|(i, b)| b ^ [9, 8, 7, 6][i % 4]));
+        all
+    };
+    let hello = |path: &str| format!("GET {path} HTTP/1.1\r\nhost: h\r\nconnection: keep-alive, Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+    // Sends all of it at once, and reads until the other side is done.
+    let ask = |path: &str, all: &[Vec<u8>]| {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port.trim().parse::<u16>().unwrap())).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+        s.write_all(&[hello(path).into_bytes(), all.concat()].concat()).unwrap();
+        let mut got = vec![];
+        s.read_to_end(&mut got).unwrap();
+        let end = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        (String::from_utf8(got[..end].to_vec()).unwrap(), got[end..].to_vec())
+    };
+    let bye = || frame(0x88, b"\x03\xe8");
+    let (head, got) = ask("/echo", &[frame(0x81, b"hi"), frame(0x89, b"?"), frame(0x01, b"a"), frame(0x80, b"b"), bye()]);
+    assert_eq!(head, "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n");
+    // The pong can overtake an answer, as another actor thinks about that.
+    let has = |what: &[u8]| got.windows(what.len()).any(|w| w == what);
+    assert!(has(b"\x8a\x01?") && got.ends_with(b"\x88\x02\x03\xe8"), "{got:?}");
+    let (head, got) = ask("/quiet", &[frame(0x81, b"a"), frame(0x82, b"a")]);
+    assert!(head.contains("\r\nsec-websocket-protocol: calm\r\n"));
+    assert!(got.windows(4).any(|w| w == b"\x03\xebon"), "only texts: {got:?}");
+    // The program closes, stops and crashes.
+    assert_eq!(ask("/echo", &[frame(0x81, b"close")]).1, b"\x81\x03bye\x88\x02\x03\xe8");
+    assert_eq!(ask("/echo", &[frame(0x81, b"leave")]).1, b"\x88\x02\x03\xe8");
+    assert_eq!(ask("/echo", &[frame(0x81, b"crash")]).1, b"\x88\x02\x03\xf3");
+    assert_eq!(ask("/never", &[]).1, b"");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let mut rest = String::new();
+    out.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "the socket is gone: normal\n".repeat(2));
+}

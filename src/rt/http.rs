@@ -2,6 +2,7 @@
 //! purpose. What two programs could read in two ways, like a length that is said twice,
 //! lets somebody hide a request in another one, so it is refused.
 
+use crate::rt::websocket;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MOST_BODY: usize = 10_000_000;
@@ -47,6 +48,7 @@ pub struct Reader {
     greets: bool, // it waits for a word before it sends the body
     is_head: bool, // the answer has no body
     stays: bool,
+    key: Option<String>, // it wants to go on as a WebSocket
     has_news: bool,
     checks: u32, // how often somebody looked since this request began
     pub is_over: bool,
@@ -107,7 +109,7 @@ impl Reader {
     /// Bodies may have at most so many bytes.
     pub fn new(most: usize) -> Self {
         Reader {
-            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], most, greets: false, is_head: false, stays: true,
+            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], most, greets: false, is_head: false, stays: true, key: None,
             has_news: true, checks: 0, is_over: false,
         }
     }
@@ -255,6 +257,8 @@ impl Reader {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let (path, query) = (if path == "*" { vec![] } else { path_of(path)? }, query_of(query)?);
 
+        let wants_socket = !is_old && method == "GET" && says("upgrade", "websocket") && says("connection", "upgrade") && header("sec-websocket-version") == Some("13");
+        self.key = header("sec-websocket-key").filter(|k| wants_socket && websocket::is_key(k)).map(String::from);
         self.greets = !is_old && says("expect", "100-continue") && !matches!(stage, Stage::Body(0));
         self.stays = if is_old { says("connection", "keep-alive") } else { !says("connection", "close") };
         self.head = Some(Request { method: method.into(), path, query, headers, body: String::new() });
@@ -285,6 +289,19 @@ impl Reader {
         out += if self.is_over { "connection: close\r\n\r\n" } else { "connection: keep-alive\r\n\r\n" };
         if has_body && !self.is_head { out += body }
         out.into_bytes()
+    }
+
+    /// Says that the connection goes on as a WebSocket, if the last request asked for that,
+    /// and gives what came behind it.
+    pub fn upgrade(&mut self, headers: &[(&str, &str)]) -> Option<(Vec<u8>, Vec<u8>)> {
+        let key = self.key.take().filter(|_| !self.is_over)?;
+        let mut out = format!("HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: {}\r\n", websocket::accept(&key));
+        for (name, value) in headers {
+            let is_said = ["upgrade", "sec-websocket-accept", "sec-websocket-extensions"].iter().any(|n| name.eq_ignore_ascii_case(n));
+            if !is_own(name) && !is_said { out += &format!("{name}: {value}\r\n") }
+        }
+        out += "\r\n";
+        Some((out.into_bytes(), std::mem::take(&mut self.came)))
     }
 
     /// Somebody looks now and then. Whether this connection only takes up room: it is
@@ -318,7 +335,7 @@ pub fn phrase(status: u16) -> &'static str {
         301 => "Moved Permanently", 302 => "Found", 303 => "See Other", 304 => "Not Modified", 307 => "Temporary Redirect", 308 => "Permanent Redirect",
         400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 406 => "Not Acceptable",
         408 => "Request Timeout", 409 => "Conflict", 410 => "Gone", 412 => "Precondition Failed", 413 => "Content Too Large", 415 => "Unsupported Media Type",
-        418 => "I'm a teapot", 422 => "Unprocessable Content", 429 => "Too Many Requests", 431 => "Request Header Fields Too Large",
+        418 => "I'm a teapot", 422 => "Unprocessable Content", 426 => "Upgrade Required", 429 => "Too Many Requests", 431 => "Request Header Fields Too Large",
         500 => "Internal Server Error", 501 => "Not Implemented", 502 => "Bad Gateway", 503 => "Service Unavailable", 504 => "Gateway Timeout",
         505 => "HTTP Version Not Supported",
         _ => "",

@@ -137,9 +137,13 @@ fn write(lines: &[Line]) -> String {
             open[(open.len() - closed).max(1)].outer
         } else {
             let o = open.last_mut().unwrap();
-            let indent = if !goes_on || o.is_fresh { o.inner } else if first.is("|>") { o.at } else { o.at + STEP };
+            let indent = if !goes_on || o.is_fresh { o.inner } else { o.at + STEP };
             // What stands below `=` or `->` is a value of its own, and goes on from there.
-            if !goes_on || o.is_fresh || !leads && (is_short_body || is_last(&["=", "->"])) { o.at = indent }
+            if !goes_on || !leads && (is_short_body || is_last(&["=", "->"])) {
+                o.at = indent;
+            } else if o.is_fresh {
+                o.at = indent - STEP; // it began on the line of the bracket
+            }
             o.is_fresh = false;
             indent
         };

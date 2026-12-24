@@ -20,7 +20,7 @@ fn name_in_rust(module: &str, name: Str) -> Str {
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
         ("http", "as_json") => "json_write",
-        ("http", "bind" | "accept" | "own" | "await" | "port_of") => syntax::keep(format!("tcp_{name}")),
+        ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),
         ("json", "parse") => "json_parse",
         ("json", "from") => "json_from",

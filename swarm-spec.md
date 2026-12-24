@@ -27,7 +27,8 @@ Files end in `.swr`. Generated with PL Studio.
 | Binding keyword | Implicit | The first assignment declares, as in Python. |
 | Mutability | Purely immutable | No reassignment anywhere in the language. |
 | Shadowing: a second value for a name | Anywhere | Also in an inner block, where it is gone at the end. The old value itself never changes. Rust, Elixir, Gleam. |
-| A value nobody uses | A warning | The program still runs. This is how Rust and Elixir notice a name that was hidden by mistake. |
+| A value nobody uses | Does not compile | Strict, also while trying something out. Go, Zig. |
+| When that is meant | A comment: --ignore | At the end of the line, with room for a reason. The name stays what it is. Like eslint-disable-line. |
 | Assignment operator | = | Universal, easy to confuse with ==. |
 | Absence of a value | Option\<T\> | Some / None, unwrapped explicitly. |
 | Typing discipline | Static | Checked before the program runs. |
@@ -396,7 +397,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Values have no methods from the library. A dot stands before a field, or after a module.
 - `|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.
 - `?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.
-- Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.
+- A name nobody uses does not compile, unless its line ends with `# --ignore`. A reason can follow. Parameters may stay unused, and `_` alone is a place for a value nobody needs.
 - The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.
 - The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.
 - Versions that miss a case do not compile, and neither does one that can never run.
@@ -1090,7 +1091,7 @@ doc_comment   = "##" , { any } , newline   (* describes what follows *) ;
 | Beginner Friendliness | 60 / 100 |
 | Compiler Build Complexity (lower is easier) | 91 / 100 |
 
-Closest real-world cousins: Gleam (67%), F# (60%), Elixir (60%), OCaml (59%).
+Closest real-world cousins: Gleam (66%), F# (60%), Elixir (60%), OCaml (58%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.

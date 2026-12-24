@@ -19,7 +19,8 @@
     "varKeyword": "none",
     "mutability": "pure_immutable",
     "rebinding": "shadow",
-    "unusedName": "warn",
+    "unusedName": "error",
+    "unusedMark": "comment",
     "assignOp": "=",
     "nullSafety": "option",
     "typing": "static",
@@ -203,7 +204,11 @@
     },
     "unusedName": {
       "label": "A value nobody uses",
-      "value": "A warning"
+      "value": "Does not compile"
+    },
+    "unusedMark": {
+      "label": "When that is meant",
+      "value": "A comment: --ignore"
     },
     "assignOp": {
       "label": "Assignment operator",
@@ -712,7 +717,7 @@
   "cousins": [
     {
       "name": "Gleam",
-      "similarity": 67
+      "similarity": 66
     },
     {
       "name": "F#",
@@ -724,7 +729,7 @@
     },
     {
       "name": "OCaml",
-      "similarity": 59
+      "similarity": 58
     }
   ],
   "recommendedStack": [
@@ -812,7 +817,7 @@
         "Values have no methods from the library. A dot stands before a field, or after a module.",
         "`|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.",
         "`?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.",
-        "Parameters may stay unused, and so may names that start with `_`. `_` alone is a place for a value nobody needs.",
+        "A name nobody uses does not compile, unless its line ends with `# --ignore`. A reason can follow. Parameters may stay unused, and `_` alone is a place for a value nobody needs.",
         "The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.",
         "The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.",
         "Versions that miss a case do not compile, and neither does one that can never run.",

@@ -173,6 +173,13 @@ impl Module {
         lines.iter().map(|l| l[1..].strip_prefix(' ').unwrap_or(&l[1..])).collect::<Vec<_>>().join("\n")
     }
 
+    /// The same for something that can stand in one line with others, which has none then.
+    pub fn own_comment(&self, loc: Loc) -> String {
+        let line = self.code.split('\n').nth((loc.line as usize).saturating_sub(1)).unwrap_or("");
+        let before: String = line.chars().take((loc.col as usize).saturating_sub(1)).collect();
+        if before.trim_matches(|c: char| c.is_whitespace() || c == '|').is_empty() { self.comment(loc) } else { String::new() }
+    }
+
     /// The lines that start with `##` right above a declaration.
     pub fn comment(&self, loc: Loc) -> String {
         let above: Vec<&str> = self.code.split('\n').take((loc.line as usize).saturating_sub(1)).collect();

@@ -230,6 +230,8 @@ pub enum Kind {
     Text(Str),
     Bytes(&'static [u8]),
     Bool(bool),
+    /// What an annotation says about something: a `Field` or `Shape` of `reflection`, or a type.
+    NoteOf(Box<Expr>, Ref<Annotation>),
     /// (), or infinity if that is its type.
     Nothing,
     Var(Ref<Var>),

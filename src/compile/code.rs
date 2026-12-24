@@ -138,6 +138,7 @@ impl Compiler {
             keeps: a.keeps,
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
         }).collect();
+        library::set_notes(p.notes);
         actors::set_program(actors::Program {
             specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.clone(),
             globals: p.globals, constants: get(constants), invoke: get(invoke), address: p.address, down: p.down,

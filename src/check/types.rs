@@ -86,6 +86,8 @@ pub enum Head {
     Unit,
     File,
     Infinity,
+    /// A type itself, for functions that look at any of them.
+    Type,
     Down,
     List,
     Map,
@@ -156,6 +158,7 @@ pub struct TypeDef {
     pub shapes: Later<Vec<Ref<Shape>>>,
     pub shared: Later<Vec<Ref<Field>>>, // what every shape has
     pub loc: Loc,
+    pub notes_begin: Loc, // or itself
     pub notes: Later<Vec<Note>>,
 }
 
@@ -197,6 +200,7 @@ impl TypeDef {
 
 pub struct Shape {
     pub name: Str,
+    pub begins: Loc,
     pub def: Ref<TypeDef>,
     pub index: usize,
     pub fields: Vec<Ref<Field>>,
@@ -216,6 +220,7 @@ impl Shape {
 
 pub struct Field {
     pub name: Str,
+    pub begins: Loc,
     pub ty: Ty,
     pub node: Option<N>,
     pub notes: Later<Vec<Note>>,
@@ -245,6 +250,7 @@ pub fn built_in(name: &str) -> Option<(Head, usize)> {
         "Bool" => (Head::Bool, 0),
         "Unit" => (Head::Unit, 0),
         "File" => (Head::File, 0),
+        "Type" => (Head::Type, 1),
         "Address" => (Head::Address(None), 1),
         "List" => (Head::List, 1),
         "Option" => (Head::Option, 1),
@@ -471,6 +477,7 @@ impl fmt::Display for Type {
             Head::Unit => "Unit",
             Head::File => "File",
             Head::Infinity => "Infinity",
+            Head::Type => "Type",
             Head::Down => "Down",
             Head::List => "List",
             Head::Map => "Map",

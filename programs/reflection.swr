@@ -1,0 +1,51 @@
+# What a program can find out about its own types.
+
+import io
+import json
+import lists
+import reflection
+
+## How a field is shown in a table.
+annotation Column(name: String, width: Int)
+annotation Hidden
+annotation Title(value: String)
+
+## Somebody who uses this.
+@Title("People")
+struct User do
+  ## What to call them.
+  ## On two lines.
+  @json.Name("user_name")
+  @Column("Name", 20)
+  name: String
+  age: Int = 42
+  @Hidden
+  password: Option[String]
+end
+
+type Form =
+  | Dot
+  ## Goes round.
+  | Circle(radius: Float)
+  | Rect(width: Int, height: Int)
+
+struct Pair[A] do
+  first: A
+end
+
+fn count[A](of: Type[A]) Int, do: lists.length(reflection.fields(of))
+
+fn main() do
+  io.print(reflection.name(User), "/", reflection.docs(User), "/", reflection.note(User, Title), reflection.note(User, Hidden))
+  for field in reflection.fields(User) do
+    io.print(field)
+    io.print(reflection.note(field, Column), reflection.note(field, json.Name), reflection.note(field, Hidden))
+  end
+  for shape in reflection.shapes(Form) do
+    io.print(shape.name, shape.docs, lists.map(shape.fields, f -> "#{f.name}: #{f.kind}"))
+  end
+  io.print(count(User))
+  io.print(reflection.build(User, {"name": Text("ada"), "age": Whole(3)}))
+  io.print(reflection.build(User, {"name": Text("ada")}))
+  io.print(reflection.build(User, {"user_name": Text("ada")}))
+end

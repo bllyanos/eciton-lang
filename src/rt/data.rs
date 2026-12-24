@@ -4,13 +4,17 @@ use crate::rt::actors::{global, with_room};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::{keep, set, word};
 use crate::rt::values::{base, quote, release, shapes, show_float, shown, tag, ty, Form, Shape};
-use crate::rt::{bytes, library::make, list, map, text};
+use crate::rt::{bytes, json, library::make, list, map, text};
 use std::borrow::Cow;
 
 // Where the names of a format are in `Shape::names`, as in `FORMATS` of check/notes.rs.
 pub const JSON: usize = 0;
 pub const YAML: usize = 1;
 pub const SQLITE: usize = 2;
+/// The names of the program itself.
+pub const PLAIN: usize = 3;
+/// The same, where every value was written as a text, as on the command line.
+pub const TEXTS: usize = 4;
 
 /// How many lists and objects may stand in each other.
 pub const DEEPEST: usize = 128;
@@ -284,6 +288,15 @@ impl Drop for Parts {
 }
 
 fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
+    if format == TEXTS && let Data::Text(s) = d {
+        let is_number = |s: &str| json::parse_exactly(s).is_ok_and(|d| matches!(d, Data::Int(_) | Data::Digits(_)));
+        let meant = match &ty(t).form {
+            Form::Int | Form::Sized { .. } | Form::Float | Form::Decimal if is_number(s) => json::parse_exactly(s).ok(),
+            Form::Bool if s == "true" || s == "false" => Some(Data::Bool(s == "true")),
+            _ => None,
+        };
+        if let Some(d) = meant { return fit_in(&d, t, PLAIN) }
+    }
     let inner = |d: &Data, t: usize, at: &dyn Fn() -> String| with_room(|| fit_in(d, base(t), format)).map_err(|e| e.within(at));
     let wanted = |what: &str| unfit(format!("expected {what}, got {}", seen(d)));
     match (&ty(t).form, d) {

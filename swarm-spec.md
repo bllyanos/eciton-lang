@@ -507,7 +507,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - An annotation is declared like a type with fields: `annotation Column(name: String)`. `@Column("id")` stands before a type, a shape or a field, and each one only once.
 - Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.
 - `@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.
-- The module `reflection` gives the fields of a type with their names, types and annotations, and makes a value from a list of them. That checks everything a literal would, and gives a Result. It cannot call a function by its name, or change a value.
+- The module `reflection` gives the fields of a type with their names, types, comments and annotations, and makes a value from a map with one entry for each. That checks everything a literal would, and gives a Result. It cannot call a function by its name, or change a value.
 
 ### Documentation
 

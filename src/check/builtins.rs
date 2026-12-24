@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "results" "sqlite" "strings" "system" "tasks" "tcp" "time" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "reflection" "results" "sqlite" "strings" "system" "tasks" "tcp" "time" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -32,7 +32,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
-        ("random" | "system", _) => syntax::keep(format!("{module}_{name}")),
+        ("random" | "reflection" | "system" | "args", _) => syntax::keep(format!("{module}_{name}")),
         ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
         ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",
@@ -299,6 +299,10 @@ impl Checker {
                 let who = self.leads_to(who, "`as` works on");
                 Ok(self.leads_to_kind(who, kind, loc))
             }
+            ("reflection_note", 2) => {
+                let note = args.pop().unwrap();
+                Ok(self.note_of(args.pop().unwrap(), note, loc))
+            }
             ("alive", 1) => {
                 let who = self.arg(args.remove(0), None);
                 let who = self.leads_to(who, "`alive` works on");
@@ -343,6 +347,8 @@ impl Checker {
                 self.needs_data(loc, args[2].ty, true);
                 if name != "sqlite_run" { self.needs_a_type(loc, ty.now().args[0].now().args[0], true) }
             }
+            "reflection_build" | "args_fit" => self.needs_a_type(loc, ty.now().args[0], false),
+            "reflection_fields" => self.has_fields(loc, first.args[0]),
             "sqlite_query_plain" | "sqlite_first_plain" => self.needs_a_type(loc, ty.now().args[0].now().args[0], true),
             "json_read" | "yaml_read" => self.needs_a_type(loc, ty.now().args[0], false),
             "assert_equal" => self.needs_equality(loc, first, "what `equal` looks at"),
@@ -380,7 +386,7 @@ pub fn no_data(t: Ty, has_bytes: bool, seen: &mut Vec<Ref<TypeDef>>) -> Option<T
     let t = t.now();
     match t.head {
         Head::Bytes if has_bytes => {}
-        Head::Bytes | Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Result | Head::Down => return Some(t),
+        Head::Bytes | Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {
             seen.push(def);

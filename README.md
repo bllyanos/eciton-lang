@@ -19,8 +19,8 @@ given, and `swarm parse --json` the tree of a file.
 ## The library
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
-`actors`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
-`random`, `results`, `sqlite`, `strings`, `system`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
+`actors`, `args`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
+`random`, `reflection`, `results`, `sqlite`, `strings`, `system`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
 import io
@@ -469,6 +469,64 @@ data: Result[SignUp, List[Problem]] = validations.json(body, look)
 - `validations.check(value, look)` looks at a value that is there already. `look` can be left out
   where no rule has a `Config`.
 - `json.read` does not look at rules, and neither does making a value.
+
+### Reflection
+
+`reflection` looks at types while the program runs, for libraries that work with any of them.
+A type goes in by its name, and a function that passes one on takes a `Type[A]`.
+
+```swarm
+annotation Column(name: String, width: Int)
+
+for field in reflection.fields(User) do
+  io.print(field.name, field.kind, field.docs)     # age Int How old they are.
+  match reflection.note(field, Column) do          # Option[(String, Int)]
+    Some((name, width)) -> io.print(name, width)
+    None -> io.print("no column")
+  end
+end
+
+user: Result[User, String] = reflection.build(User, {"name": Text("ada"), "age": Whole(36)})
+```
+
+- `reflection.shapes(Form)` has the shapes of a type with several, each with its fields.
+  `name` and `docs` are about the type itself: `docs` is its `##` comment.
+- `note` also takes a shape or a type. With one parameter it gives that value, and with several
+  a tuple.
+- `build` checks every field, as `json.read` does, with the names that the program uses.
+- Only what a program looks at is kept, so types that nobody looks at cost nothing.
+
+### Arguments
+
+`args` reads the command line into a struct. The type of a field says what fits, and its
+comment is the help.
+
+```swarm
+## Greets people.
+struct Options do
+  ## Who to greet.
+  @args.Positional
+  names: List[String]
+  ## How often.
+  @args.Short("t")
+  @validations.Max(Fixed(5))
+  times: Int = 1
+  dry_run: Bool
+end
+
+options: Options = args.read(Options) |> args.or_exit
+```
+
+This takes `ada grace -t 2 --dry-run`, also as `--times=2`. See `examples/greet.swr`.
+
+- `args.read` gives a `Result` with `Help(text)` or `Wrong(problem)`. `args.or_exit` prints that
+  and ends the program, with 0 for help and 2 for a mistake. `args.parse(Options, words)` reads
+  any list of words, for tests.
+- A field needs a value, unless it has a default or is an `Option`, a `List` or a `Bool`. A `Bool`
+  is a switch, and `--no-loud` turns it off. A `List` can be given several times. After `--`,
+  everything goes by its place.
+- It does no more than this on purpose: commands with options of their own are for a module
+  that builds whole programs for the command line.
 
 ### JSON and YAML as a tree
 

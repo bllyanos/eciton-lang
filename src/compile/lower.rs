@@ -3,11 +3,14 @@
 //! a lambda says what it takes along from outside.
 
 use super::tree::{self, Actor, Expr, Function, Handler, Op, Program, Super};
-use crate::check::{self, basic, Block, Func, Head, Kind, Message, Over, Ref, Start, State, Ty, TypeParam, Var};
+use crate::check::{self, basic, of, Block, Func, Head, Kind, Message, Over, Ref, Start, State, Ty, TypeParam, Var};
 use crate::rt::rules::{Limit, Rule};
 use crate::rt::values::{Form, Names, Shape};
-use crate::syntax::{Number, Restart, Str};
+use crate::syntax::{self, Number, Restart, Str};
 use std::collections::HashMap;
+
+/// A type, and maybe a shape and a field in it.
+type Place = (usize, Option<usize>, Option<usize>);
 
 /// So many functions and types mean that there is no end to them.
 const MOST: usize = 50_000;
@@ -61,6 +64,9 @@ struct Lowerer {
     globals: HashMap<Ref<check::Global>, usize>,
     global_types: Vec<usize>,
     kept_defaults: HashMap<(usize, usize, usize), usize>, // the constant for a type, a shape and a field
+    places: HashMap<Place, i64>, // of types, shapes and fields that something looks at
+    annotations: HashMap<Ref<check::Annotation>, i64>,
+    notes: Vec<(i64, i64, usize)>,
     first: Vec<Expr>, // gives those constants their values
     actors: HashMap<Ref<check::Actor>, usize>,
     needed: Vec<bool>, // which of them something starts or writes to
@@ -75,7 +81,7 @@ fn unused(name: Str) -> Actor {
 pub fn lower(p: check::Program) -> Result<Program, String> {
     let mut l = Lowerer {
         forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), first: vec![], actors: HashMap::new(), needed: vec![], stack: vec![], endless: None,
+        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], first: vec![], actors: HashMap::new(), needed: vec![], stack: vec![], endless: None,
     };
     // The runtime makes values of these types by itself. Unit has to be the first.
     let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
@@ -146,7 +152,7 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
             let is_kept = |p: &check::Actor| p.is_protocol() && !a.is_supervisor();
             let keeps = (0..all.len()).filter(|i| all[*i] != *a && is_kept(&all[*i]) && check::lacks(*a, all[*i]).is_none()).collect();
             Actor { keeps, ..made.unwrap_or_else(|| unused(a.name)) }
-        }).collect(), globals: l.global_types, constants: start, main, tests, address, down,
+        }).collect(), globals: l.global_types, constants: start, notes: l.notes, main, tests, address, down,
     })
 }
 
@@ -444,6 +450,99 @@ impl Lowerer {
         }
     }
 
+    /// The number of a type, or of a shape or a field in it. What is noted there is kept.
+    fn place_of(&mut self, t: Ty, shape: Option<usize>, field: Option<usize>) -> i64 {
+        let t = self.filled(t);
+        let key = (self.full(t), shape, field);
+        if let Some(n) = self.places.get(&key) { return *n }
+        let n = self.places.len() as i64;
+        self.places.insert(key, n);
+        let Some(def) = t.def() else { return n };
+        let notes = match (shape, field) {
+            (Some(s), Some(f)) => &def.shapes.all()[s].fields[f].notes,
+            (Some(s), None) if !def.is_struct() => &def.shapes.all()[s].notes,
+            _ => &def.notes,
+        };
+        for note in notes.get().into_iter().flatten() {
+            let mut args = self.all(&note.args);
+            let value = match args.len() {
+                0 => Expr { ty: self.ty(basic(Head::Unit)), op: Op::Int(0), line: note.of.loc.line },
+                1 => args.remove(0),
+                _ => {
+                    let ty = self.ty(of(Head::Tuple, note.of.params.all().iter().map(|p| p.ty).collect()));
+                    Expr { ty, op: Op::Make(0, args.into_iter().enumerate().collect()), line: note.of.loc.line }
+                }
+            };
+            let count = self.annotations.len() as i64;
+            let id = *self.annotations.entry(note.of).or_insert(count);
+            let at = self.global_types.len();
+            self.global_types.push(value.ty);
+            self.first.push(stmt(0, Op::SetGlobal(at, Box::new(value))));
+            self.notes.push((n, id, at));
+        }
+        n
+    }
+
+    /// Writes down what `reflection` says about a type.
+    fn about_type(&mut self, e: &check::Expr, t: Ty, line: u32) -> Expr {
+        let Kind::Builtin(what, _) = e.kind else { unreachable!() };
+        let t = self.filled(t).args[0].now();
+        let ty = self.ty(e.ty);
+        let text = |l: &mut Self, s: String| Expr { ty: l.ty(basic(Head::Text)), op: Op::Text(syntax::keep(s)), line };
+        let def = t.def();
+        let op = match what {
+            "reflection_name" => return text(self, t.to_string()),
+            "reflection_docs" => return text(self, def.map_or(String::new(), |d| d.module.comment(d.notes_begin))),
+            "reflection_shapes" => {
+                let def = def.filter(|d| !d.is_new());
+                let item = e.ty.now().args[0];
+                let fields_type = item.def().unwrap().shapes.all()[0].fields[3].ty;
+                let count = def.map_or(0, |d| d.shapes.all().len());
+                Op::List((0..count).map(|i| {
+                    let (def, s) = (def.unwrap(), def.unwrap().shapes.all()[i]);
+                    let begins = if def.is_struct() { def.notes_begin } else { s.begins };
+                    let place = self.place_of(t, Some(i), None);
+                    let parts = vec![
+                        Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(place), line }, text(self, s.name.into()), text(self, def.module.own_comment(begins)),
+                        self.fields_of(t, i, fields_type, line),
+                    ];
+                    Expr { ty: self.ty(item), op: Op::Make(0, parts.into_iter().enumerate().collect()), line }
+                }).collect(), None)
+            }
+            _ => match def {
+                Some(d) if d.is_struct() => return self.fields_of(t, 0, e.ty, line),
+                _ => {
+                    let why = text(self, format!("{t} is no struct, so it has no fields of its own"));
+                    return Expr { ty, op: Op::Runtime("panic", vec![why]), line };
+                }
+            },
+        };
+        Expr { ty, op, line }
+    }
+
+    fn fields_of(&mut self, t: Ty, shape: usize, list: Ty, line: u32) -> Expr {
+        let def = t.def().unwrap();
+        let item = list.now().args[0];
+        let text = |l: &mut Self, s: String| Expr { ty: l.ty(basic(Head::Text)), op: Op::Text(syntax::keep(s)), line };
+        let items = def.shapes.all()[shape].fields.iter().enumerate().map(|(i, f)| {
+            let place = self.place_of(t, Some(shape), Some(i));
+            let default = match f.default.get() {
+                Some(d) if check::is_written_out(d) => {
+                    let value = self.default_of(*f, t, line);
+                    let shown = Expr { ty: self.ty(basic(Head::Text)), op: Op::Runtime("str", vec![value]), line };
+                    Op::Make(0, vec![(0, shown)])
+                }
+                _ => Op::Make(1, vec![]),
+            };
+            let parts = vec![
+                Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(place), line }, text(self, f.name.into()), text(self, f.ty.fill(&def.params, &t.args).to_string()),
+                Expr { ty: self.ty(of(Head::Option, vec![basic(Head::Text)])), op: default, line }, text(self, def.module.own_comment(f.begins)),
+            ];
+            Expr { ty: self.ty(item), op: Op::Make(0, parts.into_iter().enumerate().collect()), line }
+        }).collect();
+        Expr { ty: self.ty(list), op: Op::List(items, None), line }
+    }
+
     /// A function that stands inside of another one.
     fn inner(&mut self, name: Str, line: u32, params: &[Ref<Var>], ret: Ty, body: impl FnOnce(&mut Self) -> Expr) -> Expr {
         let around = self.stack.last().unwrap();
@@ -583,11 +682,29 @@ impl Lowerer {
                 Op::Call(self.instance(*f, types.clone()), args)
             }
             Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
+            Kind::Builtin("reflection_name" | "reflection_docs" | "reflection_fields" | "reflection_shapes", args) => return self.about_type(e, args[0].ty, line),
+            Kind::NoteOf(what, a) => {
+                let count = self.annotations.len() as i64;
+                let id = *self.annotations.entry(*a).or_insert(count);
+                let int = |l: &mut Self, n| Expr { ty: l.ty(basic(Head::Int)), op: Op::Int(n), line };
+                let place = if what.ty.is(Head::Type) {
+                    let t = self.filled(what.ty).args[0];
+                    let n = self.place_of(t, None, None);
+                    int(self, n)
+                } else {
+                    let what = self.part(what);
+                    Expr { ty: self.ty(basic(Head::Int)), op: Op::Get(what, vec![0]), line }
+                };
+                let id = int(self, id);
+                Op::Runtime("reflection_find", vec![place, id])
+            }
             Kind::Builtin(name, args) => {
-                if matches!(*name, "json_read" | "yaml_read" | "validations_read" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
+                if matches!(*name, "json_read" | "yaml_read" | "validations_read" | "reflection_build" | "args_fit" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
                     let t = self.filled(e.ty);
                     self.keep_defaults(t.args[0], line, &mut vec![]);
                 }
+                // Which type to make is known from the result.
+                let args = if matches!(*name, "reflection_build" | "args_fit") { &args[1..] } else { args };
                 self.builtin(name, args)
             }
             Kind::Make(shape, parts) if shape.def.is_new() => Op::Same(self.part(parts[0].1.as_ref().unwrap())),

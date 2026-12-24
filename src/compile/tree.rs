@@ -11,6 +11,8 @@ pub struct Program {
     pub actors: Vec<Actor>,
     pub globals: Vec<usize>,
     pub constants: usize, // the function that gives them their values
+    /// What stands at a place of a type, under an annotation, and the constant with that.
+    pub notes: Vec<(i64, i64, usize)>,
     pub main: Option<usize>,
     pub tests: Vec<(Str, Str, usize)>, // with their files
     pub address: usize,

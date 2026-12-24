@@ -7,6 +7,7 @@ use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
 use crate::rt::{bytes, data, database, http, json, list, map, net, rules, system, text, websocket, world, yaml};
 use std::cmp::Ordering;
+use std::sync::Mutex;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
     if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p as *const i64, n as usize) } }
@@ -357,6 +358,19 @@ fn only_document(s: &str) -> Result<data::Data<'_>, String> {
     Ok(all.pop().unwrap_or(data::Data::Null))
 }
 
+/// What annotations say, by the place where they stand and which one it is.
+static NOTES: Mutex<Vec<(i64, i64, usize)>> = Mutex::new(Vec::new());
+
+pub fn set_notes(all: Vec<(i64, i64, usize)>) {
+    *NOTES.lock().unwrap() = all;
+}
+
+/// A Result with a value made of its fields, which are a map of `Json`.
+fn built(fields: i64, t: i64, r: i64, format: usize) -> i64 {
+    let to = shapes(r as usize)[0].fields[0].1;
+    result(actors::with_room(|| data::fit(&data::read(fields, t as usize, data::PLAIN)?, to, format)), r)
+}
+
 /// A list of what is wrong, of the type t.
 fn problems(all: &[rules::Problem], t: usize) -> i64 {
     let of = base(list::item_type(t));
@@ -629,6 +643,12 @@ library! {
         look.at(v, t as usize, "");
         problems(&look.found, r as usize)
     }
+    "reflection_find" (place, id, _, r, _) {
+        let at = NOTES.lock().unwrap().iter().find(|n| (n.0, n.1) == (place, id)).map(|n| n.2);
+        option(at.map(|at| kept(actors::global(at), shapes(r as usize)[0].fields[0].1)), r)
+    }
+    "reflection_build" (fields, _, _, r, t) { built(fields, t, r, data::PLAIN) }
+    "args_fit" (fields, _, _, r, t) { built(fields, t, r, data::TEXTS) }
     "yaml_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&only_document(s)?, t)) }
     "yaml_read" (s, _, _, r, _) { parsed(s, r, |s, t| data::fit(&only_document(s)?, t, data::YAML)) }
     "yaml_parse_all" (s, _, _, r, _) {

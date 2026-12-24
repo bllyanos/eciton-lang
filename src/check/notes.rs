@@ -6,6 +6,8 @@ use super::*;
 /// The modules of the library with an annotation `Name`.
 pub const FORMATS: [&str; 3] = ["json", "yaml", "sqlite"];
 
+const NEEDS_NOTE: &str = "`note` needs the name of an annotation, as in `reflection.note(field, json.Name)`";
+
 impl Checker {
     pub fn declare_annotation(&mut self, a: &'static syntax::Annotation, loc: Loc) {
         let m = self.m;
@@ -131,6 +133,57 @@ impl Checker {
         }
     }
 
+    /// The name of a type where a value stands, for `reflection`.
+    pub fn type_itself(&mut self, name: Str, loc: Loc) -> Expr {
+        let params = self.b.f.type_params.clone();
+        let t = self.type_of(&syntax::Type { loc, name, args: vec![] }, &params, loc);
+        if t.is(Head::Invalid) { return self.nothing(loc) }
+        Expr { loc, ty: of(Head::Type, vec![t]), kind: Kind::Nothing }
+    }
+
+    /// Only one shape has fields that everybody means by `fields`.
+    pub fn has_fields(&mut self, loc: Loc, t: Ty) {
+        self.later(move |c| {
+            let why = match t.now().head {
+                Head::Invalid | Head::Param(_) => return,
+                Head::Def(def) if def.is_struct() => return,
+                Head::Def(def) if !def.is_new() => format!("`{t}` has several shapes, and each has its own fields: use `reflection.shapes`"),
+                _ => format!("`{t}` is no struct, so it has no fields"),
+            };
+            c.report(loc, why);
+        });
+    }
+
+    pub fn note_of(&mut self, what: call::Arg, note: call::Arg, loc: Loc) -> Expr {
+        let call::Arg::Node(node) = note else { return self.report(loc, NEEDS_NOTE) };
+        let (module, name) = match &node.kind {
+            syntax::Kind::Name(name) => (None, *name),
+            syntax::Kind::Field(syntax::Node { kind: syntax::Kind::Name(module), .. }, name) => (Some(*module), *name),
+            _ => return self.report(node.loc, NEEDS_NOTE),
+        };
+        let what = match what {
+            call::Arg::Node(n) => {
+                // The name of a type is one, and anything else is a value.
+                let is_type = matches!(n.kind, syntax::Kind::Name(name) if syntax::is_upper(name));
+                let open = self.fresh();
+                self.value(n, is_type.then(|| of(Head::Type, vec![open])))
+            }
+            call::Arg::Done(e) => e,
+        };
+        let Some(a) = self.annotation(&syntax::Note { loc: node.loc, module, name, args: vec![] }) else { return self.nothing(loc) };
+        self.mark(node.loc, name, Thing::Annotation(a));
+        let fits = match what.ty.now().head {
+            Head::Invalid => return self.nothing(loc),
+            Head::Type => true,
+            Head::Def(def) => def.module.is_library && def.module.name == "reflection",
+            _ => false,
+        };
+        if !fits { return self.report(what.loc, format!("`note` looks at a type, or at a `Field` or `Shape` of `reflection`, not at {}", what.ty)) }
+        let types: Vec<Ty> = a.params.all().iter().map(|p| p.ty).collect();
+        let ty = match types[..] { [] => basic(Head::Unit), [one] => one, _ => of(Head::Tuple, types) };
+        Expr { loc, ty: of(Head::Option, vec![ty]), kind: Kind::NoteOf(Box::new(what), a) }
+    }
+
     /// Checks that data can be read into a type.
     pub fn needs_a_type(&mut self, loc: Loc, t: Ty, has_bytes: bool) {
         self.b.to_read.push((t, loc));
@@ -144,7 +197,7 @@ impl Checker {
             each_type(t, &mut vec![], &mut |def| {
                 for f in def.shapes.all().iter().flat_map(|s| &s.fields) {
                     if f.default.get().is_some_and(|d| !d.ty.is(Head::Invalid) && !is_written_out(d)) {
-                        c.report(loc, format!("`{}` in `{}` has a default value that is worked out each time, and `read` can only use one that is written out. An Option is None where it is missing", f.name, def.name));
+                        c.report(loc, format!("`{}` in `{}` has a default value that is worked out each time, and reading can only use one that is written out. An Option is None where it is missing", f.name, def.name));
                     }
                 }
             });

@@ -536,6 +536,7 @@ impl Checker {
             let parts = f.params.iter().map(|p| p.ty).chain([f.ret]).map(|t| t.fill(&f.type_params, &types)).collect();
             return Expr { loc, ty: of(Head::Function, parts), kind: Kind::Func(f, types) };
         }
+        if syntax::is_upper(name) && m.is_none() && want.is_some_and(|w| w.is(Head::Type)) { return self.type_itself(name, loc) }
         if syntax::is_upper(name) {
             match self.shape_in(m, name, loc) {
                 Ok(Some(s)) if s.fields.is_empty() => return self.make(s, vec![], loc, want),

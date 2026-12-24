@@ -18,7 +18,7 @@ mod types;
 pub use builtins::is_library;
 pub use marks::{Mark, Thing, HERE};
 pub use module::Problem;
-pub use notes::FORMATS;
+pub use notes::{is_written_out, FORMATS};
 pub use tree::*;
 pub use types::*;
 
@@ -319,7 +319,7 @@ impl Checker {
             Syntax::Type(t) => {
                 if !self.is_taken(t.name, loc) {
                     let params = self.type_params(&t.params, loc);
-                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, shapes: Later::new(), shared: Later::new(), loc, notes: Later::new() };
+                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, shapes: Later::new(), shared: Later::new(), loc, notes_begin: t.notes.first().map_or(loc, |n| n.loc), notes: Later::new() };
                     let def = Ref::new(def);
                     self.mark(loc, t.name, Thing::Type(def));
                     m.types.borrow_mut().insert(t.name, def);
@@ -365,9 +365,9 @@ impl Checker {
                     Some(ann) => self.type_of(ann, &def.params, loc),
                     None => self.report(loc, format!("`{}` in `{}` needs a type", f.name, d.name)).ty,
                 };
-                fields.push(Ref::new(Field { name: f.name, ty, node: f.default, notes: Later::new(), default: Later::new() }));
+                fields.push(Ref::new(Field { name: f.name, begins: f.loc, ty, node: f.default, notes: Later::new(), default: Later::new() }));
             }
-            let shape = Ref::new(Shape { name, def, index: all.len(), fields, notes: Later::new() });
+            let shape = Ref::new(Shape { name, begins: s.loc, def, index: all.len(), fields, notes: Later::new() });
             all.push(shape);
             self.mark(loc, name, Thing::Shape(shape));
             let at = m.place(loc, name).unwrap_or(loc);
@@ -601,7 +601,12 @@ impl Checker {
             let mut library: Vec<_> = self.modules.iter().copied().filter(|m| m.is_library).collect();
             library.sort_by_key(|m| !self.imports(*m));
             let found = library.iter().find_map(|m| find(*m).filter(|l| l.1).map(|l| (*m, l.0)));
-            if let Some((m, x)) = found {
+            // So can a trait of that name. One in a file that is not imported gives way to a
+            // module that is.
+            let has_trait = |m: &Ref<Module>| !m.is_library && m.traits.borrow().contains_key(what);
+            let is_near = |m: &Ref<Module>| *m == self.m || self.imports(*m);
+            let is_trait = |of: Ref<Module>| self.modules.iter().any(|m| has_trait(m) && (is_near(m) || !self.imports(of)));
+            if let Some((m, x)) = found.filter(|(m, _)| !is_trait(*m)) {
                 self.uses(m, syntax::keep(what.into()), loc);
                 return Ok(Some(x));
             }

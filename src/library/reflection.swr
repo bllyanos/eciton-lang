@@ -1,0 +1,53 @@
+# Looks at the types of a program while it runs: their fields, what is noted about them, and
+# the comments above them. For libraries that work with any type.
+#
+#   for field in reflection.fields(User) do
+#     io.print(field.name, field.kind, reflection.note(field, Column))
+#   end
+#
+# A type goes in by its name. A function that passes one on takes a `Type[A]`.
+
+import json
+
+# Nobody else can make one, so it always leads to a part of the program.
+newtype Place = Int
+
+## A field of a type. `kind` is its type as it would be written, like `Option[Int]`. `default`
+## is the value it has if nobody gives one, as a text, unless that is worked out each time.
+pub struct Field do
+  place: Place
+  name: String
+  kind: String
+  default: Option[String]
+  docs: String
+end
+
+## One of the shapes of a type. A struct has one.
+pub struct Shape do
+  place: Place
+  name: String
+  docs: String
+  fields: List[Field]
+end
+
+## The name of a type, as it would be written.
+pub extern fn name[A](of: Type[A]) String
+
+## The comment with `##` above a type.
+pub extern fn docs[A](of: Type[A]) String
+
+## The fields of a struct, in their order. A type with several shapes has them in `shapes`.
+pub extern fn fields[A](of: Type[A]) List[Field]
+
+## The shapes of a type, in their order.
+pub extern fn shapes[A](of: Type[A]) List[Shape]
+
+## What an annotation says about a field, a shape or a type: `reflection.note(field, Column)`.
+## With one parameter it is that value, and with several a tuple of them, so this one is an
+## `Option[(String, Int)]` for `annotation Column(name: String, width: Int)`. It is `None` if
+## the annotation does not stand there.
+pub extern fn note[A, B](of: A, annotation: B) Option[Unit]
+
+## Makes a value from its fields by name, and checks each of them, as `json.read` does. The
+## names are those in the program, and not those of `@json.Name`.
+pub extern fn build[A](of: Type[A], fields: Map[String, Json]) Result[A, String]

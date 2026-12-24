@@ -1,0 +1,15 @@
+User / Somebody who uses this. / Some("People") None
+Field { place: Place(1), name: "name", kind: "String", default: None, docs: "What to call them.\nOn two lines." }
+Some(("Name", 20)) Some("user_name") None
+Field { place: Place(2), name: "age", kind: "Int", default: Some("42"), docs: "" }
+None None None
+Field { place: Place(3), name: "password", kind: "Option[String]", default: None, docs: "" }
+None None Some(())
+Dot  []
+Circle Goes round. ["radius: Float"]
+Rect  ["width: Int", "height: Int"]
+3
+Ok(User { name: "ada", age: 3, password: None })
+Ok(User { name: "ada", age: 42, password: None })
+Err("`name` is missing")
+--- errors

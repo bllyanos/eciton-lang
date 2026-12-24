@@ -50,11 +50,11 @@ impl Shape {
     }
 
     pub fn name_in(&self, format: usize) -> &str {
-        self.names[format].as_ref().map_or(&self.name, |n| &n.own)
+        self.names.get(format).and_then(Option::as_ref).map_or(&self.name, |n| &n.own)
     }
 
     pub fn field_in(&self, format: usize, i: usize) -> &str {
-        self.names[format].as_ref().map_or(&self.fields[i].0, |n| &n.fields[i])
+        self.names.get(format).and_then(Option::as_ref).map_or(&self.fields[i].0, |n| &n.fields[i])
     }
 }
 

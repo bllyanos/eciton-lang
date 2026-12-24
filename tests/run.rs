@@ -74,6 +74,8 @@ programs! {
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     validations "programs/validations.swr" 0
+    reflection "programs/reflection.swr" 0
+    args "programs/args.swr" 0
 }
 
 #[test]

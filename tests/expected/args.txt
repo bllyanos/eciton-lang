@@ -1,0 +1,38 @@
+Copies files.
+Slowly.
+
+Usage: [options] <from> [<to>...]
+
+  <from>                       What to copy.
+  [<to>...]                    Where to.
+  -p, --port <Port>            (default: 8080)
+  -s, --skip-file <String>...  Can be there several times.
+      --level <Level>
+      --rate <Float>
+      --dry-run
+      --color                  (default: true)
+      --sure
+      --key <String>           (needed)
+  -h, --help                   Shows this.
+{"from":"a","to":[],"port":8080,"skip_file":[],"level":null,"rate":null,"dry_run":false,"color":true,"sure":null,"key":"k"}
+{"from":"a","to":["b","c"],"port":80,"skip_file":["1","2"],"level":"Loud","rate":1.5,"dry_run":true,"color":false,"sure":true,"key":"x=y"}
+{"from":"-a","to":["--help"],"port":8080,"skip_file":[],"level":null,"rate":null,"dry_run":false,"color":true,"sure":null,"key":"-5"}
+{"from":"a","to":[],"port":8080,"skip_file":[],"level":null,"rate":null,"dry_run":false,"color":false,"sure":false,"key":"007"}
+wrong: <from> is missing
+--key is missing
+wrong: --port: has to be at least 1
+wrong: --port: expected a whole number, got "many"
+wrong: --level: "Mad" is no shape of Level, which has Quiet, Loud
+wrong: --color: expected true or false, got "maybe"
+wrong: --key is there twice
+wrong: --key needs a value
+wrong: there is no option --no-key
+wrong: there is no option --from
+wrong: there is no option -x
+Ok(Host { host: "here" })
+Err(Wrong("nothing takes `there`"))
+Usage: [options]
+
+  -h, --host <String>
+      --help           Shows this.
+--- errors

@@ -309,7 +309,8 @@ fn finds_traits_in_other_files() {
     for (i, (code, want)) in cases.iter().enumerate() {
         let root = std::env::temp_dir().join(format!("swarm-traits-{}-{i}", std::process::id()));
         std::fs::create_dir_all(root.join("src")).unwrap();
-        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.swr")), with_imports(text)).unwrap() }
+        // Not all of the library: a module that is imported has its own `Shape`.
+        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.swr")), format!("import io\n{text}")).unwrap() }
         let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
         std::fs::remove_dir_all(root).unwrap();
         let found = out.err().unwrap_or_default();
@@ -409,6 +410,27 @@ fn makes_shapes_in_order() {
     for (i, (code, want)) in cases.iter().enumerate() {
         let found = mistakes_in(&format!("order-{i}"), &format!("{start}fn main() do\n {code}\nend\n"));
         let good = if want.is_empty() { found.is_empty() } else { found.iter().any(|f| f.error.message.starts_with(want)) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
+fn looks_at_types() {
+    let cases = [
+        ("io.print(reflection.name(A), reflection.note(A, json.Name))", ""),
+        ("io.print(reflection.fields(B))", "`B` has several shapes"),
+        ("io.print(reflection.fields(Int))", "`Int` is no struct"),
+        ("io.print(reflection.fields(Nope))", "there is no type called `Nope`"),
+        ("io.print(reflection.name(3))", "`of` in `name` expects Type[_], got Int"),
+        ("io.print(reflection.note(A, Nope))", "there is no annotation called `Nope` here"),
+        ("io.print(reflection.note(3, json.Name))", "`note` looks at a type, or at a `Field` or `Shape`"),
+        ("io.print(Shape.area(1))\n\ntrait Shape do\n fn area(x: Self) Int\nend\nimpl Shape for Int do\n fn area(x), do: x\nend", ""),
+        ("io.print(args.read(B))", "`B` has several shapes"),
+        ("io.print(args.read(C))", "Address, which is in C, cannot be read from data"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("types-{i}"), &format!("struct A do\n x: Int\nend\ntype B = Dot | Line(x: Int)\nstruct C do\n x: Address\nend\nfn main(), do: {code}\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
         assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
     }
 }

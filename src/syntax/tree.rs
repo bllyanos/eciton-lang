@@ -163,12 +163,14 @@ pub enum TypeForm {
 }
 
 pub struct Shape {
+    pub loc: Loc, // where its annotations begin
     pub name: Str,
     pub fields: Vec<FieldDecl>,
     pub notes: Vec<Note>,
 }
 
 pub struct FieldDecl {
+    pub loc: Loc, // where its annotations begin
     pub name: Str,
     pub ann: Option<Type>,
     pub default: Option<N>,

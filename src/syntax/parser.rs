@@ -634,17 +634,18 @@ impl Parser {
             "newtype" => {
                 self.expect("=", "after the new name")?;
                 let ann = Some(self.type_expr()?);
-                (TypeForm::New, vec![Shape { name, fields: vec![FieldDecl { name: "value", ann, default: None, notes: vec![] }], notes: vec![] }])
+                (TypeForm::New, vec![Shape { loc: t.loc, name, fields: vec![FieldDecl { loc: t.loc, name: "value", ann, default: None, notes: vec![] }], notes: vec![] }])
             }
             "type" => {
                 self.expect("=", "after the type name")?;
                 self.eat("|");
                 let mut shapes = vec![];
                 loop {
+                    let loc = self.tok().loc;
                     let notes = self.notes()?;
                     let name = self.name("a variant name")?.value;
                     let fields = if self.eat("(") { self.list(")", "to close the fields", Self::field)? } else { vec![] };
-                    shapes.push(Shape { name, fields, notes });
+                    shapes.push(Shape { loc, name, fields, notes });
                     if !self.eat("|") { break }
                 }
                 if shapes.len() == 1 && shapes[0].name == name {
@@ -664,7 +665,7 @@ impl Parser {
                     self.skip_lines();
                 }
                 self.close(opener)?;
-                (TypeForm::Struct, vec![Shape { name, fields, notes: vec![] }])
+                (TypeForm::Struct, vec![Shape { loc: t.loc, name, fields, notes: vec![] }])
             }
         };
         Ok(node(t.loc, Kind::Type(TypeDecl { form, name, is_pub, params, shapes, notes })))
@@ -690,6 +691,7 @@ impl Parser {
 
     /// `x: Int = 0`
     fn field(&mut self) -> Res<FieldDecl> {
+        let loc = self.tok().loc;
         let notes = self.notes()?;
         let t = self.tok();
         if self.eat_word("pub") { return self.fail_at(t, "fields in swarm have no visibility of their own") }
@@ -699,7 +701,7 @@ impl Parser {
             self.expect("=", "before the default value")?;
             default = Some(self.expression()?);
         }
-        Ok(FieldDecl { name: name.value, ann, default, notes })
+        Ok(FieldDecl { loc, name: name.value, ann, default, notes })
     }
 
     fn server(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {

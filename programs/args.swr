@@ -1,0 +1,74 @@
+# The command line as a struct: options, switches, places, and what does not fit.
+
+import args
+import io
+import json
+import validations
+
+newtype Port = Int
+
+type Level =
+  | Quiet
+  | Loud
+
+## Copies files.
+## Slowly.
+struct Options do
+  ## What to copy.
+  @args.Positional
+  from: String
+
+  ## Where to.
+  @args.Positional
+  to: List[String]
+  @args.Short("p")
+  @validations.Min(Fixed(1))
+  @validations.Max(Fixed(65535))
+  port: Port = Port(8080)
+
+  ## Can be there
+  ## several times.
+  @args.Short("s")
+  skip_file: List[String]
+  level: Option[Level]
+  rate: Option[Float]
+  dry_run: Bool
+  color: Bool = true
+  sure: Option[Bool]
+  key: String
+end
+
+struct Host do
+  @args.Short("h")
+  host: String = ""
+end
+
+fn try(words: List[String]) do
+  options: Result[Options, Stop] = args.parse(Options, words)
+  match options do
+    Ok(o) -> io.print(json.write(o))
+    Err(Help(text)) -> io.print(text)
+    Err(Wrong(problem)) -> io.print("wrong:", problem)
+  end
+end
+
+fn main() do
+  try(["--help"])
+  try(["a", "--key", "k"])
+  try(["a", "b", "-p", "80", "c", "--key=x=y", "-s", "1", "--skip-file", "2", "--dry-run", "--no-color", "--level", "Loud", "--rate=1.5", "--sure"])
+  try(["--key", "-5", "--", "-a", "--help"])
+  try(["--key", "007", "a", "--color=false", "--no-sure"])
+  try([])
+  try(["a", "--key", "k", "-p", "0"])
+  try(["a", "--key", "k", "--port=many"])
+  try(["a", "--key", "k", "--level", "Mad"])
+  try(["a", "--key", "k", "--color=maybe"])
+  try(["a", "--key", "k", "--key", "l"])
+  try(["a", "--key"])
+  try(["a", "--no-key"])
+  try(["a", "--from", "b"])
+  try(["a", "-x"])
+  io.print(args.parse(Host, ["-h", "here"]))
+  io.print(args.parse(Host, ["there"]))
+  io.print(args.help(Host))
+end

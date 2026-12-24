@@ -24,7 +24,7 @@ server Holder do
 end
 
 fn show(file: Address[OpenFile]) Result[Unit, String] do
-  match (file !? ReadLine())? do
+  match file !? ReadLine()? do
     Some(line) -> do
       io.print("-", line)
       show(file)
@@ -36,14 +36,14 @@ end
 # Starts with an empty file, and reads what it wrote.
 fn write() Result[Unit, String] do
   file = files.open(PATH, Writing)?
-  (file !? WriteLine("one"))?
-  (file !? Write(b"two\r\nthr"))?
-  (file !? WriteLine("ee"))?
+  file !? WriteLine("one")?
+  file !? Write(b"two\r\nthr")?
+  file !? WriteLine("ee")?
   io.print(file !? Size(), file !? ReadLine())
-  (file !? Seek(0))?
+  file !? Seek(0)?
   show(file)?
-  (file !? Seek(4))?
-  (file !? Write(b"TWO"))?
+  file !? Seek(4)?
+  file !? Write(b"TWO")?
   io.print(file !? Read(100), file !? Read(100), file !? Read(0), file !? Seek(-1))
   file ! Close()
   Ok(io.print("closed"))

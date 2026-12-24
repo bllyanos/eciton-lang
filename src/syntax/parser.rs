@@ -32,6 +32,8 @@ pub struct Parser {
     unclosed: Option<Loc>,
     /// Where the value after `reply` starts. A `with` that stands in no bracket after it belongs to `reply`.
     reply: Option<usize>,
+    /// The first part of a message after `!?`, until the rest of the expression is read.
+    pub first: Option<N>,
 }
 
 impl Token {
@@ -68,7 +70,7 @@ const ASSIGNS: &[&str] = &["=", ":=", "<-"];
 
 impl Parser {
     pub fn new(toks: Vec<Token>, nesting: usize) -> Self {
-        Parser { toks, pos: 0, nesting, unclosed: None, reply: None }
+        Parser { toks, pos: 0, nesting, unclosed: None, reply: None, first: None }
     }
 
     // ---- tokens

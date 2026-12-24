@@ -1,0 +1,3 @@
+Ok(14) Err("too much")
+Ok("got 4")
+--- errors

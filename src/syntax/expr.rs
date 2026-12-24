@@ -13,9 +13,21 @@ impl Parser {
         let mut left = self.binary(0)?;
         let t = self.tok();
         if self.eat("!?") {
-            let message = self.binary(0)?;
-            let limit = if self.eat_word("within") { Some(self.binary(0)?) } else { None };
-            left = node(t.loc, Kind::Ask { target: left, message, limit });
+            // A `?` right after the message is about the reply, as with a step of `|>`.
+            let mut ask = Some((t.loc, left));
+            let is_plain = !self.at_one(&["-", "!", "not"]) && !self.at_word("spawn");
+            if is_plain {
+                let n = self.primary()?;
+                self.first = Some(self.postfix(n, &mut ask)?);
+            }
+            let whole = self.binary(0)?;
+            left = match ask {
+                None => whole,
+                Some(_) => {
+                    let limit = if self.eat_word("within") { Some(self.binary(0)?) } else { None };
+                    node(t.loc, Kind::Ask { target: left, message: whole, limit })
+                }
+            };
         }
         while self.at("|>") {
             let t = self.next();
@@ -73,6 +85,7 @@ impl Parser {
     }
 
     pub fn unary(&mut self) -> Res<N> {
+        if let Some(n) = self.first.take() { return Ok(n) }
         self.nested(|p| {
             let t = p.tok();
             if p.at_one(&["-", "!", "not"]) {
@@ -88,13 +101,17 @@ impl Parser {
             }
             if p.at("&") { return p.fail("swarm has no `&`: values never change, so they are simply passed on") }
             let n = p.primary()?;
-            p.postfix(n)
+            p.postfix(n, &mut None)
         })
     }
 
-    fn postfix(&mut self, mut n: N) -> Res<N> {
+    /// What stands after a value. With `ask`, that is a message, and the first `?` sends it.
+    fn postfix(&mut self, mut n: N, ask: &mut Option<(Loc, N)>) -> Res<N> {
         loop {
             let t = self.tok();
+            if self.at_one(&["?", "?."]) && let Some((loc, target)) = ask.take() {
+                n = node(loc, Kind::Ask { target, message: n, limit: None });
+            }
             // A parenthesis after `end` starts the next statement.
             if !matches!(n.kind, Kind::If(..) | Kind::Match(..)) && self.eat("(") {
                 let args = self.args()?;

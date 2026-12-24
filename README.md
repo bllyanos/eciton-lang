@@ -104,13 +104,14 @@ actors can use one file, and their lines never mix:
 
 ```swarm
 log = files.open("app.log", Adding)?      # Address[OpenFile]
-(log !? WriteLine("ready"))?
+log !? WriteLine("ready")?
 ```
 
 - `Reading` needs the file to be there. `Writing` starts with an empty one, `Adding` writes at
   the end, and `Changing` reads and writes at one position.
 - `ReadLine()` and `Read(most)` give a `Result` with an `Option`: `None` is the end of the file.
   There are `Write(bytes)`, `WriteLine(text)`, `Seek(position)`, `Size()` and `Close()` too.
+- `?` right after a message is about its reply, so `log !? Size()? + 1` needs no parentheses.
 - The file is closed when the actor that started it ends. Waiting for a pipe holds up only the
   file, and not the other actors.
 

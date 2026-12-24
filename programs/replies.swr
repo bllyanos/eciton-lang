@@ -1,0 +1,32 @@
+# A `?` after a message is about its reply.
+
+import io
+
+server Shop do
+  state n: Int = 0
+
+  call Price(n: Int) Result[Int, String] do
+    if n > 5 do Err("too much") else Ok(n * 2) end
+  end
+
+  call Plain() Int, do: 5
+end
+
+fn both(shop: Address[Shop], a: Int, b: Int) Result[Int, String] do
+  x = shop !? Price(a)? + 1 + (shop !? Price(b)?)
+  y = shop !? Plain() within 500
+  z = (shop !? Price(a) within 500)?
+  Ok(x + y + z)
+end
+
+fn piped(shop: Address[Shop]) Result[String, String] do
+  shop !? Price(2)? |> told
+end
+
+fn main() do
+  shop = spawn Shop()
+  io.print(both(shop, 1, 2), both(shop, 1, 9))
+  if (shop !? Plain()) > 4 do io.print(piped(shop)) end
+end
+
+fn told(n: Int) Result[String, String], do: Ok("got #{n}")

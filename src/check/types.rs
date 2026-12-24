@@ -180,6 +180,11 @@ pub fn name_in(format: &str, notes: &Later<Vec<Note>>) -> Option<Str> {
     match notes.get()?.iter().find(is_it)?.args[0].kind { super::Kind::Text(s) => Some(s), _ => None }
 }
 
+/// Whether a note is a rule for `validations`.
+pub fn is_rule(n: &Note) -> bool {
+    n.of.module.is_library && n.of.module.name == "validations"
+}
+
 impl TypeDef {
     pub fn is_new(&self) -> bool {
         self.form == crate::syntax::TypeForm::New

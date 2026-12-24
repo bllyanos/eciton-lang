@@ -49,11 +49,12 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
+- [x] Module `validations`: rules as annotations (`Min`, `Max`, `Email`, `Url`), with numbers from a function, and every mistake at once
 - [x] SQLite in the module `sqlite`, with the crate `rusqlite`: values in places, rows right into types, transactions as functions
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
 
-104 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+107 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -68,6 +69,9 @@ To choose from:
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
+- [ ] Rules of a program's own for `validations`, and between fields. A pattern for texts needs regular expressions, which do not exist yet
+- [ ] Module `args`: a struct from the command line, with `--help` from its comments. It should be the first to use `reflection`
+- [ ] `validations` and `sqlite` in the simulator of PL Studio
 - [ ] Module `crypto`: what WebCrypto has (hashes, HMAC, AES-GCM, signatures, keys from passwords), as plain functions with bytes in and out, and a `Result` where something can fail. With a crate, which has to be agreed on first
 - [ ] Time zones other than UTC
 - [ ] Module `reflection`: the fields and annotations of a type, and `reflection.build`, which makes a value and checks every part

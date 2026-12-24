@@ -3,6 +3,7 @@
 use crate::rt::actors::with_room;
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
+use crate::rt::rules::Rule;
 use crate::rt::{bytes, list, map, text};
 use std::cmp::Ordering;
 use std::fmt::Write;
@@ -21,7 +22,7 @@ pub enum Form {
     Map(usize, usize),
     /// Everything with parts: declared types, Option, Result, tuples, and what functions take along.
     Shapes { name: String, is_struct: bool, shapes: Vec<Shape> },
-    New(String, usize),
+    New(String, usize, Vec<Rule>),
     Function,
     Address,
     File,
@@ -32,6 +33,8 @@ pub struct Shape {
     pub fields: Vec<(String, usize)>,
     /// What JSON, YAML and tables call it and its fields, where that is something else.
     pub names: [Option<Names>; 3],
+    /// The rules for each field, or nothing where no field has any.
+    pub rules: Vec<Vec<Rule>>,
     /// The constants that hold the default values of its fields, for `json.read`.
     pub defaults: Vec<(usize, usize)>,
 }
@@ -43,7 +46,7 @@ pub struct Names {
 
 impl Shape {
     pub fn new(name: &str, fields: Vec<(String, usize)>) -> Shape {
-        Shape { name: name.into(), fields, names: [None, None, None], defaults: vec![] }
+        Shape { name: name.into(), fields, names: [None, None, None], rules: vec![], defaults: vec![] }
     }
 
     pub fn name_in(&self, format: usize) -> &str {
@@ -73,14 +76,14 @@ pub fn ty(i: usize) -> &'static Type {
 
 /// The type behind newtypes.
 pub fn base(mut i: usize) -> usize {
-    while let Form::New(_, inner) = ty(i).form { i = inner }
+    while let Form::New(_, inner, _) = ty(i).form { i = inner }
     i
 }
 
 pub fn set_types(forms: Vec<Form>) {
     let is_counted = |f: &Form| !matches!(f, Form::Unit | Form::Int | Form::Infinity | Form::Float | Form::Bool | Form::Sized { .. });
     let counted: Vec<bool> = (0..forms.len()).map(|mut at| {
-        while let Form::New(_, inner) = forms[at] { at = inner }
+        while let Form::New(_, inner, _) = forms[at] { at = inner }
         is_counted(&forms[at])
     }).collect();
     unsafe { TYPES = forms.into_iter().zip(counted).map(|(form, counted)| Type { form, counted }).collect() }
@@ -226,7 +229,7 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
         Form::Unit => true,
         Form::Float => f64::from_bits(a as u64) == f64::from_bits(b as u64),
         Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } => a == b,
-        Form::New(_, inner) => equal(a, b, *inner),
+        Form::New(_, inner, _) => equal(a, b, *inner),
         _ if a == b && !may_be_nan(t, 0) => true,
         Form::Text => text::str(a) == text::str(b),
         Form::Bytes => bytes::data(a) == bytes::data(b),
@@ -252,7 +255,7 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
 fn may_be_nan(t: usize, depth: usize) -> bool {
     depth > 4 || match &ty(t).form {
         Form::Float => true,
-        Form::New(_, t) | Form::List(t) => may_be_nan(*t, depth + 1),
+        Form::New(_, t, _) | Form::List(t) => may_be_nan(*t, depth + 1),
         Form::Map(_, v) => may_be_nan(*v, depth + 1),
         Form::Shapes { shapes, .. } => shapes.iter().any(|s| s.fields.iter().any(|f| may_be_nan(f.1, depth + 1))),
         _ => false,
@@ -266,7 +269,7 @@ pub fn compare(a: i64, b: i64, t: usize) -> Option<Ordering> {
         Form::Text => Some(text::str(a).cmp(text::str(b))),
         Form::Decimal => Some(Decimal::read(a).cmp(&Decimal::read(b))),
         Form::Sized { signed: false, .. } => Some((a as u64).cmp(&(b as u64))),
-        Form::New(_, inner) => compare(a, b, *inner),
+        Form::New(_, inner, _) => compare(a, b, *inner),
         _ => Some(a.cmp(&b)),
     }
 }
@@ -281,7 +284,7 @@ pub fn hash(w: i64, t: usize) -> u64 {
         Form::Unit => 1,
         Form::Float => mix((f64::from_bits(w as u64) + 0.0).to_bits(), 3), // -0.0 equals 0.0
         Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } => mix(w as u64, 7),
-        Form::New(_, inner) => hash(w, *inner),
+        Form::New(_, inner, _) => hash(w, *inner),
         Form::Text => text::hash(text::raw(w)),
         Form::Bytes => text::hash(bytes::data(w)),
         Form::Decimal => text::hash(Decimal::read(w).trimmed().show().as_bytes()),
@@ -343,7 +346,7 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
         Form::Decimal => out.push_str(&Decimal::read(w).show()),
         Form::Sized { signed: false, .. } => write!(out, "{}", w as u64).unwrap(),
         Form::Sized { .. } => write!(out, "{w}").unwrap(),
-        Form::New(name, inner) => {
+        Form::New(name, inner, _) => {
             write!(out, "{name}(").unwrap();
             show(w, *inner, true, out);
             out.push(')');
@@ -395,7 +398,7 @@ type Parts = (String, Vec<(String, i64, usize)>, &'static str);
 
 fn parts_of(w: i64, t: usize) -> Option<Parts> {
     Some(match &ty(t).form {
-        Form::New(name, inner) => (format!("{name}("), vec![(String::new(), w, *inner)], ")"),
+        Form::New(name, inner, _) => (format!("{name}("), vec![(String::new(), w, *inner)], ")"),
         Form::List(item) => ("[".into(), list::items(w).iter().map(|x| (String::new(), *x, *item)).collect(), "]"),
         Form::Map(key, value) => ("{".into(), map::entries(w).map(|(k, v)| (shown(k, *key, true) + ": ", v, *value)).collect(), "}"),
         Form::Shapes { name, is_struct, shapes } => {

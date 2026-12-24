@@ -4,6 +4,7 @@
 
 use super::tree::{self, Actor, Expr, Function, Handler, Op, Program, Super};
 use crate::check::{self, basic, Block, Func, Head, Kind, Message, Over, Ref, Start, State, Ty, TypeParam, Var};
+use crate::rt::rules::{Limit, Rule};
 use crate::rt::values::{Form, Names, Shape};
 use crate::syntax::{Number, Restart, Str};
 use std::collections::HashMap;
@@ -227,9 +228,9 @@ impl Lowerer {
                 let mut fields = |s: &check::Shape| s.fields.iter().map(|f| (f.name.to_string(), self.full(f.ty.fill(&def.params, &t.args)))).collect();
                 if def.is_new() {
                     let inner: Vec<(String, usize)> = fields(&def.shapes.all()[0]);
-                    Form::New(def.name.into(), inner[0].1)
+                    Form::New(def.name.into(), inner[0].1, rules_in(&def.notes))
                 } else {
-                    let shapes = def.shapes.all().iter().map(|s| Shape { names: check::FORMATS.map(|f| names_in(f, s)), ..Shape::new(s.name, fields(s)) }).collect();
+                    let shapes = def.shapes.all().iter().map(|s| Shape { names: check::FORMATS.map(|f| names_in(f, s)), rules: rules_of(s), ..Shape::new(s.name, fields(s)) }).collect();
                     Form::Shapes { name: def.name.into(), is_struct: def.is_struct(), shapes }
                 }
             }
@@ -583,7 +584,7 @@ impl Lowerer {
             }
             Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
             Kind::Builtin(name, args) => {
-                if matches!(*name, "json_read" | "yaml_read" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
+                if matches!(*name, "json_read" | "yaml_read" | "validations_read" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
                     let t = self.filled(e.ty);
                     self.keep_defaults(t.args[0], line, &mut vec![]);
                 }
@@ -768,6 +769,35 @@ fn names_in(format: &str, s: &check::Shape) -> Option<Names> {
     let fields: Vec<_> = s.fields.iter().map(|f| check::name_in(format, &f.notes)).collect();
     if own.is_none() && fields.iter().all(Option::is_none) { return None }
     Some(Names { own: own.unwrap_or(s.name).into(), fields: fields.iter().zip(&s.fields).map(|(n, f)| n.unwrap_or(f.name).into()).collect() })
+}
+
+/// The rules for every field, or nothing if there are none.
+fn rules_of(s: &check::Shape) -> Vec<Vec<Rule>> {
+    let all: Vec<_> = s.fields.iter().map(|f| rules_in(&f.notes)).collect();
+    if all.iter().all(Vec::is_empty) { vec![] } else { all }
+}
+
+fn rules_in(notes: &check::Later<Vec<check::Note>>) -> Vec<Rule> {
+    let Some(notes) = notes.get() else { return vec![] };
+    notes.iter().filter(|n| check::is_rule(n)).map(|n| match n.of.name {
+        "Min" => Rule::Min(limit_in(&n.args[0])),
+        "Max" => Rule::Max(limit_in(&n.args[0])),
+        "Email" => Rule::Email,
+        _ => Rule::Url,
+    }).collect()
+}
+
+fn limit_in(e: &check::Expr) -> Limit {
+    fn number(e: &check::Expr) -> i64 {
+        match &e.kind {
+            Kind::Number(n) => n.whole().unwrap() as i64,
+            Kind::Unary(_, x) => number(x).wrapping_neg(),
+            _ => unreachable!("a limit is written out"),
+        }
+    }
+    let Kind::Make(_, parts) = &e.kind else { unreachable!("a limit is made here") };
+    let part = parts[0].1.as_ref().unwrap();
+    if let Kind::Text(key) = part.kind { Limit::Config(key.into()) } else { Limit::Fixed(number(part)) }
 }
 
 fn is_huge(t: Ty) -> bool {

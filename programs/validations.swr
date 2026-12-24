@@ -1,0 +1,102 @@
+# Rules that types carry, looked at in values and in JSON.
+
+import actors
+import io
+import json
+import lists
+import maps
+import results
+import validations
+
+@validations.Email
+newtype Email = String
+
+@validations.Min(Fixed(1))
+@validations.Max(Fixed(5))
+newtype Stars = Int
+
+struct Home do
+  @validations.Min(Fixed(1))
+  @validations.Max(Fixed(2))
+  lines: List[String]
+  @validations.Min(Fixed(5))
+  zip: Option[String]
+end
+
+type Contact =
+  | Mail(address: Email)
+  | Page(@validations.Url url: String)
+  | Nobody
+
+struct SignUp do
+  @validations.Min(Config("MIN_NAME"))
+  @validations.Max(Fixed(10))
+  @json.Name("userName")
+  name: String
+  @validations.Min(Config("MIN_AGE"))
+  age: Int
+  @validations.Min(Fixed(0))
+  score: Float = 0.5
+  @validations.Max(Fixed(100))
+  price: Decimal = Decimal("1.5")
+  @validations.Max(Fixed(2))
+  raw: Map[String, Stars] = {}
+  contacts: List[Contact] = []
+  home: Option[Home]
+end
+
+struct Small do
+  @validations.Min(Fixed(-2))
+  n: Int
+end
+
+server Settings(all: Map[String, Int]) do
+  state asked: Int = 0
+
+  call Get(key: String) Option[Int], do: reply maps.get(all, key) with (asked: asked + 1)
+  call Asked() Int, do: asked
+end
+
+fn show[A](result: Result[A, List[Problem]]) do
+  match result do
+    Ok(value) -> io.print("fine:", value)
+    Err(all) -> lists.for_each(all, p -> io.print("  #{p.path}: #{p.message}"))
+  end
+  io.print("--")
+end
+
+fn sign_up(text: String, look: fn(String) Option[Int]) do
+  data: Result[SignUp, List[Problem]] = validations.json(text, look)
+  show(data)
+end
+
+GOOD = """{"userName": "ada", "age": 36, "contacts": [{"type": "Mail", "address": "ada@x.org"}, "Nobody"]}"""
+BROKEN = """
+  {"userName": "al", "age": 3, "score": -0.1, "price": 100.01, "raw": {"a": 0, "b": 6, "c": 1},
+   "contacts": [{"type": "Mail", "address": "ada"}, {"type": "Page", "url": "x.org"}, "Nobody"],
+   "home": {"lines": [], "zip": "123"}}
+"""
+WRONG = """{"userName": 1, "score": "x", "raw": {"a": "b"}, "contacts": [1, {"type": "Page"}, "Who"], "home": {"lines": [1, "a", null]}}"""
+
+fn main() do
+  settings = spawn Settings({"MIN_NAME": 3, "MIN_AGE": 17})
+  look = key -> actors.call(settings, Get(key))
+  sign_up(GOOD, look)
+  sign_up(BROKEN, look)
+  sign_up(WRONG, look)
+  sign_up("{", look)
+  io.print("asked", actors.call(settings, Asked()))
+  sign_up(GOOD, _ -> None)
+
+  # A value that is there already. Paths have the names of its fields.
+  ada = SignUp(name: "ada lovelace", age: 40, home: None)
+  show(validations.check(ada, look))
+  show(validations.check(Small(n: -3)))
+  show(validations.check(Small(n: -2)))
+  show(validations.check([Stars(6), Stars(5)]))
+  show(validations.check(Email("no")))
+  show(validations.check("nothing to look at"))
+
+  one: Result[Small, List[Problem]] = validations.json("""{"n": -9}""")
+  io.print(results.is_err(one), json.write(one |> results.unwrap_err))
+end

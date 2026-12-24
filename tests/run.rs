@@ -73,6 +73,7 @@ programs! {
     http "programs/http.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
+    validations "programs/validations.swr" 0
 }
 
 #[test]

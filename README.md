@@ -20,7 +20,7 @@ given, and `swarm parse --json` the tree of a file.
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
 `actors`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
-`random`, `results`, `sqlite`, `strings`, `system`, `tasks`, `tcp`, `time` and `yaml`. Their files in `src/library/` say what is in them.
+`random`, `results`, `sqlite`, `strings`, `system`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
 import io
@@ -439,6 +439,36 @@ end
 ```
 
 Reading them back needs the module `reflection`, which does not exist yet.
+
+### Validations
+
+A type says what is in a value, and a rule says which of them are fine:
+
+```swarm
+@validations.Email
+newtype Email = String
+
+struct SignUp do
+  @validations.Min(Fixed(3))
+  @validations.Max(Config("MAX_NAME_LENGTH"))
+  name: String
+  email: Email
+end
+
+look = key -> actors.call(settings, Get(key))
+data: Result[SignUp, List[Problem]] = validations.json(body, look)
+```
+
+- **An error has everything that is wrong**, each as a `Problem(path:, message:)` with a path like
+  `contacts[0].email`. The rules are looked at once every field has the right type.
+- `Min` and `Max` are about a number, or how long a text, list, map or `Bytes` is. `Email` and
+  `Url` are about texts. A rule before something it cannot look at does not compile.
+- **`Config(key)` is a number from elsewhere.** `look` is asked once for every key, each time
+  something is checked. It can ask an actor, and in a test it is `_ -> Some(3)`. If it has no
+  number, the rule counts as broken, and is not skipped.
+- `validations.check(value, look)` looks at a value that is there already. `look` can be left out
+  where no rule has a `Config`.
+- `json.read` does not look at rules, and neither does making a value.
 
 ### JSON and YAML as a tree
 

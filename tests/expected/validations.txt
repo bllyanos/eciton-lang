@@ -1,0 +1,44 @@
+fine: SignUp { name: "ada", age: 36, score: 0.5, price: 1.5, raw: {}, contacts: [Mail(Email("ada@x.org")), Nobody], home: None }
+--
+  userName: needs at least 3 characters, and has 2
+  age: has to be at least 17
+  score: has to be at least 0
+  price: has to be at most 100
+  raw: needs at most 2 entries, and has 3
+  raw["a"]: has to be at least 1
+  raw["b"]: has to be at most 5
+  contacts[0].address: is no email address
+  contacts[1].url: is no address that starts with http:// or https://
+  home.lines: needs at least 1 item, and has 0
+  home.zip: needs at least 5 characters, and has 3
+--
+  userName: expected a text, got 1
+  age: is missing
+  score: expected a number, got "x"
+  raw["a"]: expected a whole number, got "b"
+  contacts[0]: expected Contact, got 1
+  contacts[1].url: is missing
+  contacts[2]: "Who" is no shape of Contact, which has Mail, Page, Nobody
+  home.lines[0]: expected a text, got 1
+  home.lines[2]: expected a text, got null
+--
+  : line 1, column 2: expected a key in double quotes, but the text ends here
+--
+asked 4
+  userName: cannot be checked, as there is no number for `MIN_NAME`
+  age: cannot be checked, as there is no number for `MIN_AGE`
+--
+  name: needs at most 10 characters, and has 12
+--
+  n: has to be at least -2
+--
+fine: Small { n: -2 }
+--
+  [0]: has to be at most 5
+--
+  : is no email address
+--
+fine: nothing to look at
+--
+true [{"path":"n","message":"has to be at least -2"}]
+--- errors

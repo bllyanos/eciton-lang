@@ -101,6 +101,7 @@ impl Checker {
             if self.errors.len() > before { types.iter().for_each(|t| t.give_up()) }
             let Some(args) = args else { return self.nothing(loc) };
             let ty = f.ret.fill(&f.type_params, &types);
+            if name == "json" && within.is_library && within.name == "validations" { self.needs_a_type(loc, ty.now().args[0], false) }
             let Some(name) = f.in_rust else { return Expr { loc, ty, kind: Kind::Call(f, types, args) } };
             if args.iter().any(|a| a.ty.is(Head::Invalid)) { return self.nothing(loc) }
             self.look_closer(name, &args, ty, loc);

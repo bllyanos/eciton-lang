@@ -1,0 +1,78 @@
+# Rules for the values of a type, noted where the type is declared.
+#
+#   struct SignUp do
+#     @validations.Min(Fixed(3))
+#     @validations.Max(Config("MAX_NAME_LENGTH"))
+#     name: String
+#     @validations.Email
+#     email: String
+#   end
+#
+# By themselves they are only notes. `validations.json` and `validations.check` look at them,
+# and find everything that is wrong, not only the first thing. A rule stands before a field or
+# before a `newtype`, and then it holds wherever that type does. In an `Option` it only counts
+# if there is something.
+
+import maps
+
+## Where the number of a rule comes from. What has no number of its own here is asked for by its
+## key each time something is checked.
+pub type Limit =
+  | Fixed(value: Int)
+  | Config(key: String)
+
+## The least a number can be, or how many characters, bytes, items or entries there have to be.
+pub annotation Min(limit: Limit)
+
+## The most a number can be, or how many characters, bytes, items or entries there can be.
+pub annotation Max(limit: Limit)
+
+## A text that looks like the address of a mailbox. Only a mail tells whether it is one.
+pub annotation Email
+
+## A text that is the address of a page, with `http://` or `https://`.
+pub annotation Url
+
+## One thing that is wrong, and where: `address.lines[2]`. The path of the whole value is empty.
+pub struct Problem do
+  path: String
+  message: String
+end
+
+extern fn read[A](text: String) Result[A, List[Problem]]
+extern fn keys[A](value: A) List[String]
+extern fn broken[A](value: A, limits: Map[String, Int], is_json: Bool) List[Problem]
+
+## Reads a text in JSON right into a type, and checks its rules. The rules are looked at once
+## everything has the right type.
+pub fn json[A](text: String) Result[A, List[Problem]], do: checked(read(text)?, _ -> None, true)
+
+## The same for rules with a `Config`: `look` gives the number for a key, for example by asking
+## an actor. It is asked once for every key. Without a number the rule counts as broken.
+pub fn json[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]] do
+  checked(read(text)?, look, true)
+end
+
+## Checks the rules of a value that is there already, and gives it back.
+pub fn check[A](value: A) Result[A, List[Problem]], do: checked(value, _ -> None, false)
+
+## The same for rules with a `Config`.
+pub fn check[A](value: A, look: fn(String) Option[Int]) Result[A, List[Problem]] do
+  checked(value, look, false)
+end
+
+fn checked[A](value: A, look: fn(String) Option[Int], is_json: Bool) Result[A, List[Problem]] do
+  match broken(value, limits(keys(value), look, {}), is_json) do
+    [] -> Ok(value)
+    all -> Err(all)
+  end
+end
+
+fn limits(keys: List[String], look: fn(String) Option[Int], found: Map[String, Int]) Map[String, Int]
+fn limits([], _, found), do: found
+fn limits([key | rest], look, found) do
+  match look(key) do
+    Some(n) -> limits(rest, look, maps.put(found, key, n))
+    None -> limits(rest, look, found)
+  end
+end

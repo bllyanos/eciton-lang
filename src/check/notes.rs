@@ -28,8 +28,13 @@ impl Checker {
         def.notes.set(self.notes(&d.notes));
         for (s, shape) in d.shapes.iter().zip(def.shapes.all()) {
             shape.notes.set(self.notes(&s.notes));
-            for (f, field) in s.fields.iter().zip(&shape.fields) { field.notes.set(self.notes(&f.notes)) }
+            for (f, field) in s.fields.iter().zip(&shape.fields) {
+                field.notes.set(self.notes(&f.notes));
+                self.rules_fit(&f.notes, &field.notes, Some(field.ty));
+            }
+            self.rules_fit(&s.notes, &shape.notes, None);
         }
+        self.rules_fit(&d.notes, &def.notes, def.is_new().then(|| def.shapes.all()[0].fields[0].ty));
         for format in FORMATS { self.names_differ(format, def) }
     }
 
@@ -51,6 +56,27 @@ impl Checker {
             out.push(Note { of, args });
         }
         out
+    }
+
+    /// Checks that rules stand before something they can look at.
+    fn rules_fit(&mut self, nodes: &'static [syntax::Note], notes: &Later<Vec<Note>>, t: Option<Ty>) {
+        for n in notes.get().into_iter().flatten().filter(|n| is_rule(n)) {
+            let name = n.of.name;
+            let loc = nodes.iter().find(|a| a.name == name).map_or(n.of.loc, |a| a.loc);
+            let Some(t) = t else {
+                self.report(loc, format!("the rule `{name}` stands before a field or a newtype"));
+                continue;
+            };
+            let mut inner = t.now();
+            while let Some(next) = match inner.head {
+                Head::Option => Some(inner.args[0]),
+                Head::Def(def) if def.is_new() => def.shapes.all().first().map(|s| s.fields[0].ty.fill(&def.params, &inner.args)),
+                _ => None,
+            } { inner = next.now() }
+            let has_text = matches!(inner.head, Head::Text);
+            let fits = has_text || inner.is(Head::Invalid) || matches!(name, "Min" | "Max") && (inner.is_whole() || matches!(inner.head, Head::Float | Head::Decimal | Head::List | Head::Map | Head::Bytes));
+            if !fits { self.report(loc, format!("the rule `{name}` looks at {}, not at {t}", if matches!(name, "Min" | "Max") { "numbers, texts, bytes, lists and maps" } else { "texts" })); }
+        }
     }
 
     fn annotation(&mut self, n: &syntax::Note) -> Option<Ref<Annotation>> {

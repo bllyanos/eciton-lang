@@ -412,3 +412,27 @@ fn makes_shapes_in_order() {
         assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
     }
 }
+
+#[test]
+fn puts_rules_where_they_fit() {
+    let cases = [
+        ("@validations.Min(Fixed(1))\n x: Int", ""),
+        ("@validations.Max(Config(\"a\"))\n x: Option[List[Bool]]", ""),
+        ("@validations.Email\n x: Id", ""),
+        ("@validations.Url\n x: Int", "the rule `Url` looks at texts, not at Int"),
+        ("@validations.Email\n x: List[String]", "the rule `Email` looks at texts, not at List[String]"),
+        ("@validations.Min(Fixed(1))\n x: Bool", "the rule `Min` looks at numbers, texts, bytes, lists and maps, not at Bool"),
+        ("@validations.Min(1)\n x: Int", "`limit` in `Min` expects Limit, got Int"),
+        ("@validations.Min(Fixed(\"a\"))\n x: Int", "`value` in `Fixed` expects Int, got String"),
+        ("x: Int\nend\n@validations.Email\nstruct B do\n y: Int", "the rule `Email` stands before a field or a newtype"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("rules-{i}"), &format!("newtype Id = String\nstruct A do\n {code}\nend\nfn main(), do: io.print(1)\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+    let found = mistakes("rules-read", "x = validations.json(\"\")\n io.print(x)");
+    assert!(found.len() == 1 && found[0].error.message.starts_with("nothing says what to read here"), "{found:?}");
+    let found = mistakes("rules-address", "x: Result[Address, List[Problem]] = validations.json(\"\")\n io.print(x)");
+    assert!(found.len() == 1 && found[0].error.message.starts_with("Address cannot be read from data"), "{found:?}");
+}

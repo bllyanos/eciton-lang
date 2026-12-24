@@ -13,6 +13,7 @@ pub mod library;
 pub mod list;
 mod map;
 mod net;
+pub mod rules;
 mod stack;
 pub mod system;
 pub mod text;

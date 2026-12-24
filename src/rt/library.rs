@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, data, database, http, json, list, map, net, system, text, websocket, world, yaml};
+use crate::rt::{bytes, data, database, http, json, list, map, net, rules, system, text, websocket, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -357,6 +357,17 @@ fn only_document(s: &str) -> Result<data::Data<'_>, String> {
     Ok(all.pop().unwrap_or(data::Data::Null))
 }
 
+/// A list of what is wrong, of the type t.
+fn problems(all: &[rules::Problem], t: usize) -> i64 {
+    let of = base(list::item_type(t));
+    list::make(t, &all.iter().map(|(path, message)| {
+        let w = make(2, of as i64, 0);
+        set(w, 0, text::make(path));
+        set(w, 1, text::make(message));
+        w
+    }).collect::<Vec<_>>())
+}
+
 /// The number in a `Database`.
 fn database_of(db: i64) -> i64 {
     word(word(db, 0), 0)
@@ -600,6 +611,24 @@ library! {
     "json_from" (v, _, _, r, t) { or_crash(actors::with_room(|| data::build(&data::read(v, t as usize, data::JSON)?, r as usize))) }
     "json_write" (v, _, _, _, t) { written(v, t, data::JSON, |d, out| json::write(d, None, out)) }
     "json_pretty" (v, _, _, _, t) { written(v, t, data::JSON, |d, out| json::write(d, Some(0), out)) }
+    "validations_read" (s, _, _, r, _) {
+        let all = &shapes(r as usize);
+        let read = actors::with_room(|| match json::parse_exactly(text::str(s)) {
+            Ok(d) => data::fit_or_all(&d, all[0].fields[0].1, data::JSON),
+            Err(e) => Err(vec![(String::new(), e.shown(text::str(s)))]),
+        });
+        let (tag, v) = match read { Ok(w) => (0, w), Err(e) => (1, problems(&e, all[1].fields[0].1)) };
+        let w = make(1, r, tag);
+        set(w, 0, v);
+        w
+    }
+    "validations_keys" (_, _, _, r, t) { list::make(r as usize, &rules::keys(t as usize).iter().map(|k| text::make(k)).collect::<Vec<_>>()) }
+    "validations_broken" (v, limits, is_json, r, t) {
+        let limit = |key: &str| map::entries(limits).find(|(k, _)| text::str(*k) == key).map(|e| e.1);
+        let mut look = rules::Look { limits: &limit, is_json: is_json != 0, found: vec![] };
+        look.at(v, t as usize, "");
+        problems(&look.found, r as usize)
+    }
     "yaml_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&only_document(s)?, t)) }
     "yaml_read" (s, _, _, r, _) { parsed(s, r, |s, t| data::fit(&only_document(s)?, t, data::YAML)) }
     "yaml_parse_all" (s, _, _, r, _) {

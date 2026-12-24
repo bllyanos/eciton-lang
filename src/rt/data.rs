@@ -159,20 +159,50 @@ fn no_form(what: &str) -> String {
     format!("{what} is no data, so it cannot be written")
 }
 
-/// Why data does not fit a type, and where in it.
-#[derive(Debug)]
-struct Unfit {
+/// Everything where data does not fit a type. There is at least one.
+struct Unfit(Vec<Miss>);
+
+/// Why something does not fit, and where.
+struct Miss {
     /// From the inside out: `.name` or `[2]`.
     path: Vec<String>,
     why: String,
+    /// The field that is not there, if it is about that.
+    missing: Option<String>,
 }
 
-/// Reads data right into a value of a type.
+impl Miss {
+    fn place(&self) -> String {
+        let path: String = self.path.iter().rev().map(String::as_str).collect();
+        path.trim_start_matches('.').into()
+    }
+}
+
+impl Unfit {
+    /// All of it is in this part of something larger.
+    fn within(mut self, part: impl Fn() -> String) -> Unfit {
+        for m in &mut self.0 { m.path.push(part()) }
+        self
+    }
+}
+
+/// Reads data right into a value of a type. An error is about the first thing that does not fit.
 pub fn fit(d: &Data, t: usize, format: usize) -> Result<i64, String> {
     fit_in(d, base(t), format).map_err(|e| {
-        let path: String = e.path.into_iter().rev().collect();
-        match path.trim_start_matches('.') { "" => e.why, path => format!("{path}: {}", e.why) }
+        let first = e.0.into_iter().next().unwrap();
+        match first.place().as_str() { "" => first.why, path => format!("{path}: {}", first.why) }
     })
+}
+
+/// The same, with everything that does not fit: where, and why.
+pub fn fit_or_all(d: &Data, t: usize, format: usize) -> Result<i64, Vec<(String, String)>> {
+    fit_in(d, base(t), format).map_err(|e| e.0.into_iter().map(|mut m| match m.missing.take() {
+        Some(name) => {
+            m.path.insert(0, format!(".{name}"));
+            (m.place(), "is missing".into())
+        }
+        None => (m.place(), m.why),
+    }).collect())
 }
 
 /// Reads a row of a table into a value. Its columns are the fields of a struct, the parts of a
@@ -195,7 +225,7 @@ pub fn fit_row(names: &[String], mut row: Vec<Data<'static>>, t: usize) -> Resul
 }
 
 fn unfit<T>(why: String) -> Result<T, Unfit> {
-    Err(Unfit { path: vec![], why })
+    Err(Unfit(vec![Miss { path: vec![], why, missing: None }]))
 }
 
 /// Data in a few words.
@@ -224,29 +254,37 @@ fn seen(d: &Data) -> String {
 }
 
 /// Holds the parts of a value until all of them are there.
-struct Parts(Vec<(i64, usize)>);
+struct Parts {
+    made: Vec<(i64, usize)>,
+    wrong: Vec<Miss>,
+}
 
 impl Parts {
-    fn add(&mut self, w: i64, t: usize) {
-        self.0.push((w, t));
+    fn new(count: usize) -> Parts {
+        Parts { made: Vec::with_capacity(count), wrong: vec![] }
     }
 
-    fn take(mut self) -> Vec<i64> {
-        std::mem::take(&mut self.0).into_iter().map(|p| p.0).collect()
+    fn add(&mut self, part: Result<i64, Unfit>, t: usize) {
+        match part {
+            Ok(w) => self.made.push((w, t)),
+            Err(e) => self.wrong.extend(e.0),
+        }
+    }
+
+    fn take(mut self) -> Result<Vec<i64>, Unfit> {
+        if !self.wrong.is_empty() { return Err(Unfit(std::mem::take(&mut self.wrong))) }
+        Ok(std::mem::take(&mut self.made).into_iter().map(|p| p.0).collect())
     }
 }
 
 impl Drop for Parts {
     fn drop(&mut self) {
-        for (w, t) in &self.0 { if ty(*t).counted { release(*w) } }
+        for (w, t) in &self.made { if ty(*t).counted { release(*w) } }
     }
 }
 
 fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
-    let inner = |d: &Data, t: usize, at: &dyn Fn() -> String| with_room(|| fit_in(d, base(t), format)).map_err(|mut e| {
-        e.path.push(at());
-        e
-    });
+    let inner = |d: &Data, t: usize, at: &dyn Fn() -> String| with_room(|| fit_in(d, base(t), format)).map_err(|e| e.within(at));
     let wanted = |what: &str| unfit(format!("expected {what}, got {}", seen(d)));
     match (&ty(t).form, d) {
         (Form::Unit, Data::Null) => Ok(0),
@@ -286,13 +324,14 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
         (Form::Bytes, Data::Bytes(b)) => Ok(bytes::make(b)),
         (Form::Bytes, _) => wanted("bytes"),
         (Form::List(item), Data::List(all)) => {
-            let mut parts = Parts(Vec::with_capacity(all.len()));
-            for (i, x) in all.iter().enumerate() { parts.add(inner(x, *item, &|| format!("[{i}]"))?, *item) }
-            Ok(list::make(t, &parts.take()))
+            let mut parts = Parts::new(all.len());
+            for (i, x) in all.iter().enumerate() { parts.add(inner(x, *item, &|| format!("[{i}]")), *item) }
+            Ok(list::make(t, &parts.take()?))
         }
         (Form::List(_), _) => wanted("a list"),
         (Form::Map(key, value), Data::Map(all)) => {
             let mut m = map::empty(t, all.len());
+            let mut wrong = vec![];
             for (name, x) in all {
                 let made = fit_key(name, base(*key)).and_then(|k| match inner(x, *value, &|| format!("[{}]", seen(&Data::Text(name.as_ref().into())))) {
                     Ok(v) => Ok((k, v)),
@@ -303,13 +342,12 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
                 });
                 match made {
                     Ok((k, v)) => m = map::put(m, k, v),
-                    Err(e) => {
-                        release(m);
-                        return Err(e);
-                    }
+                    Err(e) => wrong.extend(e.0),
                 }
             }
-            Ok(m)
+            if wrong.is_empty() { return Ok(m) }
+            release(m);
+            Err(Unfit(wrong))
         }
         (Form::Map(..), _) => wanted("an object"),
         (Form::Shapes { .. }, _) if is_json(t) => build(d, t).or_else(unfit),
@@ -324,9 +362,9 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
         (Form::Shapes { name, shapes, .. }, _) if name.is_empty() => {
             let fields = &shapes[0].fields;
             let all = match d { Data::List(all) if all.len() == fields.len() => all, _ => return wanted(&format!("a list of {}", fields.len())) };
-            let mut parts = Parts(vec![]);
-            for (i, (x, f)) in all.iter().zip(fields).enumerate() { parts.add(inner(x, f.1, &|| format!("[{i}]"))?, f.1) }
-            Ok(filled(t, 0, &parts.take()))
+            let mut parts = Parts::new(all.len());
+            for (i, (x, f)) in all.iter().zip(fields).enumerate() { parts.add(inner(x, f.1, &|| format!("[{i}]")), f.1) }
+            Ok(filled(t, 0, &parts.take()?))
         }
         (Form::Shapes { name, is_struct: true, shapes }, _) => match d {
             Data::Map(all) => fit_shape(all, t, 0, &shapes[0], format),
@@ -337,7 +375,7 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
                 Data::Text(s) => (s, &[]),
                 Data::Map(all) => match all.iter().rev().find(|e| e.0 == "type") {
                     Some((_, Data::Text(s))) => (s, all),
-                    Some((_, other)) => return Err(Unfit { path: vec![".type".into()], why: format!("expected the name of a shape, got {}", seen(other)) }),
+                    Some((_, other)) => return unfit(format!("expected the name of a shape, got {}", seen(other))).map_err(|e| e.within(|| ".type".into())),
                     None => return unfit(format!("`type` is missing, which says the shape of {name}")),
                 },
                 _ => return wanted(name),
@@ -378,27 +416,24 @@ fn filled(t: usize, tag: usize, parts: &[i64]) -> i64 {
 }
 
 fn fit_shape(all: &[(Cow<str>, Data)], t: usize, tag: usize, shape: &Shape, format: usize) -> Result<i64, Unfit> {
-    let mut parts = Parts(Vec::with_capacity(shape.fields.len()));
+    let mut parts = Parts::new(shape.fields.len());
     for (i, (_, of)) in shape.fields.iter().enumerate() {
         let name = shape.field_in(format, i);
         let is_option = matches!(&ty(base(*of)).form, Form::Shapes { name, .. } if name == "Option");
         // Of two with one name the last one counts.
         let found = all.iter().rev().find(|e| e.0 == name);
         let part = match found {
-            Some((_, d)) => with_room(|| fit_in(d, base(*of), format)).map_err(|mut e| {
-                e.path.push(format!(".{name}"));
-                e
-            })?,
+            Some((_, d)) => with_room(|| fit_in(d, base(*of), format)).map_err(|e| e.within(|| format!(".{name}"))),
             None => match shape.defaults.iter().find(|d| d.0 == i) {
                 Some((_, constant)) => {
                     let w = global(*constant);
-                    if ty(*of).counted { keep(w) } else { w }
+                    Ok(if ty(*of).counted { keep(w) } else { w })
                 }
-                None if is_option => 2, // None
-                None => return unfit(format!("`{name}` is missing")),
+                None if is_option => Ok(2), // None
+                None => Err(Unfit(vec![Miss { path: vec![], why: format!("`{name}` is missing"), missing: Some(name.into()) }])),
             },
         };
         parts.add(part, *of);
     }
-    Ok(filled(t, tag, &parts.take()))
+    Ok(filled(t, tag, &parts.take()?))
 }

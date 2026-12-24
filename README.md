@@ -56,6 +56,25 @@ counter |> actors.cast(Add(2)) |> actors.cast(Add(3)) |> actors.call(Total()) |>
   right there: it is no value of its own.
 - `counter ! Add(2)` and `counter !? Total()` are short for the same.
 
+### The state of a server
+
+`next` says what a part of the state is for the next message. Nothing changes before this one is done:
+
+```swarm
+cast Add(n: Int) do
+  next count = count + n
+  io.print(count)         # still the old value
+end
+```
+
+- The last `next` for a name counts, also in a loop. `next count = count + 1` twice adds 1.
+- All right sides see the old state, so `next a = b` and `next b = a` swap the two.
+- A part without `next` stays as it is. Leaving early with `return` or `?` keeps what was set before.
+- A crash drops everything this message set. A supervisor starts again with the first state.
+- `next` only stands in a handler: not in another function, and not in a lambda. It is no value.
+- Any other name can hide a part of the state, and the left side of `next` still means the state.
+  `count = ...` for a part of the state is a mistake, as `next` is probably what was meant.
+
 ### Files
 
 ```swarm

@@ -57,6 +57,7 @@ programs! {
     tasks "programs/tasks.swr" 0
     data "programs/data.swr" 1
     reading "programs/reading.swr" 0
+    next_state "programs/next.swr" 0
     files "programs/files.swr" 0
     protocols "programs/protocols.swr" 0
     traits "programs/traits.swr" 0

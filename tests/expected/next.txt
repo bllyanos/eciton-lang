@@ -1,0 +1,10 @@
+put off sees 0
+0 (10, 1)
+(1, 10)
+(4, 10)
+Err("no") (50, 10)
+Ok(1) (60, 10)
+7 (8, 10)
+(0, 1)
+--- errors
+[Counter crashed: boom. Top restarted it] next.swr:49

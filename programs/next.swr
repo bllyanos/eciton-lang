@@ -1,0 +1,71 @@
+# What `next` does to the state of a server, and when.
+
+import io
+import time
+
+registry counters: Counter
+
+server Counter(start: Int) do
+  state count: Int = start
+  state step: Int = 1
+
+  call Both() (Int, Int), do: (count, step)
+
+  # The old value stays until this message is done, and the last `next` counts.
+  call Twice() Int do
+    next count = count + 1
+    next count = count + 10
+    defer io.print("put off sees", count)
+    count
+  end
+
+  # Both sides are the old values.
+  call Swap() do
+    next count = step
+    next step = count
+  end
+
+  call Loop() do
+    for n in 1..3 do
+      next count = count + n
+    end
+  end
+
+  call Leave(input: Result[Int, String]) Result[Int, String] do
+    next count = 50
+    n = input?
+    next count = 60
+    Ok(n)
+  end
+
+  # On the left it is the state, on the right the parameter.
+  call Set(count: Int) Int do
+    next count = count + 1
+    count
+  end
+
+  cast Crash() do
+    next count = 999
+    panic("boom")
+  end
+end
+
+supervisor Top do
+  child Counter(0) as counters("a")
+end
+
+fn main() do
+  spawn Top()
+  c = counters("a")
+  io.print(c !? Twice(), c !? Both())
+  c !? Swap()
+  io.print(c !? Both())
+  c !? Loop()
+  io.print(c !? Both())
+  io.print(c !? Leave(Err("no")), c !? Both())
+  io.print(c !? Leave(Ok(1)), c !? Both())
+  io.print(c !? Set(7), c !? Both())
+  c ! Crash()
+  time.sleep(20)
+  io.print(c !? Both())
+end

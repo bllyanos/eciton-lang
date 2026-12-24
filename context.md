@@ -51,7 +51,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-91 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+93 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -68,7 +68,7 @@ To choose from:
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rest of the basic library: arguments of the program, environment, standard input, clock and dates, random numbers, folders
 - [ ] Module `reflection`: the fields and annotations of a type, and `reflection.build`, which makes a value and checks every part
-- [ ] The spec does not know `json`, `yaml`, `tcp` and the HTTP server yet. They have to get into PL Studio
+- [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
 - [ ] Measure several threads on several real cores (`programs/parallel.swr`). So far everything ran on one core only, also with `--threads=8`
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so

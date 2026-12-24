@@ -137,6 +137,35 @@ end
     assert!(bytes < 1000, "{bytes} bytes for each");
 }
 
+/// A web server has an actor for every request, so nothing may stay of those that are gone.
+#[test]
+fn keeps_nothing_of_actors_that_are_gone() {
+    let used = |count: usize| {
+        let code = format!("
+import time
+
+server Once(n: Int) do
+  cast Take(text: String) do
+    stop
+  end
+end
+
+fn main() do
+  for i in 1..{count} do
+    one = spawn Once(i)
+    one ! Take(\"something\")
+    time.sleep(0)
+  end
+end
+");
+        let ran = run_code(&format!("gone{count}"), &code);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse::<usize>().unwrap()
+    };
+    let (few, many) = (used(10_000), used(400_000));
+    assert!(many <= few + 2, "{few} MB for few, and {many} MB for many");
+}
+
 /// An endless loop in one actor leaves time for the others.
 #[test]
 fn interrupts_whoever_is_busy() {

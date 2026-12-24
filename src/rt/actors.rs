@@ -209,6 +209,7 @@ struct Mine {
     job: Job,
     place: Option<Place>,
     args: Parcel,
+    given: Box<[i64]>, // with the message, and not on the stack, which nobody clears after a `stop`
     ctx: Ctx,
     heap: Heap,
     state: Box<[i64]>,
@@ -297,10 +298,53 @@ struct Connection {
     socket: Option<Box<websocket::Reader>>,
 }
 
+/// The actors by their numbers, which are never used twice. A page goes away with the last
+/// actor in it, so those that are gone take no memory.
+#[derive(Default)]
+struct Table {
+    pages: Vec<Option<Box<Page>>>,
+    count: usize, // of all actors there ever were
+}
+
+const PAGE: usize = 256;
+
+struct Page {
+    actors: [Option<Box<Actor>>; PAGE],
+    left: usize, // they are there, or still to come
+}
+
+impl Table {
+    fn push(&mut self, a: Box<Actor>) {
+        let place = self.count % PAGE;
+        if place == 0 { self.pages.push(Some(Box::new(Page { actors: [const { None }; PAGE], left: PAGE }))) }
+        self.pages.last_mut().unwrap().as_mut().unwrap().actors[place] = Some(a);
+        self.count += 1;
+    }
+
+    fn get(&mut self, id: usize) -> Option<&mut Actor> {
+        self.pages[id / PAGE].as_mut()?.actors[id % PAGE].as_deref_mut()
+    }
+
+    /// The place of one that is there, or was there until now.
+    fn place(&mut self, id: usize) -> &mut Option<Box<Actor>> {
+        &mut self.pages[id / PAGE].as_mut().unwrap().actors[id % PAGE]
+    }
+
+    /// Nobody will be at this place any more.
+    fn close(&mut self, id: usize) {
+        let page = self.pages[id / PAGE].as_mut().unwrap();
+        page.left -= 1;
+        if page.left == 0 { self.pages[id / PAGE] = None }
+    }
+
+    fn iter(&mut self) -> impl Iterator<Item = &mut Actor> {
+        self.pages.iter_mut().flatten().flat_map(|p| &mut p.actors).flatten().map(|a| &mut **a)
+    }
+}
+
 struct World {
     number: u64, // every test has a world of its own
-    actors: Vec<Option<Box<Actor>>>,
-    kinds: Vec<u32>, // of all actors there ever were
+    actors: Table,
     names: Vec<HashMap<String, usize>>,
     ready: VecDeque<usize>,
     timers: BinaryHeap<Reverse<Timer>>,
@@ -369,7 +413,7 @@ fn me() -> &'static mut Mine {
 }
 
 fn actor(id: usize) -> Option<&'static mut Actor> {
-    world().actors[id].as_deref_mut()
+    world().actors.get(id)
 }
 
 /// Whether it is there, and not only waits for its supervisor to start again.
@@ -492,12 +536,13 @@ pub fn sleep(ms: i64) {
 
 // ---- addresses
 
-/// An address: the registry and the name, or -1 and a number.
-pub fn address(who: &Who) -> i64 {
+/// An address: the registry and the name, or a number and what stands there, below zero.
+/// So everybody knows what kind an actor was, also when it is gone.
+fn address_of(who: &Who, kind: u32) -> i64 {
     let w = new(Kind::Address, program().address, 0, 24);
     let (reg, id, name) = match who {
-        Who::Name((reg, name)) => (*reg as i64, 0, text::make(name)),
-        Who::Id(id) => (-1, *id as i64, text::make("")),
+        Who::Name((reg, name)) => (*reg as i64, kind.wrapping_add(1) as i64, text::make(name)),
+        Who::Id(id) => (-1 - kind as i64, *id as i64, text::make("")),
     };
     set(w, 0, reg);
     set(w, 1, id);
@@ -505,11 +550,9 @@ pub fn address(who: &Who) -> i64 {
     w
 }
 
-/// The address of one that is gone, and may have been any kind that the registry allows.
-fn address_of(who: &Who, kind: u32) -> i64 {
-    let w = address(who);
-    if let Who::Name(_) = who { set(w, 1, kind as i64 + 1) }
-    w
+/// The address of a place, whoever has it.
+pub fn address(place: Place) -> i64 {
+    address_of(&Who::Name(place), NO_KIND)
 }
 
 /// What an actor is, by its number in the program. Main and tasks are nothing.
@@ -521,11 +564,11 @@ fn kind_of(job: Job) -> u32 {
 
 /// Whether an address leads to an actor of this kind, or to one that keeps this protocol.
 pub fn is_kind(w: i64, spec: usize) -> bool {
-    let kind = locked(|all| match (word(w, 0), word(w, 1)) {
-        (reg, id) if reg < 0 => all.kinds.get(id as usize).copied(),
+    let kind = locked(|_| match (word(w, 0), word(w, 1)) {
+        (reg, _) if reg < 0 => Some((-1 - reg) as u32),
         (_, 1..) => Some(word(w, 1) as u32 - 1),
         // Without anybody there, it is what its registry holds.
-        (reg, _) => find(w).map(|id| all.kinds[id]).or(program().registries[reg as usize].1.map(|k| k as u32)),
+        (reg, _) => find(w).map(|id| kind_of(actor(id).unwrap().mine.job)).or(program().registries[reg as usize].1.map(|k| k as u32)),
     });
     kind.is_some_and(|k| is_one_of(k, spec))
 }
@@ -598,7 +641,7 @@ fn or_crash<T>(r: Result<T, String>) -> T {
 }
 
 pub fn own_address() -> i64 {
-    address(&me().place.clone().map_or(Who::Id(me().id), Who::Name))
+    address_of(&me().place.clone().map_or(Who::Id(me().id), Who::Name), if me().place.is_some() { NO_KIND } else { kind_of(me().job) })
 }
 
 pub fn alive(w: i64) -> bool {
@@ -608,7 +651,7 @@ pub fn alive(w: i64) -> bool {
 pub fn registered(reg: usize) -> Vec<i64> {
     let mut all: Vec<(usize, String)> = locked(|w| w.names[reg].iter().map(|(name, id)| (*id, name.clone())).collect());
     all.sort();
-    all.into_iter().map(|(_, name)| address(&Who::Name((reg, name)))).collect()
+    all.into_iter().map(|(_, name)| address((reg, name))).collect()
 }
 
 // ---- messages
@@ -621,7 +664,7 @@ fn pack(params: &[usize], args: &[i64]) -> Parcel {
 }
 
 impl Parcel {
-    fn open(&self, params: &[usize]) -> Vec<i64> {
+    fn open(&self, params: &[usize]) -> Box<[i64]> {
         self.words.iter().zip(params).map(|(v, t)| copy(*v, *t)).collect()
     }
 }
@@ -648,7 +691,7 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
             let Some(id) = find(to) else { return Some(Sent::Nobody) };
             let a = actor(id).unwrap();
             // The registry of a protocol can hold another kind of server by now.
-            if !is_one_of(w.kinds[id], message.as_ref().unwrap().spec as usize) { return Some(Sent::Nobody) }
+            if !is_one_of(kind_of(a.mine.job), message.as_ref().unwrap().spec as usize) { return Some(Sent::Nobody) }
             if waited { a.senders.retain(|s| *s != me) }
             // There is only one with a receipt at a time. Its sender has to stay free, as
             // the receiver may be waiting for it.
@@ -776,14 +819,16 @@ fn serve(own: usize) {
             }
             News::Down { who, kind, reason } => {
                 let Some(h) = spec.handlers.iter().find(|h| h.name == "Down") else { continue };
-                (h, vec![address_of(&who, kind), text::make(&reason)], None)
+                (h, [address_of(&who, kind), text::make(&reason)].into(), None)
             }
-            News::Ready => (spec.handlers.iter().find(|h| h.name == "Ready").unwrap(), vec![], None),
+            News::Ready => (spec.handlers.iter().find(|h| h.name == "Ready").unwrap(), [].into(), None),
             News::Stop => stop(),
         };
         me().serving = caller;
-        let value = (h.run)(c, args.as_ptr());
+        me().given = args;
+        let value = (h.run)(c, me().given.as_ptr());
         let a = me();
+        a.given = [].into();
         let params = spec.params.len();
         for (i, v) in a.next.drain(..) {
             if ty(spec.state[i - params]).counted { release(a.state[i]) }
@@ -819,6 +864,7 @@ pub fn place(address: i64) -> Option<Place> {
 }
 
 pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>) -> i64 {
+    let kind = plan.spec as u32;
     let id = or_crash(locked(|w| {
         let boss = under.map(must_find).transpose()?;
         if let Some(b) = boss && !matches!(actor(b).unwrap().mine.job, Job::Super(_)) {
@@ -840,7 +886,7 @@ pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>) -> i64 {
         w.start(id);
         Ok(id)
     }));
-    address(&at.map_or(Who::Id(id), Who::Name))
+    match at { Some(place) => address(place), None => address_of(&Who::Id(id), kind) }
 }
 
 fn collect(plan: &Plan, at: &Option<Place>, out: &mut Vec<Place>) {
@@ -857,7 +903,7 @@ pub fn spawn_function(f: i64, name: &'static str) -> i64 {
         w.start(id);
         id
     });
-    address(&Who::Id(id))
+    address_of(&Who::Id(id), NO_KIND)
 }
 
 /// Runs a function for the running actor, which can wait for what comes out. Gives its
@@ -1258,7 +1304,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     let mut held = lock();
     unsafe {
         WORLD = Box::into_raw(Box::new(World {
-            number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: vec![], kinds: vec![], names: p.registries.iter().map(|_| HashMap::new()).collect(),
+            number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::default(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
             ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), ends: VecDeque::new(),
             running: 0, idle: 0, watched: false, out: vec![], is_test, over: None,
         }))
@@ -1276,7 +1322,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     for t in workers { t.join().ok(); }
     let _held = lock();
     let mut w = unsafe { Box::from_raw(std::mem::replace(&mut *(&raw mut WORLD), std::ptr::null_mut())) };
-    for a in w.actors.iter_mut().flatten() { cut_off(a) }
+    for a in w.actors.iter() { cut_off(a) }
     over
 }
 
@@ -1465,18 +1511,17 @@ impl World {
     }
 
     fn insert(&mut self, name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> usize {
-        let id = self.actors.len();
+        let id = self.actors.count;
         if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
         let mine = Box::new(Mine {
-            id, job, place, args, ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
+            id, job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: std::ptr::null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
             next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
         });
-        self.kinds.push(kind_of(job));
-        self.actors.push(Some(Box::new(Actor {
+        self.actors.push(Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
             woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, errands: None, fetched: None,
             watchers: Rare::default(), links: Rare::default(), children: Rare::default(), recent: Rare::default(),
-        })));
+        }));
         id
     }
 
@@ -1603,7 +1648,7 @@ impl World {
                 }
                 Alarm::Send(to, m) => {
                     let Some(id) = find_who(&to) else { continue };
-                    if !is_one_of(self.kinds[id], m.spec as usize) { continue }
+                    if !is_one_of(kind_of(actor(id).unwrap().mine.job), m.spec as usize) { continue }
                     let a = actor(id).unwrap();
                     if a.mailbox.len() < MAILBOX {
                         a.mailbox.push_back(News::Message(m));
@@ -1630,7 +1675,7 @@ impl World {
         // A main that sleeps for ever is a service, until somebody stops it.
         if !self.timers.is_empty() || self.fetching > 0 || !self.connections.is_empty() || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
         let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
-        for a in self.actors.iter().flatten() {
+        for a in self.actors.iter() {
             if let Some((what, whom)) = a.waits.filter(|w| w.0 != WORK) { write!(report, "\n  {} waits for {what}{whom}", a.name).unwrap() }
         }
         self.over = Some((1, report));
@@ -1807,7 +1852,7 @@ impl World {
         for c in actor(id).unwrap().children.clone() {
             if actor(c).is_some() { self.gone(c, how, false) }
         }
-        let mut a = self.actors[id].take().unwrap();
+        let mut a = self.actors.place(id).take().unwrap();
         if let Some((reg, name)) = &a.mine.place && !a.dormant { self.names[*reg].remove(name); }
         let stays = may_return && a.parent.is_some() && !a.joined;
         for m in a.mailbox.drain(..) {
@@ -1816,7 +1861,9 @@ impl World {
         a.senders.take().into_iter().for_each(|s| { self.wake(s); });
         if stays {
             a.dormant = true;
-            self.actors[id] = Some(a);
+            *self.actors.place(id) = Some(a);
+        } else {
+            self.actors.close(id);
         }
     }
 }

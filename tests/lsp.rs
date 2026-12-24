@@ -446,3 +446,42 @@ fn formats_a_file() {
     assert_eq!(edits("fn main( do\n"), json!([]), "a mistake");
     e.leave();
 }
+
+/// Whoever works on swarm itself opens its library, whose files may do more than others.
+#[test]
+fn checks_files_of_the_library() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/library");
+    let mut files: Vec<(String, String)> = std::fs::read_dir(dir).unwrap().map(|f| {
+        let path = f.unwrap().path();
+        (format!("src/library/{}", path.file_name().unwrap().to_str().unwrap()), std::fs::read_to_string(path).unwrap())
+    }).collect();
+    assert!(files.len() > 15);
+    let names: Vec<String> = files.iter().map(|f| f.0.clone()).collect();
+    files.push(("src/rt/library.rs".into(), String::new()));
+    let all: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
+    let mut e = Editor::new("library", &all);
+    for name in &names {
+        e.open(name);
+        assert_eq!(e.messages(name), Vec::<String>::new(), "{name}");
+    }
+    // What is typed counts, and not what this swarm was built with.
+    let code = "## Twice.\npub fn twice(n: Int) Int, do: n * 2\n\npub fn more(n: Int) Int, do: twice(n) + lists.length([n])\n\npub extern fn sqrt(x: Float) Float\n";
+    e.change("src/library/math.swr", code);
+    assert_eq!(e.messages("src/library/math.swr"), Vec::<String>::new());
+    assert!(e.hover("src/library/math.swr", 3, 31).starts_with("fn twice(n: Int) Int"));
+    assert_eq!(e.definition("src/library/math.swr", 3, 31), ("math.swr".into(), 1, 7));
+    let list = e.at("completion", "src/library/math.swr", 3, 48);
+    let length = list.as_array().unwrap().iter().find(|o| o["label"] == "length").unwrap();
+    assert!(length["additionalTextEdits"].is_null());
+    e.change("src/library/math.swr", &code.replace("n * 2", "\"\""));
+    assert_eq!(e.messages("src/library/math.swr"), ["`twice` expects Int, got String"]);
+    e.change("src/library/math.swr", "pub fn (");
+    assert_eq!(e.messages("src/library/math.swr").len(), 1);
+    e.leave();
+
+    // Anywhere else it is a file like any other.
+    let mut e = Editor::new("own-library", &[("src/library/math.swr", "pub extern fn sqrt(x: Float) Float\n")]);
+    e.open("src/library/math.swr");
+    assert_eq!(e.messages("src/library/math.swr"), ["this prototype cannot call C yet"]);
+    e.leave();
+}

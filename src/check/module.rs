@@ -39,6 +39,22 @@ pub fn library() -> Vec<Ref<Module>> {
     LIBRARY.iter().map(|(name, code)| Ref::new(made(name, "", code, true).expect("a module of the library"))).collect()
 }
 
+/// Reads a module of the library from its file instead, if the project is swarm itself and
+/// starts there. Then somebody works on it.
+pub fn own_library(project: &Project, library: &mut [Ref<Module>]) -> Result<bool, Problem> {
+    let Some(file) = &project.main else { return Ok(false) };
+    let name = file.strip_prefix("src/library/").and_then(|f| f.strip_suffix(".swr"));
+    let Some(m) = library.iter_mut().find(|m| Some(m.name) == name) else { return Ok(false) };
+    if !project.root.join("src/rt/library.rs").is_file() { return Ok(false) }
+    let file = keep(file.clone());
+    let code = match project.open.get(file) {
+        Some(text) => text.clone(),
+        None => std::fs::read_to_string(project.root.join(file)).or_else(|e| fail(file, Loc::default(), format!("cannot read {file}: {e}")))?,
+    };
+    *m = Ref::new(made(m.name, file, keep(code), true)?);
+    Ok(true)
+}
+
 /// What stands before the dot when a function of a trait is called.
 pub fn of_trait(name: Str, home: Ref<Module>) -> Module {
     Module { is_trait: true, code: home.code, ..new(name, home.file, "", syntax::Program { body: vec![] }, home.is_library) }

@@ -112,11 +112,13 @@ pub fn look(project: &Project) -> Look {
 }
 
 fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
-    let mut l = Loader::new(project, module::library());
+    let mut library = module::library();
+    let is_library = module::own_library(project, &mut library)?;
+    let mut l = Loader::new(project, library);
     let nowhere = Loc::default();
     let main = match &project.main {
-        Some(file) => Some(l.load(file.trim_end_matches(".swr"), "", nowhere)?),
-        None => None,
+        Some(file) if !is_library => Some(l.load(file.trim_end_matches(".swr"), "", nowhere)?),
+        _ => None,
     };
     for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere)?.is_test.set(true) }
     l.order.extend(l.library.iter());

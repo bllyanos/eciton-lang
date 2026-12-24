@@ -68,6 +68,10 @@ fn run() -> i32 {
     };
     show(&project, &program.warnings, "warning: ");
     if command == "check" { return 0 }
+    if command == "run" && program.main.is_none() {
+        eprintln!("this file is a part of swarm itself, and nothing to run");
+        return 1;
+    }
     let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
     let compiled = begin.elapsed();
     let begin = Instant::now();

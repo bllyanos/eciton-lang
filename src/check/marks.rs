@@ -180,7 +180,7 @@ impl Module {
 
 impl Checker {
     pub fn mark(&self, loc: Loc, name: Str, thing: Thing) {
-        if !self.m.is_library && name != "_" { self.marks.borrow_mut().push(Mark { module: self.m, loc, name, thing }) }
+        if !self.m.file.is_empty() && name != "_" { self.marks.borrow_mut().push(Mark { module: self.m, loc, name, thing }) }
     }
 
     /// Offers everything a module has, or only what others may use.

@@ -403,7 +403,7 @@ impl Server {
             // Whoever takes something of a module gets its import too.
             for item in &mut list {
                 let name = if is_member { &*module } else if item["kind"] == 9 { item["label"].as_str().unwrap_or("") } else { continue };
-                let is_missing = if is_member { found["lacks"].as_array().is_some_and(|l| l.iter().any(|x| x == name)) } else { check::is_library(name) && !imports(&doc.text, name) };
+                let is_missing = if is_member { found["lacks"].as_array().is_some_and(|l| l.iter().any(|x| x == name)) } else { found["is_library"] != true && check::is_library(name) && !imports(&doc.text, name) };
                 if is_missing {
                     let edit = import_edit(&doc.text, &[name]);
                     item["labelDetails"] = json!({ "description": format!("import {name}") });
@@ -602,7 +602,7 @@ fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     let Look { errors, offers, modules, .. } = check::look(&p);
     let own = modules.iter().copied().find(|m| Some(m.file) == p.main.as_deref().or(p.tests.first().map(String::as_str)));
     let lacks: Vec<&str> = errors.iter().filter_map(|e| check::missing_import(&e.error.message)).collect();
-    json!({ "list": offered(&offers, own), "lacks": lacks })
+    json!({ "list": offered(&offers, own), "lacks": lacks, "is_library": own.is_some_and(|m| m.is_library) })
 }
 
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
@@ -621,7 +621,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
         let place = m.place(k.loc, k.name)?;
         if !seen.insert(place) { return None }
         let declared = k.thing.declared(m).and_then(|(m, loc, name)| Some((m, m.place(loc, name)?, name)));
-        let declared = declared.filter(|d| !d.0.is_library).map(|(m, place, name)| json!({ "uri": uri(m.file), "range": range(place, width(name)) }));
+        let declared = declared.filter(|d| !d.0.file.is_empty()).map(|(m, place, name)| json!({ "uri": uri(m.file), "range": range(place, width(name)) }));
         Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": k.thing.about(m), "declared": declared }))
     }).collect();
     let mut names = vec![];

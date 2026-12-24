@@ -124,6 +124,10 @@ end
 fn runs_the_tests_of_a_project() {
     let ran = swarm(&["test", "examples/project"]);
     assert!(ran.code == 0 && ran.out.ends_with("1 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
+    let ran = swarm(&["test", "examples/users_api"]);
+    assert!(ran.code == 0 && ran.out.ends_with("5 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
+    let ran = swarm(&["check", "examples/users_api"]);
+    assert!(ran.code == 0, "{}{}", ran.out, ran.err);
 }
 
 #[test]

@@ -489,7 +489,7 @@ end
 - `":memory:"` is a database without a file, with a single connection.
 
 SQLite itself is part of `swarm`, so there is nothing to install. `examples/todo.swr` is a small
-program with it.
+program with it, and `examples/users_api` a web service in several files, with tests.
 
 ### Annotations
 

@@ -1,0 +1,16 @@
+# No database and no server: only values.
+
+import assert
+import users_api.users
+
+fn born(year: Int) User, do: users.User(id: 1, name: "Ada", email: "ada@example.com", birth_year: year)
+
+test "an adult is at least 18" do
+  assert.equal(users.is_adult(born(2008), 2026), true)
+  assert.equal(users.is_adult(born(2009), 2026), false)
+end
+
+test "the average age" do
+  assert.equal(users.average_age([born(1990), born(2000)], 2026), Some(31))
+  assert.equal(users.average_age([], 2026), None)
+end

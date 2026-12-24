@@ -1,0 +1,40 @@
+# Users in the database. All SQL about them stands here.
+
+import sqlite
+import users_api.users
+
+TABLE = """
+  create table if not exists users (
+    id integer primary key,
+    name text not null,
+    email text not null unique,
+    birth_year integer not null
+  )
+"""
+
+pub type AddError =
+  | EmailTaken
+  | Failed(reason: String)
+
+pub fn open(path: String) Result[Address[Database], String] do
+  db = sqlite.open(path)?
+  call Run(TABLE) on db?
+  Ok(db)
+end
+
+pub fn add(db: Address[Database], new: NewUser) Result[User, AddError] do
+  added: Result[Option[User], String] = call First("""
+    insert into users (name, email, birth_year) values (:name, :email, :birth_year)
+    on conflict (email) do nothing
+    returning *
+  """, new) on db
+  match added do
+    Ok(Some(user)) -> Ok(user)
+    Ok(None) -> Err(EmailTaken)
+    Err(reason) -> Err(Failed(reason:))
+  end
+end
+
+pub fn all(db: Address[Database]) Result[List[User], String] do
+  call Query("select * from users order by id") on db
+end

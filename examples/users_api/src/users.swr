@@ -1,0 +1,36 @@
+# What a user is, and what can be worked out about them. Nothing in here knows of HTTP or of a
+# database, so every function gives the same for the same values.
+
+import lists
+import validations
+
+## A user as the database has them.
+pub struct User do
+  id: Int
+  name: String
+  email: String
+  birth_year: Int
+end
+
+## What it takes to make one.
+pub struct NewUser do
+  @validations.Min(Fixed(2))
+  @validations.Max(Fixed(50))
+  name: String
+  @validations.Email
+  email: String
+  @validations.Min(Fixed(1900))
+  birth_year: Int
+end
+
+pub fn age(user: User, year: Int) Int, do: year - user.birth_year
+
+pub fn is_adult(user: User, year: Int) Bool, do: age(user, year) >= 18
+
+## None without any users.
+pub fn average_age(users: List[User], year: Int) Option[Int]
+pub fn average_age([], _), do: None
+pub fn average_age(users, year) do
+  total = users |> lists.map(user -> age(user, year)) |> lists.sum
+  Some(total / lists.length(users))
+end

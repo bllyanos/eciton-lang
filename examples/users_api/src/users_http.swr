@@ -1,0 +1,77 @@
+# Users over HTTP: takes requests apart, asks the others, and makes responses.
+
+import http
+import io
+import lists
+import sqlite
+import time
+import users_api.users
+import users_api.users_store
+import validations
+
+# What others get to see of a user.
+struct UserView do
+  id: Int
+  name: String
+  email: String
+  age: Int
+  is_adult: Bool
+end
+
+struct UserList do
+  users: List[UserView]
+  average_age: Option[Int]
+end
+
+pub fn route(request: Request, db: Address[Database]) Response
+pub fn route(Request(method: "GET", path: ["users"], ..), db), do: list(db)
+pub fn route(Request(method: "POST", path: ["users"], ..) as request, db), do: add(request, db)
+pub fn route(Request(path: ["users"], ..), _), do: http.status(405)
+pub fn route(_, _), do: http.status(404)
+
+fn list(db: Address[Database]) Response do
+  match users_store.all(db) do
+    Ok(found) -> do
+      year = this_year()
+      views = found |> lists.map(user -> view(user, year))
+      http.json(UserList(users: views, average_age: users.average_age(found, year)))
+    end
+    Err(reason) -> broken(reason)
+  end
+end
+
+fn add(request: Request, db: Address[Database]) Response do
+  match read(request) do
+    Ok(new) -> match users_store.add(db, new) do
+      Ok(user) -> http.json(view(user, this_year())) with (status: 201)
+      Err(EmailTaken) -> http.text("this email is taken") with (status: 409)
+      Err(Failed(reason:)) -> broken(reason)
+    end
+    Err(problems) -> http.json(problems) with (status: 422)
+  end
+end
+
+fn read(request: Request) Result[NewUser, List[Problem]] do
+  match http.body_text(request) do
+    Ok(body) -> validations.json(body)
+    Err(message) -> Err([validations.Problem(path: "", message:)])
+  end
+end
+
+fn view(user: User, year: Int) UserView do
+  UserView(
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    age: users.age(user, year),
+    is_adult: users.is_adult(user, year),
+  )
+end
+
+fn this_year() Int, do: time.date(time.now()).year
+
+# The reason is for us, and not for whoever asked.
+fn broken(reason: String) Response do
+  io.print("database:", reason)
+  http.status(500)
+end

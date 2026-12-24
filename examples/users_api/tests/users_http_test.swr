@@ -1,0 +1,39 @@
+# The whole way from a request to the database and back, without a port or a file.
+
+import assert
+import http
+import results
+import sqlite
+import strings
+import users_api.users_http
+import users_api.users_store
+
+fn ask(db: Address[Database], method: String, body: String) Response do
+  request = http.Request(method:, path: ["users"], query: {}, headers: {}, body: strings.bytes(body), peer: "")
+  users_http.route(request, db)
+end
+
+fn text_of(response: Response) String, do: results.unwrap(strings.from_bytes(response.body))
+
+ADA = "{\"name\": \"Ada\", \"email\": \"ada@example.com\", \"birth_year\": 1990}"
+
+test "adds a user, and gives all" do
+  db = results.unwrap(users_store.open(":memory:"))
+  assert.equal(ask(db, "POST", ADA).status, 201)
+  all = ask(db, "GET", "")
+  assert.equal(all.status, 200)
+  assert.is_true(strings.contains(text_of(all), "ada@example.com"))
+end
+
+test "an email is only taken once" do
+  db = results.unwrap(users_store.open(":memory:"))
+  assert.equal(ask(db, "POST", ADA).status, 201)
+  assert.equal(ask(db, "POST", ADA).status, 409)
+end
+
+test "says what is wrong with a user" do
+  db = results.unwrap(users_store.open(":memory:"))
+  wrong = ask(db, "POST", "{\"name\": \"A\", \"email\": \"ada\", \"birth_year\": 1990}")
+  assert.equal(wrong.status, 422)
+  assert.is_true(strings.contains(text_of(wrong), "email"))
+end

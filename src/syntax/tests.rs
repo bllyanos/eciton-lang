@@ -125,3 +125,70 @@ fn survives_nonsense() {
         }
     });
 }
+
+/// Formats, and gives up if the result says something else or is not final.
+fn formatted(name: &str, code: Str) -> String {
+    let new = format(code).unwrap_or_else(|e| panic!("{name}: {e:?}\n{code}"));
+    let again = format(keep(new.clone())).unwrap();
+    assert_eq!(new, again, "{name} changes again");
+    let without = |code: Str| {
+        // Imports move, and everything has another place.
+        fn plain(v: Value) -> Value {
+            match v {
+                Value::Object(o) => o.into_iter().filter(|(k, _)| k != "loc").map(|(k, v)| (k, plain(v))).collect(),
+                Value::Array(a) => a.into_iter().filter(|v| v["type"] != "Import").map(plain).collect(),
+                v => v,
+            }
+        }
+        plain(json(&parse(code).unwrap()))
+    };
+    if let Some(d) = difference("", &without(keep(new.clone())), &without(code)) { panic!("{name} says something else: {d}\n{code}\n---\n{new}") }
+    new
+}
+
+#[test]
+fn formats_without_changing_programs() {
+    deep(|| {
+        let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string("tests/oracle.json").unwrap()).unwrap();
+        let mut all: Vec<(String, Str)> = examples();
+        all.extend(cases.iter().map(|c| (c["name"].to_string(), keep(c["code"].as_str().unwrap().into()))).filter(|(_, code)| parse(code).is_ok()));
+        assert!(all.len() > 200);
+        for (name, code) in all {
+            let new = formatted(&name, code);
+            // It does not matter how far in the lines were, unless they belong to a text.
+            if code.contains("\"\"\"") || code.contains('\t') { continue }
+            let flat = keep(code.split('\n').map(|l| format!("{} ", l.trim())).collect::<Vec<_>>().join("\r\n"));
+            assert_eq!(formatted(&name, flat), new, "{name}");
+        }
+    });
+}
+
+#[test]
+fn has_one_style() {
+    for (code, want) in [
+        ("fn f( a:Int,b : Int )Int,do:a+b*-1", "fn f(a: Int, b: Int) Int, do: a + b * -1\n"),
+        ("\n\n\nx=1\n\n\n\ny  =  2 # two \n\n", "x = 1\n\ny = 2 # two\n"),
+        ("x = !a&&b||!(c == - 1)", "x = not a and b or not (c == -1)\n"),
+        ("c!Add( 1 ) after 5\nx = c!?Get() within 10", "c ! Add(1) after 5\nx = c !? Get() within 10\n"),
+        ("for i in 1 .. 3 do\nf ( i ) [ 0 ] . name ?\nend", "for i in 1..3 do\n  f(i)[0].name?\nend\n"),
+        ("fn f(x: fn (Int)Int) (Int,Int) do\n(x(1)(2),[a|b])\nend", "fn f(x: fn(Int) Int) (Int, Int) do\n  (x(1)(2), [a | b])\nend\n"),
+        ("fn f(P(x:,..)),do:x with(y:1)", "fn f(P(x:, ..)), do: x with (y: 1)\n"),
+        ("import io\nimport b # why\nimport \"a\"\n\nimport a", "import \"a\"\nimport b # why\nimport io\n\nimport a\n"),
+        ("fn a() do\n\n  # one\n\n\n  b()\n  # two\n\nend\nfn c(), do: 1", "fn a() do\n  # one\n\n  b()\n  # two\nend\n\nfn c(), do: 1\n"),
+        ("x = if a do\n1\n# no\nelse\n\n2\nend", "x = if a do\n  1\n  # no\nelse\n  2\nend\n"),
+        ("x =\nlist\n|> f(n -> do\nn\nend)\n|> g(\n1,\n# more\n2\n)\n+ 1", ""),
+        ("x =\nlist\n|> f(n -> do\nn\nend)\n|> g(\n1,\n# more\n2\n)", "x =\n  list\n  |> f(n -> do\n    n\n  end)\n  |> g(\n    1,\n    # more\n    2\n  )\n"),
+        ("x = a and\nb and\nc", "x = a and\n  b and\n  c\n"),
+        ("fn f(), do:\nmatch a do\n1 ->\nb\n|> c\n_ -> 2\nend", "fn f(), do:\n  match a do\n    1 ->\n      b\n      |> c\n    _ -> 2\n  end\n"),
+        ("fn f() do\n      x = \"\"\"\n        a\n\n          b\n        \"\"\"\nend", "fn f() do\n  x = \"\"\"\n    a\n\n      b\n    \"\"\"\nend\n"),
+        ("x = \"#{ a&&b }\"", "x = \"#{ a&&b }\"\n"),
+        ("import b\nimport a\nfn f() do\n1\nend\nx = 1", "import a\nimport b\n\nfn f() do\n  1\nend\n\nx = 1\n"),
+        ("# only\n\n\n# comments", "# only\n\n# comments\n"),
+        ("", ""),
+    ] {
+        match format(code) {
+            Ok(new) => assert_eq!(new, want, "{code}"),
+            Err(e) => assert!(want.is_empty(), "{code}: {e:?}"),
+        }
+    }
+}

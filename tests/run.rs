@@ -191,3 +191,22 @@ fn sees_that_types_never_end() {
         assert!(ran.code == 1 && ran.err.contains("needs itself with ever new types"), "{name}: {}", ran.err);
     }
 }
+
+/// Files are only written if they change, and those with a mistake never.
+#[test]
+fn formats_files() {
+    let dir = std::env::temp_dir().join(format!("swarm-format-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("packages")).unwrap();
+    for (name, code) in [("a.swr", "x=1"), ("b.swr", "x = 1\n"), ("c.swr", "x = = 1"), ("packages/d.swr", "x=1"), ("e.txt", "x=1")] { std::fs::write(dir.join(name), code).unwrap() }
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_swarm")).arg("format").args(args).current_dir(&dir).output().unwrap();
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap())
+    };
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    assert_eq!(run(&["--check"]), (1, "a.swr\n1 of 3 files need formatting\n".into()));
+    assert_eq!(read("a.swr"), "x=1");
+    assert_eq!(run(&[]), (1, "a.swr\n1 of 3 files changed\n".into()));
+    assert_eq!((read("a.swr"), read("c.swr"), read("packages/d.swr")), ("x = 1\n".into(), "x = = 1".into(), "x=1".into()));
+    assert_eq!(run(&["--check", "a.swr", "b.swr"]), (0, "0 of 2 files need formatting\n".into()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

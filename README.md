@@ -9,6 +9,7 @@ target/release/swarm run examples/crashes.swr
 target/release/swarm run examples/project
 target/release/swarm test examples/project
 target/release/swarm check examples/values.swr
+target/release/swarm format examples/project
 cargo test --release
 ```
 

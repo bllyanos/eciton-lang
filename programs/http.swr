@@ -24,14 +24,17 @@ fn answer(Request(method: "GET", path: ["old"], ..)), do: http.redirect("/users/
 fn answer(Request(path: ["echo"], method:, query:, headers:, body:, ..)) do
   http.text("#{method} #{query} #{maps.get(headers, "x-one")} #{body}")
 end
+
 fn answer(Request(path: ["cookies"], ..)) do
   http.html(http.escape("<b>\"&'")) with (headers: [("set-cookie", "a=1"), ("set-cookie", "b=2")])
 end
+
 fn answer(Request(path: ["empty"], ..)), do: http.status(204)
 fn answer(Request(path: ["slow"], ..)) do
   time.sleep(50)
   http.text("slow")
 end
+
 fn answer(Request(path: ["crash"], ..)), do: panic("asked to")
 fn answer(Request(path: ["split"], ..)), do: http.text("") with (headers: [("x", "a\r\nb: c")])
 fn answer(Request(path: ["odd"], ..)), do: http.status(1000)
@@ -64,7 +67,7 @@ fn ask(name: String, pieces: List[String]) do
   got, is_over = visitors(name) !? Look()
   io.print("--- #{name}, over: #{is_over}")
   for line in strings.split(got, "\r\n") do
-    if !strings.starts_with(line, "date: ") do
+    if not strings.starts_with(line, "date: ") do
       io.print(line)
     end
   end

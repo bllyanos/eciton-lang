@@ -429,3 +429,20 @@ fn shows_what_a_call_takes() {
     assert_eq!(e.at("signatureHelp", "a.swr", 2, 15)["signatures"][0]["label"], "f(n: Int) Int");
     e.leave();
 }
+
+#[test]
+fn formats_a_file() {
+    let mut e = Editor::new("format", &files());
+    e.open("src/main.swr");
+    let mut edits = |text: &str| {
+        e.change("src/main.swr", text);
+        e.at("formatting", "src/main.swr", 0, 0)
+    };
+    // Only what is different is sent, so the cursor and folds elsewhere stay.
+    let list = edits("fn main() do\n  a = 1\n b=\"👋\"\n  c = 3\nend\n");
+    assert_eq!(list, json!([{ "range": { "start": { "line": 2, "character": 0 }, "end": { "line": 2, "character": 7 } }, "newText": "  b = \"👋\"" }]));
+    assert_eq!(edits("x = 1\n\n\n\ny = 2")[0]["newText"], "y = 2\n");
+    assert_eq!(edits("x = 1\n"), json!([]));
+    assert_eq!(edits("fn main( do\n"), json!([]), "a mistake");
+    e.leave();
+}

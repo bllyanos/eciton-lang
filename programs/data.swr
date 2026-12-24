@@ -49,10 +49,10 @@ fn describe(Object(fields:)), do: "keys #{maps.keys(fields) |> lists.join(", ")}
 
 fn image_of(config: Json, service: String) Option[String] do
   config
-    |> json.get("services")?
-    |> json.get(service)?
-    |> json.get("image")?
-    |> json.as_string
+  |> json.get("services")?
+  |> json.get(service)?
+  |> json.get("image")?
+  |> json.as_string
 end
 
 fn part(value: Json, key: String) Json, do: json.get(value, key) |> options.unwrap

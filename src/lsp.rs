@@ -194,6 +194,7 @@ impl Server {
                     "hoverProvider": true,
                     "definitionProvider": true,
                     "documentSymbolProvider": true,
+                    "documentFormattingProvider": true,
                     "codeActionProvider": { "codeActionKinds": ["quickfix", ADD_ALL] },
                     "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
                     "completionProvider": { "triggerCharacters": ["."] },
@@ -235,6 +236,7 @@ impl Server {
                 self.docs.get(&path_of(uri()?)?)?.known["symbols"].clone()
             }
             "textDocument/codeAction" => self.actions(params).unwrap_or_default().into(),
+            "textDocument/formatting" => self.format(params).unwrap_or_else(|| json!([])),
             "textDocument/signatureHelp" => self.signatures(params).unwrap_or_default(),
             "textDocument/completion" => self.complete(params).unwrap_or_default(),
             _ => return None,
@@ -309,6 +311,26 @@ impl Server {
         let text = split(doc.text.split('\n').nth(line as usize)?, m["range"]["start"]["character"].as_u64()? as u32).1;
         let is_same = text.strip_prefix(m["name"].as_str()?).is_some_and(|rest| !rest.starts_with(is_part));
         is_same.then(|| m.clone())
+    }
+
+    /// The lines that look different in the style of swarm. A file with a mistake in it
+    /// stays as it is: the mistake is shown anyway.
+    fn format(&mut self, params: &Value) -> Option<Value> {
+        let path = path_of(params["textDocument"]["uri"].as_str()?)?;
+        let old = self.docs.get(&path)?.text.clone();
+        let new = apart(|| syntax::format(syntax::keep(old.clone())).ok().into())?;
+        let new = new.as_str()?;
+        let (a, b): (Vec<&str>, Vec<&str>) = (old.split('\n').collect(), new.split('\n').collect());
+        if a == b { return None }
+        let least = a.len().min(b.len());
+        let start = a.iter().zip(&b).take_while(|(a, b)| a == b).count().min(least - 1);
+        let end = a.iter().rev().zip(b.iter().rev()).take_while(|(a, b)| a == b).count().min(least - 1 - start);
+        // Up to the end of the last line that is not the same, without its line break.
+        let last = a.len() - 1 - end;
+        Some(json!([{
+            "range": { "start": { "line": start, "character": 0 }, "end": { "line": last, "character": width(a[last]) } },
+            "newText": b[start..b.len() - end].join("\n"),
+        }]))
     }
 
     /// What the call around the cursor takes, and which argument the cursor is at.

@@ -28,6 +28,7 @@ lim cargo test --release           # everything
 lim cargo test --release check::   # only the checker
 lim cargo test --release --test run library   # one whole program
 YAML_SUITE=folder lim cargo test --release yaml::   # also the suite of yaml.org: github.com/yaml/yaml-test-suite, branch data
+target/release/swarm format src examples programs   # the style of all .swr files here
 target/release/swarm run file.swr --time      # --ir shows what Cranelift is given, --threads=4 sets the threads
 ```
 
@@ -39,6 +40,7 @@ Always use `--release`, for tests too.
 | --- | --- |
 | `src/main.rs` | the command line, and finding projects |
 | `src/syntax/` | text to tree |
+| `src/syntax/format.rs` | the formatter: spaces, indentation, empty lines, order of imports |
 | `src/check/` | modules, types, exhaustive matches. `builtins.rs` knows what is odd about the library |
 | `src/library/` | a file for each module of the library: signatures, comments, and what is written in swarm |
 | `src/compile/lower.rs` | one copy of a function for each set of types |

@@ -7,6 +7,7 @@ struct Attributes do
   strength: Int
   title: String
 end
+
 type Piece =
   | Hero(dmg: Int, hp: Int, attributes: Attributes)
   | Tower(dmg: Int, hp: Int)

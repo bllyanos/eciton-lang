@@ -10,7 +10,8 @@ struct Point do
   x: Int = 1
   y: Float
 end
-type Tree[T] = 
+
+type Tree[T] =
   | Leaf
   | Node(left: Tree[T], value: T, right: Tree[T])
 newtype Meters = Float

@@ -37,7 +37,7 @@ fn is_part(c: char) -> bool {
     is_letter(c) || c.is_numeric()
 }
 
-fn is_space(c: char) -> bool {
+pub fn is_space(c: char) -> bool {
     c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'
 }
 
@@ -193,7 +193,7 @@ impl Token {
     /// What stands between the quotes, and where each of its lines starts in the
     /// file. Text over several lines starts below its quotes and loses the
     /// indentation its lines share.
-    fn contents(&self) -> (String, Vec<Loc>) {
+    pub fn contents(&self) -> (String, Vec<Loc>) {
         let Loc { line, col } = self.loc;
         let Some(raw) = self.value.strip_prefix("\"\"\"") else {
             return (self.value[1..self.value.len() - 1].into(), vec![Loc { line, col: col + 1 }]);
@@ -296,11 +296,11 @@ fn unescape(raw: &str) -> Str {
 }
 
 // Whether a line goes on after this token, or before it.
-const OPEN_ENDED: &[&str] = &[
+pub const OPEN_ENDED: &[&str] = &[
     "=", ":=", "<-", "|>", "->", "=>", "<>", "++", "+", "-", "*", "/", "%", "==", "!=", "<=", ">=", "??", "&&", "||", "|", "&", "and",
     "or", "not", "..", "..<", "!?", "!",
 ];
-const CONTINUES: &[&str] = &["|>", ".", "?.", "|", "??", "&&", "||"];
+pub const CONTINUES: &[&str] = &["|>", ".", "?.", "|", "??", "&&", "||"];
 
 /// Puts tokens where a line break ends a statement. Inside ( [ and { it does not,
 /// unless a function without a name brings a block along.

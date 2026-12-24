@@ -16,6 +16,7 @@ const USAGE: &str = "usage:
   swarm run [file.swr | folder]        runs a program
   swarm test [folder]                  runs the tests of a project
   swarm check [file.swr | folder]      only looks for mistakes
+  swarm format [--check] [file | folder] ...   writes files in the style of swarm
   swarm parse [--json] file.swr ...    shows what is in a file
   swarm lsp                            answers an editor over stdin and stdout
 
@@ -47,10 +48,11 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], _ => &[] };
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
+        "format" | "fmt" => return format(args, has("--check")),
         "lsp" if args.is_empty() => return lsp::serve(),
         "run" | "test" | "check" if args.len() < 2 => {}
         _ => return usage(),
@@ -167,6 +169,57 @@ fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 {
     }
     println!("{} passed, {failed} failed", count - failed);
     (failed > 0) as i32
+}
+
+/// Writes files in the style of swarm, or only says which ones are not. `-` stands for
+/// what comes in, which goes out again.
+fn format(paths: &[String], only_checks: bool) -> i32 {
+    if paths == ["-"] {
+        let text = std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| fail(format!("cannot read what comes in: {e}")));
+        let text = syntax::keep(text);
+        let new = syntax::format(text).unwrap_or_else(|e| fail(e.show("-", text)));
+        if !only_checks { print!("{new}") }
+        return (only_checks && new != text) as i32;
+    }
+    let mut files = vec![];
+    let here = [".".to_string()];
+    for path in if paths.is_empty() { &here } else { paths } {
+        find_files(Path::new(path), true, &mut files).unwrap_or_else(|e| fail(format!("cannot read {path}: {e}")));
+    }
+    files.sort();
+    let (mut is_wrong, mut changed) = (false, 0);
+    for file in &files {
+        let name = file.display().to_string();
+        let name = name.trim_start_matches("./");
+        let text = syntax::keep(std::fs::read_to_string(file).unwrap_or_else(|e| fail(format!("cannot read {name}: {e}"))));
+        match syntax::format(text) {
+            Ok(new) if new == text => {}
+            Ok(new) => {
+                changed += 1;
+                println!("{name}");
+                if !only_checks { std::fs::write(file, new).unwrap_or_else(|e| fail(format!("cannot write {name}: {e}"))) }
+            }
+            Err(e) => {
+                eprintln!("{}", e.show(name, text));
+                is_wrong = true;
+            }
+        }
+    }
+    println!("{changed} of {} files {}", files.len(), if only_checks { "need formatting" } else { "changed" });
+    (is_wrong || only_checks && changed > 0) as i32
+}
+
+/// The files of swarm in a folder. Packages belong to somebody else.
+fn find_files(path: &Path, is_asked_for: bool, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    if path.is_dir() {
+        let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+        if !is_asked_for && (name.starts_with('.') || name == "packages" || name == "target" || path.is_symlink()) { return Ok(()) }
+        for entry in path.read_dir()? { find_files(&entry?.path(), false, out)? }
+    } else if is_asked_for || path.extension().is_some_and(|e| e == "swr") {
+        path.metadata()?;
+        out.push(path.into());
+    }
+    Ok(())
 }
 
 fn parse(files: &[String], as_json: bool) -> i32 {

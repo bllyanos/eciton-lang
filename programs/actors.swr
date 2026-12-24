@@ -81,15 +81,15 @@ fn main() do
   for _ in 1..2 do
     receive do
       Down(who, reason) -> io.print(who, "ended:", reason)
-    after 1000 ->
-      io.print("nobody ended")
+      after 1000 ->
+        io.print("nobody ended")
     end
   end
   io.print(two !? Count(), actors.alive(three))
   receive do
     Down(_, _) -> io.print("too much news")
-  after 20 ->
-    io.print("no more news")
+    after 20 ->
+      io.print("no more news")
   end
   spawn background(3, log)
   log ! Add("later") after 30

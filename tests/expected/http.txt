@@ -90,6 +90,6 @@ connection: close
 
 the length of the body is said in two ways
 --- errors
-[HttpRequest crashed: asked to. Stopped] http.swr:35
-[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.swr:36
-[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.swr:37
+[HttpRequest crashed: asked to. Stopped] http.swr:38
+[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.swr:39
+[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.swr:40

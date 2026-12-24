@@ -12,6 +12,7 @@
   "contributes": {
     "languages": [{ "id": "swarm", "extensions": [".swr"], "configuration": "language.json" }],
     "grammars": [{ "language": "swarm", "scopeName": "source.swarm", "path": "grammar.json" }],
+    "configurationDefaults": { "[swarm]": { "editor.formatOnSave": true } },
     "configuration": {
       "title": "swarm",
       "properties": {

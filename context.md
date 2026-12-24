@@ -27,6 +27,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
 - [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
 - [x] The library has to be imported, in PL Studio, the spec and here. Editors add what is missing: a code action, all at once, or with a completion
+- [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
 - [x] Language server: what a call takes while its arguments are typed, and a comment for every name of the library. Completion of `module.` works in files that are broken elsewhere
 - [x] HTTP server: `http.serve(port, answer)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 30,000 requests per second on one core, shared with the program that asked
 - [x] All Go code removed (`19734e9`)
@@ -35,7 +36,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-69 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+72 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -56,7 +57,6 @@ To choose from:
 ## Later
 
 - [ ] Packages from Git repositories, with a lockfile
-- [ ] Formatter
 - [ ] Language server: references, renaming
 - [ ] Documentation generator
 

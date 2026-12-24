@@ -102,5 +102,5 @@ fn main() do
   end
   io.print(i, options.unwrap_or(None, 5), "q\"uote", ["q\"uote\n"])
   io.print(options.is_some(Some(1)), results.is_ok(safe_div(1, 0)), results.unwrap_err(safe_div(1, 0)), results.map_err(safe_div(1, 0), e -> strings.length(e)), options.ok_or(None, "none") |> results.unwrap_or(9))
-  io.print(strings.bytes("é"), strings.from_bytes(strings.bytes("é")), strings.starts_with("hello", "he"), lists.contains([1, 2], 2), strings.contains("abc", "bc"), lists.is_empty([]))
+  io.print(strings.bytes("é"), results.unwrap(strings.from_bytes(strings.bytes("é"))), strings.starts_with("hello", "he"), lists.contains([1, 2], 2), strings.contains("abc", "bc"), lists.is_empty([]))
 end

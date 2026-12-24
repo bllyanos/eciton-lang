@@ -1,5 +1,5 @@
-200 home true
-200 {"name":"ada","age":3} true
+200 b"home" true
+200 b"{\"name\":\"ada\",\"age\":3}" true
 404
 --- all at once, over: false
 HTTP/1.1 200 OK
@@ -82,6 +82,18 @@ content-length: 46
 connection: close
 
 the first line has to be like `GET / HTTP/1.1`
+--- picture, over: false
+HTTP/1.1 200 OK
+content-type: image/png
+content-length: 5
+connection: keep-alive
+b"\x89PNG!"
+--- raw, over: false
+HTTP/1.1 200 OK
+content-type: application/octet-stream
+content-length: 2
+connection: keep-alive
+b"\xff\x00"
 --- two lengths, over: true
 HTTP/1.1 400 Bad Request
 content-type: text/plain; charset=utf-8
@@ -90,6 +102,6 @@ connection: close
 
 the length of the body is said in two ways
 --- errors
-[HttpRequest crashed: asked to. Stopped] http.swr:38
-[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.swr:39
-[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.swr:40
+[HttpRequest crashed: asked to. Stopped] http.swr:43
+[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.swr:44
+[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.swr:45

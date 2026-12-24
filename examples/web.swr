@@ -33,7 +33,7 @@ fn answer(request: Request) Response
 fn answer(Request(method: "GET", path: [], ..)), do: http.html("<h1>Notes</h1>")
 fn answer(Request(method: "GET", path: ["notes"], ..)), do: http.json(notebooks("main") !? All())
 fn answer(Request(method: "GET", path: ["notes", id], ..)), do: show(strings.parse_int(id))
-fn answer(Request(method: "POST", path: ["notes"], body:, ..)), do: add(json.parse(body))
+fn answer(Request(method: "POST", path: ["notes"], ..) as request), do: add(sent_with(request))
 fn answer(_), do: http.status(404)
 
 fn show(id: Option[Int]) Response do
@@ -41,6 +41,10 @@ fn show(id: Option[Int]) Response do
     [note | _] -> http.json(note)
     [] -> http.status(404)
   end
+end
+
+fn sent_with(request: Request) Result[Json, String] do
+  http.body_text(request)? |> json.parse
 end
 
 fn add(sent: Result[Json, String]) Response

@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{data, http, json, list, map, net, text, websocket, world, yaml};
+use crate::rt::{bytes, data, http, json, list, map, net, text, websocket, world, yaml};
 use std::cmp::Ordering;
 
 fn words(p: i64, n: i64) -> &'static [i64] {
@@ -531,11 +531,22 @@ library! {
     "starts_with" (s, start, _, _, _) { text::str(s).starts_with(text::str(start)) as i64 }
     "upper" (s, _, _, _, _) { text::make(&text::str(s).to_uppercase()) }
     "lower" (s, _, _, _, _) { text::make(&text::str(s).to_lowercase()) }
-    "bytes" (s, _, _, r, _) { list::make(r as usize, &text::str(s).bytes().map(i64::from).collect::<Vec<_>>()) }
-    "from_bytes" (l, _, _, _, _) {
-        let bytes: Vec<u8> = list::items(l).iter().map(|b| *b as u8).collect();
-        text::make(std::str::from_utf8(&bytes).unwrap_or_else(|_| crash("these bytes are no text in UTF-8")))
-    }
+    "bytes" (s, _, _, _, _) { bytes::of_text(s) }
+    "from_bytes" (b, _, _, r, _) { result(bytes::to_text(b).map_err(|at| format!("these bytes are no text in UTF-8, from position {at} on")), r) }
+
+    "bytes_length" (b, _, _, _, _) { bytes::data(b).len() as i64 }
+    "bytes_is_empty" (b, _, _, _, _) { bytes::data(b).is_empty() as i64 }
+    "bytes_at" (b, i, _, r, _) { option(usize::try_from(i).ok().and_then(|i| bytes::data(b).get(i)).map(|b| *b as i64), r) }
+    "bytes_slice" (b, from, to, _, _) { bytes::slice(b, from, to) }
+    "bytes_find" (b, part, _, r, _) { option(bytes::find(bytes::data(b), bytes::data(part)).map(|i| i as i64), r) }
+    "bytes_starts_with" (b, start, _, _, _) { bytes::data(b).starts_with(bytes::data(start)) as i64 }
+    "bytes_join" (l, _, _, _, _) { bytes::make(&list::items(l).iter().map(|b| bytes::data(*b)).collect::<Vec<_>>().concat()) }
+    "bytes_from_list" (l, _, _, _, _) { bytes::make(&list::items(l).iter().map(|b| *b as u8).collect::<Vec<_>>()) }
+    "bytes_to_list" (b, _, _, r, _) { list::make(r as usize, &bytes::data(b).iter().map(|b| *b as i64).collect::<Vec<_>>()) }
+    "bytes_to_base64" (b, _, _, _, _) { text::make(&bytes::base64(bytes::data(b))) }
+    "bytes_from_base64" (s, _, _, r, _) { result(bytes::from_base64(text::str(s)).map(|b| bytes::make(&b)).ok_or("this is no Base64".into()), r) }
+    "bytes_to_hex" (b, _, _, _, _) { text::make(&bytes::hex(bytes::data(b))) }
+    "bytes_from_hex" (s, _, _, r, _) { result(bytes::from_hex(text::str(s)).map(|b| bytes::make(&b)).ok_or("bytes have two digits each, from 0 to f".into()), r) }
 
     "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t)) }
     "json_from" (v, _, _, r, t) { or_crash(actors::with_room(|| data::build(&data::read(v, t as usize)?, r as usize))) }
@@ -575,7 +586,7 @@ library! {
         let w = make(5, r, 0);
         set(w, 0, page.status);
         set(w, 1, pairs(&page.headers, shapes(r as usize)[0].fields[1].1));
-        set(w, 2, text::make(&page.body));
+        set(w, 2, bytes::make(&page.body));
         set(w, 3, text::make(&page.url));
         set(w, 4, option(None, 0));
         w
@@ -592,7 +603,7 @@ library! {
             set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
             set(w, 2, map_of(&q.query, field(2)));
             set(w, 3, map_of(&q.headers, field(3)));
-            set(w, 4, text::make(&q.body));
+            set(w, 4, bytes::make(&q.body));
             set(w, 5, text::make(&peer));
             set(w, 6, text::make(&q.target));
             w
@@ -603,7 +614,7 @@ library! {
         0
     }
     "http_write" (fd, response, _, _, _) {
-        let is_there = actors::write_response(fd as i32, word(response, 0) as u16, &headers_of(response), text::str(word(response, 2)));
+        let is_there = actors::write_response(fd as i32, word(response, 0) as u16, &headers_of(response), bytes::data(word(response, 2)));
         if !is_there { actors::hang_up() }
         0
     }
@@ -622,8 +633,8 @@ library! {
     "tcp_await" (fd, _, _, _, _) { actors::await_connection(fd as i32); 0 }
     "tcp_port_of" (fd, _, _, _, _) { net::port(fd as i32) }
     "tcp_peer" (fd, _, _, _, _) { text::make(&net::peer(fd as i32)) }
-    "tcp_read" (fd, owner, _, r, _) { option(actors::read(fd as i32, owner).map(|s| text::make(&s)), r) }
-    "tcp_write" (fd, data, owner, _, _) { actors::write(fd as i32, text::str(data), owner); 0 }
+    "tcp_read" (fd, owner, _, r, _) { option(actors::read(fd as i32, owner).map(|s| bytes::make(&s)), r) }
+    "tcp_write" (fd, data, owner, _, _) { actors::write(fd as i32, bytes::data(data), owner); 0 }
     "tcp_with_receipt" (_, _, _, _, _) { actors::with_receipt(); 0 }
     "tcp_tell_end" (owner, _, _, _, _) { actors::tell_end(owner); 0 }
     "tcp_leave" (owner, _, _, _, _) { actors::leave(owner, "normal".into()) }
@@ -638,6 +649,7 @@ library! {
         result(file, r)
     }
     "files_read" (path, _, _, r, _) { result(actors::read_file(text::str(path)).map(|s| text::make(&s)), r) }
+    "files_read_bytes" (path, _, _, r, _) { result(actors::read_bytes(text::str(path)).map(|b| bytes::make(&b)), r) }
     "files_lines" (path, _, _, r, _) {
         result(actors::read_file(text::str(path)).map(|s| texts(s.lines(), shapes(r as usize)[0].fields[0].1 as i64)), r)
     }
@@ -654,7 +666,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         turn, 0; grow, 3; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
         values::destroy, 1; values::unique, 1; make, 3; equals, 3; compares, 3; compares_mixed, 2;
         bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
-        text::concat, 2; template, 3; print, 3;
+        text::concat, 2; bytes::concat, 2; template, 3; print, 3;
         list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
         new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;

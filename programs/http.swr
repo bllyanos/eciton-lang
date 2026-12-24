@@ -1,9 +1,11 @@
 # A web server and those who ask it, in one program.
 
+import bytes
 import http
 import io
 import lists
 import maps
+import options
 import results
 import strings
 import tcp
@@ -21,9 +23,12 @@ fn answer(request: Request) Response
 fn answer(Request(method: "GET", path: [], ..)), do: http.text("home")
 fn answer(Request(method: "GET", path: ["users", name], ..)), do: http.json(User(name:, age: strings.length(name)))
 fn answer(Request(method: "GET", path: ["old"], ..)), do: http.redirect("/users/ada")
-fn answer(Request(path: ["echo"], method:, query:, headers:, body:, ..)) do
-  http.text("#{method} #{query} #{maps.get(headers, "x-one")} #{body}")
+fn answer(Request(path: ["echo"], method:, query:, headers:, ..) as request) do
+  http.text("#{method} #{query} #{maps.get(headers, "x-one")} #{results.unwrap(http.body_text(request))}")
 end
+
+fn answer(Request(path: ["picture"], body:, ..)), do: http.bytes(b"\x89PNG" + body, "image/png")
+fn answer(Request(path: ["raw"], ..)), do: http.Response(body: b"\xff\x00")
 
 fn answer(Request(path: ["cookies"], ..)) do
   http.html(http.escape("<b>\"&'")) with (headers: [("set-cookie", "a=1"), ("set-cookie", "b=2")])
@@ -42,17 +47,29 @@ fn answer(_), do: http.status(404)
 
 # Sends bytes as they are, and keeps what comes back.
 server Visitor(socket: Address[Socket]) do
-  state got: String = ""
+  state got: Bytes = b""
   state is_over: Bool = false
 
-  cast Received(data: String) do
+  cast Received(data: Bytes) do
     next got = got + data
   end
 
-  call Look() (String, Bool), do: (got, is_over)
+  call Look() (Bytes, Bool), do: (got, is_over)
 
   cast Down(_, _) do
     next is_over = true
+  end
+end
+
+# Bytes that are no text are shown as they are written in a program.
+fn lines(got: Bytes) List[String] do
+  match strings.from_bytes(got) do
+    Ok(text) -> strings.split(text, "\r\n")
+    Err(_) -> do
+      at = options.unwrap(bytes.find(got, b"\r\n\r\n"))
+      body = bytes.slice(got, at + 4, bytes.length(got))
+      lines(bytes.slice(got, 0, at)) + [strings.from(body)]
+    end
   end
 end
 
@@ -60,13 +77,13 @@ fn ask(name: String, pieces: List[String]) do
   port = servers("web") !? Port()
   socket = results.unwrap(tcp.connect("127.0.0.1", port, socket -> spawn Visitor(socket) as visitors(name)))
   for piece in pieces do
-    socket ! Send(piece)
+    socket ! Send(strings.bytes(piece))
     time.sleep(20)
   end
   time.sleep(80)
   got, is_over = visitors(name) !? Look()
   io.print("--- #{name}, over: #{is_over}")
-  for line in strings.split(got, "\r\n") do
+  for line in lines(got) do
     if not strings.starts_with(line, "date: ") do
       io.print(line)
     end
@@ -98,5 +115,7 @@ fn main() do
   ask("says when it is done", ["GET / HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n" + get("/")])
   ask("old", ["GET / HTTP/1.0\r\n\r\n"])
   ask("nonsense", ["hello\r\n\r\n"])
+  ask("picture", ["POST /picture HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\n\r\n!"])
+  ask("raw", [get("/raw")])
   ask("two lengths", ["POST / HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\ntransfer-encoding: chunked\r\n\r\n0\r\n\r\n"])
 end

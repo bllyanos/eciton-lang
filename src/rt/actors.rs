@@ -293,7 +293,6 @@ struct Connection {
     actor: usize,
     reads: bool,  // `Ready`, when something comes in
     writes: bool, // to be woken, when there is room to write
-    rest: Vec<u8>, // the start of a letter
     http: Option<Box<http::Reader>>,
     socket: Option<Box<websocket::Reader>>,
 }
@@ -969,6 +968,12 @@ pub fn read_file(path: &str) -> Result<String, String> {
     elsewhere("a file", move || world::read(&path))
 }
 
+pub fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
+    if world::is_small(path) { return world::read_bytes(path) }
+    let path = path.to_string();
+    elsewhere("a file", move || world::read_bytes(&path))
+}
+
 // ---- connections
 
 /// Connects to another machine. Whoever gets the number has to own it.
@@ -981,7 +986,7 @@ pub fn dial(host: &str, port: i64) -> Result<RawFd, String> {
 pub fn own_connection(fd: RawFd) {
     let mine = me();
     mine.connections.push(fd);
-    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, rest: vec![], http: None, socket: None }));
+    locked(|w| w.connections.insert(fd, Connection { actor: mine.id, reads: false, writes: false, http: None, socket: None }));
     net::ask(fd, true, false, false);
 }
 
@@ -1006,26 +1011,18 @@ pub fn accept(fd: RawFd) -> Option<RawFd> {
 }
 
 /// What came in. None if there is nothing yet, and at the end the actor ends too.
-pub fn read(fd: RawFd, owner: i64) -> Option<String> {
-    loop {
-        let (new, is_end) = match net::read(fd) {
-            Ok(net::Read::Later) => return None,
-            Ok(net::Read::Some(data)) => (data, false),
-            Ok(net::Read::End) => (vec![], true),
-            Err(e) => leave(owner, net::reason(&e)),
-        };
-        let mut all = locked(|w| std::mem::take(&mut w.connections.get_mut(&fd).unwrap().rest));
-        all.extend(new);
-        let text = net::text_of(&mut all, is_end);
-        if !all.is_empty() { locked(|w| w.connections.get_mut(&fd).unwrap().rest = all) }
-        if !text.is_empty() { return Some(text) }
-        if is_end { leave(owner, "normal".into()) }
+pub fn read(fd: RawFd, owner: i64) -> Option<Vec<u8>> {
+    match net::read(fd) {
+        Ok(net::Read::Later) => None,
+        Ok(net::Read::Some(data)) => Some(data),
+        Ok(net::Read::End) => leave(owner, "normal".into()),
+        Err(e) => leave(owner, net::reason(&e)),
     }
 }
 
 /// Waits until all of it is on its way.
-pub fn write(fd: RawFd, data: &str, owner: i64) {
-    if let Err(e) = write_all(fd, data.as_bytes()) { leave(owner, net::reason(&e)) }
+pub fn write(fd: RawFd, data: &[u8], owner: i64) {
+    if let Err(e) = write_all(fd, data) { leave(owner, net::reason(&e)) }
 }
 
 fn write_all(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
@@ -1069,7 +1066,7 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
         match with_http(fd, |r| r.next()) {
             Ok(Some(request)) => return Some(request),
             Ok(None) => {}
-            Err(http::Refusal(status, why)) => if !write_response(fd, status, &[], why) { hang_up() },
+            Err(http::Refusal(status, why)) => if !write_response(fd, status, &[], why.as_bytes()) { hang_up() },
         }
         if with_http(fd, |r| r.take_greeting()) && write_all(fd, b"HTTP/1.1 100 Continue\r\n\r\n").is_err() { hang_up() }
         match net::read(fd) {
@@ -1081,7 +1078,7 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
 }
 
 /// False if the other side is gone.
-pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &str) -> bool {
+pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[u8]) -> bool {
     let (bytes, is_over) = with_http(fd, |r| (r.answer(status, headers, body), r.is_over));
     if write_all(fd, &bytes).is_err() { return false }
     // Closed at once, the answer could be lost with what was not read yet. So the other
@@ -1099,7 +1096,7 @@ pub fn is_stale(fd: RawFd) -> bool {
 pub fn upgrade(fd: RawFd, headers: &[(&str, &str)]) -> bool {
     let Some((hello, came)) = with_http(fd, |r| r.upgrade(headers)) else {
         let more = [("upgrade", "websocket"), ("sec-websocket-version", "13")];
-        if !write_response(fd, 426, &more, "this address speaks WebSocket") { hang_up() }
+        if !write_response(fd, 426, &more, b"this address speaks WebSocket") { hang_up() }
         return false;
     };
     if write_all(fd, &hello).is_err() { hang_up() }

@@ -23,6 +23,7 @@ pub struct Head {
 pub enum Kind {
     Parts, // of a struct, a shape, a tuple or a function
     Text,
+    Bytes, // a view of some of them
     List,  // a view of some items
     Items,
     Map,

@@ -1,6 +1,6 @@
+import bytes
 import files
 import io
-import lists
 import maps
 import results
 import strings
@@ -40,7 +40,7 @@ fn main() do
   greeting = "Zoë 👋🏽"
   io.print("Characters:", strings.length(greeting), "First:", strings.chars(greeting)[0])
   io.print("Joined:", "tea" + "pot")
-  io.print("Bytes:", lists.length(strings.bytes("Noël")))
+  io.print("Bytes:", bytes.length(b"No\xc3\xabl"))
   stock = {"tea": 3, "jam": 0}
   io.print("Tea:", stock["tea"], "Milk:", maps.has_key(stock, "milk"))
   tea = Item(name: "tea", price: 4)

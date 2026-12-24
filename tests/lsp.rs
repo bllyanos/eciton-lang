@@ -374,7 +374,7 @@ fn knows_messages_of_functions() {
 fn explains_the_library() {
     let mut e = Editor::new("library", &files());
     e.open("src/main.swr");
-    let modules = ["actors", "assert", "files", "http", "io", "json", "lists", "maps", "math", "options", "results", "strings", "tasks", "tcp", "time", "yaml"];
+    let modules = ["actors", "assert", "bytes", "files", "http", "io", "json", "lists", "maps", "math", "options", "results", "strings", "tasks", "tcp", "time", "yaml"];
     for m in modules {
         let text = format!("import {m}\n\nfn main() do\n  {m}.\nend\n");
         e.change("src/main.swr", &text.replace(&format!("  {m}.\n"), ""));
@@ -387,10 +387,10 @@ fn explains_the_library() {
             assert!(o["documentation"]["value"].is_string() || o["kind"] == 20, "{m}: {o}");
         }
     }
-    let text = "import http\nimport tcp\n\nfn f(r: Request, s: Address[Socket], n: Option[Int]) U8 do\n  s ! Send(\"a\")\n  x = None\n  panic(r.path, x, n, Some(1))\nend\n";
+    let text = "import http\nimport tcp\n\nfn f(r: Request, s: Address[Socket], n: Option[Int]) U8 do\n  s ! Send(b\"a\")\n  x = None\n  panic(r.path, x, n, Some(1))\nend\n";
     e.change("src/main.swr", text);
     for (line, col, want) in [(3, 9, "What somebody asks for."), (3, 22, "What leads to an actor"), (3, 31, "One connection."), (3, 42, "A value that may be missing"), (3, 49, "A whole number with 64"),
-        (3, 55, "A whole number from 0 to 255"), (4, 7, "Sends a text."), (5, 7, "Nothing is there"), (6, 3, "Ends this actor"), (6, 24, "A value that is there")] {
+        (3, 55, "A whole number from 0 to 255"), (4, 7, "Sends some bytes."), (5, 7, "Nothing is there"), (6, 3, "Ends this actor"), (6, 24, "A value that is there")] {
         let shown = e.hover("src/main.swr", line, col);
         assert!(shown.contains(want), "at {line}:{col}: {shown}");
     }

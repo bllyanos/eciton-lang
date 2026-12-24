@@ -16,7 +16,12 @@ pub fn ty() -> usize {
 }
 
 pub fn str(w: i64) -> &'static str {
-    unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(slot(w, 2) as *const u8, word(w, 0) as usize)) }
+    unsafe { std::str::from_utf8_unchecked(raw(w)) }
+}
+
+/// What is in it. If it holds `Bytes`, that need not be a text.
+pub fn raw(w: i64) -> &'static [u8] {
+    unsafe { std::slice::from_raw_parts(slot(w, 2) as *const u8, word(w, 0) as usize) }
 }
 
 fn with_room(room: usize) -> i64 {
@@ -26,7 +31,7 @@ fn with_room(room: usize) -> i64 {
     w
 }
 
-fn push(w: i64, s: &str) {
+fn push(w: i64, s: &[u8]) {
     let len = word(w, 0) as usize;
     unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), (slot(w, 2) as *mut u8).add(len), s.len()) }
     set(w, 0, (len + s.len()) as i64);
@@ -34,13 +39,27 @@ fn push(w: i64, s: &str) {
 
 pub fn make(s: &str) -> i64 {
     let w = with_room(s.len());
-    push(w, s);
+    push(w, s.as_bytes());
     w
+}
+
+/// Bytes, with room for more.
+pub fn make_raw(data: &[u8], room: usize) -> i64 {
+    let w = with_room(room);
+    push(w, data);
+    w
+}
+
+/// Adds bytes at the end, if there is room.
+pub fn grows(w: i64, more: &[u8]) -> bool {
+    let fits = word(w, 1) as usize >= raw(w).len() + more.len();
+    if fits { push(w, more) }
+    fits
 }
 
 /// Takes a, and leaves b. A text that nobody else holds grows in place.
 pub extern "C" fn concat(a: i64, b: i64) -> i64 {
-    let (x, y) = (str(a), str(b));
+    let (x, y) = (raw(a), raw(b));
     if y.is_empty() { return a }
     let need = x.len() + y.len();
     if head(a).count == 1 && word(a, 1) as usize >= need {
@@ -54,9 +73,9 @@ pub extern "C" fn concat(a: i64, b: i64) -> i64 {
     w
 }
 
-pub fn hash(s: &str) -> u64 {
+pub fn hash(s: &[u8]) -> u64 {
     let mut h = s.len() as u64;
-    let mut chunks = s.as_bytes().chunks_exact(8);
+    let mut chunks = s.chunks_exact(8);
     for c in &mut chunks { h = mix(h, u64::from_le_bytes(c.try_into().unwrap())) }
     let mut last = [0; 8];
     last[..chunks.remainder().len()].copy_from_slice(chunks.remainder());

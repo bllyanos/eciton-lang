@@ -58,6 +58,7 @@ pub enum Kind {
     Name(Str),
     Number(Number),
     Text(Str),
+    Bytes(&'static [u8]),
     Template(Vec<N>),
     Bool(bool),
     None,
@@ -281,6 +282,7 @@ pub enum PatternKind {
     Bind(Str),
     Number(Number),
     Text(Str),
+    Bytes(&'static [u8]),
     Bool(bool),
     /// Has args in order, or fields by name. Open means that `..` leaves out the others.
     Shape { name: Str, args: Vec<Pattern>, fields: Vec<(Str, Pattern)>, open: bool },

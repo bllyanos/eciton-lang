@@ -5,6 +5,9 @@
 ## Everything in a file. An `Err` says why it cannot be read.
 pub extern fn read(path: String) Result[String, String]
 
+## Everything in a file, also if it is no text. An `Err` says why it cannot be read.
+pub extern fn read_bytes(path: String) Result[Bytes, String]
+
 ## The lines of a file, without what ends them. An `Err` says why it cannot be read.
 pub extern fn lines(path: String) Result[List[String], String]
 

@@ -61,6 +61,7 @@ programs! {
     traits "programs/traits.swr" 0
     calls "programs/calls.swr" 0
     inspect "programs/inspect.swr" 0
+    bytes "programs/bytes.swr" 0
     patterns "programs/patterns.swr" 0
     anagram "examples/anagram.swr" 0
     accounts "examples/accounts.swr" 0

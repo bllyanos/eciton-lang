@@ -5,9 +5,9 @@
 
 use super::tree::{self, Arm, Expr, Function, Message, Op, Pattern, Program};
 use crate::rt::actors::{self, Entry, Handler, Spec, Super};
-use crate::rt::heap::{self, Kind};
+use crate::rt::heap::{self, Kind, FOREVER};
 use crate::rt::values::{self, base, shapes, ty, Form};
-use crate::rt::{decimal, library, list, text};
+use crate::rt::{bytes, decimal, library, list, text};
 use crate::syntax::Str;
 use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F64, I64};
@@ -559,7 +559,7 @@ impl Builder<'_, '_, '_> {
     /// Whether working it out can neither hand on a value nor end one.
     fn is_plain(e: &Expr) -> bool {
         match &e.op {
-            Op::Int(_) | Op::Text(_) | Op::Decimal(_) | Op::Var(_, false) | Op::State(_, false) | Op::Global(_) | Op::Function(_) => true,
+            Op::Int(_) | Op::Text(_) | Op::Bytes(_) | Op::Decimal(_) | Op::Var(_, false) | Op::State(_, false) | Op::Global(_) | Op::Function(_) => true,
             Op::Get(e, _) | Op::Same(e) => Self::is_plain(e),
             _ => false,
         }
@@ -606,6 +606,10 @@ impl Builder<'_, '_, '_> {
             Op::Int(n) => owned(self.int(*n)),
             Op::Text(s) => {
                 let w = forever(|| text::make(s));
+                Val { v: self.int(w), owned: false }
+            }
+            Op::Bytes(b) => {
+                let w = forever(|| bytes::copy(bytes::make(b), FOREVER));
                 Val { v: self.int(w), owned: false }
             }
             Op::Decimal(s) => {
@@ -1430,9 +1434,9 @@ impl Builder<'_, '_, '_> {
             return owned(out);
         }
         match ty(s).form {
-            Form::Text | Form::List(_) => {
+            Form::Text | Form::Bytes | Form::List(_) => {
                 let given = self.values(&[a, b], |i| i == 0);
-                let name = if let Form::Text = ty(s).form { "text::concat" } else { "list::concat" };
+                let name = match ty(s).form { Form::Text => "text::concat", Form::Bytes => "bytes::concat", _ => "list::concat" };
                 let out = self.rt(name, &[given[0].v, given[1].v]);
                 self.done(given[1], b.ty);
                 owned(out)

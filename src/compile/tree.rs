@@ -60,6 +60,7 @@ pub type Maybe = Option<Box<Expr>>;
 pub enum Op {
     Int(i64),
     Text(Str),
+    Bytes(&'static [u8]),
     Decimal(String),
     /// The flag says that nobody reads it afterwards, so its value can be handed on.
     Var(usize, bool),
@@ -333,7 +334,7 @@ fn each_part(op: &mut Op, f: &mut dyn FnMut(&mut Expr)) {
         f(&mut a.body);
     });
     match op {
-        Op::Int(_) | Op::Text(_) | Op::Decimal(_) | Op::Var(..) | Op::State(..) | Op::Global(_) | Op::Own | Op::Function(_)
+        Op::Int(_) | Op::Text(_) | Op::Bytes(_) | Op::Decimal(_) | Op::Var(..) | Op::State(..) | Op::Global(_) | Op::Own | Op::Function(_)
         | Op::Registered(_) | Op::Stop | Op::Break | Op::Continue => {}
         Op::Lambda(_, all) | Op::Call(_, all) | Op::Runtime(_, all) | Op::Block(all) => all.iter_mut().for_each(f),
         Op::CallValue(a, all) | Op::With(a, _, all) => {

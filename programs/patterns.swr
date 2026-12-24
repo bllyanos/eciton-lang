@@ -63,7 +63,7 @@ server Box() do
 end
 
 fn main() do
-  request = http.Request(method: "GET", path: ["chat", "ada"], query: {}, headers: {}, body: "", peer: "me")
+  request = http.Request(method: "GET", path: ["chat", "ada"], query: {}, headers: {}, body: b"", peer: "me")
   io.print(answer(request), answer(request with (path: ["x"])))
   io.print(grown(Circle(radius: 1.5)), grown(Square(side: 3.0)), grown(Square(side: 0.5)), grown(Dot))
   io.print(merged([1, 4, 5], [2, 3, 9]))

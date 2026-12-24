@@ -29,5 +29,5 @@ x 4
 x 5
 0 5 q"uote ["q\"uote\n"]
 true false no division Err(11) 9
-[195, 169] é true true true true
+b"\xc3\xa9" é true true true true
 --- errors

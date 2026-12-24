@@ -3,7 +3,7 @@
 use crate::rt::actors::with_room;
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
-use crate::rt::{list, map, text};
+use crate::rt::{bytes, list, map, text};
 use std::cmp::Ordering;
 use std::fmt::Write;
 
@@ -14,6 +14,7 @@ pub enum Form {
     Float,
     Bool,
     Text,
+    Bytes,
     Decimal,
     Sized { name: String, bits: u32, signed: bool },
     List(usize),
@@ -83,7 +84,7 @@ fn each_part(w: i64, mut f: impl FnMut(*mut i64)) {
                 if ty(*t).counted { f(slot(w, i)) }
             }
         }
-        Kind::List => f(slot(w, 0)),
+        Kind::List | Kind::Bytes => f(slot(w, 0)),
         Kind::Items => {
             let Form::List(item) = ty(h.ty as usize).form else { unreachable!() };
             if ty(item).counted {
@@ -140,6 +141,10 @@ fn copy_with(root: *mut i64, count: i64) {
         let h = head(old);
         let t = h.ty as usize;
         let new = match h.kind {
+            Kind::Bytes => {
+                unsafe { *place = bytes::copy(old, count) }
+                continue;
+            }
             Kind::List => {
                 let new = list::copy_view(old);
                 head(new).count = count;
@@ -160,7 +165,7 @@ fn copy_with(root: *mut i64, count: i64) {
                     Kind::Decimal => Decimal::bytes(old),
                     Kind::Address => 24,
                     Kind::File => 8,
-                    Kind::List => unreachable!(),
+                    Kind::List | Kind::Bytes => unreachable!(),
                 };
                 let new = new(kind, t, h.tag as usize, bytes);
                 unsafe { std::ptr::copy_nonoverlapping(slot(old, 0) as *const u8, slot(new, 0) as *mut u8, bytes) }
@@ -201,6 +206,7 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
         Form::New(_, inner) => equal(a, b, *inner),
         _ if a == b && !may_be_nan(t, 0) => true,
         Form::Text => text::str(a) == text::str(b),
+        Form::Bytes => bytes::data(a) == bytes::data(b),
         Form::Decimal => Decimal::read(a).cmp(&Decimal::read(b)) == Ordering::Equal,
         Form::List(item) => {
             let (a, b) = (list::items(a), list::items(b));
@@ -253,8 +259,9 @@ pub fn hash(w: i64, t: usize) -> u64 {
         Form::Float => mix((f64::from_bits(w as u64) + 0.0).to_bits(), 3), // -0.0 equals 0.0
         Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } => mix(w as u64, 7),
         Form::New(_, inner) => hash(w, *inner),
-        Form::Text => text::hash(text::str(w)),
-        Form::Decimal => text::hash(&Decimal::read(w).trimmed().show()),
+        Form::Text => text::hash(text::raw(w)),
+        Form::Bytes => text::hash(bytes::data(w)),
+        Form::Decimal => text::hash(Decimal::read(w).trimmed().show().as_bytes()),
         Form::List(item) => list::items(w).iter().fold(11, |h, x| mix(h, hash(*x, *item))),
         // The order does not count.
         Form::Map(key, value) => map::entries(w).fold(13, |h, (k, v)| h.wrapping_add(mix(hash(k, *key), hash(v, *value)))),
@@ -262,7 +269,7 @@ pub fn hash(w: i64, t: usize) -> u64 {
             let which = tag(w);
             with_room(|| shapes[which].fields.iter().enumerate().fold(which as u64 + 17, |h, (i, (_, t))| mix(h, hash(word(w, i), *t))))
         }
-        Form::Address => if word(w, 0) < 0 { mix(word(w, 1) as u64, 19) } else { mix(word(w, 0) as u64, text::hash(text::str(word(w, 2)))) },
+        Form::Address => if word(w, 0) < 0 { mix(word(w, 1) as u64, 19) } else { mix(word(w, 0) as u64, text::hash(text::raw(word(w, 2)))) },
         Form::File => word(w, 0) as u64,
         Form::Function => w as u64,
     }
@@ -309,6 +316,7 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
         Form::Bool => out.push_str(if w != 0 { "true" } else { "false" }),
         Form::Text if inside => quote(text::str(w), out),
         Form::Text => out.push_str(text::str(w)),
+        Form::Bytes => bytes::show(bytes::data(w), out),
         Form::Decimal => out.push_str(&Decimal::read(w).show()),
         Form::Sized { signed: false, .. } => write!(out, "{}", w as u64).unwrap(),
         Form::Sized { .. } => write!(out, "{w}").unwrap(),

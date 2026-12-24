@@ -14,6 +14,7 @@ impl Checker {
         let made = |head: Head, kind: Kind| Expr { loc, ty: basic(head), kind };
         match &n.kind {
             Syntax::Number(x) => Expr { loc, ty: self.number(x, loc), kind: Kind::Number(x.clone()) },
+            Syntax::Bytes(b) => made(Head::Bytes, Kind::Bytes(b)),
             Syntax::Text(s) => made(Head::Text, Kind::Text(s)),
             Syntax::Bool(b) => made(Head::Bool, Kind::Bool(*b)),
             Syntax::None => {
@@ -191,6 +192,7 @@ impl Checker {
                     if index.is_none() { self.report(loc, "a map gives two values each time: for key, value in ..."); }
                 }
                 Head::Text => { self.report(over.loc, NO_POSITIONS); }
+                Head::Bytes => { self.report(over.loc, "Bytes are no list: `bytes.to_list` gives them as one"); }
                 Head::Invalid | Head::Never => {}
                 _ => { self.report(over.loc, format!("cannot loop over {t}")); }
             }
@@ -346,11 +348,12 @@ impl Checker {
         if !(is_order && is_mixed) && !self.alike(&mut left, &mut right, loc) {
             if self.errors.len() > before { return self.nothing(loc) }
             if is_order { return self.report(loc, format!("cannot compare {x} with {y}")) }
-            let hint = if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
+            let is_text_and_bytes = [a.head, b.head].contains(&Head::Text) && [a.head, b.head].contains(&Head::Bytes);
+            let hint = if op == "+" && is_text_and_bytes { "; `strings.bytes` turns a text into bytes" } else if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
             return self.report(loc, format!("cannot apply `{op}` to {x} and {y}{hint}"));
         }
         let t = left.ty.now();
-        if !t.can(ability) && !(op == "+" && matches!(t.head, Head::Text | Head::List)) {
+        if !t.can(ability) && !(op == "+" && matches!(t.head, Head::Text | Head::Bytes | Head::List)) {
             return self.report(loc, if is_order { format!("cannot compare {x} with {y}") } else { format!("cannot apply `{op}` to {x} and {y}") });
         }
         if is_order { return made(bool, left, right) }
@@ -405,6 +408,7 @@ impl Checker {
                 t.args[at as usize]
             }
             Head::Text => return self.report(loc, NO_POSITIONS),
+            Head::Bytes => return self.report(loc, "Bytes have no `[...]`: `bytes.at` gives the byte at a position, if there is one"),
             _ => return self.report(loc, format!("cannot index {t}")),
         };
         Expr { loc, ty, kind: Kind::Builtin("index", vec![object, i]) }

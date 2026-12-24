@@ -11,6 +11,7 @@ syntax match swarmNumber "\<\d[0-9_]*\(\.\d\+\)\?\>"
 syntax match swarmFunction "\<\l\w*\ze("
 syntax match swarmComment "#.*$"
 syntax region swarmPart matchgroup=Special start="#{" end="}" contained contains=TOP
+syntax region swarmString start=+\<b"+ skip=+\\.+ end=+"+
 syntax region swarmString start=+"+ skip=+\\.+ end=+"+ contains=swarmPart
 syntax region swarmString start=+"""+ skip=+\\.+ end=+"""+ contains=swarmPart
 highlight default link swarmKeyword Keyword

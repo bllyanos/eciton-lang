@@ -1,0 +1,19 @@
+b"\x89PNG\r\n\x1a\n\x00\t\"\\\xc3\xa9" [b"a"] b""
+b"in" text 14 false true
+a ping nothing not text a picture 3 bytes
+true false b"a"
+Some(1)
+Some(137) None None
+b"el" b"hello" b""
+Some(1) None Some(0)
+b"abc" [0, 255] b"hi"
+//4h Ok(b"\xff\xfe!") Err("this is no Base64")
+ff01 Ok(b"\xff\x01") Err("bytes have two digits each, from 0 to f")
+b"No\xc3\xabl" Ok("Noël") Err("these bytes are no text in UTF-8, from position 2 on")
+Ok("el") Ok("")
+b"abcd" b"abcd1" b"abcd2" b"ab!"
+abcd b"abc\xff"
+b"01122334" b""
+2000000 2097152
+true Err("there is no file nothing")
+--- errors

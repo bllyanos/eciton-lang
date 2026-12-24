@@ -500,6 +500,7 @@ impl Parser {
             let n = self.next().number();
             return made(PatternKind::Number(if negative { n.negative() } else { n }));
         }
+        if t.kind == Tok::Bytes { return made(PatternKind::Bytes(self.next().bytes()?)) }
         if t.kind == Tok::Text {
             self.next();
             if !t.parts()?.is_empty() { return fail(t.loc, "a text in a pattern holds no values. Compare it with `when`") }

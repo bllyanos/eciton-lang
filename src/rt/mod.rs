@@ -2,6 +2,7 @@
 //! It all runs in one thread, so it keeps its state in plain statics.
 
 pub mod actors;
+pub mod bytes;
 mod data;
 pub mod decimal;
 pub mod heap;

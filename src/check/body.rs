@@ -376,6 +376,7 @@ impl Checker {
                 let t = self.number(n, loc);
                 (Pattern::Number(n.clone(), t), t)
             }
+            PatternKind::Bytes(b) => (Pattern::Bytes(b), basic(Head::Bytes)),
             PatternKind::Text(s) => (Pattern::Text(s), basic(Head::Text)),
             PatternKind::Bool(b) => (Pattern::Bool(*b), basic(Head::Bool)),
             _ => unreachable!(),

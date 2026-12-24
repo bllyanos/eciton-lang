@@ -40,7 +40,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Recursion that builds a list or a text takes no stack
 
-84 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+85 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -90,7 +90,8 @@ To choose from:
 - **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
 - **Tasks belong to who started them.** Unlike in Elixir a crash does not take that actor along: `tasks.await` gives a `Result`. The module is `tasks`, so a variable can be called `task`.
 - **The HTTP server stops at the protocol.** Reading requests safely belongs into the library, as everybody gets it wrong in another way. Routes are patterns of a function. Sessions, templates and the like are for packages.
-- **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies that are not text, bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
+- **What comes from outside is `Bytes`**: the body of a request or response and what a TCP connection receives. `strings.from_bytes` makes a text of it and gives a `Result`, so nothing that is no text gets lost silently. Bytes are a view, like lists: a piece costs nothing, and a text shares its memory with its bytes.
+- **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value in the same block.
 

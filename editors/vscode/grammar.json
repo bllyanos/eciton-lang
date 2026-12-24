@@ -5,6 +5,7 @@
     "all": {
       "patterns": [
         { "name": "comment.line.number-sign.swarm", "match": "#.*$" },
+        { "name": "string.quoted.double.swarm", "begin": "\\bb\"", "end": "\"", "patterns": [{ "match": "\\\\." }] },
         { "name": "string.quoted.triple.swarm", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
         { "name": "string.quoted.double.swarm", "begin": "\"", "end": "\"", "patterns": [{ "include": "#inside" }] },
         { "name": "constant.language.swarm", "match": "\\b(None|true|false|infinity)\\b" },

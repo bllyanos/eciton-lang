@@ -34,6 +34,8 @@ fn explains_mistakes() {
             ("match x do Some(n) as n -> 1 end", "stands for two parts"),
             ("match x do n as m -> 1 end", "one name is enough"),
             ("match x do Some(n) as M -> 1 end", "expected a name for the whole value"),
+            ("x = b\"a", "1:5: unterminated bytes"),
+            ("x = b\"\\xg0\"", "needs two digits"),
             ("x = n => n", "1:5: functions without a name look like `n -> n * 2` in swarm"),
             ("x = @", "1:5: unexpected character"),
             ("match x do \"#{y}\" -> 1 end", "a text in a pattern holds no values"),

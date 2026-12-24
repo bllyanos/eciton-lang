@@ -11,7 +11,7 @@ impl Checker {
         match &p.kind {
             PatternKind::Any => Pattern::Any,
             PatternKind::Bind(name) => Pattern::Bind(self.introduce(name, t.now(), loc)),
-            PatternKind::Number(_) | PatternKind::Text(_) | PatternKind::Bool(_) => {
+            PatternKind::Number(_) | PatternKind::Text(_) | PatternKind::Bytes(_) | PatternKind::Bool(_) => {
                 let (q, own) = self.literal(&p.kind, loc);
                 if fits(t, own) { return q }
                 never(self, &own.to_string());
@@ -180,6 +180,7 @@ fn outside(p: &Pattern) -> Option<Outside> {
         Pattern::Whole(p, _) => return outside(p),
         Pattern::Number(Number::Whole(n), _) => (n.clone(), vec![]),
         Pattern::Number(Number::Float(x), _) => (if x.fract() == 0.0 { format!("{:.0}", x + 0.0) } else { x.to_string() }, vec![]),
+        Pattern::Bytes(b) => (format!("b\"{}\"", b.escape_ascii()), vec![]),
         Pattern::Text(s) => (format!("{s:?}"), vec![]),
         Pattern::Bool(b) => (b.to_string(), vec![]),
         Pattern::Shape(s) => (s.name.to_string(), s.parts.clone()),

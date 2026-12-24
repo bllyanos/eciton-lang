@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "tasks" "tcp" "time" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "results" "strings" "tasks" "tcp" "time" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -20,6 +20,8 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("actors", "as") => "address_as",
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
+        ("bytes", _) => syntax::keep(format!("bytes_{name}")),
+        ("files", "read_bytes") => "files_read_bytes",
         ("files", "read") => "files_read",
         ("files", "lines") => "files_lines",
         ("http", "as_json") => "json_write",
@@ -79,6 +81,7 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Float", "type Float", "A number with a decimal point, with 64 bits. It is not exact: use `Decimal` for money."),
     ("Bool", "type Bool", "`true` or `false`."),
     ("String", "type String", "A text in UTF-8. The module `strings` works on it."),
+    ("Bytes", "type Bytes", "Bytes as they are, written `b\"...\"`. The module `bytes` works on them."),
     ("Unit", "type Unit", "What a function gives that gives nothing."),
     ("File", "type File", "An open file, from `files.open`."),
     ("List", "type List[A]", "Values of one type in a row. The module `lists` works on them."),
@@ -123,6 +126,7 @@ pub struct Builtin {
 pub fn home(t: Ty) -> Option<&'static str> {
     Some(match t.head() {
         Head::Text => "strings",
+        Head::Bytes => "bytes",
         Head::List => "lists",
         Head::Map => "maps",
         Head::Option => "options",
@@ -362,7 +366,7 @@ impl Checker {
 fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
     let t = t.now();
     match t.head {
-        Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Result | Head::Down => return Some(t),
+        Head::Bytes | Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {
             seen.push(def);

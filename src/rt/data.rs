@@ -142,6 +142,7 @@ fn read_at(w: i64, t: usize, depth: usize) -> Result<Data<'static>, String> {
         Form::Function => return Err(no_form("a function")),
         Form::Address => return Err(no_form("an address")),
         Form::File => return Err(no_form("a file")),
+        Form::Bytes => return Err(no_form("bytes")),
     })
 }
 

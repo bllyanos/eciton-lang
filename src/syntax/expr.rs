@@ -159,6 +159,10 @@ impl Parser {
                 self.next();
                 made(Kind::Number(t.number()))
             }
+            (Tok::Bytes, _) => {
+                self.next();
+                made(Kind::Bytes(t.bytes()?))
+            }
             (Tok::Text, _) => {
                 self.next();
                 self.text(t)

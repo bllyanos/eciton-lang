@@ -1,0 +1,42 @@
+# Bytes, as they are in files and on the wire. They never change: every function gives new
+# ones. `strings.bytes` and `strings.from_bytes` turn a text into them and back.
+
+## How many bytes there are.
+pub extern fn length(data: Bytes) Int
+
+## Whether there are no bytes.
+pub extern fn is_empty(data: Bytes) Bool
+
+## The byte at a position, from 0 to 255. The first one is at 0.
+pub extern fn at(data: Bytes, position: Int) Option[Int]
+
+## The bytes from one position up to another, which is not part of it. Positions outside
+## count as the ends. Nothing is copied.
+pub extern fn slice(data: Bytes, from: Int, to: Int) Bytes
+
+## Where some bytes are in others for the first time.
+pub extern fn find(data: Bytes, part: Bytes) Option[Int]
+
+## Whether bytes begin with others.
+pub extern fn starts_with(data: Bytes, start: Bytes) Bool
+
+## All of them in a row.
+pub extern fn join(parts: List[Bytes]) Bytes
+
+## Bytes from numbers.
+pub extern fn from_list(numbers: List[U8]) Bytes
+
+## Bytes as numbers.
+pub extern fn to_list(data: Bytes) List[U8]
+
+## Bytes as letters and digits, four for three bytes. JSON has no other way to hold them.
+pub extern fn to_base64(data: Bytes) String
+
+## The bytes that `to_base64` wrote.
+pub extern fn from_base64(text: String) Result[Bytes, String]
+
+## Two digits for each byte, like `ff00`.
+pub extern fn to_hex(data: Bytes) String
+
+## The bytes that such digits stand for.
+pub extern fn from_hex(text: String) Result[Bytes, String]

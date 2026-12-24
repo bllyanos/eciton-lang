@@ -37,7 +37,7 @@ pub extern fn parse_int(text: String) Option[Int]
 pub extern fn chars(text: String) List[String]
 
 ## The bytes of a text in UTF-8.
-pub extern fn bytes(text: String) List[U8]
+pub extern fn bytes(text: String) Bytes
 
-## The text in some bytes. Crashes if they are no text.
-pub extern fn from_bytes(bytes: List[U8]) String
+## The text in some bytes. An `Err` says where they are no text in UTF-8.
+pub extern fn from_bytes(data: Bytes) Result[String, String]

@@ -19,7 +19,7 @@ pub struct Request {
     pub path: Vec<String>,
     pub query: Vec<(String, String)>,
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
 }
 
 /// Why a request is not taken: the status, and a sentence for whoever sent it.
@@ -225,7 +225,7 @@ impl Reader {
         self.stage = Stage::Head;
         self.checks = 0;
         self.greets = false;
-        let body = String::from_utf8(std::mem::take(&mut self.body)).map_err(|_| Refusal(415, "the body is no text in UTF-8"))?;
+        let body = std::mem::take(&mut self.body);
         Ok(self.head.take().map(|head| Request { body, ..head }))
     }
 
@@ -324,7 +324,7 @@ impl Reader {
                 None => headers.push(("host".into(), host)),
             }
         }
-        self.head = Some(Request { method: method.into(), target: whole.into(), path, query, headers, body: String::new() });
+        self.head = Some(Request { method: method.into(), target: whole.into(), path, query, headers, body: vec![] });
         self.stage = stage;
         Ok(())
     }
@@ -336,7 +336,7 @@ impl Reader {
 
     /// The answer to the last request, as bytes. After it, `is_over` says whether the
     /// connection has to be closed.
-    pub fn answer(&mut self, status: u16, headers: &[(&str, &str)], body: &str) -> Vec<u8> {
+    pub fn answer(&mut self, status: u16, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
         self.has_news = true;
         self.is_over = !self.stays;
         let has = |name: &str| headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
@@ -345,15 +345,19 @@ impl Reader {
             if !is_own(name) { out += &format!("{name}: {value}\r\n") }
         }
         let has_body = !matches!(status, 204 | 304);
-        let body = if status == 205 { "" } else { body };
-        if has_body && !body.is_empty() && !has("content-type") { out += "content-type: text/plain; charset=utf-8\r\n" }
+        let body = if status == 205 { &[] } else { body };
+        if has_body && !body.is_empty() && !has("content-type") {
+            let is_text = std::str::from_utf8(body).is_ok();
+            out += if is_text { "content-type: text/plain; charset=utf-8\r\n" } else { "content-type: application/octet-stream\r\n" };
+        }
         if has_body { out += &format!("content-length: {}\r\n", body.len()) }
         if !has("date") { out += &format!("date: {}\r\n", date(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))) }
         // The old version closes unless somebody says so.
         let also = if has("upgrade") { ", upgrade" } else { "" };
         out += &format!("connection: {}{also}\r\n\r\n", if self.is_over { "close" } else { "keep-alive" });
-        if has_body && !self.is_head { out += body }
-        out.into_bytes()
+        let mut out = out.into_bytes();
+        if has_body && !self.is_head { out.extend(body) }
+        out
     }
 
     /// Says that the connection goes on as a WebSocket, if the last request asked for that,
@@ -456,7 +460,7 @@ mod tests {
             \r\nOPTIONS * HTTP/1.0\r\n\r\n".as_bytes();
         let whole = read(all, all.len());
         assert_eq!(whole.1, None);
-        let seen: Vec<_> = whole.0.iter().map(|r| (r.method.as_str(), r.path.join("|"), r.body.as_str())).collect();
+        let seen: Vec<_> = whole.0.iter().map(|r| (r.method.as_str(), r.path.join("|"), std::str::from_utf8(&r.body).unwrap())).collect();
         assert_eq!(seen, [("GET", "a b|c".into(), ""), ("POST", "p".into(), "é!"), ("PUT", "".into(), "ab\r\n0123456789"), ("OPTIONS", "".into(), "")]);
         assert_eq!(whole.0[0].query, [("x", "1 2"), ("y", "é"), ("z", "")].map(|(a, b)| (a.to_string(), b.to_string())));
         assert_eq!(whole.0[0].headers[1], ("cookie".into(), "a=1; b=2".into()));
@@ -510,7 +514,7 @@ mod tests {
             assert_eq!(got.1.map(|r| r.0), Some(status), "{text:.200}");
             assert_eq!(got.0, []);
         }
-        assert_eq!(read(b"POST / HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\n\r\n\xff", 999).1.unwrap().0, 415);
+        assert_eq!(read(b"POST / HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\n\r\n\xff", 999).0[0].body, b"\xff");
     }
 
     #[test]
@@ -532,9 +536,9 @@ mod tests {
         let mut r = Reader::new(10);
         r.add(b"GET / HTTP/1.1\r\nhost: h\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 8\r\n\r\n");
         assert!(r.next().unwrap().is_some() && r.upgrade(&[]).is_none());
-        let all = String::from_utf8(r.answer(426, &[("upgrade", "websocket")], "")).unwrap();
+        let all = String::from_utf8(r.answer(426, &[("upgrade", "websocket")], b"")).unwrap();
         assert!(all.contains("\r\nconnection: keep-alive, upgrade\r\n"));
-        let all = String::from_utf8(r.answer(205, &[], "abc")).unwrap();
+        let all = String::from_utf8(r.answer(205, &[], b"abc")).unwrap();
         assert!(all.starts_with("HTTP/1.1 205 Reset Content\r\ncontent-length: 0\r\n") && all.ends_with("\r\n\r\n"));
     }
 
@@ -570,7 +574,7 @@ mod tests {
         let mut answer = |request: &str, status, headers: &[(&str, &str)], body: &str| {
             r.add(request.as_bytes());
             r.next().unwrap().unwrap();
-            let all = String::from_utf8(r.answer(status, headers, body)).unwrap();
+            let all = String::from_utf8(r.answer(status, headers, body.as_bytes())).unwrap();
             (all.lines().filter(|l| !l.starts_with("date: ")).collect::<Vec<_>>().join("\n"), r.is_over)
         };
         let get = "GET / HTTP/1.1\r\nhost: h\r\n\r\n";

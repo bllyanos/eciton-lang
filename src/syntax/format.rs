@@ -210,7 +210,7 @@ fn closes(t: &Token) -> bool {
 /// Whether a value can end with this, so that a `-` behind it takes something away.
 fn ends_value(kind: Kind, value: &str) -> bool {
     match kind {
-        Kind::Name | Kind::Type | Kind::Number | Kind::Text => true,
+        Kind::Name | Kind::Type | Kind::Number | Kind::Text | Kind::Bytes => true,
         Kind::Keyword => ["self", "None", "true", "false", "end"].contains(&value),
         Kind::Sign => [")", "]", "}", "?"].contains(&value),
         Kind::NewLine | Kind::End => false,
@@ -222,12 +222,12 @@ fn has_space(last: Token, is_unary: bool, t: &Token) -> bool {
     if t.is_one(&[",", ";", ")", "]", "}", ".", "?.", "?", ":"]) || last.is_one(&["(", "[", "{", ".", "?.", ".."]) { return false }
     if last.is("-") && is_unary { return false }
     match t.value {
-        _ if t.kind == Kind::Text => true,
+        _ if matches!(t.kind, Kind::Text | Kind::Bytes) => true,
         ".." => last.is(","),
         // `f(1)(2)` calls what `f` gives, and `fn f(n: Int) (Int, Int)` gives two numbers.
         "(" if last.is(")") => last.loc.after(last.value) != t.loc,
         "(" => !is_name && !last.is("fn"),
-        "[" => !is_name && !last.is(")") && last.kind != Kind::Text,
+        "[" => !is_name && !last.is(")") && !matches!(last.kind, Kind::Text | Kind::Bytes),
         _ => true,
     }
 }

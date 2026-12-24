@@ -48,7 +48,7 @@ Files end in `.swr`. Generated with PL Studio.
 | What counts as one character | A Unicode code point | Simple and quick, but some emoji count as several. Python. |
 | The type of one character | A short text | One type less to learn, and both quotes mean the same. Python, JavaScript, Gleam. |
 | Looking into a text | As a list of characters | chars(...) makes the list, so nobody expects it to be free. Rust, Gleam, Elixir. |
-| Raw bytes | A list of numbers | No new type. Every number is from 0 to 255. Go, Rust. |
+| Raw bytes | A Bytes type | Compact, with b"..." in source. Python, Elixir, C#. |
 
 ## 4. Functions, Control Flow & Data
 
@@ -230,8 +230,26 @@ Files end in `.swr`. Generated with PL Studio.
 | `strings.lower(String) -> String` | In small letters |
 | `strings.parse_int(String) -> Option[Int]` | The number a text spells, if it does |
 | `strings.chars(String) -> List[String]` | The characters of a text as a list |
-| `strings.bytes(String) -> List[U8]` | The bytes of a text in UTF-8 |
-| `strings.from_bytes(List[U8]) -> String` | The text in some bytes. Crashes if they are no text |
+| `strings.bytes(String) -> Bytes` | The bytes of a text in UTF-8 |
+| `strings.from_bytes(Bytes) -> Result[String, String]` | The text in some bytes. Fails if they are no text |
+
+### bytes
+
+| Function | What it does |
+| --- | --- |
+| `bytes.at(Bytes, Int) -> Option[Int]` | The byte at a position, from 0 to 255, if there is one |
+| `bytes.slice(Bytes, Int, Int) -> Bytes` | The bytes from one position up to, but without, another. Positions outside count as the ends |
+| `bytes.find(Bytes, Bytes) -> Option[Int]` | Where some bytes are in others for the first time |
+| `bytes.starts_with(Bytes, Bytes) -> Bool` | Whether bytes begin with others |
+| `bytes.join(List[Bytes]) -> Bytes` | All of them in a row |
+| `bytes.from_list(List[U8]) -> Bytes` | Bytes from numbers |
+| `bytes.to_list(Bytes) -> List[U8]` | Bytes as numbers |
+| `bytes.to_base64(Bytes) -> String` | Bytes as letters and digits, four for three bytes |
+| `bytes.from_base64(String) -> Result[Bytes, String]` | The bytes in such a text |
+| `bytes.to_hex(Bytes) -> String` | Bytes as two digits each, from 0 to f |
+| `bytes.from_hex(String) -> Result[Bytes, String]` | The bytes of such digits |
+| `bytes.length(Bytes) -> Int` | How many bytes there are |
+| `bytes.is_empty(Bytes) -> Bool` | Whether there are no bytes |
 
 ### math
 
@@ -271,6 +289,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Function | What it does |
 | --- | --- |
 | `files.read(String) -> Result[String, String]` | Everything in a file, by its path |
+| `files.read_bytes(String) -> Result[Bytes, String]` | Everything in a file, also if it is no text |
 | `files.lines(String) -> Result[List[String], String]` | The lines of a file, by its path |
 | `files.open(String) -> Result[File, String]` | Opens a file |
 | `files.read_all(File) -> String` | Everything in an open file |
@@ -331,6 +350,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Dividing by zero is a crash.
 - `%` takes the sign of the left side.
 - Text is UTF-8 and never changes. Positions start at 0.
+- Bytes never change, and never turn into a text by themselves. A byte is a number from 0 to 255, and `\xff` writes one that is no letter.
 - A backslash before `#{` makes it ordinary text. Text over several lines stands between `"""` and loses its indentation.
 - Maps keep the order in which keys were added, and are equal without it. Any value can be a key.
 - A condition has to be Bool. Nothing else counts as true or false.
@@ -505,9 +525,9 @@ end
 `values.swr`
 
 ```swr
+import bytes
 import files
 import io
-import lists
 import maps
 import results
 import strings
@@ -547,7 +567,7 @@ fn main() do
   greeting = "Zoë 👋🏽"
   io.print("Characters:", strings.length(greeting), "First:", strings.chars(greeting)[0])
   io.print("Joined:", "tea" + "pot")
-  io.print("Bytes:", lists.length(strings.bytes("Noël")))
+  io.print("Bytes:", bytes.length(b"No\xc3\xabl"))
   stock = {"tea": 3, "jam": 0}
   io.print("Tea:", stock["tea"], "Milk:", maps.has_key(stock, "milk"))
   tea = Item(name: "tea", price: 4)
@@ -943,7 +963,7 @@ change        = identifier , ":" , expression ;
 list          = "[" , [ expression , { "," , expression } , [ "|" , expression ] ] , "]" ;
 map           = "{" , [ entry , { "," , entry } ] , "}" ;
 entry         = expression , ":" , expression ;
-literal       = number | string | boolean | "None" ;
+literal       = number | string | bytes | boolean | "None" ;
 
 (* Lexical *)
 identifier    = ( letter | "_" ) , { letter | digit | "_" } ;
@@ -955,6 +975,7 @@ string        = '"' , { character | hole } , '"' | "'" , { character } , "'"
                 | '"""' , { character | newline | hole } , '"""'   (* loses its
                 indentation *) ;
 hole          = "#{" , expression , "}" ;
+bytes         = 'b"' , { character | "\x" , hex , hex } , '"' ;
 character     = any , except quotes and "\" | "\" , ( "n" | "t" | "r" | "0" | "u{" , hex ,
                 { hex } , "}" | any ) ;
 boolean       = "true" | "false" ;

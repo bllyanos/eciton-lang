@@ -227,6 +227,7 @@ pub enum Kind {
     /// Its type says which kind it became.
     Number(Number),
     Text(Str),
+    Bytes(&'static [u8]),
     Bool(bool),
     /// (), or infinity if that is its type.
     Nothing,
@@ -301,6 +302,7 @@ pub enum Pattern {
     Bind(Ref<Var>),
     Number(Number, Ty),
     Text(Str),
+    Bytes(&'static [u8]),
     Bool(bool),
     Shape(ShapePattern),
     Tuple(Ty, Vec<Pattern>),

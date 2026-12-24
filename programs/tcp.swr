@@ -1,6 +1,7 @@
 # Connections: a server and its clients in one program.
 
 import actors
+import bytes
 import io
 import lists
 import results
@@ -27,47 +28,55 @@ server Log do
   end
 end
 
+# Only letters of one byte, as others can be cut in two.
+fn upper(data: Bytes) Bytes do
+  data
+    |> bytes.to_list
+    |> lists.map(b -> if b >= U8(97) and b <= U8(122) do b - U8(32) else b end)
+    |> bytes.from_list
+end
+
 server Shout(socket: Address[Socket]) do
-  cast Received(data: String)
-  cast Received("quit") do
-    socket ! Send("bye")
+  cast Received(data: Bytes)
+  cast Received(b"quit") do
+    socket ! Send(b"bye")
     socket ! Close()
   end
-  cast Received("stop") do
-    socket ! Send("gone")
+  cast Received(b"stop") do
+    socket ! Send(b"gone")
     stop
   end
-  cast Received("crash"), do: panic("asked to")
-  cast Received(data), do: socket ! Send(strings.upper(data))
+  cast Received(b"crash"), do: panic("asked to")
+  cast Received(data), do: socket ! Send(upper(data))
 end
 
 # It has a Down, so it hears how its connection ends.
 server Client(socket: Address[Socket], name: String) do
-  state got: String = ""
+  state got: Bytes = b""
 
-  cast Received(data: String) do
+  cast Received(data: Bytes) do
     next got = got + data
   end
 
-  cast Write(data: String), do: socket ! Send(data)
+  cast Write(data: String), do: socket ! Send(strings.bytes(data))
   cast Leave(), do: socket ! Close()
-  call Got() String, do: got
+  call Got() String, do: results.unwrap(strings.from_bytes(got))
 
   cast Down(who, reason) do
-    logs("log") ! Add("#{name}: #{got}, then #{reason}, #{who == socket}")
+    logs("log") ! Add("#{name}: #{results.unwrap(strings.from_bytes(got))}, then #{reason}, #{who == socket}")
     stop
   end
 end
 
 # One server for many connections. It stays when one of them ends.
 server Hub do
-  state all: String = ""
+  state all: Bytes = b""
 
-  cast Received(data: String) do
+  cast Received(data: Bytes) do
     next all = all + data
   end
 
-  call All() String, do: all
+  call All() Bytes, do: all
 end
 
 supervisor App do
@@ -119,13 +128,13 @@ fn main() do
   e = client("eve")
   e ! Write(long)
   time.sleep(300)
-  io.print((e !? Got()) == strings.upper(long))
+  io.print((e !? Got()) == strings.replace(strings.upper(long), "É", "é"))
   e ! Leave()
 
   hub = listeners("hub") !? Port()
   for word in ["x", "y"] do
     socket = results.unwrap(tcp.connect("127.0.0.1", hub, socket -> spawn Client(socket, word)))
-    socket ! Send(word)
+    socket ! Send(strings.bytes(word))
     wait()
     socket ! Close()
     wait()

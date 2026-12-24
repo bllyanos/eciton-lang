@@ -1,0 +1,81 @@
+# Bytes: how they are written, joined, cut, taken apart, sent and turned into other things.
+
+import bytes
+import files
+import io
+import maps
+import results
+import strings
+
+server Keeper do
+  state all: Bytes = b""
+
+  cast Add(data: Bytes) do
+    next all = all + data
+  end
+
+  call Take() Bytes do
+    next all = b""
+    all
+  end
+end
+
+fn kind(data: Bytes) String
+fn kind(b"PING"), do: "a ping"
+fn kind(b""), do: "nothing"
+fn kind(b"\xff\x00") do
+  "not text"
+end
+
+fn kind(data) do
+  if bytes.starts_with(data, b"\x89PNG") do "a picture" else "#{bytes.length(data)} bytes" end
+end
+
+fn double(data: Bytes, times: Int) Bytes
+fn double(data, 0), do: data
+fn double(data, times), do: double(data + data, times - 1)
+
+fn grown(data: Bytes, times: Int) Bytes
+fn grown(data, 0), do: data
+fn grown(data, times), do: grown(data + b"0123456789", times - 1)
+
+fn main() do
+  png = b"\x89PNG\r\n\x1a\n\0\t\"\\é"
+  io.print(png, [b"a"], b"")
+  io.print("#{b"in"} text", bytes.length(png), bytes.is_empty(png), bytes.is_empty(b""))
+  io.print(kind(b"PING"), kind(b""), kind(b"\xff\x00"), kind(png), kind(b"abc"))
+  io.print(b"a" + b"b" == b"ab", b"a" == b"b", b"a" + b"")
+  io.print(maps.get({b"k": 1}, bytes.slice(b"-k-", 1, 2)))
+
+  io.print(bytes.at(png, 0), bytes.at(b"a", 1), bytes.at(b"a", -1))
+  io.print(bytes.slice(b"hello", 1, 3), bytes.slice(b"hello", -5, 99), bytes.slice(b"hello", 3, 1))
+  io.print(bytes.find(b"a, b, c", b", "), bytes.find(b"abc", b"x"), bytes.find(b"abc", b""))
+  io.print(bytes.join([b"a", b"", b"bc"]), bytes.to_list(b"\x00\xff"), bytes.from_list([U8(104), U8(105)]))
+  io.print(bytes.to_base64(b"\xff\xfe!"), bytes.from_base64("//4h"), bytes.from_base64("//4"))
+  io.print(bytes.to_hex(b"\xff\x01"), bytes.from_hex("FF01"), bytes.from_hex("f"))
+
+  # A text and its bytes.
+  io.print(strings.bytes("Noël"), strings.from_bytes(b"No\xc3\xabl"), strings.from_bytes(b"ab\xffc"))
+  io.print(strings.from_bytes(bytes.slice(strings.bytes("hello"), 1, 3)), strings.from_bytes(b""))
+
+  # Two that began as one do not get in each other's way.
+  start = bytes.join([b"ab", b"cd"])
+  one = start + b"1"
+  two = start + b"2"
+  front = bytes.slice(one, 0, 2) + b"!"
+  io.print(start, one, two, front)
+  text = "abc"
+  raw = strings.bytes(text) + b"\xff"
+  io.print(text + "d", raw)
+
+  keeper = spawn Keeper()
+  for n in 0..3 do
+    keeper ! Add(bytes.slice(b"0123456789", n, n + 2))
+  end
+  io.print(keeper !? Take(), keeper !? Take())
+
+  # They grow in place, so this does not copy it all every time.
+  long = grown(b"", 200000)
+  io.print(bytes.length(long), bytes.length(double(b"ab", 20)))
+  io.print(bytes.length(results.unwrap(files.read_bytes("editors/README.md"))) > 100, files.read_bytes("nothing"))
+end

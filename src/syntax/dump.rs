@@ -83,6 +83,7 @@ fn pattern(p: &Pattern) -> Value {
         PatternKind::Any => ("PWild", vec![]),
         PatternKind::Bind(name) => ("PBind", vec![("name", json!(name))]),
         PatternKind::Number(n) => ("PLiteral", vec![("value", number(n))]),
+        PatternKind::Bytes(b) => ("PLiteral", vec![("value", json!({ "bytes": b }))]),
         PatternKind::Text(s) => ("PLiteral", vec![("value", json!(s))]),
         PatternKind::Bool(b) => return json!({ "type": "PLiteral", "loc": at(p.loc), "value": b }),
         PatternKind::Shape { name, args, fields, open } => ("PCtor", vec![
@@ -161,6 +162,7 @@ fn node(n: N) -> Value {
         Kind::For { index, name, over, body } => ("ForIn", vec![("index", json!(index)), ("name", json!(name)), ("iter", node(over)), ("body", nodes(body))]),
         Kind::Name(name) => ("Ident", vec![("name", json!(name))]),
         Kind::Number(n) => ("Num", vec![("value", number(n))]),
+        Kind::Bytes(b) => ("Bytes", vec![("value", json!(b))]),
         Kind::Text(s) => ("Str", vec![("value", json!(s))]),
         Kind::Template(parts) => ("Template", vec![("parts", nodes(parts))]),
         Kind::Bool(b) => ("Bool", vec![("value", json!(b))]),

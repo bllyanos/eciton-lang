@@ -8,6 +8,7 @@ pub enum Kind {
     Keyword,
     Number,
     Text,
+    Bytes,
     Sign,
     NewLine,
     End,
@@ -107,6 +108,9 @@ pub fn tokenize(code: Str, mut at: Loc) -> Res<Vec<Token>> {
         } else if c == '"' || c == '\'' {
             let Some(end) = string_end(code.as_bytes(), i) else { return fail(at, "unterminated string") };
             (Kind::Text, end - i)
+        } else if rest.starts_with("b\"") {
+            let Some(end) = bytes_end(rest) else { return fail(at, "unterminated bytes") };
+            (Kind::Bytes, end)
         } else if c.is_ascii_digit() {
             (Kind::Number, number_end(rest))
         } else if is_letter(c) {
@@ -151,6 +155,20 @@ fn string_end(code: &[u8], i: usize) -> Option<usize> {
             b'\\' if code.get(j + 1).is_some_and(|c| *c != b'\n') => j += 2,
             b'#' if quote != b"'" && code.get(j + 1) == Some(&b'{') => j = hole_end(code, j + 2),
             _ => j += 1,
+        }
+    }
+    None
+}
+
+/// How long the bytes are that a text starts with. They have no values in them.
+fn bytes_end(s: &str) -> Option<usize> {
+    let mut all = s.bytes().enumerate().skip(2);
+    while let Some((i, b)) = all.next() {
+        match b {
+            b'"' => return Some(i + 1),
+            b'\n' => return None,
+            b'\\' => { all.next().filter(|b| b.1 != b'\n')?; }
+            _ => {}
         }
     }
     None
@@ -218,6 +236,36 @@ impl Token {
             }
         }
         (lines.iter().map(|l| l.0).collect::<Vec<_>>().join("\n"), lines.iter().map(|l| l.1).collect())
+    }
+
+    /// What `b"..."` stands for.
+    pub fn bytes(&self) -> Res<&'static [u8]> {
+        let raw = &self.value.as_bytes()[2..self.value.len() - 1];
+        let mut out = Vec::with_capacity(raw.len());
+        let mut i = 0;
+        while let Some(b) = raw.get(i) {
+            i += 1;
+            if *b != b'\\' {
+                out.push(*b);
+                continue;
+            }
+            let c = raw[i];
+            i += 1;
+            out.push(match c {
+                b'n' => b'\n',
+                b't' => b'\t',
+                b'r' => b'\r',
+                b'0' => 0,
+                b'x' => {
+                    let digit = |i: usize| raw.get(i).and_then(|b| (*b as char).to_digit(16));
+                    let (Some(a), Some(b)) = (digit(i), digit(i + 1)) else { return fail(self.loc, "`\\x` in bytes needs two digits, from 0 to f") };
+                    i += 2;
+                    (a * 16 + b) as u8
+                }
+                c => c,
+            });
+        }
+        Ok(out.leak())
     }
 
     pub fn string(&self) -> Str {

@@ -194,6 +194,7 @@ impl Lowerer {
             Head::Decimal => Form::Decimal,
             Head::Sized(size) => Form::Sized { name: size.to_string(), bits: size.bits, signed: size.signed },
             Head::Text => Form::Text,
+            Head::Bytes => Form::Bytes,
             Head::Bool => Form::Bool,
             Head::File => Form::File,
             Head::Infinity => Form::Infinity,
@@ -533,6 +534,7 @@ impl Lowerer {
         let op = match &e.kind {
             Kind::Number(n) => self.number(n, e.ty),
             Kind::Text(s) => Op::Text(s),
+            Kind::Bytes(b) => Op::Bytes(b),
             Kind::Bool(b) => Op::Int(*b as i64),
             Kind::Nothing => Op::Int(if e.ty.is(Head::Infinity) { i64::MAX } else { 0 }),
             Kind::Var(v) | Kind::Param(v) => return self.read(Key::Var(*v), v.ty, line),
@@ -701,6 +703,7 @@ impl Lowerer {
             P::Bind(v) => tree::Pattern::Bind(self.declare(Key::Var(*v), v.ty)),
             P::Whole(p, v) => tree::Pattern::Whole(Box::new(self.pattern(p)), self.declare(Key::Var(*v), v.ty)),
             P::Number(n, t) => literal(self.ty(t), self.number(n, t)),
+            P::Bytes(b) => literal(self.ty(basic(Head::Bytes)), Op::Bytes(b)),
             P::Text(s) => literal(self.ty(basic(Head::Text)), Op::Text(s)),
             P::Bool(b) => literal(self.ty(basic(Head::Bool)), Op::Int(*b as i64)),
             P::Tuple(t, parts) => tree::Pattern::Shape(self.ty(t), 0, all(self, parts)),

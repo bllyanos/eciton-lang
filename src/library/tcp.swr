@@ -1,9 +1,9 @@
-# Connections to other programs, with text going both ways.
+# Connections to other programs, with bytes going both ways.
 
 ## A program has a server for each connection, and it accepts what comes in.
-## Text arrives in pieces of any size, so a line can come in two of them.
+## Bytes arrive in pieces of any size, so a line can come in two of them, and so can a letter.
 pub protocol Connection do
-  cast Received(data: String)
+  cast Received(data: Bytes)
 end
 
 # Nobody else can make one, so only this module starts a Socket.
@@ -18,8 +18,8 @@ extern fn own(handle: Int)
 extern fn await(handle: Int)
 extern fn port_of(handle: Int) Int
 extern fn peer(handle: Int) String
-extern fn read(handle: Int, owner: Address) Option[String]
-extern fn write(handle: Int, data: String, owner: Address)
+extern fn read(handle: Int, owner: Address) Option[Bytes]
+extern fn write(handle: Int, data: Bytes, owner: Address)
 extern fn with_receipt()
 extern fn tell_end(owner: Address)
 extern fn leave(owner: Address)
@@ -49,8 +49,8 @@ end
 pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
   state owner: Address[Connection] = begin(handle.number, start, self)
 
-  ## Sends a text. Whoever sends faster than the other side reads has to wait.
-  cast Send(data: String), do: write(handle.number, data, owner)
+  ## Sends some bytes. Whoever sends faster than the other side reads has to wait.
+  cast Send(data: Bytes), do: write(handle.number, data, owner)
 
   ## Closes the connection, after everything that was sent before.
   cast Close(), do: leave(owner)

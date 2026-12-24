@@ -3,13 +3,14 @@
 
 ## What somebody asks for. `path` has the parts of the address, so `/users/7` is
 ## `["users", "7"]` and `/` is `[]`. The names of the headers are in small letters. If a
-## name is in the query twice, the last one counts. `target` is the address as it was sent.
+## name is in the query twice, the last one counts. The body is as it was sent, and
+## `http.body_text` gives it as a text. `target` is the address as it was sent.
 pub struct Request do
   method: String
   path: List[String]
   query: Map[String, String]
   headers: Map[String, String]
-  body: String
+  body: Bytes
   peer: String
   target: String = ""
 end
@@ -19,7 +20,7 @@ end
 pub struct Response do
   status: Int = 200
   headers: List[(String, String)] = []
-  body: String = ""
+  body: Bytes = b""
   url: String = ""
   socket: Option[fn(Address[WebSocket]) Address[Receiver]] = None
 end
@@ -36,21 +37,27 @@ extern fn fetch(url: String) Response
 pub fn get(url: String) Response, do: fetch(url)
 
 ## A response with text in it.
-pub fn text(body: String) Response, do: Response(body:)
+pub fn text(body: String) Response, do: Response(body: strings.bytes(body))
+
+## The body of a request as a text. An `Err` says where it is none in UTF-8.
+pub fn body_text(request: Request) Result[String, String], do: strings.from_bytes(request.body)
+
+## A response with any bytes, like a picture. `kind` says what they are: `image/png`.
+pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("content-type", kind)], body:)
 
 ## A response with a page for a browser. It goes out as it is, so what people typed has to
 ## go through `http.escape` first.
 pub fn html(body: String) Response do
-  Response(headers: [("content-type", "text/html; charset=utf-8")], body:)
+  Response(headers: [("content-type", "text/html; charset=utf-8")], body: strings.bytes(body))
 end
 
 ## A response with any value, written as JSON.
 pub fn json[A](value: A) Response do
-  Response(headers: [("content-type", "application/json")], body: as_json(value))
+  Response(headers: [("content-type", "application/json")], body: strings.bytes(as_json(value)))
 end
 
 ## A response with only a status and what it means, like `Not Found`.
-pub fn status(code: Int) Response, do: Response(status: code, body: phrase(code))
+pub fn status(code: Int) Response, do: Response(status: code, body: strings.bytes(phrase(code)))
 
 ## Sends the browser to another address.
 pub fn redirect(to: String) Response, do: Response(status: 303, headers: [("location", to)])

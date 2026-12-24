@@ -1,6 +1,8 @@
 //! WebSocket (RFC 6455), the side of the server: bytes in, texts out, and back. Like the
 //! rest of HTTP it is strict, and knows nothing about actors.
 
+use crate::rt::bytes;
+
 pub const MOST: usize = 10_000_000;
 
 /// What came from the other side.
@@ -143,20 +145,12 @@ impl Reader {
 
 /// Shows that this server read the key, and speaks WebSocket.
 pub fn accept(key: &str) -> String {
-    base64(&sha1(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()))
+    bytes::base64(&sha1(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()))
 }
 
 /// A key is 16 bytes in Base64.
 pub fn is_key(s: &str) -> bool {
     s.len() == 24 && s.ends_with("==") && s[..22].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
-}
-
-fn base64(data: &[u8]) -> String {
-    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    data.chunks(3).flat_map(|c| {
-        let n = c.iter().fold(0u32, |n, b| n << 8 | *b as u32) << (8 * (3 - c.len()));
-        (0..4).map(move |i| if i <= c.len() { LETTERS[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' })
-    }).collect()
 }
 
 /// Long broken for secrets, but this one only has to be the same on both sides.
@@ -218,7 +212,6 @@ mod tests {
         assert_eq!(accept("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
         assert!(is_key("dGhlIHNhbXBsZSBub25jZQ=="));
         assert!(!is_key("dGhlIHNhbXBsZSBub25jZQ") && !is_key("dGhlIHNhbXBsZSBub25j\r\n=="));
-        assert_eq!(base64(b"a") + &base64(b"ab") + &base64(b"abc"), "YQ==YWI=YWJj");
         let hex = |d: &[u8]| sha1(d).map(|b| format!("{b:02x}")).concat();
         assert_eq!(hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
         assert_eq!(hex(&[b'a'; 200]), "e61cfffe0d9195a525fc6cf06ca2d77119c24a40");

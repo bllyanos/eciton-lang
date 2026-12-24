@@ -46,9 +46,12 @@ pub fn is_small(path: &str) -> bool {
 }
 
 /// Everything in a file that nobody opened.
+pub fn read_bytes(path: &str) -> Failing<Vec<u8>> {
+    std::fs::read(path).map_err(|e| if e.kind() == ErrorKind::IsADirectory { format!("{path} is a folder") } else { reason(path, e) })
+}
+
 pub fn read(path: &str) -> Failing<String> {
-    let all = std::fs::read(path).map_err(|e| if e.kind() == ErrorKind::IsADirectory { format!("{path} is a folder") } else { reason(path, e) })?;
-    String::from_utf8(all).map_err(|_| format!("{path} is no text in UTF-8"))
+    String::from_utf8(read_bytes(path)?).map_err(|_| format!("{path} is no text in UTF-8"))
 }
 
 fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>) -> std::io::Result<T>) -> Failing<T> {
@@ -112,11 +115,11 @@ pub fn forget(i: i64) {
     *opened(i).file.lock().unwrap() = None;
 }
 
-/// A page: its status, headers and text, and where it was in the end.
+/// A page: its status, headers and body, and where it was in the end.
 pub struct Page {
     pub status: i64,
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
     pub url: String,
 }
 
@@ -130,7 +133,7 @@ fn page(out: &[u8]) -> Option<Page> {
     let heads = String::from_utf8_lossy(heads);
     let last = heads.trim_end().rsplit("\r\n\r\n").next()?;
     let headers = last.lines().filter_map(|l| l.split_once(':')).map(|(n, v)| (n.to_ascii_lowercase(), v.trim().into())).collect();
-    Some(Page { status, headers, body: String::from_utf8_lossy(body).into(), url: about.next()?.into() })
+    Some(Page { status, headers, body: body.into(), url: about.next()?.into() })
 }
 
 /// Fetches a page with curl, which knows everything about certificates. This runs

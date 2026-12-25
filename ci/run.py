@@ -8,7 +8,7 @@
 
 It builds in `target/ci`, so the `swarm` that you use stays as it is.
 """
-import argparse, concurrent.futures as cf, os, shutil, subprocess, sys, time
+import argparse, concurrent.futures as cf, os, shutil, signal, subprocess, sys, time
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(HOME, 'target', 'ci')
@@ -37,12 +37,22 @@ def main():
     def step(name, *command, **env):
         """Runs one thing, and says at once how it went."""
         began = time.time()
-        done = subprocess.run(command, cwd=folder, env={**os.environ, 'CARGO_TARGET_DIR': OUT, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
-        is_right = done.returncode == 0
+        # In a group of its own, so whatever hangs goes along with what it has started.
+        job = subprocess.Popen(command, cwd=folder, env={**os.environ, 'CARGO_TARGET_DIR': OUT, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
+        # A build from nothing takes minutes, and everything else seconds.
+        patience = 1800 if name.startswith('build') else a.stress + 180
+        try: said, _ = job.communicate(timeout=patience)
+        except subprocess.TimeoutExpired:
+            os.killpg(job.pid, signal.SIGKILL)
+            said = job.communicate()[0] + f'\nnot done after {patience} s, so it hangs'
+        except BaseException:
+            os.killpg(job.pid, signal.SIGKILL)
+            raise
+        is_right = job.returncode == 0
         print(f'{"ok   " if is_right else "WRONG"} {name:<34} {time.time() - began:6.1f} s', flush=True)
         if not is_right:
             wrong.append(name)
-            print('\n'.join('      ' + l for l in done.stdout.splitlines()[-60:]), flush=True)
+            print('\n'.join('      ' + l for l in said.splitlines()[-60:]), flush=True)
         return is_right
 
     def together(*steps):

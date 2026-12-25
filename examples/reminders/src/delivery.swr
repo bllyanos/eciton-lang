@@ -1,0 +1,53 @@
+# Sends reminders when they are due. An `Err` in here means that the job is tried again.
+
+import bytes
+import crypto
+import http
+import json
+import log
+import reminders.reminders_store
+import sqlite
+import strings
+
+pub type Target =
+  | OnlyLog
+  | Webhook(url: String, key: Option[String])
+
+# A job can happen twice. The other side knows by the number that it has this one already.
+struct Notice do
+  id: Int
+  account: Int
+  text: String
+end
+
+pub fn deliver(db: Address[Database], target: Target, due: Due) Result[Void, String] do
+  match reminders_store.get(db, due.id)? do
+    Some(reminder) -> do
+      send(target, Notice(id: reminder.id, account: reminder.account, text: reminder.text))?
+      reminders_store.mark_sent(db, reminder.id)
+    end
+    # Somebody removed it in the meantime.
+    None -> Ok()
+  end
+end
+
+fn send(target: Target, notice: Notice) Result[Void, String]
+fn send(OnlyLog, notice) do
+  log.info("reminder", notice)
+  Ok()
+end
+
+fn send(Webhook(url:, key:), notice) do
+  body = strings.bytes(json.write(notice))
+  signed = match key do
+    Some(key) -> [("x-signature", bytes.to_hex(crypto.hmac(strings.bytes(key), body)))]
+    None -> []
+  end
+  headers = [("content-type", "application/json")] + signed
+  answer = http.send(http.Outgoing(method: "POST", url:, headers:, body:, timeout: 10_000))?
+  if answer.status >= 200 and answer.status < 300 do
+    Ok()
+  else
+    Err("the webhook answered with #{answer.status}")
+  end
+end

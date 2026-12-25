@@ -1,0 +1,12 @@
+import assert
+import reminders.reminders
+
+fn due(at: Int) Reminder, do: reminders.Reminder(id: 1, account: 1, text: "tea", at:, is_sent: false)
+
+test "when it is due" do
+  assert.equal(reminders.when(due(0), 1), "now")
+  assert.equal(reminders.when(due(60_000), 1), "in 1 min")
+  assert.equal(reminders.when(due(3 * 3_600_000), 0), "in 3 h")
+  assert.equal(reminders.when(due(72 * 3_600_000), 0), "in 3 days")
+  assert.equal(reminders.when(due(0) with (is_sent: true), 0), "sent")
+end

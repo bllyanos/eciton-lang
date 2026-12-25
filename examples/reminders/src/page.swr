@@ -1,0 +1,89 @@
+# The pages. Whatever people typed goes through `http.escape`.
+
+import http
+import lists
+import reminders.accounts
+import reminders.reminders
+import validations
+
+pub fn log_in(problems: List[Problem]) Response do
+  whole("Log in", """
+    #{shown(problems)}
+    <form method="post" action="/login">
+      <label>Email <input name="email" type="email" autocomplete="username" required autofocus></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Log in</button>
+    </form>
+    <p>New here? <a href="/signup">Sign up</a></p>
+    """)
+end
+
+pub fn sign_up(problems: List[Problem]) Response do
+  whole("Sign up", """
+    #{shown(problems)}
+    <form method="post" action="/signup">
+      <label>Email <input name="email" type="email" autocomplete="username" required autofocus></label>
+      <label>Password, at least 10 characters <input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button>Sign up</button>
+    </form>
+    <p>Been here before? <a href="/login">Log in</a></p>
+    """)
+end
+
+pub fn home(account: Account, all: List[Reminder], now: Int, problems: List[Problem]) Response do
+  rows = lists.map(all, reminder -> row(reminder, now)) |> lists.join("\n")
+  whole("Reminders", """
+    #{shown(problems)}
+    <form method="post" action="/reminders" class="line">
+      <label>Remind me of <input name="text" maxlength="200" required autofocus></label>
+      <label>in minutes <input name="minutes" type="number" min="1" max="525600" value="10" required></label>
+      <button>Add</button>
+    </form>
+    <ul>#{rows}</ul>
+    <form method="post" action="/logout"><p>#{http.escape(account.email)} <button class="quiet">Log out</button></p></form>
+    """)
+end
+
+fn row(reminder: Reminder, now: Int) String do
+  """
+  <li><span>#{http.escape(reminder.text)}</span> <small>#{reminders.when(reminder, now)}</small>
+    <form method="post" action="/reminders/#{reminder.id}/remove"><button class="quiet">Remove</button></form></li>
+  """
+end
+
+fn shown(problems: List[Problem]) String
+fn shown([]), do: ""
+fn shown(problems) do
+  lines = lists.map(problems, one -> "<li>#{http.escape(said(one))}</li>") |> lists.join("")
+  "<ul class=\"wrong\" role=\"alert\">#{lines}</ul>"
+end
+
+fn said(problem: Problem) String
+fn said(Problem(path: "", message:)), do: message
+fn said(Problem(path:, message:)), do: "#{path}: #{message}"
+
+STYLE = """
+  body { font: 1.05rem/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; color: #23291f; background: #f7f8f4 }
+  h1 { font-size: 1.5rem }
+  label { display: block; margin: .8rem 0 }
+  input { font: inherit; width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid #a9b5a5; border-radius: .3rem; background: #fff }
+  button { font: inherit; padding: .5rem 1rem; border: 0; border-radius: .3rem; background: #4d7455; color: #fff; cursor: pointer }
+  .quiet { background: none; color: #4d7455; padding: 0; text-decoration: underline }
+  ul { list-style: none; padding: 0 }
+  li { display: flex; gap: .8rem; align-items: baseline; padding: .6rem 0; border-bottom: 1px solid #dbe1d7 }
+  li span { flex: 1; overflow-wrap: anywhere }
+  small { color: #5b6657 }
+  .wrong li { color: #a02c1c; border: 0; padding: .2rem 0 }
+  """
+
+fn whole(title: String, body: String) Response do
+  http.html("""
+    <!doctype html>
+    <html lang="en">
+    <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>#{title}</title><style>#{STYLE}</style></head>
+    <body><h1>#{title}</h1>
+    #{body}
+    </body>
+    </html>
+    """)
+end

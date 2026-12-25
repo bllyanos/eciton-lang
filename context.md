@@ -71,9 +71,10 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Module `clib`: programs for the command line with several commands, on top of `args`
 - [x] `swarm build`: a program as a file of its own, which is swarm with the sources behind it (`src/bundle.rs`). It still compiles at the start (0.1 s): machine code in the file would need relocations for every type and constant, and saves only that
 - [x] The old `File` value is gone, with `files.open(path)`, `read_all`, `read_line`, `write_line` and `close`, which crashed when something went wrong. An open file is always an actor, and PL Studio has the choice "An open file"
+- [x] Forms and cookies: `validations.form`, `http.cookies`, `http.with_cookie`, `http.encode`, and `kv.update_for` for limits. `examples/reminders` needed them
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 
-143 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+144 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -90,6 +91,8 @@ To choose from:
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
 - [ ] More for `crypto`: signatures with two keys, like Ed25519, and Argon2 for passwords, which `ring` does not have
 - [ ] `kv.watch`: changes of keys as messages to an actor
+- [ ] More for `lists`: `first`, `find`, `any`, `all`, `take` and `drop`. `examples/reminders` had to filter and index instead
+- [ ] Two modules of a program cannot both be used in one file if they have a shape with the same name, as in `Err(Failed(reason:))`: `Err(store.Failed(...))` is no pattern yet
 - [ ] Time zones other than UTC
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 

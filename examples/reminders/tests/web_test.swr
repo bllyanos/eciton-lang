@@ -1,0 +1,93 @@
+# The whole program without a port: requests go in, and pages come out.
+
+import assert
+import http
+import lists
+import maps
+import options
+import reminders.delivery
+import reminders.reminders_store
+import reminders.site
+import reminders.web
+import results
+import strings
+import time
+
+fn ask(site: Site, method: String, path: List[String], cookie: String, body: String) Response do
+  web.route(http.Request(method:, path:, query: {}, headers: {"cookie": cookie}, body: strings.bytes(body), peer: "test"), site)
+end
+
+fn look(site: Site, cookie: String) String, do: results.unwrap(strings.from_bytes(ask(site, "GET", [], cookie, "").body))
+
+# The cookie of a response, as a browser sends it back.
+fn cookie_of(response: Response) String do
+  sent = lists.filter(response.headers, header -> header[0] == "set-cookie")
+  strings.split(sent[0][1], ";")[0]
+end
+
+fn new_site() Site, do: results.unwrap(site.open(":memory:"))
+
+fn sign_up(site: Site, name: String) String do
+  cookie_of(ask(site, "POST", ["signup"], "", "email=#{name}%40example.com&password=long+enough+1"))
+end
+
+test "strangers are sent to the log in" do
+  answer = ask(new_site(), "GET", [], "session=made-up", "")
+  assert.equal(answer.status, 303)
+  assert.equal(answer.headers, [("location", "/login")])
+end
+
+test "a sign up is checked" do
+  site = new_site()
+  assert.equal(ask(site, "POST", ["signup"], "", "email=ada&password=short").status, 422)
+  sign_up(site, "ada")
+  assert.equal(ask(site, "POST", ["signup"], "", "email=ADA%40example.com&password=long+enough+1").status, 409)
+end
+
+test "log in, look and log out" do
+  site = new_site()
+  sign_up(site, "ada")
+  right = "email=ada%40example.com&password=long+enough+1"
+  assert.equal(ask(site, "POST", ["login"], "", strings.replace(right, "1", "2")).status, 401)
+  cookie = cookie_of(ask(site, "POST", ["login"], "", right))
+  assert.is_true(strings.contains(look(site, cookie), "ada@example.com"))
+  ask(site, "POST", ["logout"], cookie, "")
+  assert.equal(ask(site, "GET", [], cookie, "").status, 303)
+end
+
+test "nobody can try passwords for long" do
+  site = new_site()
+  for _ in 1..10 do
+    assert.equal(ask(site, "POST", ["login"], "", "email=ada%40example.com&password=x").status, 401)
+  end
+  assert.equal(ask(site, "POST", ["login"], "", "email=ada%40example.com&password=x").status, 429)
+end
+
+test "everybody only has their own reminders" do
+  site = new_site()
+  ada = sign_up(site, "ada")
+  bob = sign_up(site, "bob")
+  assert.equal(ask(site, "POST", ["reminders"], ada, "text=%3Cb%3Etea&minutes=5").status, 303)
+  assert.is_true(strings.contains(look(site, ada), "&lt;b&gt;tea</span> <small>in 5 min"))
+  assert.is_true(not strings.contains(look(site, bob), "tea"))
+  assert.equal(ask(site, "POST", ["reminders", "1", "remove"], bob, "").status, 404)
+  assert.equal(ask(site, "POST", ["reminders", "1", "remove"], ada, "").status, 303)
+  assert.is_true(not strings.contains(look(site, ada), "tea"))
+end
+
+test "what is wrong with a reminder stands on the page" do
+  site = new_site()
+  answer = ask(site, "POST", ["reminders"], sign_up(site, "ada"), "text=&minutes=soon")
+  assert.equal(answer.status, 422)
+  assert.is_true(strings.contains(results.unwrap(strings.from_bytes(answer.body)), "minutes: expected a whole number"))
+end
+
+test "a delivered reminder is sent" do
+  site = new_site()
+  ada = sign_up(site, "ada")
+  ask(site, "POST", ["reminders"], ada, "text=tea&minutes=5")
+  assert.equal(delivery.deliver(site.db, delivery.OnlyLog, reminders_store.Due(id: 1)), Ok())
+  assert.is_true(strings.contains(look(site, ada), "<small>sent"))
+  # One that was removed in the meantime is no mistake.
+  assert.equal(delivery.deliver(site.db, delivery.OnlyLog, reminders_store.Due(id: 9)), Ok())
+end

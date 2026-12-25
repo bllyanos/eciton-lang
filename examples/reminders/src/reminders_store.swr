@@ -1,0 +1,55 @@
+# Reminders in the database, each with a job for its time.
+
+import jobs
+import options
+import reminders.reminders
+import sqlite
+
+## The job: only the number, as the text can be gone by then.
+pub struct Due do
+  id: Int
+end
+
+pub fn prepare(db: Address[Database]) Result[Void, String] do
+  call Run("""
+    create table if not exists reminders (
+      id integer primary key,
+      account integer not null references accounts (id),
+      text text not null,
+      at integer not null,
+      is_sent integer not null default 0
+    );
+    create index if not exists reminders_of_account on reminders (account, at)
+    """) on db?
+  Ok()
+end
+
+## A reminder never stands there without its job, and no job without its reminder.
+pub fn add(db: Address[Database], queue: Queue[Due], account: Int, new: NewReminder, now: Int) Result[Reminder, String] do
+  sqlite.transaction(db, tx -> do
+    at = now + new.minutes * 60_000
+    added: Option[Reminder] = call First("insert into reminders (account, text, at) values (?, ?, ?) returning *", (account, new.text, at)) on tx?
+    reminder = options.ok_or(added, "nothing was added")?
+    jobs.add_at(jobs.within(queue, tx), Due(id: reminder.id), at)?
+    Ok(reminder)
+  end)
+end
+
+pub fn all(db: Address[Database], account: Int) Result[List[Reminder], String] do
+  call Query("select * from reminders where account = ? order by is_sent, at limit 200", account) on db
+end
+
+pub fn get(db: Address[Database], id: Int) Result[Option[Reminder], String] do
+  call First("select * from reminders where id = ?", id) on db
+end
+
+## Removes a reminder, if it belongs to this account. Its job finds nothing to do then.
+pub fn remove(db: Address[Database], account: Int, id: Int) Result[Bool, String] do
+  count = call Run("delete from reminders where id = ? and account = ?", (id, account)) on db?
+  Ok(count > 0)
+end
+
+pub fn mark_sent(db: Address[Database], id: Int) Result[Void, String] do
+  call Run("update reminders set is_sent = 1 where id = ?", id) on db?
+  Ok()
+end

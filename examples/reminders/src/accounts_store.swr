@@ -1,0 +1,51 @@
+# Accounts in the database. A password never gets here as it is.
+
+import crypto
+import reminders.accounts
+import sqlite
+import strings
+
+struct Row do
+  id: Int
+  email: String
+  password: String
+end
+
+pub fn prepare(db: Address[Database]) Result[Void, String] do
+  call Run("""
+    create table if not exists accounts (
+      id integer primary key,
+      email text not null unique,
+      password text not null
+    )
+    """) on db?
+  Ok()
+end
+
+## Nothing if somebody has this email already.
+pub fn add(db: Address[Database], new: SignUp) Result[Option[Account], String] do
+  call First("""
+    insert into accounts (email, password) values (?, ?)
+    on conflict (email) do nothing
+    returning id, email
+    """, (strings.lower(new.email), crypto.hash_password(new.password))) on db
+end
+
+## The account with this email, if the password is right.
+pub fn find(db: Address[Database], given: LogIn) Result[Option[Account], String] do
+  found: Option[Row] = call First("select * from accounts where email = ?", strings.lower(given.email)) on db?
+  match found do
+    Some(row) -> Ok(if crypto.is_password(given.password, row.password) do Some(account(row)) else None end)
+    None -> do
+      # This takes as long as a wrong password, so nobody can find out who has an account.
+      _ = crypto.hash_password(given.password)
+      Ok(None)
+    end
+  end
+end
+
+pub fn get(db: Address[Database], id: Int) Result[Option[Account], String] do
+  call First("select id, email from accounts where id = ?", id) on db
+end
+
+fn account(row: Row) Account, do: accounts.Account(id: row.id, email: row.email)

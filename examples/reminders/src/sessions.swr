@@ -1,0 +1,60 @@
+# Who is logged in. The browser has a token, and the database only its hash: somebody who reads
+# the database cannot log in with what stands there.
+
+import bytes
+import crypto
+import kv
+import options
+import reminders.accounts
+import reminders.accounts_store
+import reminders.site
+import results
+import strings
+import time
+
+pub LIFETIME = 30 * 24 * 3_600_000
+
+MOST_TRIES = 10
+TRY_AGAIN = 15 * 60_000
+
+pub type Refused =
+  | Wrong
+  | TooOften
+  | Failed(reason: String)
+
+## Gives the token for the browser.
+pub fn log_in(site: Site, given: LogIn, peer: String) Result[String, Refused] do
+  who = (strings.lower(given.email), peer)
+  tries = count(site, who) |> results.map_err(reason -> Failed(reason))?
+  if tries > MOST_TRIES do
+    return Err(TooOften)
+  end
+  match accounts_store.find(site.db, given) |> results.map_err(reason -> Failed(reason))? do
+    Some(account) -> do
+      kv.remove(site.tries, who) |> results.map_err(reason -> Failed(reason))?
+      start(site, account) |> results.map_err(reason -> Failed(reason))
+    end
+    None -> Err(Wrong)
+  end
+end
+
+pub fn start(site: Site, account: Account) Result[String, String] do
+  token = crypto.token()
+  kv.put_for(site.sessions, hashed(token), account.id, LIFETIME)?
+  Ok(token)
+end
+
+pub fn account_of(site: Site, token: String) Result[Option[Account], String] do
+  match kv.get(site.sessions, hashed(token))? do
+    Some(id) -> accounts_store.get(site.db, id)
+    None -> Ok(None)
+  end
+end
+
+pub fn finish(site: Site, token: String) Result[Void, String], do: kv.remove(site.sessions, hashed(token))
+
+fn count(site: Site, who: (String, String)) Result[Int, String] do
+  kv.update_for(site.tries, who, TRY_AGAIN, n -> options.unwrap_or(n, 0) + 1)
+end
+
+fn hashed(token: String) String, do: strings.bytes(token) |> crypto.sha256 |> bytes.to_hex

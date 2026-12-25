@@ -1,0 +1,26 @@
+# What the parts of the program share: one database, with everything in it.
+
+import jobs
+import kv
+import reminders.accounts_store
+import reminders.reminders_store
+import sqlite
+
+pub struct Site do
+  db: Address[Database]
+  queue: Queue[Due]
+  sessions: Store[String, Int]
+  tries: Store[(String, String), Int]
+end
+
+pub fn open(path: String) Result[Site, String] do
+  db = sqlite.open(path)?
+  accounts_store.prepare(db)?
+  reminders_store.prepare(db)?
+  Ok(Site(
+    db:,
+    queue: jobs.queue(db, "reminders")?,
+    sessions: kv.store(db, "sessions")?,
+    tries: kv.store(db, "log in tries")?,
+  ))
+end

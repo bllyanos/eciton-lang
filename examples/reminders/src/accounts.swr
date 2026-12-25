@@ -1,0 +1,23 @@
+# Who can use the program, and what it takes to become one of them.
+
+import validations
+
+pub struct Account do
+  id: Int
+  email: String
+end
+
+pub struct SignUp do
+  @validations.Email
+  @validations.Max(Fixed(200))
+  email: String
+  @validations.Min(Fixed(10))
+  @validations.Max(Fixed(200))
+  password: String
+end
+
+## The same fields, but whoever has a wrong password only hears that it is wrong.
+pub struct LogIn do
+  email: String
+  password: String
+end

@@ -1,0 +1,36 @@
+# What a reminder is. Nothing in here knows of HTTP or of a database.
+
+import validations
+
+pub struct Reminder do
+  id: Int
+  account: Int
+  text: String
+  at: Int
+  is_sent: Bool
+end
+
+pub struct NewReminder do
+  @validations.Min(Fixed(1))
+  @validations.Max(Fixed(200))
+  text: String
+  @validations.Min(Fixed(1))
+  @validations.Max(Fixed(525_600))
+  minutes: Int
+end
+
+## When it is due, as people say it: `in 5 min`.
+pub fn when(reminder: Reminder, now: Int) String
+pub fn when(Reminder(is_sent: true, ..), _), do: "sent"
+pub fn when(reminder, now) do
+  minutes = (reminder.at - now + 59_999) / 60_000
+  if minutes < 1 do
+    "now"
+  elsif minutes < 60 do
+    "in #{minutes} min"
+  elsif minutes < 48 * 60 do
+    "in #{minutes / 60} h"
+  else
+    "in #{minutes / (24 * 60)} days"
+  end
+end

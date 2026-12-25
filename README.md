@@ -498,6 +498,22 @@ fn main(), do: http.serve(8080, route)
 
 `examples/users_api` and `examples/links` are small services with JSON.
 
+Forms and cookies are for pages in a browser:
+
+```swarm
+body = http.body_text(request)?
+new: Result[SignUp, List[Problem]] = validations.form(body)     # name=Ada&news=on
+
+http.redirect("/") |> http.with_cookie(http.Cookie(name: "session", value: token, lifetime: Some(86_400_000)))
+maps.get(http.cookies(request), "session")                      # Some(token)
+```
+
+- `validations.form` is `validations.json` for a form. An empty field is `None` in an `Option`, a box is a `Bool`, and a `List` has all fields with its name.
+- A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` unless it says otherwise, so other sites cannot send forms in the name of a user. Browsers also take it from `http://localhost`.
+- `http.encode` makes a text fit for an address, and `http.escape` for a page.
+
+`examples/reminders` has accounts, sessions and pages.
+
 A WebSocket is another answer to a request, at the same port. Every connection gets a server
 of the program, which hears `Received` and sends with `Send`:
 
@@ -644,6 +660,8 @@ kv.update(visits, "/home", n -> options.unwrap_or(n, 0) + 1)?
 - **A key** is a text, a whole number, a Bool, Bytes, or a tuple of them. `kv.list` takes the first
   parts of it, and the compiler knows whether they fit.
 - **`kv.update` is one step**: nobody else can change the value between reading and writing.
+- **`kv.update_for`** starts a time when the value is new, so it counts how often something happened in a while:
+  `kv.update_for(tries, email, 60_000, n -> options.unwrap_or(n, 0) + 1)`.
 - **Several changes at once** are a transaction: `sqlite.transaction(db, tx -> ...)`, with
   `kv.within(carts, tx)` as the store in there. SQL and jobs can be a part of it too.
 - **A value is JSON.** A type can get another field later if that has a default value or is an Option.
@@ -845,6 +863,7 @@ end
 - `swarm-spec.md`: the language, exported from PL Studio
 - `examples/`: whole projects, each with tests
   - `users_api`: users in a database, over HTTP. The place to start
+  - `reminders`: accounts, sessions and forms in a browser, and jobs that send something at its time, also after a restart
   - `links`: short links. A table for what is looked up all the time, and a server that saves clicks together
   - `chat`: rooms over WebSockets, with a server for each room and each guest, and what was said in a database
   - `uptime`: looks at web sites, with a supervisor for each, settings in YAML, and a status page

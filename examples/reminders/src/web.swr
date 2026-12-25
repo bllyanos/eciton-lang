@@ -1,0 +1,114 @@
+# The program over HTTP: takes requests apart, asks the others, and gives pages.
+
+import http
+import log
+import maps
+import options
+import reminders.accounts
+import reminders.accounts_store
+import reminders.page
+import reminders.reminders
+import reminders.reminders_store
+import reminders.sessions
+import reminders.site
+import results
+import strings
+import time
+import validations
+
+COOKIE = "session"
+
+pub fn route(request: Request, site: Site) Response do
+  match answer(request, site) do
+    Ok(response) -> response
+    # The reason is for us, and not for whoever asked.
+    Err(reason) -> do
+      log.error("request failed", {"path": request.target, "reason": reason})
+      http.status(500)
+    end
+  end
+end
+
+fn answer(request: Request, site: Site) Result[Response, String]
+fn answer(Request(method: "GET", path: ["signup"], ..), _), do: Ok(page.sign_up([]))
+fn answer(Request(method: "POST", path: ["signup"], ..) as request, site), do: sign_up(request, site)
+fn answer(Request(method: "GET", path: ["login"], ..), _), do: Ok(page.log_in([]))
+fn answer(Request(method: "POST", path: ["login"], ..) as request, site), do: log_in(request, site)
+# Everything else needs an account.
+fn answer(request, site) do
+  token = maps.get(http.cookies(request), COOKIE)
+  found = match token do
+    Some(token) -> sessions.account_of(site, token)?
+    None -> None
+  end
+  match found do
+    Some(account) -> for_account(request, site, account)
+    None -> Ok(http.redirect("/login"))
+  end
+end
+
+fn for_account(request: Request, site: Site, account: Account) Result[Response, String]
+fn for_account(Request(method: "GET", path: [], ..), site, account), do: home(site, account, [])
+fn for_account(Request(method: "POST", path: ["reminders"], ..) as request, site, account) do
+  new: Result[NewReminder, List[Problem]] = form(request)
+  match new do
+    Ok(new) -> do
+      reminders_store.add(site.db, site.queue, account.id, new, time.now())?
+      Ok(http.redirect("/"))
+    end
+    Err(problems) -> Ok(home(site, account, problems)? with (status: 422))
+  end
+end
+
+fn for_account(Request(method: "POST", path: ["reminders", id, "remove"], ..), site, account) do
+  match strings.parse_int(id) do
+    Some(id) -> Ok(if reminders_store.remove(site.db, account.id, id)? do http.redirect("/") else http.status(404) end)
+    None -> Ok(http.status(404))
+  end
+end
+
+fn for_account(Request(method: "POST", path: ["logout"], ..) as request, site, _) do
+  sessions.finish(site, options.unwrap_or(maps.get(http.cookies(request), COOKIE), ""))?
+  Ok(http.redirect("/login") |> http.without_cookie(COOKIE))
+end
+
+fn for_account(_, _, _), do: Ok(http.status(404))
+
+fn home(site: Site, account: Account, problems: List[Problem]) Result[Response, String] do
+  Ok(page.home(account, reminders_store.all(site.db, account.id)?, time.now(), problems))
+end
+
+fn sign_up(request: Request, site: Site) Result[Response, String] do
+  new: Result[SignUp, List[Problem]] = form(request)
+  match new do
+    Ok(new) -> match accounts_store.add(site.db, new)? do
+      Some(account) -> Ok(welcome(sessions.start(site, account)?))
+      None -> Ok(page.sign_up([problem("this email has an account already")]) with (status: 409))
+    end
+    Err(problems) -> Ok(page.sign_up(problems) with (status: 422))
+  end
+end
+
+fn log_in(request: Request, site: Site) Result[Response, String] do
+  given: Result[LogIn, List[Problem]] = form(request)
+  match given do
+    Ok(given) -> match sessions.log_in(site, given, request.peer) do
+      Ok(token) -> Ok(welcome(token))
+      Err(Wrong) -> Ok(page.log_in([problem("the email or the password is wrong")]) with (status: 401))
+      Err(TooOften) -> Ok(page.log_in([problem("too many tries. Wait a quarter of an hour")]) with (status: 429))
+      Err(Failed(reason:)) -> Err(reason)
+    end
+    Err(problems) -> Ok(page.log_in(problems) with (status: 422))
+  end
+end
+
+fn welcome(token: String) Response do
+  http.redirect("/") |> http.with_cookie(http.Cookie(name: COOKIE, value: token, lifetime: Some(sessions.LIFETIME)))
+end
+
+fn form[A](request: Request) Result[A, List[Problem]] do
+  body = http.body_text(request) |> results.map_err(message -> [problem(message)])?
+  validations.form(body)
+end
+
+fn problem(message: String) Problem, do: validations.Problem(path: "", message:)

@@ -23,6 +23,7 @@ pub struct Program {
 
 pub struct Actor {
     pub name: Str,
+    pub is_quiet: bool, // it works for others, who should not hear of it
     pub params: Vec<usize>,
     pub state: Vec<usize>,
     pub init: Option<usize>, // gives the state its first values, or plans a supervisor. Not for protocols

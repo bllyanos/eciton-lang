@@ -22,7 +22,8 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{client, database, http, log, net, system, text, websocket, world};
+use crate::rt::traces::{self, Context, Open};
+use crate::rt::{client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -91,6 +92,7 @@ pub struct Super {
 /// A server, a supervisor or a protocol.
 pub struct Spec {
     pub name: String,
+    pub is_quiet: bool, // it is a part of the library, and has no spans of its own
     pub params: Vec<usize>,
     pub state: Vec<usize>,
     pub init: Entry, // not for supervisors
@@ -176,6 +178,20 @@ struct Message {
     tag: u32, // which handler of that
     args: Parcel,
     caller: Option<(usize, u64)>,
+    trace: Option<Box<Sent>>,
+}
+
+/// Where a message belongs, and since when somebody could have taken it.
+struct Sent {
+    context: Context,
+    at: Instant,
+}
+
+/// What the running actor works on is a part of a trace.
+struct Following {
+    context: Context,
+    open: Option<Open>,             // the step that ends here
+    before: Option<Box<Following>>, // where it goes on after that
 }
 
 enum News {
@@ -264,6 +280,7 @@ struct Mine {
     is_large: bool,          // it is there
     has_begun: bool,
     is_done: bool, // it said its last word
+    trace: Option<Box<Following>>,
     deadline: Option<(Instant, i64)>, // what it does now has to be done by then, and how many ms that were
 }
 
@@ -319,6 +336,7 @@ struct End {
     reason: String,
     failed: bool,
     place: String,
+    trace: Option<(u128, u64)>, // for the log
 }
 
 enum Alarm {
@@ -558,11 +576,113 @@ struct Desk {
     news: Mutex<VecDeque<net::News>>, // about connections, and nobody heard it yet
     heard: AtomicUsize,               // so much of it
     graves: Mutex<Graves>,
+    tallies: Box<[Tally]>, // by `sort_of`
+}
+
+/// What one thread knows about all actors of a kind. Only that thread writes, so this costs nothing.
+#[derive(Default)]
+struct Tally {
+    started: AtomicU64,
+    crashed: AtomicU64,
+    handled: AtomicU64,
+    busy: AtomicU64, // in ns
+}
+
+fn tally(d: &Desk, of: usize, what: impl Fn(&Tally) -> &AtomicU64, more: u64) {
+    let n = what(&d.tallies[of]);
+    n.store(n.load(Ordering::Relaxed) + more, Ordering::Relaxed);
+}
+
+/// The kinds of actors: first those of the program, then these.
+const OTHERS: [&str; 4] = ["main", "a function", "a task", "a reply"];
+
+fn sort_of(job: Job) -> usize {
+    let all = program().specs.len();
+    match job { Job::Server(spec) | Job::Super(spec) => spec, Job::Main(_) => all, Job::Task => all + 1, Job::Errand => all + 2, Job::Deputy(_) => all + 3 }
+}
+
+/// What is known about all actors of one name.
+#[derive(Default)]
+pub struct Sort {
+    pub name: String,
+    pub alive: u64,
+    pub started: u64,
+    pub crashed: u64,
+    pub handled: u64,
+    pub busy: u64,
+    pub waiting: u64, // messages
+    pub longest: u64, // so many of them for one actor
+    pub memory: u64,
+    pub largest: u64,
+}
+
+pub struct Look {
+    pub kinds: Vec<Sort>,
+    pub threads: usize,
+    pub ready: usize,
+    pub connections: usize,
+}
+
+/// Counts everything. That can be a million actors, so the others go on in between.
+pub fn look() -> Look {
+    let p = program();
+    let mut all: Vec<Sort> = p.specs.iter().map(|s| s.name.as_str()).chain(OTHERS).map(|n| Sort { name: n.into(), ..Sort::default() }).collect();
+    let mut out = Look { kinds: vec![], threads: 0, ready: 0, connections: CONNECTIONS.load(Ordering::Relaxed) };
+    let mut next = 0;
+    let mut is_over = false;
+    while !is_over {
+        locked(|_| {
+            if unsafe { WORLD }.is_null() { return is_over = true }
+            let table = &seen().actors;
+            // So many at once take about a tenth of a millisecond.
+            let mut left = 4;
+            while left > 0 {
+                if next >= table.count.load(Ordering::Relaxed) { return is_over = true }
+                let Some(block) = table.blocks.get(next / PAGE / PAGES).and_then(there) else { next = (next / PAGE / PAGES + 1) * PAGE * PAGES; continue };
+                if let Some(page) = there(&block.pages[next / PAGE % PAGES]) {
+                    left -= 1;
+                    for a in &page.actors {
+                        let Some(a) = there(a) else { continue };
+                        if a.dormant { continue }
+                        let k = &mut all[sort_of(a.mine.job)];
+                        // It may be running, and then this is only about right.
+                        let size = a.mine.heap.size() as u64;
+                        let waiting = a.mailbox.len() as u64;
+                        k.alive += 1;
+                        k.waiting += waiting;
+                        k.longest = k.longest.max(waiting);
+                        k.memory += size;
+                        k.largest = k.largest.max(size);
+                    }
+                }
+                next = (next / PAGE + 1) * PAGE;
+            }
+        });
+    }
+    for d in desks() {
+        out.threads += 1;
+        out.ready += d.queued.load(Ordering::Relaxed);
+        for (k, t) in all.iter_mut().zip(&d.tallies) {
+            for (to, from) in [(&mut k.started, &t.started), (&mut k.crashed, &t.crashed), (&mut k.handled, &t.handled), (&mut k.busy, &t.busy)] { *to += from.load(Ordering::Relaxed) }
+        }
+    }
+    // Two modules can have actors with the same name.
+    for k in all.into_iter().filter(|k| k.started > 0) {
+        match out.kinds.iter_mut().find(|o| o.name == k.name) {
+            None => out.kinds.push(k),
+            Some(o) => {
+                for (to, more) in [(&mut o.alive, k.alive), (&mut o.started, k.started), (&mut o.crashed, k.crashed), (&mut o.handled, k.handled), (&mut o.busy, k.busy), (&mut o.waiting, k.waiting), (&mut o.memory, k.memory)] { *to += more }
+                (o.longest, o.largest) = (o.longest.max(k.longest), o.largest.max(k.largest));
+            }
+        }
+    }
+    out
 }
 
 impl Desk {
     fn new() -> Desk {
         Desk {
+            tallies: (0..program().specs.len() + OTHERS.len()).map(|_| Tally::default()).collect(),
             shares: AtomicU64::new(0), is_running: AtomicBool::new(false), is_away: AtomicBool::new(false), is_called: AtomicBool::new(false), thread: Mutex::new(None),
             begun: AtomicU64::new(0), usual: AtomicU64::new(1000), turns: AtomicU64::new(0), calm: AtomicU64::new(0), ready: Mutex::default(), queued: AtomicUsize::new(0), news: Mutex::default(), heard: AtomicUsize::new(0), graves: Mutex::default(),
         }
@@ -1142,39 +1262,39 @@ impl Parcel {
 }
 
 fn message(spec: usize, tag: usize, args: &[i64], caller: Option<(usize, u64)>) -> Message {
-    Message { spec: spec as u32, tag: tag as u32, args: pack(&handler(spec, tag).params, args), caller }
+    Message { spec: spec as u32, tag: tag as u32, args: pack(&handler(spec, tag).params, args), caller, trace: following().map(|c| Box::new(Sent { context: c.clone(), at: Instant::now() })) }
 }
 
 fn handler(spec: usize, tag: usize) -> &'static Handler {
     &program().specs[spec].handlers[tag]
 }
 
-enum Sent {
+enum Delivered {
     Yes,
     Nobody,
     TooLate,
 }
 
 /// Puts a message into a mailbox, and waits while that is full.
-fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
+fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
     let (me, mut message, mut waited) = (me().id, Some(message), false);
     loop {
         let sent = shared(|| {
-            let Some(id) = find(to) else { return Some(Sent::Nobody) };
-            let Some(mut a) = grip(id) else { return Some(Sent::Nobody) };
+            let Some(id) = find(to) else { return Some(Delivered::Nobody) };
+            let Some(mut a) = grip(id) else { return Some(Delivered::Nobody) };
             // The registry of a protocol can hold another kind of server by now.
-            if !is_one_of(kind_of(a.mine.job), message.as_ref().unwrap().spec as usize) { return Some(Sent::Nobody) }
+            if !is_one_of(kind_of(a.mine.job), message.as_ref().unwrap().spec as usize) { return Some(Delivered::Nobody) }
             if waited { a.senders.retain(|s| *s != me) }
             // There is only one with a receipt at a time. Its sender has to stay free, as
             // the receiver may be waiting for it.
             let has_receipt = message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 == RECEIPT));
             if a.mailbox.len() >= MAILBOX && !has_receipt {
-                if is_over(until) { return Some(Sent::TooLate) }
+                if is_over(until) { return Some(Delivered::TooLate) }
                 let name = a.name;
                 drop(a);
                 // Whatever makes room from here on wakes it. There may be some already.
                 will_wait(until, ("room in the mailbox of ", name));
-                let Some(again) = grip(id) else { return Some(Sent::Nobody) };
+                let Some(again) = grip(id) else { return Some(Delivered::Nobody) };
                 a = again;
                 if a.mailbox.len() >= MAILBOX {
                     a.senders.push_back(me);
@@ -1183,7 +1303,7 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
             }
             a.mailbox.push_back(News::Message(message.take().unwrap()));
             tell_it(id, &mut a);
-            Some(Sent::Yes)
+            Some(Delivered::Yes)
         });
         if let Some(sent) = sent { return sent }
         pause(Pause::Wait);
@@ -1201,18 +1321,29 @@ pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
         None => { deliver(to, message, None); }
         Some(at) => {
             let to = who(to);
+            let mut message = message;
+            if let Some(t) = &mut message.trace { t.at = at }
             set_alarm(at, Alarm::Send(to, message));
         }
     }
 }
 
 pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -> i64 {
+    let is_quiet = program().specs[spec].is_quiet;
+    let step = following().filter(|_| !is_quiet).and_then(|c| traces::begin(Some(c), traces::Kind::Client, name_of(spec, handler(spec, tag))));
+    let answer = ask_for(to, spec, tag, args, limit, step.as_ref().map(|s| &s.context));
+    if let Some(step) = step { step.end(answer.as_ref().err().cloned()) }
+    or_crash(answer)
+}
+
+fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, step: Option<&Context>) -> Result<i64, String> {
     let now = me().id;
     let limit = limit.unwrap_or(PATIENCE);
     let until = moment(limit);
     let h = handler(spec, tag);
     let mut message = Some(message(spec, tag, args, None));
-    let (id, name) = or_crash(shared(|| {
+    if let (Some(m), Some(step)) = (&mut message, step) { m.trace = Some(Box::new(Sent { context: step.clone(), at: Instant::now() })) }
+    let (id, name) = shared(|| {
         let id = must_find(to)?;
         let name = actor(id).unwrap().name;
         if id == now { return Ok((id, name)) }
@@ -1229,15 +1360,15 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
             to.mailbox.push_back(News::Message(message.take().unwrap()));
             tell_it(id, &mut to);
         }
-        Ok((id, name))
-    }));
-    if id == now { crash("an actor that waits for its own reply would wait forever") }
+        Ok::<_, String>((id, name))
+    })?;
+    if id == now { return Err("an actor that waits for its own reply would wait forever".into()) }
     match message {
         None => pause(Pause::Wait),
         Some(message) => match deliver(to, message, until) {
-            Sent::Yes => {}
-            Sent::Nobody => crash(format!("{name} has stopped")),
-            Sent::TooLate => crash(format!("{name} did not answer within {limit} ms")),
+            Delivered::Yes => {}
+            Delivered::Nobody => return Err(format!("{name} has stopped")),
+            Delivered::TooLate => return Err(format!("{name} did not answer within {limit} ms")),
         },
     }
     loop {
@@ -1252,8 +1383,8 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
             None
         });
         match reply {
-            Some(Reply::Value(v)) => return v.open(&[h.ret])[0],
-            Some(Reply::Failed(why)) => crash(why),
+            Some(Reply::Value(v)) => return Ok(v.open(&[h.ret])[0]),
+            Some(Reply::Failed(why)) => return Err(why),
             None => pause(Pause::Wait),
         }
     }
@@ -1317,6 +1448,7 @@ fn serve(own: usize) {
             News::Message(m) => {
                 let mut h = handler(m.spec as usize, m.tag as usize);
                 if m.spec as usize != own { h = spec.handlers.iter().find(|o| o.name == h.name).unwrap() }
+                if m.trace.is_some() || a_trace_is_left() { follow(own, h, m.trace, m.caller) }
                 (h, m.args.open(&h.params), m.caller)
             }
             News::Down { who, kind, reason } => {
@@ -1326,6 +1458,7 @@ fn serve(own: usize) {
             News::Ready => (spec.handlers.iter().find(|h| h.name == "Ready").unwrap(), [].into(), None),
             News::Stop => stop(),
         };
+        let is_message = caller.is_some();
         me().serving = caller;
         me().given = args;
         let value = (h.run)(c, me().given.as_ptr());
@@ -1338,7 +1471,97 @@ fn serve(own: usize) {
             a.state[i] = v;
         }
         answer = answer_with(h.ret, value);
+        if is_message && let Some(d) = desk() { tally(d, own, |t| &t.handled, 1) }
+        if a.trace.is_some() { stop_following(&mut a.trace, None); }
     }
+}
+
+// ---- traces: see traces.rs
+
+fn a_trace_is_left() -> bool { me().trace.is_some() }
+
+/// What the running actor works on, if that is a part of a trace.
+fn following() -> Option<&'static Context> {
+    me().trace.as_ref().map(|f| &f.context)
+}
+
+/// The same for whoever may not be an actor.
+pub fn context() -> Option<&'static Context> {
+    if my_part().is_null() { None } else { following() }
+}
+
+fn name_of(spec: usize, h: &Handler) -> String {
+    format!("{}.{}", program().specs[spec].name, h.name.split('/').next().unwrap())
+}
+
+/// A server takes a message that belongs to a trace. Whoever waits for the answer has a step for
+/// that, so only a message that nobody waits for gets one here.
+fn follow(own: usize, h: &Handler, sent: Option<Box<Sent>>, caller: Option<(usize, u64)>) {
+    let Some(sent) = sent else { return me().trace = None };
+    let has_step = program().specs[own].is_quiet || caller.is_some_and(|c| c.1 < ENDING);
+    me().trace = Some(Box::new(if has_step { Following { context: sent.context, open: None, before: None } } else {
+        let mut open = traces::begin(Some(&sent.context), traces::Kind::Consumer, name_of(own, h));
+        if let Some(o) = &mut open { o.add("swarm.waited_ms", Data::Float(sent.at.elapsed().as_micros() as f64 / 1000.0)) }
+        Following { context: open.as_ref().map_or(sent.context, |o| o.context.clone()), open, before: None }
+    }));
+}
+
+/// Ends every step that is still open. Gives where that was.
+fn stop_following(trace: &mut Option<Box<Following>>, problem: Option<&str>) -> Option<(u128, u64)> {
+    let mut last = None;
+    while let Some(f) = trace.take() {
+        last = Some((f.context.trace, f.context.span));
+        if let Some(open) = f.open { open.end(problem.map(String::from)) }
+        *trace = f.before;
+    }
+    last
+}
+
+/// What an actor works on that this one starts. It has a step of its own if there is a name.
+fn hand_down(name: Option<&str>) -> Option<Box<Following>> {
+    let context = following()?;
+    let open = name.and_then(|name| traces::begin(Some(context), traces::Kind::Internal, name));
+    Some(Box::new(Following { context: open.as_ref().map_or(context, |o| &o.context).clone(), open, before: None }))
+}
+
+/// Begins a step inside of the running actor, and gives its number.
+pub fn begin_span(name: &str) -> i64 {
+    let Some(open) = traces::begin(following(), traces::Kind::Internal, name) else { return 0 };
+    let id = open.context.span as i64;
+    let before = me().trace.take();
+    me().trace = Some(Box::new(Following { context: open.context.clone(), open: Some(open), before }));
+    id
+}
+
+pub fn finish_span(id: i64) {
+    let mine = me();
+    if id == 0 || mine.trace.as_ref().is_none_or(|f| f.context.span as i64 != id) { return }
+    let f = *mine.trace.take().unwrap();
+    mine.trace = f.before;
+    let problem = mine.crash.as_ref().map(|c| c.0.clone());
+    if let Some(open) = f.open { open.end(problem) }
+}
+
+/// A request to another server: how long it takes, and the header that lets it go on with the trace.
+fn asking<T>(mut asked: client::Asked, status: impl Fn(&T) -> i64, f: impl FnOnce(client::Asked) -> Result<T, String>) -> Result<T, String> {
+    let (method, start) = (asked.method.clone(), Instant::now());
+    let mut step = traces::begin(following(), traces::Kind::Client, &*method);
+    if let Some(step) = &mut step {
+        // What stands behind the `?` can be a secret, and so can a name before the `@`.
+        let url = asked.url.split(['?', '#']).next().unwrap();
+        let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+        let host = rest.split('/').next().unwrap();
+        let place = host.rsplit('@').next().unwrap();
+        step.add("http.request.method", otlp::text(&method));
+        step.add("url.full", otlp::text(&format!("{scheme}://{place}{}", &rest[host.len()..])));
+        step.add("server.address", otlp::text(place));
+        if !asked.headers.iter().any(|h| h.0.eq_ignore_ascii_case("traceparent")) { asked.headers.push(("traceparent".into(), step.context.header())) }
+    }
+    let answer = f(asked);
+    let status = answer.as_ref().map_or(0, |a| status(a) as u16);
+    metrics::CLIENT.add(metrics::method(&method), status, start.elapsed());
+    if let Some(step) = step { match &answer { Ok(_) => step.end_with(status), Err(why) => step.end(Some(why.clone())) } }
+    answer
 }
 
 /// Who waits, and for what.
@@ -1361,6 +1584,7 @@ pub fn delegate(f: i64, name: &'static str, t: usize) {
     release(f);
     let mut a = Actor::new(name, None, Job::Deputy(t), theirs, None, Restart::Never);
     a.mine.serving = caller;
+    a.mine.trace = hand_down(None);
     come(a, |_| {});
 }
 
@@ -1440,7 +1664,9 @@ fn collect(plan: &Plan, at: &Option<Place>, out: &mut Vec<Place>) {
 pub fn spawn_function(f: i64, name: &'static str) -> i64 {
     let theirs = pack(&[head(f).ty as usize], &[f]);
     release(f);
-    let id = come(Actor::new(name, None, Job::Task, theirs, None, Restart::Never), |_| {});
+    let mut a = Actor::new(name, None, Job::Task, theirs, None, Restart::Never);
+    a.mine.trace = hand_down(Some(name));
+    let id = come(a, |_| {});
     address_of(&Who::Id(id), NO_KIND)
 }
 
@@ -1451,6 +1677,7 @@ pub fn start_errand(f: i64) -> usize {
     let theirs = pack(&[head(f).ty as usize], &[f]);
     let mut a = Actor::new("a task", None, Job::Errand, theirs, None, Restart::Never);
     a.starter = now;
+    a.mine.trace = hand_down(Some("task"));
     come(a, |id| { grip_me().errands.get_or_insert_default().insert(id, None); })
 }
 
@@ -1602,13 +1829,13 @@ pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Inst
 }
 
 pub fn fetch(asked: client::Asked) -> Result<client::Page, String> {
-    elsewhere("an answer from another server", move || client::send(asked))
+    asking(asked, |p: &client::Page| p.status, |asked| elsewhere("an answer from another server", move || client::send(asked)))
 }
 
 /// Begins to read an answer. Its number is 0 if all of it is here.
 pub fn open_answer(asked: client::Asked) -> Result<(i64, client::Page), String> {
     static COUNT: AtomicU64 = AtomicU64::new(1);
-    let (page, coming) = elsewhere("an answer from another server", move || client::open_answer(asked))?;
+    let (page, coming) = asking(asked, |p: &(client::Page, _)| p.0.status, |asked| elsewhere("an answer from another server", move || client::open_answer(asked)))?;
     let Some(coming) = coming else { return Ok((0, page)) };
     let number = COUNT.fetch_add(1, Ordering::Relaxed) as i64;
     me().answers.push((number, coming));
@@ -1914,8 +2141,21 @@ pub fn hang_up() -> ! {
 /// The next request. None if it is not there yet, and at the end the actor ends too.
 pub fn read_request(fd: RawFd) -> Option<http::Request> {
     loop {
-        match with_http(fd, |r| r.next()) {
-            Ok(Some(request)) => return Some(request),
+        let next = with_http(fd, |r| {
+            let next = r.next();
+            if let Ok(Some(request)) = &next { r.asked = Some((metrics::method(&request.method), Instant::now(), None)) }
+            next
+        });
+        match next {
+            Ok(Some(request)) => {
+                let path = request.target.split('?').next().unwrap();
+                let step = traces::begin_request(&request.headers, &request.method, path);
+                if let Some(step) = step {
+                    me().trace = Some(Box::new(Following { context: step.context.clone(), open: None, before: None }));
+                    with_http(fd, |r| if let Some(a) = &mut r.asked { a.2 = Some(Box::new(step)) });
+                }
+                return Some(request);
+            }
             Ok(None) => {}
             Err(http::Refusal(status, why)) => if !write_response(fd, status, &[], why.as_bytes()) { hang_up() },
         }
@@ -1985,10 +2225,19 @@ pub fn go_on_with_limit(held: i64) {
     if held != 0 { me().deadline = Some((Instant::now() + Duration::from_millis((held >> 32) as u64), held as u32 as i64)) }
 }
 
+/// The answer to a request is known.
+fn answered(asked: Option<http::Asked>, status: u16) {
+    let (method, start, step) = asked.unwrap_or_else(|| (metrics::method(""), Instant::now(), None));
+    metrics::SERVER.add(method, status, start.elapsed());
+    if let Some(step) = step { step.end_with(status) }
+}
+
 /// False if the other side is gone.
 pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[u8]) -> bool {
-    let (bytes, is_over) = with_http(fd, |r| (r.answer(status, headers, body), r.is_over));
-    if write_all(fd, &bytes).is_err() { return false }
+    let (bytes, is_over, asked) = with_http(fd, |r| (r.answer(status, headers, body), r.is_over, r.asked.take()));
+    let is_there = write_all(fd, &bytes).is_ok();
+    answered(asked, status);
+    if !is_there { return false }
     // Closed at once, the answer could be lost with what was not read yet. So the other
     // side hears the end, and closes.
     if is_over { net::say_end(fd) }
@@ -1999,6 +2248,7 @@ pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[
 /// to `take_over` the connection.
 pub fn begin_pieces(fd: RawFd, status: u16, headers: &[(&str, &str)]) -> bool {
     let (head, has_body) = with_http(fd, |r| r.begin_pieces(status, headers));
+    answered(with_http(fd, |r| r.asked.take()), status);
     if write_all(fd, &head).is_err() { hang_up() }
     if has_body { hand_on(fd) } else if with_http(fd, |r| r.is_over) { net::say_end(fd) }
     has_body
@@ -2046,7 +2296,7 @@ fn abandon(maker: i64) -> ! {
 fn cut(who: i64) {
     locked(|w| {
         let Some(id) = find(who) else { return };
-        w.ends.push_back(End { id, life: CUT, reason: String::new(), failed: false, place: String::new() });
+        w.ends.push_back(End { id, life: CUT, reason: String::new(), failed: false, place: String::new(), trace: None });
         ENDS.store(true, Ordering::SeqCst);
     })
 }
@@ -2063,6 +2313,7 @@ pub fn upgrade(fd: RawFd, headers: &[(&str, &str)]) -> bool {
         if !write_response(fd, 426, &more, b"this address speaks WebSocket") { hang_up() }
         return false;
     };
+    answered(with_http(fd, |r| r.asked.take()), 101);
     if write_all(fd, &hello).is_err() { hang_up() }
     let reader = Box::new(websocket::Reader::new(came, websocket::MOST, false));
     shared(|| {
@@ -2258,7 +2509,7 @@ fn end_well(patience: Duration) -> bool {
         let (left, _) = ONE_LESS.wait_timeout_while(open(&LEFT), time, |n| *n > 0).unwrap_or_else(|e| e.into_inner());
         if *left > 0 {
             drop(left);
-            log::crash(&format!("[{name} was not done {} ms after the program was asked to end. Stopped]", patience.as_millis()));
+            log::crash(&format!("[{name} was not done {} ms after the program was asked to end. Stopped]", patience.as_millis()), None);
             over(1);
             return true;
         }
@@ -2273,17 +2524,22 @@ fn over(code: i32) {
     OVER.notify_all();
 }
 
+/// What the thread is called that hears signals.
+pub const LISTENER: &str = "swarm-signals";
+
 /// Somebody presses Ctrl-C, or the system wants the program to end. If a server has `on Shutdown`,
 /// it hears that first. A second time ends the program at once, and so does the first if nobody
 /// cares.
 fn heed_signals() {
     static BELL: AtomicI32 = AtomicI32::new(-1);
     static CAME: AtomicI32 = AtomicI32::new(0);
+    static ASKED: AtomicBool = AtomicBool::new(false);
     // Only does what is allowed in the middle of anything.
     extern "C" fn came(signal: libc::c_int) {
         unsafe {
             let errno = *libc::__errno_location();
-            if CAME.swap(signal, Ordering::SeqCst) != 0 {
+            if signal == libc::SIGUSR1 { ASKED.store(true, Ordering::SeqCst) }
+            else if CAME.swap(signal, Ordering::SeqCst) != 0 {
                 libc::signal(signal, libc::SIG_DFL);
                 libc::raise(signal);
             }
@@ -2295,7 +2551,7 @@ fn heed_signals() {
     let bell = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC) };
     if bell < 0 { return }
     BELL.store(bell, Ordering::SeqCst);
-    for signal in [libc::SIGTERM, libc::SIGINT] {
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGUSR1] {
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             libc::sigaction(signal, std::ptr::null(), &mut action);
@@ -2306,9 +2562,13 @@ fn heed_signals() {
             libc::sigaction(signal, &action, std::ptr::null_mut());
         }
     }
-    std::thread::spawn(move || {
-        let mut n = 0u64;
-        while unsafe { libc::read(bell, (&raw mut n).cast(), 8) } < 0 {}
+    // `swarm top` knows by this name that it may ask.
+    let _ = std::thread::Builder::new().name(LISTENER.into()).spawn(move || {
+        while CAME.load(Ordering::SeqCst) == 0 {
+            let mut n = 0u64;
+            unsafe { libc::read(bell, (&raw mut n).cast(), 8) };
+            if ASKED.swap(false, Ordering::SeqCst) { metrics::answer() }
+        }
         let patience = system::env("SWARM_SHUTDOWN_TIMEOUT").and_then(|t| t.parse().ok()).unwrap_or(9000);
         if end_well(Duration::from_millis(patience)) { return }
         flush();
@@ -2435,6 +2695,16 @@ fn wake_it(id: usize, a: &mut Actor) -> bool {
     waited
 }
 
+/// The number of this thread among those that run actors.
+pub fn thread() -> usize {
+    if desk().is_some() { my_number() } else { 0 }
+}
+
+#[inline(never)]
+fn my_number() -> usize {
+    NUMBER.get()
+}
+
 /// Something is in the mailbox. One that waits for an answer is not disturbed.
 fn tell_it(id: usize, a: &mut Actor) {
     if !a.asleep || a.waits.is_some_and(|w| w.0 == WORK || w.0 == NEWS) { wake_it(id, a); }
@@ -2452,7 +2722,7 @@ fn tell(id: usize, name: &str, call: u64) -> bool {
     let Some(mut a) = grip(id) else { return false };
     let Job::Server(spec) = a.mine.job else { return false };
     let Some(tag) = program().specs[spec].handlers.iter().position(|h| h.name == name) else { return false };
-    a.mailbox.push_back(News::Message(Message { spec: spec as u32, tag: tag as u32, args: Parcel { words: [].into(), _heap: None }, caller: Some((usize::MAX, call)) }));
+    a.mailbox.push_back(News::Message(Message { spec: spec as u32, tag: tag as u32, args: Parcel { words: [].into(), _heap: None }, caller: Some((usize::MAX, call)), trace: None }));
     tell_it(id, &mut a);
     true
 }
@@ -2601,7 +2871,7 @@ fn work(number: usize) {
     *open(&d.thread) = Some(std::thread::current());
     let mut stacks = Stacks::new();
     let mut has_waited = false;
-    let mut began: Option<u64> = None;
+    let mut began: Option<(u64, usize)> = None;
     loop {
         if IS_OVER.load(Ordering::SeqCst) {
             let _held = lock();
@@ -2622,9 +2892,11 @@ fn work(number: usize) {
         }
         let now = Instant::now();
         let ns = time_of(now);
-        if let Some(began) = began.take() {
+        if let Some((began, sort)) = began.take() {
             let usual = d.usual.load(Ordering::Relaxed);
-            d.usual.store((usual * 7 + ns.saturating_sub(began + WAITED.replace(0)).min(1_000_000)) / 8, Ordering::Relaxed);
+            let took = ns.saturating_sub(began + WAITED.replace(0));
+            tally(d, sort, |t| &t.busy, took);
+            d.usual.store((usual * 7 + took.min(1_000_000)) / 8, Ordering::Relaxed);
         }
         let next = shared(|| {
             // Whoever is alone with the world sees either this or that an actor runs.
@@ -2642,7 +2914,7 @@ fn work(number: usize) {
         });
         if let Some((id, mine, life)) = next {
             has_waited = false;
-            began = Some(ns);
+            began = Some((ns, sort_of(unsafe { (*mine).job })));
             d.begun.store(ns, Ordering::Relaxed);
             d.turns.store(d.turns.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
             let is_unwatched = !WATCHED.load(Ordering::Relaxed);
@@ -2657,6 +2929,8 @@ fn work(number: usize) {
                 // Whatever it had goes while others work on.
                 let mine = unsafe { &mut *mine };
                 mine.is_done = true;
+                let trace = stop_following(&mut mine.trace, failed.then_some(&reason));
+                if failed { tally(d, sort_of(mine.job), |t| &t.crashed, 1) }
                 let lines = mine.connections.take();
                 if !lines.is_empty() { shared(|| lines.iter().for_each(|fd| seen().connections.remove(*fd))) }
                 lines.into_iter().for_each(net::close);
@@ -2674,7 +2948,7 @@ fn work(number: usize) {
                 d.is_running.store(false, Ordering::Release);
                 let a = actor(id).unwrap();
                 a.life = Some(life);
-                let end = End { id, life: a.lives, reason, failed, place };
+                let end = End { id, life: a.lives, reason, failed, place, trace };
                 if w.takes_others_along(id, failed) {
                     w.ends.push_back(end);
                     ENDS.store(true, Ordering::SeqCst);
@@ -2886,6 +3160,7 @@ fn cut_off(a: &mut Actor) {
 
 /// Everything that an actor had for itself, but for its connections.
 fn let_go(mine: &mut Mine) {
+    stop_following(&mut mine.trace, Some("stopped before it was done"));
     (mine.large, mine.is_large) = (None, false);
     mine.files.take().into_iter().for_each(world::forget);
     mine.answers.take();
@@ -2935,9 +3210,9 @@ fn refuse(mailbox: VecDeque<News>, senders: VecDeque<usize>, how: &str) {
 }
 
 impl World {
-    fn say(&mut self, line: String) {
+    fn say(&mut self, line: String, trace: Option<(u128, u64)>) {
         flush_all(&mut open(&OUT));
-        log::crash(&line);
+        log::crash(&line, trace);
     }
 
     /// The program is over. Whoever notices tells the others.
@@ -3052,7 +3327,7 @@ impl World {
     }
 
     /// An actor ended by itself or crashed.
-    fn ended(&mut self, End { id, reason, failed, place, .. }: End) {
+    fn ended(&mut self, End { id, reason, failed, place, trace, .. }: End) {
         let a = actor(id).unwrap();
         cut_off(a);
         if a.has_tasks() {
@@ -3076,11 +3351,11 @@ impl World {
         let place = if place.is_empty() { place } else { format!(" {place}") };
         let mut news = vec![(id, reason, failed)];
         let Some(boss) = a.parent else {
-            if failed { self.report(id, &news[0].1, &place) }
+            if failed { self.report(id, &news[0].1, &place, trace) }
             return self.finish(news, &[id]);
         };
         if !starts_again(a.restart, failed) {
-            if failed { self.report(id, &news[0].1, &place) }
+            if failed { self.report(id, &news[0].1, &place, trace) }
             if a.joined { actor(boss).unwrap().children.retain(|c| *c != id) }
             return self.finish(news, &[id]);
         }
@@ -3091,11 +3366,11 @@ impl World {
         let what = format!("{verb}{}", if failed { &news[0].1 } else { "" });
         if b.recent.len() >= sup.count {
             let line = format!("[{} {what}. {} gives up]{place}", a.name, b.name);
-            self.say(line);
+            self.say(line, trace);
             self.stop_children(boss, &mut news);
             self.finish(news, &[]);
             let reason = format!("its actors ended more than {} times in {} ms", sup.count, sup.per);
-            return self.ended(End { id: boss, life: 0, reason, failed: true, place: String::new() });
+            return self.ended(End { id: boss, life: 0, reason, failed: true, place: String::new(), trace: None });
         }
         b.recent.push(Instant::now());
         let all = b.children.clone();
@@ -3110,13 +3385,13 @@ impl World {
         let starting: Vec<usize> = affected.iter().copied().filter(|c| awake(*c) && !gone.contains(c)).collect();
         let names: Vec<&str> = starting.iter().map(|c| actor(*c).unwrap().name).collect();
         let who = if names.len() == 1 { "it".to_string() } else { names.join(", ") };
-        self.say(format!("[{} {what}. {} restarted {who}]{place}", a.name, b.name));
+        self.say(format!("[{} {what}. {} restarted {who}]{place}", a.name, b.name), trace);
         starting.iter().for_each(|c| self.start(*c));
         self.finish(news, &gone);
     }
 
-    fn report(&mut self, id: usize, reason: &str, place: &str) {
-        self.say(format!("[{} crashed: {reason}. Stopped]{place}", actor(id).unwrap().name));
+    fn report(&mut self, id: usize, reason: &str, place: &str, trace: Option<(u128, u64)>) {
+        self.say(format!("[{} crashed: {reason}. Stopped]{place}", actor(id).unwrap().name), trace);
     }
 
     /// Ends an actor from outside. What it put off still runs, unless that takes too long.
@@ -3185,7 +3460,7 @@ impl World {
             self.stop_children(id, &mut news);
             self.finish(news, &[]);
             if actor(id).unwrap().life.is_some() { self.last_words(id, reason.clone(), true) }
-            self.ended(End { id, life: 0, reason, failed: true, place: String::new() });
+            self.ended(End { id, life: 0, reason, failed: true, place: String::new(), trace: None });
         }
     }
 
@@ -3220,7 +3495,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), answers: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), answers: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
@@ -3245,6 +3520,7 @@ impl Actor {
         mine.deadline = None;
         (mine.ending, mine.crash, mine.has_begun, mine.is_done) = (None, None, false, false);
         self.lives += 1;
+        tally(desk().unwrap_or(&desks()[0]), sort_of(self.mine.job), |t| &t.started, 1);
         self.life = Some(Life::Rests);
     }
 

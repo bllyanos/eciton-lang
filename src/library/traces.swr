@@ -1,0 +1,44 @@
+# Follows one request through all actors that have a part in it, and into other servers.
+#
+# ```swarm
+# #| fn charge(order: Int) Int, do: order
+# #| order = 7
+# receipt = traces.span("charge card", {"order": order}, () -> charge(order))
+# ```
+#
+# It needs a collector of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`.
+# Without one, these functions do nothing and cost next to nothing.
+#
+# Most of it comes by itself: a span for each request to an `HttpServer`, for each request to
+# another server, for each `call` and `cast` that follows from them, and for each task. What the
+# program writes to its log belongs to the span it is in.
+
+## Runs a function as a step of its own, with a name that says what it does. Outside of any request
+## a new trace begins with it.
+pub fn span[A](name: String, work: fn() A) A do
+  number = begin(name)
+  defer finish(number)
+  work()
+end
+
+## The same, with values that say more about it: a map, or a struct where they have different
+## types.
+pub fn span[A, B](name: String, values: B, work: fn() A) A do
+  span(name, () -> do
+    note(values)
+    work()
+  end)
+end
+
+## Adds values to the step that runs now. In a route, that is the request.
+pub extern fn note[A](values: A)
+
+## Gives the step that runs now another name. In a route, that is the request, which is only
+## called `GET` without this: `traces.rename("GET /users/:id")`.
+pub extern fn rename(name: String)
+
+## The number of the trace, to show it to whoever reports a problem.
+pub extern fn id() Option[String]
+
+extern fn begin(name: String) Int
+extern fn finish(number: Int)

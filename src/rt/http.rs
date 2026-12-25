@@ -52,6 +52,9 @@ enum Stage {
     Trailer,
 }
 
+/// The number of the method, since when, and the step in a trace.
+pub type Asked = (usize, std::time::Instant, Option<Box<crate::rt::traces::Open>>);
+
 /// What one connection sent so far, and what has to be known for the answer.
 pub struct Reader {
     came: Vec<u8>,
@@ -72,6 +75,8 @@ pub struct Reader {
     pub is_over: bool,
     pub is_last: bool, // no request after this one, as the program is about to end
     pub peer: String, // who is on the other side
+    /// What is being answered: the method, since when, and its step in a trace.
+    pub asked: Option<Asked>,
 }
 
 fn bad<T>(why: &'static str) -> Res<T> {
@@ -173,7 +178,7 @@ impl Reader {
     pub fn new(small: usize) -> Self {
         Reader {
             came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, key: None,
-            has_news: true, checks: 0, is_over: false, is_last: false, peer: String::new(),
+            has_news: true, checks: 0, is_over: false, is_last: false, peer: String::new(), asked: None,
         }
     }
 

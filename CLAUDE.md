@@ -49,6 +49,8 @@ Always use `--release`, for tests too.
 | --- | --- |
 | `src/main.rs` | the command line, and finding projects |
 | `src/packages.rs` | packages from Git: `swarm.toml`, `swarm.lock`, which versions, and `packages/` |
+| `src/top.rs` | `swarm top` |
+| `src/rt/otlp.rs`, `metrics.rs`, `traces.rs`, `log.rs` | what goes to a collector |
 | `src/release.rs` | which swarm this is, and which one a project needs |
 | `ci/` | all checks, and making a version |
 | `src/syntax/` | text to tree |
@@ -78,6 +80,7 @@ Always use `--release`, for tests too.
 
 - Everything the compiler makes is leaked on purpose (`&'static`), so trees can point at each other. That is why the language server does every check in a forked copy of itself.
 - Every value is one 64-bit word. Counted values start with a 16-byte head. An expression gives a value that is owned or borrowed. Functions own their arguments, and the last use of a name hands its value over, so lists and maps can change in place.
+- What `data::read` gives borrows its texts, although its type says `'static`. Whatever keeps it for later takes `owned()`.
 - Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied.
 - Calls at the end of a function take no stack. `[x | itself(...)]` and `a + itself(...)` for lists and texts become such calls in `compile/lower.rs` (`tail`): a second version of the function hands on what it has gathered.
 - Threads: what only the actor uses is in `Mine`, and needs no lock. What others see is in `World`, and only touched inside `shared(|| ...)`, together with others and with a `grip` on whatever changes, or inside `locked(|w| ...)`, alone. An actor found in `shared` may be gone by the time of the `grip`, which is None then. One grip at a time, and `will_wait` comes before the last look, or what wakes it gets lost. Never pause or crash in there: give a `Result` back and use `or_crash` outside.

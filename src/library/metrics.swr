@@ -1,0 +1,60 @@
+# Numbers about a program while it runs: how often something happened, how much there is, and how
+# long it takes.
+#
+# ```swarm
+# metrics.count("orders")
+# metrics.count("orders.items", 3, {"shop": "berlin"})
+# metrics.gauge("temperature", 21.5)
+# metrics.record("order.price", 12.5)
+# ```
+#
+# swarm itself counts actors, messages, crashes, memory, and requests to and from other servers.
+# With `OTEL_EXPORTER_OTLP_ENDPOINT` all of it goes to a collector of OpenTelemetry once a
+# minute, and `metrics.text` gives it to Prometheus.
+#
+# The last argument, a map or a struct, sorts a number into groups. Each group takes memory, so
+# there should be few: the kind of an order, and never its number. After 2,000 of them, the others
+# are counted together.
+
+## Counts that something happened.
+pub fn count(name: String), do: add(no_labels(), name, 1)
+
+## Counts several at once. The sum only ever goes up.
+pub fn count(name: String, amount: Int), do: add(no_labels(), name, amount)
+
+## Counts in a group, like `{"kind": "new"}`.
+pub fn count[A](name: String, amount: Int, labels: A), do: add(labels, name, amount)
+
+## Says how much there is now, which can go up and down.
+pub fn gauge(name: String, value: Float), do: set(no_labels(), name, value)
+
+## Says how much there is now in a group.
+pub fn gauge[A](name: String, value: Float, labels: A), do: set(labels, name, value)
+
+## Keeps how large something was, so it shows what is usual and what is rare: how many of them were
+## below 0.1, 0.2, 0.5, 1 and so on, from 0.001 to 10,000.
+pub fn record(name: String, value: Float), do: keep(no_labels(), name, value)
+
+## Keeps how large something was in a group.
+pub fn record[A](name: String, value: Float, labels: A), do: keep(labels, name, value)
+
+## Runs a function, and records how many seconds it took.
+pub fn time[A](name: String, work: fn() A) A, do: time(name, no_labels(), work)
+
+## Runs a function, and records in a group how many seconds it took.
+pub fn time[A, B](name: String, labels: B, work: fn() A) A do
+  start = clock()
+  defer keep(labels, name, clock() - start)
+  work()
+end
+
+## All numbers as Prometheus reads them. A program decides itself where they are, and who may
+## see them: `fn route(Request(path: ["metrics"], ..)), do: http.text(metrics.text())`.
+pub extern fn text() String
+
+extern fn add[A](labels: A, name: String, amount: Int)
+extern fn set[A](labels: A, name: String, value: Float)
+extern fn keep[A](labels: A, name: String, value: Float)
+extern fn clock() Float
+
+fn no_labels() Map[String, String], do: {}

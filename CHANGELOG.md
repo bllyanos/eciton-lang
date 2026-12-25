@@ -12,3 +12,10 @@ actors with supervisors, the library, `swarm build`, the formatter and the langu
 
 - Packages from Git: `swarm add`, `swarm remove`, `swarm update` and `swarm fetch`, with `swarm.lock`.
 - `swarm = "0.1"` in `swarm.toml` says which swarm a project needs, and `swarm version` which one it is.
+- `swarm top`: the actors, messages, memory and requests of a running program.
+- `metrics` and `traces`, and both of them by themselves for actors and HTTP. They go to a collector of
+  OpenTelemetry, and `metrics.text` is for Prometheus. Logs say which trace they belong to.
+
+### Fixed
+
+- Texts in the values of a log arrived wrong at a collector. On the error output they were right.

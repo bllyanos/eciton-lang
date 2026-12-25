@@ -179,11 +179,145 @@ fn sends_logs_to_a_collector() {
         write!(from.get_mut(), "HTTP/1.1 {status}\r\ncontent-length: 0\r\n\r\n").unwrap();
         (head, String::from_utf8(body).unwrap())
     }));
-    assert_eq!(logged(&[("OTEL_EXPORTER_OTLP_ENDPOINT", &at), ("OTEL_EXPORTER_OTLP_HEADERS", "x-key=a%20b")]).lines().count(), 6);
+    assert_eq!(logged(&[("OTEL_EXPORTER_OTLP_ENDPOINT", &at), ("OTEL_EXPORTER_OTLP_HEADERS", "x-key=a%20b"), ("OTEL_METRICS_EXPORTER", "none")]).lines().count(), 6);
     let [first, second] = collector.join().unwrap();
     assert_eq!(first, second);
     assert!(first.0.starts_with("POST /v1/logs HTTP/1.1\r\n") && first.0.contains("\r\nx-key: a b\r\n"), "{}", first.0);
     assert!(first.1.matches("\"severityNumber\"").count() == 6 && first.1.contains("{\"key\":\"service.name\",\"value\":{\"stringValue\":\"logs\"}}"), "{}", first.1);
+}
+
+/// Takes everything that programs send to a collector.
+struct Collector {
+    at: String,
+    came: std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>,
+}
+
+impl Collector {
+    fn new() -> Collector {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        let came: std::sync::Arc<std::sync::Mutex<Vec<_>>> = Default::default();
+        let all = came.clone();
+        std::thread::spawn(move || for stream in listener.incoming() {
+            let all = all.clone();
+            std::thread::spawn(move || {
+                let mut from = BufReader::new(stream.unwrap());
+                loop {
+                    let mut head = String::new();
+                    while !head.ends_with("\r\n\r\n") { if from.read_line(&mut head).unwrap_or(0) == 0 { return } }
+                    let size = head.lines().find_map(|l| l.strip_prefix("content-length: ")).unwrap().parse().unwrap();
+                    let mut body = vec![0; size];
+                    from.read_exact(&mut body).unwrap();
+                    all.lock().unwrap().push((head.split(' ').nth(1).unwrap().into(), serde_json::from_slice(&body).unwrap()));
+                    write!(from.get_mut(), "HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").unwrap();
+                }
+            });
+        });
+        Collector { at, came }
+    }
+
+    fn run(&self, file: &str, env: &[(&str, &str)]) -> String {
+        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file]).env("OTEL_EXPORTER_OTLP_ENDPOINT", &self.at).envs(env.iter().copied()).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// Everything of one kind: `/v1/traces`, then the names of the three levels.
+    fn all(&self, path: &str, [a, b, c]: [&str; 3]) -> Vec<serde_json::Value> {
+        let list = |v: &serde_json::Value, name: &str| v[name].as_array().cloned().unwrap_or_default();
+        let came = self.came.lock().unwrap();
+        came.iter().filter(|r| r.0 == path).flat_map(|r| list(&r.1, a)).flat_map(|r| list(&r, b)).flat_map(|r| list(&r, c)).collect()
+    }
+}
+
+fn attribute(of: &serde_json::Value, name: &str) -> String {
+    of["attributes"].as_array().unwrap().iter().find(|a| a["key"] == name).map_or(String::new(), |a| a["value"].as_object().unwrap().values().next().unwrap().to_string().trim_matches('"').into())
+}
+
+/// The values of a message are gone by the time that it goes out.
+#[test]
+fn logs_keep_their_values() {
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-values.swr", std::process::id()));
+    std::fs::write(&file, "import log\n\nfn main() do\n  for i in 1..300 do\n    log.info(\"m\", {\"which one it is\": \"value #{i} and #{i * 7919}\"})\n  end\nend\n").unwrap();
+    let c = Collector::new();
+    c.run(file.to_str().unwrap(), &[]);
+    let all = c.all("/v1/logs", ["resourceLogs", "scopeLogs", "logRecords"]);
+    assert_eq!(all.iter().map(|r| attribute(r, "which one it is")).collect::<Vec<_>>(), (1..=300).map(|i| format!("value {i} and {}", i * 7919)).collect::<Vec<_>>());
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn follows_requests() {
+    let c = Collector::new();
+    let wanted = "200 3 true\n404 Not Found\n200 swarm_actor_crashes_total{actor=\"Stock\"} 1\n200 swarm_actor_messages_total{actor=\"Stock\"} 2\n200 orders_total{kind=\"new\"} 1\n";
+    assert_eq!(c.run("programs/traces.swr", &[]), wanted);
+
+    const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
+    let spans = c.all("/v1/traces", ["resourceSpans", "scopeSpans", "spans"]);
+    let one = |name: &str| spans.iter().find(|s| s["name"] == name && s["traceId"] == TRACE).unwrap_or_else(|| panic!("no {name} in {spans:#?}"));
+    let is_under = |child: &serde_json::Value, parent: &serde_json::Value| assert_eq!(child["parentSpanId"], parent["spanId"], "{child:#?}");
+    let order = one("GET /order/:id");
+    assert_eq!((order["parentSpanId"].as_str(), order["kind"].as_i64()), (Some("b7ad6b7169203331"), Some(2)));
+    assert_eq!(["order", "url.path", "http.response.status_code"].map(|a| attribute(order, a)), ["7", "/order/7", "200"]);
+    is_under(one("take"), order);
+    is_under(one("Stock.Take"), one("take"));
+    is_under(one("Stock.Forget"), order);
+    is_under(one("task"), order);
+    let asks = spans.iter().find(|s| s["parentSpanId"] == one("task")["spanId"]).unwrap();
+    assert!(asks["kind"] == 3 && attribute(asks, "url.full").ends_with("/price"), "{asks:#?}");
+    // It comes back in here, and still belongs to the same.
+    assert!(spans.iter().any(|s| s["parentSpanId"] == asks["spanId"] && attribute(s, "url.path") == "/price" && s["traceId"] == TRACE));
+    assert_eq!((&one("Stock.Break")["status"]["message"], one("Stock.Break")["status"]["code"].as_i64()), (&"out of order".into(), Some(2)));
+
+    // What is in the log says where it belongs.
+    let logs = c.all("/v1/logs", ["resourceLogs", "scopeLogs", "logRecords"]);
+    let of = |text: &str| logs.iter().find(|l| l["body"]["stringValue"].as_str().unwrap().contains(text)).unwrap();
+    for (text, span) in [("taken", "Stock.Take"), ("forgotten", "Stock.Forget"), ("out of order", "Stock.Break")] { assert_eq!((&of(text)["traceId"], &of(text)["spanId"]), (&TRACE.into(), &one(span)["spanId"])) }
+
+    let metrics = c.all("/v1/metrics", ["resourceMetrics", "scopeMetrics", "metrics"]);
+    let metric = |name: &str| metrics.iter().find(|m| m["name"] == name).unwrap_or_else(|| panic!("no {name}"));
+    assert_eq!(metric("orders")["sum"]["dataPoints"][0]["asDouble"], 1.0);
+    let requests = &metric("http.server.request.duration")["histogram"]["dataPoints"];
+    assert_eq!(requests.as_array().unwrap().iter().map(|p| (attribute(p, "http.response.status_code"), p["count"].as_str().unwrap())).collect::<Vec<_>>(), [("200".into(), "3"), ("404".into(), "1")]);
+
+    // Nobody has to have all of it. Requests that belong to a trace of others stay with that.
+    let c = Collector::new();
+    c.run("programs/traces.swr", &[("OTEL_TRACES_SAMPLER", "always_off"), ("OTEL_METRICS_EXPORTER", "none")]);
+    assert!(c.came.lock().unwrap().iter().all(|r| r.0 == "/v1/logs"));
+}
+
+/// `swarm top` asks a running program, and never one that would not know what to do.
+#[test]
+fn looks_into_a_program() {
+    let dir = std::env::temp_dir().join(format!("swarm-run-{}-top", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("many.swr");
+    std::fs::write(&file, "import io\nimport time\n\nserver Idle do\n  on Get() Int, do: 1\n  on Slow(), do: time.sleep(60_000)\nend\n\nfn main() do\n  for _ in 1..20_000 do\n    some = spawn Idle()\n    _ = call Get on some\n  end\n  one = spawn Idle()\n  for _ in 1..8 do\n    cast Slow on one\n  end\n  time.sleep(50)\n  io.print(\"ready\")\n  time.sleep(time.infinity)\nend\n").unwrap();
+    let mut program = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(program.stdout.take().unwrap()), &mut String::new()).unwrap();
+    let top = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("top").args(args).env("XDG_RUNTIME_DIR", &dir).output().unwrap();
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap())
+    };
+    let pid = program.id().to_string();
+    let (code, out) = top(&[&pid, "--json"]);
+    assert_eq!(code, 0, "{out}");
+    let seen: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let idle = seen["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "Idle").unwrap();
+    assert_eq!(["alive", "started", "handled", "waiting", "longest", "crashed"].map(|n| idle[n].as_u64().unwrap()), [20_001, 20_001, 20_000, 7, 7, 0]);
+    let (_, out) = top(&[&pid, "--once"]);
+    assert!(out.starts_with(&format!("many  {pid}  up ")) && out.contains("\nIdle                            20001         -"), "{out}");
+    program.kill().unwrap();
+    program.wait().unwrap();
+
+    let mut other = Command::new("sleep").arg("60").spawn().unwrap();
+    let (code, out) = top(&[&other.id().to_string()]);
+    assert!(code == 1 && out.contains("is no running program of swarm"), "{out}");
+    assert!(other.try_wait().unwrap().is_none(), "it ended by the signal");
+    other.kill().unwrap();
+    other.wait().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// A folder with repositories, and a project that takes packages from them.

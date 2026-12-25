@@ -92,7 +92,7 @@ fn message_name(f: &Func) -> Str {
 }
 
 fn unused(name: Str) -> Actor {
-    Actor { name, params: vec![], state: vec![], init: None, handlers: vec![], sup: None, keeps: vec![] }
+    Actor { name, is_quiet: false, params: vec![], state: vec![], init: None, handlers: vec![], sup: None, keeps: vec![] }
 }
 
 pub fn lower(p: check::Program) -> Result<Program, String> {
@@ -630,7 +630,7 @@ impl Lowerer {
         self.stack.push(c);
         let mut params = vec![];
         for p in a.params.all() { params.push(self.ty(p.ty)) }
-        let mut out = Actor { name: a.name, params, state: vec![], init: Some(init), handlers: vec![], sup: None, keeps: vec![] };
+        let mut out = Actor { name: a.name, is_quiet: a.module.is_library && !matches!(a.name, "Database" | "OpenFile"), params, state: vec![], init: Some(init), handlers: vec![], sup: None, keeps: vec![] };
         if let Some(sup) = a.sup.get() {
             a.params.all().iter().for_each(|p| self.param(*p));
             let children = sup.children.iter().map(|k| {

@@ -136,7 +136,7 @@ impl Compiler {
         let get = |id: FuncId| unsafe { std::mem::transmute::<*const u8, Entry>(self.module.get_finalized_function(id)) };
         for (w, id) in self.wraps.values() { heap::set(*w, 0, self.module.get_finalized_function(*id) as i64) }
         let specs = p.actors.into_iter().zip(actors).map(|(a, (init, handlers))| Spec {
-            name: a.name.into(), params: a.params, state: a.state, init: get(init),
+            name: a.name.into(), is_quiet: a.is_quiet, params: a.params, state: a.state, init: get(init),
             handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { name: h.name, params: h.params, ret: h.ret, run: get(id) }).collect(),
             keeps: a.keeps,
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),

@@ -34,6 +34,23 @@ pub enum Data<'a> {
     Map(Vec<(Cow<'a, str>, Data<'a>)>),
 }
 
+impl Data<'_> {
+    /// The same with texts of its own. What `read` gives only lasts as long as the value it is about.
+    pub fn owned(self) -> Data<'static> {
+        match self {
+            Data::Null => Data::Null,
+            Data::Bool(b) => Data::Bool(b),
+            Data::Int(n) => Data::Int(n),
+            Data::Float(x) => Data::Float(x),
+            Data::Digits(s) => Data::Digits(Cow::Owned(s.into_owned())),
+            Data::Text(s) => Data::Text(Cow::Owned(s.into_owned())),
+            Data::Bytes(b) => Data::Bytes(b),
+            Data::List(all) => Data::List(all.into_iter().map(Data::owned).collect()),
+            Data::Map(all) => Data::Map(all.into_iter().map(|(k, v)| (Cow::Owned(k.into_owned()), v.owned())).collect()),
+        }
+    }
+}
+
 /// A mistake in a text, at a position in bytes.
 #[derive(Debug, PartialEq)]
 pub struct Bad {

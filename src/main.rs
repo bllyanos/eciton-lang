@@ -11,6 +11,7 @@ mod packages;
 mod release;
 mod rt;
 mod syntax;
+mod top;
 
 use check::{Problem, Project};
 use std::path::Path;
@@ -30,6 +31,7 @@ const USAGE: &str = "usage:
   swarm remove <name>                  takes it out again
   swarm update [name] ...              takes the newest versions that are compatible
   swarm fetch                          looks at every package again. run, test, check and build fetch what is missing
+  swarm top [pid] [--once] [--json]    looks into a program that runs here: its actors, messages, memory and requests
   swarm version                        says which swarm this is
   swarm lsp                            answers an editor over stdin and stdout
 
@@ -79,10 +81,15 @@ fn own_name(project: &Project) -> String {
 }
 
 pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i32 {
-    rt::log::NAME.set(own_name(project)).unwrap();
+    rt::otlp::NAME.set(own_name(project)).unwrap();
+    rt::metrics::start();
     let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
-    if !problem.is_empty() { rt::log::crash(&problem) }
-    rt::log::close();
+    if !problem.is_empty() { rt::log::crash(&problem, None) }
+    // What is left has a few seconds to go out.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    rt::traces::close(until);
+    rt::log::close(until);
+    rt::metrics::close(until);
     code
 }
 
@@ -118,12 +125,16 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], _ => &[] };
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
         "format" | "fmt" => return format(args, has("--check")),
         "docs" if args.len() < 3 => return docs::run(args, has("--check"), has("--serve")),
+        "top" if args.len() < 2 => {
+            top::run(args.first(), has("--once"), has("--json")).unwrap_or_else(|e| fail(e));
+            return 0;
+        }
         "lsp" if args.is_empty() => return lsp::serve(),
         "add" | "remove" if args.len() == 1 => return packages(command, args),
         "fetch" if args.is_empty() => return packages(command, args),

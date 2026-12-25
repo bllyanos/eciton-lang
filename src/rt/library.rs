@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, client, crypto, data, database, http, json, key, list, log, map, net, regex, rules, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, client, crypto, data, database, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -404,8 +404,13 @@ fn asked(request: i64) -> client::Asked {
 fn logged(level: log::Level, message: i64, values: Option<(i64, i64)>, module: i64) -> i64 {
     if !log::is_heard(level) { return 0 }
     let fields = values.map(|(v, t)| or_crash(actors::with_room(|| data::read(v, t as usize, data::JSON))));
-    log::write(level, text::str(message), fields.map_or(vec![], log::fields), text::str(module));
+    log::write(level, text::str(message), fields.map_or(vec![], otlp::fields), text::str(module), actors::context());
     0
+}
+
+/// What stands behind a number or a span.
+fn about(v: i64, t: i64) -> otlp::Fields {
+    otlp::fields(or_crash(actors::with_room(|| data::read(v, t as usize, data::JSON))).owned())
 }
 
 /// Reads a text and makes a Result of it.
@@ -715,6 +720,24 @@ library! {
     "log_warn_plain" (message, module, _, _, _) { logged(log::Level::Warn, message, None, module) }
     "log_error" (v, message, module, _, t) { logged(log::Level::Error, message, Some((v, t)), module) }
     "log_error_plain" (message, module, _, _, _) { logged(log::Level::Error, message, None, module) }
+
+    "metrics_add" (labels, name, amount, _, t) { or_crash(metrics::count(text::str(name), amount, about(labels, t))); 0 }
+    "metrics_set" (labels, name, value, _, t) { or_crash(metrics::gauge(text::str(name), f64::from_bits(value as u64), about(labels, t))); 0 }
+    "metrics_keep" (labels, name, value, _, t) { or_crash(metrics::record(text::str(name), f64::from_bits(value as u64), about(labels, t))); 0 }
+    "metrics_clock" (_, _, _, _, _) { metrics::clock().to_bits() as i64 }
+    "metrics_text" (_, _, _, _, _) { text::make(&metrics::as_text()) }
+
+    "traces_begin" (name, _, _, _, _) { actors::begin_span(text::str(name)) }
+    "traces_finish" (number, _, _, _, _) { actors::finish_span(number); 0 }
+    "traces_note" (v, _, _, _, t) {
+        if let Some(c) = actors::context() { c.note(about(v, t)) }
+        0
+    }
+    "traces_rename" (name, _, _, _, _) {
+        if let Some(c) = actors::context() { c.rename(text::str(name)) }
+        0
+    }
+    "traces_id" (_, _, _, r, _) { option(actors::context().map(|c| text::make(&format!("{:032x}", c.trace))), r) }
 
     "crypto_sha256" (data, _, _, _, _) { bytes::make(&crypto::sha256(bytes::data(data))) }
     "crypto_sha512" (data, _, _, _, _) { bytes::make(&crypto::sha512(bytes::data(data))) }

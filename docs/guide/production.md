@@ -102,9 +102,82 @@ end
 | `LOG_FORMAT=json` | writes one line of JSON for each, crashes of actors included |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | where the collector is, like `http://localhost:4318` |
 | `OTEL_SERVICE_NAME` | what the program is called there |
+| `OTEL_TRACES_SAMPLER=parentbased_traceidratio` | follows only a part of the requests: `OTEL_TRACES_SAMPLER_ARG=0.01` is one of a hundred |
+| `OTEL_METRIC_EXPORT_INTERVAL` | how often numbers go out, in milliseconds. `60000` if nobody says so |
+| `OTEL_LOGS_EXPORTER=none` | leaves the logs out. The same goes for `METRICS` and `TRACES` |
 | `SSL_CERT_FILE` | the certificates that requests to other servers trust |
 | `SWARM_SHUTDOWN_TIMEOUT` | how long the end may take, in milliseconds |
 | `SWARM_THREADS` | how many threads a built program has |
+
+## Looking into it
+
+`swarm top` shows what a program on the same computer is at, second by second:
+
+```
+$ swarm top
+shop  4711  up 3 h 12 min  cpu 34%  memory 91 MB  threads 4  connections 212
+requests 1840/s  half under 5 ms  99 of 100 under 25 ms  with 5xx -
+
+ACTOR                           ALIVE  STARTS/S    MSGS/S   CPU%  WAITING  LONGEST   MEMORY  LARGEST  CRASHES
+HttpRequest                         3      1840      1840   21.0        -        -    12 KB     4 KB        2
+Stock                               1         -      1840    4.1        7        7    88 KB    88 KB        -
+```
+
+- **`LONGEST` is the one to watch.** It is how many messages wait for the actor that has the most of
+  them. If it grows, that actor is too slow for what it gets.
+- `swarm top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
+  scripts.
+- It opens no port. It sends the signal SIGUSR1, and the program writes one file that only its own user
+  can read. So it works for the same user on the same machine, and in the same container.
+
+### Numbers
+
+The same numbers, and those of the program itself, go to a collector of OpenTelemetry or to Prometheus:
+
+```swarm
+#| fn charge(id: String) Int, do: strings.length(id)
+fn route(request: Request) Response
+fn route(Request(path: ["orders", id], ..)) do
+  metrics.count("orders", 1, {"kind": "new"})
+  receipt = metrics.time("charge.seconds", () -> charge(id))
+  http.text("paid #{receipt}")
+end
+fn route(Request(path: ["metrics"], ..)), do: http.text(metrics.text())
+fn route(_), do: http.status(404)
+```
+
+- `metrics.count` is for what only goes up, `metrics.gauge` for what goes up and down, and
+  `metrics.record` for how large or slow something was.
+- **For Prometheus**, a route gives `metrics.text()`. Whoever can open it sees all numbers, so keep it
+  away from the outside.
+- **For a collector**, `OTEL_EXPORTER_OTLP_ENDPOINT` is enough.
+- `http.server.request.duration` ends when the answer is sent. For `http.stream` and `http.events` that
+  is when it begins.
+
+### Traces
+
+A trace shows one request with everything that followed from it, and how long each step took. It needs a
+collector, and nothing in the program: requests, calls to other servers, messages between actors and
+tasks are steps by themselves, and `traceparent` connects them with other programs. More can be said
+where it helps:
+
+```swarm
+#| fn charge(id: String) Int, do: strings.length(id)
+#| fn work(id: String) Int do
+traces.rename("POST /orders/:id")
+traces.note({"order": id})
+traces.span("charge card", () -> charge(id))
+#| end
+```
+
+- **A crash is a step that failed**, with its reason, and what is logged on the way belongs to its step.
+- The values of messages and what stands behind the `?` of an address are not in there, as they can be
+  secrets. What you put into `traces.note` is.
+- To try it: `docker run -p 16686:16686 -p 4318:4318 jaegertracing/jaeger`, and
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` for the program.
+
+Numbers are always counted, which makes a small web server about 5% slower. Following every request
+makes it 25% slower, and one of a hundred 10%.
 
 ## A web server for others
 

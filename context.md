@@ -98,7 +98,9 @@ It uses all cores.
 - [x] Versions: `CHANGELOG.md`, `swarm = "0.1"` in `swarm.toml`, and `ci/release.py`
 - [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
 
-183 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+- [x] `swarm top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
+
+190 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -119,7 +121,6 @@ To choose from:
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
-- [ ] Traces: a `trace_id` that goes along with messages between actors, and into every log
 - [ ] `swarm build` for another system, and with files that are no code in it
 - [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
 - [ ] `extern fn`: calling C
@@ -185,6 +186,8 @@ To choose from:
 - **A body is `Here` or `Coming`**, and not always bytes, so nobody can take a large one that did not come yet for an empty one. The functions of `http` take both, and most routes only use `http.body_text`.
 - **A body is pulled, and not pushed.** The connection reads only when the route asks for the next piece, so whoever sends faster than it is used has to wait, by the means of TCP. `Pull` carries the number of the request, so nobody can read the body of the next one.
 - **An answer in pieces has an actor for the connection (`Stream`) and one for what makes it.** So a server like a chat can send to a `Stream` too, and a stray `Send` after the end reaches nobody. The connection goes on with a new `HttpConnection`. `cut` in `src/rt/actors.rs` ends the maker when the other side is gone.
+- **No port for looking in.** `swarm top` asks with SIGUSR1, and the answer is a file of mode 0700. It first looks for the thread `swarm-signals`, as that signal ends other programs. A port would be one more thing to protect.
+- **A `call` has its step at the one who asks, and a `cast` at the one who does it.** So waiting in the mailbox is in the time of a call, and there is one step for each message. Actors of the library, but `Database` and `OpenFile`, have none (`Spec::is_quiet`).
 - **Packages are read out of Git and never checked out.** `git cat-file` gives the files, so no hook, filter or link of a stranger does anything. Git does the net and the keys, and so there is no new dependency.
 - **Two versions of a package can live in one project** if they do not fit together. The second one stands in the `packages/` of whoever needs it, and an import looks outwards from its own package.
 - **Until 1.0, the second number of swarm is the one that breaks things.** A project says `swarm = "0.1"`, and an installed version that fits takes over by itself.

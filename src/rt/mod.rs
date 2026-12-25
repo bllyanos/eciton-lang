@@ -10,6 +10,7 @@ pub mod heap;
 mod client;
 mod http;
 mod json;
+pub mod log;
 pub mod library;
 pub mod list;
 mod map;

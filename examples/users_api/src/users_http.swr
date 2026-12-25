@@ -1,8 +1,8 @@
 # Users over HTTP: takes requests apart, asks the others, and makes responses.
 
 import http
-import io
 import lists
+import log
 import sqlite
 import time
 import users_api.users
@@ -72,6 +72,6 @@ fn this_year() Int, do: time.date(time.now()).year
 
 # The reason is for us, and not for whoever asked.
 fn broken(reason: String) Response do
-  io.print("database:", reason)
+  log.error("database failed", {"reason": reason})
   http.status(500)
 end

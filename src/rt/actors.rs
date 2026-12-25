@@ -12,7 +12,7 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{client, database, http, net, text, websocket, world};
+use crate::rt::{client, database, http, log, net, text, websocket, world};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -1770,7 +1770,7 @@ impl World {
 
     fn say(&mut self, line: String) {
         self.flush();
-        eprintln!("{line}");
+        log::crash(&line);
     }
 
     fn set_alarm(&mut self, at: Instant, what: Alarm) {

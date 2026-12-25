@@ -99,7 +99,12 @@ impl Checker {
             let before = self.errors.len();
             let args = self.args(name, &names, &wants, args, loc);
             if self.errors.len() > before { types.iter().for_each(|t| t.give_up()) }
-            let Some(args) = args else { return self.nothing(loc) };
+            let Some(mut args) = args else { return self.nothing(loc) };
+            // The runtime also wants to know who says it, and first of all what has any type.
+            if within.is_library && within.name == "log" {
+                args.reverse();
+                args.push(Expr { loc, ty: basic(Head::Text), kind: Kind::Text(self.m.name) });
+            }
             let ty = f.ret.fill(&f.type_params, &types);
             if matches!(name, "read" | "parse") && within.is_library && within.name == "args" {
                 self.needs_a_type(loc, ty.now().args[0], false);

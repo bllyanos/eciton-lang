@@ -122,6 +122,57 @@ end
     std::fs::remove_file(file).unwrap();
 }
 
+/// The lines without the time, which is at the start of each.
+fn logged(settings: &[(&str, &str)]) -> String {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_swarm"));
+    for name in ["LOG_LEVEL", "LOG_FORMAT", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "CRASHES"] { command.env_remove(name); }
+    let out = command.args(["run", "programs/logs.swr"]).envs(settings.iter().copied()).output().unwrap();
+    assert!(out.stdout.is_empty());
+    String::from_utf8(out.stderr).unwrap().lines().map(|l| {
+        let start = if l.starts_with('{') { "{\"time\":\"" } else { "" };
+        format!("{}\n", if l.starts_with("{\"time") || l.starts_with("20") { &l[start.len() + 24..] } else { l })
+    }).collect()
+}
+
+#[test]
+fn writes_logs() {
+    let usual = " info  started [logs]\n info  link added code=abc note=\"two words\" [logs]\n warn  slow code=x clicks=3 tags=[\"a\",\"b\"] [logs]\n error one\\ntwo [logs]\n info  here [logs]\n info  there [logs]\n";
+    assert_eq!(logged(&[]), usual);
+    assert_eq!(logged(&[("LOG_LEVEL", "debug")]), format!(" debug only with LOG_LEVEL=debug a=1 [logs]\n{usual}"));
+    assert_eq!(logged(&[("LOG_LEVEL", "loud")]), format!("LOG_LEVEL is `loud`, and has to be debug, info, warn or error\n{usual}"));
+    // What swarm says about a crash is a line like the others.
+    let crash = logged(&[("LOG_LEVEL", "ERROR"), ("LOG_FORMAT", "json"), ("OTEL_SERVICE_NAME", "shop"), ("CRASHES", "yes")]);
+    let lines: Vec<&str> = crash.lines().collect();
+    assert_eq!(lines[0], "\",\"level\":\"error\",\"severity\":17,\"message\":\"one\\ntwo\",\"service\":\"shop\",\"module\":\"logs\"}");
+    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed: no work today") && lines[1].ends_with("\"service\":\"shop\",\"module\":\"swarm\"}"), "{crash}");
+}
+
+/// A collector that is busy at first gets everything a moment later, also at the end of a program.
+#[test]
+fn sends_logs_to_a_collector() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}/", listener.local_addr().unwrap());
+    let collector = std::thread::spawn(move || ["503 Busy", "200 OK"].map(|status| {
+        let mut from = BufReader::new(listener.accept().unwrap().0);
+        let (mut head, mut size) = (String::new(), 0);
+        while !head.ends_with("\r\n\r\n") {
+            let start = head.len();
+            assert!(from.read_line(&mut head).unwrap() > 0);
+            if let Some(n) = head[start..].strip_prefix("content-length: ") { size = n.trim().parse().unwrap() }
+        }
+        let mut body = vec![0; size];
+        from.read_exact(&mut body).unwrap();
+        write!(from.get_mut(), "HTTP/1.1 {status}\r\ncontent-length: 0\r\n\r\n").unwrap();
+        (head, String::from_utf8(body).unwrap())
+    }));
+    assert_eq!(logged(&[("OTEL_EXPORTER_OTLP_ENDPOINT", &at), ("OTEL_EXPORTER_OTLP_HEADERS", "x-key=a%20b")]).lines().count(), 6);
+    let [first, second] = collector.join().unwrap();
+    assert_eq!(first, second);
+    assert!(first.0.starts_with("POST /v1/logs HTTP/1.1\r\n") && first.0.contains("\r\nx-key: a b\r\n"), "{}", first.0);
+    assert!(first.1.matches("\"severityNumber\"").count() == 6 && first.1.contains("{\"key\":\"service.name\",\"value\":{\"stringValue\":\"logs\"}}"), "{}", first.1);
+}
+
 #[test]
 fn runs_the_tests_of_a_project() {
     let ran = swarm(&["test", "programs/project"]);

@@ -5,7 +5,7 @@
 #   curl localhost:8080/users
 
 import http
-import io
+import log
 import options
 import sqlite
 import system
@@ -14,9 +14,9 @@ import users_api.users_store
 
 fn main() do
   match start(options.unwrap_or(system.env("USERS_DB"), "/tmp/users.db")) do
-    Ok(_) -> io.print("bye")
+    Ok() -> log.info("bye")
     Err(problem) -> do
-      io.print("cannot start:", problem)
+      log.error("cannot start", {"reason": problem})
       system.exit(1)
     end
   end
@@ -24,7 +24,7 @@ end
 
 fn start(path: String) Result[Void, String] do
   db = users_store.open(path)?
-  io.print("http://localhost:8080/users")
+  log.info("listening", {"url": "http://localhost:8080/users"})
   Ok(http.serve(8080, request -> route(request, db)))
 end
 

@@ -3,7 +3,7 @@
 import actors
 import chat.messages
 import chat.messages_store
-import io
+import log
 import maps
 import sqlite
 import time
@@ -33,8 +33,8 @@ pub server Room(name: String, db: Address[Database]) do
   on Say(author: String, text: String) do
     message = messages.Message(author: Some(author), text:, at: time.now())
     match messages_store.add(db, name, message) do
-      Ok(_) -> tell(members, message)
-      Err(reason) -> io.print("database:", reason)
+      Ok() -> tell(members, message)
+      Err(reason) -> log.error("message not saved", {"room": name, "reason": reason})
     end
   end
 
@@ -68,7 +68,7 @@ fn history(db: Address[Database], room: String) List[Message] do
   match messages_store.latest(db, room, HISTORY) do
     Ok(found) -> found
     Err(reason) -> do
-      io.print("database:", reason)
+      log.error("no history", {"room": room, "reason": reason})
       []
     end
   end

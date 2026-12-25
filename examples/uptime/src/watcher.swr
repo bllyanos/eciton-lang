@@ -2,7 +2,7 @@
 # record never waits for a slow site.
 
 import http
-import io
+import log
 import time
 import uptime.config
 import uptime.health
@@ -39,7 +39,7 @@ end
 fn health_after(record: Record, found: Health) Record do
   updated = health.update(record, found, time.now())
   match health.news(record, updated) do
-    Some(line) -> io.print(time.to_iso(time.now()), line)
+    Some(line) -> log.info(line, {"url": record.url})
     None -> None
   end
   updated

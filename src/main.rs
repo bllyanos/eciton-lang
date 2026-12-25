@@ -83,8 +83,12 @@ fn run() -> i32 {
     let compiled = begin.elapsed();
     let begin = Instant::now();
     let code = if command == "test" { test(program.tests, threads) } else {
+        let main = project.main.as_deref().unwrap_or("");
+        let own = Path::new(main).file_stem().filter(|_| !main.contains('/')).map(|n| n.to_string_lossy().into_owned());
+        rt::log::NAME.set(own.unwrap_or(project.name.clone())).unwrap();
         let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
-        if !problem.is_empty() { eprintln!("{problem}") }
+        if !problem.is_empty() { rt::log::crash(&problem) }
+        rt::log::close();
         code
     };
     if has("--time") {

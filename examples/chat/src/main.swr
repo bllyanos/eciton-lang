@@ -8,7 +8,7 @@ import chat.chat_http
 import chat.lobby
 import chat.messages_store
 import http
-import io
+import log
 import options
 import sqlite
 import system
@@ -24,11 +24,11 @@ fn main() do
   match messages_store.open(options.unwrap_or(system.env("CHAT_DB"), "/tmp/chat.db")) do
     Ok(db) -> do
       spawn App(db)
-      io.print("http://localhost:8080")
+      log.info("listening", {"url": "http://localhost:8080"})
       time.sleep(time.infinity)
     end
     Err(problem) -> do
-      io.print("cannot start:", problem)
+      log.error("cannot start", {"reason": problem})
       system.exit(1)
     end
   end

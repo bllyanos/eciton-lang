@@ -1,10 +1,10 @@
 # Links over HTTP.
 
 import http
-import io
 import links.clicks
 import links.links
 import links.links_store
+import log
 import options
 import results
 import validations
@@ -63,6 +63,6 @@ end
 
 # The reason is for us, and not for whoever asked.
 fn broken(reason: String) Response do
-  io.print("database:", reason)
+  log.error("database failed", {"reason": reason})
   http.status(500)
 end

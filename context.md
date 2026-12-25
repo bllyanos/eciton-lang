@@ -64,8 +64,9 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Recursion that builds a list or a text takes no stack
 - [x] `for (a, b) in pairs`, tuples with an order, `Void` instead of `Unit` with `Ok()`, and `pub` constants. A constant without `pub` is private now
 - [x] An HTTP client of our own: `http.get`, `http.post_json` and `http.send`, which give a `Result`, with TLS from the crate `rustls`. No `curl` any more (`src/rt/client.rs`)
+- [x] Module `log`: messages with values, as text or JSON, and to a collector of OpenTelemetry (OTLP over HTTP, as JSON) from a thread of its own (`src/rt/log.rs`)
 
-128 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+133 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -89,7 +90,9 @@ To choose from:
 
 - [ ] A mailbox and a queue of its own for every thread, instead of the one lock. Pairs of actors that only talk to each other could then use every core. Now they stay at about 2.3 million calls a second on any number of cores
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
+- [ ] Traces: a `trace_id` that goes along with messages between actors, and into every log
 - [ ] `swarm build`: a program as a file of its own
+- [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
 - [ ] `extern fn`: calling C
 
 ## Later

@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, client, data, database, http, json, list, map, net, rules, system, table, text, websocket, world, yaml};
+use crate::rt::{bytes, client, data, database, http, json, list, log, map, net, rules, system, table, text, websocket, world, yaml};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -355,6 +355,13 @@ fn headers_in(all: i64) -> Vec<(&'static str, &'static str)> {
     list::items(all).iter().map(|p| (text::str(word(*p, 0)), text::str(word(*p, 1)))).collect()
 }
 
+fn logged(level: log::Level, message: i64, values: Option<(i64, i64)>, module: i64) -> i64 {
+    if !log::is_heard(level) { return 0 }
+    let fields = values.map(|(v, t)| or_crash(actors::with_room(|| data::read(v, t as usize, data::JSON))));
+    log::write(level, text::str(message), fields.map_or(vec![], log::fields), text::str(module));
+    0
+}
+
 /// Reads a text and makes a Result of it.
 fn parsed(s: i64, r: i64, make: impl Fn(&str, usize) -> Result<i64, String>) -> i64 {
     let s = text::str(s);
@@ -653,6 +660,15 @@ library! {
     "bytes_from_base64" (s, _, _, r, _) { result(bytes::from_base64(text::str(s)).map(|b| bytes::make(&b)).ok_or("this is no Base64".into()), r) }
     "bytes_to_hex" (b, _, _, _, _) { text::make(&bytes::hex(bytes::data(b))) }
     "bytes_from_hex" (s, _, _, r, _) { result(bytes::from_hex(text::str(s)).map(|b| bytes::make(&b)).ok_or("bytes have two digits each, from 0 to f".into()), r) }
+
+    "log_debug" (v, message, module, _, t) { logged(log::Level::Debug, message, Some((v, t)), module) }
+    "log_debug_plain" (message, module, _, _, _) { logged(log::Level::Debug, message, None, module) }
+    "log_info" (v, message, module, _, t) { logged(log::Level::Info, message, Some((v, t)), module) }
+    "log_info_plain" (message, module, _, _, _) { logged(log::Level::Info, message, None, module) }
+    "log_warn" (v, message, module, _, t) { logged(log::Level::Warn, message, Some((v, t)), module) }
+    "log_warn_plain" (message, module, _, _, _) { logged(log::Level::Warn, message, None, module) }
+    "log_error" (v, message, module, _, t) { logged(log::Level::Error, message, Some((v, t)), module) }
+    "log_error_plain" (message, module, _, _, _) { logged(log::Level::Error, message, None, module) }
 
     "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t)) }
     "json_read" (s, _, _, r, _) { parsed(s, r, |s, t| data::fit(&json::parse_exactly(s).map_err(|e| e.shown(s))?, t, data::JSON)) }

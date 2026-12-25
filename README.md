@@ -19,7 +19,7 @@ given, and `swarm parse --json` the tree of a file.
 ## The library
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
-`actors`, `args`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `maps`, `math`, `options`,
+`actors`, `args`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `log`, `maps`, `math`, `options`,
 `random`, `reflection`, `results`, `sqlite`, `strings`, `system`, `tables`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
@@ -178,6 +178,27 @@ end
   `time.parse_iso` are for other programs. `time.ticks()` measures how long something takes.
 - `random.int(1, 6)`, `random.float()`, `random.pick(list)`, `random.shuffle(list)` and
   `random.bytes(16)`. Nobody can guess them, so they are good for tokens too.
+
+### Logs
+
+What a program says about its work goes to the error output, with the time and the module:
+
+```swarm
+log.info("link added", {"code": code})
+log.warn("slow answer", SlowAnswer(url:, took: 1_200))
+
+# 2026-12-25T09:30:00.000Z info  link added code=abc [links_http]
+# 2026-12-25T09:30:01.200Z warn  slow answer url=https://example.com took=1200 [watcher]
+```
+
+- **The message is always the same text**, and what differs goes into the values: a map, or a
+  struct where they have different types. So they can be counted and searched later.
+- **There are four levels**: `log.debug`, `log.info`, `log.warn` and `log.error`. `LOG_LEVEL`
+  says from which on they count, and is `info` if nobody says so.
+- **`LOG_FORMAT=json`** writes one line of JSON for each, crashes of actors included.
+- **They follow OpenTelemetry.** With `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` they also
+  go to a collector there, in groups and as JSON. The program goes on if it is slow or gone, and
+  a warning says how many were lost. `OTEL_SERVICE_NAME` and the other names of OpenTelemetry work.
 
 ### Errors
 
@@ -390,6 +411,8 @@ fn twice[T: Shape](shape: T) Float, do: Shape.area(shape) * 2.0
 - Its functions are called by the name of the trait: `Shape.area(x)`, or `x |> Shape.area`. In
   another file too, once the module with the trait is imported.
 - An impl takes its types from the trait, and stands in the file of the trait or of the type.
+- `[T: Num + Ord]` asks for several things at once. `Num` is what one can calculate with, `Ord`
+  what has an order.
 - A trait is no type of a value. `T: Shape` takes any type that has it. For a list of
   different shapes, make a `type` out of them.
 - Which impl runs is known when the program is compiled, so it costs nothing.

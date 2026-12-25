@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "bytes" "files" "http" "io" "json" "lists" "maps" "math" "options" "random" "reflection" "results" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "bytes" "files" "http" "io" "json" "lists" "log" "maps" "math" "options" "random" "reflection" "results" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -28,6 +28,8 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),
         ("io", "write" | "read_line" | "read_all") => syntax::keep(format!("io_{name}")),
+        ("log", _) if takes == 1 => syntax::keep(format!("log_{name}_plain")),
+        ("log", _) => syntax::keep(format!("log_{name}")),
         ("json", "read") => "json_read",
         ("json", "parse") => "json_parse",
         ("json", "from") => "json_from",
@@ -356,6 +358,7 @@ impl Checker {
     pub fn look_closer(&mut self, name: Str, args: &[Expr], ty: Ty, loc: Loc) {
         let Some(first) = args.first().map(|a| a.ty.now()) else { return };
         match name {
+            "log_debug" | "log_info" | "log_warn" | "log_error" => self.needs_data(loc, first, false),
             "json_from" | "json_write" | "json_pretty" | "yaml_write" => self.needs_data(loc, first, false),
             "sqlite_run" | "sqlite_query" | "sqlite_first" => {
                 self.needs_data(loc, args[2].ty, true);

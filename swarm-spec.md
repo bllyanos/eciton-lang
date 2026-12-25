@@ -324,7 +324,7 @@ Files end in `.swr`. Generated with PL Studio.
 
 | Function | What it does |
 | --- | --- |
-| `http.get(String) -> Response` | Fetches a page |
+| `http.get(String) -> Result[Response, String]` | Fetches a page |
 
 ### json
 
@@ -362,6 +362,15 @@ Files end in `.swr`. Generated with PL Studio.
 | `system.args() -> List[String]` | What stands behind the program on the command line |
 | `system.env(String) -> Option[String]` | What a name stands for in the environment, if it is there |
 | `system.exit(Int)` | Ends the whole program at once. 0 says that all went well |
+
+### log
+
+| Function | What it does |
+| --- | --- |
+| `log.debug(String, A)` | Says what only helps to find a mistake. Usually nobody sees it |
+| `log.info(String, A)` | Says what happened, with values that have names: a map or a struct |
+| `log.warn(String, A)` | Says what is odd, while the program can go on |
+| `log.error(String, A)` | Says what did not work, and somebody should look at |
 
 ### actors
 
@@ -870,9 +879,10 @@ pub supervisor App do
 end
 
 fn check(url: String) String do
-  res = http.get(url)
-  line = "#{url} #{res.status}"
-  line
+  match http.get(url) do
+    Ok(res) -> "#{url} #{res.status}"
+    Err(why) -> "#{url}: #{why}"
+  end
 end
 
 fn main() do

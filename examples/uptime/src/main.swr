@@ -7,6 +7,7 @@
 import http
 import io
 import lists
+import log
 import system
 import time
 import uptime.config
@@ -39,7 +40,7 @@ fn run(sites: List[Site]) do
     spawn SiteGroup(site)
   end
   spawn Web(lists.map(sites, site -> site.name))
-  io.print("http://localhost:8080")
+  log.info("listening", {"url": "http://localhost:8080"})
   time.sleep(time.infinity)
 end
 

@@ -12,7 +12,7 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{database, http, net, text, websocket, world};
+use crate::rt::{client, database, http, net, text, websocket, world};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -1144,9 +1144,8 @@ pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Inst
     }
 }
 
-pub fn fetch(url: &str) -> Result<world::Page, String> {
-    let url = url.to_string();
-    elsewhere("a page", move || world::fetch(&url))
+pub fn fetch(asked: client::Asked) -> Result<client::Page, String> {
+    elsewhere("an answer from another server", move || client::send(asked))
 }
 
 /// Everything in a file. What is small is there at once, and a thread for it would cost more.

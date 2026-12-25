@@ -189,14 +189,14 @@ when to use `panic`.
 A task runs a function in an actor of its own, and gives back what comes out:
 
 ```swarm
-page = tasks.async(() -> http.get("https://example.com/"))
+report = tasks.async(() -> summary(orders))
 total = count(everything)              # goes on in the meantime
-match tasks.await(page) do
-  Ok(found) -> io.print(found.status, total)
-  Err(why) -> io.print("no page:", why)
+match tasks.await(report) do
+  Ok(text) -> io.print(text, total)
+  Err(why) -> io.print("no report:", why)
 end
 
-urls |> tasks.map(http.get)            # all at once: Ok([...]) in the same order
+urls |> tasks.map(http.get)            # all at once: Ok([Ok(...), Err(...)]) in the same order
 ```
 
 - `tasks.await` gives a `Result`: a task that crashed, or takes more than 5 seconds, is an `Err` that says why. A second argument is another limit. `tasks.await(page)?` hands the `Err` on.
@@ -477,6 +477,30 @@ fn route(_), do: http.status(404)
 
 `examples/chat` is a chat with rooms, and a page to try it.
 
+### Requests to other servers
+
+```swarm
+page = http.get("https://example.com/")?
+io.print(page.status, strings.from_bytes(page.body)?)
+
+http.post_json("https://example.com/users", User(name: "Ada", age: 36))?
+
+http.send(http.Outgoing(
+  method: "DELETE",
+  url: "https://example.com/users/7",
+  headers: [("authorization", "Bearer #{token}")],
+  timeout: 5_000,
+))?
+```
+
+- **An `Err` means there was no answer**, and says why. A status like 404 is an answer.
+- **`timeout` is for all of it together**, and is 30 seconds if nothing else is said.
+- **Where an answer leads, the request follows**, up to 10 times, and not with `follow: false`.
+  On the way to another server it leaves `authorization` and `cookie` behind.
+- **`https` only trusts the certificates of the system**, or those in the file `SSL_CERT_FILE`.
+- Only the actor that asked waits. Every request has a connection of its own, and an answer can
+  have 100 MB.
+
 ### Data right into types
 
 `json.read` and `yaml.read` make a value of a type that is known. What does not fit is an
@@ -728,4 +752,4 @@ end
 - A function of the library, like `sort` on a very long list, is not interrupted halfway, and keeps its thread for so long.
 - `extern fn`: calling C.
 - A program as a file of its own: it is compiled each time it runs.
-- `http.get` uses the `curl` program and needs full addresses. Only the actor that asked waits for it.
+- `http` serves without TLS, and does not keep its connections to other servers for the next request.

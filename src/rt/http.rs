@@ -65,22 +65,22 @@ fn find(all: &[u8], what: &[u8], from: usize) -> Option<usize> {
 }
 
 /// The characters that names of methods and headers are made of.
-fn is_token(s: &str) -> bool {
+pub fn is_token(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
-fn is_plain(s: &str) -> bool {
+pub fn is_plain(s: &str) -> bool {
     s.bytes().all(|b| b == b'\t' || !b.is_ascii_control())
 }
 
 /// Text from bytes that are mostly ASCII. What is not UTF-8 is read as Latin-1, which is
 /// what the web once used for headers.
-fn readable(s: &[u8]) -> String {
+pub fn readable(s: &[u8]) -> String {
     std::str::from_utf8(s).map_or_else(|_| s.iter().map(|b| *b as char).collect(), String::from)
 }
 
 /// Whether this can be the header `host`: a name or an address, and maybe a port.
-fn is_host(s: &str) -> bool {
+pub fn is_host(s: &str) -> bool {
     let (name, port) = match s.strip_prefix('[').and_then(|s| s.split_once(']')) {
         Some((v6, port)) => {
             if v6.parse::<std::net::Ipv6Addr>().is_err() { return false }

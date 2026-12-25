@@ -3,7 +3,6 @@
 
 import http
 import io
-import tasks
 import time
 import uptime.config
 import uptime.health
@@ -13,7 +12,7 @@ registry watchers: Watcher
 PATIENCE = 10_000
 
 ## `look` gives the status of a page. In a test it is a function that asks nobody.
-pub server Watcher(site: Site, look: fn(String) Int) do
+pub server Watcher(site: Site, look: fn(String) Result[Int, String]) do
   state record: Record = begin(self, site)
 
   on Look(), do: spawn examine(self, site.url, look)
@@ -27,7 +26,10 @@ pub server Watcher(site: Site, look: fn(String) Int) do
   on Report() Record, do: record
 end
 
-pub fn fetch(url: String) Int, do: http.get(url).status
+pub fn fetch(url: String) Result[Int, String] do
+  page = http.send(http.Outgoing(url:, timeout: PATIENCE))?
+  Ok(page.status)
+end
 
 fn begin(me: Address[Watcher], site: Site) Record do
   cast Look on me
@@ -43,10 +45,9 @@ fn health_after(record: Record, found: Health) Record do
   updated
 end
 
-# A page that cannot be fetched is a crash, and in a task that is only an `Err`.
-fn examine(watcher: Address[Watcher], url: String, look: fn(String) Int) do
+fn examine(watcher: Address[Watcher], url: String, look: fn(String) Result[Int, String]) do
   start = time.ticks()
-  found = match tasks.await(tasks.async(() -> look(url)), PATIENCE) do
+  found = match look(url) do
     Ok(status) when status < 400 -> Works(time.ticks() - start)
     Ok(status) -> Broken("status #{status}")
     Err(reason) -> Broken(reason)

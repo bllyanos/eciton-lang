@@ -15,7 +15,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Machine code with Cranelift, compiled in memory
 - [x] Memory: counted values, reuse in place, a heap for each actor
 - [x] Actors: preemptive scheduler, servers, supervisors, registries, links, monitors, timers, bounded mailboxes, deadlock reports
-- [x] Library: numbers, Decimal, text, lists, maps, bytes, files, `http_get`
+- [x] Library: numbers, Decimal, text, lists, maps, bytes, files
 - [x] `json` and `yaml`: one type for both, reading, looking inside, and writing any value. The YAML test suite passes, except for the cases about unknown tags, which are mistakes here
 - [x] `swarm run`, `test`, `check`, `parse`
 - [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
@@ -63,8 +63,9 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
 - [x] `for (a, b) in pairs`, tuples with an order, `Void` instead of `Unit` with `Ok()`, and `pub` constants. A constant without `pub` is private now
+- [x] An HTTP client of our own: `http.get`, `http.post_json` and `http.send`, which give a `Result`, with TLS from the crate `rustls`. No `curl` any more (`src/rt/client.rs`)
 
-123 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+128 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -73,11 +74,11 @@ To choose from:
 - [ ] Texts taken apart in patterns: `"GET " + path`. In PL Studio, not here yet
 - [ ] Bytes taken apart and made by how they are stored: `<<size: U16, data: Bytes(size) | rest>>`. In PL Studio, not here yet
 - [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
-- [ ] TLS for `http` and `tcp`, probably with the crate `rustls`
+- [ ] TLS for the HTTP server and `tcp`, with the crate `rustls` that the client already uses
 - [ ] HTTP/2 (RFC 9113)
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
-- [ ] An HTTP client of our own: it can send more than a GET, and needs no `curl`
+- [ ] The HTTP client keeps connections for the next request, and reads and sends bodies in pieces
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rules of a program's own for `validations`, and between fields. A pattern for texts needs regular expressions, which do not exist yet
 - [ ] Module `clib` (maybe called so): whole programs for the command line, with commands, on top of `args` and `reflection`
@@ -102,7 +103,7 @@ To choose from:
 - All mailboxes share one lock. Programs that mostly send messages gain nothing from more cores, and with 5 microseconds of work for each message 4 cores do 3.7 times as much as one.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
-- `http.get` needs the `curl` program and full addresses.
+- The name of a host is looked up without a limit of time, so `timeout` can come a few seconds late.
 - One expression with 100,000 terms takes about 5 s and 1.1 GB to compile.
 - The script that made `tests/oracle.json` is not in this repository, so the file cannot be made again without writing it anew.
 

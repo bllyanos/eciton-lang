@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, data, database, http, json, list, map, net, rules, system, table, text, websocket, world, yaml};
+use crate::rt::{bytes, client, data, database, http, json, list, map, net, rules, system, table, text, websocket, world, yaml};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -348,7 +348,11 @@ fn pairs(all: &[(String, String)], t: usize) -> i64 {
 
 /// The headers of a response that a program made.
 fn headers_of(response: i64) -> Vec<(&'static str, &'static str)> {
-    list::items(word(response, 1)).iter().map(|p| (text::str(word(*p, 0)), text::str(word(*p, 1)))).collect()
+    headers_in(word(response, 1))
+}
+
+fn headers_in(all: i64) -> Vec<(&'static str, &'static str)> {
+    list::items(all).iter().map(|p| (text::str(word(*p, 0)), text::str(word(*p, 1)))).collect()
 }
 
 /// Reads a text and makes a Result of it.
@@ -713,19 +717,25 @@ library! {
     "alive" (who, _, _, _, _) { actors::alive(who) as i64 }
     "name" (who, _, _, _, _) { keep(word(who, 2)) }
 
-    "http_fetch" (url, _, _, r, _) {
-        let s = text::str(url);
-        if !s.starts_with("http://") && !s.starts_with("https://") {
-            crash(format!("cannot fetch {s}: it has to start with http:// or https://"))
-        }
-        let page = or_crash(actors::fetch(s));
-        let w = make(5, r, 0);
-        set(w, 0, page.status);
-        set(w, 1, pairs(&page.headers, shapes(r as usize)[0].fields[1].1));
-        set(w, 2, bytes::make(&page.body));
-        set(w, 3, text::make(&page.url));
-        set(w, 4, option(None, 0));
-        w
+    "http_exchange" (request, _, _, r, _) {
+        let page = actors::fetch(client::Asked {
+            method: text::str(word(request, 0)).into(),
+            url: text::str(word(request, 1)).into(),
+            headers: headers_in(word(request, 2)).into_iter().map(|(a, b)| (a.into(), b.into())).collect(),
+            body: bytes::data(word(request, 3)).to_vec(),
+            timeout: std::time::Duration::from_millis(word(request, 4).max(0) as u64),
+            follows: word(request, 5) != 0,
+        });
+        result(page.map(|page| {
+            let t = shapes(r as usize)[0].fields[0].1;
+            let w = make(5, t as i64, 0);
+            set(w, 0, page.status);
+            set(w, 1, pairs(&page.headers, shapes(t)[0].fields[1].1));
+            set(w, 2, bytes::make(&page.body));
+            set(w, 3, text::make(&page.url));
+            set(w, 4, option(None, 0));
+            w
+        }), r)
     }
     "http_phrase" (status, _, _, _, _) { text::make(u16::try_from(status).map_or("", http::phrase)) }
     "http_begin" (fd, _, _, _, _) { actors::begin_http(fd as i32); 0 }
@@ -758,7 +768,7 @@ library! {
     "http_upgrade" (fd, response, _, _, _) { actors::upgrade(fd as i32, &headers_of(response)) as i64 }
     "http_take_over" (fd, _, _, _, _) { actors::take_over(fd as i32); 0 }
     "http_hear" (fd, owner, _, r, _) { option(actors::read_socket(fd as i32, owner).map(|s| text::make(&s)), r) }
-    "http_send" (fd, s, owner, _, _) { actors::write_socket(fd as i32, &websocket::text(text::str(s)), owner, false); 0 }
+    "http_send_text" (fd, s, owner, _, _) { actors::write_socket(fd as i32, &websocket::text(text::str(s)), owner, false); 0 }
     "http_ping" (fd, owner, _, _, _) { actors::write_socket(fd as i32, &websocket::ping(), owner, false); 0 }
     "http_close" (fd, code, owner, _, _) { actors::write_socket(fd as i32, &websocket::close(code as u16, ""), owner, true); 0 }
     "http_is_over" (fd, _, _, _, _) { actors::is_done(fd as i32) as i64 }

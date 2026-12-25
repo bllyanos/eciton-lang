@@ -1,6 +1,11 @@
 200 b"home" true
 200 b"{\"name\":\"ada\",\"age\":3}" true
 404
+200
+b"POST {\"a\": \"1\"} None {\"name\":\"Ada\"}"
+b"PUT {} Some(\"1\") hi"
+303
+true Err("cannot fetch a.b/c: an address starts with http:// or https://")
 --- all at once, over: false
 HTTP/1.1 200 OK
 content-type: text/plain; charset=utf-8

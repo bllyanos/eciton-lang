@@ -1,4 +1,4 @@
-# Web pages: a server that answers requests, and fetching a page.
+# Web pages: a server that answers requests, and requests to other servers.
 # `http.serve(8080, route)` is all that a small server needs.
 
 ## What somebody asks for. `path` has the parts of the address, so `/users/7` is
@@ -15,7 +15,7 @@ pub struct Request do
   target: String = ""
 end
 
-## The answer. `url` is where a page was found in the end, and only `http.get` sets it.
+## The answer. `url` is where a page was found in the end, and only an answer from elsewhere has it.
 ## `socket` is what `http.websocket` sets.
 pub struct Response do
   status: Int = 200
@@ -31,10 +31,31 @@ pub protocol Receiver do
   on Received(text: String)
 end
 
-extern fn fetch(url: String) Response
+## A request to another server. `http.get` is enough to look at a page, and this is for
+## everything else. `timeout` is in milliseconds, for all of it together. With `follow` an
+## answer that leads to another address is followed there, up to 10 times.
+pub struct Outgoing do
+  method: String = "GET"
+  url: String
+  headers: List[(String, String)] = []
+  body: Bytes = b""
+  timeout: Int = 30_000
+  follow: Bool = true
+end
 
-## Fetches a page.
-pub fn get(url: String) Response, do: fetch(url)
+extern fn exchange(request: Outgoing) Result[Response, String]
+
+## Fetches a page. An `Err` says why there was no answer. A status like 404 is an answer.
+pub fn get(url: String) Result[Response, String], do: send(Outgoing(url:))
+
+## Sends any request: `http.send(http.Outgoing(method: "DELETE", url:))`.
+pub fn send(request: Outgoing) Result[Response, String], do: exchange(request)
+
+## Sends a value as JSON with a `POST`.
+pub fn post_json[A](url: String, value: A) Result[Response, String] do
+  headers = [("content-type", "application/json")]
+  send(Outgoing(method: "POST", url:, headers:, body: strings.bytes(as_json(value))))
+end
 
 ## A response with text in it.
 pub fn text(body: String) Response, do: Response(body: strings.bytes(body))
@@ -101,7 +122,7 @@ extern fn is_stale(handle: Int) Bool
 extern fn upgrade(handle: Int, response: Response) Bool
 extern fn take_over(handle: Int)
 extern fn hear(handle: Int, owner: Address) Option[String]
-extern fn send(handle: Int, text: String, owner: Address)
+extern fn send_text(handle: Int, text: String, owner: Address)
 extern fn ping(handle: Int, owner: Address)
 extern fn close(handle: Int, code: Int, owner: Address)
 extern fn is_over(handle: Int) Bool
@@ -179,7 +200,7 @@ pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]
   state is_waiting: Bool = false
 
   ## Sends a text. Whoever sends faster than the other side reads has to wait.
-  on Send(text: String), do: send(line.number, text, owner)
+  on Send(text: String), do: send_text(line.number, text, owner)
 
   ## Closes the connection, after everything that was sent before.
   on Close(), do: close(line.number, 1000, owner)

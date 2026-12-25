@@ -7,6 +7,7 @@ mod data;
 mod database;
 pub mod decimal;
 pub mod heap;
+mod client;
 mod http;
 mod json;
 pub mod library;

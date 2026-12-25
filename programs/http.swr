@@ -102,11 +102,20 @@ fn main() do
   at = "http://localhost:#{call Port on servers("web")}"
 
   # The way there and back again.
-  home = http.get(at)
+  home = http.get(at) |> results.unwrap
   io.print(home.status, home.body, lists.contains(home.headers, ("content-length", "4")))
-  old = http.get(at + "/old")
+  old = http.get(at + "/old") |> results.unwrap
   io.print(old.status, old.body, old.url == at + "/users/ada")
-  io.print(http.get(at + "/none").status)
+  for url in ["/none", "/raw"] do
+    io.print(results.unwrap(http.get(at + url)).status)
+  end
+  sent = http.post_json(at + "/echo?a=1", {"name": "Ada"}) |> results.unwrap
+  io.print(sent.body)
+  put = http.Outgoing(method: "PUT", url: at + "/echo", headers: [("x-one", "1")], body: b"hi")
+  io.print(results.unwrap(http.send(put)).body)
+  stay = http.Outgoing(url: at + "/old", follow: false)
+  io.print(results.unwrap(http.send(stay)).status)
+  io.print(results.is_err(http.send(http.Outgoing(url: at + "/slow", timeout: 1))), http.get("a.b/c"))
 
   ask("all at once", [get("/slow") + get("/") + "HEAD /cookies HTTP/1.1\r\nhost: h\r\n\r\n" + get("/empty")])
   ask("in pieces", ["POST /echo?a=1&b=x+y HT", "TP/1.1\r\nHost: h\r\nX-One: 1\r\nContent-Len", "gth: 6\r\n\r\nhé", "llo"])

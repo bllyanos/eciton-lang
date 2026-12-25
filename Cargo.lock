@@ -637,6 +637,7 @@ dependencies = [
  "cranelift-module",
  "cranelift-native",
  "libc",
+ "ring",
  "rusqlite",
  "rustls",
  "serde_json",

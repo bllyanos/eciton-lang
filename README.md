@@ -19,7 +19,7 @@ given, and `swarm parse --json` the tree of a file.
 ## The library
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
-`actors`, `args`, `assert`, `bytes`, `files`, `http`, `io`, `json`, `lists`, `log`, `maps`, `math`, `options`,
+`actors`, `args`, `assert`, `bytes`, `crypto`, `files`, `http`, `io`, `jobs`, `json`, `kv`, `lists`, `log`, `maps`, `math`, `options`,
 `random`, `reflection`, `results`, `sqlite`, `strings`, `system`, `tables`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
@@ -606,6 +606,67 @@ end
 
 SQLite itself is part of `swarm`, so there is nothing to install. `examples/users_api`
 is a small web service with it.
+
+### Keys and values
+
+`kv` is for what needs no tables of its own: settings, sessions, carts, counters. The values stand
+in a database of `sqlite`, and are typed:
+
+```swarm
+db = sqlite.open("app.db")?
+carts: Store[(String, Int), Cart] = kv.store(db, "carts")?
+
+kv.put(carts, ("ada", 1), cart)?
+kv.get(carts, ("ada", 1))?            # Some(...)
+kv.list(carts, "ada")?                # all carts of ada, in the order of their keys
+kv.put_for(sessions, token, user, 3_600_000)?
+kv.update(visits, "/home", n -> options.unwrap_or(n, 0) + 1)?
+```
+
+- **A key** is a text, a whole number, a Bool, Bytes, or a tuple of them. `kv.list` takes the first
+  parts of it, and the compiler knows whether they fit.
+- **`kv.update` is one step**: nobody else can change the value between reading and writing.
+- **Several changes at once** are a transaction: `sqlite.transaction(db, tx -> ...)`, with
+  `kv.within(carts, tx)` as the store in there. SQL and jobs can be a part of it too.
+- **A value is JSON.** A type can get another field later if that has a default value or is an Option.
+- `tables` is for values in memory, which are gone when the program ends, and this one is for the disk.
+
+### Jobs
+
+`jobs` is for work that must not get lost: mails, invoices, calls to other servers.
+
+```swarm
+emails: Queue[Email] = jobs.queue(db, "emails")?
+jobs.add(emails, Email(to: "ada@example.com", text: "Welcome"))?
+jobs.repeat(reports, "daily", 86_400_000, Report(kind: "sales"))?
+
+supervisor App(work: Work) do
+  restart one
+  child jobs.Worker(work, 4)          # at most 4 jobs at once
+end
+
+spawn App(jobs.work(emails, send))    # fn send(email: Email) Result[Void, String]
+```
+
+- **What gives an `Err` or crashes is tried again**, after 1, 2, 4 seconds and so on. After 10 times
+  `jobs.failed` shows it, and `jobs.retry` starts it anew.
+- **A job can happen twice**, if the program ends in the middle of it. So make it for that, for
+  example with a number that the other side knows again.
+- **A job and its data go together**: `jobs.add(jobs.within(emails, tx), ...)` in a transaction only
+  counts if the rest does.
+
+### Passwords and secrets
+
+```swarm
+stored = crypto.hash_password(password)       # another text every time, and slow on purpose
+crypto.is_password(password, stored)
+session = crypto.token()                      # nobody can guess it
+crypto.is_hmac(key, request.body, signature)  # a webhook that really comes from them
+sealed = crypto.seal(key, data)?              # only those with the key can read it
+```
+
+`crypto.sha256`, `sha512` and `hmac` take and give `Bytes`. All of it comes from the crate `ring`:
+passwords use PBKDF2 with SHA-256 and 600,000 rounds, and `seal` AES-256-GCM.
 
 ### Annotations
 

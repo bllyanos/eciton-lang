@@ -1,0 +1,145 @@
+# Values that stay on the disk under a key, for what needs no tables of its own: settings,
+# sessions, carts, counters. They stand in a database of `sqlite`, next to its other tables.
+#
+#   db = sqlite.open("app.db")?
+#   carts: Store[(String, Int), Cart] = kv.store(db, "carts")?
+#   kv.put(carts, ("ada", 1), cart)?
+#   kv.get(carts, ("ada", 1))?          # Some(...)
+#   kv.list(carts, "ada")?              # all carts of ada, in the order of their keys
+#
+# A key is a text, a whole number, a Bool, Bytes, or a tuple of them, and has an order: part by
+# part, as with `<`. A value is anything that can be written as JSON. If its type gets another
+# field later, the old values can still be read, as long as that field has a default value or is
+# an Option.
+
+import bytes
+import json
+import maps
+import options
+import results
+import sqlite
+import time
+
+## All values of one kind, each as a `V` under a `K`.
+pub struct Store[K, V] do
+  db: Address[Database]
+  name: String
+end
+
+extern fn write_key[K](key: K) Bytes
+extern fn read_key[K](key: Bytes) Result[K, String]
+
+NOW = "(expires is null or expires > ?)"
+
+## The store with this name in a database. Programs that use the same name see the same values.
+pub fn store[K, V](db: Address[Database], name: String) Result[Store[K, V], String] do
+  call Run("""
+    create table if not exists _kv (store text, key blob, value text not null, expires integer, primary key (store, key)) without rowid;
+    create index if not exists _kv_expires on _kv (expires) where expires is not null
+    """) on db?
+  Ok(Store(db:, name:))
+end
+
+## The same store as a part of a transaction: `kv.within(carts, tx)`. What is done with it only
+## counts if everything in the transaction does.
+pub fn within[K, V](store: Store[K, V], tx: Address[Database]) Store[K, V], do: Store(db: tx, name: store.name)
+
+## The value under a key, if there is one.
+pub fn get[K, V](store: Store[K, V], key: K) Result[Option[V], String] do
+  found: Option[String] = call First("select value from _kv where store = ? and key = ? and #{NOW}", (store.name, write_key(key), time.now())) on store.db?
+  match found do
+    Some(text) -> Ok(Some(value_of(store, text)?))
+    None -> Ok(None)
+  end
+end
+
+## Whether there is a value under a key.
+pub fn has_key[K, V](store: Store[K, V], key: K) Result[Bool, String] do
+  found: Option[Int] = call First("select 1 from _kv where store = ? and key = ? and #{NOW}", (store.name, write_key(key), time.now())) on store.db?
+  Ok(options.is_some(found))
+end
+
+## Puts a value under a key, in the place of what was there. It stays until it is removed.
+pub fn put[K, V](store: Store[K, V], key: K, value: V) Result[Void, String] do
+  write(store, key, value, None)
+end
+
+## The same for a value that is gone after so many milliseconds, like a session.
+pub fn put_for[K, V](store: Store[K, V], key: K, value: V, milliseconds: Int) Result[Void, String] do
+  # What is over is of no use to anybody, and this is when more of it comes.
+  call Run("delete from _kv where expires <= ?", time.now()) on store.db?
+  write(store, key, value, Some(time.now() + milliseconds))
+end
+
+## Removes what is under a key, if there is something.
+pub fn remove[K, V](store: Store[K, V], key: K) Result[Void, String] do
+  call Run("delete from _kv where store = ? and key = ?", (store.name, write_key(key))) on store.db?
+  Ok()
+end
+
+## Changes the value under a key in one step, and gives the new one. Nobody else can change it
+## between reading and writing: `kv.update(visits, page, n -> options.unwrap_or(n, 0) + 1)`. How
+## long it stays there does not change.
+pub fn update[K, V](store: Store[K, V], key: K, change: fn(Option[V]) V) Result[V, String] do
+  sqlite.transaction(store.db, tx -> do
+    here = within(store, tx)
+    old = get(here, key)?
+    new = change(old)
+    match old do
+      Some(_) -> do
+        call Run("update _kv set value = ? where store = ? and key = ?", (json.write(new), store.name, write_key(key))) on tx?
+        Ok(new)
+      end
+      None -> do
+        put(here, key, new)?
+        Ok(new)
+      end
+    end
+  end)
+end
+
+## All keys with their values, in the order of the keys.
+pub fn list[K, V](store: Store[K, V]) Result[List[(K, V)], String] do
+  rows(store, b"", b"\xff", -1)
+end
+
+## Those whose keys begin with these parts: `kv.list(carts, "ada")` for keys like `("ada", 1)`.
+pub fn list[K, V, P](store: Store[K, V], prefix: P) Result[List[(K, V)], String] do
+  start = write_key(prefix)
+  rows(store, start, start + b"\xff", -1)
+end
+
+## The next entries after a key, or the first ones after `None`, and at most so many. For what
+## is too much for one list.
+pub fn page[K, V](store: Store[K, V], after: Option[K], limit: Int) Result[List[(K, V)], String] do
+  match after do
+    # Nothing has a place between a key and the same with a 0 behind it.
+    Some(key) -> rows(store, write_key(key) + b"\0", b"\xff", limit)
+    None -> rows(store, b"", b"\xff", limit)
+  end
+end
+
+## How many values there are.
+pub fn length[K, V](store: Store[K, V]) Result[Int, String] do
+  found: Option[Int] = call First("select count(*) from _kv where store = ? and #{NOW}", (store.name, time.now())) on store.db?
+  Ok(options.unwrap_or(found, 0))
+end
+
+fn write[K, V](store: Store[K, V], key: K, value: V, expires: Option[Int]) Result[Void, String] do
+  call Run("insert or replace into _kv (store, key, value, expires) values (?, ?, ?, ?)", (store.name, write_key(key), json.write(value), expires)) on store.db?
+  Ok()
+end
+
+fn rows[K, V](store: Store[K, V], from: Bytes, to: Bytes, limit: Int) Result[List[(K, V)], String] do
+  found: List[(Bytes, String)] = call Query("select key, value from _kv where store = ? and key >= ? and key < ? and #{NOW} order by key limit ?", (store.name, from, to, time.now(), limit)) on store.db?
+  results.all(lists.map(found, row -> entry(store, row)))
+end
+
+fn entry[K, V](store: Store[K, V], row: (Bytes, String)) Result[(K, V), String] do
+  key: K = read_key(row[0]) |> results.map_err(why -> "store #{store.name}: #{why}")?
+  Ok((key, value_of(store, row[1])?))
+end
+
+fn value_of[K, V](store: Store[K, V], text: String) Result[V, String] do
+  json.read(text) |> results.map_err(why -> "store #{store.name}: a value does not fit its type: #{why}")
+end

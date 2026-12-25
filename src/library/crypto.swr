@@ -1,0 +1,44 @@
+# Hashes, passwords, tokens and secrets. What goes in and comes out are `Bytes`, and
+# `bytes.to_hex` or `bytes.to_base64` make a text of them.
+#
+#   stored = crypto.hash_password("correct horse")
+#   crypto.is_password("correct horse", stored)     # true
+#   session = crypto.token()
+#
+# Passwords only ever go through `hash_password`: a plain hash of one is found out in no time.
+
+## The SHA-256 of some data: 32 bytes that are always the same for the same data.
+pub extern fn sha256(data: Bytes) Bytes
+
+## The SHA-512 of some data, which has 64 bytes.
+pub extern fn sha512(data: Bytes) Bytes
+
+## A code that only those can make who have the key: HMAC with SHA-256. It proves that data
+## comes from one of them, as with webhooks and signed cookies.
+pub extern fn hmac(key: Bytes, data: Bytes) Bytes
+
+## Whether a code is the right one for this key and data.
+pub extern fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool
+
+## Whether two secrets are the same. It takes as long for a wrong one, wherever the first
+## difference is, so nobody can guess it bit by bit.
+pub extern fn is_same(one: Bytes, other: Bytes) Bool
+
+## What to store instead of a password. It is another text every time, and slow on purpose:
+## about a tenth of a second, in which the other actors go on.
+pub extern fn hash_password(password: String) String
+
+## Whether a password is the one that `hash_password` made this text of.
+pub extern fn is_password(password: String, hash: String) Bool
+
+## A text that nobody can guess, for sessions, links and API keys. It can stand in an address.
+pub extern fn token() String
+
+## A key by chance for `seal` and `hmac`, with 32 bytes.
+pub fn new_key() Bytes, do: random.bytes(32)
+
+## Encrypts data, so only those can read it who have the key. The key has 32 bytes.
+pub extern fn seal(key: Bytes, data: Bytes) Result[Bytes, String]
+
+## Decrypts what `seal` made. An `Err` if the key is another one, or anybody changed the data.
+pub extern fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]

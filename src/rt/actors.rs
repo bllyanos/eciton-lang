@@ -1093,7 +1093,7 @@ pub fn with_file<T: Send + 'static>(i: i64, is_large: bool, f: impl FnOnce() -> 
 }
 
 /// Does something that takes long in a thread of its own, so the other actors go on.
-fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
+pub fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
     handed_in(what, |give| {
         std::thread::spawn(move || give(f()));
     })

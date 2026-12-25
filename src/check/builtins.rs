@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "bytes" "files" "http" "io" "json" "lists" "log" "maps" "math" "options" "random" "reflection" "results" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "bytes" "crypto" "files" "http" "io" "jobs" "json" "kv" "lists" "log" "maps" "math" "options" "random" "reflection" "results" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -35,7 +35,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
-        ("random" | "reflection" | "system" | "args", _) => syntax::keep(format!("{module}_{name}")),
+        ("crypto" | "kv" | "random" | "reflection" | "system" | "args", _) => syntax::keep(format!("{module}_{name}")),
         ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
         ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",
@@ -386,6 +386,29 @@ impl Checker {
         });
     }
 
+    /// What `kv` keeps, once it is known: `Store[K, V]`.
+    pub fn needs_a_store(&mut self, loc: Loc, store: Ty) {
+        let [key, value] = store.now().args[..] else { return };
+        self.needs_a_type(loc, value, false);
+        self.later(move |c| {
+            // Then the mistake is that nothing says which type it has, and that is told already.
+            if key.is(Head::Unit) { return }
+            if let Some(part) = no_key(key) { c.report(loc, format!("{part} cannot be in a key: texts, whole numbers, Bool, Bytes and tuples of them can")); }
+        });
+    }
+
+    /// A prefix has the types of the first parts of the keys.
+    pub fn needs_a_prefix(&mut self, loc: Loc, store: Ty, prefix: Ty) {
+        self.later(move |c| {
+            let [key, _] = store.now().args[..] else { return };
+            let (mut parts, mut first) = (vec![], vec![]);
+            key_parts(key, &mut parts);
+            key_parts(prefix, &mut first);
+            if parts.iter().chain(&first).any(|t| t.is_silent()) { return }
+            if first.len() > parts.len() || !first.iter().zip(&parts).all(|(a, b)| same_type(*a, *b)) { c.report(loc, format!("the keys of this store are {key}, and none begins with {prefix}")); }
+        });
+    }
+
     fn needs(&mut self, name: Str, t: Ty, ability: Ability, loc: Loc) {
         self.later(move |c| {
             if t.can(ability) { return }
@@ -414,6 +437,21 @@ pub fn no_data(t: Ty, has_bytes: bool, seen: &mut Vec<Ref<TypeDef>>) -> Option<T
         _ => {}
     }
     t.args.iter().find_map(|a| no_data(a, has_bytes, seen))
+}
+
+fn no_key(t: Ty) -> Option<Ty> {
+    let t = t.now();
+    match t.head {
+        Head::Text | Head::Bytes | Head::Bool | Head::Param(_) | Head::Invalid | Head::Open => None,
+        Head::Tuple => t.args.iter().find_map(|a| no_key(*a)),
+        Head::Def(def) if def.is_new() => def.shapes.all().first().and_then(|s| no_key(s.fields[0].ty)),
+        _ => (!t.is_whole()).then_some(t),
+    }
+}
+
+fn key_parts(t: Ty, out: &mut Vec<Ty>) {
+    let t = t.now();
+    if t.head == Head::Tuple { t.args.iter().for_each(|a| key_parts(*a, out)) } else { out.push(t.fix()) }
 }
 
 fn is_key(t: Ty) -> bool {

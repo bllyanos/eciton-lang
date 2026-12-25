@@ -1,0 +1,264 @@
+# Work for later that does not get lost: jobs stand in a database of `sqlite` until they are
+# done, also if the program ends in between.
+#
+#   emails: Queue[Email] = jobs.queue(db, "emails")?
+#   jobs.add(emails, Email(to: "ada@example.com", text: "Welcome"))?
+#
+# A `Worker` does them, and stands in a supervisor:
+#
+#   child jobs.Worker(jobs.work(emails, send), 4) as workers("emails")
+#
+# A job that gives an `Err` or crashes is tried again: after a second, two, four and so on, at
+# most an hour. After 10 times it is left alone, and `jobs.failed` shows it. If the whole
+# program ends in the middle of a job, it is done again half a minute later. So a job can
+# happen twice, and has to be made for that.
+
+import json
+import lists
+import log
+import maps
+import options
+import results
+import sqlite
+import strings
+import tasks
+import time
+
+## Jobs of one kind, each an `A`.
+pub struct Queue[A] do
+  db: Address[Database]
+  name: String
+end
+
+## A job that was tried too often, and why it did not work the last time.
+pub struct Failed[A] do
+  id: Int
+  job: A
+  error: String
+end
+
+## Which jobs a `Worker` does, and how. `jobs.work` makes it.
+pub struct Work do
+  db: Address[Database]
+  name: String
+  run: fn(String) Result[Void, String]
+end
+
+struct Taken do
+  id: Int
+  job: String
+  tries: Int
+  planned: Int
+  every: Option[Int]
+end
+
+MOST_TRIES = 10
+# So often a worker looks for jobs, and says that it is still at the ones it has.
+LOOK = 250
+# So long nobody else takes a job that a worker has.
+HOLD = 30_000
+
+## The queue with this name in a database, which is made if there is none.
+pub fn queue[A](db: Address[Database], name: String) Result[Queue[A], String] do
+  call Run("""
+    create table if not exists _jobs (
+      id integer primary key, queue text not null, job text not null, planned integer not null, starts integer not null,
+      tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, unique (queue, name)
+    );
+    create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
+    """) on db?
+  Ok(Queue(db:, name:))
+end
+
+## The same queue as a part of a transaction: `jobs.within(emails, tx)`. A job that is added to
+## it only exists if everything else in the transaction does.
+pub fn within[A](queue: Queue[A], tx: Address[Database]) Queue[A], do: Queue(db: tx, name: queue.name)
+
+## Adds a job to do as soon as possible.
+pub fn add[A](queue: Queue[A], job: A) Result[Void, String], do: add_at(queue, job, time.now())
+
+## Adds a job to do after so many milliseconds.
+pub fn add_in[A](queue: Queue[A], job: A, milliseconds: Int) Result[Void, String] do
+  add_at(queue, job, time.now() + milliseconds)
+end
+
+## Adds a job to do at a moment, as `time.now()` and `time.moment` give it.
+pub fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String] do
+  call Run("insert into _jobs (queue, job, planned, starts) values (?, ?, ?, ?)", (queue.name, json.write(job), moment, moment)) on queue.db?
+  Ok()
+end
+
+## Does a job again and again, with so many milliseconds between. It has a name, so it is there
+## only once however often the program starts. What was missed in the meantime is done once.
+pub fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void, String] do
+  if every < 1 do
+    return Err("a job cannot repeat every #{every} ms")
+  end
+  call Run("""
+    insert into _jobs (queue, name, every, job, planned, starts) values (?1, ?2, ?3, ?4, ?5, ?5)
+    on conflict (queue, name) do update set
+      planned = case when every = excluded.every then planned else excluded.planned end,
+      starts = case when every = excluded.every then starts else excluded.starts end,
+      every = excluded.every, job = excluded.job
+    """, (queue.name, name, every, json.write(job), time.now())) on queue.db?
+  Ok()
+end
+
+## Takes away a job that `repeat` added.
+pub fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String] do
+  call Run("delete from _jobs where queue = ? and name = ?", (queue.name, name)) on queue.db?
+  Ok()
+end
+
+## How many jobs wait or are being done.
+pub fn length[A](queue: Queue[A]) Result[Int, String] do
+  found: Option[Int] = call First("select count(*) from _jobs where queue = ? and has_failed = 0", queue.name) on queue.db?
+  Ok(options.unwrap_or(found, 0))
+end
+
+## The jobs that were tried too often, the latest first, and at most 1,000.
+pub fn failed[A](queue: Queue[A]) Result[List[Failed[A]], String] do
+  found: List[(Int, String, String)] = call Query("select id, job, error from _jobs where queue = ? and has_failed = 1 order by id desc limit 1000", queue.name) on queue.db?
+  results.all(lists.map(found, row -> do
+    job: A = json.read(row[1]) |> results.map_err(why -> "job #{row[0]} does not fit its type: #{why}")?
+    Ok(Failed(id: row[0], job:, error: row[2]))
+  end))
+end
+
+## Tries a job again that failed, as if it were new.
+pub fn retry[A](queue: Queue[A], id: Int) Result[Void, String] do
+  call Run("update _jobs set has_failed = 0, tries = 0, starts = ? where queue = ? and id = ? and has_failed = 1", (time.now(), queue.name, id)) on queue.db?
+  Ok()
+end
+
+## Forgets a job that failed.
+pub fn drop[A](queue: Queue[A], id: Int) Result[Void, String] do
+  call Run("delete from _jobs where queue = ? and id = ? and has_failed = 1", (queue.name, id)) on queue.db?
+  Ok()
+end
+
+## What a `Worker` needs: the queue, and a function that does a job.
+pub fn work[A](queue: Queue[A], run: fn(A) Result[Void, String]) Work do
+  Work(db: queue.db, name: queue.name, run: text -> do
+    job: A = json.read(text) |> results.map_err(why -> "the job does not fit its type: #{why}")?
+    run(job)
+  end)
+end
+
+## Does the jobs of a queue, at most so many at once and each in an actor of its own. Several
+## workers, also in other programs, can share a queue.
+pub server Worker(work: Work, at_once: Int) do
+  state running: List[Int] = begin(self)
+
+  on Look() do
+    cast Look on self after LOOK
+    hold(work, running)
+    next with (running: running + fill(self, work, at_once - lists.length(running)))
+  end
+
+  on Done(taken: Taken, found: Result[Void, String]) do
+    report(work, taken, finish(work, taken, found))
+    left = lists.filter(running, id -> id != taken.id)
+    next with (running: left + fill(self, work, at_once - lists.length(left)))
+  end
+end
+
+fn begin(me: Address[Worker]) List[Int] do
+  cast Look on me
+  []
+end
+
+# The jobs stay ours for as long as we work on them.
+fn hold(work: Work, running: List[Int]) do
+  for id in running do
+    held = call Run("update _jobs set starts = ? where id = ? and starts < ?", (time.now() + HOLD, id, time.now() + HOLD / 2)) on work.db
+    report_problem(work, held)
+  end
+end
+
+fn fill(worker: Address[Worker], work: Work, count: Int) List[Int] do
+  if count < 1 do
+    return []
+  end
+  now = time.now()
+  found: Result[List[Taken], String] = call Query("""
+    update _jobs set starts = ?, tries = tries + 1
+    where id in (select id from _jobs where queue = ? and has_failed = 0 and starts <= ? order by starts, id limit ?)
+    returning id, job, tries, planned, every
+    """, (now + HOLD, work.name, now, count)) on work.db
+  match found do
+    Ok(all) -> do
+      for taken in all do
+        spawn attempt(worker, work, taken)
+      end
+      lists.map(all, taken -> taken.id)
+    end
+    Err(reason) -> do
+      log.error("cannot look for jobs", {"queue": work.name, "reason": reason})
+      []
+    end
+  end
+end
+
+# In a task, so a crash is only an `Err`.
+fn attempt(worker: Address[Worker], work: Work, taken: Taken) do
+  link worker
+  # Only a job during which the program itself ended every time gets here so often.
+  done = if taken.tries > MOST_TRIES do Err("the program always ended in the middle of it") else outcome(work.run, taken.job) end
+  cast Done(taken, done) on worker
+end
+
+fn outcome(run: fn(String) Result[Void, String], job: String) Result[Void, String] do
+  match tasks.await(tasks.async(() -> run(job)), time.infinity) do
+    Ok(found) -> found
+    Err(reason) -> Err(reason)
+  end
+end
+
+fn finish(work: Work, taken: Taken, found: Result[Void, String]) Result[Int, String] do
+  now = time.now()
+  match (found, taken.every) do
+    (Ok(), None) -> call Run("delete from _jobs where id = ?", taken.id) on work.db
+    (Ok(), Some(every)) -> plan(work, taken, every, None)
+    (Err(reason), Some(every)) when taken.tries >= MOST_TRIES -> plan(work, taken, every, Some(reason))
+    (Err(reason), None) when taken.tries >= MOST_TRIES -> do
+      log.error("job failed", {"queue": work.name, "job": strings.from(taken.id), "reason": reason})
+      call Run("update _jobs set has_failed = 1, error = ? where id = ?", (reason, taken.id)) on work.db
+    end
+    (Err(reason), _) -> do
+      log.warn("job has to be tried again", {"queue": work.name, "job": strings.from(taken.id), "reason": reason})
+      call Run("update _jobs set starts = ?, error = ? where id = ?", (now + pause(taken.tries), reason, taken.id)) on work.db
+    end
+  end
+end
+
+# The next time after now, counted from the first, so the hour of a daily job stays the same.
+fn plan(work: Work, taken: Taken, every: Int, error: Option[String]) Result[Int, String] do
+  late = time.now() - taken.planned
+  at = taken.planned + (late / every + 1) * every
+  call Run("update _jobs set planned = ?, starts = ?, tries = 0, error = ? where id = ?", (at, at, error, taken.id)) on work.db
+end
+
+fn pause(tries: Int) Int, do: if tries > 12 do 3_600_000 else math.min(3_600_000, 1000 * power(tries - 1)) end
+
+fn power(n: Int) Int, do: if n < 1 do 1 else 2 * power(n - 1) end
+
+fn report(work: Work, taken: Taken, done: Result[Int, String]) do
+  match done do
+    Ok(_) -> None
+    Err(reason) -> do
+      log.error("cannot write down how a job went", {"queue": work.name, "job": strings.from(taken.id), "reason": reason})
+      None
+    end
+  end
+end
+
+fn report_problem(work: Work, done: Result[Int, String]) do
+  match done do
+    Ok(_) -> None
+    Err(reason) -> do
+      log.error("cannot hold a job", {"queue": work.name, "reason": reason})
+      None
+    end
+  end
+end

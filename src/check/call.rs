@@ -110,6 +110,14 @@ impl Checker {
                 self.needs_a_type(loc, ty.now().args[0], false);
                 self.has_fields(loc, ty.now().args[0]);
             }
+            if within.is_library && within.name == "jobs" && name == "queue" { self.needs_a_type(loc, ty.now().args[0].now().args[0], false) }
+            if within.is_library && within.name == "kv" {
+                match (name, &args[..]) {
+                    ("store", _) => self.needs_a_store(loc, ty.now().args[0]),
+                    ("list", [store, prefix]) => self.needs_a_prefix(prefix.loc, store.ty, prefix.ty),
+                    _ => {}
+                }
+            }
             if name == "json" && within.is_library && within.name == "validations" { self.needs_a_type(loc, ty.now().args[0], false) }
             let Some(name) = f.in_rust else { return Expr { loc, ty, kind: Kind::Call(f, types, args) } };
             if args.iter().any(|a| a.ty.is(Head::Invalid)) { return self.nothing(loc) }

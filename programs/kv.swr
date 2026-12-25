@@ -1,0 +1,86 @@
+# Values that stay on the disk under a key.
+
+import io
+import kv
+import lists
+import options
+import results
+import sqlite
+import tasks
+import time
+
+struct Cart do
+  items: List[String]
+  is_paid: Bool = false
+end
+
+fn main() do
+  match shop() do
+    Ok() -> io.print("done")
+    Err(why) -> io.print("problem:", why)
+  end
+end
+
+fn shop() Result[Void, String] do
+  db = sqlite.open(":memory:")?
+  carts: Store[(String, Int), Cart] = kv.store(db, "carts")?
+  kv.put(carts, ("bob", 1), Cart(items: ["tea"]))?
+  kv.put(carts, ("ada", 10), Cart(items: ["cup"]))?
+  kv.put(carts, ("ada", 9), Cart(items: []))?
+  kv.put(carts, ("ada\0", -1), Cart(items: ["odd"]))?
+
+  # By parts: 9 comes before 10, and other people are not in the list.
+  io.print(kv.list(carts, "ada")? |> lists.map(row -> row[0]))
+  io.print(kv.list(carts)? |> lists.map(row -> row[0]))
+  io.inspect(kv.get(carts, ("ada", 10))?)
+  io.inspect(kv.get(carts, ("eve", 1))?)
+  io.print(kv.has_key(carts, ("bob", 1))?, kv.length(carts)?)
+  kv.remove(carts, ("bob", 1))?
+  io.print(kv.has_key(carts, ("bob", 1))?, kv.length(carts)?)
+
+  first = lists.map(kv.page(carts, None, 1)?, row -> row[0])
+  io.print(first, kv.page(carts, lists.get(first, 0), 1)? |> lists.map(row -> row[0]))
+
+  counts(db)?
+  sessions(db)?
+  together(db)
+end
+
+# Many at once, and none gets lost.
+fn counts(db: Address[Database]) Result[Void, String] do
+  visits: Store[String, Int] = kv.store(db, "visits")?
+  add = page -> kv.update(visits, page, n -> options.unwrap_or(n, 0) + 1)
+  done = (1..20) |> tasks.map(_ -> add("/home"))?
+  io.print(lists.length(done), kv.get(visits, "/home")?)
+  Ok()
+end
+
+fn sessions(db: Address[Database]) Result[Void, String] do
+  sessions: Store[String, String] = kv.store(db, "sessions")?
+  kv.put_for(sessions, "a", "ada", 30)?
+  kv.put_for(sessions, "b", "bob", 60_000)?
+  io.print(kv.get(sessions, "a")?, kv.length(sessions)?)
+  time.sleep(40)
+  io.print(kv.get(sessions, "a")?, kv.length(sessions)?)
+  Ok()
+end
+
+# Both change, or nothing does.
+fn together(db: Address[Database]) Result[Void, String] do
+  money: Store[String, Int] = kv.store(db, "money")?
+  kv.put(money, "ada", 10)?
+  move = amount -> sqlite.transaction(db, tx -> do
+    here = kv.within(money, tx)
+    left = kv.update(here, "ada", n -> options.unwrap_or(n, 0) - amount)?
+    kv.update(here, "bob", n -> options.unwrap_or(n, 0) + amount)?
+    if left < 0 do Err("too little money") else Ok(left) end
+  end)
+  io.print(move(7), move(7), kv.list(money)?)
+
+  # Another program thought that these are texts.
+  wrong: Store[String, Bool] = kv.store(db, "money")?
+  io.print(kv.get(wrong, "ada"))
+  odd: Store[Int, Int] = kv.store(db, "money")?
+  io.print(results.is_err(kv.list(odd)))
+  Ok()
+end

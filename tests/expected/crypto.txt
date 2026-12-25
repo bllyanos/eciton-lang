@@ -1,0 +1,11 @@
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+64
+1219e9140633136943f2132544ca780d4a22868ba9e826fef912b3ef1f493261
+true false
+true false
+true false
+43 false
+true false
+Ok(b"meet me at noon") Err("this was not sealed with this key, or somebody changed it")
+Err("a key has 32 bytes, and this one has 5")
+--- errors

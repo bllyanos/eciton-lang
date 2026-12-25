@@ -1,0 +1,30 @@
+# Hashes, codes, passwords and secrets.
+
+import bytes
+import crypto
+import io
+import results
+import strings
+
+fn main() do
+  io.print(bytes.to_hex(crypto.sha256(b"abc")))
+  io.print(bytes.length(crypto.sha512(b"abc")))
+
+  # Somebody sends an order, and proves that they know the key.
+  key = strings.bytes("a key both sides know")
+  code = crypto.hmac(key, b"order 7")
+  io.print(bytes.to_hex(code))
+  io.print(crypto.is_hmac(key, b"order 7", code), crypto.is_hmac(key, b"order 8", code))
+
+  stored = crypto.hash_password("correct horse")
+  io.print(strings.starts_with(stored, "$pbkdf2-sha256$"), stored == crypto.hash_password("correct horse"))
+  io.print(crypto.is_password("correct horse", stored), crypto.is_password("battery staple", stored))
+
+  io.print(strings.length(crypto.token()), crypto.token() == crypto.token())
+  io.print(crypto.is_same(b"one", b"one"), crypto.is_same(b"one", b"two"))
+
+  secret = crypto.new_key()
+  sealed = results.unwrap(crypto.seal(secret, b"meet me at noon"))
+  io.print(crypto.open(secret, sealed), crypto.open(crypto.new_key(), sealed))
+  io.print(crypto.seal(b"short", b""))
+end

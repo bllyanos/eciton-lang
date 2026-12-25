@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, client, data, database, http, json, list, log, map, net, rules, system, table, text, websocket, world, yaml};
+use crate::rt::{bytes, client, crypto, data, database, http, json, key, list, log, map, net, rules, system, table, text, websocket, world, yaml};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -669,6 +669,30 @@ library! {
     "log_warn_plain" (message, module, _, _, _) { logged(log::Level::Warn, message, None, module) }
     "log_error" (v, message, module, _, t) { logged(log::Level::Error, message, Some((v, t)), module) }
     "log_error_plain" (message, module, _, _, _) { logged(log::Level::Error, message, None, module) }
+
+    "crypto_sha256" (data, _, _, _, _) { bytes::make(&crypto::sha256(bytes::data(data))) }
+    "crypto_sha512" (data, _, _, _, _) { bytes::make(&crypto::sha512(bytes::data(data))) }
+    "crypto_hmac" (key, data, _, _, _) { bytes::make(&crypto::hmac(bytes::data(key), bytes::data(data))) }
+    "crypto_is_hmac" (key, data, code, _, _) { crypto::is_hmac(bytes::data(key), bytes::data(data), bytes::data(code)) as i64 }
+    "crypto_is_same" (a, b, _, _, _) { crypto::is_same(bytes::data(a), bytes::data(b)) as i64 }
+    "crypto_hash_password" (password, _, _, _, _) {
+        let password = text::str(password).to_string();
+        text::make(&actors::elsewhere("a hash", move || crypto::hash_password(&password)))
+    }
+    "crypto_is_password" (password, hash, _, _, _) {
+        let (password, hash) = (text::str(password).to_string(), text::str(hash).to_string());
+        actors::elsewhere("a hash", move || crypto::is_password(&password, &hash)) as i64
+    }
+    "crypto_token" (_, _, _, _, _) { text::make(&crypto::token()) }
+    "crypto_seal" (key, data, _, r, _) { result(crypto::seal(bytes::data(key), bytes::data(data)).map(|b| bytes::make(&b)), r) }
+    "crypto_open" (key, data, _, r, _) { result(crypto::open(bytes::data(key), bytes::data(data)).map(|b| bytes::make(&b)), r) }
+
+    "kv_write_key" (key, _, _, _, t) {
+        let mut out = vec![];
+        key::write(key, t as usize, &mut out);
+        bytes::make(&out)
+    }
+    "kv_read_key" (data, _, _, r, _) { result(key::read(bytes::data(data), shapes(r as usize)[0].fields[0].1).ok_or("a key does not fit its type".into()), r) }
 
     "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t)) }
     "json_read" (s, _, _, r, _) { parsed(s, r, |s, t| data::fit(&json::parse_exactly(s).map_err(|e| e.shown(s))?, t, data::JSON)) }

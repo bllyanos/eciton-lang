@@ -1,0 +1,15 @@
+[("ada", 9), ("ada", 10)]
+[("ada", 9), ("ada", 10), ("ada\u0000", -1), ("bob", 1)]
+Some(Cart(items: ["cup"], is_paid: false))
+None
+true 4
+false 3
+[("ada", 9)] [("ada", 10)]
+20 Some(20)
+Some("ada") 2
+None 1
+Ok(3) Err("too little money") [("ada", 3), ("bob", 7)]
+Err("store money: a value does not fit its type: expected true or false, got 3")
+true
+done
+--- errors

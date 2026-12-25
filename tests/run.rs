@@ -42,6 +42,9 @@ programs! {
     values "programs/values.swr" 0
     data_types "programs/data_types.swr" 0
     tuples "programs/tuples.swr" 0
+    crypto "programs/crypto.swr" 0
+    kv "programs/kv.swr" 0
+    jobs "programs/jobs.swr" 0
     control_flow "programs/control_flow.swr" 0
     user_service "programs/user_service.swr" 0
     crashes "programs/crashes.swr" 0
@@ -171,6 +174,72 @@ fn sends_logs_to_a_collector() {
     assert_eq!(first, second);
     assert!(first.0.starts_with("POST /v1/logs HTTP/1.1\r\n") && first.0.contains("\r\nx-key: a b\r\n"), "{}", first.0);
     assert!(first.1.matches("\"severityNumber\"").count() == 6 && first.1.contains("{\"key\":\"service.name\",\"value\":{\"stringValue\":\"logs\"}}"), "{}", first.1);
+}
+
+/// A job in which the program ended is done by the next one, and one that crashes is tried again.
+#[test]
+fn keeps_jobs() {
+    let code = r#"
+import io
+import jobs
+import kv
+import options
+import sqlite
+import system
+import time
+
+supervisor App(work: Work) do
+  restart one
+  child jobs.Worker(work, 1)
+end
+
+fn main() do
+  io.print(start())
+end
+
+fn start() Result[Void, String] do
+  is_first = system.args()[1] == "first"
+  db = sqlite.open(system.args()[0])?
+  queue: Queue[String] = jobs.queue(db, "q")?
+  counts: Store[String, Int] = kv.store(db, "counts")?
+  if is_first do
+    jobs.add(queue, "a")?
+  else
+    # As if half a minute had gone by.
+    call Run("update _jobs set starts = 0") on db?
+  end
+  spawn App(jobs.work(queue, job -> do
+    io.print("begin", job)
+    if is_first do time.sleep(time.infinity) end
+    if kv.update(counts, job, n -> options.unwrap_or(n, 0) + 1)? < 2 do panic("not yet") end
+    Ok()
+  end))
+  wait(queue)
+end
+
+fn wait(queue: Queue[String]) Result[Void, String] do
+  if jobs.length(queue)? == 0 do return Ok() end
+  time.sleep(20)
+  wait(queue)
+end
+"#;
+    use std::io::{BufRead, BufReader};
+    let folder = std::env::temp_dir().join(format!("swarm-run-{}-jobs", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (file, db) = (folder.join("jobs.swr"), folder.join("jobs.db"));
+    std::fs::write(&file, code).unwrap();
+    let start = |mode: &str| { let mut c = Command::new(env!("CARGO_BIN_EXE_swarm")); c.arg("run").args([&file, &db]).arg(mode).env_remove("LOG_FORMAT").env_remove("LOG_LEVEL"); c };
+    let mut child = start("first").stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(line, "begin a\n");
+    let out = start("again").output().unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "begin a\nbegin a\nOk()\n", "{err}");
+    assert!(err.contains("warn  job has to be tried again queue=q job=1 reason=\"a task crashed: not yet"), "{err}");
 }
 
 #[test]

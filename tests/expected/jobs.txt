@@ -1,0 +1,6 @@
+Err("changed my mind") 1
+["hello ada"]
+["hello ada", "hello now", "hello later"]
+1
+true true []
+--- errors

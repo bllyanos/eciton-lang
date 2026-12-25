@@ -1,0 +1,96 @@
+# Work for later that does not get lost, with a worker that does it.
+
+import actors
+import io
+import jobs
+import lists
+import sqlite
+import system
+import time
+
+type Task =
+  | Greet(name: String)
+  | Count
+
+server Memory() do
+  state seen: List[String] = []
+
+  on Add(line: String) Int do
+    reply lists.length(seen) + 1 with (seen: lists.append(seen, line))
+  end
+
+  on All() List[String], do: seen
+end
+
+registry memories: Memory
+registry workers: Worker
+
+fn run(task: Task) Result[Void, String] do
+  memory = memories("only")
+  match task do
+    Greet(name) -> do
+      _ = call Add("hello #{name}") on memory
+      Ok()
+    end
+    Count -> do
+      _ = call Add("tick") on memory
+      Ok()
+    end
+  end
+end
+
+supervisor App(work: Work) do
+  restart one
+  child Memory() as memories("only")
+  child jobs.Worker(work, 2) as workers("tasks")
+end
+
+fn main() do
+  match start() do
+    Ok() -> None
+    Err(why) -> do
+      io.print("problem:", why)
+      system.exit(1)
+    end
+  end
+end
+
+fn start() Result[Void, String] do
+  db = sqlite.open(":memory:")?
+  queue: Queue[Task] = jobs.queue(db, "tasks")?
+  jobs.add(queue, Greet("ada"))?
+  # What is taken back leaves no job behind.
+  gone: Result[Void, String] = sqlite.transaction(db, tx -> do
+    jobs.add(jobs.within(queue, tx), Greet("nobody"))?
+    Err("changed my mind")
+  end)
+  io.print(gone, jobs.length(queue)?)
+
+  spawn App(jobs.work(queue, run))
+  wait(queue)?
+  io.print(call All on memories("only"))
+
+  jobs.add_in(queue, Greet("later"), 300)?
+  jobs.add(queue, Greet("now"))?
+  wait(queue)?
+  io.print(call All on memories("only"))
+
+  # Every 100 ms, and there only once.
+  jobs.repeat(queue, "ticks", 100, Count)?
+  jobs.repeat(queue, "ticks", 100, Count)?
+  io.print(jobs.length(queue)?)
+  time.sleep(900)
+  jobs.stop_repeating(queue, "ticks")?
+  ticks = call All on memories("only") |> lists.filter(line -> line == "tick")
+  io.print(lists.length(ticks) >= 2, lists.length(ticks) <= 10, jobs.failed(queue)?)
+  Ok()
+end
+
+fn wait(queue: Queue[Task]) Result[Void, String] do
+  if jobs.length(queue)? > 0 do
+    time.sleep(20)
+    wait(queue)
+  else
+    Ok()
+  end
+end

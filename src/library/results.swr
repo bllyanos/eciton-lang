@@ -29,3 +29,13 @@ pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
 pub fn map_err(Ok(value), _), do: Ok(value)
 pub fn map_err(Err(error), f), do: Err(f(error))
+
+## All values if every one is an `Ok`, or else the first `Err`.
+pub fn all[A, B](list: List[Result[A, B]]) Result[List[A], B], do: gather(list, 0, [])
+
+fn gather[A, B](list: List[Result[A, B]], at: Int, found: List[A]) Result[List[A], B] do
+  match lists.get(list, at) do
+    Some(one) -> gather(list, at + 1, lists.append(found, one?))
+    None -> Ok(found)
+  end
+end

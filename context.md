@@ -50,6 +50,7 @@ It uses all cores.
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is in `bench`
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] `bench/languages/run.py`, with 2 cores and 1 GB each: about as fast as Go (1.4 times at a JSON echo), 2.6 to 3 times as fast as Elixir with Bandit at HTTP (1.6 times at a JSON echo) and 2.1 to 2.6 times at WebSockets. axum does 1.6 to 2.5 times as much HTTP, and 1.2 to 1.4 times as many echoes with small buffers. WebSockets held: axum with small buffers 120,000, swarm 100,000, Bandit 30,000 to 50,000, Go 40,000, axum as it comes less than 10,000
+- [x] Starts, ends, monitors, tasks and connections no longer stop the other threads: with 4 threads 2.7 million starts and ends a second and not 0.5 (`bench/starts.swr`). The table of actors no longer grows with all that ever were
 - [x] A queue for each thread, which others help with, and a lock for each actor, instead of one for all. `bench/cores/run.py` compares versions, and `tests/stress.py` looks for mistakes that are rare
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
@@ -117,7 +118,7 @@ To choose from:
 ## Known limits
 
 - One server that very many others ask at once gets slower with many threads: with 32 of them that do nothing else, 1 to 4 threads do about 2 million calls a second, and 8 threads 0.9 million. It goes to where its messages come from, and so moves between cores.
-- A start and an end of an actor still need the world for themselves for a moment, so a program that mostly starts actors gains less from more cores.
+- A start with a name or under a supervisor, a link and a crash still need the world for themselves for a moment. A program that mostly does those gains little from more cores.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
 - The name of a host is looked up without a limit of time, so `timeout` can come a few seconds late.
@@ -130,7 +131,8 @@ To choose from:
 - **Own scheduler**, preemptive, so one busy actor cannot stop the others.
 - **Whoever has nothing to do waits for news about connections**, instead of a thread that only does that and hands everything on. The system tells each change once (`EPOLLET`), so what is known about a connection is forgotten before somebody tries to read or write, and never after.
 - **What is begun gets done first.** News about connections waits until no actor is ready, at most 0.2 ms, so a server with 1,000 connections works on few at a time, whose memory is still in the cache.
-- **Two ways to the world: `shared` and `locked`.** What happens all the time is done by all threads at once, with a small lock for each actor and each connection (`grip`). What changes who is there, a start, an end or a name, has the world for itself, and that code stayed as simple as it was with one lock. `shared` only writes to memory of its own thread, so it costs the others nothing, and `locked` waits until nobody is in there.
+- **Two ways to the world: `shared` and `locked`.** What happens all the time is done by all threads at once, with a small lock for each actor and each connection (`grip`). That includes most starts and ends. What concerns several actors at once, like names, supervisors, links and crashes, has the world for itself, and that code stayed as simple as it was with one lock. `locked` waits until nobody is in `shared`.
+- **What goes away stays in memory until nobody can be looking at it** (`Graves`). Whoever is in `shared` may have found an actor just before it went. Every thread counts how often it goes in and out of there, so once all of them were outside, the memory goes back. Nobody has to count who looks at what.
 - **An actor is ready where the one runs that woke it**, as the message is in that cache. Others take half of a queue only if more than 20 µs of work waits there (`WORTH`), or its thread is busy with one turn for 50 µs (`LONG`). Time that went into waiting for a lock does not count as work, or helpers would call for more helpers. Before, a limit on how many actors run at once did that (`LOCKING`), and is gone.
 - **Ends that take others along wait until nobody runs**, so an actor is never stopped in the middle of something. That is at most one turn away.
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.

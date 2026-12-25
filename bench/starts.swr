@@ -1,0 +1,77 @@
+# How many actors start, do one thing and end in a second, with more and more threads:
+#   swarm run --threads=4 bench/starts.swr
+
+import io
+import lists
+import tasks
+import time
+
+server Once do
+  on Double(x: Int) Int, do: x * 2
+  on Close(), do: stop
+end
+
+fn servers(left: Int) Int do
+  if left == 0 do 0 else
+    one = spawn Once()
+    _ = call Double(left) on one
+    cast Close on one
+    servers(left - 1)
+  end
+end
+
+# As a connection does for each request.
+server Boss(all: Int) do
+  state left: Int = all
+
+  on Run() do
+    one = spawn Once()
+    monitor one
+    cast Close on one
+  end
+
+  on Down(_, _) do
+    if left > 1 do
+      one = spawn Once()
+      monitor one
+      cast Close on one
+    end
+    next with (left: left - 1)
+  end
+
+  on Left() Int, do: left
+end
+
+fn watched(all: Int) Int do
+  boss = spawn Boss(all)
+  cast Run on boss
+  wait_for(boss)
+end
+
+fn wait_for(boss: Address[Boss]) Int do
+  if call Left on boss == 0 do 0 else
+    time.sleep(1)
+    wait_for(boss)
+  end
+end
+
+fn awaited(left: Int) Int do
+  if left == 0 do 0 else
+    _ = tasks.await(tasks.async(() -> left), 60000)
+    awaited(left - 1)
+  end
+end
+
+fn run(name: String, total: Int, f: fn(Int) Int) do
+  start = time.ticks()
+  all = 1..32 |> lists.map(_ -> tasks.async(() -> f(total / 32)))
+  for t in all do _ = tasks.await(t, 60000) end
+  ms = time.ticks() - start
+  io.print(name, total / (ms + 1), "k/s", ms, "ms")
+end
+
+fn main() do
+  run("servers that answer once ", 320000, servers)
+  run("servers with a monitor   ", 320000, watched)
+  run("tasks                    ", 320000, awaited)
+end

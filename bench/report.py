@@ -187,7 +187,7 @@ def more_cores():
         last = of[case, version, threads[-1]]
         return f'<tr><td>{case}, {version}</td>' + ''.join(f'<td>{v:,.0f}</td>' for v in speeds) + f'<td class="{"good" if gain > 2 else "bad" if gain < 1 else ""}">{gain:.1f}</td><td>{last["cpu_us"]}</td><td>{last["p99_us"]}</td></tr>'
     return f'''<h2 id="cores">What more cores bring</h2>
-<p>Before and after every thread got a queue and every actor a lock of its own, instead of one lock for all. The client has other cores.</p>
+<p>With one lock for everything, then with a queue for every thread and a lock for every actor, and then with starts and ends that no longer stop the other threads. The client has other cores. Eight that cast to one server vary between 2 and 7 million with 4 threads, in every version.</p>
 <div class="wide"><table><tr><th>In a second, with threads:</th>{''.join(f'<th>{t}</th>' for t in threads)}<th>{threads[-1]} against 1</th><th>CPU µs each, with {threads[-1]}</th><th>p99 µs, with {threads[-1]}</th></tr>{''.join(row(c, v) for c in cases for v in versions)}</table></div>'''
 
 

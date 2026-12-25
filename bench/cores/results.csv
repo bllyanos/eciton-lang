@@ -1,49 +1,100 @@
 version,threads,case,per_s,p99_us,cpu_us
-before,1,"one server, 32 ask",2312000,,
-after,1,"one server, 32 ask",2116000,,
-before,2,"one server, 32 ask",1923000,,
-after,2,"one server, 32 ask",2162000,,
-before,4,"one server, 32 ask",1826000,,
-after,4,"one server, 32 ask",1877000,,
-before,1,"one server, 1 asks",2857000,,
-after,1,"one server, 1 asks",2702000,,
-before,2,"one server, 1 asks",2597000,,
-after,2,"one server, 1 asks",2666000,,
-before,4,"one server, 1 asks",2597000,,
-after,4,"one server, 1 asks",2564000,,
-before,1,"one server, 8 cast",7547000,,
-after,1,"one server, 8 cast",7547000,,
-before,2,"one server, 8 cast",6779000,,
-after,2,"one server, 8 cast",7272000,,
-before,4,"one server, 8 cast",6896000,,
-after,4,"one server, 8 cast",7142000,,
-before,1,32 pairs,2739000,,
-after,1,32 pairs,2531000,,
-before,2,32 pairs,2179000,,
-after,2,32 pairs,4597000,,
-before,4,32 pairs,1955000,,
-after,4,32 pairs,6557000,,
-before,1,"32 pairs, 5 us of work",121000,,
-after,1,"32 pairs, 5 us of work",117000,,
-before,2,"32 pairs, 5 us of work",228000,,
-after,2,"32 pairs, 5 us of work",232000,,
-before,4,"32 pairs, 5 us of work",439000,,
-after,4,"32 pairs, 5 us of work",456000,,
-before,1,"WebSocket, 100 connections",95752.0,1833.0,6.7
-after,1,"WebSocket, 100 connections",97380.0,1833.0,6.5
-before,2,"WebSocket, 100 connections",161556.0,1368.0,8.2
-after,2,"WebSocket, 100 connections",182772.0,1583.0,6.9
-before,4,"WebSocket, 100 connections",182897.0,1436.0,15.9
-after,4,"WebSocket, 100 connections",297812.0,1021.0,9.2
-before,1,"WebSocket, 1000 connections",74114.0,16469.0,9.3
-after,1,"WebSocket, 1000 connections",74903.0,17293.0,9.2
-before,2,"WebSocket, 1000 connections",113730.0,11704.0,13.0
-after,2,"WebSocket, 1000 connections",139683.0,14227.0,10.0
-before,4,"WebSocket, 1000 connections",176590.0,9171.0,17.2
-after,4,"WebSocket, 1000 connections",253293.0,7185.0,10.9
-before,1,"HTTP and JSON, 100 connections",50987.2,3113,15.0
-after,1,"HTTP and JSON, 100 connections",50324.6,3430,15.2
-before,2,"HTTP and JSON, 100 connections",85202.1,2060,18.4
-after,2,"HTTP and JSON, 100 connections",93720.1,2571,16.5
-before,4,"HTTP and JSON, 100 connections",118324.4,1670,27.3
-after,4,"HTTP and JSON, 100 connections",154837.7,2310,20.1
+one lock,1,"one server, 32 ask",2127000,,
+lock per actor,1,"one server, 32 ask",1951000,,
+free starts,1,"one server, 32 ask",1877000,,
+one lock,2,"one server, 32 ask",1702000,,
+lock per actor,2,"one server, 32 ask",1941000,,
+free starts,2,"one server, 32 ask",1895000,,
+one lock,4,"one server, 32 ask",1257000,,
+lock per actor,4,"one server, 32 ask",1709000,,
+free starts,4,"one server, 32 ask",1801000,,
+one lock,1,"one server, 1 asks",2564000,,
+lock per actor,1,"one server, 1 asks",2380000,,
+free starts,1,"one server, 1 asks",2352000,,
+one lock,2,"one server, 1 asks",2325000,,
+lock per actor,2,"one server, 1 asks",2380000,,
+free starts,2,"one server, 1 asks",2247000,,
+one lock,4,"one server, 1 asks",2247000,,
+lock per actor,4,"one server, 1 asks",2298000,,
+free starts,4,"one server, 1 asks",2247000,,
+one lock,1,"one server, 8 cast",6557000,,
+lock per actor,1,"one server, 8 cast",6557000,,
+free starts,1,"one server, 8 cast",6349000,,
+one lock,2,"one server, 8 cast",6060000,,
+lock per actor,2,"one server, 8 cast",6250000,,
+free starts,2,"one server, 8 cast",5970000,,
+one lock,4,"one server, 8 cast",5714000,,
+lock per actor,4,"one server, 8 cast",4444000,,
+free starts,4,"one server, 8 cast",2941000,,
+one lock,1,32 pairs,2484000,,
+lock per actor,1,32 pairs,2279000,,
+free starts,1,32 pairs,2266000,,
+one lock,2,32 pairs,1809000,,
+lock per actor,2,32 pairs,4166000,,
+free starts,2,32 pairs,3960000,,
+one lock,4,32 pairs,1013000,,
+lock per actor,4,32 pairs,7272000,,
+free starts,4,32 pairs,6400000,,
+one lock,1,"32 pairs, 5 us of work",115000,,
+lock per actor,1,"32 pairs, 5 us of work",112000,,
+free starts,1,"32 pairs, 5 us of work",114000,,
+one lock,2,"32 pairs, 5 us of work",218000,,
+lock per actor,2,"32 pairs, 5 us of work",222000,,
+free starts,2,"32 pairs, 5 us of work",227000,,
+one lock,4,"32 pairs, 5 us of work",406000,,
+lock per actor,4,"32 pairs, 5 us of work",434000,,
+free starts,4,"32 pairs, 5 us of work",441000,,
+one lock,1,servers that answer once,826000,,
+lock per actor,1,servers that answer once,780000,,
+free starts,1,servers that answer once,1000000,,
+one lock,2,servers that answer once,466000,,
+lock per actor,2,servers that answer once,792000,,
+free starts,2,servers that answer once,1632000,,
+one lock,4,servers that answer once,258000,,
+lock per actor,4,servers that answer once,675000,,
+free starts,4,servers that answer once,2711000,,
+one lock,1,servers with a monitor,824000,,
+lock per actor,1,servers with a monitor,837000,,
+free starts,1,servers with a monitor,1081000,,
+one lock,2,servers with a monitor,464000,,
+lock per actor,2,servers with a monitor,675000,,
+free starts,2,servers with a monitor,1693000,,
+one lock,4,servers with a monitor,236000,,
+lock per actor,4,servers with a monitor,536000,,
+free starts,4,servers with a monitor,2758000,,
+one lock,1,tasks,916000,,
+lock per actor,1,tasks,867000,,
+free starts,1,tasks,969000,,
+one lock,2,tasks,527000,,
+lock per actor,2,tasks,744000,,
+free starts,2,tasks,1666000,,
+one lock,4,tasks,302000,,
+lock per actor,4,tasks,511000,,
+free starts,4,tasks,2758000,,
+one lock,1,"WebSocket, 100 connections",75442.0,2228.0,8.5
+lock per actor,1,"WebSocket, 100 connections",77956.0,2339.0,8.2
+free starts,1,"WebSocket, 100 connections",79458.0,2122.0,8.1
+one lock,2,"WebSocket, 100 connections",140762.0,1746.0,9.5
+lock per actor,2,"WebSocket, 100 connections",155656.0,1833.0,8.1
+free starts,2,"WebSocket, 100 connections",154042.0,2021.0,8.0
+one lock,4,"WebSocket, 100 connections",175737.0,1746.0,15.4
+lock per actor,4,"WebSocket, 100 connections",270260.0,1241.0,9.7
+free starts,4,"WebSocket, 100 connections",280943.0,1125.0,9.2
+one lock,1,"WebSocket, 1000 connections",59598.0,20018.0,11.6
+lock per actor,1,"WebSocket, 1000 connections",60428.0,20018.0,11.4
+free starts,1,"WebSocket, 1000 connections",60919.0,20018.0,11.2
+one lock,2,"WebSocket, 1000 connections",84448.0,14227.0,17.7
+lock per actor,2,"WebSocket, 1000 connections",104832.0,17293.0,13.4
+free starts,2,"WebSocket, 1000 connections",102374.0,18157.0,13.9
+one lock,4,"WebSocket, 1000 connections",109686.0,12290.0,25.5
+lock per actor,4,"WebSocket, 1000 connections",220554.0,13549.0,12.6
+free starts,4,"WebSocket, 1000 connections",221124.0,13549.0,12.2
+one lock,1,"HTTP and JSON, 100 connections",38368.1,3762,20.1
+lock per actor,1,"HTTP and JSON, 100 connections",40278.2,3790,19.1
+free starts,1,"HTTP and JSON, 100 connections",38050.9,3860,20.0
+one lock,2,"HTTP and JSON, 100 connections",67807.1,2641,23.2
+lock per actor,2,"HTTP and JSON, 100 connections",74691.3,3156,20.8
+free starts,2,"HTTP and JSON, 100 connections",77571.4,2983,19.7
+one lock,4,"HTTP and JSON, 100 connections",100495.6,2316,31.7
+lock per actor,4,"HTTP and JSON, 100 connections",128060.8,2727,24.4
+free starts,4,"HTTP and JSON, 100 connections",147912.3,2266,21.1

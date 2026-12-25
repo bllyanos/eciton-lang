@@ -56,6 +56,7 @@ Always use `--release`, for tests too.
 | `tests/oracle.json` | what the parser of PL Studio makes of many programs |
 | `bench/http/run.py` | the HTTP server against those of Go, Rust and Elixir. `--save` keeps the results, `--ramp 1000` goes up to so many connections and back to none, `--memory 500000` shows the memory |
 | `bench/websocket/run.py` | how many WebSockets the server holds with one core and 1 GB. `--server plug` is Elixir instead. `--latency 10000,80000` shows how long a text takes at so many. `--save` keeps the results |
+| `bench/starts.swr` | how many actors start and end in a second, by threads |
 | `bench/cores/run.py` | what more cores bring, also for several versions at once: `old=path new=path` |
 | `bench/languages/run.py` | swarm, Go, Rust and Elixir as servers with 2 cores and 1 GB. `--hold` counts WebSockets instead of answers |
 | `bench/report.py` | makes `report.html` of those results and of `context.md`. Run it whenever one of them changes |
@@ -67,7 +68,7 @@ Always use `--release`, for tests too.
 - Every value is one 64-bit word. Counted values start with a 16-byte head. An expression gives a value that is owned or borrowed. Functions own their arguments, and the last use of a name hands its value over, so lists and maps can change in place.
 - Every actor has its own heap and stack, and 20,000 calls and loop turns before the next one runs. Messages are copied.
 - Calls at the end of a function take no stack. `[x | itself(...)]` and `a + itself(...)` for lists and texts become such calls in `compile/lower.rs` (`tail`): a second version of the function hands on what it has gathered.
-- Threads: what only the actor uses is in `Mine`, and needs no lock. What others see is in `World`, and only touched inside `shared(|| ...)`, together with others and with a `grip` on whatever changes, or inside `locked(|w| ...)`, alone. Nobody may come or go in `shared`. One grip at a time, and `will_wait` comes before the last look, or what wakes it gets lost. Never pause or crash in there: give a `Result` back and use `or_crash` outside.
+- Threads: what only the actor uses is in `Mine`, and needs no lock. What others see is in `World`, and only touched inside `shared(|| ...)`, together with others and with a `grip` on whatever changes, or inside `locked(|w| ...)`, alone. An actor found in `shared` may be gone by the time of the `grip`, which is None then. One grip at a time, and `will_wait` comes before the last look, or what wakes it gets lost. Never pause or crash in there: give a `Result` back and use `or_crash` outside.
 - After every change of the scheduler: `cargo build --release --features scatter --target-dir /tmp/scatter`, and `tests/stress.py /tmp/scatter/release/swarm 100`. It found what 3,500 usual runs did not.
 - An actor can go on in another thread after any pause. So variables of a thread are only read through functions that are not inlined (see `heap::heap`).
 - A server that waits for work has no stack (`Life::Rests`). It borrows one from its thread when a message comes. So nothing may stay on the stack at the bottom of `serve`.

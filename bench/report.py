@@ -140,16 +140,23 @@ def compared():
 
 def websockets():
     """How many of them are held, and what they take, from bench/websocket/run.py --save."""
-    rows = list(csv.DictReader(read('bench/websocket/results.csv').splitlines()))
+    everyone = list(csv.DictReader(read('bench/websocket/results.csv').splitlines()))
+    rows = [r for r in everyone if r['server'] == 'swarm']
     line = lambda key: [(int(r['connections']), float(r[key])) for r in rows]
     most, last = int(rows[-1]['connections']), rows[-1]
     each = float(last['memory_mb']) * 1000 / most
-    slow = list(csv.DictReader(read('bench/websocket/latency.csv').splitlines()))
+    timed = list(csv.DictReader(read('bench/websocket/latency.csv').splitlines()))
+    slow = [r for r in timed if r['server'] == 'swarm']
     tenth = [r for r in slow if int(r['senders']) * 10 == int(r['connections'])]
     fixed = list({r['connections']: r for r in slow if r['senders'] == '1000'}.values())
     pick = lambda rows, key: [(int(r['connections']), int(r[key])) for r in rows]
     late = [('p99, a tenth sends', 'swarm', pick(tenth, 'p99')), ('p50, a tenth sends', 'go', pick(tenth, 'p50')), ('p99, 1,000 send', 'plain', pick(fixed, 'p99'))]
     far = int(tenth[-1]['connections'])
+    names = {'swarm': 'swarm', 'plug': 'Bandit (Elixir)', 'plug-small': 'Bandit, saving memory'}
+    of = lambda all_, who: [r for r in all_ if r['server'] == who]
+    ends = [(name, {'plug-small': 'go'}.get(who, who), pick_mb) for who, name in names.items() if (pick_mb := [(int(r['connections']), float(r['memory_mb'])) for r in of(everyone, who)])]
+    cells = lambda who, n: next(('<td>{p50} / {p99} ms</td><td>{server_cpu} %</td><td>{memory_mb} MB</td>'.format(**r) for r in of(timed, who) if int(r['connections']) == n and int(r['senders']) * 10 == n), '<td colspan="3">out of memory</td>')
+    against = ''.join(f'<tr><td>{n:,}</td>' + ''.join(cells(who, n) for who in names) + '</tr>' for n in sorted({int(r['connections']) for r in timed}))
     series = [('with the system', 'plain', line('memory_mb')), ('the program', 'swarm', line('program_mb'))]
     return f'''<h2 id="websockets">WebSockets held at once</h2>
 <p>One core and 1 GB for the server, {rows[0]['date']}. The client is written in swarm too, and shares that core.</p>
@@ -160,7 +167,13 @@ def websockets():
 <p class="muted">A text from every one of the {most:,} connections and back took {float(last['echo_ms']) / 1000:.1f} s for all of them together, and {float(last['new_per_s']):,.0f} new ones came per second.</p>
 <h3>Time for a text to the server and back, by connections, in ms. Less is better</h3>
 <p class="muted">Every sender sends one text a second, {slow[0]['date']}. A tenth of all connections means more texts as there are more of them. With 1,000 senders only the number of silent connections grows.</p>
-{lines(late, 'Latency by connections', lambda name, x, y: f'{name}: {y} ms with {x:,} connections', [(v, short(v)) for v in range(0, far + 1, 20_000)])}'''
+{lines(late, 'Latency by connections', lambda name, x, y: f'{name}: {y} ms with {x:,} connections', [(v, short(v)) for v in range(0, far + 1, 20_000)])}
+<h3>Against Elixir: memory by connections, in MB, until 1 GB is full</h3>
+<p class="muted">The same client and the same limits, with <code>Bandit</code> on Erlang/OTP 27 with one scheduler. It gives back the memory of a process after 15 s of silence, and where it saves memory, after 0.5 s.</p>
+<p class="legend">{''.join(f'<span><i class="{kind}"></i>{name}</span>' for name, kind, _ in ends)}</p>
+{lines([('', kind, p) for _, kind, p in ends], 'Memory of swarm and Elixir', None, [(v, short(v)) for v in range(0, most + 1, 20_000)], tells=[lambda _, x, y, name=name: f'{name}: {y:,.0f} MB for {x:,} connections' for name, _, _ in ends])}
+<h3>Against Elixir: p50 and p99, CPU and memory, where a tenth sends every second</h3>
+<div class="wide"><table><tr><th>Connections</th>{''.join(f'<th colspan="3">{name}</th>' for name in names.values())}</tr>{against}</table></div>'''
 
 
 total = len(done) + len(todo) + len(later)

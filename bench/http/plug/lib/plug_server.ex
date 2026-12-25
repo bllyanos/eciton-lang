@@ -1,11 +1,34 @@
-# The same server as ../server.swr, to compare the two.
+# The same server as ../server.swr, to compare the two, and with WEBSOCKETS=15000 as ../../websocket/server.swr.
 defmodule PlugServer do
   use Application
 
   def start(_, _) do
-    server = {Bandit, plug: PlugServer.Router, port: 18204, ip: {127, 0, 0, 1}, startup_log: false}
+    server =
+      if after_ms = System.get_env("WEBSOCKETS") do
+        # A process that was silent for so long gives back what it does not need. Usually that is 15 s.
+        sleepy = [genserver_options: [hibernate_after: String.to_integer(after_ms)]]
+        {Bandit, plug: PlugServer.Sockets, port: 18210, startup_log: false, thousand_island_options: sleepy}
+      else
+        {Bandit, plug: PlugServer.Router, port: 18204, ip: {127, 0, 0, 1}, startup_log: false}
+      end
+
     Supervisor.start_link([server], strategy: :one_for_one)
   end
+end
+
+defmodule PlugServer.Sockets do
+  @behaviour Plug
+
+  def init(options), do: options
+  def call(conn, _), do: Plug.Conn.upgrade_adapter(conn, :websocket, {PlugServer.Echo, nil, []})
+end
+
+defmodule PlugServer.Echo do
+  @behaviour WebSock
+
+  def init(state), do: {:ok, state}
+  def handle_in({text, opcode: :text}, state), do: {:push, {:text, text}, state}
+  def handle_info(_, state), do: {:ok, state}
 end
 
 defmodule PlugServer.Router do

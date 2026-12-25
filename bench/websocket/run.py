@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""How many WebSockets the server of swarm holds at once. Needs `swarm` and systemd.
+"""How many WebSockets the server of swarm holds at once, or Bandit, which is Elixir. Needs `swarm`,
+systemd, and `mix` for Elixir.
 
     bench/websocket/run.py                    one core and 1 GB for the server, until it can hold no more
     bench/websocket/run.py --most 50000 --step 5000
     bench/websocket/run.py --latency 10000,20000,40000   how long a text takes to the server and back
+    bench/websocket/run.py --server plug      Elixir instead, with the same client and limits
     bench/websocket/run.py --client-cpu 1     the client on a core of its own
 
 Both sides get a cgroup with a limit, and no swap. What the system needs for the connections counts
 there too: that is about half of it. Every connection is a real one, with a server of the program
 behind it that sends back what it gets, and all of them say something after every step.
 """
-import argparse, csv, datetime, os, signal, subprocess, sys, time
+import argparse, csv, datetime, glob, os, signal, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
+a.add_argument('--server', choices=['swarm', 'plug', 'plug-small'], default='swarm', help='`plug-small` has processes that give back memory after 0.5 s of silence, and not after 15 s')
 a.add_argument('--most', type=int, default=1_000_000)
 a.add_argument('--step', type=int, default=10_000)
 a.add_argument('--memory', default='1G', help='for the server')
@@ -25,10 +28,27 @@ a.add_argument('--save', action='store_true', help='writes bench/websocket/resul
 a = a.parse_args()
 
 
+def elixir(silence):
+    """One scheduler, which does not look for work before it sleeps, as in bench/http/run.py."""
+    about = 'IO.puts(:code.lib_dir(:elixir)); IO.puts(:erlang.system_info(:otp_release)); IO.puts(:erlang.system_info(:emu_flavor))'
+    lib, otp, flavor = subprocess.run(['elixir', '-e', about], capture_output=True, text=True, check=True).stdout.split()
+    if flavor != 'jit': raise SystemExit('this Erlang was built without its JIT')
+    folder = f'{here}/../http/plug'
+    built = f'{folder}/_build/otp-{otp}'
+    subprocess.run('mix deps.get --only prod && mix compile', shell=True, cwd=folder, env={**os.environ, 'MIX_ENV': 'prod', 'MIX_BUILD_PATH': os.path.abspath(built)}, check=True, stdout=subprocess.DEVNULL)
+    sleepy = [w for kind in ('', 'dcpu', 'dio') for w in (f'+sbwt{kind}', 'none')]
+    # Without `+Q` it has room for 65,536 connections.
+    return ['env', f'WEBSOCKETS={silence}', 'erl', '-noshell', '+S', '1:1', '+Q', '262144', *sleepy, '-pa', *glob.glob(f'{built}/lib/*/ebin'), *glob.glob(f'{lib}/../*/ebin'),
+            '-eval', '{ok, _} = application:ensure_all_started(plug_server)']
+
+
+SWARM = ['swarm', 'run', '--threads=1']
+
+
 def limited(name, memory, cpu, *command):
     unit = f'swarm-bench-{name}-{os.getpid()}'
     p = subprocess.Popen(['systemd-run', '--user', '--scope', '-q', f'--unit={unit}', '-p', f'MemoryMax={memory}', '-p', 'MemorySwapMax=0', '-p', 'CPUQuota=100%',
-                          'taskset', '-c', cpu, 'swarm', 'run', '--threads=1', *command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                          'taskset', '-c', cpu, *command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for _ in range(100):
         group = subprocess.run(['systemctl', '--user', 'show', '-p', 'ControlGroup', '--value', f'{unit}.scope'], capture_output=True, text=True).stdout.strip()
         if group: return p, f'/sys/fs/cgroup{group}'
@@ -46,26 +66,32 @@ def cpu(group):
     return int(open(f'{group}/cpu.stat').readline().split()[1]) / 1e6
 
 
-server, at = limited('server', a.memory, a.server_cpu, f'{here}/server.swr')
-time.sleep(1)
+server, at = limited('server', a.memory, a.server_cpu, *(elixir(500 if a.server == 'plug-small' else 15_000) if a.server != 'swarm' else [*SWARM, f'{here}/server.swr']))
+time.sleep(3)
 empty = memory(at)
 
 
 def save(name, rows):
     if not a.save or not rows: return
-    with open(f'{here}/{name}', 'w', newline='') as f:
-        out = csv.DictWriter(f, ['date', *rows[0]], lineterminator='\n')
+    rows = [{'date': datetime.date.today(), 'server': a.server, **r} for r in rows]
+    file = f'{here}/{name}'
+    others = [r for r in csv.DictReader(open(file)) if r['server'] != a.server] if os.path.exists(file) else []
+    with open(file, 'w', newline='') as f:
+        out = csv.DictWriter(f, rows[0], lineterminator='\n')
         out.writeheader()
-        out.writerows({'date': datetime.date.today(), **r} for r in rows)
+        out.writerows(others + rows)
 
 
 if a.latency:
-    client, there = limited('client', a.client_memory, a.client_cpu, f'{here}/latency.swr', *a.latency.split(','))
+    client, there = limited('client', a.client_memory, a.client_cpu, *SWARM, f'{here}/latency.swr', *a.latency.split(','))
     rows = []
     print('connections  senders   sent   back  p50 ms  p90 ms  p99 ms  slowest  server CPU %  client CPU %  server MB')
     try:
         for line in client.stdout:
             words = line.split()
+            if not os.path.exists(at):
+                print('the server is gone')
+                break
             if words == ['begin']:
                 one, two = cpu(at), cpu(there)
             elif len(words) == 8 and words[0].isdigit():
@@ -82,7 +108,7 @@ if a.latency:
     save('latency.csv', rows)
     sys.exit()
 
-client, there = limited('client', a.client_memory, a.client_cpu, f'{here}/client.swr', str(a.most), str(a.step))
+client, there = limited('client', a.client_memory, a.client_cpu, *SWARM, f'{here}/client.swr', str(a.most), str(a.step))
 rows, used = [], cpu(at)
 print(f'empty: {empty[0]:.0f} MB, {empty[1]:.0f} MB of it the program')
 print('connections  server MB  program MB  KB each  client MB  new per s  all echoed in ms  server CPU s')

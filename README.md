@@ -310,6 +310,9 @@ end
 Err(sessions.Failed(reason: "too late"))
 ```
 
+The same goes for types: `fn show(row: users.Row) String` and `Address[users.Store]` say which one is
+meant where two imported modules have one with that name.
+
 ### Tuples
 
 A loop can name the parts of a tuple, and tuples have an order: the first parts that differ

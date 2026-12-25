@@ -29,7 +29,7 @@ fn maybe(n: &Option<N>) -> Value {
 }
 
 fn ty(t: &Type) -> Value {
-    object(vec![("name", t.name.into()), ("args", all(&t.args, ty))])
+    object(vec![("module", json!(t.module.map(|m| m.0))), ("name", t.name.into()), ("args", all(&t.args, ty))])
 }
 
 fn ann(t: &Option<Type>) -> Value {
@@ -41,7 +41,7 @@ fn vis(is_pub: bool) -> Value {
 }
 
 fn type_params(list: &[TypeParam]) -> Value {
-    all(list, |p| object(vec![("name", p.name.into()), ("bounds", json!(p.bounds))]))
+    all(list, |p| object(vec![("name", p.name.into()), ("bounds", json!(p.bounds.iter().map(|b| b.0).collect::<Vec<_>>()))]))
 }
 
 fn params(list: &[Param]) -> Value {
@@ -103,7 +103,7 @@ fn pattern(p: &Pattern) -> Value {
         PatternKind::Bool(b) => return json!({ "type": "PLiteral", "loc": at(p.loc), "value": b }),
         PatternKind::Shape { module, name, args, fields, open } => ("PCtor", vec![
             ("module", json!(module.map(|m| m.0))), ("name", json!(name)), ("args", patterns(args)), ("open", json!(open)),
-            ("fields", all(fields, |(name, p)| json!({ "name": name, "pattern": pattern(p) }))),
+            ("fields", all(fields, |(name, p, _)| json!({ "name": name, "pattern": pattern(p) }))),
         ]),
         PatternKind::List(items, rest) => ("PList", vec![("items", patterns(items)), ("rest", rest.as_ref().map_or(Value::Null, |p| pattern(p)))]),
         PatternKind::Tuple(items) => ("PTuple", vec![("items", patterns(items))]),

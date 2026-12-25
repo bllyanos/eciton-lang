@@ -74,9 +74,11 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Forms and cookies: `validations.form`, `http.cookies`, `http.with_cookie`, `http.encode`, and `kv.update_for` for limits. `examples/reminders` needed them
 - [x] A pattern looks for a shape in the type of its value, so modules can have shapes with the same name. `Err(users.NotFound)` says it outright, and making a value takes the module where the name alone is not clear
 - [x] `lists.first`, `last`, `find`, `any`, `all`, `take` and `drop`
+- [x] A type can have its module in front: `row: users.Row`, `Address[users.Store]`. Types with the same name are shown that way in mistakes
+- [x] Language server: every use of a name, and another name for it, in all files of the project (`src/names.rs`). The project is checked again afterwards, and nothing changes if a place would mean something else. Tried with every name of the examples
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 
-147 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+148 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -93,7 +95,6 @@ To choose from:
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
 - [ ] More for `crypto`: signatures with two keys, like Ed25519, and Argon2 for passwords, which `ring` does not have
 - [ ] `kv.watch`: changes of keys as messages to an actor
-- [ ] A type has no module in front in an annotation: `users.Row` is no type yet, so a file cannot name two public types with the same name
 - [ ] The simulator of PL Studio wants every type and every shape of a project to have a name of its own
 - [ ] Time zones other than UTC
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio

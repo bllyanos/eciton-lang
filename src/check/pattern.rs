@@ -169,10 +169,7 @@ impl Checker {
 
     /// `sessions.Failed` in a pattern.
     fn shape_of(&mut self, module: Str, at: Loc, name: Str, loc: Loc) -> Result<Ref<Shape>, Expr> {
-        let found = self.m.imports.borrow().get(module).copied().or_else(|| self.library(module));
-        let Some(m) = found else { return Err(self.report(at, format!("there is no module `{module}` here"))) };
-        self.uses(m, module, at);
-        self.mark(at, module, Thing::Module(m));
+        let m = self.module_called(module, at)?;
         if is_here(name) { self.offer_module(m, true) }
         match self.shape_in(Some(m), name, loc)? {
             Some(shape) => Ok(shape),
@@ -237,11 +234,14 @@ impl Checker {
             return Pattern::Any;
         }
         let mut parts = vec![None; shape.fields.len()];
-        for (field, p) in fields {
+        for (field, p, at) in fields {
             match shape.field(field) {
                 None => { self.report(loc, format!("{name} has no field `{field}`")); }
                 Some(i) if parts[i].is_some() => { self.report(loc, format!("this pattern has two fields called `{field}`")); }
-                Some(i) => parts[i] = Some(self.pattern(p, part(i))),
+                Some(i) => {
+                    self.mark(*at, field, Thing::Field(shape.fields[i], shape, part(i)));
+                    parts[i] = Some(self.pattern(p, part(i)));
+                }
             }
         }
         let left: Vec<String> = shape.fields.iter().zip(&parts).filter(|(_, p)| p.is_none()).map(|(f, _)| quoted(f.name)).collect();

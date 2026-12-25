@@ -154,6 +154,7 @@ pub struct TypeDef {
     pub is_pub: bool,
     pub form: crate::syntax::TypeForm,
     pub params: Vec<Ref<TypeParam>>,
+    pub is_twice: Cell<bool>, // another module has one with this name
     pub shapes: Later<Vec<Ref<Shape>>>,
     pub shared: Later<Vec<Ref<Field>>>, // what every shape has
     pub loc: Loc,
@@ -212,6 +213,11 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// A place shortly before its name.
+    pub fn starts(&self) -> Loc {
+        if self.def.form == crate::syntax::TypeForm::Shapes { self.begins } else { self.def.loc }
+    }
+
     pub fn field(&self, name: &str) -> Option<usize> {
         self.fields.iter().position(|f| f.name == name)
     }
@@ -502,7 +508,12 @@ impl fmt::Display for Type {
                 return if ret.is(Head::Unit) { Ok(()) } else { write!(f, " {ret}") };
             }
             Head::Address(None) => "Address",
+            Head::Address(Some(a)) if a.is_twice.get() => return write!(f, "Address[{}.{}]", a.module.name, a.name),
             Head::Address(Some(a)) => return write!(f, "Address[{}]", a.name),
+            Head::Def(d) if d.is_twice.get() => {
+                write!(f, "{}.", d.module.name)?;
+                d.name
+            }
             Head::Def(d) => d.name,
             Head::Param(p) => p.name,
             Head::Never => "Never",

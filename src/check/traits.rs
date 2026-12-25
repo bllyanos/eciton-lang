@@ -82,7 +82,7 @@ impl Checker {
             let ret = f.ret.as_ref().map_or(basic(Head::Unit), |r| self.type_of(r, &names, f.loc));
             let index = t.space.all_funcs.borrow().len();
             let func = Ref::new(Func { type_params: vec![own], params, ret, is_pub: true, node: Some(f), of: Some((t, index)), ..new_func(f.name, self.m, f.loc) });
-            self.mark(f.loc, f.name, Thing::Func(func));
+            self.mark_versions(f, Thing::Func(func));
             t.space.funcs.borrow_mut().entry(f.name).or_insert_with(|| vec![func]);
             t.space.all_funcs.borrow_mut().push(func);
         }
@@ -205,7 +205,7 @@ impl Checker {
                 params.push(v);
             }
             let ret = same(self, &f.ret, here(asked.ret), format!("what `{}` gives", f.name), f.loc);
-            self.mark(f.loc, f.name, Thing::Func(*asked));
+            self.mark_versions(f, Thing::Func(*asked));
             Some(Ref::new(Func { type_params: made.params.clone(), params, ret, node: Some(f), ..new_func(f.name, self.m, f.loc) }))
         }).collect()
     }

@@ -443,6 +443,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Fields can be given in any order.
 - A shape of a type can be made and taken apart in order, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be left out.
 - A pattern looks for the name of a shape in the type of its value. So two modules can have shapes with the same name, and no pattern has to say which one is meant. It can, with the module in front: `Err(users.NotFound)`. Making such a value takes the module if the name alone is not clear.
+- A type can have its module in front, as in `row: users.Row`. It needs that where two imported modules have a type with this name.
 - What a message carries is given and taken apart in order, like the arguments of a function.
 - A binding can take a value apart if its type has one shape. Several shapes need branches.
 - A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time.

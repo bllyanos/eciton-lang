@@ -6,12 +6,15 @@
 
 use crate::check::{self, Look, Module, Project, Ref, Thing, HERE};
 use crate::syntax::{self, Kind, Loc, Str};
+use crate::names;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
+/// In place of a result: why a request was refused.
+const PROBLEM: &str = "$problem";
 const SECONDS: u32 = 10; // for one look at a program
 
 /// A file that is open in the editor.
@@ -59,6 +62,7 @@ pub fn serve() -> i32 {
         let answer = s.handle(method, &m["params"]);
         if let Some(id) = m.get("id").filter(|_| !method.is_empty()) {
             write(match answer {
+                Some(result) if result[PROBLEM].is_string() => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": result[PROBLEM] } }),
                 Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
                 None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("swarm does not know {method}") } }),
             });
@@ -139,27 +143,27 @@ fn path_of(uri: &str) -> Option<PathBuf> {
     Some(path.canonicalize().unwrap_or(path))
 }
 
-fn uri_of(path: &Path) -> String {
+pub fn uri_of(path: &Path) -> String {
     let safe = |b: u8| b.is_ascii_alphanumeric() || b"/-._~".contains(&b);
     let coded: String = path.to_string_lossy().bytes().map(|b| if safe(b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     format!("file://{coded}")
 }
 
-fn width(name: &str) -> u32 {
+pub fn width(name: &str) -> u32 {
     name.encode_utf16().count() as u32
 }
 
-fn range(from: Loc, wide: u32) -> Value {
+pub fn range(from: Loc, wide: u32) -> Value {
     let (line, col) = (from.line.max(1) - 1, from.col.max(1) - 1);
     json!({ "start": { "line": line, "character": col }, "end": { "line": line, "character": col + wide } })
 }
 
-fn is_part(c: char) -> bool {
+pub fn is_part(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
 /// The line, split at a column of the editor.
-fn split(line: &str, col: u32) -> (&str, &str) {
+pub fn split(line: &str, col: u32) -> (&str, &str) {
     let mut at = 0;
     let end = line.char_indices().find(|(_, c)| {
         at += c.len_utf16() as u32;
@@ -195,6 +199,8 @@ impl Server {
                     "textDocumentSync": { "openClose": true, "change": 1, "save": true },
                     "hoverProvider": true,
                     "definitionProvider": true,
+                    "referencesProvider": true,
+                    "renameProvider": { "prepareProvider": true },
                     "documentSymbolProvider": true,
                     "documentFormattingProvider": true,
                     "codeActionProvider": { "codeActionKinds": ["quickfix", ADD_ALL] },
@@ -241,6 +247,21 @@ impl Server {
                 }
                 place
             }),
+            "textDocument/references" => {
+                let (path, line, col) = at(params)?;
+                let with_own = params["context"]["includeDeclaration"] != false;
+                let open = self.texts();
+                apart(|| names::references(&path, &open, line, col, with_own)).unwrap_or_default()
+            }
+            // What a name leads to says whether it can have another one.
+            "textDocument/prepareRename" => self.mark_at(params).filter(|m| m["is_own"] == true).map_or(Value::Null, |m| json!({ "range": m["range"], "placeholder": m["name"] })),
+            "textDocument/rename" => {
+                let (path, line, col) = at(params)?;
+                let new = params["newName"].as_str()?;
+                let open = self.texts();
+                let done = apart(|| names::rename(&path, &open, line, col, new).unwrap_or_else(|why| json!({ PROBLEM: why })));
+                done.unwrap_or_else(|| json!({ PROBLEM: "this took too long" }))
+            }
             "textDocument/documentSymbol" => {
                 self.refresh();
                 self.docs.get(&path_of(uri()?)?)?.known["symbols"].clone()
@@ -253,10 +274,15 @@ impl Server {
         })
     }
 
+    /// What the editor has of each file.
+    fn texts(&self) -> HashMap<PathBuf, String> {
+        self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect()
+    }
+
     /// Looks at everything that is open, and shows the problems.
     fn refresh(&mut self) {
         if !std::mem::take(&mut self.is_stale) { return }
-        let open: HashMap<PathBuf, String> = self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
+        let open = self.texts();
         let mut problems: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         for (path, doc) in &mut self.docs {
             problems.entry(doc.uri.clone()).or_default();
@@ -602,12 +628,12 @@ fn words() -> impl Iterator<Item = Value> {
 // ---- in the copy of the process
 
 /// The project that a file belongs to, with this file as its start.
-fn project(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
+pub fn project(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     let (root, file) = crate::home_of(path);
     let open = open.iter().filter_map(|(p, text)| Some((p.strip_prefix(root).ok()?.to_str()?.to_string(), text.clone()))).collect();
     let is_test = file.starts_with("tests/");
     let (main, tests) = if is_test { (None, vec![file]) } else { (Some(file), vec![]) };
-    Project { name: crate::name_of(root), root: root.into(), main, tests, open, is_part: true }
+    Project { name: crate::name_of(root), root: root.into(), main, tests, open, is_part: true, also: vec![] }
 }
 
 fn kind_of(thing: &Thing) -> u32 {
@@ -674,7 +700,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
             let range = range(place, width(name));
             if m.file.is_empty() { json!({ "library": m.name, "range": range }) } else { json!({ "uri": uri(m.file), "range": range }) }
         });
-        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "show": k.thing.show(), "about": k.thing.about(m), "declared": declared }))
+        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "is_own": names::is_own(&k.thing, m), "show": k.thing.show(), "about": k.thing.about(m), "declared": declared }))
     }).collect();
     let near = modules.iter().copied().filter(|o| *o == m || o.is_library || m.imports.borrow().values().any(|i| i == o));
     let actors: Vec<_> = near.flat_map(|o| o.all_actors.borrow().iter().filter(|a| a.is_pub || o == m).copied().collect::<Vec<_>>()).collect();

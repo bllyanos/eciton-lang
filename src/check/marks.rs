@@ -132,8 +132,8 @@ impl Thing {
             Thing::Builtin(_) | Thing::BuiltinType(_) => return None,
             Thing::Type(d) => (d.module, d.loc, d.name),
             Thing::Alias(a) => (a.module, a.loc, a.node.name),
-            Thing::Shape(s) => (s.def.module, s.def.loc, s.name),
-            Thing::Field(f, s, _) => (s.def.module, s.def.module.place(s.def.loc, s.name)?, f.name),
+            Thing::Shape(s) => (s.def.module, s.starts(), s.name),
+            Thing::Field(f, s, _) => (s.def.module, f.begins, f.name),
             Thing::Actor(a) => (a.module, a.loc, a.name),
             Thing::Handler(h) => (h.func.module, h.func.loc, h.func.name),
             Thing::Registry(r) => (r.module, r.loc, r.name),
@@ -191,6 +191,14 @@ impl Module {
 impl Checker {
     pub fn mark(&self, loc: Loc, name: Str, thing: Thing) {
         if !self.m.file.is_empty() && name != "_" { self.marks.borrow_mut().push(Mark { module: self.m, loc, name, thing }) }
+    }
+
+    /// The name of a function stands in front of each of its versions.
+    pub fn mark_versions(&self, f: &'static syntax::Fn, thing: Thing) {
+        self.mark(f.loc, f.name, thing);
+        if let [syntax::Node { kind: syntax::Kind::Versions(_, all), .. }] = &f.body[..] {
+            for v in all { self.mark(v.loc, f.name, thing) }
+        }
     }
 
     /// Offers everything a module has, or only what others may use.

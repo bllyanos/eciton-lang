@@ -11,3 +11,11 @@ pub fn add(name: String) Result[Int, SignUpError] do
     _ -> Ok(1)
   end
 end
+
+pub struct Row do
+  name: String
+end
+
+pub server Keeper(row: Row) do
+  on Get() Row, do: row
+end

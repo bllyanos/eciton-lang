@@ -539,7 +539,7 @@ impl Checker {
             let parts = f.params.iter().map(|p| p.ty).chain([f.ret]).map(|t| t.fill(&f.type_params, &types)).collect();
             return Expr { loc, ty: of(Head::Function, parts), kind: Kind::Func(f, types) };
         }
-        if syntax::is_upper(name) && m.is_none() && want.is_some_and(|w| w.is(Head::Type)) { return self.type_itself(name, loc) }
+        if syntax::is_upper(name) && want.is_some_and(|w| w.is(Head::Type)) { return self.type_itself(m, name, loc) }
         if syntax::is_upper(name) {
             match self.shape_in(m, name, loc) {
                 Ok(Some(s)) if s.fields.is_empty() => return self.make(s, vec![], loc, want),
@@ -602,14 +602,6 @@ impl Checker {
 
     /// Finds a shape for a pattern: here, or public in an imported module.
     pub fn find_shape(&mut self, name: Str, loc: Loc) -> Result<Option<Ref<Shape>>, Expr> {
-        let mut homes: Vec<String> = match self.m.shapes.borrow().contains_key(name) {
-            true => vec![],
-            false => self.m.imports.borrow().values()
-                .filter(|m| !m.is_library && m.shapes.borrow().get(name).is_some_and(|s| s.def.is_pub))
-                .map(|m| format!("`{}.{name}`", m.name)).collect(),
-        };
-        homes.sort();
-        if homes.len() > 1 { return Err(self.report(loc, format!("more than one module has a `{name}`: write {}", homes.join(" or ")))) }
         self.reach(name, |m| m.shapes.borrow().get(name).map(|s| (*s, s.def.is_pub)), loc)
     }
 

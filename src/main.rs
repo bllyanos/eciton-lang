@@ -5,6 +5,7 @@ mod bundle;
 mod check;
 mod compile;
 mod lsp;
+mod names;
 mod rt;
 mod syntax;
 

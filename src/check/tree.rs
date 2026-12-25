@@ -144,6 +144,7 @@ pub struct Actor {
     pub state: Later<Vec<Ref<State>>>,
     pub handlers: Later<Vec<Ref<Handler>>>,
     pub sup: Later<Super>,
+    pub is_twice: Cell<bool>, // another module has one with this name
 }
 
 impl Actor {

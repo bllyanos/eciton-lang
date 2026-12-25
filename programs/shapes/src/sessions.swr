@@ -5,3 +5,11 @@ pub type Refused =
   | Failed(code: Int)
 
 pub fn start(id: Int) Result[String, Refused], do: if id == 1 do Err(Failed(code: 7)) else Err(Wrong) end
+
+pub struct Row do
+  code: Int
+end
+
+pub server Keeper(row: Row) do
+  on Get() Row, do: row
+end

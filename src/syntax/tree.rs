@@ -19,6 +19,7 @@ pub struct Program {
 #[derive(Clone)]
 pub struct Type {
     pub loc: Loc,
+    pub module: Option<(Str, Loc)>, // users.Row
     pub name: Str,
     pub args: Vec<Type>,
 }
@@ -117,7 +118,7 @@ pub struct Fn {
 #[derive(Clone)]
 pub struct TypeParam {
     pub name: Str,
-    pub bounds: Vec<Str>,
+    pub bounds: Vec<(Str, Loc)>,
 }
 
 #[derive(Clone)]
@@ -313,7 +314,7 @@ pub enum PatternKind {
     Bool(bool),
     /// Has args in order, or fields by name. Open means that `..` leaves out the others.
     /// A module in front says whose shape it is.
-    Shape { module: Option<(Str, Loc)>, name: Str, args: Vec<Pattern>, fields: Vec<(Str, Pattern)>, open: bool },
+    Shape { module: Option<(Str, Loc)>, name: Str, args: Vec<Pattern>, fields: Vec<(Str, Pattern, Loc)>, open: bool },
     List(Vec<Pattern>, Option<Box<Pattern>>),
     Tuple(Vec<Pattern>),
     /// `Circle(radius:) as shape`: a name for the whole value next to what is in it.

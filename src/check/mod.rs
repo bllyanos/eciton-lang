@@ -38,6 +38,7 @@ pub struct Project {
     pub name: String,         // imports of the project's own files start with it
     pub main: Option<String>, // the file with main, or none to only look at the tests
     pub tests: Vec<String>,
+    pub also: Vec<String>, // files to look at that nobody has to import
     pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
     pub is_part: bool, // main need not have a function `main`
 }
@@ -130,6 +131,7 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
         Some(file) if !is_library => Some(l.load(file.trim_end_matches(".swr"), "", nowhere)?),
         _ => None,
     };
+    for file in &project.also { l.load(file.trim_end_matches(".swr"), "", nowhere)?; }
     for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere)?.is_test.set(true) }
     l.order.extend(l.library.iter());
     let first = l.order[0];
@@ -138,6 +140,7 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
         builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
     };
     c.builtins = c.read_builtins();
+    c.marks.borrow_mut().clear(); // these stand in no file
     let main = c.run(main, project.is_part);
     c.report_missing();
     c.report_unused();
@@ -161,6 +164,15 @@ fn with_import(l: &Loader, p: &Problem) -> Option<String> {
     let line = module.code.split('\n').nth(p.error.loc.line as usize - 1)?;
     if !line.contains(&format!("{name}.")) { return None }
     Some(format!("`{name}` is not imported here: {ADD}{}`", l.import_for(p.file, name)?))
+}
+
+/// Finds a type or another name for one, and whether it is public.
+#[allow(clippy::type_complexity)]
+fn type_named(name: Str) -> impl Fn(Ref<Module>) -> Option<(Result<Ref<TypeDef>, Ref<Alias>>, bool)> {
+    move |m| {
+        let alias = m.aliases.borrow().get(name).map(|a| (Err(*a), a.node.is_pub));
+        alias.or_else(|| m.types.borrow().get(name).map(|d| (Ok(*d), d.is_pub)))
+    }
 }
 
 /// Something that runs, without parameters and without a value.
@@ -294,11 +306,11 @@ impl Checker {
         let mut out: Vec<Ref<TypeParam>> = vec![];
         for p in params {
             if out.iter().any(|q| q.name == p.name) { self.report(loc, format!("two type parameters are called `{}`", p.name)); }
-            let bounds = p.bounds.iter().filter_map(|b| {
+            let bounds = p.bounds.iter().filter_map(|(b, at)| {
                 if let Some(ability) = Ability::named(b) { return Some(ability) }
                 match self.find_trait(b, loc) {
                     Ok(Some(t)) => {
-                        self.mark(loc, b, Thing::Trait(t));
+                        self.mark(*at, b, Thing::Trait(t));
                         return Some(Ability::Has(t));
                     }
                     Ok(None) => { self.report(loc, format!("`{b}` is nothing a type can do. There is Ord, Num, and every trait")); }
@@ -325,8 +337,13 @@ impl Checker {
             Syntax::Type(t) => {
                 if !self.is_taken(t.name, loc) {
                     let params = self.type_params(&t.params, loc);
-                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, shapes: Later::new(), shared: Later::new(), loc, notes_begin: t.notes.first().map_or(loc, |n| n.loc), notes: Later::new() };
+                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, is_twice: Cell::new(false), shapes: Later::new(), shared: Later::new(), loc, notes_begin: t.notes.first().map_or(loc, |n| n.loc), notes: Later::new() };
                     let def = Ref::new(def);
+                    for other in self.modules.iter().filter(|o| **o != m && !o.is_library && !m.is_library) {
+                        let Some(other) = other.types.borrow().get(t.name).copied() else { continue };
+                        other.is_twice.set(true);
+                        def.is_twice.set(true);
+                    }
                     self.mark(loc, t.name, Thing::Type(def));
                     m.types.borrow_mut().insert(t.name, def);
                 }
@@ -340,8 +357,13 @@ impl Checker {
         };
         if !self.is_taken(name, loc) {
             let a = Ref::new(Actor {
-                name, module: m, is_pub, loc, node: n, params: Later::new(), state: Later::new(), handlers: Later::new(), sup: Later::new(),
+                name, module: m, is_pub, loc, node: n, params: Later::new(), state: Later::new(), handlers: Later::new(), sup: Later::new(), is_twice: Cell::new(false),
             });
+            for other in self.modules.iter().filter(|o| **o != m && !o.is_library && !m.is_library) {
+                let Some(other) = other.actors.borrow().get(name).copied() else { continue };
+                other.is_twice.set(true);
+                a.is_twice.set(true);
+            }
             self.mark(loc, name, Thing::Actor(a));
             m.actors.borrow_mut().insert(name, a);
             m.all_actors.borrow_mut().push(a);
@@ -375,9 +397,8 @@ impl Checker {
             }
             let shape = Ref::new(Shape { name, begins: s.loc, def, index: all.len(), fields, notes: Later::new() });
             all.push(shape);
-            self.mark(loc, name, Thing::Shape(shape));
-            let at = m.place(loc, name).unwrap_or(loc);
-            for f in &shape.fields { self.mark(at, f.name, Thing::Field(*f, shape, f.ty)) }
+            self.mark(shape.starts(), name, Thing::Shape(shape));
+            for f in &shape.fields { self.mark(f.begins, f.name, Thing::Field(*f, shape, f.ty)) }
             let other = m.shapes.borrow().get(name).copied();
             let is_type = m.types.borrow().get(name).is_some_and(|t| *t != def) || name != d.name && has_built_in(name);
             if let Some(other) = other {
@@ -463,7 +484,7 @@ impl Checker {
             Syntax::Extern(_) => { self.report(loc, "this prototype cannot call C yet"); }
             Syntax::Fn(f) => {
                 let f = Ref::new(self.signature(f));
-                self.mark(loc, f.name, Thing::Func(f));
+                self.mark_versions(f.node.unwrap(), Thing::Func(f));
                 if m.funcs.borrow().get(f.name).is_some_and(|all| all.iter().any(|o| o.params.len() == f.params.len())) {
                     self.report(loc, format!("`{}` is defined twice", f.name));
                     return;
@@ -486,7 +507,7 @@ impl Checker {
                     self.report(loc, format!("the registry `{name}` is declared twice"));
                     return;
                 }
-                let holds = ann.as_ref().and_then(|t| self.actor(t.name));
+                let holds = ann.as_ref().and_then(|t| self.actor(t).ok().flatten());
                 match ann {
                     None => { self.report(loc, format!("the registry `{name}` needs a type: the actor it holds")); }
                     Some(t) if holds.is_none() => { self.report(loc, format!("a registry holds actors, and `{}` is not one", t.name)); }
@@ -537,7 +558,12 @@ impl Checker {
                     continue;
                 }
                 let types = [basic(Head::Address(None)), basic(Head::Text)];
-                let params = h.f.params.iter().zip(types).map(|(p, t)| new_var(p.name, t, h.f.loc, true)).collect();
+                let has_versions = matches!(h.f.body[..], [syntax::Node { kind: Syntax::Versions(..), .. }]);
+                let params = h.f.params.iter().zip(types).map(|(p, t)| {
+                    let v = new_var(p.name, t, p.loc.unwrap_or(h.f.loc), true);
+                    if !has_versions { self.mark(v.loc, p.name, Thing::Var(v)) }
+                    v
+                }).collect();
                 Func { params, node: Some(&h.f), ..new_func("Down", self.m, h.f.loc) }
             } else {
                 self.signature(&h.f)
@@ -547,7 +573,7 @@ impl Checker {
                 continue;
             }
             let handler = Ref::new(Handler { func: Ref::new(func), is_news });
-            self.mark(h.f.loc, handler.func.name, Thing::Handler(handler));
+            self.mark_versions(&h.f, Thing::Handler(handler));
             handlers.push(handler);
         }
         a.handlers.set(handlers);
@@ -591,16 +617,24 @@ impl Checker {
     fn reach<T>(&mut self, what: &str, find: impl Fn(Ref<Module>) -> Option<(T, bool)>, loc: Loc) -> Result<Option<T>, Expr> {
         if let Some((x, _)) = find(self.m) { return Ok(Some(x)) }
         let mut found = None;
+        let mut homes = vec![];
         let mut hidden: Option<(Str, bool)> = None;
         for m in self.modules.clone() {
             let Some((x, is_pub)) = find(m).filter(|_| !m.is_library) else { continue };
             let is_imported = self.m.imports.borrow().get(m.name) == Some(&m);
             if is_imported && is_pub {
-                if found.is_some() { return Err(self.report(loc, format!("`{what}` could come from more than one module"))) }
+                homes.push(format!("`{}.{what}`", m.name));
                 found = Some(x);
             } else if is_imported || hidden.is_none() {
                 hidden = Some((m.name, is_imported));
             }
+        }
+        if homes.len() > 1 {
+            homes.sort();
+            // A trait always goes by its own name.
+            let is_trait = self.modules.iter().any(|m| m.traits.borrow().contains_key(what));
+            let way = if is_trait { ", and a trait has no module in front".into() } else { format!(": write {}", homes.join(" or ")) };
+            return Err(self.report(loc, format!("more than one module has a `{what}`{way}")));
         }
         // The types of the library come last, so a program can have its own with the same name.
         if found.is_none() && !matches!(hidden, Some((_, true))) {
@@ -624,25 +658,71 @@ impl Checker {
         }
     }
 
-    fn actor(&mut self, name: Str) -> Option<Ref<Actor>> {
-        let find = |m: Ref<Module>| m.actors.borrow().get(name).map(|a| (*a, a.is_pub));
-        self.reach(name, find, Loc { line: 1, col: 1 }).ok().flatten()
+    /// `users.`, in front of a type or a pattern.
+    pub fn module_called(&mut self, name: Str, loc: Loc) -> Result<Ref<Module>, Expr> {
+        let found = self.m.imports.borrow().get(name).copied().or_else(|| self.library(name));
+        let Some(m) = found else { return Err(self.report(loc, format!("there is no module `{name}` here"))) };
+        self.uses(m, name, loc);
+        self.mark(loc, name, Thing::Module(m));
+        Ok(m)
+    }
+
+    /// The actor that is written as a type. The error says that something was reported.
+    fn actor(&mut self, t: &syntax::Type) -> Result<Option<Ref<Actor>>, Expr> {
+        let find = |m: Ref<Module>| m.actors.borrow().get(t.name).map(|a| (*a, a.is_pub));
+        match t.module {
+            None => self.reach(t.name, find, t.loc),
+            Some((m, at)) => {
+                let m = self.module_called(m, at)?;
+                self.inside(m, t.name, find, t.loc)
+            }
+        }
+    }
+
+    /// The same as `reach` for something with its module in front.
+    fn inside<T>(&mut self, m: Ref<Module>, what: &str, find: impl Fn(Ref<Module>) -> Option<(T, bool)>, loc: Loc) -> Result<Option<T>, Expr> {
+        match find(m) {
+            Some((_, false)) => Err(self.report(loc, format!("`{what}` is private to module `{}`", m.name))),
+            found => Ok(found.map(|f| f.0)),
+        }
     }
 
     fn type_of(&mut self, t: &syntax::Type, params: &[Ref<TypeParam>], loc: Loc) -> Ty {
+        let m = match t.module {
+            None => None,
+            Some((name, at)) => match self.module_called(name, at) {
+                Ok(m) => Some(m),
+                Err(e) => return e.ty,
+            },
+        };
+        self.type_in(m, t, params, loc)
+    }
+
+    pub fn type_in(&mut self, m: Option<Ref<Module>>, t: &syntax::Type, params: &[Ref<TypeParam>], loc: Loc) -> Ty {
         let name = t.name;
+        if let Some(m) = m {
+            if is_here(name) { self.offer_module(m, true) }
+            let args: Vec<Ty> = t.args.iter().map(|a| self.type_of(a, params, loc)).collect();
+            return match self.inside(m, name, type_named(name), t.loc) {
+                Ok(Some(found)) => self.declared_type(found, name, args, t.loc),
+                Ok(None) if m.actors.borrow().contains_key(name) => self.report(t.loc, format!("`{0}.{name}` is an actor. What leads to it is an Address[{0}.{name}]", m.name)).ty,
+                Ok(None) => self.missing(m, name, t.loc).ty,
+                Err(e) => e.ty,
+            };
+        }
         if is_here(name) { self.offer_types(params) }
         if name == "Tuple" && t.args.len() == 1 { return self.type_of(&t.args[0], params, loc) }
         if name == "Address" && !t.args.is_empty() {
-            if is_here(t.args[0].name) { self.offer_actors() }
-            let actor = if t.args.len() == 1 { self.actor(t.args[0].name) } else { None };
+            if is_here(t.args[0].name) && t.args[0].module.is_none() { self.offer_actors() }
+            let actor = if t.args.len() == 1 { self.actor(&t.args[0]) } else { Ok(None) };
             return match actor {
-                Some(a) => {
+                Ok(Some(a)) => {
                     self.mark(t.loc, name, Thing::BuiltinType(name));
                     self.mark(t.args[0].loc, a.name, Thing::Actor(a));
                     basic(Head::Address(Some(a)))
                 }
-                None => self.report(loc, "an Address leads to an actor, as in Address[Counter]").ty,
+                Ok(None) => self.report(loc, "an Address leads to an actor, as in Address[Counter]").ty,
+                Err(e) => e.ty,
             };
         }
         if let Some(p) = params.iter().find(|p| p.name == name) {
@@ -663,19 +743,8 @@ impl Checker {
                     found
                 }
                 None => {
-                    let find = |m: Ref<Module>| {
-                        let alias = m.aliases.borrow().get(name).map(|a| (Err(*a), a.node.is_pub));
-                        alias.or_else(|| m.types.borrow().get(name).map(|d| (Ok(*d), d.is_pub)))
-                    };
-                    match self.reach(name, find, loc) {
-                        Ok(Some(Ok(def))) => {
-                            self.mark(t.loc, name, Thing::Type(def));
-                            (Head::Def(def), def.params.len())
-                        }
-                        Ok(Some(Err(alias))) => {
-                            self.mark(t.loc, name, Thing::Alias(alias));
-                            return self.expand(alias, &args, loc);
-                        }
+                    match self.reach(name, type_named(name), loc) {
+                        Ok(Some(found)) => return self.declared_type(found, name, args, t.loc),
                         Err(e) => return e.ty,
                         Ok(None) if self.m.actors.borrow().contains_key(name) => {
                             let what = if self.m.actors.borrow()[name].is_protocol() { "a protocol" } else { "an actor" };
@@ -694,6 +763,23 @@ impl Checker {
                 }
             },
         };
+        self.applied(head, name, args, takes, loc)
+    }
+
+    fn declared_type(&mut self, found: Result<Ref<TypeDef>, Ref<Alias>>, name: Str, args: Vec<Ty>, loc: Loc) -> Ty {
+        match found {
+            Ok(def) => {
+                self.mark(loc, name, Thing::Type(def));
+                self.applied(Head::Def(def), name, args, def.params.len(), loc)
+            }
+            Err(alias) => {
+                self.mark(loc, name, Thing::Alias(alias));
+                self.expand(alias, &args, loc)
+            }
+        }
+    }
+
+    fn applied(&mut self, head: Head, name: Str, args: Vec<Ty>, takes: usize, loc: Loc) -> Ty {
         if args.len() == takes { return of(head, args) }
         self.report(loc, if takes == 0 {
             format!("`{name}` takes no types")

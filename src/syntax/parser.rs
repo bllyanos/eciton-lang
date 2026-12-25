@@ -398,15 +398,16 @@ impl Parser {
     /// `Point(x:, y:) = p`, or `Point(x:, y:) as start = p`
     fn taken_apart(&mut self) -> Res<Option<N>> {
         let t = self.tok();
-        if !t.is_upper() || !self.peek(1).is_one(&["(", "{"]) { return Ok(None) }
+        let start = if self.at_module() { 2 } else { 0 };
+        if !self.peek(start).is_upper() || !self.peek(start + 1).is_one(&["(", "{"]) { return Ok(None) }
         let mut depth = 0;
-        let end = self.toks[self.pos + 1..].iter().position(|t| {
+        let end = self.toks[self.pos + start + 1..].iter().position(|t| {
             if t.is_one(&["(", "[", "{"]) { depth += 1 }
             if t.is_one(&[")", "]", "}"]) { depth -= 1 }
             depth == 0
         });
         let has_value = |n: usize| self.peek(n).is("=") || self.peek(n).is("as") && self.peek(n + 2).is("=");
-        if !end.is_some_and(|n| has_value(n + 2)) { return Ok(None) }
+        if !end.is_some_and(|n| has_value(start + n + 2)) { return Ok(None) }
         let pattern = self.pattern()?;
         named_once([&pattern])?;
         self.expect("=", "after the pattern")?;
@@ -737,7 +738,7 @@ impl Parser {
             if t.is_name() && self.peek(1).is(":") {
                 self.skip(2);
                 let short = self.at_one(&[",", ")"]);
-                fields.push((t.value, if short { Pattern { loc: t.loc, kind: PatternKind::Bind(t.value) } } else { self.pattern()? }));
+                fields.push((t.value, if short { Pattern { loc: t.loc, kind: PatternKind::Bind(t.value) } } else { self.pattern()? }, t.loc));
             } else {
                 args.push(self.pattern()?);
             }
@@ -1102,14 +1103,21 @@ impl Parser {
             if p.eat_word("fn") {
                 p.expect("(", "before the parameter types")?;
                 let mut args = p.list(")", "to close the parameter types", Self::type_expr)?;
-                args.push(p.return_type()?.unwrap_or(Type { loc, name: "Void", args: vec![] }));
-                return Ok(Type { loc, name: "Function", args });
+                args.push(p.return_type()?.unwrap_or(Type { loc, module: None, name: "Void", args: vec![] }));
+                return Ok(Type { loc, module: None, name: "Function", args });
             }
-            if p.eat("(") { return Ok(Type { loc, name: "Tuple", args: p.types(")", "")? }) }
+            if p.eat("(") { return Ok(Type { loc, module: None, name: "Tuple", args: p.types(")", "")? }) }
+            let mut module = None;
+            if p.at_module() {
+                let t = p.next();
+                p.next();
+                module = Some((t.value, t.loc));
+            }
+            let loc = p.tok().loc;
             if !p.tok().is_upper() { return p.expected("a type") }
             let name = p.next().value;
             let args = if p.eat("[") { p.types("]", "to close the type arguments")? } else { vec![] };
-            Ok(Type { loc, name, args })
+            Ok(Type { loc, module, name, args })
         })
     }
 
@@ -1129,8 +1137,11 @@ impl Parser {
             if !name.is_upper() { return self.fail_at(name, "type parameters start with a capital letter") }
             let mut bounds = vec![];
             if self.eat(":") {
-                bounds.push(self.name("what the type has to do, like Ord")?.value);
-                while self.eat("+") { bounds.push(self.name("what the type has to do, like Ord")?.value) }
+                loop {
+                    let t = self.name("what the type has to do, like Ord")?;
+                    bounds.push((t.value, t.loc));
+                    if !self.eat("+") { break }
+                }
             }
             params.push(TypeParam { name: name.value, bounds });
             if !self.eat(",") { break }
@@ -1139,8 +1150,13 @@ impl Parser {
         Ok(params)
     }
 
+    /// Whether `users.` stands here, in front of a type.
+    fn at_module(&self) -> bool {
+        self.tok().is_name() && !self.tok().is_upper() && self.peek(1).is(".") && self.peek(2).is_name()
+    }
+
     fn return_type(&mut self) -> Res<Option<Type>> {
-        if self.tok().is_upper() || self.at("(") || self.at_word("fn") { Ok(Some(self.type_expr()?)) } else { Ok(None) }
+        if self.tok().is_upper() || self.at_module() || self.at("(") || self.at_word("fn") { Ok(Some(self.type_expr()?)) } else { Ok(None) }
     }
 }
 

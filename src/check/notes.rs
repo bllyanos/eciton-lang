@@ -136,9 +136,9 @@ impl Checker {
     }
 
     /// The name of a type where a value stands, for `reflection`.
-    pub fn type_itself(&mut self, name: Str, loc: Loc) -> Expr {
+    pub fn type_itself(&mut self, m: Option<Ref<Module>>, name: Str, loc: Loc) -> Expr {
         let params = self.b.f.type_params.clone();
-        let t = self.type_of(&syntax::Type { loc, name, args: vec![] }, &params, loc);
+        let t = self.type_in(m, &syntax::Type { loc, module: None, name, args: vec![] }, &params, loc);
         if t.is(Head::Invalid) { return self.nothing(loc) }
         Expr { loc, ty: of(Head::Type, vec![t]), kind: Kind::Nothing }
     }

@@ -58,12 +58,17 @@ impl Editor {
     }
 
     fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.whole(method, params)["result"].take()
+    }
+
+    /// The whole answer, which can be an error.
+    fn whole(&mut self, method: &str, params: Value) -> Value {
         self.count += 1;
         let id = self.count;
         self.write(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         loop {
-            let mut m = self.read();
-            if m["id"] == id { return m["result"].take() }
+            let m = self.read();
+            if m["id"] == id { return m }
             assert_eq!(m["method"], "textDocument/publishDiagnostics");
             let uri = m["params"]["uri"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
             self.problems.push((uri, m["params"]["diagnostics"].as_array().unwrap().clone()));
@@ -545,6 +550,68 @@ fn knows_shapes_of_modules() {
     assert!(list.iter().any(|l| l == "Fine"), "{list:?}");
     e.change("src/main.swr", &code.replace("a.Failed ->", "Failed ->").replace("io.print(2)", "io.print(Failed)"));
     assert_eq!(e.messages("src/main.swr"), ["more than one module has a `Failed`: write `a.Failed` or `b.Failed`"]);
+}
+
+/// The files after an answer to `rename`, put into the editor and checked there.
+fn renamed(e: &mut Editor, file: &str, line: u32, col: u32, new: &str) -> Result<Vec<(String, String)>, String> {
+    let uri = e.uri(file);
+    let m = e.whole("textDocument/rename", json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": col }, "newName": new }));
+    if let Some(why) = m["error"]["message"].as_str() { return Err(why.into()) }
+    let mut out = vec![];
+    for (uri, edits) in m["result"]["changes"].as_object().unwrap() {
+        let path = uri.strip_prefix("file://").unwrap();
+        let mut lines: Vec<String> = std::fs::read_to_string(path).unwrap().split('\n').map(str::to_string).collect();
+        // From the end, so the places before stay right. All of these files are ASCII.
+        for edit in edits.as_array().unwrap().iter().rev() {
+            let (at, to) = (&edit["range"]["start"], &edit["range"]["end"]);
+            let col = |p: &Value| p["character"].as_u64().unwrap() as usize;
+            lines[at["line"].as_u64().unwrap() as usize].replace_range(col(at)..col(to), edit["newText"].as_str().unwrap());
+        }
+        out.push((path.rsplit('/').next().unwrap().to_string(), lines.join("\n")));
+    }
+    Ok(out)
+}
+
+#[test]
+fn gives_other_names() {
+    let store = "pub struct Row do\n  name: String\n  size: Int\nend\n\npub protocol Keeper do\n  on Put(row: Row)\nend\n\npub fn made(name: String) Row\npub fn made(\"\"), do: made(\"none\")\npub fn made(name), do: Row(name:, size: 1)\n\npub fn made(name: String, size: Int) Row, do: Row(name:, size:)\n";
+    let main = "import hello.store\nimport io\n\nserver Shelf do\n  state count: Int = 0\n  on Put(row: store.Row) do\n    io.print(row.name)\n    next with (count: count + 1)\n  end\nend\n\nfn put(keeper: Address[store.Keeper]) do\n  cast Put(store.made(\"a\", 2)) on keeper\nend\n\nfn main() do\n  name = \"x\"\n  other = \"1\"\n  store.Row(name:, size:) = store.made(name)\n  io.print(\"#{name}\", size, other)\n  put(spawn Shelf())\nend\n";
+    let test = "import assert\nimport hello.store\ntest \"made\" do\n  assert.equal(store.made(\"a\").name, \"a\")\nend\n";
+    let mut e = Editor::new("rename", &[("swarm.toml", "[package]\nname = \"hello\"\n"), ("src/main.swr", main), ("src/store.swr", store), ("tests/store_test.swr", test)]);
+    e.open("src/main.swr");
+    e.open("src/store.swr");
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+    let count = |all: &[(String, String)], file: &str, text: &str| all.iter().find(|f| f.0 == file).map_or(0, |f| f.1.matches(text).count());
+
+    // Every version of a function, the one with more arguments, and the tests, which are not open.
+    let all = renamed(&mut e, "src/store.swr", 9, 8, "make").unwrap();
+    assert_eq!((count(&all, "store.swr", "make("), count(&all, "main.swr", "store.make("), count(&all, "store_test.swr", "store.make(")), (5, 2, 1));
+    // A field that is written short becomes `label: name`, and what it holds keeps its name.
+    let all = renamed(&mut e, "src/store.swr", 1, 3, "label").unwrap();
+    assert_eq!((count(&all, "store.swr", "Row(label: name,"), count(&all, "store.swr", "made(name"), count(&all, "main.swr", "Row(label: name, size:)")), (2, 3, 1));
+    assert_eq!((count(&all, "main.swr", "row.label"), count(&all, "store_test.swr", ").label")), (1, 1));
+    // The other way round for a variable. The name before is another variable.
+    let all = renamed(&mut e, "src/main.swr", 19, 14, "label").unwrap();
+    assert_eq!((all.len(), count(&all, "main.swr", "Row(name: label, size:) = store.made(name)"), count(&all, "main.swr", "\"#{label}\"")), (1, 1, 1));
+    // A message in the protocol and in the server that keeps it, and a type.
+    let all = renamed(&mut e, "src/main.swr", 12, 8, "Store").unwrap();
+    assert_eq!((count(&all, "store.swr", "on Store("), count(&all, "main.swr", "on Store("), count(&all, "main.swr", "cast Store(")), (1, 1, 1));
+    let all = renamed(&mut e, "src/store.swr", 0, 12, "Entry").unwrap();
+    assert_eq!((count(&all, "main.swr", "store.Entry"), count(&all, "store.swr", "Entry")), (2, 6));
+
+    for (line, col, new, why) in [
+        (17, 3, "name", "called `name` already"), (17, 3, "Other", "starts with a small letter"), (17, 3, "end", "cannot be a name"), (17, 3, "a b", "cannot be a name"),
+        (19, 6, "show", "belongs to the library"), (0, 16, "shop", "the name of its file"), (4, 8, "io", "io"), (15, 4, "start", "main"),
+    ] {
+        let got = renamed(&mut e, "src/main.swr", line, col, new);
+        assert!(got.as_ref().is_err_and(|e| e.contains(why)), "{line}:{col} {new}: {got:?}");
+    }
+
+    let places = |all: &Value| all.as_array().unwrap().iter().map(|l| l["uri"].as_str().unwrap().rsplit('/').next().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(places(&e.at("references", "src/store.swr", 1, 3)), ["main.swr", "main.swr", "store.swr", "store.swr", "store.swr", "store_test.swr"]);
+    assert_eq!(places(&e.at("references", "src/main.swr", 19, 5)).len(), 2);
+    assert!(e.at("prepareRename", "src/main.swr", 19, 6).is_null());
+    assert_eq!(e.at("prepareRename", "src/main.swr", 17, 3)["placeholder"], "other");
 }
 
 #[test]

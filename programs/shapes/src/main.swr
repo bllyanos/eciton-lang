@@ -1,8 +1,10 @@
-# Shapes of several modules with the same name: the value says which one a pattern means.
+# Shapes and types of several modules with the same name. The value says which shape a pattern
+# means, and a type has its module in front.
 
 import io
 import shapes.accounts
 import shapes.sessions
+import strings
 
 type Job =
   | Done
@@ -28,7 +30,17 @@ fn about(job: Job) String
 fn about(Done), do: "done"
 fn about(Failed(tries:)), do: "failed after #{tries}"
 
+struct Both do
+  account: accounts.Row
+  session: Option[sessions.Row]
+end
+
+fn kept(by: Address[accounts.Keeper], change: fn(accounts.Row) sessions.Row) sessions.Row, do: change(call Get on by)
+
 fn main() do
   io.print(sign_up("ada"), sign_up(""), sign_up("bob"), log_in(2))
   io.print(about(Done), about(Failed(tries: 3)), accounts.Failed(reason: "x"), sessions.Failed(code: 1))
+  row: accounts.Row = accounts.Row(name: "ada")
+  io.print(Both(account: row, session: Some(sessions.Row(code: 2))))
+  io.print(kept(spawn accounts.Keeper(row), r -> sessions.Row(code: strings.length(r.name))))
 end

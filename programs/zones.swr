@@ -1,0 +1,31 @@
+# Clocks of other places.
+import io
+import options
+import results
+import time
+
+fn main() do
+  jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+  berlin = results.unwrap(time.zone("Europe/Berlin"))
+  io.print(time.zone("WIB"), time.zone("../../etc/passwd"), jakarta)
+
+  noon = options.unwrap(time.parse_iso("2026-07-01T12:00:00Z"))
+  for zone in [jakarta, berlin, results.unwrap(time.zone("America/St_Johns")), results.unwrap(time.zone("UTC"))] do
+    io.print(zone.name, time.to_iso(noon, zone), time.offset(noon, zone) / 60_000, time.weekday(noon, zone))
+  end
+  io.print(time.date(noon, jakarta))
+  late = noon + 6 * 3_600_000
+  io.print(time.weekday(late), time.weekday(late, jakarta), time.date(late, jakarta).day)
+
+  # There and back again.
+  io.print(time.moment(time.date(noon, berlin), berlin) == noon, options.unwrap(time.parse_iso(time.to_iso(noon, berlin))) == noon)
+
+  # Berlin has no half past two on the 29th of March, and two of them on the 25th of October.
+  for day in [time.Date(year: 2026, month: 3, day: 29, hour: 2, minute: 30), time.Date(year: 2026, month: 10, day: 25, hour: 2, minute: 30)] do
+    moment = time.moment(day, berlin)
+    io.print(time.to_iso(moment, berlin), time.to_iso(moment + 3_600_000, berlin))
+  end
+  # Far away in time, where only the rule at the end of the file says more.
+  io.print(time.to_iso(options.unwrap(time.parse_iso("2100-07-01T00:00:00Z")), berlin), time.to_iso(-3_000_000_000_000, berlin))
+  io.print(results.is_ok(time.zone(time.local_zone().name)))
+end

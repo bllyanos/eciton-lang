@@ -13,8 +13,10 @@ syntax match swarmFunction "\<\l\w*\ze("
 syntax match swarmComment "#.*$"
 syntax region swarmPart matchgroup=Special start="#{" end="}" contained contains=TOP
 syntax region swarmString start=+\<b"+ skip=+\\.+ end=+"+
+syntax region swarmString start=+\<r"+ end=+"+
 syntax region swarmString start=+"+ skip=+\\.+ end=+"+ contains=swarmPart
 syntax region swarmString start=+"""+ skip=+\\.+ end=+"""+ contains=swarmPart
+syntax region swarmString start=+\<r"""+ end=+"""+
 highlight default link swarmKeyword Keyword
 highlight default link swarmConstant Constant
 highlight default link swarmType Type

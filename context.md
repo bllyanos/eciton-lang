@@ -90,7 +90,11 @@ It uses all cores.
 
 - [x] HTTP bodies in pieces: `http.stream` and `http.events` for answers, `http.save_body` and `http.fold_body` for requests, `http.download` and `http.fold_answer` for answers of others. 500 MB each way with 18 MB of memory
 
-156 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+- [x] `r"..."` for texts without escapes, and an unknown escape like `"\d"` is a mistake
+- [x] `regex`: patterns that take time in proportion to the text, looked at by the compiler if they are written out, and `@validations.Pattern`
+- [x] Time zones: `time.zone("Asia/Jakarta")`, from the files of the system
+
+173 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -103,12 +107,11 @@ To choose from:
 - [ ] The HTTP client sends bodies in pieces. Now what is sent has to be in the memory
 - [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
-- [ ] Rules of a program's own for `validations`, and between fields. A pattern for texts needs regular expressions, which do not exist yet
+- [ ] Rules of a program's own for `validations`, and between fields.
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
 - [ ] More for `crypto`: signatures with two keys, like Ed25519, and Argon2 for passwords, which `ring` does not have
 - [ ] `kv.watch`: changes of keys as messages to an actor
 - [ ] The simulator of PL Studio wants every type and every shape of a project to have a name of its own
-- [ ] Time zones other than UTC
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
@@ -170,6 +173,9 @@ To choose from:
 - **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
 - **Tasks belong to who started them.** Unlike in Elixir a crash does not take that actor along: `tasks.await` gives a `Result`. The module is `tasks`, so a variable can be called `task`.
 - **A request goes over a connection from before only if that is safe.** Servers close who is silent, maybe at the same moment. `GET` and the like are asked again on a new connection. `POST` is never sent twice, so it only takes a connection that was used in the last 4 s.
+- **Patterns cannot go wild.** All ways are followed at the same time (`src/rt/regex.rs`), so there is no pattern that takes forever for some text. That rules out `\1` and looking around. It is our own, to keep the dependencies few.
+- **A pattern is a text, and not a type of its own.** One that is written out is checked by the compiler, and every thread keeps the last 200, so nobody has to prepare one. One from outside goes through `regex.check`.
+- **A moment has no zone.** Only what shows or reads a date takes one, so nobody can compare two moments wrongly. Zones come from `/usr/share/zoneinfo`, as they change several times a year and a program would keep old ones.
 - **A body is `Here` or `Coming`**, and not always bytes, so nobody can take a large one that did not come yet for an empty one. The functions of `http` take both, and most routes only use `http.body_text`.
 - **A body is pulled, and not pushed.** The connection reads only when the route asks for the next piece, so whoever sends faster than it is used has to wait, by the means of TCP. `Pull` carries the number of the request, so nobody can read the body of the next one.
 - **An answer in pieces has an actor for the connection (`Stream`) and one for what makes it.** So a server like a chat can send to a `Stream` too, and a stray `Send` after the end reaches nobody. The connection goes on with a new `HttpConnection`. `cut` in `src/rt/actors.rs` ends the maker when the other side is gone.

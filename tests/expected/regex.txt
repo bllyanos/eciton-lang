@@ -1,0 +1,27 @@
+C:\new#{x} a "quoted" \d \} 2
+one \
+  "two"
+true false true
+true true true
+2026-12 [Some("2026"), Some("12"), None] {"year": "2026", "month": "12"} Some("2026")
+None
+["1", "22", "333"] []
+24.12.2026 $ 2026-12-24
+-a-b- hé<ll>o
+Ada And Bob x
+["a", "b", "c"] [""] ["a", ""]
+a\.b\*c true false
+Err("`a(b` is no pattern, at character 2: this group has no `)`")
+Err("`[z-a]` is no pattern, at character 4: there is nothing from `z` to `a`")
+Err("`(a)\\1` is no pattern, at character 4: a pattern cannot look back at what a group found")
+Err("`(?=a)` is no pattern, at character 1: a pattern cannot look around, only at what it takes")
+Err("`*` is no pattern, at character 1: there is nothing here to repeat")
+Ok()
+Err("`\\q` is no pattern, at character 1: `\\q` means nothing")
+Ok()
+false true
+Ok(Page { slug: "a-1", color: None })
+Err([Problem { path: "slug", message: "only has small letters, digits and `-`" }, Problem { path: "color", message: "is no color" }])
+--- errors
+main crashed: `(a` is no pattern, at character 1: this group has no `)`
+  at regex.swr:54

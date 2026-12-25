@@ -66,6 +66,8 @@ email - is no email address
   are about texts. A rule before something it cannot look at does not compile.
 - **`Config(key)` is a number from elsewhere.** `look` is asked for every key, each time something is
   checked. It can ask an actor. If it has no number, the rule counts as broken, and is not skipped.
+- `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")` wants all of a text to
+  fit a [pattern](values.md#patterns), and has the message for whoever does not know patterns.
 - `validations.check` looks at a value that is there already, and `validations.form` reads a form.
 - `json.read` does not look at rules, and neither does making a value.
 

@@ -565,6 +565,9 @@ fn puts_rules_where_they_fit() {
         ("@validations.Min(Fixed(1))\n x: Bool", "the rule `Min` looks at numbers, texts, bytes, lists and maps, not at Bool"),
         ("@validations.Min(1)\n x: Int", "`limit` in `Min` expects Limit, got Int"),
         ("@validations.Min(Fixed(\"a\"))\n x: Int", "`value` in `Fixed` expects Int, got String"),
+        ("@validations.Pattern(r\"\\d+\", \"is no number\")\n x: Option[Id]", ""),
+        ("@validations.Pattern(\"a\", \"b\")\n x: Int", "the rule `Pattern` looks at texts, not at Int"),
+        ("@validations.Pattern(\"(a\", \"b\")\n x: Id", "`(a` is no pattern, at character 1: this group has no `)`"),
         ("x: Int\nend\n@validations.Email\nstruct B do\n y: Int", "the rule `Email` stands before a field or a newtype"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {

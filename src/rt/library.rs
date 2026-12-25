@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, client, crypto, data, database, http, json, key, list, log, map, net, rules, system, table, text, websocket, world, yaml};
+use crate::rt::{bytes, client, crypto, data, database, http, json, key, list, log, map, net, regex, rules, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -320,6 +320,28 @@ fn response(page: &client::Page, t: usize) -> i64 {
     set(w, 4, option(None, 0));
     set(w, 5, option(None, 0));
     w
+}
+
+/// A `regex.Match`.
+fn matched(r: &regex::Regex, text: &str, found: &[usize], t: usize) -> i64 {
+    let field = |i: usize| shapes(t)[0].fields[i].1;
+    let (all, one) = (field(1), list::item_type(field(1)) as i64);
+    let part = |g: usize| regex::part(found, g).map(|(a, b)| &text[a..b]);
+    let names: Vec<_> = r.groups.iter().enumerate().filter_map(|(g, name)| Some((name.clone()?, part(g)?.to_string()))).collect();
+    let w = make(3, t as i64, 0);
+    set(w, 0, text::make(&text[found[0]..found[1]]));
+    set(w, 1, list::make(all, &(1..r.groups.len()).map(|g| option(part(g).map(text::make), one)).collect::<Vec<_>>()));
+    set(w, 2, map_of(&names, field(2)));
+    w
+}
+
+fn pattern(p: i64, whole: bool) -> std::rc::Rc<regex::Regex> {
+    or_crash(regex::kept(text::str(p), whole))
+}
+
+/// The zone of a `time.Zone`.
+fn zone_of(z: i64) -> std::sync::Arc<zone::Zone> {
+    or_crash(zone::find(text::str(word(z, 0))))
 }
 
 /// Something worked, and there is nothing to say about it.
@@ -929,6 +951,51 @@ library! {
         if !(0..=255).contains(&code) { crash(format!("a program ends with a number from 0 to 255, not {code}")) }
         actors::exit(code as i32)
     }
+    "regex_contains" (s, p, _, _, _) { pattern(p, false).find(text::str(s), 0, true).is_some() as i64 }
+    "regex_matches" (s, p, _, _, _) { pattern(p, true).find(text::str(s), 0, true).is_some() as i64 }
+    "regex_find" (s, p, _, r, _) {
+        let (p, s) = (pattern(p, false), text::str(s));
+        option(p.find(s, 0, false).map(|f| matched(&p, s, &f, shapes(r as usize)[0].fields[0].1)), r)
+    }
+    "regex_find_all" (s, p, _, r, _) {
+        let (p, s) = (pattern(p, false), text::str(s));
+        list::make(r as usize, &p.all(s).iter().map(|f| matched(&p, s, f, list::item_type(r as usize))).collect::<Vec<_>>())
+    }
+    "regex_replace" (s, p, by, _, _) {
+        let (p, s, by) = (pattern(p, false), text::str(s), text::str(by));
+        let (mut out, mut at) = (String::with_capacity(s.len()), 0);
+        for f in p.all(s) {
+            out.push_str(&s[at..f[0]]);
+            or_crash(p.fill(by, s, &f, &mut out));
+            at = f[1];
+        }
+        text::make(&(out + &s[at..]))
+    }
+    "regex_split" (s, p, _, r, _) {
+        let (p, s) = (pattern(p, false), text::str(s));
+        let mut at = 0;
+        let mut parts: Vec<&str> = p.all(s).iter().map(|f| &s[std::mem::replace(&mut at, f[1])..f[0]]).collect();
+        parts.push(&s[at..]);
+        texts(parts.into_iter(), r)
+    }
+    "regex_parts" (s, p, _, r, _) {
+        let (p, s) = (pattern(p, false), text::str(s));
+        let field = |i: usize| shapes(r as usize)[0].fields[i].1;
+        let pair = list::item_type(field(0));
+        let mut at = 0;
+        let all: Vec<i64> = p.all(s).iter().map(|f| {
+            let w = make(2, pair as i64, 0);
+            set(w, 0, text::make(&s[std::mem::replace(&mut at, f[1])..f[0]]));
+            set(w, 1, matched(&p, s, f, shapes(pair)[0].fields[1].1));
+            w
+        }).collect();
+        let w = make(2, r, 0);
+        set(w, 0, list::make(field(0), &all));
+        set(w, 1, text::make(&s[at..]));
+        w
+    }
+    "regex_escape" (s, _, _, _, _) { text::make(&regex::escaped(text::str(s))) }
+    "regex_check" (p, _, _, r, _) { done(regex::kept(text::str(p), false).map(|_| ()), r) }
     "time_now" (_, _, _, _, _) { system::now() }
     "time_ticks" (_, _, _, _, _) { system::ticks() }
     "time_date" (ms, _, _, r, _) {
@@ -942,6 +1009,18 @@ library! {
     "time_weekday" (ms, _, _, _, _) { system::weekday(ms) }
     "time_to_iso" (ms, _, _, _, _) { text::make(&system::to_iso(ms)) }
     "time_parse_iso" (s, _, _, r, _) { option(system::parse_iso(text::str(s)), r) }
+    "time_zone" (name, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        result(zone::find(text::str(name)).map(|_| {
+            let w = make(1, t as i64, 0);
+            set(w, 0, keep(name));
+            w
+        }), r)
+    }
+    "time_local_name" (_, _, _, _, _) { text::make(&zone::local()) }
+    "time_offset" (ms, z, _, _, _) { zone_of(z).ahead(ms.div_euclid(1000)) * 1000 }
+    "time_in_zone" (shown, z, _, _, _) { zone_of(z).moment(shown.div_euclid(1000)) * 1000 + shown.rem_euclid(1000) }
+    "time_iso_in_zone" (ms, z, _, _, _) { text::make(&system::to_iso_ahead(ms, zone_of(z).ahead(ms.div_euclid(1000)))) }
     "random_int" (from, to, _, _, _) {
         if from > to { crash(format!("there is no number from {from} to {to}")) }
         system::random_int(from, to)

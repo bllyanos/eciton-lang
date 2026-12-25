@@ -61,6 +61,11 @@ impl Checker {
         out.into_iter().collect()
     }
 
+    /// A pattern that is written out is looked at now, and not when it is used.
+    pub fn pattern_fits(&mut self, e: &Expr) {
+        if let Kind::Text(s) = e.kind && let Err(why) = crate::rt::regex::Regex::new(s) { self.report(e.loc, crate::rt::regex::shown(s, why)); }
+    }
+
     pub fn call(&mut self, callee: N, args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
         let (m, name) = match &callee.kind {
             Syntax::Name(name) if self.b.find(name).is_none() && self.of_actor(name).is_none() => (None, *name),
@@ -100,6 +105,7 @@ impl Checker {
             let args = self.args(name, &names, &wants, args, loc);
             if self.errors.len() > before { types.iter().for_each(|t| t.give_up()) }
             let Some(mut args) = args else { return self.nothing(loc) };
+            if within.is_library && let Some(i) = names.iter().position(|n| *n == "pattern") { self.pattern_fits(&args[i]) }
             // The runtime also wants to know who says it, and first of all what has any type.
             if within.is_library && within.name == "log" {
                 args.reverse();

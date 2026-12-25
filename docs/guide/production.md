@@ -118,7 +118,6 @@ end
 
 swarm is young. Not there yet:
 
-- TLS for its own servers, and bodies of HTTP that come in pieces.
+- TLS for its own servers.
 - Packages that are fetched from Git.
 - Calling functions of C.
-- Time zones other than UTC.

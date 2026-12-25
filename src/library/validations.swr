@@ -35,6 +35,10 @@ pub annotation Email
 ## A text that is the address of a page, with `http://` or `https://`.
 pub annotation Url
 
+## A text that all of a pattern of the module `regex` fits, and what to say if it does not:
+## `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")`.
+pub annotation Pattern(pattern: String, message: String)
+
 ## One thing that is wrong, and where: `address.lines[2]`. The path of the whole value is empty.
 pub struct Problem do
   path: String

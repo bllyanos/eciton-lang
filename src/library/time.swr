@@ -1,10 +1,11 @@
 # Clocks, dates and waiting. All times are in milliseconds, and a moment is how many of them
-# have passed since 1970. Dates are in UTC, as a moment is the same everywhere.
+# have passed since 1970. It is the same everywhere, and only a date depends on the place. Without
+# a `Zone` dates are in UTC.
 
 # `infinity`, a time that never ends, is here as well. No type can be written for
 # it, so the checker knows it by name.
 
-## A day and a time, in UTC. Months and days begin at 1.
+## A day and a time. Months and days begin at 1.
 pub struct Date do
   year: Int
   month: Int = 1
@@ -56,3 +57,53 @@ pub extern fn to_iso(moment: Int) String
 ## time.parse_iso("1970-01-02")  # => Some(86400000)
 ## ```
 pub extern fn parse_iso(text: String) Option[Int]
+
+## How the clocks of a place go, and went. `time.zone` gives one.
+pub struct Zone do
+  name: String
+end
+
+## The zone with a name like `Asia/Jakarta` or `UTC`. An `Err` says that there is none. The system
+## knows them, and in a small container the package `tzdata` may be missing.
+##
+## ```swarm
+## time.zone("Asia/Jakarta")  # => Ok(Zone(name: "Asia/Jakarta"))
+## time.zone("WIB")           # => Err("there is no time zone `WIB`. They are called like `Asia/Jakarta`")
+## ```
+pub extern fn zone(name: String) Result[Zone, String]
+
+## The zone that this computer is set to, or the variable `TZ`. If that says nothing, it is UTC.
+pub fn local_zone() Zone, do: Zone(name: local_name())
+
+extern fn local_name() String
+extern fn in_zone(shown: Int, zone: Zone) Int
+extern fn iso_in_zone(moment: Int, zone: Zone) String
+
+## How far the clocks of a zone are ahead of UTC at a moment, in milliseconds.
+##
+## ```swarm
+## time.offset(0, results.unwrap(time.zone("Asia/Tokyo"))) / 3_600_000  # => 9
+## ```
+pub extern fn offset(moment: Int, zone: Zone) Int
+
+## What clocks and calendars in a zone show at a moment.
+pub fn date(moment: Int, zone: Zone) Date, do: date(moment + offset(moment, zone))
+
+## The moment when they show this in a zone. If clocks are set back, they show some times twice, and
+## the first one counts. If they are set forward, they skip some, and then it is as much later.
+##
+## ```swarm
+## berlin = results.unwrap(time.zone("Europe/Berlin"))
+## time.moment(time.Date(year: 2026, month: 7, day: 1, hour: 12), berlin) |> time.to_iso  # => "2026-07-01T10:00:00.000Z"
+## ```
+pub fn moment(date: Date, zone: Zone) Int, do: in_zone(moment(date), zone)
+
+## The day of the week in a zone, from 1 for Monday to 7 for Sunday.
+pub fn weekday(moment: Int, zone: Zone) Int, do: weekday(moment + offset(moment, zone))
+
+## A moment as other programs write it, by the clocks of a zone.
+##
+## ```swarm
+## time.to_iso(0, results.unwrap(time.zone("Asia/Tokyo")))  # => "1970-01-01T09:00:00.000+09:00"
+## ```
+pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)

@@ -40,7 +40,7 @@ pub fn ticks() -> i64 {
 const DAY: i64 = 86_400_000;
 
 /// The day after 1970-01-01, in the calendar of today for all times. After Howard Hinnant.
-fn days_of(year: i64, month: i64, day: i64) -> i64 {
+pub fn days_of(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let of_era = y.rem_euclid(400);
@@ -86,6 +86,14 @@ pub fn to_iso(ms: i64) -> String {
     let [year, month, day, h, m, s, ms] = parts(ms);
     let year = if (0..10_000).contains(&year) { format!("{year:04}") } else { format!("{}{:06}", if year < 0 { '-' } else { '+' }, year.abs()) };
     format!("{year}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}.{ms:03}Z")
+}
+
+/// The same by clocks that are so many seconds ahead: `2026-12-24T14:27:35.599+07:00`.
+pub fn to_iso_ahead(ms: i64, ahead: i64) -> String {
+    // Long ago some places had odd seconds, which cannot be written.
+    let minutes = (ahead + 30).div_euclid(60);
+    let shown = to_iso(ms.saturating_add(minutes * 60_000));
+    format!("{}{}{:02}:{:02}", &shown[..shown.len() - 1], if minutes < 0 { '-' } else { '+' }, minutes.abs() / 60, minutes.abs() % 60)
 }
 
 /// Takes so many digits from the start.

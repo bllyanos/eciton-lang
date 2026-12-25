@@ -4,7 +4,7 @@ use crate::rt::data::JSON;
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::word;
 use crate::rt::values::{base, shapes, tag, ty, Form};
-use crate::rt::{actors::with_room, bytes, list, map, text};
+use crate::rt::{actors::with_room, bytes, list, map, regex::Regex, text};
 use std::cmp::Ordering;
 
 pub enum Rule {
@@ -12,6 +12,7 @@ pub enum Rule {
     Max(Limit),
     Email,
     Url,
+    Pattern(Regex, String),
 }
 
 pub enum Limit {
@@ -111,6 +112,7 @@ impl Look<'_> {
         let (limit, wrong, word) = match r {
             Rule::Email => return (!is_email(text::str(w))).then(|| "is no email address".into()),
             Rule::Url => return (!is_url(text::str(w))).then(|| "is no address that starts with http:// or https://".into()),
+            Rule::Pattern(p, message) => return p.find(text::str(w), 0, true).is_none().then(|| message.clone()),
             Rule::Min(l) => (l, Ordering::Less, "least"),
             Rule::Max(l) => (l, Ordering::Greater, "most"),
         };

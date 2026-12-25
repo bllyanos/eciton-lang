@@ -41,6 +41,20 @@ strings.split("a,b,c", ",")        # => ["a", "b", "c"]
 A text over several lines stands between `"""`, and loses its indentation. In `'single quotes'`,
 `#{` means nothing.
 
+### Patterns
+
+The module `regex` looks for patterns, also known as regular expressions. They stand in `r"..."`, where
+a backslash is only a backslash:
+
+```swarm
+regex.matches("2026-12-24", r"\d+-\d+-\d+")                      # => true
+regex.find_all("tea 3, jam 12", r"\d+") |> lists.map(m -> m.text)  # => ["3", "12"]
+regex.replace("2026-12-24", r"(\d+)-(\d+)-(\d+)", "$3.$2.$1")    # => "24.12.2026"
+```
+
+`matches` wants all of the text, and `contains` any part of it. A pattern with a mistake does not
+compile. Any pattern takes time in proportion to the text, so it is safe on what strangers send.
+
 ## Lists
 
 ```swarm

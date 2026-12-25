@@ -141,6 +141,10 @@ fn read(code: Str, mut at: Loc, mut on_comment: impl FnMut(Loc, Str)) -> Res<Vec
             continue;
         } else if c == '"' || c == '\'' {
             let Some(end) = string_end(code.as_bytes(), i) else { return fail(at, "unterminated string") };
+            if let Some(c) = wrong_escape(&rest[..end - i]) { return fail(at, format!("there is no escape `\\{c}`. A backslash is `\\\\`, and in `r\"...\"` it stands for itself")) }
+            (Kind::Text, end - i)
+        } else if rest.starts_with("r\"") {
+            let Some(end) = raw_end(code.as_bytes(), i) else { return fail(at, "unterminated string") };
             (Kind::Text, end - i)
         } else if rest.starts_with("b\"") {
             let Some(end) = bytes_end(rest) else { return fail(at, "unterminated bytes") };
@@ -195,6 +199,34 @@ fn string_end(code: &[u8], i: usize) -> Option<usize> {
     None
 }
 
+/// Finds where `r"..."` ends that starts at i. Nothing in there is special but its quotes.
+fn raw_end(code: &[u8], i: usize) -> Option<usize> {
+    let quote: &[u8] = if code[i + 1..].starts_with(b"\"\"\"") { b"\"\"\"" } else { b"\"" };
+    let from = i + 1 + quote.len();
+    let end = from + code[from..].windows(quote.len()).position(|w| w == quote)?;
+    if quote.len() == 1 && code[from..end].contains(&b'\n') { return None }
+    Some(end + quote.len())
+}
+
+/// The first letter or digit in a text that has a backslash in front and stands for nothing.
+fn wrong_escape(text: &str) -> Option<char> {
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &text.as_bytes()[i..];
+        if rest[0] == b'\\' {
+            let c = text[i + 1..].chars().next()?;
+            let is_number = || text[i + 1..].strip_prefix("u{").and_then(|r| r.split_once('}')).is_some_and(|(n, _)| (1..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_hexdigit()));
+            if c.is_alphanumeric() && !"ntr0".contains(c) && !is_number() { return Some(c) }
+            i += 1 + c.len_utf8();
+        } else if rest.starts_with(b"#{") && !text.starts_with('\'') {
+            i = hole_end(text.as_bytes(), i + 2);
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
 /// How long the bytes are that a text starts with. They have no values in them.
 fn bytes_end(s: &str) -> Option<usize> {
     let mut all = s.bytes().enumerate().skip(2);
@@ -213,9 +245,14 @@ fn bytes_end(s: &str) -> Option<usize> {
 fn hole_end(code: &[u8], mut j: usize) -> usize {
     let mut depth = 1;
     while j < code.len() && depth > 0 && code[j] != b'\n' {
+        let line = || code[j..].iter().position(|c| *c == b'\n').map_or(code.len(), |n| j + n);
         match code[j] {
+            b'r' if code.get(j + 1) == Some(&b'"') && !is_part_before(code, j) => {
+                j = raw_end(code, j).unwrap_or_else(line);
+                continue;
+            }
             b'"' | b'\'' => {
-                let line = code[j..].iter().position(|c| *c == b'\n').map_or(code.len(), |n| j + n);
+                let line = line();
                 j = string_end(code, j).unwrap_or(if code[j..].starts_with(b"\"\"\"") { code.len() } else { line });
                 continue;
             }
@@ -226,6 +263,11 @@ fn hole_end(code: &[u8], mut j: usize) -> usize {
         j += 1;
     }
     j
+}
+
+/// Whether a name goes on at j.
+fn is_part_before(code: &[u8], j: usize) -> bool {
+    j > 0 && (code[j - 1].is_ascii_alphanumeric() || code[j - 1] == b'_' || code[j - 1] >= 0x80)
 }
 
 /// A part of a text: plain, or code with its place in the file.
@@ -249,9 +291,10 @@ impl Token {
     /// file. Text over several lines starts below its quotes and loses the
     /// indentation its lines share.
     pub fn contents(&self) -> (String, Vec<Loc>) {
-        let Loc { line, col } = self.loc;
-        let Some(raw) = self.value.strip_prefix("\"\"\"") else {
-            return (self.value[1..self.value.len() - 1].into(), vec![Loc { line, col: col + 1 }]);
+        let Loc { line, mut col } = self.loc;
+        let value = self.value.strip_prefix('r').inspect(|_| col += 1).unwrap_or(self.value);
+        let Some(raw) = value.strip_prefix("\"\"\"") else {
+            return (value[1..value.len() - 1].into(), vec![Loc { line, col: col + 1 }]);
         };
         let raw = &raw[..raw.len() - 3];
         let mut lines: Vec<(&str, Loc)> = raw.split('\n').enumerate()
@@ -304,7 +347,8 @@ impl Token {
     }
 
     pub fn string(&self) -> Str {
-        unescape(&self.contents().0)
+        let text = self.contents().0;
+        if self.value.starts_with('r') { keep(text) } else { unescape(&text) }
     }
 
     /// Cuts a text into plain parts and the values in it. There is none if it is all plain.

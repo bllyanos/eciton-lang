@@ -71,6 +71,7 @@ impl Checker {
                 self.report(loc, format!("the rule `{name}` stands before a field or a newtype"));
                 continue;
             };
+            if name == "Pattern" { self.pattern_fits(&n.args[0]) }
             let mut inner = t.now();
             while let Some(next) = match inner.head {
                 Head::Option => Some(inner.args[0]),

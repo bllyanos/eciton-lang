@@ -80,6 +80,8 @@ programs! {
     json_data "programs/json_data.swr" 0
     tcp "programs/tcp.swr" 0
     pieces "programs/pieces.swr" 0
+    regex "programs/regex.swr" 1
+    zones "programs/zones.swr" 0
     http "programs/http.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
@@ -193,22 +195,30 @@ fn builds_programs() {
     std::fs::create_dir_all(elsewhere.join("src")).unwrap();
     let file = folder.join("project");
     let build = |from: &str| swarm().args(["build", from]).arg(&file).output().unwrap();
+    // Another test that starts a program at the same moment holds the new file open for a while.
+    let run = |args: &[&str]| loop {
+        match Command::new(&file).args(args).current_dir(&elsewhere).output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => std::thread::sleep(std::time::Duration::from_millis(5)),
+            out => break out.unwrap(),
+        }
+    };
     let out = build("programs/project");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let wanted = swarm().args(["run", "programs/project"]).output().unwrap();
-    let own = Command::new(&file).current_dir(&elsewhere).output().unwrap();
+    let own = run(&[]);
     assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
 
     // Over an older one, with words that swarm itself would take, and a crash with its place.
     let code = "import io\nimport system\n\nfn main() do\n  io.print(system.args())\n  panic(\"no\")\nend\n";
     std::fs::write(folder.join("words.swr"), code).unwrap();
     assert!(build(folder.join("words.swr").to_str().unwrap()).status.success());
-    let own = Command::new(&file).args(["run", "--time", "x"]).current_dir(&elsewhere).output().unwrap();
+    let own = run(&["run", "--time", "x"]);
     assert_eq!(String::from_utf8_lossy(&own.stdout), "[\"run\", \"--time\", \"x\"]\n");
     assert_eq!(own.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&own.stderr).contains("words.swr:6"), "{}", String::from_utf8_lossy(&own.stderr));
 
     // What it did not make itself stays as it is.
+    std::fs::remove_file(&file).unwrap();
     std::fs::write(&file, "mine").unwrap();
     let out = build("programs/project");
     assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("is there already"));

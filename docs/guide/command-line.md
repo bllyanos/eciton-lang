@@ -49,10 +49,25 @@ end
   `swarm run --time notes.swr add milk`.
 - `system.env("PORT")` is an `Option`. `io.read_line()` gives the next line somebody types, and `None`
   at the end.
-- `time.now()` is a moment: milliseconds since 1970. `time.date` makes a `Date` of it, always in UTC,
-  and `time.moment` goes back. `time.ticks()` measures how long something takes.
+- `time.now()` is a moment: milliseconds since 1970. `time.date` makes a `Date` of it, in UTC or in a
+  [zone](#time-zones), and `time.moment` goes back. `time.ticks()` measures how long something takes.
 - `random.int(1, 6)`, `random.pick(list)` and the others cannot be guessed, so they are good for
   tokens too.
+
+## Time zones
+
+A moment is the same everywhere, so programs keep and send moments. A zone is only needed to show one,
+or to read what a person wrote:
+
+```swarm
+jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+moment = options.unwrap(time.parse_iso("2026-12-24T18:00:00Z"))
+time.to_iso(moment, jakarta)          # => "2026-12-25T01:00:00.000+07:00"
+time.date(moment, jakarta).day        # => 25
+```
+
+`time.local_zone()` is the one of this computer. The zones come from the system. In a small container,
+install its package `tzdata`.
 
 ## Options
 

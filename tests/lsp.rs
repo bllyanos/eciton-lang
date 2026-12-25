@@ -237,7 +237,7 @@ fn offers_what_fits() {
     e.change("src/main.swr", &with("io.print(user.a)"));
     assert_eq!(e.offers("src/main.swr", 22, 17), ["age", "name"]);
     e.change("src/main.swr", &with("time."));
-    assert_eq!(e.offers("src/main.swr", 22, 7), ["Date", "date", "infinity", "moment", "now", "parse_iso", "sleep", "ticks", "to_iso", "weekday"]);
+    assert_eq!(e.offers("src/main.swr", 22, 7), ["Date", "Zone", "date", "infinity", "local_zone", "moment", "now", "offset", "parse_iso", "sleep", "ticks", "to_iso", "weekday", "zone"]);
     e.change("src/main.swr", &with("user.name |> strings.up"));
     let list = e.offers("src/main.swr", 22, 25);
     assert!(has(&list, "upper") && !has(&list, "sort"), "{list:?}");
@@ -431,7 +431,7 @@ fn explains_the_library() {
 
 #[test]
 fn shows_what_a_call_takes() {
-    let mut e = Editor::new("calls", &files());
+    let mut e = Editor::new("calls-files", &files());
     e.open("src/main.swr");
     let mut at = |line: &str| {
         e.change("src/main.swr", &MAIN.replace("  sum = counter", &format!("  {line}\n  sum = counter")));
@@ -493,7 +493,7 @@ fn checks_files_of_the_library() {
     let names: Vec<String> = files.iter().map(|f| f.0.clone()).collect();
     files.push(("src/rt/library.rs".into(), String::new()));
     let all: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
-    let mut e = Editor::new("library", &all);
+    let mut e = Editor::new("whole-library", &all);
     for name in &names {
         e.open(name);
         assert_eq!(e.messages(name), Vec::<String>::new(), "{name}");

@@ -61,7 +61,16 @@ b"\x89PNG"              # => b"\x89PNG"
 ```
 
 In a text, `\n`, `\t`, `\r`, `\0`, `\"`, `\\` and `\u{1f44b}` stand for what cannot be written as it is,
-and `\#{` is ordinary text. In `b"..."`, `\xff` is any byte.
+and `\#{` is ordinary text. In `b"..."`, `\xff` is any byte. A backslash before any other letter or digit
+is a mistake, so that none gets lost.
+
+In `r"..."` everything stands for itself, also a backslash and `#{`. That suits patterns and the paths
+of Windows. If there are quotes in it, it stands between `r"""` and `"""`:
+
+```swarm
+r"\d+ #{x}"             # => "\\d+ #{x}"
+r"""say "hi"\n"""       # => "say \"hi\"\\n"
+```
 
 A text over several lines stands between `"""`. It loses the indentation that all of its lines have:
 

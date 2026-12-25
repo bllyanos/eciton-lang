@@ -1010,6 +1010,10 @@ fn rules_in(notes: &check::Later<Vec<check::Note>>) -> Vec<Rule> {
         "Min" => Rule::Min(limit_in(&n.args[0])),
         "Max" => Rule::Max(limit_in(&n.args[0])),
         "Email" => Rule::Email,
+        "Pattern" => {
+            let text = |i: usize| match n.args[i].kind { Kind::Text(s) => s, _ => unreachable!("a note is written out") };
+            Rule::Pattern(crate::rt::regex::Regex::whole(text(0)).expect("the checker looked at it"), text(1).into())
+        }
         _ => Rule::Url,
     }).collect()
 }

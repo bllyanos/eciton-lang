@@ -1,0 +1,55 @@
+# Patterns, and texts that take everything as it is.
+import io
+import lists
+import maps
+import regex
+import results
+import strings
+import validations
+
+struct Page do
+  @validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")
+  slug: String
+  @validations.Pattern("#[0-9a-f]{6}", "is no color")
+  color: Option[String] = None
+end
+
+fn main() do
+  io.print(r"C:\new#{x}", r"""a "quoted" \d""", "#{r"\}"}", strings.length(r"\n"))
+  io.print(r"""
+    one \
+      "two"
+    """)
+
+  io.print(regex.matches("ada_1", r"\w+"), regex.matches("ada 1", r"\w+"), regex.contains("ada 1", r"\w+"))
+  io.print(regex.matches("ab", "a|ab"), regex.matches("", ""), regex.contains("Ünï", r"^\p{Lu}\p{Ll}+$"))
+
+  match regex.find("on 2026-12-24 at", r"(?<year>\d{4})-(?<month>\d+)(?<time>T)?") do
+    Some(m) -> io.print(m.text, m.groups, m.names, maps.get(m.names, "year"))
+    None -> io.print("none")
+  end
+  io.print(regex.find("abc", r"\d"))
+  io.print(regex.find_all("a1 é22, 333", r"\d+") |> lists.map(m -> m.text), regex.find_all("", "x"))
+
+  io.print(regex.replace("2026-12-24", r"(\d+)-(\d+)-(\d+)", "$3.$2.$1 $$ $0"))
+  io.print(regex.replace("ab", "", "-"), regex.replace("héllo", "(?<l>l+)", "<${l}>"))
+  io.print(regex.replace_with("ada and bob", r"\b[a-z]", m -> strings.upper(m.text)), regex.replace_with("x", "y", m -> m.text))
+  io.print(regex.split("a, b;c", r"[,;]\s*"), regex.split("", ","), regex.split("a1", r"\d"))
+  io.print(regex.escape("a.b*c"), regex.contains("a.b", "^" + regex.escape("a.b")), regex.contains("axb", regex.escape("a.b")))
+
+  for pattern in ["a(b", "[z-a]", r"(a)\1", "(?=a)", "*", "a{2", r"\q", "ok"] do
+    io.print(regex.check(pattern))
+  end
+
+  # This takes others forever: every `a` could belong to one of many groups.
+  long = lists.join(lists.map(1..20_000, _ -> "a"), "")
+  io.print(regex.matches(long + "!", "(a+)+"), regex.contains(long, "(a|aa)+$"))
+
+  for body in ["{\"slug\": \"a-1\"}", "{\"slug\": \"a b\", \"color\": \"#ffffff!\"}"] do
+    page: Result[Page, List[validations.Problem]] = validations.json(body)
+    io.print(page)
+  end
+
+  own = "(" + "a"
+  io.print(regex.contains("a", own))
+end

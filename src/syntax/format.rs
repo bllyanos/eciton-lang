@@ -49,7 +49,7 @@ fn meaning(code: Str) -> Res<(Vec<(Kind, Str)>, Vec<Str>)> {
     for t in layout(&tokenize(code, START)?) {
         let is_unary = !all.last().is_some_and(|l| ends_value(l.0, l.1));
         all.push(match (t.kind, t.value) {
-            (Kind::Text, value) if value.starts_with("\"\"\"") => (t.kind, keep(t.contents().0)),
+            (Kind::Text, value) if value.trim_start_matches('r').starts_with("\"\"\"") => (t.kind, keep(t.contents().0)),
             (Kind::Sign, "&&" | "||") | (Kind::Sign, "!") if t.value != "!" || is_unary => (Kind::Keyword, word_for(&t, is_unary)),
             _ => (t.kind, t.value),
         });
@@ -241,7 +241,7 @@ fn has_space(last: Token, is_unary: bool, t: &Token) -> bool {
 fn moved(t: &Token, by: isize) -> String {
     let is_blank = |s: &str| s.chars().all(is_space);
     let margin = |s: &str| s.len() - s.trim_start_matches(' ').len();
-    let Some((first, rest)) = t.value.split_once('\n').filter(|(first, _)| first.starts_with("\"\"\"") && is_blank(&first[3..])) else { return t.value.into() };
+    let Some((first, rest)) = t.value.split_once('\n').filter(|(first, _)| first.trim_start_matches('r').strip_prefix("\"\"\"").is_some_and(is_blank)) else { return t.value.into() };
     let lines: Vec<&str> = rest.split('\n').collect();
     let least = lines.iter().filter(|l| !is_blank(l)).map(|l| margin(l)).min().unwrap_or(0);
     let by = by.max(-(least as isize));

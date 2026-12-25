@@ -49,6 +49,7 @@ Files end in `.swr`. Generated with PL Studio.
 | What counts as one character | A Unicode code point | Simple and quick, but some emoji count as several. Python. |
 | The type of one character | A short text | One type less to learn, and both quotes mean the same. Python, JavaScript, Gleam. |
 | Looking into a text | As a list of characters | chars(...) makes the list, so nobody expects it to be free. Rust, Gleam, Elixir. |
+| Text without escapes | r"..." | A backslash stands for itself there, and one without a meaning in any other text is a mistake. Python, Rust. |
 | Raw bytes | A Bytes type | Compact, with b"..." in source. Python, Elixir, C#. |
 
 ## 4. Functions, Control Flow & Data
@@ -431,6 +432,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `%` takes the sign of the left side.
 - Text is UTF-8 and never changes. Positions start at 0.
 - Bytes never change, and never turn into a text by themselves. A byte is a number from 0 to 255, and `\xff` writes one that is no letter.
+- In `r"\d+"` nothing is special, so a backslash stands for itself and there are no values in it. If it has quotes, it stands in `r"""..."""`. In any other text, a backslash before a letter or digit has to mean something.
 - A backslash before `#{` makes it ordinary text. Text over several lines stands between `"""` and loses its indentation.
 - Maps keep the order in which keys were added, and are equal without it. Any value can be a key.
 - A condition has to be Bool. Nothing else counts as true or false.
@@ -1147,7 +1149,7 @@ change        = identifier , ":" , expression ;
 list          = "[" , [ expression , { "," , expression } , [ "|" , expression ] ] , "]" ;
 map           = "{" , [ entry , { "," , entry } ] , "}" ;
 entry         = expression , ":" , expression ;
-literal       = number | string | bytes | boolean | "None" ;
+literal       = number | string | raw_string | bytes | boolean | "None" ;
 
 (* Lexical *)
 identifier    = ( letter | "_" ) , { letter | digit | "_" } ;
@@ -1158,10 +1160,12 @@ digits        = digit , { digit | "_" } ;
 string        = '"' , { character | hole } , '"' | "'" , { character } , "'"
                 | '"""' , { character | newline | hole } , '"""'   (* loses its
                 indentation *) ;
+raw_string    = 'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'  
+                (* a backslash stands for itself *) ;
 hole          = "#{" , expression , "}" ;
 bytes         = 'b"' , { character | "\x" , hex , hex } , '"' ;
 character     = any , except quotes and "\" | "\" , ( "n" | "t" | "r" | "0" | "u{" , hex ,
-                { hex } , "}" | any ) ;
+                { hex } , "}" | any , except letter and digit ) ;
 boolean       = "true" | "false" ;
 comment       = "#" , { any } , newline ;
 doc_comment   = "##" , { any } , newline   (* describes what follows *) ;

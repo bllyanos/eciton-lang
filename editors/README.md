@@ -1,6 +1,6 @@
 # Editors
 
-`swarm lsp` shows mistakes while you type, types and comments on hover, what a call takes,
+`swarm lsp` shows mistakes while you type, types and comments on hover and from which module they are, what a call takes,
 definitions, completion, and the outline of a file, and formats it. It finds every use of a name, and
 gives it another one in the whole project. That is only done if everything still means the same afterwards. It adds missing imports too: as a code action, or
 together with what was completed. It works with every editor that knows the

@@ -235,6 +235,7 @@ impl Server {
             }
             "textDocument/hover" => self.mark_at(params).map_or(Value::Null, |m| {
                 let mut text = format!("```swarm\n{}\n```", m["show"].as_str().unwrap_or(""));
+                if let Some(from) = m["from"].as_str() { text += &format!("\n\nfrom `{from}`") }
                 if let Some(about) = m["about"].as_str().filter(|a| !a.is_empty()) { text += &format!("\n\n{about}") }
                 json!({ "contents": { "kind": "markdown", "value": text }, "range": m["range"] })
             }),
@@ -680,6 +681,21 @@ fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     json!({ "list": list, "words": words, "lacks": lacks, "is_library": own.is_some_and(|m| m.is_library) })
 }
 
+/// The module something comes from, as an import says it, if that is another one.
+fn source_of(thing: &Thing, used_in: Ref<Module>, project: &str) -> Option<String> {
+    let (home, ..) = thing.declared(used_in).filter(|d| d.0 != used_in && !matches!(thing, Thing::Module(_)))?;
+    // The functions of a trait have a module of their own, at the same place.
+    if home.name.is_empty() || !home.is_library && home.file == used_in.file { return None }
+    let is_it = |m: &Ref<Module>| m.is_library == home.is_library && m.file == home.file && (!m.is_library || m.name == home.name);
+    let imported = used_in.imports.borrow().iter().find(|(_, m)| is_it(m)).map(|(name, _)| *name);
+    let said = used_in.program.body.iter().find_map(|n| match n.kind {
+        Kind::Import(path) if imported.is_some() && path.rsplit('.').next() == imported => Some(path.to_string()),
+        _ => None,
+    });
+    // A field can have a type from a module that is not imported here.
+    said.or_else(|| Some(if home.is_library { home.name.into() } else { home.file.trim_end_matches(".swr").replacen("src/", &format!("{project}/"), 1).replace('/', ".") }))
+}
+
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     let p = project(path, open);
     let Look { errors, warnings, modules, marks, .. } = check::look(&p);
@@ -700,7 +716,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
             let range = range(place, width(name));
             if m.file.is_empty() { json!({ "library": m.name, "range": range }) } else { json!({ "uri": uri(m.file), "range": range }) }
         });
-        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "is_own": names::is_own(&k.thing, m), "show": k.thing.show(), "about": k.thing.about(m), "declared": declared }))
+        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "is_own": names::is_own(&k.thing, m), "show": k.thing.show(), "about": k.thing.about(m), "from": source_of(&k.thing, m, &p.name), "declared": declared }))
     }).collect();
     let near = modules.iter().copied().filter(|o| *o == m || o.is_library || m.imports.borrow().values().any(|i| i == o));
     let actors: Vec<_> = near.flat_map(|o| o.all_actors.borrow().iter().filter(|a| a.is_pub || o == m).copied().collect::<Vec<_>>()).collect();

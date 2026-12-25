@@ -1755,7 +1755,8 @@ fn write_plain(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
 /// From here on a connection speaks HTTP.
 pub fn begin_http(fd: RawFd) {
     net::give_up_on_silence(fd);
-    let reader = Box::new(http::Reader::new(http::MOST_BODY));
+    let mut reader = Box::new(http::Reader::new(http::MOST_BODY));
+    reader.peer = net::peer(fd);
     shared(|| grip_line(fd).http = Some(reader));
 }
 
@@ -1764,6 +1765,11 @@ pub fn begin_http(fd: RawFd) {
 fn with_http<T>(fd: RawFd, f: impl FnOnce(&mut http::Reader) -> T) -> T {
     let c = shared(|| line(fd));
     f(unsafe { (*c).http.as_mut() }.unwrap())
+}
+
+/// Who sends the requests of a connection.
+pub fn http_peer(fd: RawFd) -> String {
+    with_http(fd, |r| r.peer.clone())
 }
 
 /// Ends the actor of a connection. Whoever goes away does not have to say why.

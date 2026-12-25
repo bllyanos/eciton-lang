@@ -134,15 +134,23 @@ pub fn release(w: i64) {
 
 pub extern "C" fn destroy(first: i64) {
     if matches!(head(first).kind, Kind::Text | Kind::Decimal) { return drop_shell(first) }
-    let mut rest = vec![first];
-    while let Some(w) = rest.pop() {
+    // Nobody holds these any more, so instead of a count each has the next one that has to go.
+    head(first).count = 0;
+    let mut rest = first;
+    while rest != 0 {
+        let w = rest;
+        rest = head(w).count;
         if head(w).kind == Kind::Table { table::leave(w) }
         each_part(w, |p| {
             let part = unsafe { *p };
             if is_object(part) && !lasts(part) {
                 let h = head(part);
                 h.count -= 1;
-                if h.count == 0 { rest.push(part) }
+                if h.count == 0 {
+                    if matches!(h.kind, Kind::Text | Kind::Decimal) { return drop_shell(part) }
+                    h.count = rest;
+                    rest = part;
+                }
             }
         });
         drop_shell(w);
@@ -319,26 +327,53 @@ pub fn show_float(x: f64, out: &mut String) {
     if x.is_nan() { return out.push_str("nan") }
     if x.is_infinite() { return out.push_str(if x > 0.0 { "inf" } else { "-inf" }) }
     if x == 0.0 { return out.push_str("0.0") }
+    if x == x.trunc() && x.abs() < 1e18 {
+        crate::rt::json::write_int(x as i64, out);
+        return out.push_str(".0");
+    }
     if x == x.trunc() && x.abs() < 1e21 { return write!(out, "{x:.1}").unwrap() }
     if (1e-6..1e21).contains(&x.abs()) { return write!(out, "{x}").unwrap() }
     let s = format!("{x:e}");
     out.push_str(&if s.contains("e-") { s } else { s.replace('e', "e+") });
 }
 
+/// How many bytes at the start of a text mean only themselves in quotes. The others are quotes,
+/// backslashes and control characters.
+pub fn plain(s: &[u8]) -> usize {
+    const ONES: u64 = u64::from_ne_bytes([1; 8]);
+    const TOPS: u64 = u64::from_ne_bytes([0x80; 8]);
+    // Marks at least the first byte of eight that is below n, if they are read from the lowest.
+    let below = |x: u64, n: u8| x.wrapping_sub(ONES * n as u64) & !x & TOPS;
+    let mut chunks = s.chunks_exact(8);
+    let mut at = 0;
+    for c in &mut chunks {
+        let x = u64::from_le_bytes(c.try_into().unwrap());
+        let found = below(x, 32) | below(x ^ ONES * b'"' as u64, 1) | below(x ^ ONES * b'\\' as u64, 1);
+        if found != 0 { return at + found.trailing_zeros() as usize / 8 }
+        at += 8;
+    }
+    at + chunks.remainder().iter().take_while(|c| !matches!(c, b'"' | b'\\' | 0..32)).count()
+}
+
 pub fn quote(s: &str, out: &mut String) {
+    out.reserve(s.len() + 2);
     out.push('"');
-    for c in s.chars() {
+    let mut rest = s;
+    loop {
+        let n = plain(rest.as_bytes());
+        out.push_str(&rest[..n]);
+        let Some(c) = rest.as_bytes().get(n) else { break };
         match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 32 => write!(out, "\\u{:04x}", c as u32).unwrap(),
-            c => out.push(c),
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            8 => out.push_str("\\b"),
+            12 => out.push_str("\\f"),
+            c => write!(out, "\\u{c:04x}").unwrap(),
         }
+        rest = &rest[n + 1..];
     }
     out.push('"');
 }

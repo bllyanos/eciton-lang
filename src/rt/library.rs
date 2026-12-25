@@ -706,17 +706,22 @@ library! {
     }
     "kv_read_key" (data, _, _, r, _) { result(key::read(bytes::data(data), shapes(r as usize)[0].fields[0].1).ok_or("a key does not fit its type".into()), r) }
 
-    "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t)) }
-    "json_read" (s, _, _, r, _) { parsed(s, r, |s, t| data::fit(&json::parse_exactly(s).map_err(|e| e.shown(s))?, t, data::JSON)) }
+    "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| json::read_value(s, t, false).map_or_else(|| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t), Ok)) }
+    "json_read" (s, _, _, r, _) { parsed(s, r, |s, t| json::read_value(s, t, true).map_or_else(|| data::fit(&json::parse_exactly(s).map_err(|e| e.shown(s))?, t, data::JSON), Ok)) }
     "json_from" (v, _, _, r, t) { or_crash(actors::with_room(|| data::build(&data::read(v, t as usize, data::JSON)?, r as usize))) }
-    "json_write" (v, _, _, _, t) { written(v, t, data::JSON, |d, out| json::write(d, None, out)) }
+    "json_write" (v, _, _, _, t) {
+        let mut out = String::new();
+        if json::write_value(v, t as usize, &mut out) { return text::make(&out) }
+        written(v, t, data::JSON, |d, out| json::write(d, None, out))
+    }
     "json_pretty" (v, _, _, _, t) { written(v, t, data::JSON, |d, out| json::write(d, Some(0), out)) }
     "validations_read" (s, _, _, r, _) {
         let all = &shapes(r as usize);
-        let read = actors::with_room(|| match json::parse_exactly(text::str(s)) {
-            Ok(d) => data::fit_or_all(&d, all[0].fields[0].1, data::JSON),
-            Err(e) => Err(vec![(String::new(), e.shown(text::str(s)))]),
-        });
+        let (s, t) = (text::str(s), all[0].fields[0].1);
+        let read = actors::with_room(|| json::read_value(s, t, true).map_or_else(|| match json::parse_exactly(s) {
+            Ok(d) => data::fit_or_all(&d, t, data::JSON),
+            Err(e) => Err(vec![(String::new(), e.shown(s))]),
+        }, Ok));
         let (tag, v) = match read { Ok(w) => (0, w), Err(e) => (1, problems(&e, all[1].fields[0].1)) };
         let w = make(1, r, tag);
         set(w, 0, v);
@@ -802,7 +807,7 @@ library! {
         let t = shapes(r as usize)[0].fields[0].1;
         option(actors::read_request(fd as i32).map(|q| {
             let field = |i: usize| shapes(t)[0].fields[i].1;
-            let peer = net::peer(fd as i32);
+            let peer = actors::http_peer(fd as i32);
             let w = make(7, t as i64, 0);
             set(w, 0, text::make(&q.method));
             set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));

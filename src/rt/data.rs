@@ -60,16 +60,16 @@ pub fn too_big(digits: &str) -> String {
 }
 
 // The order of the shapes of `Json` in library/json.swr.
-const NULL: usize = 0;
-const FLAG: usize = 1;
-const WHOLE: usize = 2;
-const NUMBER: usize = 3;
-const TEXT: usize = 4;
-const ARRAY: usize = 5;
-const OBJECT: usize = 6;
+pub const NULL: usize = 0;
+pub const FLAG: usize = 1;
+pub const WHOLE: usize = 2;
+pub const NUMBER: usize = 3;
+pub const TEXT: usize = 4;
+pub const ARRAY: usize = 5;
+pub const OBJECT: usize = 6;
 
 /// Whether values of a type are of the type `Json`.
-fn is_json(t: usize) -> bool {
+pub fn is_json(t: usize) -> bool {
     matches!(&ty(t).form, Form::Shapes { name, shapes, .. } if name == "Json" && shapes.len() == 7 && shapes[OBJECT].name == "Object")
 }
 
@@ -86,17 +86,25 @@ pub fn build(data: &Data, t: usize) -> Result<i64, String> {
         Data::Bool(b) => shape(FLAG, *b as i64),
         Data::Int(n) => shape(WHOLE, *n),
         Data::Float(x) => shape(NUMBER, x.to_bits() as i64),
-        Data::Digits(s) if s.contains('.') => shape(NUMBER, s.parse::<f64>().unwrap().to_bits() as i64),
+        Data::Digits(s) if !is_whole(s) => match s.parse::<f64>() {
+            Ok(x) if x.is_finite() => shape(NUMBER, x.to_bits() as i64),
+            _ => return Err(format!("{s} does not fit in a Float")),
+        },
         Data::Digits(s) => shape(WHOLE, s.parse().map_err(|_| too_big(s))?),
         Data::Text(s) => shape(TEXT, text::make(s)),
         Data::Bytes(_) => return Err(no_form("bytes")),
         Data::List(all) => {
-            let items = all.iter().map(|x| with_room(|| build(x, t))).collect::<Result<Vec<i64>, _>>()?;
+            let mut parts = Parts::new(all.len());
+            for x in all { parts.made.push((with_room(|| build(x, t))?, t)) }
+            let items: Vec<i64> = std::mem::take(&mut parts.made).into_iter().map(|p| p.0).collect();
             shape(ARRAY, list::make(part(ARRAY), &items))
         }
         Data::Map(all) => {
             let mut m = map::empty(part(OBJECT), all.len());
-            for (key, value) in all { m = map::put(m, text::make(key), with_room(|| build(value, t))?) }
+            for (key, value) in all {
+                let v = with_room(|| build(value, t)).inspect_err(|_| release(m))?;
+                m = map::put(m, text::make(key), v);
+            }
             shape(OBJECT, m)
         }
     })
@@ -207,6 +215,16 @@ pub fn fit_or_all(d: &Data, t: usize, format: usize) -> Result<i64, Vec<(String,
         }
         None => (m.place(), m.why),
     }).collect())
+}
+
+/// The same, for whoever does not need to know why.
+pub fn fit_one(d: &Data, t: usize, format: usize) -> Option<i64> {
+    fit_in(d, base(t), format).ok()
+}
+
+/// A key of a map whose keys have this type.
+pub fn fit_key_of(name: &str, t: usize) -> Option<i64> {
+    fit_key(name, t).ok()
 }
 
 /// Reads a row of a table into a value. Its columns are the fields of a struct, the parts of a
@@ -427,7 +445,7 @@ pub fn of_form(sent: Vec<(String, String)>, t: usize) -> Data<'static> {
     Data::Map(all)
 }
 
-fn is_whole(digits: &str) -> bool {
+pub fn is_whole(digits: &str) -> bool {
     !digits.contains(['.', 'e', 'E'])
 }
 
@@ -442,7 +460,7 @@ fn fit_key(name: &str, t: usize) -> Result<i64, Unfit> {
 }
 
 /// Makes a shape of its parts. One without parts is a small number.
-fn filled(t: usize, tag: usize, parts: &[i64]) -> i64 {
+pub fn filled(t: usize, tag: usize, parts: &[i64]) -> i64 {
     if parts.is_empty() { return tag as i64 + 1 }
     let w = make(parts.len() as i64, t as i64, tag as i64);
     for (i, p) in parts.iter().enumerate() { set(w, i, *p) }

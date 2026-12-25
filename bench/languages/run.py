@@ -24,6 +24,7 @@ a.add_argument('--rounds', type=int, default=3)
 a.add_argument('--most', type=int, default=400_000)
 a.add_argument('--step', type=int, default=10_000)
 a.add_argument('--only', help='names of servers, with commas')
+a.add_argument('--also', metavar='PATH', help='another version of swarm to compare with, which is not saved')
 a.add_argument('--save', action='store_true')
 a = a.parse_args()
 hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
@@ -58,6 +59,10 @@ SOCKETS = {
     'axum': (18210, axum, {**RUST, 'WEBSOCKETS': 'usual'}),
     'plug': (18210, beam, {'WEBSOCKETS': '15000'}),
 }
+if a.also:
+    for servers in HTTP, SOCKETS:
+        port, command, env = servers['swarm']
+        servers['other'] = (port, [a.also, *command[1:]], env)
 # The same with less memory for silent connections. The rest of the 1 GB is for what Linux needs.
 SMALL = {
     'go-small': (18210, [go], {**GO, 'WEBSOCKETS': 'small', 'GOMEMLIMIT': '700MiB'}),
@@ -107,7 +112,7 @@ def save(name, rows):
     with open(f'{here}/{name}', 'w', newline='') as f:
         out = csv.DictWriter(f, rows[0], lineterminator='\n')
         out.writeheader()
-        out.writerows(rows)
+        out.writerows(r for r in rows if r['server'] != 'other')
 
 
 def chosen(servers): return {n: s for n, s in servers.items() if not a.only or n in a.only.split(',')}

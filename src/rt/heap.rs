@@ -112,6 +112,15 @@ impl Heap {
         }
     }
 
+    /// How much memory it has.
+    #[cfg(test)]
+    pub fn size(&self) -> usize {
+        let (mut all, mut c, mut l) = (0, self.chunks, self.large);
+        while !c.is_null() { unsafe { (all, c) = (all + (*c).size, (*c).next) } }
+        while !l.is_null() { unsafe { (all, l) = (all + (*l).size, (*l).next) } }
+        all
+    }
+
     #[cold]
     fn add_chunk(&mut self, needed: usize) {
         let before = if self.chunks.is_null() { FIRST_CHUNK / 2 } else { unsafe { (*self.chunks).size + STEP } };

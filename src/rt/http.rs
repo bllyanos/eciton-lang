@@ -3,6 +3,8 @@
 //! purpose. What two programs could read in two ways, like a length that is said twice,
 //! lets somebody hide a request in another one, so it is refused.
 
+use std::cell::RefCell;
+use std::fmt::Write;
 use crate::rt::websocket;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -54,6 +56,7 @@ pub struct Reader {
     has_news: bool,
     checks: u32, // how often somebody looked since this request began
     pub is_over: bool,
+    pub peer: String, // who is on the other side
 }
 
 fn bad<T>(why: &'static str) -> Res<T> {
@@ -155,7 +158,7 @@ impl Reader {
     pub fn new(most: usize) -> Self {
         Reader {
             came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], most, greets: false, is_head: false, stays: true, key: None,
-            has_news: true, checks: 0, is_over: false,
+            has_news: true, checks: 0, is_over: false, peer: String::new(),
         }
     }
 
@@ -355,9 +358,10 @@ impl Reader {
         self.has_news = true;
         self.is_over = !self.stays;
         let has = |name: &str| headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
-        let mut out = format!("HTTP/1.1 {status} {}\r\n", phrase(status));
+        let mut out = String::with_capacity(256 + body.len());
+        write!(out, "HTTP/1.1 {status} {}\r\n", phrase(status)).unwrap();
         for (name, value) in headers {
-            if !is_own(name) { out += &format!("{name}: {value}\r\n") }
+            if !is_own(name) { write!(out, "{name}: {value}\r\n").unwrap() }
         }
         let has_body = !matches!(status, 204 | 304);
         let body = if status == 205 { &[] } else { body };
@@ -365,11 +369,11 @@ impl Reader {
             let is_text = std::str::from_utf8(body).is_ok();
             out += if is_text { "content-type: text/plain; charset=utf-8\r\n" } else { "content-type: application/octet-stream\r\n" };
         }
-        if has_body { out += &format!("content-length: {}\r\n", body.len()) }
-        if !has("date") { out += &format!("date: {}\r\n", date(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()))) }
+        if has_body { write!(out, "content-length: {}\r\n", body.len()).unwrap() }
+        if !has("date") { write_date(&mut out) }
         // The old version closes unless somebody says so.
         let also = if has("upgrade") { ", upgrade" } else { "" };
-        out += &format!("connection: {}{also}\r\n\r\n", if self.is_over { "close" } else { "keep-alive" });
+        write!(out, "connection: {}{also}\r\n\r\n", if self.is_over { "close" } else { "keep-alive" }).unwrap();
         let mut out = out.into_bytes();
         if has_body && !self.is_head { out.extend(body) }
         out
@@ -432,6 +436,18 @@ pub fn phrase(status: u16) -> &'static str {
 }
 
 /// Like `Sun, 06 Nov 1994 08:49:37 GMT`.
+/// The header with the time. It is the same for a second, so each thread keeps it. Not inlined, for
+/// the reason that stands at `heap::heap`.
+#[inline(never)]
+fn write_date(out: &mut String) {
+    thread_local! { static LAST: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) } }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    LAST.with_borrow_mut(|(at, text)| {
+        if *at != now || text.is_empty() { (*at, *text) = (now, format!("date: {}\r\n", date(now))) }
+        out.push_str(text);
+    });
+}
+
 fn date(seconds: u64) -> String {
     let (days, rest) = (seconds / 86400, seconds % 86400);
     // Years that begin in March have the odd day at their end.

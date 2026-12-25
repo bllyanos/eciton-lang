@@ -177,3 +177,87 @@ fn suite() {
     assert!(bad.is_empty(), "{}\n{good} good, {} bad", bad.concat(), bad.len());
     println!("{good} good");
 }
+
+/// The quick way from text to values and back does the same as the one through `Data`, also with
+/// texts that are wrong, and leaves nothing behind.
+#[test]
+fn quick_and_slow_agree() {
+    use crate::rt::data::{build, fit, read, JSON};
+    use crate::rt::heap::{with_heap, Heap};
+    use crate::rt::values::{release, set_types, shown, Form, Shape};
+    let shape = |name: &str, fields: &[(&str, usize)]| Shape::new(name, fields.iter().map(|f| (f.0.to_string(), f.1)).collect());
+    let shapes = |name: &str, is_struct, shapes| Form::Shapes { name: name.into(), is_struct, shapes };
+    const TREE: usize = 5;
+    const ITEM: usize = 8;
+    set_types(vec![
+        Form::Int, Form::Float, Form::Text, Form::Bool, Form::List(2),
+        shapes("Json", false, vec![shape("Null", &[]), shape("Flag", &[("value", 3)]), shape("Whole", &[("value", 0)]), shape("Number", &[("value", 1)]), shape("Text", &[("value", 2)]), shape("Array", &[("items", 6)]), shape("Object", &[("fields", 7)])]),
+        Form::List(TREE), Form::Map(2, TREE),
+        shapes("Item", true, vec![shape("Item", &[("id", 0), ("name", 2), ("price", 1), ("tags", 4), ("note", 9), ("more", 10), ("kind", 11), ("any", 12), ("size", 13)])]),
+        shapes("Option", false, vec![shape("Some", &[("", 2)]), shape("None", &[])]),
+        Form::List(ITEM),
+        shapes("Kind", false, vec![shape("Small", &[]), shape("Large", &[("by", 0)])]),
+        shapes("Option", false, vec![shape("Some", &[("", TREE)]), shape("None", &[])]),
+        shapes("Option", false, vec![shape("Some", &[("", 14)]), shape("None", &[])]),
+        Form::Sized { name: "U8".into(), bits: 8, signed: false },
+        Form::Map(0, 15), shapes("", false, vec![shape("", &[("", 2), ("", 3)])]), Form::Map(0, 16), Form::Map(2, 1),
+    ]);
+    crate::rt::text::set_type(2);
+    let texts = [
+        r#"{"id": 1, "name": "a\n\u00e9", "price": 2, "tags": ["x", ""], "note": null, "more": [{"id": -7, "name": "", "price": -0.5e2, "tags": [], "more": [], "kind": "Small", "note": "n", "x": {"y": [1]}}], "kind": {"type": "Large", "by": 3}, "any": [1, {"k": 1.5, "k": true}], "size": 200}"#,
+        r#"{"price":1e3,"id":123456789012345678,"id":2,"kind":"Small","tags":["\\"],"more":[],"name":"é😀"}"#,
+        r#"{"a": -0, "b": -0.0, "c": 9007199254740993, "d": 1e300}"#,
+        r#"[1, "a", false, null, [], {}, 1e5, 0.1]"#,
+        r#"{"1": ["a", true], "2": ["b", false], "1": ["c", true]}"#,
+    ];
+    const NEW: &[u8] = b"{}[]:,-\"\\ \n0159eE.+tfn";
+    let mut seed = 5u64;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    // One for each way, so it is clear whose memory does not come back.
+    let mut heaps = [Heap::new(), Heap::new()];
+    let [mine, other]: [*mut Heap; 2] = [&raw mut heaps[0], &raw mut heaps[1]];
+    let (mut good, mut given_up, mut size) = (0, 0, [0; 2]);
+    for round in 0..60_000 {
+        let mut s = texts[round % texts.len()].as_bytes().to_vec();
+        for _ in 0..next(3) {
+            let at = next(s.len());
+            match next(3) {
+                0 => { s.remove(at); }
+                1 => s[at] = NEW[next(NEW.len())],
+                _ => s.insert(at, NEW[next(NEW.len())]),
+            }
+        }
+        let Ok(s) = String::from_utf8(s) else { continue };
+        for t in [ITEM, TREE, 18, 17, 6] {
+            for keeps_digits in [true, false] {
+                if !keeps_digits && t != TREE { continue }
+                let slow = with_heap(other, || if keeps_digits { json::parse_exactly(&s).map_err(|e| e.message).and_then(|d| fit(&d, t, JSON)) } else { json::parse(&s).map_err(|e| e.message).and_then(|d| build(&d, t)) });
+                let quick = with_heap(mine, || json::read_value(&s, t, keeps_digits));
+                let Some(quick) = quick else {
+                    // It may give up, as with a field that is there twice, and first with something wrong.
+                    if let Ok(w) = slow {
+                        given_up += 1;
+                        with_heap(other, || release(w));
+                    }
+                    continue;
+                };
+                let slow = slow.unwrap_or_else(|e| panic!("{s}\nas {t}: {e}"));
+                assert_eq!(shown(quick, t, true), shown(slow, t, true), "{s}\nas {t}");
+                good += 1;
+                let (mut one, mut two) = (String::new(), String::new());
+                assert!(json::write_value(quick, t, &mut one));
+                json::write(&read(slow, t, JSON).unwrap(), None, &mut two).unwrap();
+                assert_eq!(one, two);
+                with_heap(mine, || release(quick));
+                with_heap(other, || release(slow));
+            }
+        }
+        if round == 10_000 { size = [&heaps[0], &heaps[1]].map(Heap::size) }
+    }
+    assert!(good > 20_000 && given_up < good / 500, "{good} good, {given_up} given up");
+    let after = [&heaps[0], &heaps[1]].map(Heap::size);
+    assert_eq!(after, size, "what is read has to go again");
+}

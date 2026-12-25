@@ -12,7 +12,7 @@ pub struct Task[A] do
   started: Number
 end
 
-extern fn start(work: fn() Unit) Int
+extern fn start(work: fn() Void) Int
 extern fn done[A](value: A)
 
 ## Runs a function in an actor of its own, and goes on at once.

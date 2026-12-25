@@ -23,7 +23,7 @@ server Holder do
   end
 end
 
-fn show(file: Address[OpenFile]) Result[Unit, String] do
+fn show(file: Address[OpenFile]) Result[Void, String] do
   match call ReadLine on file? do
     Some(line) -> do
       io.print("-", line)
@@ -34,7 +34,7 @@ fn show(file: Address[OpenFile]) Result[Unit, String] do
 end
 
 # Starts with an empty file, and reads what it wrote.
-fn write() Result[Unit, String] do
+fn write() Result[Void, String] do
   file = files.open(PATH, Writing)?
   call WriteLine("one") on file?
   call Write(b"two\r\nthr") on file?
@@ -50,7 +50,7 @@ fn write() Result[Unit, String] do
 end
 
 # Many actors write into one file, and no line is broken.
-fn add() Result[Unit, String] do
+fn add() Result[Void, String] do
   log = files.open(PATH, Adding)?
   io.print(call ReadLine on log)
   1..200

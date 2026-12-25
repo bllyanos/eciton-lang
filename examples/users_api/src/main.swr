@@ -22,7 +22,7 @@ fn main() do
   end
 end
 
-fn start(path: String) Result[Unit, String] do
+fn start(path: String) Result[Void, String] do
   db = users_store.open(path)?
   io.print("http://localhost:8080/users")
   Ok(http.serve(8080, request -> route(request, db)))

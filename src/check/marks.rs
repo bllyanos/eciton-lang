@@ -198,7 +198,7 @@ impl Checker {
         let out = &mut self.offers;
         let mut add = |name: Str, is_pub: bool, thing| if is_pub || !only_pub { out.push((name, thing)) };
         for f in m.all_funcs.borrow().iter() { add(f.name, f.is_pub, Thing::Func(*f)) }
-        for (name, g) in m.globals.borrow().iter() { add(name, true, Thing::Global(*g, m)) }
+        for (name, g) in m.globals.borrow().iter() { add(name, g.is_pub, Thing::Global(*g, m)) }
         for (name, d) in m.types.borrow().iter() { add(name, d.is_pub, Thing::Type(*d)) }
         for (name, a) in m.aliases.borrow().iter() { add(name, a.node.is_pub, Thing::Alias(*a)) }
         for (name, s) in m.shapes.borrow().iter().filter(|(_, s)| s.def.form == syntax::TypeForm::Shapes) { add(name, s.def.is_pub, Thing::Shape(*s)) }

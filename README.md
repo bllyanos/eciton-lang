@@ -270,6 +270,37 @@ fn area(Dot), do: 0
 
 With names the order does not matter, and nobody mixes up two fields of the same type.
 
+### Tuples
+
+A loop can name the parts of a tuple, and tuples have an order: the first parts that differ
+decide. So a tuple sorts by several things at once, here the most visits first, and by name
+where they are equal:
+
+```swarm
+for (code, url) in links do
+  io.print(code, url)
+end
+
+pages |> lists.sort_by(page -> (-page.count, page.name))
+```
+
+### Nothing to give
+
+A function that says no type gives `Void`. What can fail and has nothing to give is a
+`Result[Void, String]`, and `Ok()` says that it worked:
+
+```swarm
+fn save(note: Note) Result[Void, String] do
+  files.write(note.name, note.text)?
+  Ok()
+end
+```
+
+### Constants
+
+A name at the top of a file is worked out once, before `main`, and never changes. Other modules
+see it if it is `pub`: `pub LIMIT = 3`, and then `limits.LIMIT`.
+
 ### Looking at values
 
 `io.inspect` writes a value as it is made in a program, and gives it back. So it can stand in
@@ -480,7 +511,7 @@ struct User do
   age: Option[Int]
 end
 
-fn work() Result[Unit, String] do
+fn work() Result[Void, String] do
   db = sqlite.open("app.db")?
   call Run("create table if not exists users (id integer primary key, name text, age integer)") on db?
   call Run("insert into users (name, age) values (?, ?)", ("ada", 36)) on db?

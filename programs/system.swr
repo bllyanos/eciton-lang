@@ -13,7 +13,7 @@ import time
 
 fn folder() String, do: "/tmp/swarm-system-#{bytes.to_hex(random.bytes(8))}"
 
-fn writes(home: String) Result[Unit, String] do
+fn writes(home: String) Result[Void, String] do
   files.make_folder("#{home}/a/b")?
   files.make_folder("#{home}/a/b")?
   path = "#{home}/a/one.txt"

@@ -368,7 +368,7 @@ impl Parser {
                 Kind::Name(name) => {
                     self.next();
                     let value = self.expression()?;
-                    made(Kind::Let(Let { names: vec![name], implicit: true, ann: None, pattern: None, value }))
+                    made(Kind::Let(Let { is_pub: false.into(), names: vec![name], implicit: true, ann: None, pattern: None, value }))
                 }
                 Kind::Field(..) | Kind::Index(..) => {
                     self.next();
@@ -412,7 +412,7 @@ impl Parser {
         let mut names = vec![];
         pattern.each_name(&mut |name, _| names.push(name));
         let value = self.expression()?;
-        Ok(Some(node(t.loc, Kind::Let(Let { names, implicit: false, ann: None, pattern: Some(pattern), value }))))
+        Ok(Some(node(t.loc, Kind::Let(Let { is_pub: false.into(), names, implicit: false, ann: None, pattern: Some(pattern), value }))))
     }
 
     /// `x: Int = 1` or `a, b = f()`
@@ -427,21 +427,38 @@ impl Parser {
         });
         let Some((names, ann)) = found else { return Ok(None) };
         let value = self.expression()?;
-        Ok(Some(node(t.loc, Kind::Let(Let { names, implicit: false, ann, pattern: None, value }))))
+        Ok(Some(node(t.loc, Kind::Let(Let { is_pub: false.into(), names, implicit: false, ann, pattern: None, value }))))
     }
 
     fn for_in(&mut self) -> Res<N> {
         let loc = self.next().loc;
-        let mut name = self.name("a loop variable")?.value;
+        let (mut name, mut apart) = self.loop_variable("a loop variable")?;
         let mut index = None;
         if self.eat(",") {
+            if apart.is_some() { return self.fail("only the last loop variable is taken apart: for i, (a, b) in ...") }
             index = Some(name);
-            name = self.name("a second loop variable")?.value;
+            (name, apart) = self.loop_variable("a second loop variable")?;
         }
         self.expect("in", "after the loop variable")?;
         let over = self.expression()?;
-        let body = self.block()?;
+        let mut body = self.block()?;
+        // `for (a, b) in pairs` is a loop that begins with `a, b = pair`.
+        if let Some((loc, names)) = apart {
+            let value = node(loc, Kind::Name(name));
+            body.insert(0, node(loc, Kind::Let(Let { is_pub: false.into(), names, implicit: false, ann: None, pattern: None, value })));
+        }
         Ok(node(loc, Kind::For { index, name, over, body }))
+    }
+
+    /// One name, or several in parentheses. Then the whole has a name that no program can write.
+    fn loop_variable(&mut self, what: &str) -> Res<(Str, Option<(Loc, Vec<Str>)>)> {
+        let loc = self.tok().loc;
+        if !self.eat("(") { return Ok((self.name(what)?.value, None)) }
+        let mut names = vec![self.name("a name")?.value];
+        while self.eat(",") { names.push(self.name("a name")?.value) }
+        self.expect(")", "after the loop variables")?;
+        if names.len() < 2 { return fail(loc, "a tuple has at least two parts: for (a, b) in ...") }
+        Ok(("(item)", Some((loc, names))))
     }
 
     pub fn if_else(&mut self) -> Res<N> {
@@ -619,6 +636,11 @@ impl Parser {
             if !self.at_word("fn") || !self.peek(1).is_name() { return self.fail("`extern` declares a C function: extern fn name(...)") }
             let f = self.function(is_pub, self.tok(), true)?;
             return Ok(node(f.loc, Kind::Extern(f)));
+        }
+        if is_pub && self.tok().is_name() && self.peek(1).is_one(&["=", ":", ","]) {
+            let n = self.statement()?;
+            if let Kind::Let(l) = &n.kind { l.is_pub.set(true) }
+            return Ok(n);
         }
         let word = self.tok();
         if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "annotation", "server", "supervisor", "protocol", "trait", "impl"]) {
@@ -950,7 +972,7 @@ impl Parser {
             if p.eat_word("fn") {
                 p.expect("(", "before the parameter types")?;
                 let mut args = p.list(")", "to close the parameter types", Self::type_expr)?;
-                args.push(p.return_type()?.unwrap_or(Type { loc, name: "Unit", args: vec![] }));
+                args.push(p.return_type()?.unwrap_or(Type { loc, name: "Void", args: vec![] }));
                 return Ok(Type { loc, name: "Function", args });
             }
             if p.eat("(") { return Ok(Type { loc, name: "Tuple", args: p.types(")", "")? }) }

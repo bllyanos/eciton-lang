@@ -1,7 +1,6 @@
 # The page. What people write only gets in as text, so nobody can put HTML into it.
 
-pub fn html() String do
-  """
+pub HTML = """
   <!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width">
@@ -56,4 +55,3 @@ pub fn html() String do
     };
   </script>
   """
-end

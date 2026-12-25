@@ -18,25 +18,25 @@ pub extern fn lines(path: String) Result[List[String], String]
 
 ## Makes a file with this text, or puts it in the place of what was there. An `Err` says why it
 ## cannot be written.
-pub extern fn write(path: String, text: String) Result[Unit, String]
+pub extern fn write(path: String, text: String) Result[Void, String]
 
 ## The same with bytes.
-pub extern fn write_bytes(path: String, data: Bytes) Result[Unit, String]
+pub extern fn write_bytes(path: String, data: Bytes) Result[Void, String]
 
 ## Adds a text at the end of a file, and makes the file if there is none.
-pub extern fn append(path: String, text: String) Result[Unit, String]
+pub extern fn append(path: String, text: String) Result[Void, String]
 
 ## Whether there is a file or a folder.
 pub extern fn exists(path: String) Bool
 
 ## Deletes a file, or a folder with nothing in it.
-pub extern fn delete(path: String) Result[Unit, String]
+pub extern fn delete(path: String) Result[Void, String]
 
 ## The names of what is in a folder, sorted.
 pub extern fn list(folder: String) Result[List[String], String]
 
 ## Makes a folder, and those around it. It is fine if it is there already.
-pub extern fn make_folder(path: String) Result[Unit, String]
+pub extern fn make_folder(path: String) Result[Void, String]
 
 ## Opens a file for this actor alone, to read it and to add lines.
 pub extern fn open(path: String) Result[File, String]
@@ -74,9 +74,9 @@ extern fn own(file: Int)
 extern fn opener() Address
 extern fn next_line(file: Int) Result[Option[String], String]
 extern fn next_bytes(file: Int, most: Int) Result[Option[Bytes], String]
-extern fn put(file: Int, data: Bytes) Result[Unit, String]
-extern fn put_line(file: Int, line: String) Result[Unit, String]
-extern fn move(file: Int, position: Int) Result[Unit, String]
+extern fn put(file: Int, data: Bytes) Result[Void, String]
+extern fn put_line(file: Int, line: String) Result[Void, String]
+extern fn move(file: Int, position: Int) Result[Void, String]
 extern fn size(file: Int) Result[Int, String]
 
 ## An open file. It does one thing after the other, so lines of several actors never mix. It ends,
@@ -91,13 +91,13 @@ pub server OpenFile(handle: Handle, owner: Address) do
   on Read(most: Int) Result[Option[Bytes], String], do: next_bytes(file, most)
 
   ## Writes bytes. When the reply comes, the system has them.
-  on Write(data: Bytes) Result[Unit, String], do: put(file, data)
+  on Write(data: Bytes) Result[Void, String], do: put(file, data)
 
   ## Writes a text and ends the line.
-  on WriteLine(line: String) Result[Unit, String], do: put_line(file, line)
+  on WriteLine(line: String) Result[Void, String], do: put_line(file, line)
 
   ## Goes on at another position, in bytes from the start.
-  on Seek(position: Int) Result[Unit, String], do: move(file, position)
+  on Seek(position: Int) Result[Void, String], do: move(file, position)
 
   ## How many bytes the file has.
   on Size() Result[Int, String], do: size(file)

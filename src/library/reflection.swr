@@ -46,7 +46,7 @@ pub extern fn shapes[A](of: Type[A]) List[Shape]
 ## With one parameter it is that value, and with several a tuple of them, so this one is an
 ## `Option[(String, Int)]` for `annotation Column(name: String, width: Int)`. It is `None` if
 ## the annotation does not stand there.
-pub extern fn note[A, B](of: A, annotation: B) Option[Unit]
+pub extern fn note[A, B](of: A, annotation: B) Option[Void]
 
 ## Makes a value from its fields by name, and checks each of them, as `json.read` does. The
 ## names are those in the program, and not those of `@json.Name`.

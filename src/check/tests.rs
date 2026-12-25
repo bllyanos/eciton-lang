@@ -45,6 +45,15 @@ fn finds_mistakes() {
         ("match Some(1) do\n Some(n) as all -> io.print(n + all)\n None -> io.print(0)\n end", "cannot apply `+` to Int and Option[Int]"),
         ("io.print(\"a\" + b\"b\")", "cannot apply `+` to String and Bytes; `strings.bytes` turns a text into bytes"),
         ("io.print(b\"ab\"[0])", "Bytes have no `[...]`: `bytes.at` gives the byte"),
+        ("for (a, b) in [(1, 2)] do\n io.print(a, b)\n end\n for i, (_, b) in [(1, 2)] do\n io.print(i, b)\n end", fine),
+        ("for (a, b) in [1] do\n io.print(a, b)\n end", "there are 2 names for one value of the type Int"),
+        ("for (a, b) in [(1, 2)] do\n io.print(a)\n end", "`b` is never used"),
+        ("io.print(lists.sort([(1, \"a\")]), (1, 2.5) < (2, 1.5))", fine),
+        ("io.print(lists.sort([(1, [2])]))", "`sort` needs a type that can be compared, and (Int, List[Int]) cannot"),
+        ("x: Result[Void, String] = Ok()\n io.inspect(x == Ok())", fine),
+        ("x: Result[Int, String] = Ok()\n io.inspect(x)", "`Ok()` carries nothing, and this result has to carry Int"),
+        ("x: Result[Int, String] = Ok(1)\n match x do\n Ok() -> io.print(1)\n Err(_) -> io.print(2)\n end", "this Ok carries Int: write `Ok(_)` if it does not matter"),
+        ("x: Option[Unit] = None\n io.inspect(x)", "swarm calls it `Void`"),
         ("for x in b\"ab\" do\n io.print(x)\n end", "Bytes are no list: `bytes.to_list` gives them"),
         ("match b\"a\" do\n b\"a\" -> io.print(1)\n end", "match is not exhaustive"),
         ("match b\"a\" do\n b\"a\" -> io.print(1)\n b\"\\x61\" -> io.print(2)\n _ -> io.print(3)\n end", "this never runs, because"),
@@ -82,7 +91,7 @@ fn finds_mistakes() {
         ("io.print(maps.from([(\"a\", 1)]) |> maps.keys |> lists.join(\"\"), options.unwrap(Some(1)), lists.sum([]))", fine),
         ("[1, 2] |> lists.for_each(io.print)\n math.min(1)", "`min` takes 2 arguments, got 1"),
         ("x = json.parse(\"1\") |> results.unwrap\n io.print(json.as_int(x), json.get(x, \"a\"), yaml.write(x), json.write([Some(1)]))", fine),
-        ("io.print(json.write(x -> 1))", "fn(Unit) Int cannot be written as data"),
+        ("io.print(json.write(x -> 1))", "fn(Void) Int cannot be written as data"),
         ("io.print(yaml.write({\"a\": [Ok(1), Err(\"x\")]}))", "Result[Int, String], which is in Map[String, List[Result[Int, String]]], cannot be written as data"),
         ("io.print(json.write({1.5: 1}))", "Map[Float, Int] cannot be written as data"),
         ("x = json.from(1)\n io.print(x.nope())", "Json has no method `nope`"),
@@ -97,7 +106,7 @@ fn finds_mistakes() {
         ("s = http.websocket(w -> do\n w ! Look()\n panic(\"no\")\n end)\n io.print(s.status)", "WebSocket does not accept Look. It accepts Send, Close, Peer"),
         ("call Run(\"\") on (sqlite.open(\"a\"))", "messages go to actors, not Result[Address[Database], String]"),
         ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Run(\"\", (1, None, b\"a\")) on db)\n x: Result[List[Bytes], String] = call Query(\"\", [1]) on db\n io.print(x)", fine),
-        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Run(\"\", (1, x -> 1)) on db)", "fn(Unit) Int, which is in (Int, fn(Unit) Int), cannot be written as data"),
+        ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Run(\"\", (1, x -> 1)) on db)", "fn(Void) Int, which is in (Int, fn(Void) Int), cannot be written as data"),
         ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Query(\"\") on db)", "nothing says what to read here"),
         ("db = results.unwrap(sqlite.open(\"a\"))\n x: Result[Option[Address], String] = call First(\"\") on db\n io.print(x)", "Address cannot be read from data"),
         ("tcp.listen(80)", "`listen` is private to module `tcp`"),
@@ -179,7 +188,7 @@ fn checks_traits() {
         (other(&format!("impl Shape for Nope do\n {whole}\nend")), "there is no type called `Nope`"),
         (other(&format!("impl Shape for Option[Int] do\n {whole}\nend")), "an impl is for every `Option`, so what it holds has a name of its own, like `T`. `Int` is a type"),
         (other(&format!("impl Shape for Option do\n {whole}\nend")), "`Option` takes 1 type, not 0"),
-        (other(&format!("impl Shape for Unit do\n {whole}\nend")), "`Unit` cannot have a trait"),
+        (other(&format!("impl Shape for Void do\n {whole}\nend")), "`Void` cannot have a trait"),
         (other(&format!("alias Spot = Dot\nimpl Shape for Spot do\n {whole}\nend")), "`Spot` is another name for a type. Write the impl for the type itself"),
         (other(&format!("impl Dot do\n {whole}\nend")), "a function of one type stands on its own in swarm. An impl belongs to a trait: `impl Trait for Dot`"),
         (other("trait A do\n fn a(n: Int) Int\nend"), "`A.a` needs a parameter of type `Self`: that is what decides which impl runs"),
@@ -337,6 +346,20 @@ fn checks_messages_of_functions() {
         let found = mistakes_in(&format!("send-{i}"), &format!("{start}{code}\nend\n"));
         let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
         assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
+fn keeps_constants_private() {
+    for (i, (limits, want)) in [("pub MOST: Int = 3\npub A, B = (1, 2)\n", ""), ("MOST = 3\npub A, B = (1, 2)\n", "`MOST` is private to module `limits`")].iter().enumerate() {
+        let root = std::env::temp_dir().join(format!("swarm-constants-{}-{i}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let main = "import io\nimport a.limits\nfn main() do\n io.print(limits.MOST, limits.A, limits.B)\nend\n";
+        for (file, text) in [("limits", *limits), ("main", main)] { std::fs::write(root.join(format!("src/{file}.swr")), text).unwrap() }
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        std::fs::remove_dir_all(root).unwrap();
+        let found = out.err().unwrap_or_default();
+        assert!(if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message == *want }, "{limits}: {found:?}");
     }
 }
 

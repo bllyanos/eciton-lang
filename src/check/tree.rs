@@ -119,6 +119,7 @@ pub struct Impl {
 /// A constant outside functions.
 pub struct Global {
     pub name: Str,
+    pub is_pub: bool,
     pub ty: Later<Ty>,
     pub loc: Loc,
     pub order: Cell<usize>, // which of the constants gives it its value

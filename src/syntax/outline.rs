@@ -6,7 +6,7 @@ impl fmt::Display for Type {
         let all = |types: &[Type]| types.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", ");
         match (self.name, self.args.split_last()) {
             ("Tuple", _) => write!(f, "({})", all(&self.args)),
-            ("Function", Some((ret, args))) if ret.name == "Unit" => write!(f, "fn({})", all(args)),
+            ("Function", Some((ret, args))) if ret.name == "Void" => write!(f, "fn({})", all(args)),
             ("Function", Some((ret, args))) => write!(f, "fn({}) {ret}", all(args)),
             (name, None) => write!(f, "{name}"),
             (name, _) => write!(f, "{name}[{}]", all(&self.args)),

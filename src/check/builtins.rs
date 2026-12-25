@@ -90,7 +90,7 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Bool", "type Bool", "`true` or `false`."),
     ("String", "type String", "A text in UTF-8. The module `strings` works on it."),
     ("Bytes", "type Bytes", "Bytes as they are, written `b\"...\"`. The module `bytes` works on them."),
-    ("Unit", "type Unit", "What a function gives that gives nothing."),
+    ("Void", "type Void", "What a function gives that gives nothing. `Ok()` is a `Result[Void, E]` that worked."),
     ("File", "type File", "An open file, from `files.open`."),
     ("Type", "type Type[A]", "A type itself, written as its name. The module `reflection` looks at it."),
     ("List", "type List[A]", "Values of one type in a row. The module `lists` works on them."),
@@ -119,7 +119,7 @@ fn signature_of(name: &str) -> Option<&'static str> {
 
 /// How one of them is used.
 pub const TYPES: &[&str] = &[
-    "Int", "Float", "Decimal", "String", "Bytes", "Bool", "Unit", "File", "Address", "List", "Map", "Option", "Result", "Type", "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64",
+    "Int", "Float", "Decimal", "String", "Bytes", "Bool", "Void", "File", "Address", "List", "Map", "Option", "Result", "Type", "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64",
 ];
 
 pub fn shown(name: &str, is_type: bool) -> String {
@@ -255,6 +255,13 @@ impl Checker {
             ("Err", Some(w)) if w.head == Head::Result => Some(w.args[1]),
             _ => None,
         };
+        // It worked, and there is nothing more to say.
+        if name == "Ok" && args.is_empty() {
+            let gives = part.unwrap_or_else(|| self.fresh());
+            let error = types.get(1).copied().unwrap_or_else(|| self.fresh());
+            if !fits(gives, basic(Head::Unit)) { return self.report(loc, format!("`Ok()` carries nothing, and this result has to carry {gives}")) }
+            return Expr { loc, ty: of(Head::Result, vec![basic(Head::Unit), error]), kind: Kind::Builtin(name, vec![Expr { loc, ty: basic(Head::Unit), kind: Kind::Nothing }]) };
+        }
         if let (Some(part), [Arg::Node(n)]) = (part, &args[..]) {
             let mut e = self.value(n, Some(part));
             widen(&mut e, part);

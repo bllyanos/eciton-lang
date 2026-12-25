@@ -64,6 +64,10 @@ impl Checker {
             self.report(loc, format!("`{name}` is taken apart in order"));
             return Pattern::Any;
         }
+        if name == "Ok" && args.is_empty() {
+            if !fits(types[0], basic(Head::Unit)) { self.report(loc, format!("this Ok carries {}: write `Ok(_)` if it does not matter", types[0])); }
+            return Pattern::Shape(ShapePattern { name, shape: None, ty: whole, parts: vec![Pattern::Any] });
+        }
         if args.len() != types.len() && (name != "Down" || !args.is_empty()) {
             self.report(loc, format!("{name} carries {}, not {}", counted(types.len(), "value"), args.len()));
             return Pattern::Any;

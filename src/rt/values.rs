@@ -276,6 +276,14 @@ pub fn compare(a: i64, b: i64, t: usize) -> Option<Ordering> {
         Form::Decimal => Some(Decimal::read(a).cmp(&Decimal::read(b))),
         Form::Sized { signed: false, .. } => Some((a as u64).cmp(&(b as u64))),
         Form::New(_, inner, _) => compare(a, b, *inner),
+        // Only a tuple gets here. The first parts that differ decide.
+        Form::Shapes { shapes, .. } => with_room(|| {
+            for (i, (_, t)) in shapes[0].fields.iter().enumerate() {
+                let order = compare(word(a, i), word(b, i), *t);
+                if order != Some(Ordering::Equal) { return order }
+            }
+            Some(Ordering::Equal)
+        }),
         _ => Some(a.cmp(&b)),
     }
 }
@@ -339,6 +347,11 @@ pub fn quote(s: &str, out: &mut String) {
     out.push('"');
 }
 
+/// Whether this is an `Ok()`, which has a part only for us.
+fn is_nothing(shape: &Shape) -> bool {
+    shape.name == "Ok" && matches!(&shape.fields[..], [(name, t)] if name.is_empty() && matches!(ty(*t).form, Form::Unit))
+}
+
 /// Writes a value. Text stands in quotes if it is inside of something else.
 pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
     match &ty(t).form {
@@ -385,6 +398,7 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
             }
             out.push_str(if *is_struct { " { " } else { "(" });
             for (i, (field, t)) in shape.fields.iter().enumerate() {
+                if is_nothing(shape) { break }
                 if i > 0 { out.push_str(", ") }
                 if *is_struct { write!(out, "{field}: ").unwrap() }
                 show(word(w, i), *t, true, out);
@@ -413,6 +427,7 @@ fn parts_of(w: i64, t: usize) -> Option<Parts> {
             let shape = &shapes[tag(w)];
             let name = if *is_struct { name } else { &shape.name };
             if shape.fields.is_empty() { return Some((name.clone(), vec![], "")) }
+            if is_nothing(shape) { return Some((format!("{name}()"), vec![], "")) }
             let field = |f: &str| if f.is_empty() { String::new() } else { format!("{f}: ") };
             (format!("{name}("), shape.fields.iter().enumerate().map(|(i, (f, t))| (field(f), word(w, i), *t)).collect(), ")")
         }

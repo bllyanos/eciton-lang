@@ -56,7 +56,7 @@ fn insert(db: Address[Database], name: String, age: Option[Int]) Result[Int, Str
   call Run("insert into users (name, age) values (?, ?)", (name, age)) on db
 end
 
-fn basics(db: Address[Database]) Result[Unit, String] do
+fn basics(db: Address[Database]) Result[Void, String] do
   io.print("made", call Run(TABLES) on db?)
   io.print("one", insert(db, "ada", Some(36))?)
   new = NewUser(name: "x'); drop table users; --", age: None, role: Admin)
@@ -205,7 +205,7 @@ end
 
 fn read(db: Address[Database], n: Int) Option[Int], do: results.unwrap(call First("select n from t where n = ?", n) on db)
 
-fn on_disk() Result[Unit, String] do
+fn on_disk() Result[Void, String] do
   path = "/tmp/swarm-sqlite-#{bytes.to_hex(random.bytes(8))}.db"
   store = spawn Store(path)
   db = call Opened on store

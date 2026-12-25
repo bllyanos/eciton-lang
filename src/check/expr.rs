@@ -511,6 +511,7 @@ impl Checker {
         }
         let global = within.globals.borrow().get(name).copied();
         if let Some(g) = global {
+            if let Some(m) = m.filter(|m| !g.is_pub && *m != self.m) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }
             self.mark(loc, name, Thing::Global(g, within));
             let Some(ty) = g.ty.get() else { return self.report(loc, format!("`{name}` gets its value further down")) };
             self.b.f.reads.borrow_mut().insert(g);

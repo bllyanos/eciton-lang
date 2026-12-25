@@ -253,7 +253,7 @@ pub fn built_in(name: &str) -> Option<(Head, usize)> {
         "String" => (Head::Text, 0),
         "Bytes" => (Head::Bytes, 0),
         "Bool" => (Head::Bool, 0),
-        "Unit" => (Head::Unit, 0),
+        "Void" => (Head::Unit, 0),
         "File" => (Head::File, 0),
         "Type" => (Head::Type, 1),
         "Address" => (Head::Address(None), 1),
@@ -376,6 +376,7 @@ impl Type {
         match self.head() {
             Head::Param(p) => p.bounds.contains(&ability),
             Head::Text => ability == Ability::Ord,
+            Head::Tuple => ability == Ability::Ord && self.now().args.iter().all(|a| a.can(ability)),
             _ => self.is_number() || self.is_open() || self.is_silent(),
         }
     }
@@ -488,7 +489,7 @@ impl fmt::Display for Type {
             Head::Text => "String",
             Head::Bytes => "Bytes",
             Head::Bool => "Bool",
-            Head::Unit => "Unit",
+            Head::Unit => "Void",
             Head::File => "File",
             Head::Infinity => "Infinity",
             Head::Type => "Type",

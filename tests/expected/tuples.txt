@@ -1,0 +1,13 @@
+saved x
+Ok()
+Err("too much") true {1: Ok()}
+[Ok()]
+1 one
+2 two
+0 one
+1 two
+k 3
+["/cart", "/login", "/shop", "/about"]
+true false true
+[(1, "z"), (2, "a"), (2, "b")]
+--- errors

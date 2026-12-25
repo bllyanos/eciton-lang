@@ -23,8 +23,9 @@ pub fn open(path: String) Result[Address[Database], String] do
   Ok(db)
 end
 
-pub fn add(db: Address[Database], room: String, message: Message) Result[Int, String] do
-  call Run("insert into messages (room, author, text, at) values (?, ?, ?, ?)", (room, message.author, message.text, message.at)) on db
+pub fn add(db: Address[Database], room: String, message: Message) Result[Void, String] do
+  call Run("insert into messages (room, author, text, at) values (?, ?, ?, ?)", (room, message.author, message.text, message.at)) on db?
+  Ok()
 end
 
 ## The last ones of a room, the oldest of them first.

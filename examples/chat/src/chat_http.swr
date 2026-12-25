@@ -7,7 +7,7 @@ import chat.page
 import http
 
 pub fn route(request: Request) Response
-pub fn route(Request(method: "GET", path: [], ..)), do: http.html(page.html())
+pub fn route(Request(method: "GET", path: [], ..)), do: http.html(page.HTML)
 pub fn route(Request(method: "GET", path: ["rooms"], ..)), do: http.json(call Open on lobbies("main"))
 pub fn route(Request(method: "GET", path: ["rooms", room], ..)), do: names(room)
 pub fn route(Request(method: "GET", path: ["rooms", room, "join", name], ..)), do: join(room, name)

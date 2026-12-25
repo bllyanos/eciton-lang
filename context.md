@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 ## Now
 
@@ -62,8 +62,9 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Tables in the module `tables`: values that many actors look up without a message (`src/rt/table.rs`)
 - [x] What a program needs around it: `system` (arguments, environment, `exit`), clocks and dates in `time`, `random`, input in `io`, writing and folders in `files`
 - [x] Recursion that builds a list or a text takes no stack
+- [x] `for (a, b) in pairs`, tuples with an order, `Void` instead of `Unit` with `Ok()`, and `pub` constants. A constant without `pub` is private now
 
-119 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+123 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

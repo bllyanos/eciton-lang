@@ -37,7 +37,7 @@ extern fn query[A, B](turn: Int, sql: String, values: B) Result[List[A], String]
 extern fn first[A](turn: Int, sql: String) Result[Option[A], String]
 extern fn first[A, B](turn: Int, sql: String, values: B) Result[Option[A], String]
 extern fn begin(turn: Int) Result[Int, String]
-extern fn finish(turn: Int, keeps: Bool) Result[Unit, String]
+extern fn finish(turn: Int, keeps: Bool) Result[Void, String]
 
 ## A database that is open, for every actor that has its address. It closes along with the actor
 ## that opened it.
@@ -90,7 +90,7 @@ pub server Database(door: Door, owner: Address) do
     delegate Ok(spawn Database(Door(number: begin(turn)?), by))
   end
 
-  on Finish(keeps: Bool) Result[Unit, String] do
+  on Finish(keeps: Bool) Result[Void, String] do
     turn = line_up(number)
     delegate finish(turn, keeps)
   end
@@ -129,7 +129,7 @@ pub fn transaction[A](db: Address[Database], work: fn(Address[Database]) Result[
   end
 end
 
-fn leave(tx: Address[Database], keeps: Bool) Result[Unit, String] do
+fn leave(tx: Address[Database], keeps: Bool) Result[Void, String] do
   done = call Finish(keeps) on tx within time.infinity
   cast Leave on tx
   done

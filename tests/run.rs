@@ -41,6 +41,7 @@ macro_rules! programs {
 programs! {
     values "programs/values.swr" 0
     data_types "programs/data_types.swr" 0
+    tuples "programs/tuples.swr" 0
     control_flow "programs/control_flow.swr" 0
     user_service "programs/user_service.swr" 0
     crashes "programs/crashes.swr" 0

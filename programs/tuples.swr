@@ -1,0 +1,47 @@
+# Tuples in loops and with an order, and results that carry nothing.
+import io
+import lists
+import maps
+
+LIMIT, NAME = (3, "x")
+
+fn save(n: Int) Result[Void, String] do
+  if n > LIMIT do
+    return Err("too much")
+  end
+  Ok()
+end
+
+fn all() Result[Void, String] do
+  save(1)?
+  save(2)
+end
+
+struct Page do
+  name: String
+  count: Int
+end
+
+fn main() do
+  match save(1) do
+    Ok() -> io.print("saved", NAME)
+    Err(why) -> io.print(why)
+  end
+  io.inspect(all())
+  io.print(save(9), all() == Ok(), {1: all()})
+  x: Result[Void, Int] = Ok()
+  io.inspect([x])
+  for (a, b) in [(1, "one"), (2, "two")] do
+    io.print(a, b)
+  end
+  for i, (_, b) in [(1, "one"), (2, "two")] do
+    io.print(i, b)
+  end
+  for key, (a, b) in {"k": (1, 2)} do
+    io.print(key, a + b)
+  end
+  pages = [Page(name: "/shop", count: 3), Page(name: "/cart", count: 5), Page(name: "/login", count: 3), Page(name: "/about", count: 1)]
+  pages |> lists.sort_by(p -> (-p.count, p.name)) |> lists.map(p -> p.name) |> io.print
+  io.print((1, "b") < (2, "a"), (1, "b") < (1, "a"), (1, (2.5, "x")) >= (1, (2.5, "x")))
+  [(2, "b"), (1, "z"), (2, "a")] |> lists.sort |> io.print
+end

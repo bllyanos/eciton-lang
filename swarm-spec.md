@@ -76,6 +76,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Main way to loop | for x in iter | Iterate any collection. |
 | Ranges | 1..3 | Both ends count. Ruby, Kotlin. |
 | Looping with an index | for i, x in items | The loop counts by itself. Go, Odin. |
+| Looping over tuples | for (a, b) in pairs | Every part has a name at once. Rust, Python, Swift. |
 | Building lists | map and filter | No extra syntax. |
 | Endless loops | loop | Says it on purpose, and the compiler knows. Rust. |
 | Leaving nested loops | break the inner loop | For more, move the loops into a function. C, Python. |
@@ -83,6 +84,7 @@ Files end in `.swr`. Generated with PL Studio.
 | A type with one shape | A struct | Tells one shape and several apart at first sight. Rust, Zig. |
 | One function for many types | trait and impl | A trait lists functions, and an impl has them for one type. Values still have no methods. Haskell classes, Elixir protocols. |
 | What such a shape can be | Only fields of its own | A type that exists goes inside, as one of the fields. Rust, Haskell, Gleam. |
+| The type of nothing at all | Void, and Ok() without a value | A name that many know, and what only worked has nothing to carry. Swift. |
 | A new name for a type | Both | Two words, so everyone sees which is meant. Rust, Go, Kotlin. |
 | Making a value, and taking it apart | By name | Like a call with named arguments. Kotlin, Swift, Gleam. |
 | Leaving the names out | Also in shapes of a type | Rect(3, 4) reads like a message. A struct still needs its names. Swift. |
@@ -90,7 +92,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Fields a pattern leaves out | Shown with .. | Rust, Gleam. |
 | Fields with a default value | In the declaration | A value can leave them out. Kotlin, Swift, Python, Elixir. |
 | Changing one field | With | The old value comes first. C#, F#, OCaml. |
-| Which of two values is smaller | Nobody knows | Sorting needs a function that says what counts. Go, Kotlin, Gleam. |
+| Which of two values is smaller | Only tuples, part by part | Good for sorting by several things: by (-count, name). A struct says nothing about its order. Swift. |
 | Visibility | pub | Private unless marked pub. |
 | Fields seen from another module | All of them | Whoever knows the type knows its fields. Elixir, C, TypeScript. |
 | Writing a map | Braces | Familiar from JSON. Python, JavaScript. |
@@ -313,10 +315,10 @@ Files end in `.swr`. Generated with PL Studio.
 | `files.read_line(File) -> Option[String]` | The next line, if there is one |
 | `files.write_line(File, String)` | Adds a line at the end |
 | `files.close(File)` | Closes a file |
-| `files.write(String, String) -> Result[Unit, String]` | Makes a file with this text, or puts it in the place of what was there |
-| `files.append(String, String) -> Result[Unit, String]` | Adds a text at the end of a file, and makes the file if there is none |
+| `files.write(String, String) -> Result[Void, String]` | Makes a file with this text, or puts it in the place of what was there |
+| `files.append(String, String) -> Result[Void, String]` | Adds a text at the end of a file, and makes the file if there is none |
 | `files.exists(String) -> Bool` | Whether there is such a file |
-| `files.delete(String) -> Result[Unit, String]` | Deletes a file |
+| `files.delete(String) -> Result[Void, String]` | Deletes a file |
 
 ### http
 
@@ -423,7 +425,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 ### Data types
 
 - Fields that every variant has can be read directly. Others need a look at the variant first.
-- Only numbers and texts have an order. Sorting anything else needs `lists.sort_by`.
+- A tuple has an order if all of its parts do: the first parts that differ decide. Lists and structs have none, and `lists.sort_by` takes a tuple to sort them by several things.
+- A function that says no type gives `Void`. `Ok()` is a result that worked and has nothing to carry.
 - A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.
 - Fields can be given in any order.
 - A shape of a type can be made and taken apart in order, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be left out.
@@ -1055,7 +1058,10 @@ match         = "match" , expression , "do" , arm , { arm } , "end" ;
 arm           = pattern , [ condition ] , "->" , ( block | simple ) , ( "," | ";" |
                 NEWLINE ) ;
 loop          = ( for | while | "loop" , block ) ;
-for           = "for" , identifier , [ "," , identifier ] , "in" , expression , block ;
+loop_variable = identifier | "(" , identifier , "," , identifier , { "," , identifier } ,
+                ")" ;
+for           = "for" , loop_variable , [ "," , loop_variable ] , "in" , expression ,
+                block ;
 while         = "while" , expression , block ;
 leave         = ( "break" | "continue" ) ;
 send          = expression , "!" , expression , [ "after" , sum ]

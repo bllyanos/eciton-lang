@@ -253,6 +253,7 @@ pub enum Restart {
 
 /// Gives names a value, or takes one apart if there is a pattern.
 pub struct Let {
+    pub is_pub: std::cell::Cell<bool>, // only a constant can be
     pub names: Vec<Str>,
     pub implicit: bool, // `x = 1`, without a type
     pub ann: Option<Type>,

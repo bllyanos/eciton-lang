@@ -51,8 +51,7 @@ end
 fn most[K](counts: Map[K, Int], top: Int) List[Line] do
   maps.keys(counts)
     |> lists.map(key -> Line(name: strings.from(key), count: counts[key]))
-    |> lists.sort_by(line -> line.name)
-    |> lists.sort_by(line -> -line.count)
+    |> lists.sort_by(line -> (-line.count, line.name))
     |> first(top)
 end
 

@@ -476,7 +476,7 @@ impl Checker {
                 if has_func(name) || has_global(name) {
                     self.report(loc, format!("`{name}` is declared twice"));
                 } else {
-                    let g = Ref::new(Global { name, ty: Later::new(), loc, order: Cell::new(usize::MAX) });
+                    let g = Ref::new(Global { name, is_pub: l.is_pub.get(), ty: Later::new(), loc, order: Cell::new(usize::MAX) });
                     self.mark(loc, name, Thing::Global(g, m));
                     m.globals.borrow_mut().insert(name, g);
                 }
@@ -684,6 +684,7 @@ impl Checker {
                         Ok(None) => {
                             let message = match self.find_trait(name, loc) {
                                 Ok(Some(_)) => format!("`{name}` is a trait, and not a type of a value. Take any type that has it: T: {name}"),
+                                Ok(None) if name == "Unit" => "swarm calls it `Void`".into(),
                                 Ok(None) => format!("there is no type called `{name}`"),
                                 Err(e) => return e.ty,
                             };

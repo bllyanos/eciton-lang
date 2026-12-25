@@ -49,7 +49,7 @@ It uses all cores.
 - [x] Memory goes back to the system when it gets quiet: a second with little to do, after a rush. After 1,000 connections a web server goes from 16 to 11 MB
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is in `bench`
 - [x] Several threads: actors move freely between cores, `--threads=N`
-- [x] `bench/languages/run.py`, with 2 cores and 1 GB each: about as fast as Go (JSON 1.4 times), 2.5 to 3 times as fast as Elixir with Bandit at HTTP and 2 to 2.5 times at WebSockets. axum does 1.6 to 2.5 times as much HTTP, and 1.2 to 1.4 times as many echoes with small buffers. WebSockets held: axum with small buffers 120,000, swarm 100,000, Bandit 30,000 to 50,000, Go 40,000, axum as it comes less than 10,000
+- [x] `bench/languages/run.py`, with 2 cores and 1 GB each: about as fast as Go (1.4 times at a JSON echo), 2.6 to 3 times as fast as Elixir with Bandit at HTTP (1.6 times at a JSON echo) and 2.1 to 2.6 times at WebSockets. axum does 1.6 to 2.5 times as much HTTP, and 1.2 to 1.4 times as many echoes with small buffers. WebSockets held: axum with small buffers 120,000, swarm 100,000, Bandit 30,000 to 50,000, Go 40,000, axum as it comes less than 10,000
 - [x] A queue for each thread, which others help with, and a lock for each actor, instead of one for all. `bench/cores/run.py` compares versions, and `tests/stress.py` looks for mistakes that are rare
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow

@@ -186,6 +186,136 @@ fn sends_logs_to_a_collector() {
     assert!(first.1.matches("\"severityNumber\"").count() == 6 && first.1.contains("{\"key\":\"service.name\",\"value\":{\"stringValue\":\"logs\"}}"), "{}", first.1);
 }
 
+/// A folder with repositories, and a project that takes packages from them.
+struct Yard {
+    root: std::path::PathBuf,
+}
+
+impl Yard {
+    fn put(&self, file: &str, text: &str) {
+        let path = self.root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn git(&self, args: &[&str]) {
+        let out = Command::new("git").args(["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").current_dir(&self.root).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    /// A new version of a package, with what it needs and what it says.
+    fn release(&self, name: &str, version: &str, needs: &[(&str, &str)], code: &str) {
+        let needs: String = needs.iter().map(|(n, v)| self.need(n, v)).collect();
+        self.put(&format!("{name}/swarm.toml"), &format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n\n[dependencies]\n{needs}"));
+        self.put(&format!("{name}/src/{name}.swr"), code);
+        self.put(&format!("{name}/tests/{name}_test.swr"), "import assert\n\ntest \"counts\" do\n  assert.is_true(true)\nend\n");
+        if !self.root.join(name).join(".git").exists() { self.git(&["init", "-q", name]) }
+        self.git(&["-C", name, "add", "-A"]);
+        self.git(&["-C", name, "commit", "-q", "-m", version]);
+        self.git(&["-C", name, "tag", &format!("v{version}")]);
+    }
+
+    fn need(&self, name: &str, version: &str) -> String {
+        format!("{name} = {{ git = \"file://{}/{name}\", version = \"{version}\" }}\n", self.root.display())
+    }
+
+    fn swarm(&self, args: &[&str]) -> Ran {
+        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(self.root.join("app")).env("XDG_CACHE_HOME", self.root.join("cache")).env("XDG_DATA_HOME", self.root.join("data")).output().unwrap();
+        Ran { code: out.status.code().unwrap(), out: String::from_utf8(out.stdout).unwrap(), err: String::from_utf8(out.stderr).unwrap() }
+    }
+
+    fn read(&self, file: &str) -> String { std::fs::read_to_string(self.root.join(file)).unwrap() }
+}
+
+#[test]
+fn takes_packages_from_git() {
+    let root = std::env::temp_dir().join(format!("swarm-run-{}-packages", std::process::id()));
+    let y = Yard { root };
+    let says = |text: &str| format!("pub fn say() String, do: \"{text}\"\n");
+    y.release("loud", "1.0.0", &[], &says("loud 1.0"));
+    y.release("loud", "1.1.0", &[], &says("loud 1.1"));
+    y.release("loud", "2.0.0", &[], &says("loud 2"));
+    y.put("greet/src/words.swr", "import loud\n\npub fn all() String, do: \"greet with \" + loud.say()\n");
+    y.release("greet", "0.3.0", &[("loud", "1.0.0")], "import greet.words\n\npub fn say() String, do: words.all()\n");
+    y.put("app/swarm.toml", "[package]\nname = \"app\" # mine\n");
+    y.put("app/src/main.swr", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
+    let at = |name: &str| format!("file://{}/{name}", y.root.display());
+
+    // One line of versions for everybody, or two if they do not fit together.
+    let ran = y.swarm(&["add", &at("greet")]);
+    assert_eq!((ran.code, ran.err.contains("+ greet 0.3.0") && ran.err.contains("+ loud 1.1.0")), (0, true), "{}", ran.err);
+    assert!(y.root.join("app/packages/loud").is_dir() && !y.root.join("app/packages/greet/tests").exists());
+    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.1 and loud 1.1\n");
+    assert_eq!(y.swarm(&["add", &at("loud")]).code, 0);
+    let ran = y.swarm(&["run"]);
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("greet with loud 1.1 and loud 2\n", ""));
+    assert!(y.root.join("app/packages/greet/packages/loud").is_dir() && y.read("app/swarm.toml").starts_with("[package]\nname = \"app\" # mine\n\n[dependencies]\ngreet = "));
+
+    // A new version comes only when somebody asks, and a copy of the project gets the same as here.
+    y.release("loud", "2.1.0", &[], &says("loud 2.1"));
+    std::fs::remove_dir_all(y.root.join("app/packages")).unwrap();
+    std::fs::remove_dir_all(y.root.join("cache")).unwrap();
+    let ran = y.swarm(&["run"]);
+    assert_eq!((ran.out.as_str(), ran.err.contains("fetching")), ("greet with loud 1.1 and loud 2\n", true));
+    let ran = y.swarm(&["update", "loud"]);
+    assert!(ran.err.contains("loud 1.1.0 and 2.0.0 -> 1.1.0 and 2.1.0"), "{}", ran.err);
+    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
+    // Nothing of it needs the net any more.
+    std::fs::rename(y.root.join("loud"), y.root.join("away")).unwrap();
+    std::fs::remove_dir_all(y.root.join("app/packages/loud")).unwrap();
+    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
+    std::fs::rename(y.root.join("away"), y.root.join("loud")).unwrap();
+
+    // Work of people does not get lost, and what was changed on the way is not taken.
+    y.put("app/packages/loud/src/loud.swr", &says("mine"));
+    assert!(y.swarm(&["fetch"]).err.contains("somebody changed files in packages/loud"));
+    assert_eq!(y.read("app/packages/loud/src/loud.swr"), says("mine"));
+    std::fs::remove_dir_all(y.root.join("app/packages/loud")).unwrap();
+    assert_eq!(y.swarm(&["fetch"]).out, "3 packages are as swarm.lock says\n");
+    let lock = y.read("app/swarm.lock");
+    y.put("app/swarm.lock", &lock.replace("sha256:", "sha256:0"));
+    assert!(y.swarm(&["run"]).err.contains("is not what swarm.lock says it is"));
+    y.put("app/swarm.lock", &lock);
+
+    // What does not work leaves everything as it was.
+    let before = y.read("app/swarm.toml");
+    y.release("bad", "1.0.0", &[("loud", "3.0.0")], &says("bad"));
+    assert!(y.swarm(&["add", &at("bad")]).err.contains("has no version that is compatible with 3.0.0, which bad 1.0.0 needs. The newest are 2.1.0"));
+    assert!(y.swarm(&["add", &at("nobody")]).err.contains("cannot fetch"));
+    assert!(y.swarm(&["add", &format!("{}@4", at("loud"))]).err.contains("no version like 4.0.0"));
+    y.put("app/packages/own/own.swr", &says("own"));
+    y.release("own", "1.0.0", &[], &says("not own"));
+    assert!(y.swarm(&["add", &at("own")]).err.contains("packages/own is there already, and not from Git"));
+    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), (before, lock));
+
+    assert_eq!(y.swarm(&["remove", "greet"]).code, 0);
+    assert!(!y.root.join("app/packages/greet").exists() && y.root.join("app/packages/own/own.swr").is_file());
+    assert_eq!(y.swarm(&["remove", "loud"]).code, 0);
+    assert_eq!((y.read("app/packages/own/own.swr"), y.root.join("app/packages/loud").exists()), (says("own"), false));
+
+    // A package is a project too, without a main.
+    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["check", "greet"]).current_dir(&y.root).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
+#[test]
+fn knows_which_swarm_a_project_needs() {
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-needs", std::process::id())) };
+    y.put("app/src/main.swr", "import io\n\nfn main(), do: io.print(1)\n");
+    let own = env!("CARGO_PKG_VERSION");
+    y.put("app/swarm.toml", &format!("[package]\nname = \"app\"\nswarm = \"{own}\"\n"));
+    assert_eq!((y.swarm(&["run"]).out.as_str(), y.swarm(&["version"]).out.starts_with(&format!("swarm {own}"))), ("1\n", true));
+    y.put("app/swarm.toml", "[package]\nname = \"app\"\nswarm = \"0.0.7\"\n");
+    let ran = y.swarm(&["run"]);
+    assert!(ran.code == 1 && ran.err.starts_with(&format!("this is written for swarm 0.0, and this is {own}")), "{}", ran.err);
+    // If the right one is there, it takes over.
+    y.put("data/swarm/0.0.9/swarm", "#!/bin/sh\necho old \"$@\"\n");
+    Command::new("chmod").arg("+x").arg(y.root.join("data/swarm/0.0.9/swarm")).status().unwrap();
+    assert_eq!(y.swarm(&["run", ".", "x"]).out, "old run . x\n");
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 /// Whoever reads what a program prints can go away. The program goes on.
 #[test]
 fn goes_on_when_nobody_reads() {

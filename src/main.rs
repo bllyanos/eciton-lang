@@ -7,6 +7,8 @@ mod compile;
 mod docs;
 mod lsp;
 mod names;
+mod packages;
+mod release;
 mod rt;
 mod syntax;
 
@@ -24,6 +26,11 @@ const USAGE: &str = "usage:
   swarm parse [--json] file.swr ...    shows what is in a file
   swarm docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
                                        for mistakes in there, and --serve shows them at http://localhost:4400
+  swarm add <git>[@version]            adds a package, like github.com/ana/greetings, to swarm.toml
+  swarm remove <name>                  takes it out again
+  swarm update [name] ...              takes the newest versions that are compatible
+  swarm fetch                          looks at every package again. run, test, check and build fetch what is missing
+  swarm version                        says which swarm this is
   swarm lsp                            answers an editor over stdin and stdout
 
 run and test also take --time and --ir, to see how long it took and what Cranelift
@@ -40,7 +47,7 @@ fn main() {
     exit(101)
 }
 
-fn fail(what: impl std::fmt::Display) -> ! {
+pub fn fail(what: impl std::fmt::Display) -> ! {
     let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{what}\n").as_bytes());
     exit(1)
 }
@@ -93,6 +100,10 @@ fn run() -> i32 {
     let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if let Some(project) = bundle::inside() { return run_own(project, all) }
     if all.len() == 1 && all[0] == docs::PIECE { return docs::piece() }
+    if matches!(all[..], [ref one] if ["version", "--version", "-V"].contains(&one.as_str())) {
+        println!("{}", release::shown());
+        return 0;
+    }
     // What stands behind the program is its own, also if it looks like something for swarm.
     let mut words = (0..all.len()).filter(|i| !all[*i].starts_with("--"));
     if let (Some(command), Some(file)) = (words.next(), words.next()) && all[command] == "run" {
@@ -114,12 +125,17 @@ fn run() -> i32 {
         "format" | "fmt" => return format(args, has("--check")),
         "docs" if args.len() < 3 => return docs::run(args, has("--check"), has("--serve")),
         "lsp" if args.is_empty() => return lsp::serve(),
+        "add" | "remove" if args.len() == 1 => return packages(command, args),
+        "fetch" if args.is_empty() => return packages(command, args),
+        "update" => return packages(command, args),
         "run" | "test" | "check" if args.len() < 2 => {}
         "build" if args.len() < 3 => {}
         _ => return usage(),
     }
     let begin = Instant::now();
     let project = find(args.first().map_or(".", |a| a), command).unwrap_or_else(|e| fail(e));
+    release::hand_over(&project.root);
+    packages::ensure(&project.root).unwrap_or_else(|e| fail(e));
     let program = match check::check(&project) {
         Ok(program) => program,
         Err(problems) => {
@@ -146,6 +162,12 @@ fn run() -> i32 {
     code
 }
 
+fn packages(command: &str, args: &[String]) -> i32 {
+    if let Ok(here) = std::env::current_dir() && let Some(root) = here.ancestors().find(|d| d.join("swarm.toml").is_file()) { release::hand_over(root) }
+    packages::run(command, args).unwrap_or_else(|e| fail(e));
+    0
+}
+
 fn usage() -> i32 {
     eprintln!("{USAGE}");
     2
@@ -161,6 +183,10 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
     }
     let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), root: full, ..Project::default() };
     if matches!(command, "run" | "build") { return Ok(p) }
+    // A package that others import does not have to start anywhere.
+    if command == "check" && !p.root.join("src/main.swr").is_file() && p.root.join(format!("src/{}.swr", p.name)).is_file() {
+        return Ok(names::whole(&p.root.join(format!("src/{}.swr", p.name)), &Default::default()));
+    }
     find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
     p.tests.sort();
     if command == "test" {

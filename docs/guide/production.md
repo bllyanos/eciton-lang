@@ -119,5 +119,4 @@ end
 swarm is young. Not there yet:
 
 - TLS for its own servers.
-- Packages that are fetched from Git.
 - Calling functions of C.

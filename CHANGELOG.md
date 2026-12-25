@@ -1,0 +1,14 @@
+# What is new
+
+What programs notice. Until 1.0, a new second number means that something works differently, and what
+to do about it stands under **Changed**.
+
+## Unreleased
+
+The first version with a number. Everything that the guide in `docs/` describes is in it: the language,
+actors with supervisors, the library, `swarm build`, the formatter and the language server.
+
+### New
+
+- Packages from Git: `swarm add`, `swarm remove`, `swarm update` and `swarm fetch`, with `swarm.lock`.
+- `swarm = "0.1"` in `swarm.toml` says which swarm a project needs, and `swarm version` which one it is.

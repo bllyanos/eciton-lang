@@ -10,7 +10,7 @@ where it comes from:
 | `import io` | a module of [the library](../library/index.md) |
 | `import hello.users` | `src/users.swr` of the project `hello` |
 | `import hello.db.users` | `src/db/users.swr`, which is used as `users` |
-| `import greetings` | the package `packages/greetings/greetings.swr` |
+| `import greetings` | the main module of a [package](../guide/projects.md#packages), `packages/greetings/src/greetings.swr` |
 
 - Functions and constants need the module in front: `users.find(1)`. Types, their shapes and traits do
   not, as long as only one imported module has that name.

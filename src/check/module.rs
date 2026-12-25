@@ -160,10 +160,23 @@ impl<'a> Loader<'a> {
         self.project.open.keys().any(is_open) || self.project.root.join(path).exists()
     }
 
-    /// The package a file belongs to, and where that package is.
-    fn owner(&self, base: &str) -> (String, String) {
+    /// The folder of the package that a file belongs to. Empty for the project itself.
+    fn package_of(base: &str) -> String {
         let parts: Vec<&str> = base.split('/').collect();
-        if parts.len() > 2 && parts[0] == "packages" { return (format!("packages/{}", parts[1]), parts[1].into()) }
+        let deep = (0..).step_by(2).take_while(|i| parts.len() > i + 2 && parts[*i] == "packages").count();
+        parts[..deep * 2].join("/")
+    }
+
+    /// Where the modules of a package are: in its `src`, like those of a project, or right in there.
+    fn code_in(&self, package: &str) -> String {
+        let src = format!("{package}/src");
+        if self.exists(&src) { src } else { package.into() }
+    }
+
+    /// The package a file belongs to, and where its modules are.
+    fn owner(&self, base: &str) -> (String, String) {
+        let package = Self::package_of(base);
+        if !package.is_empty() { return (self.code_in(&package), last_part(&package).into()) }
         let in_src = self.project.main.as_ref().is_some_and(|m| m.starts_with("src/")) || base.starts_with("tests/") || self.exists("src");
         (if in_src { "src" } else { "" }.into(), self.project.name.clone())
     }
@@ -173,7 +186,20 @@ impl<'a> Loader<'a> {
         let (dir, own) = self.owner(file.trim_end_matches(".swr"));
         let near = if dir.is_empty() { format!("{name}.swr") } else { format!("{dir}/{name}.swr") };
         if near != file && self.exists(&near) { return Some(format!("{own}.{name}")) }
-        self.exists(&format!("packages/{name}/{name}.swr")).then(|| name.into())
+        let dir = self.package(file, name)?;
+        self.exists(&format!("{}/{name}.swr", self.code_in(&dir))).then(|| name.into())
+    }
+
+    /// Finds a package that a file can import: beside its own, or further out.
+    fn package(&self, file: &str, name: &str) -> Option<String> {
+        let own = Self::package_of(file);
+        let mut at = own.as_str();
+        loop {
+            let dir = if at.is_empty() { format!("packages/{name}") } else { format!("{at}/packages/{name}") };
+            if self.exists(&dir) { return Some(dir) }
+            if at.is_empty() { return None }
+            at = at.rsplit_once("packages/")?.0.trim_end_matches('/');
+        }
     }
 
     /// Turns `hello.users` into src/users, and `greetings` into packages/greetings/greetings.
@@ -188,12 +214,17 @@ impl<'a> Loader<'a> {
         let inside = |dir: &str, rest: &str| if dir.is_empty() { rest.to_string() } else { format!("{dir}/{rest}") };
         let target = match path.split_once('/') {
             Some((first, rest)) if first == own => inside(&dir, rest),
-            Some((first, rest)) => format!("packages/{first}/{rest}"),
-            None => format!("packages/{path}/{path}"),
+            None if path == own && self.exists(&inside(&dir, &format!("{path}.swr"))) => inside(&dir, &path),
+            _ => {
+                let (first, rest) = path.split_once('/').unwrap_or((&path, &path));
+                format!("{}/{rest}", self.package(from, first).map_or(format!("packages/{first}"), |p| self.code_in(&p)))
+            }
         };
         if self.exists(&format!("{target}.swr")) { return Ok(target) }
         let hint = if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.swr"))) {
             format!(". Files of this project are imported as `{own}.{path}`")
+        } else if self.package(from, path.split('/').next().unwrap()).is_none() && crate::packages::is_needed(&self.project.root, path.split('/').next().unwrap()) {
+            ". `swarm fetch` gets this package".into()
         } else {
             String::new()
         };

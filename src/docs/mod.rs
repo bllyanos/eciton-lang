@@ -59,6 +59,10 @@ pub fn run(args: &[String], only_checks: bool, serves: bool) -> i32 {
         eprintln!("there is no {folder}");
         return 1;
     };
+    if let Err(why) = crate::packages::ensure(&root) {
+        eprintln!("{why}");
+        return 1;
+    }
     if serves { return serve::serve(&root) }
     let mut site = Site::new(root.clone());
     let to = args.get(1).map_or(root.join("_site"), PathBuf::from);

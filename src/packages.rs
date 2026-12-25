@@ -1,0 +1,764 @@
+//! Packages from Git. `swarm.toml` says what a project needs, `swarm.lock` which commit of it, and
+//! a copy of that goes into `packages/`. The version is the newest that is compatible with what
+//! everybody asks for: the first number is the same, or the second if that is 0.
+//!
+//! Git itself fetches, so everything it can sign in to works. Files are read out of its store
+//! (`cat-file`), and never checked out: no hook, no filter and no link of a stranger does anything.
+
+use crate::rt::crypto;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fmt;
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const FILE: &str = "swarm.toml";
+const LOCK: &str = "swarm.lock";
+/// What stands in `packages/` because of swarm. Everything else in there belongs to somebody else.
+const STATE: &str = "packages/.swarm";
+const DEEPEST: usize = 8;
+
+type Res<T> = Result<T, String>;
+
+// ---- versions
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Version(pub u32, pub u32, pub u32);
+
+impl Version {
+    /// `1.4.0`, and also `1.4` and `1`. What stands behind a `-` is not finished, and no version here.
+    pub fn read(text: &str) -> Option<Version> {
+        let mut parts = [0; 3];
+        let all: Vec<&str> = text.split('.').collect();
+        if all.len() > 3 { return None }
+        for (to, part) in parts.iter_mut().zip(all) {
+            if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) { return None }
+            *to = part.parse().ok()?;
+        }
+        Some(Version(parts[0], parts[1], parts[2]))
+    }
+
+    /// Versions with the same line can stand in for each other, if they are not older.
+    pub fn line(self) -> (u32, u32) { (self.0, if self.0 == 0 { self.1 } else { 0 }) }
+
+    pub fn fits(self, wanted: Version) -> bool { self.line() == wanted.line() && self >= wanted }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { write!(f, "{}.{}.{}", self.0, self.1, self.2) }
+}
+
+// ---- swarm.toml
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Need {
+    pub name: String,
+    pub git: String,
+    pub version: Version,
+}
+
+#[derive(Default, Debug, PartialEq)]
+pub struct Manifest {
+    pub name: Option<String>,
+    pub version: Option<Version>,
+    pub swarm: Option<Version>, // the one it is written for
+    pub needs: Vec<Need>,
+}
+
+impl Manifest {
+    /// Of the project in a folder, if it has one.
+    pub fn of(root: &Path) -> Res<Option<Manifest>> {
+        match std::fs::read_to_string(root.join(FILE)) {
+            Ok(text) => Manifest::read(&text).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || e.kind() == std::io::ErrorKind::NotADirectory => Ok(None),
+            Err(e) => Err(format!("cannot read {FILE}: {e}")),
+        }
+    }
+
+    /// Only as much of TOML as this file needs. Sections for other tools are left alone.
+    pub fn read(text: &str) -> Res<Manifest> {
+        let mut m = Manifest::default();
+        let mut section = String::new();
+        for (i, line) in text.lines().enumerate() {
+            let wrong = |why: String| format!("{FILE}:{}: {why}", i + 1);
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') { continue }
+            if let Some(rest) = line.strip_prefix('[') && let Some((name, rest)) = rest.split_once(']') && (rest.trim().is_empty() || rest.trim().starts_with('#')) {
+                section = name.trim().into();
+                continue;
+            }
+            if section != "package" && section != "dependencies" {
+                if section.is_empty() { return Err(wrong("this belongs into a section, like `[package]`".into())) }
+                continue;
+            }
+            let mut rest = line;
+            let key = word(&mut rest).filter(|_| eat(&mut rest, '=')).ok_or_else(|| wrong("expected `name = value`".into()))?;
+            let values = |rest: &mut &str| -> Res<Vec<(String, String)>> {
+                let mut all = vec![];
+                if !eat(rest, '{') { return Ok(vec![(String::new(), quoted(rest)?)]) }
+                while !eat(rest, '}') {
+                    let name = word(rest).filter(|_| eat(rest, '=')).ok_or("expected `git = \"...\", version = \"...\"`")?;
+                    all.push((name, quoted(rest)?));
+                    if !eat(rest, ',') && !rest.trim_start().starts_with('}') { return Err("expected `,` or `}`".into()) }
+                }
+                Ok(all)
+            };
+            let all = values(&mut rest).map_err(wrong)?;
+            if !rest.trim().is_empty() && !rest.trim().starts_with('#') { return Err(wrong(format!("`{}` does not belong here", rest.trim()))) }
+            if section == "dependencies" {
+                let of = |name: &str| all.iter().find(|a| a.0 == name).map(|a| a.1.as_str());
+                if let Some(other) = all.iter().find(|a| !["git", "version"].contains(&a.0.as_str())) {
+                    return Err(wrong(if other.0.is_empty() { format!("a package says where it is: {key} = {{ git = \"github.com/...\", version = \"{}\" }}", other.1) } else { format!("`{}` means nothing here. A package has `git` and `version`", other.0) }));
+                }
+                let git = of("git").ok_or_else(|| wrong(format!("`{key}` needs a `git`, which says where it is")))?;
+                let version = of("version").ok_or_else(|| wrong(format!("`{key}` needs a `version`, like \"1.4.0\"")))?;
+                let version = Version::read(version).ok_or_else(|| wrong(format!("`{version}` is no version. They look like `1.4.0`")))?;
+                url(git).map_err(wrong)?;
+                if !is_name(&key) { return Err(wrong(format!("`{key}` cannot be the name of a package: it is that of a module"))) }
+                if m.needs.iter().any(|n| n.name == key) { return Err(wrong(format!("`{key}` is there twice"))) }
+                m.needs.push(Need { name: key, git: git.into(), version });
+                continue;
+            }
+            let [(none, value)] = &all[..] else { return Err(wrong(format!("`{key}` is a text"))) };
+            if !none.is_empty() { return Err(wrong(format!("`{key}` is a text"))) }
+            let version = || Version::read(value).ok_or_else(|| wrong(format!("`{value}` is no version. They look like `0.1.0`")));
+            match key.as_str() {
+                "name" => m.name = Some(value.clone()),
+                "version" => m.version = Some(version()?),
+                "swarm" => m.swarm = Some(version()?),
+                "description" | "license" | "repository" | "authors" => {}
+                _ => return Err(wrong(format!("`{key}` means nothing here. A package has `name`, `version`, `swarm`, `description`, `license` and `repository`"))),
+            }
+        }
+        Ok(m)
+    }
+}
+
+fn eat(rest: &mut &str, sign: char) -> bool {
+    let Some(after) = rest.trim_start().strip_prefix(sign) else { return false };
+    *rest = after;
+    true
+}
+
+fn word(rest: &mut &str) -> Option<String> {
+    let s = rest.trim_start();
+    if s.starts_with(['"', '\'']) { return quoted(rest).ok() }
+    let end = s.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).unwrap_or(s.len());
+    *rest = &s[end..];
+    (end > 0).then(|| s[..end].into())
+}
+
+fn quoted(rest: &mut &str) -> Res<String> {
+    let s = rest.trim_start();
+    let quote = s.chars().next().filter(|c| ['"', '\''].contains(c)).ok_or("expected a text in quotes")?;
+    let end = s[1..].find(quote).ok_or("this text has no end")? + 1;
+    if s[1..end].contains('\\') && quote == '"' { return Err("a backslash means nothing here".into()) }
+    *rest = &s[end + 1..];
+    Ok(s[1..end].into())
+}
+
+/// What a file of swarm can be called, and so what an import can say.
+fn is_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Where Git finds it. `github.com/ana/greetings` is meant as people see it in the browser.
+fn url(git: &str) -> Res<String> {
+    let is_plain = !git.is_empty() && !git.starts_with('-') && !git.contains(|c: char| c.is_whitespace() || c.is_control() || c == '\\');
+    if is_plain && ["https://", "ssh://", "file://"].iter().any(|s| git.starts_with(s)) { return Ok(git.into()) }
+    if is_plain && !git.contains("://") && !git.contains("::") {
+        // git@github.com:ana/greetings.git
+        if let Some((host, path)) = git.split_once(':') && host.contains('@') && !path.is_empty() { return Ok(git.into()) }
+        if let Some((host, path)) = git.split_once('/') && host.contains('.') && !host.starts_with('.') && !path.is_empty() && !git.contains(':') { return Ok(format!("https://{git}")) }
+    }
+    Err(format!("`{git}` is no place for a package. It is like `github.com/ana/greetings`, or an address with https://, ssh:// or git@"))
+}
+
+/// The same place, however it is written.
+fn place(git: &str) -> String {
+    let s = ["https://", "ssh://"].iter().fold(git, |s, p| s.strip_prefix(p).unwrap_or(s));
+    let s = s.strip_prefix("git@").unwrap_or(s);
+    let s = s.trim_end_matches('/').trim_end_matches(".git");
+    if s.starts_with("file://") { s.into() } else { s.replacen(':', "/", 1).to_lowercase() }
+}
+
+// ---- Git
+
+/// What Git has of one package, in a store that all projects share.
+struct Store {
+    git: String,
+    dir: PathBuf,
+    is_new: bool, // it was fetched just now
+}
+
+fn git(dir: Option<&Path>, args: &[&str], input: Option<Vec<u8>>) -> Res<Vec<u8>> {
+    let mut c = Command::new("git");
+    // Inside of a hook these name another repository.
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"] { c.env_remove(name); }
+    if !std::io::stdin().is_terminal() { c.env("GIT_TERMINAL_PROMPT", "0"); }
+    c.args(["-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never"]);
+    if let Some(dir) = dir { c.arg("--git-dir").arg(dir); }
+    c.env("LC_ALL", "C").args(args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::inherit() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "packages need the program `git`, which is not there".to_string() } else { format!("cannot start git: {e}") })?;
+    let writer = input.map(|data| {
+        let mut to = child.stdin.take().unwrap();
+        std::thread::spawn(move || { let _ = to.write_all(&data); })
+    });
+    let out = child.wait_with_output().map_err(|e| format!("git: {e}"))?;
+    if let Some(w) = writer { let _ = w.join(); }
+    if out.status.success() { return Ok(out.stdout) }
+    let why = String::from_utf8_lossy(&out.stderr);
+    Err(why.lines().find(|l| l.starts_with("fatal:") || l.starts_with("error:") || l.starts_with("ERROR:")).or(why.lines().last()).unwrap_or("git failed").trim().into())
+}
+
+fn cache() -> Res<PathBuf> {
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    var("XDG_CACHE_HOME").or_else(|| Some(var("HOME")?.join(".cache"))).map(|c| c.join("swarm/git")).ok_or("there is no folder for what Git fetches: set HOME or XDG_CACHE_HOME".into())
+}
+
+fn hex(data: &[u8]) -> String {
+    data.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl Store {
+    fn open(git_url: &str) -> Res<Store> {
+        let place = place(git_url);
+        let name: String = place.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
+        let dir = cache()?.join(format!("{}-{}", &name[name.len().saturating_sub(80)..], &hex(&crypto::sha256(place.as_bytes()))[..12]));
+        Ok(Store { git: git_url.into(), dir, is_new: false })
+    }
+
+    fn fetch(&mut self) -> Res<()> {
+        if self.is_new { return Ok(()) }
+        let from = url(&self.git)?;
+        eprintln!("fetching {}", self.git);
+        let wrong = |why| format!("cannot fetch {}: {why}", self.git);
+        if self.dir.is_dir() {
+            git(Some(&self.dir), &["fetch", "--quiet", "--force", "--tags", "--", &from, "+refs/heads/*:refs/heads/*"], None).map_err(wrong)?;
+        } else {
+            // Nobody ever finds half of it.
+            let part = self.dir.with_extension(format!("part{}", std::process::id()));
+            std::fs::create_dir_all(self.dir.parent().unwrap()).map_err(|e| format!("cannot make {}: {e}", self.dir.display()))?;
+            let done = git(None, &["clone", "--quiet", "--bare", "--", &from, &part.to_string_lossy()], None).map_err(wrong);
+            if done.is_ok() && std::fs::rename(&part, &self.dir).is_ok() { self.is_new = true }
+            let _ = std::fs::remove_dir_all(&part);
+            done?;
+        }
+        self.is_new = true;
+        Ok(())
+    }
+
+    fn has(&self, commit: &str) -> bool {
+        self.dir.is_dir() && git(Some(&self.dir), &["cat-file", "-e", &format!("{commit}^{{commit}}")], None).is_ok()
+    }
+
+    /// Tags like `v1.4.0` or `1.4.0`, with their commits.
+    fn versions(&self) -> Res<BTreeMap<Version, String>> {
+        let out = git(Some(&self.dir), &["for-each-ref", "--format=%(refname:strip=2) %(objectname) %(*objectname)", "refs/tags"], None)?;
+        Ok(String::from_utf8_lossy(&out).lines().filter_map(|l| {
+            let mut parts = l.split(' ');
+            let tag = parts.next()?;
+            let whole = tag.strip_prefix('v').unwrap_or(tag);
+            if whole.split('.').count() != 3 { return None }
+            let (own, of) = (parts.next()?, parts.next().unwrap_or(""));
+            Some((Version::read(whole)?, if of.is_empty() { own } else { of }.to_string()))
+        }).collect())
+    }
+
+    fn manifest(&self, commit: &str) -> Res<Manifest> {
+        let text = git(Some(&self.dir), &["cat-file", "blob", &format!("{commit}:{FILE}")], None).map_err(|_| format!("{} has no {FILE}, so it is no package", self.git))?;
+        Manifest::read(&String::from_utf8_lossy(&text)).map_err(|why| format!("{}: {why}", self.git))
+    }
+
+    /// The files that a package brings along, sorted by name. Its tests and what it needs itself stay out.
+    fn files(&self, commit: &str) -> Res<Vec<(String, Vec<u8>)>> {
+        let list = git(Some(&self.dir), &["ls-tree", "-r", "-z", "--full-tree", commit], None)?;
+        let mut names = vec![];
+        for entry in list.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+            let entry = std::str::from_utf8(entry).map_err(|_| format!("{} has a file whose name is no UTF-8", self.git))?;
+            let (what, path) = entry.split_once('\t').ok_or("git: no list of files")?;
+            let what: Vec<&str> = what.split(' ').collect();
+            // Links and other repositories lead to who knows where.
+            if !matches!(what[0], "100644" | "100755") || is_left_out(path) { continue }
+            names.push((path.to_string(), what[2].to_string()));
+        }
+        names.sort();
+        let asked: String = names.iter().map(|n| format!("{}\n", n.1)).collect();
+        let all = git(Some(&self.dir), &["cat-file", "--batch"], Some(asked.into_bytes()))?;
+        let mut rest = &all[..];
+        names.into_iter().map(|(path, _)| {
+            let next = (|| {
+                let line = rest.iter().position(|b| *b == b'\n')?;
+                let size: usize = std::str::from_utf8(&rest[..line]).ok()?.rsplit(' ').next()?.parse().ok()?;
+                let data = rest.get(line + 1..line + 1 + size)?.to_vec();
+                rest = &rest[line + size + 2..];
+                Some((path, data))
+            })();
+            next.ok_or_else(|| format!("git: cannot read the files of {}", self.git))
+        }).collect()
+    }
+}
+
+fn is_left_out(path: &str) -> bool {
+    let mut parts = path.split('/');
+    matches!(path.split_once('/'), Some(("packages" | "tests" | "examples", _))) || parts.any(|p| p.is_empty() || p.starts_with('.') || p.contains('\\'))
+}
+
+/// The same for the same files, whoever made them.
+fn checksum<'a>(files: impl Iterator<Item = (&'a str, &'a [u8])>) -> String {
+    let mut all = vec![];
+    for (path, data) in files {
+        for part in [path.as_bytes(), data] {
+            all.extend((part.len() as u64).to_le_bytes());
+            all.extend(part);
+        }
+    }
+    format!("sha256:{}", hex(&crypto::sha256(&all)))
+}
+
+// ---- which versions
+
+/// One line of `swarm.lock`.
+#[derive(Clone, PartialEq, Debug)]
+struct Locked {
+    name: String,
+    version: Version,
+    git: String,
+    commit: String,
+    checksum: String,
+}
+
+impl fmt::Display for Locked {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { write!(f, "{} {} {} {} {}", self.name, self.version, self.git, self.commit, self.checksum) }
+}
+
+fn read_lock(root: &Path) -> Res<Vec<Locked>> {
+    let text = match std::fs::read_to_string(root.join(LOCK)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(format!("cannot read {LOCK}: {e}")),
+    };
+    text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#')).map(|(i, l)| {
+        let parts: Vec<&str> = l.split(' ').collect();
+        let one = || {
+            let [name, version, git, commit, checksum] = parts[..] else { return None };
+            let is_hash = commit.len() >= 40 && commit.bytes().all(|b| b.is_ascii_hexdigit());
+            (is_name(name) && is_hash && url(git).is_ok()).then_some(())?;
+            Some(Locked { name: name.into(), version: Version::read(version)?, git: git.into(), commit: commit.into(), checksum: checksum.into() })
+        };
+        one().ok_or_else(|| format!("{LOCK}:{}: this line makes no sense. Git may have left something of a merge in there: take one side, and `swarm fetch` writes it again", i + 1))
+    }).collect()
+}
+
+/// A package in one of its lines of versions. The project can have two that do not fit together.
+type Key = (String, (u32, u32));
+
+fn key(n: &Need) -> Key { (place(&n.git), n.version.line()) }
+
+struct Chosen {
+    one: Locked, // without a checksum if it is new
+    needs: Vec<Need>,
+}
+
+#[derive(Default)]
+struct Finder {
+    stores: BTreeMap<String, Store>,
+}
+
+impl Finder {
+    fn store(&mut self, git: &str) -> Res<&mut Store> {
+        let place = place(git);
+        if !self.stores.contains_key(&place) { self.stores.insert(place.clone(), Store::open(git)?); }
+        Ok(self.stores.get_mut(&place).unwrap())
+    }
+
+    /// Goes from the project to what it needs, and to what that needs, until everybody has what fits.
+    /// Versions only go up on the way, so this comes to an end.
+    fn choose(&mut self, project: &Manifest, lock: &[Locked]) -> Res<BTreeMap<Key, Chosen>> {
+        let mut least: BTreeMap<Key, (Version, String)> = BTreeMap::new(); // and who wants it
+        loop {
+            let mut chosen: BTreeMap<Key, Chosen> = BTreeMap::new();
+            let own = project.name.clone().unwrap_or("this project".into());
+            let mut waiting: Vec<(String, Need)> = project.needs.iter().map(|n| (own.clone(), n.clone())).collect();
+            let mut is_done = true;
+            while let Some((by, need)) = waiting.pop() {
+                let k = key(&need);
+                let l = least.entry(k.clone()).or_insert((need.version, by.clone()));
+                if need.version > l.0 { *l = (need.version, by.clone()) }
+                let l = l.0;
+                if let Some(c) = chosen.get(&k) {
+                    if c.one.name != need.name { return Err(format!("{by} calls {} `{}`, and its own name is `{}`", need.git, need.name, c.one.name)) }
+                    if c.one.version < l { is_done = false; break }
+                    continue;
+                }
+                let locked = lock.iter().filter(|o| place(&o.git) == k.0 && o.version.fits(l)).max_by_key(|o| o.version).cloned();
+                let store = self.store(&need.git)?;
+                let one = match locked {
+                    Some(one) => {
+                        if !store.has(&one.commit) { store.fetch()? }
+                        if !store.has(&one.commit) { return Err(format!("{} does not have the commit {} any more, which {LOCK} wants for {} {}. `swarm update {}` takes another one", one.git, &one.commit[..12], one.name, one.version, one.name)) }
+                        one
+                    }
+                    None => {
+                        store.fetch()?;
+                        let all = store.versions()?;
+                        let Some((version, commit)) = all.iter().rev().find(|(v, _)| v.fits(need.version)) else {
+                            let has = all.keys().rev().take(5).map(Version::to_string).collect::<Vec<_>>().join(", ");
+                            return Err(if all.is_empty() { format!("{} has no versions yet: they are tags of Git, like `v1.0.0`", need.git) } else { format!("{} has no version that is compatible with {}, which {by} needs. The newest are {has}", need.git, need.version) });
+                        };
+                        Locked { name: need.name.clone(), version: *version, git: need.git.clone(), commit: commit.clone(), checksum: String::new() }
+                    }
+                };
+                let m = store.manifest(&one.commit)?;
+                let name = m.name.clone().ok_or_else(|| format!("{} has no `name` in its {FILE}", need.git))?;
+                if name != need.name { return Err(format!("{by} calls {} `{}`, and its own name is `{name}`", need.git, need.name)) }
+                if let Some(wanted) = m.swarm { crate::release::fits(wanted).map_err(|why| format!("{name} {}: {why}", one.version))? }
+                waiting.extend(m.needs.iter().map(|n| (format!("{name} {}", one.version), n.clone())));
+                chosen.insert(k, Chosen { one, needs: m.needs });
+            }
+            if is_done { return Ok(chosen) }
+        }
+    }
+}
+
+/// Says which folder each package goes to. An import looks into the `packages/` of its own package first,
+/// and then into those around it, so only the second version of a package has to go deeper.
+fn lay_out(project: &Manifest, chosen: &BTreeMap<Key, Chosen>) -> Res<BTreeMap<String, Key>> {
+    let mut out: BTreeMap<String, Key> = BTreeMap::new();
+    let mut waiting: Vec<(String, &[Need])> = vec![(String::new(), &project.needs)];
+    // What the project needs itself always stands at the top.
+    for n in &project.needs { out.insert(format!("packages/{}", n.name), key(n)); }
+    let mut seen = HashSet::new();
+    while let Some((from, needs)) = waiting.pop() {
+        for n in needs {
+            let k = key(n);
+            let mut around = vec![from.clone()];
+            while let Some((up, _)) = around.last().unwrap().rsplit_once("packages/") { around.push(up.trim_end_matches('/').into()) }
+            let inside = |dir: &str| if dir.is_empty() { format!("packages/{}", n.name) } else { format!("{dir}/packages/{}", n.name) };
+            let near = around.iter().map(|d| inside(d)).find(|d| out.contains_key(d));
+            let at = match near {
+                Some(at) if out[&at] == k => at,
+                None => inside(""),
+                Some(_) => inside(&from),
+            };
+            if at.matches("packages/").count() > DEEPEST { return Err(format!("the packages need too many versions of each other, up to {at}")) }
+            out.insert(at.clone(), k.clone());
+            if seen.insert(at.clone()) { waiting.push((at, &chosen[&k].needs)) }
+        }
+    }
+    Ok(out)
+}
+
+// ---- the folder
+
+fn read_state(root: &Path) -> (String, BTreeMap<String, String>) {
+    let text = std::fs::read_to_string(root.join(STATE)).unwrap_or_default();
+    let mut lines = text.lines().filter(|l| !l.starts_with('#'));
+    let stamp = lines.next().unwrap_or("").to_string();
+    // A folder outside of packages/ would be somebody's trick.
+    let is_ours = |d: &str| d.starts_with("packages/") && !d.split('/').any(|p| p == ".." || p == "." || p.is_empty());
+    (stamp, lines.filter_map(|l| l.split_once(' ')).filter(|l| is_ours(l.0)).map(|(d, c)| (d.into(), c.into())).collect())
+}
+
+fn stamp(m: &Manifest, lock: &[Locked]) -> String {
+    let text = m.needs.iter().map(|n| format!("{} {} {}\n", n.name, n.git, n.version)).chain(lock.iter().map(|l| format!("{l}\n"))).collect::<String>();
+    hex(&crypto::sha256(text.as_bytes()))
+}
+
+/// The files of a package in its folder, as they are now. Not those of packages inside of it.
+fn files_in(dir: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
+    fn go(dir: &Path, at: &str, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
+        for e in dir.read_dir()? {
+            let e = e?;
+            let path = format!("{at}{}", e.file_name().to_string_lossy());
+            if path == "packages" { continue }
+            if e.file_type()?.is_dir() { go(&e.path(), &format!("{path}/"), out)? } else { out.push((path, std::fs::read(e.path())?)) }
+        }
+        Ok(())
+    }
+    let mut out = vec![];
+    go(dir, "", &mut out)?;
+    out.sort();
+    Ok(out)
+}
+
+fn sum_of(files: &[(String, Vec<u8>)]) -> String {
+    checksum(files.iter().map(|f| (f.0.as_str(), f.1.as_slice())))
+}
+
+/// Whether swarm.toml has this package, so it is only not here yet.
+pub fn is_needed(root: &Path, name: &str) -> bool {
+    Manifest::of(root).is_ok_and(|m| m.is_some_and(|m| m.needs.iter().any(|n| n.name == name)))
+}
+
+/// How much is new.
+#[derive(Clone, Copy, PartialEq)]
+enum How<'a> {
+    /// Only what is not there yet.
+    Missing,
+    /// Everything is looked at again.
+    Again,
+    /// These can get a newer version, or all if none is named.
+    Newer(&'a [String]),
+}
+
+/// Makes `packages/` fit to what the project asks for. Without anything to do this only reads three small files.
+pub fn ensure(root: &Path) -> Res<()> {
+    let Some(m) = Manifest::of(root)? else { return Ok(()) };
+    if let Some(wanted) = m.swarm { crate::release::fits(wanted)? }
+    if m.needs.is_empty() && !root.join(STATE).exists() { return Ok(()) }
+    bring(root, &m, How::Missing, Finder::default())
+}
+
+fn bring(root: &Path, m: &Manifest, how: How, mut finder: Finder) -> Res<()> {
+    let old = read_lock(root)?;
+    let (was, state) = read_state(root);
+    if how == How::Missing && was == stamp(m, &old) && state.keys().all(|d| root.join(d).is_dir()) { return Ok(()) }
+    if let How::Newer(names) = how && let Some(name) = names.iter().find(|n| !old.iter().any(|o| &o.name == *n)) { return Err(format!("there is no package `{name}` here")) }
+    let kept: Vec<Locked> = match how {
+        How::Newer([]) => vec![],
+        How::Newer(names) => old.iter().filter(|o| !names.contains(&o.name)).cloned().collect(),
+        _ => old.clone(),
+    };
+    let mut chosen = finder.choose(m, &kept)?;
+    let dirs = lay_out(m, &chosen)?;
+    let mut contents = BTreeMap::new();
+    for (k, c) in &mut chosen {
+        let files = finder.store(&c.one.git)?.files(&c.one.commit)?;
+        let sum = sum_of(&files);
+        if c.one.checksum.is_empty() { c.one.checksum = sum.clone() }
+        if c.one.checksum != sum { return Err(format!("{} {} is not what {LOCK} says it is. Somebody may have changed it: look at {} before you trust it", c.one.name, c.one.version, c.one.git)) }
+        if files.iter().all(|f| f.0 != format!("src/{}.swr", c.one.name) && f.0 != format!("{}.swr", c.one.name)) { return Err(format!("{} {} has no src/{}.swr, which is what others import", c.one.name, c.one.version, c.one.name)) }
+        contents.insert(k.clone(), files);
+    }
+    // Look at everything before anything changes.
+    let mut to_write = vec![];
+    for (dir, k) in &dirs {
+        let there = root.join(dir);
+        let sum = &chosen[k].one.checksum;
+        if !there.exists() { to_write.push((dir, k)); continue }
+        let Some(before) = state.get(dir) else { return Err(format!("{dir} is there already, and not from Git. Move it away, or take `{}` out of {FILE}", chosen[k].one.name)) };
+        let now = sum_of(&files_in(&there).map_err(|e| format!("cannot read {dir}: {e}"))?);
+        if now == *sum { continue }
+        if now != *before { return Err(by_hand(dir)) }
+        to_write.push((dir, k));
+    }
+    let gone: Vec<&String> = state.keys().filter(|d| !dirs.contains_key(*d) && root.join(d).exists()).collect();
+    for dir in &gone {
+        if state[*dir] != sum_of(&files_in(&root.join(dir)).map_err(|e| format!("cannot read {dir}: {e}"))?) { return Err(by_hand(dir)) }
+    }
+    let wrong = |what: &str, e: std::io::Error| format!("cannot write {what}: {e}");
+    // From here on it is not known what is there, if somebody pulls the plug.
+    let mut now: BTreeMap<String, String> = state.iter().filter(|(d, _)| root.join(d).exists()).map(|(d, c)| (d.clone(), c.clone())).collect();
+    for dir in gone {
+        remove(&root.join(dir), &root.join("packages")).map_err(|e| wrong(dir, e))?;
+        now.remove(dir);
+        write_state(root, "", &now)?;
+    }
+    for (dir, k) in to_write {
+        let (there, part) = (root.join(dir), root.join(format!("packages/.part{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&part);
+        for (path, data) in &contents[k] {
+            let file = part.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).and_then(|_| std::fs::write(&file, data)).map_err(|e| wrong(path, e))?;
+        }
+        std::fs::create_dir_all(there.parent().unwrap()).map_err(|e| wrong(dir, e))?;
+        // What stands inside of it stays.
+        let inner = there.join("packages");
+        if inner.exists() { std::fs::rename(&inner, part.join("packages")).map_err(|e| wrong(dir, e))? }
+        if there.exists() { std::fs::remove_dir_all(&there).map_err(|e| wrong(dir, e))? }
+        std::fs::rename(&part, &there).map_err(|e| wrong(dir, e))?;
+        now.insert(dir.clone(), chosen[k].one.checksum.clone());
+        write_state(root, "", &now)?;
+    }
+    let mut new: Vec<Locked> = chosen.into_values().map(|c| c.one).collect();
+    new.sort_by(|a, b| (&a.name, a.version, &a.git).cmp(&(&b.name, b.version, &b.git)));
+    if new != old {
+        tell(&old, &new);
+        let text: String = std::iter::once("# Which packages this project has, and which files. swarm writes this. It belongs into Git.\n".into()).chain(new.iter().map(|l| format!("{l}\n"))).collect();
+        write(&root.join(LOCK), &text).map_err(|e| wrong(LOCK, e))?;
+    }
+    write_state(root, &stamp(m, &new), &now)
+}
+
+fn by_hand(dir: &str) -> String {
+    format!("somebody changed files in {dir}, and they would be lost. Keep them elsewhere, or delete that folder for the original")
+}
+
+/// Takes a package away, but not one inside of it, which has a line of its own.
+fn remove(dir: &Path, top: &Path) -> std::io::Result<()> {
+    if !dir.join("packages").exists() {
+        std::fs::remove_dir_all(dir)?;
+    } else {
+        for e in dir.read_dir()? {
+            let e = e?;
+            if e.file_name() == "packages" { continue }
+            if e.file_type()?.is_dir() { std::fs::remove_dir_all(e.path())? } else { std::fs::remove_file(e.path())? }
+        }
+    }
+    // Folders that are empty now. The others say no.
+    for up in dir.ancestors().take_while(|d| *d != top) { let _ = std::fs::remove_dir(up); }
+    Ok(())
+}
+
+/// Nobody ever reads half of it.
+fn write(file: &Path, text: &str) -> std::io::Result<()> {
+    let part = file.with_extension(format!("part{}", std::process::id()));
+    std::fs::write(&part, text)?;
+    std::fs::rename(part, file)
+}
+
+fn write_state(root: &Path, stamp: &str, dirs: &BTreeMap<String, String>) -> Res<()> {
+    let file = root.join(STATE);
+    if dirs.is_empty() {
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir(root.join("packages"));
+        return Ok(());
+    }
+    let text = format!("# What swarm put into this folder. It writes this itself.\n{stamp}\n{}", dirs.iter().map(|(d, c)| format!("{d} {c}\n")).collect::<String>());
+    write(&file, &text).map_err(|e| format!("cannot write {STATE}: {e}"))
+}
+
+fn tell(old: &[Locked], new: &[Locked]) {
+    let names: BTreeSet<(&str, String)> = old.iter().chain(new).map(|l| (l.name.as_str(), place(&l.git))).collect();
+    for (name, at) in names {
+        let of = |all: &[Locked]| all.iter().filter(|l| l.name == name && place(&l.git) == at).map(|l| l.version.to_string()).collect::<Vec<_>>().join(" and ");
+        match (of(old), of(new)) {
+            (a, b) if a == b => {}
+            (a, b) if a.is_empty() => eprintln!("  + {name} {b}"),
+            (a, b) if b.is_empty() => eprintln!("  - {name} {a}"),
+            (a, b) => eprintln!("  {name} {a} -> {b}"),
+        }
+    }
+}
+
+// ---- commands
+
+/// The project that somebody stands in.
+fn here() -> Res<PathBuf> {
+    let now = std::env::current_dir().map_err(|e| e.to_string())?;
+    now.ancestors().find(|d| d.join(FILE).is_file()).map(Path::to_path_buf).ok_or_else(|| format!("there is no {FILE} here. A project starts with one:\n\n[package]\nname = \"hello\""))
+}
+
+/// `add`, `remove`, `update` and `fetch`.
+pub fn run(command: &str, args: &[String]) -> Res<()> {
+    let root = here()?;
+    let file = root.join(FILE);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {FILE}: {e}"))?;
+    let m = Manifest::read(&text)?;
+    if let Some(wanted) = m.swarm { crate::release::fits(wanted)? }
+    let changed = |new: String, finder| -> Res<()> {
+        let m = Manifest::read(&new)?;
+        bring(&root, &m, How::Missing, finder)?;
+        write(&file, &new).map_err(|e| format!("cannot write {FILE}: {e}"))
+    };
+    match command {
+        "fetch" => {
+            bring(&root, &m, How::Again, Finder::default())?;
+            let count = read_state(&root).1.len();
+            println!("{} as {LOCK} says", if count == 1 { "1 package is".into() } else { format!("{count} packages are") });
+            Ok(())
+        }
+        "update" => bring(&root, &m, How::Newer(args), Finder::default()),
+        "add" => {
+            // An address can have an @ of its own, but never behind the last /.
+            let (git, wanted) = match args[0].rsplit_once('@') { Some((git, v)) if !v.contains(['/', ':']) && !git.is_empty() => (git, Some(v)), _ => (args[0].as_str(), None) };
+            let wanted = wanted.map(|v| Version::read(v).ok_or_else(|| format!("`{v}` is no version. They look like `1.4.0`"))).transpose()?;
+            url(git)?;
+            let mut finder = Finder::default();
+            let store = finder.store(git)?;
+            store.fetch()?;
+            let all = store.versions()?;
+            if all.is_empty() { return Err(format!("{git} has no versions yet: they are tags of Git, like `v1.0.0`")) }
+            let Some((version, commit)) = all.iter().rev().find(|(v, _)| wanted.is_none_or(|w| v.fits(w))) else { return Err(format!("{git} has no version like {}. The newest is {}", wanted.unwrap(), all.keys().next_back().unwrap())) };
+            let name = store.manifest(commit)?.name.ok_or_else(|| format!("{git} has no `name` in its {FILE}"))?;
+            if m.needs.iter().any(|n| n.name == name) { return Err(format!("`{name}` is in {FILE} already. `swarm update {name}` looks for a newer version, and another line of versions can be written in there")) }
+            if m.name.as_ref() == Some(&name) { return Err(format!("this project is called `{name}` too, so an import could not say which one it means")) }
+            changed(with_line(&text, &format!("{name} = {{ git = \"{git}\", version = \"{}\" }}", wanted.unwrap_or(*version))), finder)
+        }
+        "remove" => {
+            if !m.needs.iter().any(|n| n.name == args[0]) { return Err(format!("there is no `{}` in {FILE}", args[0])) }
+            changed(without(&text, &args[0]), Finder::default())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// Adds a line at the end of `[dependencies]`. What people wrote stays as it is.
+fn with_line(text: &str, line: &str) -> String {
+    let mut lines: Vec<&str> = text.lines().collect();
+    let Some(start) = lines.iter().position(|l| l.split('#').next().unwrap().trim() == "[dependencies]") else { return format!("{}\n\n[dependencies]\n{line}\n", text.trim_end()) };
+    let end = lines[start + 1..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |n| start + 1 + n);
+    let at = (start + 1..end).rev().find(|i| !lines[*i].trim().is_empty()).map_or(start + 1, |i| i + 1);
+    lines.insert(at, line);
+    lines.join("\n") + "\n"
+}
+
+fn without(text: &str, name: &str) -> String {
+    let mut is_there = false;
+    let lines: Vec<&str> = text.lines().filter(|l| {
+        if l.trim_start().starts_with('[') { is_there = l.split('#').next().unwrap().trim() == "[dependencies]" }
+        !(is_there && word(&mut &**l).as_deref() == Some(name))
+    }).collect();
+    lines.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        let v = |t| Version::read(t);
+        assert_eq!([v("1.4.0"), v("1.4"), v("0"), v("1.4.0-beta"), v("1..2"), v(""), v("1.2.3.4"), v("+1.0.0")], [Some(Version(1, 4, 0)), Some(Version(1, 4, 0)), Some(Version(0, 0, 0)), None, None, None, None, None]);
+        let fits = |a, b| v(a).unwrap().fits(v(b).unwrap());
+        assert!(fits("1.5.0", "1.4.2") && !fits("1.4.0", "1.4.2") && !fits("2.0.0", "1.4.2") && fits("0.3.1", "0.3.0") && !fits("0.4.0", "0.3.0"));
+    }
+
+    #[test]
+    fn reads_what_a_project_says() {
+        let m = Manifest::read("# mine\n[package]\nname = \"hello\" # yes\nversion = '0.2'\nswarm = \"0.1\"\n\n[tool.other]\nlist = [\n  1,\n]\n[dependencies]\na_b = { git = \"github.com/ana/a_b\", version = \"1.4.0\" }\n").unwrap();
+        assert_eq!((m.name.as_deref(), m.version, m.swarm), (Some("hello"), Some(Version(0, 2, 0)), Some(Version(0, 1, 0))));
+        assert_eq!(m.needs, [Need { name: "a_b".into(), git: "github.com/ana/a_b".into(), version: Version(1, 4, 0) }]);
+        for (text, why) in [
+            ("name = \"a\"", "swarm.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "swarm.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a text in quotes"), ("[package]\nname", "expected `name = value`"),
+            ("[dependencies]\na = \"1.0\"", "a = { git = \"github.com/...\", version = \"1.0\" }"), ("[dependencies]\na = { git = \"x.y/a\" }", "`a` needs a `version`"), ("[dependencies]\na = { git = \"x.y/a\", version = \"new\" }", "`new` is no version"),
+            ("[dependencies]\na = { git = \"http://x.y/a\", version = \"1\" }", "is no place for a package"), ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" } b", "`b` does not belong here"), ("[dependencies]\nA = { git = \"x.y/a\", version = \"1\" }", "cannot be the name"),
+            ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" }\na = { git = \"x.y/a\", version = \"1\" }", "`a` is there twice"), ("[dependencies]\na = { git = \"x.y/a\", branch = \"x\", version = \"1\" }", "`branch` means nothing here"),
+        ] { assert!(Manifest::read(text).unwrap_err().contains(why), "{text}: {:?}", Manifest::read(text)) }
+    }
+
+    #[test]
+    fn knows_places() {
+        assert_eq!(url("github.com/ana/a").unwrap(), "https://github.com/ana/a");
+        for good in ["git@github.com:ana/a.git", "ssh://git@x.y/a", "file:///tmp/a", "https://x.y:8443/a"] { assert_eq!(url(good).unwrap(), good) }
+        for bad in ["", "-x.y/a", "ext::sh -c x", "http://x.y/a", "git://x.y/a", "../a", "/tmp/a", "a", "x.y/a b", "x.y/a\n"] { assert!(url(bad).is_err(), "{bad}") }
+        for same in ["https://github.com/Ana/a.git", "git@github.com:ana/a.git", "ssh://git@github.com/ana/a/"] { assert_eq!(place(same), "github.com/ana/a") }
+    }
+
+    #[test]
+    fn changes_only_its_line() {
+        let old = "[package]\nname = \"a\"\n\n[dependencies] # mine\nx = { git = \"x.y/x\", version = \"1\" } # why\n\n[tool]\nx = 1\n";
+        let new = with_line(old, "y = 1");
+        assert_eq!(new, old.replace("# why\n", "# why\ny = 1\n"));
+        assert_eq!((without(&new, "y"), with_line("[package]\n", "y = 1")), (old.into(), "[package]\n\n[dependencies]\ny = 1\n".into()));
+        assert!(!without(old, "x").contains("why") && without(old, "x").contains("[tool]\nx = 1"));
+    }
+
+    #[test]
+    fn takes_only_what_is_harmless() {
+        for out in ["packages/a/a.swr", "tests/a_test.swr", ".github/x", "src/.hidden/a", "../a", "a//b", "a\\b"] { assert!(is_left_out(out), "{out}") }
+        for stays in ["src/a.swr", "swarm.toml", "src/tests/a.swr", "README.md"] { assert!(!is_left_out(stays), "{stays}") }
+    }
+
+    #[test]
+    fn second_versions_go_deeper() {
+        let need = |name: &str, v| Need { name: name.into(), git: format!("x.y/{name}"), version: Version(v, 0, 0) };
+        let of = |name: &str, v, needs: Vec<Need>| (key(&need(name, v)), Chosen { one: Locked { name: name.into(), version: Version(v, 0, 0), git: format!("x.y/{name}"), commit: String::new(), checksum: String::new() }, needs });
+        let project = Manifest { needs: vec![need("a", 1), need("c", 2)], ..Manifest::default() };
+        let chosen = BTreeMap::from([of("a", 1, vec![need("b", 1), need("c", 1)]), of("b", 1, vec![need("c", 1), need("a", 1)]), of("c", 1, vec![]), of("c", 2, vec![need("b", 1)])]);
+        let all = lay_out(&project, &chosen).unwrap();
+        let shown: Vec<String> = all.iter().map(|(d, k)| format!("{d} {}", k.1.0)).collect();
+        assert_eq!(shown, ["packages/a 1", "packages/a/packages/c 1", "packages/b 1", "packages/b/packages/c 1", "packages/c 2"]);
+    }
+}

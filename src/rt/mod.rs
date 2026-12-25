@@ -8,7 +8,7 @@ mod database;
 pub mod decimal;
 pub mod heap;
 mod client;
-mod crypto;
+pub mod crypto;
 mod http;
 mod json;
 mod key;

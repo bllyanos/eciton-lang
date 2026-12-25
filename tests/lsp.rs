@@ -358,6 +358,20 @@ fn survives_nonsense() {
 }
 
 #[test]
+fn knows_packages() {
+    let main = "import greet\nimport loud\n\nfn main() do\n  greet.hello()\nend\n";
+    let toml = "[package]\nname = \"app\"\n\n[dependencies]\nloud = { git = \"x.y/loud\", version = \"1.0.0\" }\n";
+    let mut e = Editor::new("packages", &[("swarm.toml", toml), ("src/main.swr", main), ("packages/greet/src/greet.swr", "import greet.words\n\n## Says it.\npub fn hello() String, do: words.all()\n"), ("packages/greet/src/words.swr", "pub fn all() String, do: \"hi\"\n")]);
+    e.open("src/main.swr");
+    let all = e.messages("src/main.swr");
+    assert!(all.iter().any(|m| m.contains("cannot find `loud`. Looked for packages/loud/loud.swr. `swarm fetch` gets this package")), "{all:?}");
+    e.change("src/main.swr", &main.replace("import loud\n", ""));
+    assert!(e.hover("src/main.swr", 3, 9).contains("Says it."));
+    assert_eq!(e.definition("src/main.swr", 3, 9).0, "greet.swr");
+    e.leave();
+}
+
+#[test]
 fn knows_protocols() {
     let code = "protocol Heard do\n  on Heard(text: String)\n  on Count() Int\nend\n\nfn tell(to: Address[Heard]) do\n  to ! He\nend\n\nfn main() do\nend\n";
     let mut e = Editor::new("protocols", &[("a.swr", code)]);

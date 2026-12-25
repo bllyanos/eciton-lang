@@ -51,7 +51,7 @@ pub fn is_own(thing: &Thing, used_in: Ref<Module>) -> bool {
 }
 
 /// Everything in the project of a file, also what nobody imports.
-fn whole(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
+pub fn whole(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     let mut p = project(path, open);
     if !p.root.join("swarm.toml").is_file() { return p }
     let own = p.main.take().or(p.tests.pop()).unwrap();

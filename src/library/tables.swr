@@ -1,9 +1,11 @@
 # Values that many actors look up without asking anybody. A map belongs to one actor, and the
 # others send it a message. A table is there for all who have it, at the same time.
 #
-#   rates: Table[String, Float] = tables.new()
-#   tables.put(rates, "USD", 16_500.0)
-#   tables.get(rates, "USD")               # Some(16500.0)
+# ```swarm
+# rates: Table[String, Float] = tables.new()
+# tables.put(rates, "USD", 16_500.0)
+# tables.get(rates, "USD")               # => Some(16500.0)
+# ```
 #
 # Whoever gets a `View` can only look, so it is clear who writes: mostly one server. A table is
 # there as long as anybody has it, also if the actor that made it is gone. It is only in memory:

@@ -1,7 +1,15 @@
 # What a program says about its work while it runs, for people and for other programs.
 #
-#   log.info("link added", {"code": code})
-#   log.warn("slow answer", SlowAnswer(url:, took: 1_200))
+# ```swarm
+# #| struct SlowAnswer do
+# #|   url: String
+# #|   took: Int
+# #| end
+# #| code = "abc"
+# #| url = "/"
+# log.info("link added", {"code": code})
+# log.warn("slow answer", SlowAnswer(url:, took: 1_200))
+# ```
 #
 # It goes to the error output, as text or, with `LOG_FORMAT=json`, as one line of JSON for each
 # message. `LOG_LEVEL` says from where on it counts: `debug`, `info` (the usual), `warn` or

@@ -1,9 +1,10 @@
 # Hashes, passwords, tokens and secrets. What goes in and comes out are `Bytes`, and
 # `bytes.to_hex` or `bytes.to_base64` make a text of them.
 #
-#   stored = crypto.hash_password("correct horse")
-#   crypto.is_password("correct horse", stored)     # true
-#   session = crypto.token()
+# ```swarm
+# stored = crypto.hash_password("correct horse")
+# crypto.is_password("correct horse", stored)     # => true
+# ```
 #
 # Passwords only ever go through `hash_password`: a plain hash of one is found out in no time.
 

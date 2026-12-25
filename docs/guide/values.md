@@ -1,0 +1,127 @@
+# Values
+
+## Names
+
+A name gets its value with `=`, and keeps it. A name can be used again for another value: the old
+value does not change, and is only out of reach.
+
+```swarm
+price = 4
+price = price * 2
+io.print(price)      # => 8
+```
+
+The type is found out. It can be written too, where that helps: `price: Int = 4`.
+
+## Numbers
+
+```swarm
+7 / 2                              # => 3
+7 % 2                              # => 1
+7.0 / 2                            # => 3.5
+1_000_000                          # => 1000000
+Decimal("0.1") + Decimal("0.2")    # => 0.3
+```
+
+- An `Int` has 64 bits. What does not fit is a crash, and never a wrong number.
+- Two whole numbers divide into a whole number. An `Int` next to a `Float` becomes one.
+- `Decimal` is exact, for money. `Float` is not.
+- `U8`, `I32` and the others have a fixed size, for files and networks.
+
+## Texts
+
+```swarm
+name = "Zoë"
+"Hello, #{name}"                   # => "Hello, Zoë"
+strings.length(name)               # => 3
+strings.upper(name) + "!"          # => "ZOË!"
+strings.split("a,b,c", ",")        # => ["a", "b", "c"]
+```
+
+A text over several lines stands between `"""`, and loses its indentation. In `'single quotes'`,
+`#{` means nothing.
+
+## Lists
+
+```swarm
+numbers = [3, 1, 2]
+lists.sort(numbers)                # => [1, 2, 3]
+numbers + [4]                      # => [3, 1, 2, 4]
+[0 | numbers]                      # => [0, 3, 1, 2]
+numbers[0]                         # => 3
+lists.get(numbers, 9)              # => None
+```
+
+`numbers[9]` would be a crash, and `lists.get` asks first. Nothing changes a list: `lists.sort` gives
+a new one.
+
+## Maps
+
+```swarm
+stock = {"tea": 3, "jam": 0}
+stock["tea"]                       # => 3
+maps.get(stock, "milk")            # => None
+maps.put(stock, "milk", 1)         # => {"tea": 3, "jam": 0, "milk": 1}
+```
+
+Any value can be a key. A map keeps the order in which its keys were added.
+
+## Tuples
+
+Some values that belong together, without a name for them:
+
+```swarm
+links = [("home", "/"), ("news", "/news")]
+for (title, url) in links do
+  io.print(title, "is at", url)
+end
+```
+
+```output
+home is at /
+news is at /news
+```
+
+Tuples have an order: the first parts that differ decide. So a list can be sorted by several things at
+once, here the most visits first, and by name where they are equal:
+
+```swarm
+#| struct Page do
+#|   name: String
+#|   count: Int
+#| end
+pages = [Page(name: "/shop", count: 3), Page(name: "/cart", count: 5), Page(name: "/login", count: 3)]
+sorted = pages |> lists.sort_by(page -> (-page.count, page.name))
+io.print(sorted |> lists.map(page -> page.name))      # => ["/cart", "/login", "/shop"]
+```
+
+## One step after the other
+
+A value has no methods. `|>` hands it to the next function, as its first argument:
+
+```swarm
+["b", "a"]
+  |> lists.sort
+  |> lists.map(strings.upper)
+  |> lists.join("-")               # => "A-B"
+```
+
+`x |> f(y)` is `f(x, y)`. A dot only stands before a field, or after a module.
+
+## Looking at values
+
+`io.print` is for people who use the program: it writes text without quotes. `io.inspect` writes a
+value as it is made in a program, and gives it back. So it can stand in the middle of a chain, and be
+taken out again without changing anything:
+
+```swarm
+sorted = [3, 1, 2]
+  |> io.inspect("before")
+  |> lists.sort
+io.print("sorted:", sorted)
+```
+
+```output
+before: [3, 1, 2]
+sorted: [1, 2, 3]
+```

@@ -1,17 +1,19 @@
 # Reads the command line into a struct: each field is an option, and its type says what fits.
 #
-#   ## Counts words.
-#   struct Options do
-#     ## What to read.
-#     @args.Positional
-#     file: String
-#     ## How many to show.
-#     @args.Short("n")
-#     top: Int = 10
-#     verbose: Bool
-#   end
+# ```swarm
+# ## Counts words.
+# struct Options do
+#   ## What to read.
+#   @args.Positional
+#   file: String
+#   ## How many to show.
+#   @args.Short("n")
+#   top: Int = 10
+#   verbose: Bool
+# end
 #
-#   options: Options = args.read(Options) |> args.or_exit
+# options: Options = args.read(Options) |> args.or_exit
+# ```
 #
 # takes `notes.txt -n 5 --verbose`. A field `dry_run` is `--dry-run`. A Bool needs no value, and
 # `--no-verbose` turns it off. A List can be given several times. `--help` shows all of them

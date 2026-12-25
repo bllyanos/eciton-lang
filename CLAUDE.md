@@ -29,6 +29,7 @@ lim cargo test --release check::   # only the checker
 lim cargo test --release --test run library   # one whole program
 YAML_SUITE=folder lim cargo test --release yaml::   # also the suite of yaml.org: github.com/yaml/yaml-test-suite, branch data
 target/release/swarm format src examples programs   # the style of all .swr files here
+target/release/swarm docs --check .   # all code and links in the documentation
 target/release/swarm run --time file.swr      # --ir shows what Cranelift is given, --threads=4 sets the threads
 ```
 
@@ -48,6 +49,7 @@ Always use `--release`, for tests too.
 | `src/compile/code.rs` | machine code |
 | `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, pages), `net.rs` (connections), `table.rs` (what many actors look at), `data.rs` with `json.rs` and `yaml.rs` |
 | `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
+| `src/docs/`, `docs/` | `swarm docs`: every page is Markdown first, written by hand or made from comments. `snippets.rs` makes programs of the code in there |
 | `src/lsp.rs`, `editors/` | the language server, and how editors start it |
 | `tests/lsp.rs` | talks to it as an editor does |
 | `tests/run.rs`, `tests/expected/` | whole programs and what they print |
@@ -83,4 +85,5 @@ Always use `--release`, for tests too.
 - A function belongs to the module of its first argument (`lists`, `strings`, ...), so it can stand after `|>`. Nothing new goes to the top level.
 - Values have no methods, and the main style is `|>`. Examples, docs and tests are written that way.
 - A change to what programs print means new files in `tests/expected`. Look at the difference before accepting it.
+- What changes in the language or the library changes in `docs/` too, in the same commit. `swarm docs --check .` says which code there is wrong now, and a test runs it. `docs/reference/comments.md` says how code is marked: `# => 3`, `# error: ...`, and `#| ` for lines nobody sees.
 - Every mistake that gets fixed gets a test: `src/check/tests.rs` for messages, `tests/run.rs` for behaviour.

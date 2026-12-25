@@ -663,3 +663,41 @@ end
     std::fs::remove_file(file).unwrap();
     assert!(!line.is_empty() && most > 30 && left < 20, "{line} {most} MB, and then {left} MB");
 }
+
+/// Every piece of code in docs/ and in the comments of the library is right, and no link is dead.
+#[test]
+fn docs_are_right() {
+    let ran = swarm(&["docs", "--check", "."]);
+    assert_eq!((ran.code, ran.err.as_str()), (0, ""));
+}
+
+#[test]
+fn docs_find_mistakes() {
+    let root = std::env::temp_dir().join(format!("swarm-docs-test-{}", std::process::id()));
+    let put = |file: &str, text: &str| {
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(file), text).unwrap();
+    };
+    put("swarm.toml", "[package]\nname = \"shop\"\n");
+    put("src/main.swr", "import shop.prices\nimport io\nfn main() do\n  io.print(prices.total(1, 2))\nend\n");
+    put("src/prices.swr", "# What things cost.\n\n## All of it.\n##\n## ```swarm\n## #| import shop.prices\n## prices.total(2, 3)  # => 6\n## prices.total(2, 3)  # => 7\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\nfn hidden() Int, do: 1 # --ignore\n");
+    put("README.md", "# Shop\n\n[there](nowhere.md) and [here](#shop), `lists.map`, `prices`\n\n```swarm\nx = 1 + \"a\"\n```\n\n```swarm\nio.print(1 + y)  # error: `y` is not defined\n```\n\n```swarm\nio.print(\"a\")\n```\n\n```output\na\n```\n\n```\nnot looked at\n```\n");
+    let to = root.join("site");
+    let ran = swarm(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
+    let read = |file: &str| std::fs::read_to_string(to.join(file)).unwrap();
+    let (index, module) = (read("index.html"), read("modules/prices.html"));
+    // It can be written again, but not over something else.
+    let again = swarm(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
+    let other = swarm(&["docs", root.to_str().unwrap(), root.join("src").to_str().unwrap()]);
+    std::fs::remove_dir_all(&root).unwrap();
+    let lines: Vec<&str> = ran.err.lines().filter(|l| l.contains(": ")).collect();
+    assert_eq!(ran.code, 1);
+    assert_eq!(lines.len(), 3, "{}", ran.err);
+    assert!(lines[0].starts_with("README.md:6: "), "{}", ran.err);
+    assert!(ran.err.contains("### total {#total} on the page modules/prices: this prints\n6\n6\nand not\n6\n7"), "{}", ran.err);
+    assert!(ran.err.contains("README.md:3: nothing is at nowhere"), "{}", ran.err);
+    assert!(index.contains("<a href=\"library/lists.html#map\"><code>lists.map</code></a>"), "{index}");
+    assert!(module.contains("href=\"../library/builtins.html#Int\"") && module.contains("href=\"#total\"") && !module.contains("fn hidden") && !module.contains("#| "), "{module}");
+    assert_eq!(again.err, ran.err);
+    assert!(other.err.contains("something else is in there"), "{}", other.err);
+}

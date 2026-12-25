@@ -1,12 +1,14 @@
 # Rules for the values of a type, noted where the type is declared.
 #
-#   struct SignUp do
-#     @validations.Min(Fixed(3))
-#     @validations.Max(Config("MAX_NAME_LENGTH"))
-#     name: String
-#     @validations.Email
-#     email: String
-#   end
+# ```swarm
+# struct SignUp do
+#   @validations.Min(Fixed(3))
+#   @validations.Max(Config("MAX_NAME_LENGTH"))
+#   name: String
+#   @validations.Email
+#   email: String
+# end
+# ```
 #
 # By themselves they are only notes. `validations.json`, `validations.form` and `validations.check` look at them,
 # and find everything that is wrong, not only the first thing. A rule stands before a field or

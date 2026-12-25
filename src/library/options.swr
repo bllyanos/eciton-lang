@@ -1,6 +1,10 @@
 # Values that may be missing: `Some(value)` or `None`. `?` leaves a function with `None`.
 
 ## Whether there is a value.
+##
+## ```swarm
+## options.is_some(Some(1))  # => true
+## ```
 pub fn is_some[A](option: Option[A]) Bool
 pub fn is_some(Some(_)), do: true
 pub fn is_some(None), do: false
@@ -16,11 +20,19 @@ pub fn unwrap(Some(value)), do: value
 pub fn unwrap(None), do: panic("called unwrap on None")
 
 ## The value inside, or another one.
+##
+## ```swarm
+## options.unwrap_or(None, 3)  # => 3
+## ```
 pub fn unwrap_or[A](option: Option[A], other: A) A
 pub fn unwrap_or(Some(value), _), do: value
 pub fn unwrap_or(None, other), do: other
 
 ## The value as Ok, or this error if it is None.
+##
+## ```swarm
+## strings.parse_int("x") |> options.ok_or("no number")  # => Err("no number")
+## ```
 pub fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
 pub fn ok_or(Some(value), _), do: Ok(value)
 pub fn ok_or(None, error), do: Err(error)

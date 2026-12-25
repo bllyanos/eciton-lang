@@ -15,8 +15,8 @@ mod traits;
 mod tree;
 mod types;
 
-pub use builtins::is_library;
-pub use marks::{Mark, Thing, HERE};
+pub use builtins::{builtin, is_library, names as builtin_names};
+pub use marks::{signature, Mark, Thing, HERE};
 pub use module::{library_file, Problem};
 pub use notes::{is_written_out, FORMATS};
 pub use tree::*;
@@ -120,6 +120,14 @@ pub fn look(project: &Project) -> Look {
         Ok((c, _)) => Look { errors: c.errors, warnings: c.warnings, modules: c.modules, marks: c.marks.into_inner(), offers: c.offers, words: c.words, likely: c.likely },
         Err(p) => Look { errors: vec![p], ..Look::default() },
     }
+}
+
+/// The modules of the library, looked at.
+pub fn library_modules() -> Vec<Ref<Module>> {
+    let look = look(&Project { root: "/dev/null/swarm".into(), main: Some("main.swr".into()), open: HashMap::from([("main.swr".to_string(), "fn main() do\nend\n".to_string())]), ..Project::default() });
+    let mut all: Vec<_> = look.modules.into_iter().filter(|m| m.is_library).collect();
+    all.sort_by_key(|m| m.name);
+    all
 }
 
 fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {

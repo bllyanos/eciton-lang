@@ -4,44 +4,88 @@
 # crash like the rest. Lists grow in place as long as nobody else holds them.
 
 ## How many items there are.
+##
+## ```swarm
+## lists.length(["a", "b"])  # => 2
+## ```
 pub extern fn length[A](list: List[A]) Int
 
 ## Whether there are no items.
 pub extern fn is_empty[A](list: List[A]) Bool
 
 ## The item at a position, if there is one.
+##
+## ```swarm
+## lists.get(["a", "b"], 1)  # => Some("b")
+## ```
 pub extern fn get[A](list: List[A], position: Int) Option[A]
 
 ## The first item, if there is one.
+##
+## ```swarm
+## lists.first([3, 1, 2])  # => Some(3)
+## ```
 pub fn first[A](list: List[A]) Option[A], do: get(list, 0)
 
 ## The last item, if there is one.
 pub fn last[A](list: List[A]) Option[A], do: get(list, length(list) - 1)
 
 ## Whether an item is in the list.
+##
+## ```swarm
+## lists.contains([1, 2], 2)  # => true
+## ```
 pub extern fn contains[A](list: List[A], item: A) Bool
 
 ## A new list with one more item.
+##
+## ```swarm
+## [1, 2] |> lists.append(3)  # => [1, 2, 3]
+## ```
 pub extern fn append[A](list: List[A], item: A) List[A]
 
 ## The other way round.
+##
+## ```swarm
+## lists.reverse([1, 2, 3])  # => [3, 2, 1]
+## ```
 pub extern fn reverse[A](list: List[A]) List[A]
 
 ## One text from a list, with a separator.
+##
+## ```swarm
+## ["a", "b"] |> lists.join(", ")  # => "a, b"
+## ```
 pub extern fn join[A](list: List[A], separator: String) String
 
 ## All items added up.
+##
+## ```swarm
+## lists.sum([1, 2, 3])  # => 6
+## ```
 pub extern fn sum[A: Num](list: List[A]) A
 
 ## From small to large. Equal items keep their order.
+##
+## ```swarm
+## lists.sort([3, 1, 2])  # => [1, 2, 3]
+## ```
 pub extern fn sort[A: Ord](list: List[A]) List[A]
 
 ## Sorts by what the function returns for each item.
+##
+## ```swarm
+## ["ccc", "a", "bb"] |> lists.sort_by(strings.length)  # => ["a", "bb", "ccc"]
+## ```
 pub fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A], do: sort_with(list, map(list, f))
 
 extern fn sort_with[A, B](list: List[A], keys: List[B]) List[A]
 
 ## Applies a function to every item.
+##
+## ```swarm
+## [1, 2] |> lists.map(n -> n * 10)  # => [10, 20]
+## ```
 pub fn map[A, B](list: List[A], f: fn(A) B) List[B], do: map_from(list, f, 0, [])
 
 fn map_from[A, B](list: List[A], f: fn(A) B, i: Int, done: List[B]) List[B] do
@@ -53,6 +97,10 @@ fn map_from[A, B](list: List[A], f: fn(A) B, i: Int, done: List[B]) List[B] do
 end
 
 ## Keeps the items for which the function is true.
+##
+## ```swarm
+## [1, 2, 3] |> lists.filter(n -> n > 1)  # => [2, 3]
+## ```
 pub fn filter[A](list: List[A], f: fn(A) Bool) List[A], do: filter_from(list, f, 0, [])
 
 fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] do
@@ -68,6 +116,10 @@ fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] d
 end
 
 ## The first item for which the function is true, if there is one.
+##
+## ```swarm
+## [1, 2, 3] |> lists.find(n -> n > 1)  # => Some(2)
+## ```
 pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
   for item in list do
     if f(item) do
@@ -78,6 +130,10 @@ pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
 end
 
 ## Whether the function is true for at least one item. It stops at the first one.
+##
+## ```swarm
+## [1, 2] |> lists.any(n -> n > 1)  # => true
+## ```
 pub fn any[A](list: List[A], f: fn(A) Bool) Bool do
   for item in list do
     if f(item) do
@@ -88,6 +144,10 @@ pub fn any[A](list: List[A], f: fn(A) Bool) Bool do
 end
 
 ## Whether the function is true for every item, which it is if there are none.
+##
+## ```swarm
+## [1, 2] |> lists.all(n -> n > 1)  # => false
+## ```
 pub fn all[A](list: List[A], f: fn(A) Bool) Bool do
   for item in list do
     if not f(item) do
@@ -98,9 +158,17 @@ pub fn all[A](list: List[A], f: fn(A) Bool) Bool do
 end
 
 ## The first items, at most so many.
+##
+## ```swarm
+## lists.take([1, 2, 3], 2)  # => [1, 2]
+## ```
 pub fn take[A](list: List[A], count: Int) List[A], do: between(list, 0, count, [])
 
 ## What is left without the first items.
+##
+## ```swarm
+## lists.drop([1, 2, 3], 2)  # => [3]
+## ```
 pub fn drop[A](list: List[A], count: Int) List[A] do
   between(list, if count < 0 do 0 else count end, length(list), [])
 end
@@ -114,6 +182,10 @@ fn between[A](list: List[A], from: Int, to: Int, done: List[A]) List[A] do
 end
 
 ## Combines all items into one value, starting with the second argument.
+##
+## ```swarm
+## [1, 2, 3] |> lists.reduce(10, (sum, n) -> sum + n)  # => 16
+## ```
 pub fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B, do: reduce_from(list, first, f, 0)
 
 fn reduce_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int) B do
@@ -132,6 +204,10 @@ pub fn for_each[A](list: List[A], f: fn(A)) do
 end
 
 ## Pairs of a position and an item.
+##
+## ```swarm
+## lists.enumerate(["a", "b"])  # => [(0, "a"), (1, "b")]
+## ```
 pub fn enumerate[A](list: List[A]) List[(Int, A)], do: enumerate_from(list, 0, [])
 
 fn enumerate_from[A](list: List[A], i: Int, done: List[(Int, A)]) List[(Int, A)] do

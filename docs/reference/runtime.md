@@ -1,0 +1,49 @@
+# How it runs
+
+`swarm run` reads and checks all files of a program, makes machine code of them in memory with
+[Cranelift](https://cranelift.dev), and starts it. That takes less than 0.1 s for most programs.
+
+## Memory
+
+- Values are counted, and freed or reused as soon as nobody needs them. There is no garbage collector,
+  and so no pause.
+- A list or a map that only one name leads to is changed in place, so `lists.append` in a loop is quick.
+  Programs cannot tell.
+- Every actor has its own heap. A message is copied to the heap of whoever gets it.
+
+| | Memory |
+| --- | --- |
+| a server that waits, with an `Int` as its state | 0.7 KB |
+| a server after some messages, with a struct and a list | about 2 KB |
+| a function that waits in the middle | 5.5 KB |
+
+## Taking turns
+
+- Actors run on all cores, or on as many threads as `--threads=4` says. An actor can go on in another
+  thread.
+- Each is interrupted after 20,000 calls and turns of loops, so nobody can keep the others waiting. Only a
+  function of the library, like `lists.sort` on a very long list, is not interrupted halfway.
+- Actors that wait for a time, a message or a connection cost nothing in the meantime.
+- All mailboxes share one lock. Actors that do nothing but send messages run on few threads, and get more
+  as soon as they have a few microseconds of work for each message.
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| messages that wait for one actor | 16, then whoever sends waits |
+| a `call` | 5 seconds, unless it says otherwise |
+| the stack of an actor | 16 MB. More is a crash |
+| a request to `HttpServer` | 64 KB of headers and 10 MB of body |
+| an answer to `http.send` | 100 MB |
+
+## How a program ends
+
+| Code | When |
+| --- | --- |
+| 0 | `main` has ended |
+| 1 | it did not compile, something crashed that nobody looked after, or every actor waited for another |
+| 2 | the command line made no sense |
+| any | `system.exit(code)` |
+
+Whatever still runs when `main` ends is cut off.

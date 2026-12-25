@@ -1,11 +1,17 @@
 # Values that stay on the disk under a key, for what needs no tables of its own: settings,
 # sessions, carts, counters. They stand in a database of `sqlite`, next to its other tables.
 #
-#   db = sqlite.open("app.db")?
-#   carts: Store[(String, Int), Cart] = kv.store(db, "carts")?
-#   kv.put(carts, ("ada", 1), cart)?
-#   kv.get(carts, ("ada", 1))?          # Some(...)
-#   kv.list(carts, "ada")?              # all carts of ada, in the order of their keys
+# ```swarm
+# #| struct Cart do
+# #|   items: List[String]
+# #| end
+# #| cart = Cart(items: [])
+# db = sqlite.open("app.db")?
+# carts: Store[(String, Int), Cart] = kv.store(db, "carts")?
+# kv.put(carts, ("ada", 1), cart)?
+# kv.get(carts, ("ada", 1))?          # Some(...)
+# kv.list(carts, "ada")?              # all carts of ada, in the order of their keys
+# ```
 #
 # A key is a text, a whole number, a Bool, Bytes, or a tuple of them, and has an order: part by
 # part, as with `<`. A value is anything that can be written as JSON. If its type gets another

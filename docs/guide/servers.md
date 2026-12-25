@@ -1,0 +1,161 @@
+# Servers and messages
+
+Nothing in swarm changes, but for the state of a server. A server is an actor: it runs by itself, has
+its own memory, and does one thing after the other. The only way to it is a message.
+
+```swarm
+server Counter do
+  state count: Int = 0
+
+  on Add(n: Int), do: next with (count: count + n)
+  on Total Int, do: count
+end
+
+fn main() do
+  counter = spawn Counter()
+  cast Add(2) on counter
+  io.print(call Total on counter)      # => 2
+end
+```
+
+- `spawn` starts it and gives its address, an `Address[Counter]`.
+- A server says what it does `on` a message, and with a type, what it replies.
+- Whoever sends it picks: `cast` moves on, and `call` waits for the reply.
+
+The compiler knows what every server accepts, so a message that nobody handles does not compile:
+
+```swarm
+#| server Counter do
+#|   state count: Int = 0
+#|   on Total Int, do: count
+#| end
+#| fn main() do
+#|   counter = spawn Counter()
+cast Reset on counter      # error: Counter does not accept Reset
+#| end
+```
+
+## Changing the state
+
+A handler ends by saying how the state changes, together with its reply:
+
+```swarm
+server Stock(name: String) do
+  state left: Int = 10
+
+  on Take(n: Int) Result[Int, String] do
+    if n > left do
+      return Err("only #{left} of #{name}")
+    end
+    reply Ok(n) with (left: left - n)
+  end
+
+  on Refill(n: Int), do: next with (left: left + n)
+end
+
+fn main() do
+  tea = spawn Stock("tea")
+  io.print(call Take(8) on tea, call Take(5) on tea)      # => Ok(8) Err("only 2 of tea")
+end
+```
+
+- `reply value with (...)` is for a message with a reply, and `next with (...)` for one without.
+- What is not named stays as it is. If nothing changes, a value alone is the reply.
+- Everything is worked out with the old state before any of it changes, so
+  `next with (a: b, b: a)` swaps the two. If a `?` leaves in there, nothing has changed.
+- `(count:)` is short for `(count: count)`, where a parameter or a variable has that name.
+
+## Time
+
+```swarm
+#| server Counter do
+#|   state count: Int = 0
+#|   on Add(n: Int), do: next with (count: count + n)
+#|   on Total Int, do: count
+#| end
+#| fn main() do
+#|   counter = spawn Counter()
+call Total on counter within 500      # waits for at most 500 milliseconds
+cast Add(3) on counter after 1_000    # sends it in a second
+#| end
+```
+
+A `call` waits for 5 seconds if nothing else is said. If no reply comes, whoever asked crashes.
+
+What follows a message is about its reply: `call Total on counter + 1` adds to it, and in
+`call ReadLine on file?` the `?` looks at the line.
+
+In a chain the address comes from `|>`, so there is no `on`. `cast` gives it back for the next step:
+
+```swarm
+#| server Counter do
+#|   state count: Int = 0
+#|   on Add(n: Int), do: next with (count: count + n)
+#|   on Total Int, do: count
+#| end
+#| fn main() do
+#|   counter = spawn Counter()
+counter
+  |> cast Add(2)
+  |> cast Add(3)
+  |> call Total within 500
+  |> io.print                         # => 5
+#| end
+```
+
+## Replies that take long
+
+While a server works, everybody else waits. `delegate` lets a process of its own work out the reply
+and give it to whoever waits, while the server takes the next message:
+
+```swarm
+fn build_report(id: Int) String do
+  time.sleep(20)
+  "report #{id}"
+end
+
+server Reports do
+  state started: Int = 0
+
+  on Report(id: Int) String, do: delegate build_report(id) with (started: started + 1)
+  on Started Int, do: started
+end
+
+fn main() do
+  reports = spawn Reports()
+  io.print(call Report(7) on reports, call Started on reports)      # => report 7 1
+end
+```
+
+If that process crashes, whoever waits hears it, and the server goes on.
+
+## Finding a server by its name
+
+A `registry` gives servers names, so nobody has to hand their addresses around:
+
+```swarm
+registry rooms: Room
+
+server Room do
+  state said: List[String] = []
+
+  on Say(text: String), do: next with (said: said + [text])
+  on Said List[String], do: said
+end
+
+fn main() do
+  spawn Room() as rooms("lobby")
+  cast Say("hello") on rooms("lobby")
+  io.print(call Said on rooms("lobby"))      # => ["hello"]
+end
+```
+
+An actor knows its own address as `self`, and `rooms("lobby").name` gives the name back.
+
+## When a server is the right thing
+
+- **For what changes, and has one owner**: a room, a shopping cart, a connection.
+- **To put things in order**: whoever asks two servers at once gets two answers in any order, and one
+  server does everything one after the other.
+- **Not for calculating.** A function is enough, and a [task](tasks.md) if it should run on the side.
+- **Not for what everybody reads all the time.** That is what [tables](tasks.md#tables) are for.

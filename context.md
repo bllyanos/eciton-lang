@@ -76,9 +76,10 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `lists.first`, `last`, `find`, `any`, `all`, `take` and `drop`
 - [x] A type can have its module in front: `row: users.Row`, `Address[users.Store]`. Types with the same name are shown that way in mistakes
 - [x] Language server: every use of a name, and another name for it, in all files of the project (`src/names.rs`). The project is checked again afterwards, and nothing changes if a place would mean something else. Tried with every name of the examples
+- [x] `swarm docs`: a guide, a reference and the library as pages, with search, made from `docs/` and the `##` comments, also for any project. Code in there is checked, and run where it says what comes out. `--serve` shows it on this computer only, as the site is private for now. The first check found that the README had TCP wrong
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 
-148 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+153 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -109,8 +110,6 @@ To choose from:
 ## Later
 
 - [ ] Packages from Git repositories, with a lockfile
-- [ ] Language server: references, renaming
-- [ ] Documentation generator
 
 ## Known limits
 
@@ -158,6 +157,7 @@ To choose from:
 - **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **The color of swarm is sage green** (`#64906c`, on dark `#a3c4a4`). In charts Go has its own light blue, Elixir purple and Rust orange.
 - **`examples/` holds whole projects only**, each like a real program and with tests. What shows or tries out one thing goes to `programs/`. A test runs those of every example.
+- **Documentation has one source for every fact.** Signatures come from the checker, descriptions from comments, choices and grammar from the spec of PL Studio, and only the guide and the explanations are written by hand. Crate `pulldown-cmark` reads the Markdown.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.
 

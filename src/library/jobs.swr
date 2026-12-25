@@ -1,12 +1,24 @@
 # Work for later that does not get lost: jobs stand in a database of `sqlite` until they are
 # done, also if the program ends in between.
 #
-#   emails: Queue[Email] = jobs.queue(db, "emails")?
-#   jobs.add(emails, Email(to: "ada@example.com", text: "Welcome"))?
+# ```swarm
+# #| struct Email do
+# #|   to: String
+# #|   text: String
+# #| end
+# #| db = sqlite.open(":memory:")?
+# emails: Queue[Email] = jobs.queue(db, "emails")?
+# jobs.add(emails, Email(to: "ada@example.com", text: "Welcome"))?
+# ```
 #
 # A `Worker` does them, and stands in a supervisor:
 #
-#   child jobs.Worker(jobs.work(emails, send), 4) as workers("emails")
+# ```swarm
+# supervisor App(work: Work) do
+#   restart one
+#   child jobs.Worker(work, 4)
+# end
+# ```
 #
 # A job that gives an `Err` or crashes is tried again: after a second, two, four and so on, at
 # most an hour. After 10 times it is left alone, and `jobs.failed` shows it. If the whole

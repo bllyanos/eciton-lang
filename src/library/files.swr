@@ -2,8 +2,10 @@
 # file. An open file is for going through it step by step, and for writing. It is an actor, so
 # many can use it, one message after the other, and it is closed when whoever opened it ends:
 #
-#   log = files.open("app.log", Adding)?
-#   call WriteLine("ready") on log?
+# ```swarm
+# log = files.open("app.log", Adding)?
+# call WriteLine("ready") on log?
+# ```
 
 ## Everything in a file. An `Err` says why it cannot be read.
 pub extern fn read(path: String) Result[String, String]

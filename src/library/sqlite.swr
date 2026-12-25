@@ -1,9 +1,15 @@
 # Databases of SQLite: a whole database in one file, and nothing to install.
 #
-#   db = sqlite.open("app.db")?
-#   call Run("create table if not exists users (id integer primary key, name text)") on db?
-#   call Run("insert into users (name) values (?)", "ada") on db?
-#   users: List[User] = call Query("select id, name from users") on db?
+# ```swarm
+# #| struct User do
+# #|   id: Int
+# #|   name: String
+# #| end
+# db = sqlite.open("app.db")?
+# call Run("create table if not exists users (id integer primary key, name text)") on db?
+# call Run("insert into users (name) values (?)", "ada") on db?
+# users: List[User] = call Query("select id, name from users") on db?
+# ```
 #
 # Values never stand in the text of a statement: they go in its places, so nobody can break out
 # of them. A tuple or a list fills every `?` in its order, one value fills the only one, and a

@@ -2,3 +2,4 @@ target
 editors/vscode/node_modules/
 _build
 deps
+_site

@@ -1,0 +1,117 @@
+# Files and the command line
+
+## Files
+
+```swarm
+fn main() do
+  match files.lines("orders.txt") do
+    Ok(lines) -> lines |> lists.for_each(io.print)
+    Err(why) -> io.print(why)      # => there is no file orders.txt
+  end
+end
+```
+
+`files.read` gives the whole text, and `files.read_bytes` what is no text. `files.write` makes a file
+or puts a new one in its place, and `files.append` adds to its end. Nothing has to be closed there.
+
+`files.open` is for going through a file step by step, and for writing to it again and again. It gives
+an actor for the file, and everything goes by messages. So many actors can use one file, and their
+lines never mix:
+
+```swarm
+log = files.open("app.log", Adding)?
+call WriteLine("ready") on log?
+```
+
+- `Reading` needs the file to be there. `Writing` starts with an empty one, `Adding` writes at the
+  end, and `Changing` reads and writes at one position.
+- What it accepts is listed at `OpenFile`. Every reply is a `Result`, and the end of the file is a
+  `None` in it.
+- The file is closed when the actor that opened it ends. `defer cast Close on log` closes it when a
+  function ends.
+
+## Around a program
+
+```swarm
+#| fn add(text: String), do: io.print("added", text)
+fn main() do
+  match system.args() do
+    ["add", text] -> add(text)
+    _ -> do
+      io.print("usage: swarm run notes.swr add <text>")
+      system.exit(2)
+    end
+  end
+end
+```
+
+- What stands behind the file is for the program, so `--time` stands before it:
+  `swarm run --time notes.swr add milk`.
+- `system.env("PORT")` is an `Option`. `io.read_line()` gives the next line somebody types, and `None`
+  at the end.
+- `time.now()` is a moment: milliseconds since 1970. `time.date` makes a `Date` of it, always in UTC,
+  and `time.moment` goes back. `time.ticks()` measures how long something takes.
+- `random.int(1, 6)`, `random.pick(list)` and the others cannot be guessed, so they are good for
+  tokens too.
+
+## Options
+
+`args` reads the command line into a struct. The type of a field says what fits, and its comment is
+the help:
+
+```swarm
+## Greets people.
+struct Options do
+  ## Who to greet.
+  @args.Positional
+  names: List[String]
+  ## How often.
+  @args.Short("t")
+  @validations.Max(Fixed(5))
+  times: Int = 1
+  loud: Bool
+end
+
+fn main() do
+  options: Result[Options, Stop] = args.parse(Options, ["ada", "grace", "-t", "2", "--loud"])
+  io.print(options)
+end
+```
+
+```output
+Ok(Options { names: ["ada", "grace"], times: 2, loud: true })
+```
+
+- A program takes `args.read(Options) |> args.or_exit`, which prints the help or what is wrong and
+  ends, with 0 for help and 2 for a mistake. `args.parse` reads any list of words, for tests.
+- A field needs a value, unless it has a default or is an `Option`, a `List` or a `Bool`. A `Bool` is
+  a switch, and `--no-loud` turns it off.
+
+## Several commands
+
+`clib` is for programs like `git add` and `git log`. Each command has a struct for its options:
+
+```swarm
+## Adds a note.
+struct Add do
+  @args.Positional
+  text: String
+end
+
+fn add(options: Add) Result[Void, String], do: files.append("notes.txt", options.text + "\n")
+
+fn list() Result[Void, String] do
+  files.lines("notes.txt")? |> lists.for_each(io.print)
+  Ok()
+end
+
+fn main() do
+  clib.run("notes", "Keeps notes in a file.", [
+    clib.command("add", Add, add),
+    clib.simple("list", "Shows all notes.", list),
+  ])
+end
+```
+
+`notes --help` shows the commands, and `notes add --help` what one of them takes. The program ends
+with 0, with 1 after an `Err`, and with 2 if the words make no sense.

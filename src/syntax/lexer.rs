@@ -114,6 +114,14 @@ pub fn ignored_lines(code: Str) -> Vec<u32> {
     out
 }
 
+/// Tokens and comments with their places, to show code. What comes after a mistake is missing.
+pub fn pieces(code: Str) -> Vec<(Loc, Str, Option<Kind>)> {
+    let mut out = vec![];
+    let tokens = read(code, Loc { line: 1, col: 1 }, |at, comment| out.push((at, comment, None))).unwrap_or_default();
+    out.extend(tokens.iter().map(|t| (t.loc, t.value, Some(t.kind))));
+    out
+}
+
 /// Cuts text into tokens, without spaces and comments. at is where the text starts.
 pub fn tokenize(code: Str, at: Loc) -> Res<Vec<Token>> {
     read(code, at, |_, _| {})

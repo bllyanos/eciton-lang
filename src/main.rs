@@ -4,6 +4,7 @@
 mod bundle;
 mod check;
 mod compile;
+mod docs;
 mod lsp;
 mod names;
 mod rt;
@@ -21,6 +22,8 @@ const USAGE: &str = "usage:
   swarm check [file.swr | folder]      only looks for mistakes
   swarm format [--check] [file | folder] ...   writes files in the style of swarm
   swarm parse [--json] file.swr ...    shows what is in a file
+  swarm docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
+                                       for mistakes in there, and --serve shows them at http://localhost:4400
   swarm lsp                            answers an editor over stdin and stdout
 
 run and test also take --time and --ir, to see how long it took and what Cranelift
@@ -68,7 +71,7 @@ fn own_name(project: &Project) -> String {
     own.unwrap_or(project.name.clone())
 }
 
-fn start(project: &Project, program: compile::Compiled, threads: usize) -> i32 {
+pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i32 {
     rt::log::NAME.set(own_name(project)).unwrap();
     let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
     if !problem.is_empty() { rt::log::crash(&problem) }
@@ -89,6 +92,7 @@ fn build(project: &Project, program: check::Program, to: Option<&String>) -> i32
 fn run() -> i32 {
     let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if let Some(project) = bundle::inside() { return run_own(project, all) }
+    if all.len() == 1 && all[0] == docs::PIECE { return docs::piece() }
     // What stands behind the program is its own, also if it looks like something for swarm.
     let mut words = (0..all.len()).filter(|i| !all[*i].starts_with("--"));
     if let (Some(command), Some(file)) = (words.next(), words.next()) && all[command] == "run" {
@@ -103,11 +107,12 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], _ => &[] };
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
         "format" | "fmt" => return format(args, has("--check")),
+        "docs" if args.len() < 3 => return docs::run(args, has("--check"), has("--serve")),
         "lsp" if args.is_empty() => return lsp::serve(),
         "run" | "test" | "check" if args.len() < 2 => {}
         "build" if args.len() < 3 => {}
@@ -189,7 +194,7 @@ fn find_tests(root: &Path, dir: &str, out: &mut Vec<String>) -> std::io::Result<
 }
 
 /// What swarm.toml calls the project, or else the name of its folder.
-fn name_of(root: &Path) -> String {
+pub fn name_of(root: &Path) -> String {
     let text = std::fs::read_to_string(root.join("swarm.toml")).unwrap_or_default();
     let mut section = "";
     for line in text.lines().map(str::trim) {
@@ -212,7 +217,7 @@ fn show(project: &Project, list: &[Problem], kind: &str) {
 }
 
 /// Every test runs in a program of its own.
-fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 {
+pub fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 {
     let (mut failed, count, mut last) = (0, tests.len(), "");
     for (name, file, entry) in tests {
         if file != last { println!("{file}") }

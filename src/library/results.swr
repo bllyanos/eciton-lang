@@ -1,6 +1,10 @@
 # What can fail: `Ok(value)` or `Err(error)`. `?` leaves a function with the error.
 
 ## Whether it worked.
+##
+## ```swarm
+## json.parse("[1]") |> results.is_ok  # => true
+## ```
 pub fn is_ok[A, B](result: Result[A, B]) Bool
 pub fn is_ok(Ok(_)), do: true
 pub fn is_ok(Err(_)), do: false
@@ -16,6 +20,10 @@ pub fn unwrap(Ok(value)), do: value
 pub fn unwrap(other), do: panic("called unwrap on #{other}")
 
 ## The value inside, or another one.
+##
+## ```swarm
+## files.read("not there") |> results.unwrap_or("")  # => ""
+## ```
 pub fn unwrap_or[A, B](result: Result[A, B], other: A) A
 pub fn unwrap_or(Ok(value), _), do: value
 pub fn unwrap_or(Err(_), other), do: other
@@ -26,6 +34,10 @@ pub fn unwrap_err(Err(error)), do: error
 pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 
 ## Turns the error into another kind of error.
+##
+## ```swarm
+## files.read("not there") |> results.map_err(why -> strings.length(why) > 0)  # => Err(true)
+## ```
 pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
 pub fn map_err(Ok(value), _), do: Ok(value)
 pub fn map_err(Err(error), f), do: Err(f(error))

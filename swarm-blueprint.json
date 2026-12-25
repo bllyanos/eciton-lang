@@ -7,6 +7,7 @@
   "config": {
     "name": "swarm",
     "ext": "swr",
+    "color": "#64906c",
     "paradigm": "functional",
     "execution": "transpiled",
     "backend": "cranelift",
@@ -148,9 +149,9 @@
     "docModule": "top",
     "docFormat": "markdown",
     "docParams": "prose",
-    "docExamples": "shown",
+    "docExamples": "tested",
     "docMissing": "allow",
-    "docOutput": "editor",
+    "docOutput": "site",
     "decoding": "types",
     "missingField": "option",
     "extraField": "ignore",
@@ -685,7 +686,7 @@
     },
     "docExamples": {
       "label": "Examples in the text",
-      "value": "They are only shown"
+      "value": "They are tested"
     },
     "docMissing": {
       "label": "Something public without a description",
@@ -693,7 +694,7 @@
     },
     "docOutput": {
       "label": "Where people read it",
-      "value": "Only in the editor"
+      "value": "In the editor and on a website"
     },
     "decoding": {
       "label": "Reading JSON",
@@ -762,7 +763,7 @@
   "cousins": [
     {
       "name": "Gleam",
-      "similarity": 66
+      "similarity": 65
     },
     {
       "name": "F#",
@@ -972,7 +973,9 @@
         "A description belongs to the declaration right below it. With an empty line in between it is an ordinary comment.",
         "A function with several versions is described once, above the first.",
         "The ordinary comment at the top of a file describes its module, if an empty line follows it.",
-        "The text is CommonMark."
+        "The text is CommonMark.",
+        "An example is a line that starts with `> `, and what it gives stands below it. The tests run it with the names of its module, and compare with `==`.",
+        "The manual has only what is public, module by module, in the order of the file."
       ]
     }
   ],
@@ -1630,7 +1633,7 @@
     "control_flow.swr": "import io\nimport lists\n\nfn grade(score: Int) String do\n  if score < 0 do\n    return \"invalid\"\n  end\n  if score >= 90 do\n    \"A\"\n  elsif score >= 75 do\n    \"B\"\n  else\n    \"C\"\n  end\nend\n\n## Nothing can be reassigned, so a function calls itself\nfn doublings(size: Int, times: Int) Int do\n  if size > 100 do\n    times\n  else\n    doublings(size * 2, times + 1)\n  end\nend\n\n## Returns to leave both loops at once\nfn find_six() do\n  for row in 1..3 do\n    for col in 1..3 do\n      if row * col == 6 do\n        io.print(\"Found\", row, col)\n        return\n      end\n    end\n  end\nend\n\nfn main() do\n  io.print(grade(95), grade(60), grade(-1))\n  names = [\"Ada\", \"Linus\"]\n  for i, name in names do\n    io.print(i, name)\n  end\n  even = 1..3 |> lists.map(n -> n * 2)\n  io.print(even)\n  times = doublings(3, 0)\n  pace = if times > 9 do\n    \"slow\"\n  else\n    \"fast\"\n  end\n  io.print(times, pace)\n  find_six()\nend\n",
     "health_check.swr": "import http\nimport io\nimport lists\nimport time\n\nregistry checkers: HealthChecker\n\npub server HealthChecker do\n  state watched: List[String] = []\n\n  on Watch(url: String) do\n    next with (watched: lists.append(watched, url))\n  end\n\n  on Report List[String], do: watched |> lists.map(check)\nend\n\npub supervisor App do\n  restart one\n  child HealthChecker() as checkers(\"checker:1\")\nend\n\nfn check(url: String) String do\n  match http.get(url) do\n    Ok(res) -> \"#{url} #{res.status}\"\n    Err(why) -> \"#{url}: #{why}\"\n  end\nend\n\nfn main() do\n  spawn App()\n  checker = checkers(\"checker:1\")\n  # Watch is sent and forgotten; Report waits for its reply\n  cast Watch(\"/api/v1/health\") on checker\n  cast Watch(\"/api/v1/ready\") on checker\n  report = call Report on checker\n  for line in report do\n    io.print(line)\n  end\n  # The program ends with main, so a service keeps main asleep\n  time.sleep(time.infinity)\nend\n",
     "crashes.swr": "import io\n\nregistry counters: Counter\n\npub server Counter do\n  state count: Int = 0\n\n  on Add(n: Int) do\n    if n < 0 do\n      panic(\"negative amount\")\n    end\n    next with (count: count + n)\n  end\n\n  on Total Int, do: count\nend\n\npub supervisor App do\n  restart one\n  child Counter() as counters(\"counter:1\")\nend\n\nfn main() do\n  spawn App()\n  counter = counters(\"counter:1\")\n  monitor counter\n  cast Add(5) on counter\n  io.print(\"Total\", call Total on counter)\n  cast Add(-1) on counter\n  # Whoever monitors an actor is told how it ended\n  receive do\n    Down(_, reason) -> io.print(\"Down:\", reason)\n  end\n  # It started over with its first state\n  io.print(\"Total\", call Total on counter)\nend\n",
-    "prices.swr": "# Prices, in whole cents.\n# Nothing is rounded before the end.\n\nimport io\n\n## What several of the same cost.\n## `price` is what one costs, in cents.\n## `count` is how many there are.\n## Gives the sum.\n##\n## ```\n## total(10, 3)\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\n## Takes a tenth off.\n##\n## ```\n## reduced(30)\n## ```\npub fn reduced(price: Int) Int, do: price - tenth(price)\n\n# Nobody outside sees this one, so an ordinary comment is enough\nfn tenth(price: Int) Int, do: price / 10\n\nfn main() do\n  sum = total(10, 3)\n  io.print(sum)\n  io.print(reduced(sum))\nend\n"
+    "prices.swr": "# Prices, in whole cents.\n# Nothing is rounded before the end.\n\nimport io\n\n## What several of the same cost.\n## `price` is what one costs, in cents.\n## `count` is how many there are.\n## Gives the sum.\n##\n## ```\n## total(10, 3)  # => 30\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\n## Takes a tenth off.\n##\n## ```\n## reduced(30)  # => 27\n## ```\npub fn reduced(price: Int) Int, do: price - tenth(price)\n\n# Nobody outside sees this one, so an ordinary comment is enough\nfn tenth(price: Int) Int, do: price / 10\n\nfn main() do\n  sum = total(10, 3)\n  io.print(sum)\n  io.print(reduced(sum))\nend\n"
   },
   "project": {
     "swarm.toml": "[package]\nname = \"hello\"\nversion = \"0.1.0\"\n\n[dependencies]\ngreetings = { git = \"github.com/ana/greetings\", version = \"1.4.0\" }\nshouting = { git = \"github.com/ito/shouting\", version = \"2.0.0\" }",

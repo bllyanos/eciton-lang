@@ -1,9 +1,16 @@
 # Looks at the types of a program while it runs: their fields, what is noted about them, and
 # the comments above them. For libraries that work with any type.
 #
-#   for field in reflection.fields(User) do
-#     io.print(field.name, field.kind, reflection.note(field, Column))
-#   end
+# ```swarm
+# #| annotation Column(name: String)
+# #| struct User do
+# #|   @Column("n")
+# #|   name: String
+# #| end
+# for field in reflection.fields(User) do
+#   io.print(field.name, field.kind, reflection.note(field, Column))
+# end
+# ```
 #
 # A type goes in by its name. A function that passes one on takes a `Type[A]`.
 

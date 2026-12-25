@@ -1,22 +1,50 @@
 # Numbers: converting, rounding and comparing them.
 
 ## The same number with a decimal point.
+##
+## ```swarm
+## math.to_float(3)  # => 3.0
+## ```
 pub extern fn to_float[A: Num](number: A) Float
 
 ## Drops everything after the decimal point.
+##
+## ```swarm
+## math.to_int(2.7)  # => 2
+## ```
 pub extern fn to_int[A: Num](number: A) Int
 
 ## The nearest whole number.
+##
+## ```swarm
+## math.round(2.7)  # => 3
+## ```
 pub extern fn round[A: Num](number: A) Int
 
 ## The square root.
+##
+## ```swarm
+## math.sqrt(9.0)  # => 3.0
+## ```
 pub extern fn sqrt(number: Float) Float
 
 ## A number without its sign.
+##
+## ```swarm
+## math.abs(-3)  # => 3
+## ```
 pub extern fn abs[A: Num](number: A) A
 
 ## The smaller of two values.
+##
+## ```swarm
+## math.min(3, 5)  # => 3
+## ```
 pub extern fn min[A: Ord](a: A, b: A) A
 
 ## The larger of two values.
+##
+## ```swarm
+## math.max(3, 5)  # => 5
+## ```
 pub extern fn max[A: Ord](a: A, b: A) A

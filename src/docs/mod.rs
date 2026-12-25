@@ -1,0 +1,605 @@
+//! `swarm docs`: pages about a project and the library. Each one is Markdown first, whether
+//! somebody wrote it or it was made from comments, and then goes the same way: its code is
+//! checked, its links have to lead somewhere, and it becomes HTML.
+
+mod library;
+mod paint;
+mod run;
+mod serve;
+mod snippets;
+
+use crate::check::{self, library_modules, Look, Module, Ref, Thing};
+use crate::syntax::{is_upper, keep, pieces, Loc, Str, TokenKind};
+use paint::{escape, paint, Spot};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
+use serde_json::{json, Value};
+use snippets::{Home, Snippet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
+/// Lies in a folder that was written by this, so it can be written again.
+const MARK: &str = ".swarm-docs";
+const STYLE: &str = include_str!("style.css");
+const SCRIPT: &str = include_str!("script.js");
+
+struct Page {
+    path: String, // without its ending, from the root of the site
+    title: String,
+    text: String,
+    file: Option<String>, // where somebody wrote it
+}
+
+/// A part of the menu.
+struct Section {
+    title: String,
+    pages: Vec<(String, String)>, // the title and the path
+}
+
+struct Site {
+    name: String,
+    root: PathBuf,
+    home: Home,
+    pages: Vec<Page>,
+    menu: Vec<Section>,
+    library: Vec<Ref<Module>>,
+    own: HashMap<Str, String>, // the page of a file of the project
+    problems: Vec<String>,
+    links: Vec<(String, String, String)>, // where it stands, the page, and where it leads
+    anchors: BTreeSet<String>,            // `page` and `page#part`
+    index: Vec<Value>,
+    known: BTreeSet<String>, // pieces of code that were run before, and were right
+    right: BTreeSet<String>,
+}
+
+pub use run::{piece, PIECE};
+
+pub fn run(args: &[String], only_checks: bool, serves: bool) -> i32 {
+    let folder = args.first().map_or(".", |a| a);
+    let Ok(root) = Path::new(folder).canonicalize() else {
+        eprintln!("there is no {folder}");
+        return 1;
+    };
+    if serves { return serve::serve(&root) }
+    let mut site = Site::new(root.clone());
+    let to = args.get(1).map_or(root.join("_site"), PathBuf::from);
+    // Only what changed is run again, but a check is always a whole one.
+    if !only_checks { site.known = std::fs::read_to_string(to.join(MARK)).unwrap_or_default().lines().map(str::to_string).collect() }
+    let pages = site.make();
+    if !only_checks {
+        if let Err(why) = write(&to, &pages, &site.right) {
+            eprintln!("cannot write {}: {why}", to.display());
+            return 1;
+        }
+        println!("{} pages in {}", site.pages.len(), to.display());
+    }
+    for p in &site.problems { eprintln!("{p}") }
+    !site.problems.is_empty() as i32
+}
+
+fn write(to: &Path, pages: &BTreeMap<String, String>, right: &BTreeSet<String>) -> std::io::Result<()> {
+    if to.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+        if !to.join(MARK).is_file() { return Err(std::io::Error::other("something else is in there")) }
+        std::fs::remove_dir_all(to)?;
+    }
+    std::fs::create_dir_all(to)?;
+    std::fs::write(to.join(MARK), right.iter().map(|r| format!("{r}\n")).collect::<String>())?;
+    for (path, text) in pages {
+        let file = to.join(path);
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        std::fs::write(file, text)?;
+    }
+    Ok(())
+}
+
+/// The way from one page to a place in the site.
+fn relative(from: &str, to: &str) -> String {
+    if let Some(part) = to.strip_prefix(from).filter(|p| p.starts_with('#')) { return part.into() }
+    let (page, part) = to.split_once('#').map_or((to, String::new()), |(p, a)| (p, format!("#{a}")));
+    let ending = if page.rsplit('/').next().unwrap().contains('.') { "" } else { ".html" };
+    format!("{}{page}{ending}{part}", "../".repeat(from.matches('/').count()))
+}
+
+/// Takes `..` out of a path.
+fn plain(path: &str) -> String {
+    let mut out: Vec<&str> = vec![];
+    for part in path.split('/') {
+        match part {
+            "." | "" => {}
+            ".." => { out.pop(); }
+            _ => out.push(part),
+        }
+    }
+    out.join("/")
+}
+
+/// The anchor of a heading.
+fn slug(title: &str) -> String {
+    let words: Vec<String> = title.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    words.join("-")
+}
+
+/// A part of another Markdown file, from its heading to the next one like it.
+fn section_of(text: &str, title: &str) -> Option<String> {
+    let mut out = vec![];
+    let mut level = 0;
+    let mut in_code = false;
+    for line in text.lines() {
+        if line.starts_with("```") { in_code = !in_code }
+        let hashes = line.bytes().take_while(|b| *b == b'#').count();
+        let is_heading = !in_code && hashes > 0 && line[hashes..].starts_with(' ');
+        if level > 0 {
+            if is_heading && hashes <= level { break }
+            out.push(line);
+        } else if is_heading && line[hashes..].trim().trim_start_matches(|c: char| c.is_ascii_digit() || c == '.').trim() == title {
+            level = hashes;
+        }
+    }
+    (level > 0).then(|| out.join("\n"))
+}
+
+impl Site {
+    fn new(root: PathBuf) -> Site {
+        let name = crate::name_of(&root);
+        let is_project = root.join("swarm.toml").is_file();
+        let home = if is_project { Home { root: root.clone(), name: name.clone() } } else { Home::default() };
+        let mut site = Site {
+            name, root, home, pages: vec![], menu: vec![], library: library_modules(), own: HashMap::new(),
+            problems: vec![], links: vec![], anchors: BTreeSet::new(), index: vec![], known: BTreeSet::new(), right: BTreeSet::new(),
+        };
+        site.written();
+        if is_project { site.project() }
+        site.examples();
+        let pages: Vec<_> = site.library.iter().map(|m| (m.name.to_string(), format!("library/{}", m.name))).collect();
+        let mut list = "# The library\n\nWhat comes with swarm. A file imports the modules it uses, like `import io`.\n\n".to_string();
+        list += "- [Without a module](builtins.md): what is there in every file\n";
+        for m in &site.library.clone() {
+            let about = m.about();
+            // Up to the end of the first sentence, or of the first part.
+            let first = about.split("\n\n").next().unwrap().replace('\n', " ");
+            list += &format!("- [{0}]({0}.md): {1}\n", m.name, first.split(". ").next().unwrap().trim_end_matches(['.', ':']));
+            site.pages.push(Page { path: format!("library/{}", m.name), title: m.name.into(), text: library::markdown(*m, m.name), file: None });
+        }
+        site.pages.push(Page { path: "library/index".into(), title: "The library".into(), text: list, file: None });
+        site.pages.push(Page { path: "library/builtins".into(), title: "Without a module".into(), text: library::builtins(), file: None });
+        let mut all = vec![("Overview".to_string(), "library/index".to_string()), ("Without a module".into(), "library/builtins".into())];
+        all.extend(pages);
+        site.menu.push(Section { title: "Library".into(), pages: all });
+        site
+    }
+
+    /// The pages in docs/, in the order of docs/contents.md, or else only the README.
+    fn written(&mut self) {
+        let Ok(list) = std::fs::read_to_string(self.root.join("docs/contents.md")) else {
+            let text = std::fs::read_to_string(self.root.join("README.md")).unwrap_or_else(|_| format!("# {}\n", self.name));
+            self.menu.push(Section { title: String::new(), pages: vec![(self.name.clone(), "index".into())] });
+            self.pages.push(Page { path: "index".into(), title: self.name.clone(), text, file: Some("README.md".into()) });
+            return;
+        };
+        self.menu.push(Section { title: String::new(), pages: vec![] });
+        for line in list.lines() {
+            if let Some(name) = line.strip_prefix("# ") { self.name = name.trim().into() }
+            if let Some(title) = line.strip_prefix("## ") { self.menu.push(Section { title: title.trim().into(), pages: vec![] }) }
+            let Some((title, file)) = line.strip_prefix("- [").and_then(|l| l.trim_end().strip_suffix(')')).and_then(|l| l.split_once("](")) else { continue };
+            let path = file.trim_end_matches(".md").to_string();
+            self.menu.last_mut().unwrap().pages.push((title.into(), path.clone()));
+            let file = format!("docs/{file}");
+            match std::fs::read_to_string(self.root.join(&file)) {
+                Ok(text) => {
+                    let text = self.with_parts(&file, &text);
+                    self.pages.push(Page { path, title: title.into(), text, file: Some(file) });
+                }
+                Err(why) => self.problems.push(format!("docs/contents.md: cannot read {file}: {why}")),
+            }
+        }
+        let mut forgotten = vec![];
+        all_files(&self.root.join("docs"), "docs", ".md", &mut forgotten);
+        for file in forgotten.iter().filter(|f| *f != "docs/contents.md" && !self.pages.iter().any(|p| p.file.as_ref() == Some(f))) {
+            self.problems.push(format!("docs/contents.md: {file} is not in there, so nobody finds it"));
+        }
+    }
+
+    /// `<!-- from ../file.md: Heading -->` stands for that part of another file.
+    fn with_parts(&mut self, file: &str, text: &str) -> String {
+        let mut out = vec![];
+        for (i, line) in text.split('\n').enumerate() {
+            let Some((other, title)) = line.strip_prefix("<!-- from ").and_then(|l| l.trim_end().strip_suffix(" -->")).and_then(|l| l.split_once(": ")) else {
+                out.push(line.to_string());
+                continue;
+            };
+            let path = plain(&format!("{file}/../{other}"));
+            match std::fs::read_to_string(self.root.join(&path)).ok().and_then(|t| section_of(&t, title)) {
+                Some(part) => out.push(part),
+                None => self.problems.push(format!("{file}:{}: there is no \"{title}\" in {path}", i + 1)),
+            }
+        }
+        out.join("\n")
+    }
+
+    /// The modules of the project itself.
+    fn project(&mut self) {
+        let look = check::look(&self.files_of(&self.root));
+        for p in &look.errors { self.problems.push(format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)) }
+        let mut pages = vec![];
+        for m in look.modules.iter().filter(|m| m.file.starts_with("src/")) {
+            let inner = m.file.trim_start_matches("src/").trim_end_matches(".swr");
+            let name = inner.replace('/', ".");
+            let text = library::markdown(*m, &name);
+            if !text.contains("\n## ") { continue }
+            let path = format!("modules/{inner}");
+            pages.push((name.clone(), path.clone()));
+            self.own.insert(m.file, path.clone());
+            self.pages.push(Page { path, title: name, text, file: None });
+        }
+        pages.sort();
+        if !pages.is_empty() { self.menu.push(Section { title: "Modules".into(), pages }) }
+    }
+
+    fn files_of(&self, root: &Path) -> check::Project {
+        crate::names::whole(&root.join("src/main.swr"), &HashMap::new())
+    }
+
+    /// Whole projects in examples/, with all of their code.
+    fn examples(&mut self) {
+        let mut names: Vec<String> = self.root.join("examples").read_dir().into_iter().flatten().flatten()
+            .filter(|e| e.path().join("swarm.toml").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        let mut pages = vec![];
+        for name in names {
+            let look = check::look(&self.files_of(&self.root.join("examples").join(&name)));
+            for p in &look.errors { self.problems.push(format!("examples/{name}/{}:{}: {}", p.file, p.error.loc.line, p.error.message)) }
+            let mut own: Vec<_> = look.modules.iter().filter(|m| !m.is_library).copied().collect();
+            own.sort_by_key(|m| (m.file != "src/main.swr", m.file.starts_with("tests/"), m.file));
+            let path = format!("examples/{name}");
+            let mut text = format!("# {name}\n\n{}\n", own.first().map(|m| m.about()).unwrap_or_default().split("\n\n").next().unwrap());
+            for m in &own {
+                let shown = self.source(&look, *m, &path);
+                // As one block, or empty lines would end it.
+                text += &format!("\n## {} {{#{}}}\n\n<pre class=\"code\"><code>{}</code></pre>\n", m.file, slug(m.file), shown.join("\n").replace("\n\n", "\n&#8203;\n"));
+            }
+            pages.push((name.clone(), path.clone()));
+            self.pages.push(Page { path, title: name, text, file: None });
+        }
+        if !pages.is_empty() { self.menu.push(Section { title: "Examples".into(), pages }) }
+    }
+
+    /// The code of a file, where every name leads to its declaration.
+    fn source(&mut self, look: &Look, m: Ref<Module>, page: &str) -> Vec<String> {
+        let line_of = |file: Str, line: u32| format!("{}-{line}", slug(file));
+        let mut declared = BTreeSet::new();
+        for k in &look.marks {
+            if let Some((home, loc, name)) = k.thing.declared(k.module) && home == m && let Some(at) = home.place(loc, name) { declared.insert(at.line); }
+        }
+        let spots: Vec<Spot> = look.marks.iter().filter(|k| k.module == m).filter_map(|k| {
+            let mut spot = self.spot(page, k.module.place(k.loc, k.name)?, k.name, &k.thing, k.module);
+            if let Some((home, loc, name)) = k.thing.declared(k.module).filter(|d| !d.0.is_library) {
+                let part = if matches!(k.thing, Thing::Module(_)) { slug(home.file) } else { line_of(home.file, home.place(loc, name)?.line) };
+                spot.href = Some(format!("#{part}"));
+            }
+            Some(spot)
+        }).collect();
+        let lines = paint(m.code.trim_end(), &spots);
+        lines.into_iter().enumerate().map(|(i, l)| if declared.contains(&(i as u32 + 1)) { format!("<span id=\"{}\">{l}</span>", line_of(m.file, i as u32 + 1)) } else { l }).collect()
+    }
+
+    fn spot(&self, page: &str, place: Loc, name: &str, thing: &Thing, used_in: Ref<Module>) -> Spot {
+        let class = match thing {
+            Thing::Func(_) | Thing::Handler(_) => "f",
+            Thing::Module(_) => "m",
+            _ if is_upper(name) => "t",
+            _ => "",
+        };
+        let href = self.page_of(thing, used_in).map(|to| relative(page, &to));
+        Spot { place, length: name.chars().count(), class, href, title: thing.show() }
+    }
+
+    /// Where something is described.
+    fn page_of(&self, thing: &Thing, used_in: Ref<Module>) -> Option<String> {
+        if let Thing::Builtin(name) | Thing::BuiltinType(name) = thing {
+            if *name == "infinity" { return Some("library/time#infinity".into()) }
+            let is_type = matches!(thing, Thing::BuiltinType(_));
+            let all = check::builtin_names();
+            if !all.iter().any(|(n, t)| n == name && (*t || !is_type)) { return None }
+            let is_both = !is_type && all.contains(&(name, true)) && all.contains(&(name, false));
+            return Some(format!("library/builtins#{}{name}", if is_both { "make-" } else { "" }));
+        }
+        let (m, _, name) = thing.declared(used_in)?;
+        let page = if m.is_library { format!("library/{}", m.name) } else { self.own.get(m.file)?.clone() };
+        let (is_pub, part) = match thing {
+            Thing::Module(m) if m.is_trait => return None,
+            Thing::Module(_) => return Some(page),
+            Thing::Func(f) => match f.of {
+                Some((t, _)) => (t.is_pub, t.name),
+                None => (f.is_pub, name),
+            },
+            Thing::Handler(h) => m.all_actors.borrow().iter().find(|a| a.handlers.all().contains(h)).map(|a| (a.is_pub, a.name))?,
+            Thing::Shape(s) | Thing::Field(_, s, _) => (s.def.is_pub, s.def.name),
+            Thing::Type(d) => (d.is_pub, name),
+            Thing::Alias(a) => (a.node.is_pub, name),
+            Thing::Actor(a) => (a.is_pub, name),
+            Thing::Trait(t) => (t.is_pub, name),
+            Thing::Annotation(a) => (a.is_pub, name),
+            Thing::Global(g, _) => (g.is_pub, name),
+            _ => return None,
+        };
+        is_pub.then(|| format!("{page}#{part}"))
+    }
+
+    /// What a name leads to that stands in a sentence or in a signature.
+    fn named(&self, page: &str, text: &str) -> Option<String> {
+        let text = text.strip_suffix("()").unwrap_or(text);
+        let is_name = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let own = page.strip_prefix("library/").and_then(|n| self.library.iter().find(|m| m.name == n)).copied();
+        let part = |m: Ref<Module>, name: &str| {
+            let f = m.funcs.borrow().get(name).and_then(|all| all.iter().find(|f| f.is_pub)).map(|f| Thing::Func(*f));
+            let t = || m.types.borrow().get(name).map(|t| Thing::Type(*t));
+            let s = || m.shapes.borrow().get(name).map(|s| Thing::Shape(*s));
+            let a = || m.actors.borrow().get(name).map(|a| Thing::Actor(*a));
+            let n = || m.annotations.borrow().get(name).map(|a| Thing::Annotation(*a));
+            f.or_else(t).or_else(a).or_else(s).or_else(n).and_then(|t| self.page_of(&t, m))
+        };
+        if let Some((module, name)) = text.split_once('.') {
+            if (module, name) == ("time", "infinity") { return Some("library/time#infinity".into()) }
+            return part(*self.library.iter().find(|m| m.name == module)?, name).filter(|_| is_name(name));
+        }
+        if !is_name(text) { return None }
+        if let Some(to) = own.and_then(|m| part(m, text)) { return Some(to) }
+        if let Some((_, is_type)) = check::builtin_names().iter().find(|(n, _)| *n == text) {
+            let name = keep(text.into());
+            return self.page_of(&if *is_type { Thing::BuiltinType(name) } else { Thing::Builtin(name) }, self.library[0]);
+        }
+        if let Some(m) = self.library.iter().find(|m| m.name == text) { return Some(format!("library/{}", m.name)) }
+        if !is_upper(text) { return None }
+        self.library.iter().find_map(|m| part(*m, text)).or_else(|| {
+            // Types of the project itself stand on its pages.
+            self.pages.iter().find(|p| p.path.starts_with("modules/") && p.text.contains(&format!("{{#{text}}}"))).map(|p| format!("{}#{text}", p.path))
+        })
+    }
+
+    fn make(&mut self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for page in std::mem::take(&mut self.pages) {
+            let html = self.page(&page);
+            out.insert(format!("{}.html", page.path), html);
+            let is_code = page.path.starts_with("examples/");
+            // Lines that nobody sees are only there to check the code.
+            let text: Vec<&str> = page.text.split('\n').filter(|l| !l.starts_with("#| ") && *l != "#|").collect();
+            if !is_code { out.insert(format!("{}.md", page.path), text.join("\n")); }
+            self.pages.push(page);
+        }
+        for (at, page, to) in std::mem::take(&mut self.links) {
+            let part = if let Some(part) = to.strip_prefix('#') { format!("{page}#{part}") } else { to };
+            if !self.anchors.contains(&part) { self.problems.push(format!("{at}: nothing is at {part}")) }
+        }
+        out.insert("style.css".into(), STYLE.into());
+        out.insert("script.js".into(), SCRIPT.into());
+        out.insert("search.js".into(), format!("window.PAGES = {};\n", Value::from(std::mem::take(&mut self.index))));
+        out
+    }
+
+    fn page(&mut self, page: &Page) -> String {
+        let at = page.path.as_str();
+        let all: Vec<(Event, std::ops::Range<usize>)> =
+            Parser::new_ext(&page.text, Options::ENABLE_TABLES | Options::ENABLE_HEADING_ATTRIBUTES | Options::ENABLE_STRIKETHROUGH).into_offset_iter().collect();
+        let line_of = |at: usize| page.text[..at].matches('\n').count() + 1;
+        let place = |line: usize| match &page.file {
+            Some(file) => format!("{file}:{line}"),
+            None => format!("{} on the page {}", page.text.split('\n').take(line).filter(|l| l.starts_with("### ")).last().unwrap_or("the top"), page.path),
+        };
+        self.anchors.insert(at.into());
+        let mut parts: Vec<(HeadingLevel, String, String)> = vec![]; // for the list at the side
+        let mut words: Vec<(String, String, String)> = vec![(page.title.clone(), at.into(), String::new())]; // for the search
+        let mut out: Vec<Event> = vec![];
+        let mut i = 0;
+        let mut in_link = false;
+        while i < all.len() {
+            let (event, range) = &all[i];
+            i += 1;
+            match event {
+                Event::Start(Tag::Heading { level, id, .. }) => {
+                    let end = (i..all.len()).find(|j| matches!(all[*j].0, Event::End(TagEnd::Heading(_)))).unwrap();
+                    let title: String = all[i..end].iter().filter_map(|(e, _)| if let Event::Text(t) | Event::Code(t) = e { Some(t.as_ref()) } else { None }).collect();
+                    let mut id = id.as_ref().map_or(slug(&title), |i| i.to_string());
+                    while !self.anchors.insert(format!("{at}#{id}")) { id += "-2" }
+                    if *level != HeadingLevel::H1 {
+                        parts.push((*level, id.clone(), title.clone()));
+                        words.push((title, format!("{at}#{id}"), String::new()));
+                    }
+                    out.push(Event::Html(format!("<{level} id=\"{id}\">").into()));
+                    while i < end {
+                        out.push(all[i].0.clone());
+                        i += 1;
+                    }
+                    out.push(Event::Html(format!("{}</{level}>\n", if *level == HeadingLevel::H1 { String::new() } else { format!(" <a class=\"here\" href=\"#{id}\" aria-label=\"Link to this part\">#</a>") }).into()));
+                    i = end + 1;
+                }
+                Event::Start(Tag::CodeBlock(kind)) => {
+                    let mut code = String::new();
+                    while let Event::Text(t) = &all[i].0 {
+                        code += t;
+                        i += 1;
+                    }
+                    i += 1;
+                    let kind = if let CodeBlockKind::Fenced(k) = kind { k.as_ref() } else { "" };
+                    let output = matches!(&all.get(i), Some((Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(k))), _)) if k.as_ref() == "output").then(|| &all[i + 1].0);
+                    let output = if let Some(Event::Text(t)) = output { Some(t.to_string()) } else { None };
+                    let html = match kind {
+                        "swarm" => self.snippet(at, &code, output.as_deref(), &place, line_of(range.start)),
+                        "swarm signature" => {
+                            words.last_mut().unwrap().2 += code.lines().next().unwrap_or("");
+                            self.signature(at, code.trim_end())
+                        }
+                        _ => format!("<pre class=\"{}\"><code>{}</code></pre>\n", if kind == "output" { "output" } else { "code" }, escape(code.trim_end())),
+                    };
+                    out.push(Event::Html(html.into()));
+                }
+                Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
+                    in_link = true;
+                    let to = self.resolve(page, dest_url, &place(line_of(range.start)));
+                    out.push(Event::Start(Tag::Link { link_type: *link_type, dest_url: to.into(), title: title.clone(), id: id.clone() }));
+                }
+                Event::End(TagEnd::Link) => {
+                    in_link = false;
+                    out.push(event.clone());
+                }
+                Event::Code(text) => {
+                    words.last_mut().unwrap().2 += &format!("{text} ");
+                    match self.named(at, text).filter(|to| !in_link && !to.split_once('#').is_some_and(|(p, a)| p == at && parts.last().is_some_and(|l| l.1 == a))) {
+                        Some(to) => {
+                            out.push(Event::Start(Tag::Link { link_type: LinkType::Inline, dest_url: relative(at, &to).into(), title: CowStr::from(""), id: CowStr::from("") }));
+                            out.push(event.clone());
+                            out.push(Event::End(TagEnd::Link));
+                        }
+                        None => out.push(event.clone()),
+                    }
+                }
+                Event::Text(t) => {
+                    let text = &mut words.last_mut().unwrap().2;
+                    text.push_str(t);
+                    text.push(' ');
+                    out.push(event.clone());
+                }
+                Event::SoftBreak => {
+                    words.last_mut().unwrap().2.push(' ');
+                    out.push(event.clone());
+                }
+                _ => out.push(event.clone()),
+            }
+        }
+        let mut body = String::new();
+        pulldown_cmark::html::push_html(&mut body, out.into_iter());
+        for (title, url, text) in words {
+            let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect();
+            self.index.push(json!([title, page.title, relative("", &url), text]));
+        }
+        self.frame(page, &body, &parts)
+    }
+
+    /// Where a link in a page leads. Those to other pages are written as links to their files.
+    fn resolve(&mut self, page: &Page, to: &str, at: &str) -> String {
+        if to.contains("://") || to.starts_with("mailto:") { return to.into() }
+        if to.starts_with('#') {
+            self.links.push((at.into(), page.path.clone(), to.into()));
+            return to.into();
+        }
+        let (file, part) = to.split_once('#').map_or((to, String::new()), |(f, p)| (f, format!("#{p}")));
+        let target = plain(&format!("{}/../{file}", page.path));
+        let Some(target) = target.strip_suffix(".md") else {
+            self.problems.push(format!("{at}: {to} is no page"));
+            return to.into();
+        };
+        let target = format!("{target}{part}");
+        self.links.push((at.into(), page.path.clone(), target.clone()));
+        relative(&page.path, &target)
+    }
+
+    fn signature(&self, page: &str, code: &str) -> String {
+        let here = page.strip_prefix("library/").or(page.strip_prefix("modules/"));
+        let spots: Vec<Spot> = pieces(keep(code.into())).into_iter().filter(|(_, text, kind)| *kind == Some(TokenKind::Type) && text.len() > 1).filter_map(|(place, text, _)| {
+            let href = self.named(page, text).filter(|to| here.is_none() || !code.lines().next().unwrap().contains(&format!(" {text}")) || !to.starts_with(page))?;
+            Some(Spot { place, length: text.chars().count(), class: "t", href: Some(relative(page, &href)), title: String::new() })
+        }).collect();
+        format!("<pre class=\"signature\"><code>{}</code></pre>\n", paint(code, &spots).join("\n"))
+    }
+
+    fn snippet(&mut self, page: &str, code: &str, output: Option<&str>, place: &dyn Fn(usize) -> String, line: usize) -> String {
+        let mut s = Snippet::new(code);
+        let (look, wrong) = s.look(&self.home);
+        // Hidden lines count too, when somebody looks for a mistake.
+        let lines: Vec<usize> = code.lines().enumerate().filter(|(_, l)| !l.starts_with("#| ") && *l != "#|").map(|(i, _)| i).collect();
+        let mut bad = vec![];
+        for (at, why) in &wrong {
+            let at = at.and_then(|i| lines.get(i)).map_or(line, |i| line + 1 + i);
+            bad.push(why.clone());
+            self.problems.push(format!("{}: {why}", place(at)));
+        }
+        let print = s.print(output);
+        if wrong.is_empty() && !self.known.contains(&print) && let Some(why) = s.compare(&self.home, output) {
+            self.problems.push(format!("{}: {why}", place(line)));
+            bad.push(why);
+        }
+        if bad.is_empty() { self.right.insert(print); }
+        let shown = s.shown.join("\n");
+        let is_seen = |k: &&check::Mark| k.module.file.contains("/shown_in_docs");
+        let spots: Vec<Spot> = look.marks.iter().filter(is_seen).filter_map(|k| {
+            let (_, at) = s.shown_at(k.module.place(k.loc, k.name)?)?;
+            Some(self.spot(page, at, k.name, &k.thing, k.module))
+        }).collect();
+        let bad: String = bad.iter().map(|b| format!("<p class=\"wrong\">{}</p>\n", escape(b))).collect();
+        format!("<pre class=\"code\"><code>{}</code></pre>\n{bad}", paint(&shown, &spots).join("\n"))
+    }
+
+    fn frame(&self, page: &Page, body: &str, parts: &[(HeadingLevel, String, String)]) -> String {
+        let at = page.path.as_str();
+        let to = |path: &str| relative(at, path);
+        let mut menu = String::new();
+        let mut order: Vec<&(String, String)> = vec![];
+        for s in self.menu.iter().filter(|s| !s.pages.is_empty()) {
+            let is_open = s.title.is_empty() || s.title != "Library" && s.title != "Examples" || s.pages.iter().any(|p| p.1 == at);
+            if !s.title.is_empty() { menu += &format!("<details{}><summary>{}</summary>", if is_open { " open" } else { "" }, escape(&s.title)) }
+            menu += "<ul>";
+            for p in &s.pages {
+                order.push(p);
+                menu += &format!("<li><a href=\"{}\"{}>{}</a></li>", to(&p.1), if p.1 == at { " aria-current=\"page\"" } else { "" }, escape(&p.0));
+            }
+            menu += "</ul>";
+            if !s.title.is_empty() { menu += "</details>" }
+        }
+        let side: String = parts.iter().filter(|p| p.0 <= HeadingLevel::H3).map(|(level, id, title)| format!("<li class=\"{level}\"><a href=\"#{id}\">{}</a></li>", escape(title))).collect();
+        let side = if parts.len() > 1 { format!("<nav class=\"parts\" aria-label=\"On this page\"><h2>On this page</h2><ul>{side}</ul></nav>") } else { String::new() };
+        let here = order.iter().position(|p| p.1 == at);
+        let step = |i: Option<usize>, class: &str| i.and_then(|i| order.get(i)).map_or(String::new(), |p| format!("<a class=\"{class}\" href=\"{}\">{}</a>", to(&p.1), escape(&p.0)));
+        let steps = format!("{}{}", step(here.and_then(|h| h.checked_sub(1)), "before"), step(here.map(|h| h + 1), "after"));
+        let source = if at.starts_with("examples/") { String::new() } else { format!("<a href=\"{}\">Markdown</a>", to(&format!("{at}.md"))) };
+        let title = if page.title == self.name { escape(&self.name) } else { format!("{} · {}", escape(&page.title), escape(&self.name)) };
+        include_str!("page.html")
+            .replace("{title}", &title).replace("{name}", &escape(&self.name)).replace("{root}", &"../".repeat(at.matches('/').count()))
+            .replace("{menu}", &menu).replace("{side}", &side).replace("{steps}", &steps).replace("{source}", &source)
+            .replace("{version}", env!("CARGO_PKG_VERSION")).replace("{body}", body)
+    }
+}
+
+fn all_files(folder: &Path, name: &str, ending: &str, out: &mut Vec<String>) {
+    for entry in folder.read_dir().into_iter().flatten().flatten() {
+        let name = format!("{name}/{}", entry.file_name().to_string_lossy());
+        if entry.path().is_dir() { all_files(&entry.path(), &name, ending, out) } else if name.ends_with(ending) { out.push(name) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever adds something for others says what it is.
+    #[test]
+    fn everything_public_has_a_comment() {
+        std::thread::Builder::new().stack_size(crate::STACK).spawn(|| {
+            for m in library_modules() {
+                assert!(!m.about().is_empty(), "{} says nothing about itself", m.name);
+                let text = library::markdown(m, m.name);
+                let parts: Vec<&str> = text.split("\n### ").skip(1).collect();
+                for part in parts {
+                    let about = part.split("```").nth(2).unwrap_or("").split("\n## ").next().unwrap();
+                    assert!(!about.trim().is_empty(), "{}: {} has no comment", m.name, part.lines().next().unwrap());
+                }
+            }
+        }).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn every_keyword_is_in_the_reference() {
+        let text = std::fs::read_to_string("docs/reference/keywords.md").unwrap();
+        for word in crate::syntax::KEYWORDS.iter().chain(&["alias", "newtype", "annotation", "call", "cast", "on", "child", "restart", "within", "after"]) {
+            assert!(text.contains(&format!("| `{word}` |")), "{word} is not in docs/reference/keywords.md");
+        }
+    }
+
+    #[test]
+    fn makes_ways_between_pages() {
+        assert_eq!(relative("guide/a", "library/lists#map"), "../library/lists.html#map");
+        assert_eq!(relative("library/lists", "library/lists#map"), "#map");
+        assert_eq!(relative("index", "style.css"), "style.css");
+        assert_eq!(plain("guide/a/../../library/lists.md"), "library/lists.md");
+        assert_eq!(slug("Which kind of actor?"), "which-kind-of-actor");
+        assert_eq!(section_of("# a\n## 2. Rules\nx\n### y\nz\n## 3. No", "Rules").unwrap(), "x\n### y\nz");
+    }
+}

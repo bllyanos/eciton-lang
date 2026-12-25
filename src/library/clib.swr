@@ -1,22 +1,25 @@
 # Programs for the command line that have several commands, like `git add` and `git log`.
 #
-#   ## Writes a note down.
-#   struct Add do
-#     ## What to write.
-#     @args.Positional
-#     text: String
-#     @args.Short("t")
-#     tags: List[String]
-#   end
+# ```swarm
+# ## Writes a note down.
+# struct Add do
+#   ## What to write.
+#   @args.Positional
+#   text: String
+#   @args.Short("t")
+#   tags: List[String]
+# end
 #
-#   fn main() do
-#     clib.run("notes", "Keeps notes in a file.", [
-#       clib.command("add", Add, add),
-#       clib.simple("list", "Shows all notes.", list),
-#     ])
-#   end
+# fn main() do
+#   clib.run("notes", "Keeps notes in a file.", [
+#     clib.command("add", Add, add),
+#     clib.simple("list", "Shows all notes.", list),
+#   ])
+# end
 #
-#   fn add(options: Add) Result[Void, String] ...
+# fn add(options: Add) Result[Void, String], do: files.append("notes.txt", options.text)
+# #| fn list() Result[Void, String], do: Ok()
+# ```
 #
 # Each command has a struct for its options, as in `args`. `notes --help` shows the commands, and
 # `notes add --help` what one of them takes.

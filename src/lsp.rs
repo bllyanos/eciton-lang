@@ -236,7 +236,7 @@ impl Server {
             "textDocument/hover" => self.mark_at(params).map_or(Value::Null, |m| {
                 let mut text = format!("```swarm\n{}\n```", m["show"].as_str().unwrap_or(""));
                 if let Some(from) = m["from"].as_str() { text += &format!("\n\nfrom `{from}`") }
-                if let Some(about) = m["about"].as_str().filter(|a| !a.is_empty()) { text += &format!("\n\n{about}") }
+                if let Some(about) = m["about"].as_str().filter(|a| !a.is_empty()) { text += &format!("\n\n{}", without_hidden(about)) }
                 json!({ "contents": { "kind": "markdown", "value": text }, "range": m["range"] })
             }),
             "textDocument/definition" => self.mark_at(params).map_or(Value::Null, |m| {
@@ -679,6 +679,11 @@ fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
         }
     }
     json!({ "list": list, "words": words, "lacks": lacks, "is_library": own.is_some_and(|m| m.is_library) })
+}
+
+/// Pieces of code can have lines that only `swarm docs` needs, to check them.
+fn without_hidden(about: &str) -> String {
+    about.lines().filter(|l| !l.starts_with("#| ")).collect::<Vec<_>>().join("\n")
 }
 
 /// The module something comes from, as an import says it, if that is another one.

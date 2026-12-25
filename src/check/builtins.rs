@@ -100,6 +100,18 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Address", "type Address[A]", "What leads to an actor: messages are sent to it."),
 ];
 
+/// How one of these names is used, and what it is.
+pub fn builtin(name: &str, is_type: bool) -> (String, String) {
+    (shown(name, is_type), about(name, is_type))
+}
+
+/// Every name that needs no module, and whether it is meant as a type.
+pub fn names() -> Vec<(&'static str, bool)> {
+    let made = SIGNATURES.lines().filter_map(|l| l.strip_prefix("extern fn ")?.split(['(', '[']).next()).map(|n| (n, false));
+    let words = WORDS.iter().filter(|w| w.0 != "infinity").map(|w| (w.0, w.1.starts_with("type")));
+    words.chain(made).collect()
+}
+
 /// What is known about a name of the language itself.
 pub fn about(name: &str, is_type: bool) -> String {
     let word = WORDS.iter().find(|w| w.0 == name).map(|w| w.2.to_string());

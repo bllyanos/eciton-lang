@@ -160,9 +160,9 @@ Files end in `.swr`. Generated with PL Studio.
 | Describing a whole module | At the top of its file | The first thing a reader sees says what the file is for. Rust, Elixir, Go. |
 | What the text is written in | Markdown | Code, lists and links look right in the editor and on a page. Rust, Elixir, Swift. |
 | Parameters and results | In sentences | Only what the signature does not say already. Rust, Go, Elixir. |
-| Examples in the text | They are only shown | Free to leave things out, and free to be wrong. JSDoc, Javadoc. |
+| Examples in the text | They are tested | An example says what comes out, and the tests check it, so it cannot get old. Rust, Elixir, Python. |
 | Something public without a description | Is fine | People describe what needs it. Go, Python. |
-| Where people read it | Only in the editor | It shows up where the name is used. There is no page to send to anybody. |
+| Where people read it | In the editor and on a website | One command makes pages with search and links. rustdoc, ExDoc, Javadoc. |
 
 ## 7. Data as Text, Standard Library & Evolution
 
@@ -560,6 +560,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A function with several versions is described once, above the first.
 - The ordinary comment at the top of a file describes its module, if an empty line follows it.
 - The text is CommonMark.
+- An example is a line that starts with `> `, and what it gives stands below it. The tests run it with the names of its module, and compare with `==`.
+- The manual has only what is public, module by module, in the order of the file.
 
 ## 9. Design Notes
 
@@ -583,6 +585,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - **Synergy: Let it crash.** Actors need no code for every failure: a supervisor starts them again, and whoever depends on them is told.
 - **Synergy: Names outlive crashes.** An address leads to whoever holds the name now, so callers never have to look an actor up again.
 - **Synergy: Nothing to set up.** Building, testing and formatting work the same in every project from the first day.
+- **Synergy: Descriptions stay true.** An example that no longer works fails like any other test.
 - **Synergy: No data races.** What one task reads, another cannot change at the same time.
 - **Synergy: Data flows left to right.** Pipelines keep composed functions readable in the order they run.
 
@@ -959,14 +962,14 @@ import io
 ## Gives the sum.
 ##
 ## ```
-## total(10, 3)
+## total(10, 3)  # => 30
 ## ```
 pub fn total(price: Int, count: Int) Int, do: price * count
 
 ## Takes a tenth off.
 ##
 ## ```
-## reduced(30)
+## reduced(30)  # => 27
 ## ```
 pub fn reduced(price: Int) Int, do: price - tenth(price)
 
@@ -1171,7 +1174,7 @@ doc_comment   = "##" , { any } , newline   (* describes what follows *) ;
 | Beginner Friendliness | 60 / 100 |
 | Compiler Build Complexity (lower is easier) | 91 / 100 |
 
-Closest real-world cousins: Gleam (66%), F# (60%), Elixir (60%), OCaml (58%).
+Closest real-world cousins: Gleam (65%), F# (60%), Elixir (60%), OCaml (58%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.
@@ -1189,4 +1192,4 @@ Closest real-world cousins: Gleam (66%), F# (60%), Elixir (60%), OCaml (58%).
 4. **Runtime** (After that). Add servers with mailboxes, then supervisors, in a small Go library that every program uses. Call one small C library early, as it tests how values are laid out.
 5. **Standard library** (Along the way). Start with text, lists and maps. Then files and the network, which people will expect from the first day.
 6. **Modules and packages** (Before others use it). Resolve imports from the project root and fetch packages from Git. Write the lockfile from the first version on.
-7. **Tooling** (Before 1.0). Ship a test runner, a formatter and a language server, all behind one command.
+7. **Tooling** (Before 1.0). Ship a test runner, a formatter, a documentation generator and a language server, all behind one command.

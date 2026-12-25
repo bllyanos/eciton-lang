@@ -69,8 +69,9 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Module `kv`: typed values under ordered keys, on top of `sqlite`. Written in swarm, only the keys as bytes are in `src/rt/key.rs`
 - [x] Module `jobs`: work that does not get lost, with retries and jobs that repeat. Written in swarm on top of `sqlite`
 - [x] Module `clib`: programs for the command line with several commands, on top of `args`
+- [x] `swarm build`: a program as a file of its own, which is swarm with the sources behind it (`src/bundle.rs`). It still compiles at the start (0.1 s): machine code in the file would need relocations for every type and constant, and saves only that
 
-141 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+142 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -95,7 +96,7 @@ To choose from:
 - [ ] A mailbox and a queue of its own for every thread, instead of the one lock. Pairs of actors that only talk to each other could then use every core. Now they stay at about 2.3 million calls a second on any number of cores
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
 - [ ] Traces: a `trace_id` that goes along with messages between actors, and into every log
-- [ ] `swarm build`: a program as a file of its own
+- [ ] `swarm build` for another system, and with files that are no code in it
 - [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
 - [ ] `extern fn`: calling C
 

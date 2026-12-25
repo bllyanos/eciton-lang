@@ -1,6 +1,7 @@
 //! The one tool of swarm: it reads and checks programs, turns them into machine code,
 //! and runs them.
 
+mod bundle;
 mod check;
 mod compile;
 mod lsp;
@@ -14,6 +15,7 @@ use std::time::Instant;
 
 const USAGE: &str = "usage:
   swarm run [file.swr | folder] ...    runs a program. What follows is for the program
+  swarm build [file.swr | folder] [to]   makes it a file of its own, which runs without swarm
   swarm test [folder]                  runs the tests of a project
   swarm check [file.swr | folder]      only looks for mistakes
   swarm format [--check] [file | folder] ...   writes files in the style of swarm
@@ -39,8 +41,53 @@ fn fail(what: impl std::fmt::Display) -> ! {
     exit(1)
 }
 
+/// Runs the program that `swarm build` put into this file.
+fn run_own(project: Project, args: Vec<String>) -> i32 {
+    rt::system::ARGS.set(args).unwrap();
+    let threads = match std::env::var("SWARM_THREADS").map(|t| t.parse()) {
+        Err(_) => cores(),
+        Ok(Ok(n @ 1..=1024)) => n,
+        Ok(_) => fail("SWARM_THREADS has to be a number from 1 to 1024"),
+    };
+    let program = check::check(&project).unwrap_or_else(|problems| {
+        show(&project, &problems, "");
+        exit(1)
+    });
+    start(&project, compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), false), threads)
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// What a program is called: a file on its own by its name, and else the project.
+fn own_name(project: &Project) -> String {
+    let main = project.main.as_deref().unwrap_or("");
+    let own = Path::new(main).file_stem().filter(|_| !main.contains('/')).map(|n| n.to_string_lossy().into_owned());
+    own.unwrap_or(project.name.clone())
+}
+
+fn start(project: &Project, program: compile::Compiled, threads: usize) -> i32 {
+    rt::log::NAME.set(own_name(project)).unwrap();
+    let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
+    if !problem.is_empty() { rt::log::crash(&problem) }
+    rt::log::close();
+    code
+}
+
+fn build(project: &Project, program: check::Program, to: Option<&String>) -> i32 {
+    let to = to.cloned().unwrap_or_else(|| own_name(project));
+    let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).map(|m| (m.file, m.code)).collect();
+    // Some mistakes only show up here, and must not wait for the first start.
+    compile::lower(program).unwrap_or_else(|e| fail(e));
+    let size = bundle::write(project, &files, Path::new(&to)).unwrap_or_else(|e| fail(e));
+    println!("{to}  {:.1} MB", size as f64 / 1e6);
+    0
+}
+
 fn run() -> i32 {
     let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if let Some(project) = bundle::inside() { return run_own(project, all) }
     // What stands behind the program is its own, also if it looks like something for swarm.
     let mut words = (0..all.len()).filter(|i| !all[*i].starts_with("--"));
     if let (Some(command), Some(file)) = (words.next(), words.next()) && all[command] == "run" {
@@ -50,7 +97,7 @@ fn run() -> i32 {
     let Some((command, args)) = args.split_first() else { return usage() };
     let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test"));
     let threads = match threads.last().map(|t| t["--threads=".len()..].parse()) {
-        None => std::thread::available_parallelism().map_or(1, |n| n.get()),
+        None => cores(),
         Some(Ok(n @ 1..=1024)) => n,
         Some(_) => return usage(),
     };
@@ -62,6 +109,7 @@ fn run() -> i32 {
         "format" | "fmt" => return format(args, has("--check")),
         "lsp" if args.is_empty() => return lsp::serve(),
         "run" | "test" | "check" if args.len() < 2 => {}
+        "build" if args.len() < 3 => {}
         _ => return usage(),
     }
     let begin = Instant::now();
@@ -75,22 +123,15 @@ fn run() -> i32 {
     };
     show(&project, &program.warnings, "warning: ");
     if command == "check" { return 0 }
-    if command == "run" && program.main.is_none() {
+    if matches!(command.as_str(), "run" | "build") && program.main.is_none() {
         eprintln!("this file is a part of swarm itself, and nothing to run");
         return 1;
     }
+    if command == "build" { return build(&project, program, args.get(1)) }
     let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
     let compiled = begin.elapsed();
     let begin = Instant::now();
-    let code = if command == "test" { test(program.tests, threads) } else {
-        let main = project.main.as_deref().unwrap_or("");
-        let own = Path::new(main).file_stem().filter(|_| !main.contains('/')).map(|n| n.to_string_lossy().into_owned());
-        rt::log::NAME.set(own.unwrap_or(project.name.clone())).unwrap();
-        let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
-        if !problem.is_empty() { rt::log::crash(&problem) }
-        rt::log::close();
-        code
-    };
+    let code = if command == "test" { test(program.tests, threads) } else { start(&project, program, threads) };
     if has("--time") {
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
         unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
@@ -113,7 +154,7 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
         return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), ..Project::default() });
     }
     let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), root: full, ..Project::default() };
-    if command == "run" { return Ok(p) }
+    if matches!(command, "run" | "build") { return Ok(p) }
     find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
     p.tests.sort();
     if command == "test" {

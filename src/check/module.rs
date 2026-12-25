@@ -155,7 +155,9 @@ impl<'a> Loader<'a> {
     }
 
     fn exists(&self, path: &str) -> bool {
-        self.project.root.join(path).exists()
+        // A folder is there if a file in it is.
+        let is_open = |file: &String| file.strip_prefix(path).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+        self.project.open.keys().any(is_open) || self.project.root.join(path).exists()
     }
 
     /// The package a file belongs to, and where that package is.

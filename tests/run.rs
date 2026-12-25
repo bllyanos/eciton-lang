@@ -177,6 +177,38 @@ fn sends_logs_to_a_collector() {
     assert!(first.1.matches("\"severityNumber\"").count() == 6 && first.1.contains("{\"key\":\"service.name\",\"value\":{\"stringValue\":\"logs\"}}"), "{}", first.1);
 }
 
+/// A built program needs neither swarm nor its sources, and takes nothing from where it starts.
+#[test]
+fn builds_programs() {
+    let swarm = || Command::new(env!("CARGO_BIN_EXE_swarm"));
+    let folder = std::env::temp_dir().join(format!("swarm-run-{}-build", std::process::id()));
+    let elsewhere = folder.join("elsewhere");
+    std::fs::create_dir_all(elsewhere.join("src")).unwrap();
+    let file = folder.join("project");
+    let build = |from: &str| swarm().args(["build", from]).arg(&file).output().unwrap();
+    let out = build("programs/project");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let wanted = swarm().args(["run", "programs/project"]).output().unwrap();
+    let own = Command::new(&file).current_dir(&elsewhere).output().unwrap();
+    assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
+
+    // Over an older one, with words that swarm itself would take, and a crash with its place.
+    let code = "import io\nimport system\n\nfn main() do\n  io.print(system.args())\n  panic(\"no\")\nend\n";
+    std::fs::write(folder.join("words.swr"), code).unwrap();
+    assert!(build(folder.join("words.swr").to_str().unwrap()).status.success());
+    let own = Command::new(&file).args(["run", "--time", "x"]).current_dir(&elsewhere).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&own.stdout), "[\"run\", \"--time\", \"x\"]\n");
+    assert_eq!(own.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&own.stderr).contains("words.swr:6"), "{}", String::from_utf8_lossy(&own.stderr));
+
+    // What it did not make itself stays as it is.
+    std::fs::write(&file, "mine").unwrap();
+    let out = build("programs/project");
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("is there already"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// A job in which the program ended is done by the next one, and one that crashes is tried again.
 #[test]
 fn keeps_jobs() {

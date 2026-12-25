@@ -10,6 +10,7 @@ target/release/swarm run examples/chat
 target/release/swarm test examples/chat
 target/release/swarm check examples/chat
 target/release/swarm format examples/chat
+target/release/swarm build examples/users_api   # a file that runs without swarm
 cargo test --release
 ```
 
@@ -834,6 +835,7 @@ end
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
 - `src/check/`: modules, types, and whether every case is covered.
+- `src/bundle.rs`: `swarm build`
 - `src/library/`: the library, with a file for each module
 - `src/compile/`: one copy of a function for each set of types, last uses, machine code
 - `src/rt/`: the runtime
@@ -847,9 +849,19 @@ end
 - Messages from one actor to another arrive in the order they were sent. Between different actors there is no order, unless one waits for the other.
 - Values are counted, and freed or reused as soon as nobody needs them. There is no garbage collector. A message is copied to the heap of whoever gets it.
 
+## A program as one file
+
+`swarm build examples/users_api` writes `users_api`, a file of about 12 MB that needs neither swarm nor
+the sources. `swarm build <program> <file>` gives it another name.
+
+- It is swarm itself with the sources behind it, and compiles them when it starts, which takes about 0.1 s.
+  So anybody who has the file can also read the sources.
+- It runs on the same system and processor as the swarm that built it.
+- All arguments are for the program. `SWARM_THREADS=2` limits its threads.
+- Other files of a project, like settings, are not in it.
+
 ## What is missing
 
 - A function of the library, like `sort` on a very long list, is not interrupted halfway, and keeps its thread for so long.
 - `extern fn`: calling C.
-- A program as a file of its own: it is compiled each time it runs.
 - `http` serves without TLS, and does not keep its connections to other servers for the next request.

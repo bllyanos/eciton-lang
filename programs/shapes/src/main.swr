@@ -1,0 +1,34 @@
+# Shapes of several modules with the same name: the value says which one a pattern means.
+
+import io
+import shapes.accounts
+import shapes.sessions
+
+type Job =
+  | Done
+  | Failed(tries: Int)
+
+pub fn sign_up(name: String) String do
+  match accounts.add(name) do
+    Ok(id) -> log_in(id)
+    Err(Taken) -> "taken"
+    Err(Failed(reason:)) -> reason
+  end
+end
+
+pub fn log_in(id: Int) String do
+  match sessions.start(id) do
+    Ok(token) -> token
+    Err(sessions.Failed(code:)) -> "code #{code}"
+    Err(sessions.Wrong) -> "wrong"
+  end
+end
+
+fn about(job: Job) String
+fn about(Done), do: "done"
+fn about(Failed(tries:)), do: "failed after #{tries}"
+
+fn main() do
+  io.print(sign_up("ada"), sign_up(""), sign_up("bob"), log_in(2))
+  io.print(about(Done), about(Failed(tries: 3)), accounts.Failed(reason: "x"), sessions.Failed(code: 1))
+end

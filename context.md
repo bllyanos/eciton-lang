@@ -72,9 +72,11 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `swarm build`: a program as a file of its own, which is swarm with the sources behind it (`src/bundle.rs`). It still compiles at the start (0.1 s): machine code in the file would need relocations for every type and constant, and saves only that
 - [x] The old `File` value is gone, with `files.open(path)`, `read_all`, `read_line`, `write_line` and `close`, which crashed when something went wrong. An open file is always an actor, and PL Studio has the choice "An open file"
 - [x] Forms and cookies: `validations.form`, `http.cookies`, `http.with_cookie`, `http.encode`, and `kv.update_for` for limits. `examples/reminders` needed them
+- [x] A pattern looks for a shape in the type of its value, so modules can have shapes with the same name. `Err(users.NotFound)` says it outright, and making a value takes the module where the name alone is not clear
+- [x] `lists.first`, `last`, `find`, `any`, `all`, `take` and `drop`
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 
-144 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+147 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -91,8 +93,8 @@ To choose from:
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
 - [ ] More for `crypto`: signatures with two keys, like Ed25519, and Argon2 for passwords, which `ring` does not have
 - [ ] `kv.watch`: changes of keys as messages to an actor
-- [ ] More for `lists`: `first`, `find`, `any`, `all`, `take` and `drop`. `examples/reminders` had to filter and index instead
-- [ ] Two modules of a program cannot both be used in one file if they have a shape with the same name, as in `Err(Failed(reason:))`: `Err(store.Failed(...))` is no pattern yet
+- [ ] A type has no module in front in an annotation: `users.Row` is no type yet, so a file cannot name two public types with the same name
+- [ ] The simulator of PL Studio wants every type and every shape of a project to have a name of its own
 - [ ] Time zones other than UTC
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
@@ -129,7 +131,7 @@ To choose from:
 - **Ends that take others along wait until nobody runs**, so an actor is never stopped in the middle of something. That is at most one turn away.
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.
 - **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.
-- **Modules of the library are imported** like any other, `import io` too, so the first lines of a file say what it touches, and types like `Request` or `Text` are only there for who wants them. A missing import is one mistake for each module, and editors can add it. A file of the program cannot have the name of one. Plural names (`lists`, `files`) leave the singular to variables.
+- **Modules of the library are imported** like any other, `import io` too, so the first lines of a file say what it touches, and types like `Request` or `Text` are only there for who wants them. A missing import is one mistake for each module, and editors can add it. A file of the program cannot have the name of one. Plural names (`lists`, `files`) leave the singular to variables. Names in PascalCase, like `Lists.map`, were thought about and left out: they read oddly.
 - **Tables are parts with a lock and a heap each**, outside of all actors. What goes in or out is copied, so no count is ever touched by two threads. An actor never pauses or crashes with such a lock. A heap goes without looking at what is in it, so it has a list of what leads to tables from there. A table that holds itself, through one in its values, never goes.
 - **`Table` and `View` are two types**, not one with a rule: who may write is seen in a signature. A `View` may show its values as something wider (`Address[Protocol]`), a `Table` may not, as somebody could put another actor in.
 - **Values have no methods, and `|>` is the main style.** `value.name()` was a second way to say the same, so it is gone. `?` after a step counts for the whole step: `x |> f(y)?` is `f(x, y)?`. Both are choices or rules in PL Studio, and the design `swarm` saved there has them.

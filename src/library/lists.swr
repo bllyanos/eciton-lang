@@ -12,6 +12,12 @@ pub extern fn is_empty[A](list: List[A]) Bool
 ## The item at a position, if there is one.
 pub extern fn get[A](list: List[A], position: Int) Option[A]
 
+## The first item, if there is one.
+pub fn first[A](list: List[A]) Option[A], do: get(list, 0)
+
+## The last item, if there is one.
+pub fn last[A](list: List[A]) Option[A], do: get(list, length(list) - 1)
+
 ## Whether an item is in the list.
 pub extern fn contains[A](list: List[A], item: A) Bool
 
@@ -58,6 +64,52 @@ fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] d
     filter_from(list, f, i + 1, append(done, item))
   else
     filter_from(list, f, i + 1, done)
+  end
+end
+
+## The first item for which the function is true, if there is one.
+pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
+  for item in list do
+    if f(item) do
+      return Some(item)
+    end
+  end
+  None
+end
+
+## Whether the function is true for at least one item. It stops at the first one.
+pub fn any[A](list: List[A], f: fn(A) Bool) Bool do
+  for item in list do
+    if f(item) do
+      return true
+    end
+  end
+  false
+end
+
+## Whether the function is true for every item, which it is if there are none.
+pub fn all[A](list: List[A], f: fn(A) Bool) Bool do
+  for item in list do
+    if not f(item) do
+      return false
+    end
+  end
+  true
+end
+
+## The first items, at most so many.
+pub fn take[A](list: List[A], count: Int) List[A], do: between(list, 0, count, [])
+
+## What is left without the first items.
+pub fn drop[A](list: List[A], count: Int) List[A] do
+  between(list, if count < 0 do 0 else count end, length(list), [])
+end
+
+fn between[A](list: List[A], from: Int, to: Int, done: List[A]) List[A] do
+  if from >= to or from >= length(list) do
+    done
+  else
+    between(list, from + 1, to, append(done, list[from]))
   end
 end
 

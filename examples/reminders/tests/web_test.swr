@@ -21,8 +21,8 @@ fn look(site: Site, cookie: String) String, do: results.unwrap(strings.from_byte
 
 # The cookie of a response, as a browser sends it back.
 fn cookie_of(response: Response) String do
-  sent = lists.filter(response.headers, header -> header[0] == "set-cookie")
-  strings.split(sent[0][1], ";")[0]
+  sent = options.unwrap(lists.find(response.headers, header -> header[0] == "set-cookie"))
+  options.unwrap(lists.first(strings.split(sent[1], ";")))
 end
 
 fn new_site() Site, do: results.unwrap(site.open(":memory:"))

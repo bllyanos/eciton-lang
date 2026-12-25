@@ -293,6 +293,23 @@ fn area(Dot), do: 0
 
 With names the order does not matter, and nobody mixes up two fields of the same type.
 
+Modules can have shapes with the same name. A pattern means the one of the value it looks at, and
+can say so with the module in front. To make such a value the module is needed:
+
+```swarm
+match accounts.add(new) do               # Result[Account, SignUpError]
+  Ok(account) -> ...
+  Err(Failed(reason:)) -> ...            # the one of SignUpError
+end
+
+match sessions.start(account) do         # Result[String, Refused]
+  Ok(token) -> ...
+  Err(sessions.Failed(reason:)) -> ...   # the same, said outright
+end
+
+Err(sessions.Failed(reason: "too late"))
+```
+
 ### Tuples
 
 A loop can name the parts of a tuple, and tuples have an order: the first parts that differ

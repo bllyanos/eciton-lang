@@ -69,8 +69,8 @@ impl Checker {
                 let rest = rest.as_ref().map(|p| Box::new(self.pattern(p, whole)));
                 Pattern::List(items, rest)
             }
-            PatternKind::Shape { name, args, fields, open } => match *name {
-                "Some" | "None" | "Ok" | "Err" | "Down" => self.built_in_shape(p, t, name, args, !fields.is_empty() || *open),
+            PatternKind::Shape { module, name, args, fields, open } => match *name {
+                "Some" | "None" | "Ok" | "Err" | "Down" if module.is_none() => self.built_in_shape(p, t, name, args, !fields.is_empty() || *open),
                 _ => self.shape(p, t, name),
             },
         }
@@ -160,12 +160,38 @@ impl Checker {
         Pattern::Shape(ShapePattern { name, shape: None, ty: whole, parts })
     }
 
+    /// The value says what is meant, so shapes of other types can have the same name.
+    fn shape_for(&self, t: Ty, name: Str) -> Option<Ref<Shape>> {
+        let def = t.def().filter(|d| d.module == self.m || d.is_pub && self.imports(d.module))?;
+        let shape = def.module.shapes.borrow().get(name).copied();
+        shape.filter(|s| s.def == def)
+    }
+
+    /// `sessions.Failed` in a pattern.
+    fn shape_of(&mut self, module: Str, at: Loc, name: Str, loc: Loc) -> Result<Ref<Shape>, Expr> {
+        let found = self.m.imports.borrow().get(module).copied().or_else(|| self.library(module));
+        let Some(m) = found else { return Err(self.report(at, format!("there is no module `{module}` here"))) };
+        self.uses(m, module, at);
+        self.mark(at, module, Thing::Module(m));
+        if is_here(name) { self.offer_module(m, true) }
+        match self.shape_in(Some(m), name, loc)? {
+            Some(shape) => Ok(shape),
+            None => Err(self.missing(m, name, loc)),
+        }
+    }
+
     fn shape(&mut self, p: &syntax::Pattern, t: Ty, name: Str) -> Pattern {
-        let PatternKind::Shape { args, fields, open, .. } = &p.kind else { unreachable!() };
+        let PatternKind::Shape { module, args, fields, open, .. } = &p.kind else { unreachable!() };
         let loc = p.loc;
-        let found = self.find_shape(name, loc);
+        let found = match module {
+            Some((m, at)) => self.shape_of(m, *at, name, loc).map(Some),
+            None => match self.shape_for(t, name) {
+                Some(shape) => Ok(Some(shape)),
+                None => self.find_shape(name, loc),
+            },
+        };
         let Ok(Some(shape)) = found else {
-            if is_here(name) { self.offer_shapes(t) }
+            if module.is_none() && is_here(name) { self.offer_shapes(t) }
             if found.is_ok() {
                 self.report(loc, match t.def() {
                     Some(def) => format!("{} has no variant `{name}`", def.name),

@@ -695,13 +695,21 @@ impl Parser {
             return made(PatternKind::Text(t.string()));
         }
         if self.at_one(&["true", "false"]) { return made(PatternKind::Bool(self.next().value == "true")) }
-        let shape = |name| PatternKind::Shape { name, args: vec![], fields: vec![], open: false };
+        let shape = |name| PatternKind::Shape { module: None, name, args: vec![], fields: vec![], open: false };
         if self.eat("None") { return made(shape("None")) }
         if self.eat_word("else") { return made(PatternKind::Any) }
         if !t.is_name() { return self.expected("a pattern") }
         self.next();
         if t.value == "_" { return made(PatternKind::Any) }
-        if self.eat("(") { return self.shape_pattern(t) }
+        if !t.is_upper() && self.at(".") && self.peek(1).is_name() {
+            self.next();
+            let shape = self.next();
+            if !shape.is_upper() { return fail(shape.loc, "a pattern has the name of a shape after the module") }
+            let module = Some((t.value, t.loc));
+            if self.eat("(") { return self.shape_pattern(shape, module) }
+            return Ok(Pattern { loc: shape.loc, kind: PatternKind::Shape { module, name: shape.value, args: vec![], fields: vec![], open: false } });
+        }
+        if self.eat("(") { return self.shape_pattern(t, None) }
         made(if t.is_upper() { shape(t.value) } else { PatternKind::Bind(t.value) })
     }
 
@@ -718,7 +726,7 @@ impl Parser {
     }
 
     /// `(first, second)`, `(x: a, y:)` or `(x:, ..)`
-    fn shape_pattern(&mut self, name: Token) -> Res<Pattern> {
+    fn shape_pattern(&mut self, name: Token, module: Option<(Str, Loc)>) -> Res<Pattern> {
         let (mut args, mut fields, mut open) = (vec![], vec![], false);
         while !self.at(")") {
             if self.eat("..") {
@@ -737,7 +745,7 @@ impl Parser {
         }
         self.expect(")", "to close the pattern")?;
         if !args.is_empty() && (open || !fields.is_empty()) { return self.fail("either all parts of a pattern have a name or none") }
-        Ok(Pattern { loc: name.loc, kind: PatternKind::Shape { name: name.value, args, fields, open } })
+        Ok(Pattern { loc: name.loc, kind: PatternKind::Shape { module, name: name.value, args, fields, open } })
     }
 
     // ---- declarations

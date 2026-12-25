@@ -530,6 +530,23 @@ fn knows_annotations() {
 }
 
 /// Where it is clear what fits, nothing else is offered.
+/// Two modules have a `Failed`, so a pattern may say whose it means, and is told how.
+#[test]
+fn knows_shapes_of_modules() {
+    let code = "import hello.a\nimport hello.b\nimport io\n\nfn main() do\n  match a.go() do\n    a.Failed -> io.print(1)\n    _ -> io.print(2)\n  end\nend\n";
+    let one = "pub type One =\n  | Failed\n  | Fine\npub fn go() One, do: Failed\n";
+    let mut e = Editor::new("shapes", &[("swarm.toml", "[package]\nname = \"hello\"\n"), ("src/main.swr", code), ("src/a.swr", one), ("src/b.swr", "pub type Two =\n  | Failed\n")]);
+    e.open("src/main.swr");
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+    let to = e.at("definition", "src/main.swr", 6, 7);
+    assert!(to["uri"].as_str().unwrap().ends_with("a.swr") && to["range"]["start"]["line"] == 1, "{to}");
+    e.change("src/main.swr", &code.replace("a.Failed ->", "a. ->"));
+    let list = e.offers("src/main.swr", 6, 6);
+    assert!(list.iter().any(|l| l == "Fine"), "{list:?}");
+    e.change("src/main.swr", &code.replace("a.Failed ->", "Failed ->").replace("io.print(2)", "io.print(Failed)"));
+    assert_eq!(e.messages("src/main.swr"), ["more than one module has a `Failed`: write `a.Failed` or `b.Failed`"]);
+}
+
 #[test]
 fn offers_only_what_fits() {
     let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nserver Lamp do\n  state color: Color = Red\n  on Dim(n: Int), do: io.print(n, color)\n  on Shade() Int, do: 1\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";

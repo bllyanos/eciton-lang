@@ -1,0 +1,8 @@
+import assert
+import shapes.accounts
+import shapes.sessions
+
+test "each keeps its own" do
+  assert.equal(accounts.add(""), Err(accounts.Failed(reason: "no name")))
+  assert.equal(sessions.start(1), Err(sessions.Failed(code: 7)))
+end

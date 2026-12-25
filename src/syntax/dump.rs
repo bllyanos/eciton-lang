@@ -101,8 +101,8 @@ fn pattern(p: &Pattern) -> Value {
         PatternKind::Bytes(b) => ("PLiteral", vec![("value", json!({ "bytes": b }))]),
         PatternKind::Text(s) => ("PLiteral", vec![("value", json!(s))]),
         PatternKind::Bool(b) => return json!({ "type": "PLiteral", "loc": at(p.loc), "value": b }),
-        PatternKind::Shape { name, args, fields, open } => ("PCtor", vec![
-            ("name", json!(name)), ("args", patterns(args)), ("open", json!(open)),
+        PatternKind::Shape { module, name, args, fields, open } => ("PCtor", vec![
+            ("module", json!(module.map(|m| m.0))), ("name", json!(name)), ("args", patterns(args)), ("open", json!(open)),
             ("fields", all(fields, |(name, p)| json!({ "name": name, "pattern": pattern(p) }))),
         ]),
         PatternKind::List(items, rest) => ("PList", vec![("items", patterns(items)), ("rest", rest.as_ref().map_or(Value::Null, |p| pattern(p)))]),

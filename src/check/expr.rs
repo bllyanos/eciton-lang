@@ -602,6 +602,14 @@ impl Checker {
 
     /// Finds a shape for a pattern: here, or public in an imported module.
     pub fn find_shape(&mut self, name: Str, loc: Loc) -> Result<Option<Ref<Shape>>, Expr> {
+        let mut homes: Vec<String> = match self.m.shapes.borrow().contains_key(name) {
+            true => vec![],
+            false => self.m.imports.borrow().values()
+                .filter(|m| !m.is_library && m.shapes.borrow().get(name).is_some_and(|s| s.def.is_pub))
+                .map(|m| format!("`{}.{name}`", m.name)).collect(),
+        };
+        homes.sort();
+        if homes.len() > 1 { return Err(self.report(loc, format!("more than one module has a `{name}`: write {}", homes.join(" or ")))) }
         self.reach(name, |m| m.shapes.borrow().get(name).map(|s| (*s, s.def.is_pub)), loc)
     }
 

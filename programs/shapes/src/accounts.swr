@@ -1,0 +1,13 @@
+# Has a `Failed`, like `sessions`.
+
+pub type SignUpError =
+  | Taken
+  | Failed(reason: String)
+
+pub fn add(name: String) Result[Int, SignUpError] do
+  match name do
+    "ada" -> Err(Taken)
+    "" -> Err(Failed(reason: "no name"))
+    _ -> Ok(1)
+  end
+end

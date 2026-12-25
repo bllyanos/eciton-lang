@@ -219,6 +219,13 @@ Files end in `.swr`. Generated with PL Studio.
 | `lists.reduce(List[A], B, fn(B, A) B) -> B` | Combines all items into one value, starting with the second argument |
 | `lists.for_each(List[A], fn(A))` | Calls a function for every item |
 | `lists.enumerate(List[A]) -> List[(Int, A)]` | Pairs of a position and an item |
+| `lists.first(List[A]) -> Option[A]` | The first item, if there is one |
+| `lists.last(List[A]) -> Option[A]` | The last item, if there is one |
+| `lists.find(List[A], fn(A) Bool) -> Option[A]` | The first item for which the function is true, if there is one |
+| `lists.any(List[A], fn(A) Bool) -> Bool` | Whether the function is true for at least one item |
+| `lists.all(List[A], fn(A) Bool) -> Bool` | Whether the function is true for every item, which it is if there are none |
+| `lists.take(List[A], Int) -> List[A]` | The first items, at most so many |
+| `lists.drop(List[A], Int) -> List[A]` | What is left without the first items |
 
 ### maps
 
@@ -435,6 +442,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.
 - Fields can be given in any order.
 - A shape of a type can be made and taken apart in order, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be left out.
+- A pattern looks for the name of a shape in the type of its value. So two modules can have shapes with the same name, and no pattern has to say which one is meant. It can, with the module in front: `Err(users.NotFound)`. Making such a value takes the module if the name alone is not clear.
 - What a message carries is given and taken apart in order, like the arguments of a function.
 - A binding can take a value apart if its type has one shape. Several shapes need branches.
 - A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time.

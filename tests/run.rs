@@ -51,6 +51,8 @@ programs! {
     user_service "programs/user_service.swr" 0
     crashes "programs/crashes.swr" 0
     project "programs/project" 0
+    shapes "programs/shapes" 0
+    lists "programs/lists.swr" 0
     library "programs/library.swr" 0
     actors "programs/actors.swr" 1
     isolation "programs/isolation.swr" 0
@@ -279,8 +281,10 @@ end
 
 #[test]
 fn runs_the_tests_of_a_project() {
-    let ran = swarm(&["test", "programs/project"]);
-    assert!(ran.code == 0 && ran.out.ends_with("1 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
+    for path in ["programs/project", "programs/shapes"] {
+        let ran = swarm(&["test", path]);
+        assert!(ran.code == 0 && ran.out.ends_with("1 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
+    }
 }
 
 /// All of them, so a new one cannot be forgotten.

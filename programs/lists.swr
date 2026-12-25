@@ -1,0 +1,15 @@
+# The first, the last, and what fits.
+
+import io
+import lists
+
+fn main() do
+  all = [1, 2, 3, 4]
+  none: List[Int] = []
+  io.print(lists.first(all), lists.last(all), lists.first(none), lists.last(none))
+  io.print(lists.find(all, x -> x > 2), lists.find(all, x -> x > 9))
+  io.print(lists.any(all, x -> x > 3), lists.any(none, _ -> true), lists.all(all, x -> x > 0), lists.all(all, x -> x > 1), lists.all(none, _ -> false))
+  io.print(lists.take(all, 2), lists.take(all, 9), lists.take(all, -1), lists.drop(all, 3), lists.drop(all, 9), lists.drop(all, -1))
+  names = ["a" + "b", "c" + "d"]
+  io.print(lists.find(names, n -> n == "cd"), lists.take(names, 1), lists.drop(names, 1), names)
+end

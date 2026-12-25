@@ -312,7 +312,8 @@ pub enum PatternKind {
     Bytes(&'static [u8]),
     Bool(bool),
     /// Has args in order, or fields by name. Open means that `..` leaves out the others.
-    Shape { name: Str, args: Vec<Pattern>, fields: Vec<(Str, Pattern)>, open: bool },
+    /// A module in front says whose shape it is.
+    Shape { module: Option<(Str, Loc)>, name: Str, args: Vec<Pattern>, fields: Vec<(Str, Pattern)>, open: bool },
     List(Vec<Pattern>, Option<Box<Pattern>>),
     Tuple(Vec<Pattern>),
     /// `Circle(radius:) as shape`: a name for the whole value next to what is in it.

@@ -94,7 +94,11 @@ It uses all cores.
 - [x] `regex`: patterns that take time in proportion to the text, looked at by the compiler if they are written out, and `@validations.Pattern`
 - [x] Time zones: `time.zone("Asia/Jakarta")`, from the files of the system
 
-174 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+- [x] Packages from Git: `swarm add`, `remove`, `update` and `fetch`, with `swarm.lock`. The first one is `sworm`, an ORM in a repository of its own (`~/projects/sworm`)
+- [x] Versions: `CHANGELOG.md`, `swarm = "0.1"` in `swarm.toml`, and `ci/release.py`
+- [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
+
+183 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -122,9 +126,11 @@ To choose from:
 
 ## Later
 
-- [ ] Packages from Git repositories, with a lockfile
+- [ ] Packages from a folder beside the project, to work on both at once
 
 ## Known limits
+
+- Packages: only versions that are tags, no branches or commits. No versions like `1.0.0-beta`. A package cannot say that it does not work with a newer version of another.
 
 - One server that very many others ask at once gets slower with many threads: with 32 of them that do nothing else, 1 to 4 threads do about 2 million calls a second, and 8 threads 0.9 million. It goes to where its messages come from, and so moves between cores.
 - A start with a name or under a supervisor, a link and a crash still need the world for themselves for a moment. A program that mostly does those gains little from more cores.
@@ -179,6 +185,9 @@ To choose from:
 - **A body is `Here` or `Coming`**, and not always bytes, so nobody can take a large one that did not come yet for an empty one. The functions of `http` take both, and most routes only use `http.body_text`.
 - **A body is pulled, and not pushed.** The connection reads only when the route asks for the next piece, so whoever sends faster than it is used has to wait, by the means of TCP. `Pull` carries the number of the request, so nobody can read the body of the next one.
 - **An answer in pieces has an actor for the connection (`Stream`) and one for what makes it.** So a server like a chat can send to a `Stream` too, and a stray `Send` after the end reaches nobody. The connection goes on with a new `HttpConnection`. `cut` in `src/rt/actors.rs` ends the maker when the other side is gone.
+- **Packages are read out of Git and never checked out.** `git cat-file` gives the files, so no hook, filter or link of a stranger does anything. Git does the net and the keys, and so there is no new dependency.
+- **Two versions of a package can live in one project** if they do not fit together. The second one stands in the `packages/` of whoever needs it, and an import looks outwards from its own package.
+- **Until 1.0, the second number of swarm is the one that breaks things.** A project says `swarm = "0.1"`, and an installed version that fits takes over by itself.
 - **The HTTP server stops at the protocol.** Reading requests safely belongs into the library, as everybody gets it wrong in another way. Routes are patterns of a function. Sessions, templates and the like are for packages.
 - **What comes from outside is `Bytes`**: the body of a request or response and what a TCP connection receives. `strings.from_bytes` makes a text of it and gives a `Result`, so nothing that is no text gets lost silently. Bytes are a view, like lists: a piece costs nothing, and a text shares its memory with its bytes.
 - **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.

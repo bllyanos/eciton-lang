@@ -17,7 +17,15 @@ update it in the same change whenever something gets done, decided or found out.
 
 ## Commands
 
-The user works on the same machine, so builds and tests get 1 core and 2 GB, one at a time:
+Before a release, or whenever it should be sure. Nothing starts it but you:
+
+```sh
+ci/run.py                 # every check: warnings, tests, docs, style, examples, a minute of stress
+ci/run.py --commit        # the same for the last commit, without what is not committed
+ci/release.py 0.2.0       # a version, from what stands in CHANGELOG.md under `## Unreleased`
+```
+
+If the user needs the machine for something else, builds and tests get 1 core and 2 GB, one at a time:
 
 ```sh
 lim() { systemd-run --user --scope --quiet -p CPUQuota=100% -p MemoryMax=2G -p MemorySwapMax=0 nice -n 10 taskset -c 0 "$@"; }
@@ -40,6 +48,9 @@ Always use `--release`, for tests too.
 | Path | What it does |
 | --- | --- |
 | `src/main.rs` | the command line, and finding projects |
+| `src/packages.rs` | packages from Git: `swarm.toml`, `swarm.lock`, which versions, and `packages/` |
+| `src/release.rs` | which swarm this is, and which one a project needs |
+| `ci/` | all checks, and making a version |
 | `src/syntax/` | text to tree |
 | `src/syntax/format.rs` | the formatter: spaces, indentation, empty lines, order of imports |
 | `src/check/` | modules, types, exhaustive matches. `builtins.rs` knows what is odd about the library |
@@ -92,4 +103,5 @@ Always use `--release`, for tests too.
 - Values have no methods, and the main style is `|>`. Examples, docs and tests are written that way.
 - A change to what programs print means new files in `tests/expected`. Look at the difference before accepting it.
 - What changes in the language or the library changes in `docs/` too, in the same commit. `swarm docs --check .` says which code there is wrong now, and a test runs it. `docs/reference/comments.md` says how code is marked: `# => 3`, `# error: ...`, and `#| ` for lines nobody sees.
+- What somebody who uses swarm notices goes into `CHANGELOG.md` under `## Unreleased`, in the same commit.
 - Every mistake that gets fixed gets a test: `src/check/tests.rs` for messages, `tests/run.rs` for behaviour.

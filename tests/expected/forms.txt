@@ -1,0 +1,14 @@
+Order { name: "Ada Löw", count: 3, price: 2.50, is_gift: true, note: Some("a&b=c"), colors: ["red", "blue"] }
+wrong: count - expected a whole number, got "007"
+Order { name: "12", count: 4, price: 1.5, is_gift: false, note: None, colors: [] }
+wrong: count - expected a whole number, got "many"
+wrong: name - is missing
+wrong: count - is missing
+wrong:  - this is no form as browsers send it
+a%20b%2F%C3%B6%26%3D~
+[("set-cookie", "who=Ada%3B%20L%C3%B6w%3D1; Path=/; Max-Age=90; Secure; HttpOnly; SameSite=Lax")]
+[("set-cookie", "a=; Path=/x; SameSite=Lax")]
+[("set-cookie", "who=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax")]
+Some("Ada; Löw=1") Some("c=d") Some("100%") 3
+0
+--- errors

@@ -8,7 +8,7 @@
 #     email: String
 #   end
 #
-# By themselves they are only notes. `validations.json` and `validations.check` look at them,
+# By themselves they are only notes. `validations.json`, `validations.form` and `validations.check` look at them,
 # and find everything that is wrong, not only the first thing. A rule stands before a field or
 # before a `newtype`, and then it holds wherever that type does. In an `Option` it only counts
 # if there is something.
@@ -40,6 +40,7 @@ pub struct Problem do
 end
 
 extern fn read[A](text: String) Result[A, List[Problem]]
+extern fn read_form[A](text: String) Result[A, List[Problem]]
 extern fn keys[A](value: A) List[String]
 extern fn broken[A](value: A, limits: Map[String, Int], is_json: Bool) List[Problem]
 
@@ -51,6 +52,15 @@ pub fn json[A](text: String) Result[A, List[Problem]], do: checked(read(text)?, 
 ## an actor. It is asked once for every key. Without a number the rule counts as broken.
 pub fn json[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]] do
   checked(read(text)?, look, true)
+end
+
+## The same for the body of an HTML form. A field that was left empty is `None` in an `Option`, a
+## box is a `Bool`, and a `List` has all fields with its name.
+pub fn form[A](text: String) Result[A, List[Problem]], do: checked(read_form(text)?, _ -> None, false)
+
+## The same for rules with a `Config`.
+pub fn form[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]] do
+  checked(read_form(text)?, look, false)
 end
 
 ## Checks the rules of a value that is there already, and gives it back.

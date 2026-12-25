@@ -128,6 +128,21 @@ fn path_of(s: &str) -> Res<Vec<String>> {
     Ok(parts)
 }
 
+/// What a browser sends for a form, with every field in its place.
+pub fn form(s: &str) -> Result<Vec<(String, String)>, String> {
+    query_of(s).map_err(|_| "this is no form as browsers send it".into())
+}
+
+/// Text as it can stand in any part of an address, or in a cookie.
+pub fn encoded(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// The way back. What nobody encoded stays as it is.
+pub fn plain(s: &str) -> String {
+    decoded(s, false).unwrap_or_else(|_| s.into())
+}
+
 fn query_of(s: &str) -> Res<Vec<(String, String)>> {
     s.split('&').filter(|p| !p.is_empty()).map(|p| {
         let (name, value) = p.split_once('=').unwrap_or((p, ""));

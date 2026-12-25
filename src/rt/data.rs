@@ -406,6 +406,27 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
     }
 }
 
+/// The fields of a form as data for a type. What was left empty is missing where that is
+/// possible, and a box that is not checked is not sent at all.
+pub fn of_form(sent: Vec<(String, String)>, t: usize) -> Data<'static> {
+    let mut left = sent;
+    let mut all = vec![];
+    for (name, of) in shapes(base(t)).first().map_or(&[][..], |s| &s.fields) {
+        let mine: Vec<String> = left.extract_if(.., |e| e.0 == *name).map(|e| e.1).collect();
+        let text = |s: String| Data::Text(s.into());
+        let value = match (&ty(base(*of)).form, mine.last()) {
+            (Form::List(_), _) => Data::List(mine.into_iter().map(text).collect()),
+            (Form::Bool, last) => Data::Bool(last.is_some_and(|s| s != "false")),
+            (Form::Shapes { name, .. }, Some(s)) if name == "Option" && s.is_empty() => continue,
+            (_, Some(s)) => text(s.clone()),
+            (_, None) => continue,
+        };
+        all.push((Cow::Owned(name.clone()), value));
+    }
+    all.extend(left.into_iter().map(|(name, s)| (name.into(), Data::Text(s.into()))));
+    Data::Map(all)
+}
+
 fn is_whole(digits: &str) -> bool {
     !digits.contains(['.', 'e', 'E'])
 }

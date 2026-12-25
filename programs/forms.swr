@@ -1,0 +1,49 @@
+# HTML forms right into a type, and cookies.
+
+import http
+import io
+import maps
+import options
+import strings
+import validations
+
+struct Order do
+  @validations.Min(Fixed(2))
+  name: String
+  count: Int
+  price: Decimal = Decimal("1.5")
+  is_gift: Bool
+  note: Option[String]
+  colors: List[String]
+end
+
+fn read(text: String) do
+  order: Result[Order, List[Problem]] = validations.form(text)
+  match order do
+    Ok(order) -> io.print(order)
+    Err(problems) -> for one in problems do io.print("wrong:", one.path, "-", one.message) end
+  end
+end
+
+fn request(cookie: String) Request do
+  http.Request(method: "GET", path: [], query: {}, headers: {"cookie": cookie}, body: b"", peer: "")
+end
+
+fn main() do
+  read("name=Ada+L%C3%B6w&count=3&price=2.50&is_gift=on&note=a%26b%3Dc&colors=red&colors=blue")
+  read("name=12&count=007&note=")
+  read("name=12&count=3&is_gift=false&count=4")
+  read("name=A&count=many&color=red")
+  read("")
+  read("name=%zz")
+
+  io.print(http.encode("a b/ö&=~"))
+  cookie = http.Cookie(name: "who", value: "Ada; Löw=1", lifetime: Some(90_000))
+  io.print(http.with_cookie(http.status(204), cookie).headers)
+  open = http.Cookie(name: "a", value: "", path: "/x", is_secure: false, is_readable: true)
+  io.print(http.with_cookie(http.status(204), open).headers)
+  io.print(http.without_cookie(http.status(204), "who").headers)
+  found = http.cookies(request("who=Ada%3B%20L%C3%B6w%3D1; b=c=d;odd; e=100%"))
+  io.print(maps.get(found, "who"), maps.get(found, "b"), maps.get(found, "e"), maps.length(found))
+  io.print(maps.length(http.cookies(http.Request(method: "GET", path: [], query: {}, headers: {}, body: b"", peer: ""))))
+end

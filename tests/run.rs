@@ -81,6 +81,7 @@ programs! {
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0
     validations "programs/validations.swr" 0
+    forms "programs/forms.swr" 0
     reflection "programs/reflection.swr" 0
     args "programs/args.swr" 0
     open_files "programs/open_files.swr" 0

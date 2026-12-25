@@ -710,6 +710,18 @@ library! {
         set(w, 0, v);
         w
     }
+    "validations_read_form" (s, _, _, r, _) {
+        let all = &shapes(r as usize);
+        let t = all[0].fields[0].1;
+        let read = match http::form(text::str(s)) {
+            Ok(fields) => data::fit_or_all(&data::of_form(fields, t), t, data::TEXTS),
+            Err(why) => Err(vec![(String::new(), why)]),
+        };
+        let (tag, v) = match read { Ok(w) => (0, w), Err(e) => (1, problems(&e, all[1].fields[0].1)) };
+        let w = make(1, r, tag);
+        set(w, 0, v);
+        w
+    }
     "validations_keys" (_, _, _, r, t) { list::make(r as usize, &rules::keys(t as usize).iter().map(|k| text::make(k)).collect::<Vec<_>>()) }
     "validations_broken" (v, limits, is_json, r, t) {
         let limit = |key: &str| map::entries(limits).find(|(k, _)| text::str(*k) == key).map(|e| e.1);
@@ -777,6 +789,8 @@ library! {
             w
         }), r)
     }
+    "http_encode" (s, _, _, _, _) { text::make(&http::encoded(text::str(s))) }
+    "http_decode" (s, _, _, _, _) { text::make(&http::plain(text::str(s))) }
     "http_phrase" (status, _, _, _, _) { text::make(u16::try_from(status).map_or("", http::phrase)) }
     "http_begin" (fd, _, _, _, _) { actors::begin_http(fd as i32); 0 }
     "http_read" (fd, _, _, r, _) {

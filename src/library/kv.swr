@@ -80,6 +80,16 @@ end
 ## between reading and writing: `kv.update(visits, page, n -> options.unwrap_or(n, 0) + 1)`. How
 ## long it stays there does not change.
 pub fn update[K, V](store: Store[K, V], key: K, change: fn(Option[V]) V) Result[V, String] do
+  changed(store, key, change, (here, new) -> put(here, key, new))
+end
+
+## The same, and a value that was not there yet is gone after so many milliseconds. So this counts
+## how often something happened in a while: `kv.update_for(tries, name, 60_000, n -> options.unwrap_or(n, 0) + 1)`.
+pub fn update_for[K, V](store: Store[K, V], key: K, milliseconds: Int, change: fn(Option[V]) V) Result[V, String] do
+  changed(store, key, change, (here, new) -> put_for(here, key, new, milliseconds))
+end
+
+fn changed[K, V](store: Store[K, V], key: K, change: fn(Option[V]) V, add: fn(Store[K, V], V) Result[Void, String]) Result[V, String] do
   sqlite.transaction(store.db, tx -> do
     here = within(store, tx)
     old = get(here, key)?
@@ -90,7 +100,7 @@ pub fn update[K, V](store: Store[K, V], key: K, change: fn(Option[V]) V) Result[
         Ok(new)
       end
       None -> do
-        put(here, key, new)?
+        add(here, new)?
         Ok(new)
       end
     end

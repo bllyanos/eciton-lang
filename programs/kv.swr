@@ -62,6 +62,12 @@ fn sessions(db: Address[Database]) Result[Void, String] do
   io.print(kv.get(sessions, "a")?, kv.length(sessions)?)
   time.sleep(40)
   io.print(kv.get(sessions, "a")?, kv.length(sessions)?)
+  # How often in a while: the first one says when it is over.
+  tries: Store[String, Int] = kv.store(db, "tries")?
+  again = () -> kv.update_for(tries, "ada", 60, n -> options.unwrap_or(n, 0) + 1)
+  io.print(again()?, again()?)
+  time.sleep(80)
+  io.print(again()?)
   Ok()
 end
 

@@ -83,6 +83,49 @@ pub fn status(code: Int) Response, do: Response(status: code, body: strings.byte
 ## Sends the browser to another address.
 pub fn redirect(to: String) Response, do: Response(status: 303, headers: [("location", to)])
 
+## What a browser keeps, and sends along with every request. Without a `lifetime`, in milliseconds,
+## it is gone when the browser closes. It is only sent over TLS, or to the same computer, and no
+## script can read it, unless this says otherwise. Other sites cannot send it with a form.
+pub struct Cookie do
+  name: String
+  value: String
+  lifetime: Option[Int] = None
+  path: String = "/"
+  is_secure: Bool = true
+  is_readable: Bool = false
+end
+
+extern fn decode(text: String) String
+
+## Text as it can stand in any part of an address: `"/search?q=" + http.encode(words)`.
+pub extern fn encode(text: String) String
+
+## The cookies that came with a request.
+pub fn cookies(request: Request) Map[String, String] do
+  sent = options.unwrap_or(maps.get(request.headers, "cookie"), "")
+  strings.split(sent, ";") |> lists.reduce({}, (found, one) -> match strings.split(strings.trim(one), "=") do
+    [name | [first | more]] -> maps.put(found, name, decode(lists.join([first] + more, "=")))
+    _ -> found
+  end)
+end
+
+## The same response with a cookie to keep: `http.redirect("/") |> http.with_cookie(cookie)`.
+pub fn with_cookie(response: Response, cookie: Cookie) Response do
+  age = match cookie.lifetime do
+    Some(ms) -> "; Max-Age=#{ms / 1000}"
+    None -> ""
+  end
+  secure = if cookie.is_secure do "; Secure" else "" end
+  hidden = if cookie.is_readable do "" else "; HttpOnly" end
+  line = "#{encode(cookie.name)}=#{encode(cookie.value)}; Path=#{cookie.path}#{age}#{secure}#{hidden}; SameSite=Lax"
+  response with (headers: lists.append(response.headers, ("set-cookie", line)))
+end
+
+## The same response, and the browser forgets a cookie.
+pub fn without_cookie(response: Response, name: String) Response do
+  with_cookie(response, Cookie(name:, value: "", lifetime: Some(0)))
+end
+
 ## Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the
 ## server that gets them. A browser lets every page in the world connect, cookies
 ## included: where that matters, look at `origin` in the headers of the request first.

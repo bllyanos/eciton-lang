@@ -39,12 +39,12 @@ macro_rules! programs {
 }
 
 programs! {
-    values "examples/values.swr" 0
-    data_types "examples/data_types.swr" 0
-    control_flow "examples/control_flow.swr" 0
-    user_service "examples/user_service.swr" 0
-    crashes "examples/crashes.swr" 0
-    project "examples/project" 0
+    values "programs/values.swr" 0
+    data_types "programs/data_types.swr" 0
+    control_flow "programs/control_flow.swr" 0
+    user_service "programs/user_service.swr" 0
+    crashes "programs/crashes.swr" 0
+    project "programs/project" 0
     library "programs/library.swr" 0
     actors "programs/actors.swr" 1
     isolation "programs/isolation.swr" 0
@@ -65,10 +65,10 @@ programs! {
     inspect "programs/inspect.swr" 0
     bytes "programs/bytes.swr" 0
     patterns "programs/patterns.swr" 0
-    anagram "examples/anagram.swr" 0
-    accounts "examples/accounts.swr" 0
-    errors "examples/errors.swr" 0
-    json_data "examples/json_data.swr" 0
+    anagram "programs/anagram.swr" 0
+    accounts "programs/accounts.swr" 0
+    errors "programs/errors.swr" 0
+    json_data "programs/json_data.swr" 0
     tcp "programs/tcp.swr" 0
     http "programs/http.swr" 0
     system "programs/system.swr" 3
@@ -123,12 +123,25 @@ end
 
 #[test]
 fn runs_the_tests_of_a_project() {
-    let ran = swarm(&["test", "examples/project"]);
+    let ran = swarm(&["test", "programs/project"]);
     assert!(ran.code == 0 && ran.out.ends_with("1 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
-    let ran = swarm(&["test", "examples/users_api"]);
-    assert!(ran.code == 0 && ran.out.ends_with("5 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
-    let ran = swarm(&["check", "examples/users_api"]);
-    assert!(ran.code == 0, "{}{}", ran.out, ran.err);
+}
+
+/// All of them, so a new one cannot be forgotten.
+#[test]
+fn runs_the_tests_of_the_examples() {
+    let mut seen = 0;
+    for folder in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples")).unwrap() {
+        let path = format!("examples/{}", folder.unwrap().file_name().into_string().unwrap());
+        let ran = swarm(&["test", &path]);
+        assert!(ran.code == 0 && ran.out.ends_with(" passed, 0 failed\n") && !ran.out.ends_with("\n0 passed, 0 failed\n"), "{path}: {}{}", ran.out, ran.err);
+        let ran = swarm(&["check", &path]);
+        assert!(ran.code == 0 && ran.out.is_empty() && ran.err.is_empty(), "{path}: {}{}", ran.out, ran.err);
+        seen += 1;
+    }
+    assert!(seen >= 5);
+    let ran = swarm(&["run", "examples/log_report", "examples/log_report/samples/a.log", "examples/log_report/samples/b.log"]);
+    assert!(ran.code == 0 && ran.out.starts_with("100 requests, "), "{}{}", ran.out, ran.err);
 }
 
 #[test]

@@ -1,0 +1,36 @@
+# One line of a log, taken apart:
+# 127.0.0.1 - - [24/Dec/2026:07:27:35 +0000] "GET /cart?id=7 HTTP/1.1" 200 512 "-" "curl/8"
+
+import lists
+import options
+import strings
+
+pub struct Entry do
+  visitor: String
+  method: String
+  path: String
+  status: Int
+  size: Int
+end
+
+## None if the line is something else.
+pub fn parse(line: String) Option[Entry] do
+  match strings.split(line, "\"") do
+    [start, request, answer | _] -> do
+      visitor = lists.get(strings.split(start, " "), 0)?
+      status, size = numbers(strings.split(strings.trim(answer), " "))?
+      match strings.split(request, " ") do
+        [method, target, _] -> Some(Entry(visitor:, method:, path: without_query(target), status:, size:))
+        _ -> None
+      end
+    end
+    _ -> None
+  end
+end
+
+# An answer without a body has `-` for its size.
+fn numbers(words: List[String]) Option[(Int, Int)]
+fn numbers([status, size | _]), do: Some((strings.parse_int(status)?, options.unwrap_or(strings.parse_int(size), 0)))
+fn numbers(_), do: None
+
+fn without_query(target: String) String, do: strings.split(target, "?")[0]

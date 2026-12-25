@@ -1,0 +1,48 @@
+# What many lines come to. Two summaries make one, so it does not matter who counted what.
+
+import lists
+import log_report.entry
+import maps
+import options
+
+pub struct Summary do
+  requests: Int = 0
+  skipped: Int = 0
+  bytes: Int = 0
+  statuses: Map[Int, Int] = {}
+  pages: Map[String, Int] = {}
+  visitors: Map[String, Int] = {}
+end
+
+pub fn empty() Summary, do: Summary()
+
+pub fn add(summary: Summary, entry: Option[Entry]) Summary
+pub fn add(summary, None), do: summary with (skipped: summary.skipped + 1)
+pub fn add(summary, Some(entry)) do
+  summary with (
+    requests: summary.requests + 1,
+    bytes: summary.bytes + entry.size,
+    statuses: count(summary.statuses, entry.status, 1),
+    pages: count(summary.pages, entry.path, 1),
+    visitors: count(summary.visitors, entry.visitor, 1),
+  )
+end
+
+pub fn merge(one: Summary, other: Summary) Summary do
+  Summary(
+    requests: one.requests + other.requests,
+    skipped: one.skipped + other.skipped,
+    bytes: one.bytes + other.bytes,
+    statuses: both(one.statuses, other.statuses),
+    pages: both(one.pages, other.pages),
+    visitors: both(one.visitors, other.visitors),
+  )
+end
+
+fn both[K](one: Map[K, Int], other: Map[K, Int]) Map[K, Int] do
+  maps.keys(other) |> lists.reduce(one, (sum, key) -> count(sum, key, other[key]))
+end
+
+fn count[K](counts: Map[K, Int], key: K, more: Int) Map[K, Int] do
+  maps.put(counts, key, options.unwrap_or(maps.get(counts, key), 0) + more)
+end

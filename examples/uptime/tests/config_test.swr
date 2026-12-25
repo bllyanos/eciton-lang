@@ -1,0 +1,17 @@
+import assert
+import lists
+import results
+import strings
+import uptime.config
+
+test "reads sites, with a time if there is none" do
+  sites = results.unwrap(config.parse("sites:\n  - {name: a, url: 'http://a'}\n  - {name: b, url: 'http://b', every: 5}"))
+  assert.equal(lists.map(sites, site -> site.every), [60, 5])
+end
+
+test "says what is wrong" do
+  wrong = results.unwrap_err(config.parse("sites:\n  - {name: a, url: nowhere}"))
+  assert.is_true(strings.starts_with(wrong, "sites[0].url"))
+  twice = results.unwrap_err(config.parse("sites:\n  - {name: a, url: 'http://a'}\n  - {name: a, url: 'http://b'}"))
+  assert.equal(twice, "there are two sites with the name a")
+end

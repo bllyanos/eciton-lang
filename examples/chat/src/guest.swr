@@ -1,0 +1,30 @@
+# One server for each window that is open. It ends together with its WebSocket, and the room
+# notices that.
+
+import chat.messages
+import chat.room
+import http
+import json
+
+## What goes to the browser.
+type Event =
+  | Said(message: Message)
+  | Refused(reason: String)
+
+pub server Guest(socket: Address[WebSocket], name: String, room: Address[Room]) do
+  state is_in: Bool = enter(room, self, name)
+
+  on Received(text: String) do
+    match messages.clean(text) do
+      Ok(text) -> cast Say(name, text) on room
+      Err(reason) -> cast Send(json.write(Refused(reason:))) on socket
+    end
+  end
+
+  on Hear(message: Message), do: cast Send(json.write(Said(message:))) on socket
+end
+
+fn enter(room: Address[Room], me: Address[Guest], name: String) Bool do
+  cast Join(me, name) on room
+  true
+end

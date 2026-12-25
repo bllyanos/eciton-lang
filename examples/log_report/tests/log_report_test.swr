@@ -1,0 +1,28 @@
+import assert
+import lists
+import log_report.entry
+import log_report.report
+import log_report.summary
+
+GOOD = "10.0.0.1 - - [24/Dec/2026:07:27:35 +0000] \"GET /cart?id=7 HTTP/1.1\" 200 512 \"-\" \"curl/8\""
+BAD = "10.0.0.2 - - [24/Dec/2026:07:27:36 +0000] \"POST /cart HTTP/1.1\" 500 - \"-\" \"curl/8\""
+
+test "takes a line apart" do
+  assert.equal(entry.parse(GOOD), Some(entry.Entry(visitor: "10.0.0.1", method: "GET", path: "/cart", status: 200, size: 512)))
+  assert.equal(entry.parse("hello"), None)
+  assert.equal(entry.parse(""), None)
+end
+
+test "it does not matter who counts what" do
+  lines = [GOOD, BAD, "hello", GOOD]
+  count = some -> lists.reduce(some, summary.empty(), (sum, line) -> summary.add(sum, entry.parse(line)))
+  assert.equal(count(lines), summary.merge(count([GOOD, BAD]), count(["hello", GOOD])))
+end
+
+test "the report has the most first" do
+  sum = [GOOD, BAD, GOOD, "hello"] |> lists.reduce(summary.empty(), (sum, line) -> summary.add(sum, entry.parse(line)))
+  found = report.build(sum, 1)
+  assert.equal(found.visitors, [report.Line(name: "10.0.0.1", count: 2)])
+  assert.equal(found.pages, [report.Line(name: "/cart", count: 3)])
+  assert.equal((found.requests, found.skipped, found.broken), (3, 1, 33))
+end

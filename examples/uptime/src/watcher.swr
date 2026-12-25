@@ -1,0 +1,55 @@
+# One server for each site. A process of its own does the looking, so whoever asks for the
+# record never waits for a slow site.
+
+import http
+import io
+import tasks
+import time
+import uptime.config
+import uptime.health
+
+registry watchers: Watcher
+
+PATIENCE = 10_000
+
+## `look` gives the status of a page. In a test it is a function that asks nobody.
+pub server Watcher(site: Site, look: fn(String) Int) do
+  state record: Record = begin(self, site)
+
+  on Look(), do: spawn examine(self, site.url, look)
+
+  on Found(health: Health) do
+    updated = health_after(record, health)
+    cast Look on self after site.every * 1000
+    next with (record: updated)
+  end
+
+  on Report() Record, do: record
+end
+
+pub fn fetch(url: String) Int, do: http.get(url).status
+
+fn begin(me: Address[Watcher], site: Site) Record do
+  cast Look on me
+  health.first(site.name, site.url, time.now())
+end
+
+fn health_after(record: Record, found: Health) Record do
+  updated = health.update(record, found, time.now())
+  match health.news(record, updated) do
+    Some(line) -> io.print(time.to_iso(time.now()), line)
+    None -> None
+  end
+  updated
+end
+
+# A page that cannot be fetched is a crash, and in a task that is only an `Err`.
+fn examine(watcher: Address[Watcher], url: String, look: fn(String) Int) do
+  start = time.ticks()
+  found = match tasks.await(tasks.async(() -> look(url)), PATIENCE) do
+    Ok(status) when status < 400 -> Works(time.ticks() - start)
+    Ok(status) -> Broken("status #{status}")
+    Err(reason) -> Broken(reason)
+  end
+  cast Found(found) on watcher
+end

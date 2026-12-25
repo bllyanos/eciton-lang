@@ -1,0 +1,30 @@
+# Reads the files, line by line, so a large one takes no more memory than a small one.
+
+import files
+import lists
+import log_report.entry
+import log_report.summary
+import results
+import tasks
+
+pub fn read_all(paths: List[String]) Result[Summary, String] do
+  found = tasks.map(paths, read)?
+  add_up(found, summary.empty())
+end
+
+fn add_up(found: List[Result[Summary, String]], sum: Summary) Result[Summary, String]
+fn add_up([], sum), do: Ok(sum)
+fn add_up([one | rest], sum), do: add_up(rest, summary.merge(sum, one?))
+
+fn read(path: String) Result[Summary, String] do
+  file = files.open(path) |> results.map_err(reason -> "#{path}: #{reason}")?
+  defer files.close(file)
+  Ok(read_lines(file, summary.empty()))
+end
+
+fn read_lines(file: File, sum: Summary) Summary do
+  match files.read_line(file) do
+    Some(line) -> read_lines(file, summary.add(sum, entry.parse(line)))
+    None -> sum
+  end
+end

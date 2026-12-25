@@ -1,0 +1,40 @@
+# Which sites to look at, from a file in YAML.
+
+import files
+import lists
+import results
+import validations
+import yaml
+
+pub struct Site do
+  @validations.Min(Fixed(1))
+  name: String
+  @validations.Url
+  url: String
+  ## Seconds from one look to the next.
+  @validations.Min(Fixed(5))
+  every: Int = 60
+end
+
+struct Config do
+  @validations.Min(Fixed(1))
+  sites: List[Site]
+end
+
+pub fn read(path: String) Result[List[Site], String] do
+  parse(files.read(path)?) |> results.map_err(problem -> "#{path}: #{problem}")
+end
+
+pub fn parse(text: String) Result[List[Site], String] do
+  config: Config = yaml.read(text)?
+  config = validations.check(config) |> results.map_err(describe)?
+  names = lists.map(config.sites, site -> site.name)
+  match names |> lists.filter(name -> lists.length(lists.filter(names, other -> other == name)) > 1) do
+    [] -> Ok(config.sites)
+    [name | _] -> Err("there are two sites with the name #{name}")
+  end
+end
+
+fn describe(problems: List[Problem]) String do
+  problems |> lists.map(problem -> "#{problem.path}: #{problem.message}") |> lists.join(", ")
+end

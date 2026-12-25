@@ -5,7 +5,7 @@ a runtime in Rust that gives every actor a stack of its own.
 
 ```sh
 cargo build --release
-cd ../.. && cargo run --release -- parse --json examples/crashes.swr | experiments/cranelift/target/release/swarm-cranelift --time
+cd ../.. && cargo run --release -- parse --json programs/crashes.swr | experiments/cranelift/target/release/swarm-cranelift --time
 ```
 
 `--ir` shows the code Cranelift gets. `programs/` has what was tried.

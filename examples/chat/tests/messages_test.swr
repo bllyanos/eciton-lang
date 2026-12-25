@@ -1,0 +1,14 @@
+import assert
+import chat.messages
+import results
+
+test "takes spaces away, and refuses what has nothing in it" do
+  assert.equal(messages.clean("  hello "), Ok("hello"))
+  assert.is_true(results.is_err(messages.clean("   ")))
+end
+
+test "names have an end" do
+  assert.is_true(messages.is_name("ada"))
+  assert.is_true(not messages.is_name(""))
+  assert.is_true(not messages.is_name("a name that is much too long for a room"))
+end

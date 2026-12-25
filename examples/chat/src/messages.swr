@@ -1,0 +1,30 @@
+# What a message is, and which ones are fine.
+
+import strings
+
+## Something that somebody said, or that happened in the room: then there is no author.
+pub struct Message do
+  author: Option[String]
+  text: String
+  at: Int
+end
+
+LONGEST = 1000
+
+## The text as it goes to the others, or why it does not.
+pub fn clean(text: String) Result[String, String] do
+  text = strings.trim(text)
+  if strings.is_empty(text) do
+    Err("there is nothing in it")
+  elsif strings.length(text) > LONGEST do
+    Err("it is longer than #{LONGEST} letters")
+  else
+    Ok(text)
+  end
+end
+
+## Names of people and of rooms.
+pub fn is_name(text: String) Bool do
+  length = strings.length(text)
+  length >= 1 and length <= 30 and strings.trim(text) == text
+end

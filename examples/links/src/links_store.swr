@@ -1,0 +1,70 @@
+# Links in the database, and in a table for those who are sent on: that happens far more often
+# than anything else, and needs neither SQL nor a message.
+
+import links.links
+import maps
+import sqlite
+import tables
+import time
+
+pub struct Store do
+  db: Address[Database]
+  urls: Table[String, String]
+end
+
+pub type AddError =
+  | CodeTaken
+  | Failed(reason: String)
+
+TABLE = """
+  create table if not exists links (
+    code text primary key,
+    url text not null,
+    clicks integer not null default 0,
+    created integer not null
+  )
+"""
+
+pub fn open(path: String) Result[Store, String] do
+  db = sqlite.open(path)?
+  call Run(TABLE) on db?
+  known: List[(String, String)] = call Query("select code, url from links") on db?
+  urls: Table[String, String] = tables.new()
+  for link in known do
+    code, url = link
+    tables.put(urls, code, url)
+  end
+  Ok(Store(db:, urls:))
+end
+
+pub fn add(store: Store, code: String, url: String) Result[Link, AddError] do
+  added: Result[Option[Link], String] = call First("""
+    insert into links (code, url, created) values (?, ?, ?)
+    on conflict (code) do nothing
+    returning *
+  """, (code, url, time.now())) on store.db
+  match added do
+    Ok(Some(link)) -> do
+      tables.put(store.urls, code, url)
+      Ok(link)
+    end
+    Ok(None) -> Err(CodeTaken)
+    Err(reason) -> Err(Failed(reason:))
+  end
+end
+
+pub fn all(store: Store) Result[List[Link], String] do
+  call Query("select * from links order by clicks desc, code") on store.db
+end
+
+pub fn url_of(store: Store, code: String) Option[String], do: tables.get(store.urls, code)
+
+## All of them count, or none. Gives how many links that were.
+pub fn add_clicks(store: Store, clicks: Map[String, Int]) Result[Int, String] do
+  sqlite.transaction(store.db, tx -> do
+    for code, count in clicks do
+      call Run("update links set clicks = clicks + ? where code = ?", (count, code)) on tx?
+    end
+    Ok(maps.length(clicks))
+  end)
+end

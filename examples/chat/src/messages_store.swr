@@ -1,0 +1,34 @@
+# Messages in the database, so a room still knows them after a restart.
+
+import chat.messages
+import lists
+import sqlite
+
+TABLE = """
+  create table if not exists messages (
+    id integer primary key,
+    room text not null,
+    author text,
+    text text not null,
+    at integer not null
+  )
+"""
+
+INDEX = "create index if not exists messages_by_room on messages (room, id)"
+
+pub fn open(path: String) Result[Address[Database], String] do
+  db = sqlite.open(path)?
+  call Run(TABLE) on db?
+  call Run(INDEX) on db?
+  Ok(db)
+end
+
+pub fn add(db: Address[Database], room: String, message: Message) Result[Int, String] do
+  call Run("insert into messages (room, author, text, at) values (?, ?, ?, ?)", (room, message.author, message.text, message.at)) on db
+end
+
+## The last ones of a room, the oldest of them first.
+pub fn latest(db: Address[Database], room: String, count: Int) Result[List[Message], String] do
+  found: List[Message] = call Query("select author, text, at from messages where room = ? order by id desc limit ?", (room, count)) on db?
+  Ok(lists.reverse(found))
+end

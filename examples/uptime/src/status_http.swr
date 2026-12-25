@@ -1,0 +1,52 @@
+# How all sites are: a page for people at `/`, and JSON for other programs at `/status`.
+
+import http
+import lists
+import time
+import uptime.health
+import uptime.watcher
+
+pub fn route(request: Request, names: List[String]) Response
+pub fn route(Request(method: "GET", path: [], ..), names), do: http.html(page(records(names)))
+pub fn route(Request(method: "GET", path: ["status"], ..), names), do: http.json(records(names))
+pub fn route(_, _), do: http.status(404)
+
+fn records(names: List[String]) List[Record] do
+  names |> lists.map(name -> call Report on watchers(name))
+end
+
+pub fn page(records: List[Record]) String do
+  """
+  <!doctype html>
+  <meta charset="utf-8">
+  <meta http-equiv="refresh" content="10">
+  <title>Uptime</title>
+  <style>
+    body { font: 16px/1.5 system-ui; max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: .4rem .8rem .4rem 0; border-bottom: 1px solid #ddd; }
+  </style>
+  <h1>Uptime</h1>
+  <table>
+  <tr><th>Site<th>Now<th>Since (UTC)<th>Uptime</tr>
+  #{records |> lists.map(row) |> lists.join("\n")}
+  </table>
+  """
+end
+
+fn row(record: Record) String do
+  name = "<a href=\"#{http.escape(record.url)}\">#{http.escape(record.name)}</a>"
+  "<tr><td>#{name}<td>#{http.escape(describe(record.health))}<td>#{time.to_iso(record.since)}<td>#{percent(record)}</tr>"
+end
+
+fn describe(health: Health) String
+fn describe(Unknown), do: "not looked at yet"
+fn describe(Works(took)), do: "✓ works, #{took} ms"
+fn describe(Broken(reason)), do: "✗ down: #{reason}"
+
+fn percent(record: Record) String do
+  match health.uptime(record) do
+    Some(number) -> "#{number} %"
+    None -> "–"
+  end
+end

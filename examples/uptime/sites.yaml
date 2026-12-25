@@ -1,0 +1,11 @@
+# swarm run examples/uptime examples/uptime/sites.yaml
+sites:
+  - name: example
+    url: https://example.com/
+    every: 30
+  - name: this page
+    url: http://localhost:8080/status
+    every: 10
+  - name: nobody there
+    url: http://localhost:9/
+    every: 10

@@ -141,6 +141,7 @@ To choose from:
 - **What comes from outside is `Bytes`**: the body of a request or response and what a TCP connection receives. `strings.from_bytes` makes a text of it and gives a `Result`, so nothing that is no text gets lost silently. Bytes are a view, like lists: a piece costs nothing, and a text shares its memory with its bytes.
 - **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **The color of swarm is sage green** (`#64906c`, on dark `#a3c4a4`). In charts Go has its own light blue, Elixir purple and Rust orange.
+- **`examples/` holds whole projects only**, each like a real program and with tests. What shows or tries out one thing goes to `programs/`. A test runs those of every example.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.
 

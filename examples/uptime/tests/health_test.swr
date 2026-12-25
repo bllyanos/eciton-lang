@@ -1,0 +1,21 @@
+import assert
+import uptime.health
+
+fn new() Record, do: health.first("shop", "http://shop", 100)
+
+test "says when a site goes down and when it is back, once" do
+  down = health.update(new(), Broken("status 500"), 200)
+  still = health.update(down, Broken("status 502"), 300)
+  back = health.update(still, Works(12), 400)
+  assert.equal(health.news(new(), down), Some("shop is down: status 500"))
+  assert.equal(health.news(down, still), None)
+  assert.equal(health.news(still, back), Some("shop is back"))
+  assert.equal(still.since, 200)
+  assert.equal(back.since, 400)
+end
+
+test "counts how often it worked" do
+  record = new() |> health.update(Works(5), 1) |> health.update(Works(5), 2) |> health.update(Broken("x"), 3) |> health.update(Works(5), 4)
+  assert.equal(health.uptime(record), Some(75))
+  assert.equal(health.uptime(new()), None)
+end

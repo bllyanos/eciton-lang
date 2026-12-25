@@ -1,0 +1,68 @@
+# Links over HTTP.
+
+import http
+import io
+import links.clicks
+import links.links
+import links.links_store
+import options
+import results
+import validations
+
+pub fn route(request: Request, store: Store) Response
+pub fn route(Request(method: "GET", path: ["links"], ..), store), do: list(store)
+pub fn route(Request(method: "POST", path: ["links"], ..) as request, store), do: add(request, store)
+pub fn route(Request(path: ["links"], ..), _), do: http.status(405)
+pub fn route(Request(method: "GET", path: [code], ..), store), do: send_on(code, store)
+pub fn route(_, _), do: http.status(404)
+
+fn send_on(code: String, store: Store) Response do
+  match links_store.url_of(store, code) do
+    Some(url) -> do
+      cast Clicked(code) on counters("clicks")
+      # Not for good, or browsers would not ask again, and nobody could count.
+      http.redirect(url) with (status: 302)
+    end
+    None -> http.status(404)
+  end
+end
+
+fn list(store: Store) Response do
+  match links_store.all(store) do
+    Ok(all) -> http.json(all)
+    Err(reason) -> broken(reason)
+  end
+end
+
+fn add(request: Request, store: Store) Response do
+  match read(request) do
+    Ok(new) -> do
+      code = match new.code do
+        Some(code) -> code
+        None -> links.random_code()
+      end
+      match links_store.add(store, code, new.url) do
+        Ok(link) -> http.json(link) with (status: 201)
+        Err(CodeTaken) -> http.text("this code is taken") with (status: 409)
+        Err(Failed(reason:)) -> broken(reason)
+      end
+    end
+    Err(problems) -> http.json(problems) with (status: 422)
+  end
+end
+
+fn read(request: Request) Result[NewLink, List[Problem]] do
+  body = http.body_text(request) |> results.map_err(message -> [validations.Problem(path: "", message:)])?
+  new: NewLink = validations.json(body)?
+  if options.is_none(new.code) or links.is_code(options.unwrap(new.code)) do
+    Ok(new)
+  else
+    Err([validations.Problem(path: "code", message: "can only have small letters, digits and `-`")])
+  end
+end
+
+# The reason is for us, and not for whoever asked.
+fn broken(reason: String) Response do
+  io.print("database:", reason)
+  http.status(500)
+end

@@ -1,0 +1,31 @@
+# What a browser can ask for: the page, who is in a room, and a WebSocket.
+
+import chat.guest
+import chat.lobby
+import chat.messages
+import chat.page
+import http
+
+pub fn route(request: Request) Response
+pub fn route(Request(method: "GET", path: [], ..)), do: http.html(page.html())
+pub fn route(Request(method: "GET", path: ["rooms"], ..)), do: http.json(call Open on lobbies("main"))
+pub fn route(Request(method: "GET", path: ["rooms", room], ..)), do: names(room)
+pub fn route(Request(method: "GET", path: ["rooms", room, "join", name], ..)), do: join(room, name)
+pub fn route(_), do: http.status(404)
+
+fn names(room: String) Response do
+  if messages.is_name(room) do
+    http.json(call Names on (call Enter(room) on lobbies("main")))
+  else
+    http.status(404)
+  end
+end
+
+fn join(room: String, name: String) Response do
+  if messages.is_name(room) and messages.is_name(name) do
+    found = call Enter(room) on lobbies("main")
+    http.websocket(socket -> spawn guest.Guest(socket, name, found))
+  else
+    http.text("a name has 1 to 30 letters") with (status: 422)
+  end
+end

@@ -1,0 +1,69 @@
+# What people get to see of a summary.
+
+import lists
+import log_report.summary
+import maps
+import strings
+
+pub struct Line do
+  name: String
+  count: Int
+end
+
+pub struct Report do
+  requests: Int
+  skipped: Int
+  bytes: Int
+  ## Percent of the requests that ended with a status from 500.
+  broken: Int
+  statuses: List[Line]
+  pages: List[Line]
+  visitors: List[Line]
+end
+
+pub fn build(summary: Summary, top: Int) Report do
+  Report(
+    requests: summary.requests,
+    skipped: summary.skipped,
+    bytes: summary.bytes,
+    broken: percent(broken(summary.statuses), summary.requests),
+    statuses: most(summary.statuses, maps.length(summary.statuses)),
+    pages: most(summary.pages, top),
+    visitors: most(summary.visitors, top),
+  )
+end
+
+pub fn text(report: Report) String do
+  start = "#{report.requests} requests, #{report.bytes / 1000} KB, #{report.broken} % broken, #{report.skipped} lines skipped"
+  [start, table("Status", report.statuses), table("Page", report.pages), table("Visitor", report.visitors)] |> lists.join("\n\n")
+end
+
+fn table(title: String, lines: List[Line]) String do
+  rows = lines |> lists.map(line -> "#{right(strings.from(line.count), 8)}  #{line.name}")
+  ["#{right("Count", 8)}  #{title}" | rows] |> lists.join("\n")
+end
+
+fn right(text: String, width: Int) String do
+  if strings.length(text) >= width do text else right(" #{text}", width) end
+end
+
+# The most first, and by name where that is the same.
+fn most[K](counts: Map[K, Int], top: Int) List[Line] do
+  maps.keys(counts)
+    |> lists.map(key -> Line(name: strings.from(key), count: counts[key]))
+    |> lists.sort_by(line -> line.name)
+    |> lists.sort_by(line -> -line.count)
+    |> first(top)
+end
+
+fn first[A](items: List[A], count: Int) List[A]
+fn first([item | rest], count) when count > 0, do: [item | first(rest, count - 1)]
+fn first(_, _), do: []
+
+fn broken(statuses: Map[Int, Int]) Int do
+  maps.keys(statuses) |> lists.filter(status -> status >= 500) |> lists.map(status -> statuses[status]) |> lists.sum
+end
+
+fn percent(part: Int, whole: Int) Int
+fn percent(_, 0), do: 0
+fn percent(part, whole), do: part * 100 / whole

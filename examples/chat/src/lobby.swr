@@ -1,0 +1,34 @@
+# Knows all rooms, and opens one when somebody asks for it first. As there is only one lobby,
+# nobody can open the same room twice.
+
+import chat.room
+import maps
+import sqlite
+
+registry lobbies: Lobby
+
+pub server Lobby(db: Address[Database]) do
+  state rooms: Map[String, Address[Room]] = {}
+
+  on Enter(name: String) Address[Room] do
+    match maps.get(rooms, name) do
+      Some(room) -> room
+      None -> do
+        room = spawn room.Room(name, db)
+        monitor room
+        reply room with (rooms: maps.put(rooms, name, room))
+      end
+    end
+  end
+
+  on Open() List[String], do: maps.keys(rooms)
+
+  # The next one who asks gets a new room.
+  on Down(who, _) do
+    for name, room in rooms do
+      if room == who do
+        next with (rooms: maps.remove(rooms, name))
+      end
+    end
+  end
+end

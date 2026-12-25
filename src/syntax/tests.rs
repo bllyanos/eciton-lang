@@ -3,7 +3,11 @@ use serde_json::Value;
 
 fn examples() -> Vec<(String, Str)> {
     let mut out = vec![];
-    for dir in ["examples", "examples/project/src", "examples/project/tests", "programs"] {
+    let mut dirs = vec!["programs".to_string(), "programs/project/src".into(), "programs/project/tests".into()];
+    for f in std::fs::read_dir("examples").unwrap() {
+        for part in ["src", "tests"] { dirs.push(format!("{}/{part}", f.as_ref().unwrap().path().display())) }
+    }
+    for dir in dirs {
         for f in std::fs::read_dir(dir).unwrap() {
             let path = f.unwrap().path();
             if path.extension().is_some_and(|e| e == "swr") { out.push((path.display().to_string(), keep(std::fs::read_to_string(&path).unwrap()))) }

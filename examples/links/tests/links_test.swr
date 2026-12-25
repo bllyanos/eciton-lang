@@ -1,0 +1,17 @@
+import assert
+import links.links
+import strings
+
+test "codes that people pick" do
+  assert.is_true(links.is_code("summer-2026"))
+  assert.is_true(not links.is_code("Summer"))
+  assert.is_true(not links.is_code("a/b"))
+  assert.is_true(not links.is_code("links"))
+end
+
+test "codes that nobody picks" do
+  code = links.random_code()
+  assert.equal(strings.length(code), 7)
+  assert.is_true(links.is_code(code))
+  assert.is_true(code != links.random_code())
+end

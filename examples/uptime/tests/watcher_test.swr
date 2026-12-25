@@ -1,0 +1,44 @@
+# With a function in the place of the network.
+
+import assert
+import http
+import strings
+import time
+import uptime.config
+import uptime.health
+import uptime.status_http
+import uptime.watcher
+
+fn watch(name: String, look: fn(String) Int) Record do
+  one = spawn watcher.Watcher(config.Site(name:, url: "http://a"), look) as watchers(name)
+  wait_for(one, 200)
+end
+
+fn wait_for(one: Address[Watcher], tries: Int) Record do
+  record = call Report on one
+  if record.looks == 0 and tries > 0 do
+    time.sleep(5)
+    wait_for(one, tries - 1)
+  else
+    record
+  end
+end
+
+test "a good page, a bad one, and none at all" do
+  assert.is_true(not health.is_broken(watch("good", _ -> 200).health))
+  assert.equal(watch("bad", _ -> 503).health, Broken("status 503"))
+  assert.equal(watch("gone", _ -> panic("no such host")).health, Broken("a task crashed: no such host"))
+end
+
+test "the page shows them, and names cannot bring HTML along" do
+  _ = watch("<b>shop</b>", _ -> 200)
+  request = http.Request(method: "GET", path: [], query: {}, headers: {}, body: b"", peer: "")
+  body = status_http.route(request, ["<b>shop</b>"]).body
+  match strings.from_bytes(body) do
+    Ok(html) -> do
+      assert.is_true(strings.contains(html, "&lt;b&gt;shop"))
+      assert.is_true(not strings.contains(html, "<b>"))
+    end
+    Err(reason) -> panic(reason)
+  end
+end

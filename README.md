@@ -5,11 +5,11 @@ code with Cranelift and runs it. Everything is written in Rust.
 
 ```sh
 cargo build --release
-target/release/swarm run examples/crashes.swr
-target/release/swarm run examples/project
-target/release/swarm test examples/project
-target/release/swarm check examples/values.swr
-target/release/swarm format examples/project
+target/release/swarm run programs/crashes.swr
+target/release/swarm run examples/chat
+target/release/swarm test examples/chat
+target/release/swarm check examples/chat
+target/release/swarm format examples/chat
 cargo test --release
 ```
 
@@ -37,7 +37,7 @@ the next function, as its first argument, and `?` after a step leaves with the e
 `None`: `x |> f(y)?` is `f(x, y)?`.
 
 The types of a module come with it: `Request` needs `import http`. If an import is missing, the
-compiler says which, and editors can add it. The other examples here leave the imports out.
+compiler says which, and editors can add it. The other pieces of code here leave the imports out.
 
 Only `panic` and what makes a value need no module: `Some`, `None`, `Ok`, `Err`,
 `Decimal` and the sizes of numbers, like `U8`.
@@ -181,7 +181,7 @@ end
 
 ### Errors
 
-`examples/errors.swr` shows how to deal with them: errors as a type, `?`, `results.map_err`, and
+`programs/errors.swr` shows how to deal with them: errors as a type, `?`, `results.map_err`, and
 when to use `panic`.
 
 ### Tasks
@@ -204,7 +204,7 @@ urls |> tasks.map(http.get)            # all at once: Ok([...]) in the same orde
 - Only the actor that started a task can wait for it, and once. If that actor ends, its tasks end too.
 - `spawn work()` is for what nobody waits for. A crash in there ends the program.
 
-`examples/tasks.swr` shows all of it.
+`examples/log_report` reads every file in a task of its own, and `programs/tasks.swr` shows all of it.
 
 ### Tables
 
@@ -416,7 +416,7 @@ fn main(), do: http.serve(8080, route)
 
 - A `Request` has `method`, `path`, `query`, `headers`, `body` and `peer`. A `Response` has `status`, `headers` and `body`.
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with` changes it.
-- `child HttpServer(8080, route)` puts it under a supervisor. It accepts `Port` and `Close`.
+- `child HttpServer(8080, route)` puts it under a supervisor. It accepts `Port` and `Close`. A server of another file has its module in front there: `child lobby.Lobby(db)`.
 - `http.websocket(socket -> spawn Guest(socket))` goes on as a WebSocket. See below.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not notice.
 - It speaks HTTP/1.1 and 1.0: connections stay open, several requests can come at once, and bodies can come in chunks.
@@ -424,7 +424,7 @@ fn main(), do: http.serve(8080, route)
 - Bodies are text. One that is no UTF-8 gets a 415, so pictures cannot be sent or taken yet.
 - TLS, compression and HTTP/2 are for a proxy in front, like Caddy or nginx.
 
-`examples/web.swr` is a small service with JSON.
+`examples/users_api` and `examples/links` are small services with JSON.
 
 A WebSocket is another answer to a request, at the same port. Every connection gets a server
 of the program, which hears `Received` and sends with `Send`:
@@ -444,7 +444,7 @@ fn route(_), do: http.status(404)
 - A `ping` every 30 seconds keeps proxies from closing it. Whoever is gone is noticed after a minute or so.
 - Every page in the world may connect. If cookies matter, compare `origin` in the headers before the answer.
 
-`examples/chat.swr` is a chat with a page to try it.
+`examples/chat` is a chat with rooms, and a page to try it.
 
 ### Data right into types
 
@@ -526,8 +526,8 @@ end
   waits for the disk each time. While it is open, two more files lie next to it.
 - `":memory:"` is a database without a file, with a single connection.
 
-SQLite itself is part of `swarm`, so there is nothing to install. `examples/todo.swr` is a small
-program with it, and `examples/users_api` a web service in several files, with tests.
+SQLite itself is part of `swarm`, so there is nothing to install. `examples/users_api`
+is a small web service with it.
 
 ### Annotations
 
@@ -622,7 +622,7 @@ end
 options: Options = args.read(Options) |> args.or_exit
 ```
 
-This takes `ada grace -t 2 --dry-run`, also as `--times=2`. See `examples/greet.swr`.
+This takes `ada grace -t 2 --dry-run`, also as `--times=2`. See `examples/log_report`.
 
 - `args.read` gives a `Result` with `Help(text)` or `Wrong(problem)`. `args.or_exit` prints that
   and ends the program, with 0 for help and 2 for a mistake. `args.parse(Options, words)` reads
@@ -670,8 +670,13 @@ end
 ## Where things are
 
 - `swarm-spec.md`: the language, exported from PL Studio
-- `examples/`: sample programs, and `examples/project` is one with several files
-- `programs/`: programs that try out the runtime
+- `examples/`: whole projects, each with tests
+  - `users_api`: users in a database, over HTTP. The place to start
+  - `links`: short links. A table for what is looked up all the time, and a server that saves clicks together
+  - `chat`: rooms over WebSockets, with a server for each room and each guest, and what was said in a database
+  - `uptime`: looks at web sites, with a supervisor for each, settings in YAML, and a status page
+  - `log_report`: a tool for the command line that sums up logs, with a task for each file
+- `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
 - `src/check/`: modules, types, and whether every case is covered.
 - `src/library/`: the library, with a file for each module

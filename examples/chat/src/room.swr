@@ -1,0 +1,75 @@
+# One server for each room. It knows who is there, and tells everybody what is said.
+
+import actors
+import chat.messages
+import chat.messages_store
+import io
+import maps
+import sqlite
+import time
+
+## Whoever hears what happens in a room: a guest with a WebSocket, or a test.
+pub protocol Member do
+  on Hear(message: Message)
+end
+
+HISTORY = 50
+
+pub server Room(name: String, db: Address[Database]) do
+  state members: Map[Address[Member], String] = {}
+
+  ## Somebody comes in, and hears what was said before.
+  on Join(member: Address[Member], as_name: String) do
+    monitor member
+    for message in history(db, name) do
+      cast Hear(message) on member
+    end
+    joined = maps.put(members, member, as_name)
+    tell(joined, news("#{as_name} is here"))
+    next with (members: joined)
+  end
+
+  ## Only what is written down goes to the others.
+  on Say(author: String, text: String) do
+    message = messages.Message(author: Some(author), text:, at: time.now())
+    match messages_store.add(db, name, message) do
+      Ok(_) -> tell(members, message)
+      Err(reason) -> io.print("database:", reason)
+    end
+  end
+
+  on Names() List[String], do: maps.values(members)
+
+  on Down(who, _) do
+    match actors.as(who, Member) do
+      Some(member) -> do
+        left = maps.remove(members, member)
+        match maps.get(members, member) do
+          Some(gone) -> tell(left, news("#{gone} has left"))
+          None -> None
+        end
+        next with (members: left)
+      end
+      None -> None
+    end
+  end
+end
+
+fn tell(members: Map[Address[Member], String], message: Message) do
+  for member, _ in members do
+    cast Hear(message) on member
+  end
+end
+
+fn news(text: String) Message, do: messages.Message(author: None, text:, at: time.now())
+
+# A room without its history is still better than none.
+fn history(db: Address[Database], room: String) List[Message] do
+  match messages_store.latest(db, room, HISTORY) do
+    Ok(found) -> found
+    Err(reason) -> do
+      io.print("database:", reason)
+      []
+    end
+  end
+end

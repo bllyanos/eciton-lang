@@ -1,0 +1,40 @@
+# What a link is. Nothing in here knows of HTTP or of a database.
+
+import lists
+import random
+import strings
+import validations
+
+## A link as the database has it.
+pub struct Link do
+  code: String
+  url: String
+  clicks: Int
+  created: Int
+end
+
+## What it takes to make one. Without a code it gets one of its own.
+pub struct NewLink do
+  @validations.Url
+  @validations.Max(Fixed(2000))
+  url: String
+  @validations.Min(Fixed(3))
+  @validations.Max(Fixed(40))
+  code: Option[String]
+end
+
+# Without those that look like another one: 0 and o, 1 and l.
+LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"
+ALLOWED = "abcdefghijklmnopqrstuvwxyz0123456789-"
+
+## Nobody can guess the next one.
+pub fn random_code() String do
+  letters = strings.chars(LETTERS)
+  1..7 |> lists.map(_ -> letters[random.int(0, lists.length(letters) - 1)]) |> lists.join("")
+end
+
+## `links` is an address of the service itself.
+pub fn is_code(code: String) Bool do
+  others = strings.chars(code) |> lists.filter(letter -> not strings.contains(ALLOWED, letter))
+  code != "links" and lists.is_empty(others)
+end

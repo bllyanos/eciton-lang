@@ -1,0 +1,48 @@
+# How a site is, and what changes with every look. Only values, so all of it is easy to test.
+
+pub type Health =
+  | Unknown
+  | Works(took: Int)
+  | Broken(reason: String)
+
+pub struct Record do
+  name: String
+  url: String
+  health: Health = Unknown
+  since: Int
+  looks: Int = 0
+  failures: Int = 0
+end
+
+pub fn first(name: String, url: String, now: Int) Record, do: Record(name:, url:, since: now)
+
+## The record after one more look.
+pub fn update(record: Record, found: Health, now: Int) Record do
+  record with (
+    health: found,
+    since: if is_same(record.health, found) do record.since else now end,
+    looks: record.looks + 1,
+    failures: record.failures + (if is_broken(found) do 1 else 0 end),
+  )
+end
+
+## What people should hear about, if there is something.
+pub fn news(before: Record, now: Record) Option[String]
+pub fn news(Record(health: Broken(_), ..), Record(health: Works(_), ..) as now), do: Some("#{now.name} is back")
+pub fn news(Record(health: Broken(_), ..), _), do: None
+pub fn news(_, Record(health: Broken(reason), ..) as now), do: Some("#{now.name} is down: #{reason}")
+pub fn news(_, _), do: None
+
+## Percent of the looks that found it working.
+pub fn uptime(record: Record) Option[Int]
+pub fn uptime(Record(looks: 0, ..)), do: None
+pub fn uptime(record), do: Some((record.looks - record.failures) * 100 / record.looks)
+
+pub fn is_broken(health: Health) Bool
+pub fn is_broken(Broken(_)), do: true
+pub fn is_broken(_), do: false
+
+fn is_same(one: Health, other: Health) Bool
+fn is_same(Works(_), Works(_)), do: true
+fn is_same(Broken(_), Broken(_)), do: true
+fn is_same(_, _), do: false

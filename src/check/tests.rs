@@ -312,6 +312,7 @@ fn checks_messages_of_functions() {
         ("on = 2\n call = 3\n cast Add(on) on sum\n io.print(call Total() on sum * call)", ""),
         ("sum |> cast Add(1) |> cast Add(2) after 10 |> call Total() within 100 |> io.print", ""),
         ("x: Address[Sum] = sum |> cast Add(1)\n io.print(x)", ""),
+        ("SOON = 5\n cast Add(1) on sum after SOON\n io.print(call Total on sum within SOON)", ""),
         ("cast Add(1) on sum\n _ = call Total on sum\n sum |> cast Add(1) |> call Total |> io.print\n io.print(call Total on sum + 1, sum !? Total, sum |> actors.call(Total))", ""),
         ("sum |> cast Total |> cast Add(1)", ""),
         ("cast Add on sum", "`Add` "),
@@ -367,14 +368,28 @@ fn finds_traits_in_other_files() {
 #[test]
 fn accepts_the_examples() {
     let project = |root: &str, name: &str, main: String, tests| Project { root: root.into(), name: name.into(), main: Some(main), tests, ..Default::default() };
-    for name in ["values", "data_types", "control_flow", "health_check", "user_service", "crashes", "json_data", "todo", "web"] {
-        match check(&project("examples", name, format!("{name}.swr"), vec![])) {
+    for name in ["values", "data_types", "control_flow", "user_service", "crashes", "json_data", "errors", "anagram", "accounts"] {
+        match check(&project("programs", name, format!("{name}.swr"), vec![])) {
             Ok(p) => assert_eq!(p.warnings, [], "{name}"),
             Err(e) => panic!("{name}: {e:?}"),
         }
     }
-    let found = check(&project("examples/project", "hello", "src/main.swr".into(), vec!["tests/users_test.swr".into()]));
+    let found = check(&project("programs/project", "hello", "src/main.swr".into(), vec!["tests/users_test.swr".into()]));
     assert_eq!(found.ok().unwrap().tests.len(), 1);
+}
+
+#[test]
+fn supervises_servers_of_other_files() {
+    let root = std::env::temp_dir().join(format!("swarm-children-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/shop.swr"), "registry shops: Shop\npub server Shop(n: Int) do\n on Total Int, do: n\nend\npub fn open() Int, do: 1\n").unwrap();
+    for (child, want) in [("shop.Shop(1) as shops(\"a\")", ""), ("shop.Shop(\"x\")", "expects Int"), ("shop.open()", "`child` needs a call, like child Worker()"), ("shop.Shop", "`child` needs a call")] {
+        std::fs::write(root.join("src/main.swr"), format!("import a.shop\nsupervisor App do\n restart one\n child {child}\nend\nfn main() do\n spawn App()\nend\n")).unwrap();
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        let found = out.err().unwrap_or_default();
+        assert!(if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.contains(want) }, "{child}: {found:?}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

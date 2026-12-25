@@ -1,0 +1,53 @@
+# From a request to the database and back, without a port or a file.
+
+import assert
+import http
+import links.clicks
+import links.links_http
+import links.links_store
+import lists
+import results
+import strings
+
+fn start() Store do
+  store = results.unwrap(links_store.open(":memory:"))
+  spawn clicks.Clicks(store) as counters("clicks")
+  store
+end
+
+fn ask(store: Store, method: String, path: List[String], body: String) Response do
+  links_http.route(http.Request(method:, path:, query: {}, headers: {}, body: strings.bytes(body), peer: ""), store)
+end
+
+WAY = "{\"url\": \"https://example.com/way\", \"code\": \"way\"}"
+
+test "sends people on, and counts them" do
+  store = start()
+  assert.equal(ask(store, "POST", ["links"], WAY).status, 201)
+  for _ in 1..3 do
+    answer = ask(store, "GET", ["way"], "")
+    assert.equal(answer.status, 302)
+    assert.is_true(lists.contains(answer.headers, ("location", "https://example.com/way")))
+  end
+  call Save on counters("clicks")
+  assert.equal(results.unwrap(links_store.all(store))[0].clicks, 3)
+end
+
+test "a code is only taken once" do
+  store = start()
+  assert.equal(ask(store, "POST", ["links"], WAY).status, 201)
+  assert.equal(ask(store, "POST", ["links"], WAY).status, 409)
+end
+
+test "makes a code if there is none" do
+  store = start()
+  assert.equal(ask(store, "POST", ["links"], "{\"url\": \"https://example.com\"}").status, 201)
+  assert.equal(strings.length(results.unwrap(links_store.all(store))[0].code), 7)
+end
+
+test "says what is wrong" do
+  store = start()
+  assert.equal(ask(store, "POST", ["links"], "{\"url\": \"nowhere\"}").status, 422)
+  assert.equal(ask(store, "POST", ["links"], "{\"url\": \"https://example.com\", \"code\": \"A B C\"}").status, 422)
+  assert.equal(ask(store, "GET", ["nothing"], "").status, 404)
+end

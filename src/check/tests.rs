@@ -314,6 +314,7 @@ fn declares_messages_with_on() {
         ("server A do\n call B() Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "a message is declared with `on B`"),
         ("protocol A do\n cast B()\nend\nfn main() do\nend\n", "a message is declared with `on B`"),
         ("server A do\n on Down(who, why) Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "news about an actor arrive as `on Down(who, reason)`"),
+        ("server A do\n on Shutdown(n: Int), do: io.print(n)\nend\nfn main() do\n spawn A()\nend\n", "`on Shutdown` takes nothing"),
         ("server A do\n on B, do: stop\n on C Int, do: 1\nend\nfn main() do\n on = spawn A()\n cast C on on\n cast B on on\nend\n", ""),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {

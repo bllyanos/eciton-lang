@@ -1,6 +1,7 @@
 # Connections: a server and its clients in one program.
 
 import actors
+import assert
 import bytes
 import io
 import lists
@@ -59,6 +60,7 @@ server Client(socket: Address[Socket], name: String) do
 
   on Write(data: String), do: cast Send(strings.bytes(data)) on socket
   on Leave(), do: cast Close on socket
+  on Size Int, do: bytes.length(got)
   on Got() String, do: results.unwrap(strings.from_bytes(got))
 
   on Down(who, reason) do
@@ -96,8 +98,20 @@ fn double(text: String, times: Int) String
 fn double(text, 0), do: text
 fn double(text, times), do: double(text + text, times - 1)
 
-fn wait() do
-  time.sleep(30)
+# How long something takes depends on the computer, so this waits for what has to happen.
+fn until(is_so: fn() Bool) Void do
+  if not is_so() do
+    time.sleep(5)
+    until(is_so)
+  end
+end
+
+fn until_got(client: Address[Client], length: Int) do
+  until(() -> call Size on client >= length)
+end
+
+fn until_all_left() do
+  until(() -> actors.registered(clients) == [])
 end
 
 fn main() do
@@ -105,18 +119,18 @@ fn main() do
 
   a = client("ada")
   cast Write("hello") on a
-  wait()
+  until_got(a, 5)
   io.print(call Got on a)
   cast Write("quit") on a
-  wait()
+  until_all_left()
 
   # Every way it can end.
   cast Write("stop") on client("bob")
-  wait()
+  until_all_left()
   cast Leave on client("cleo")
-  wait()
+  until_all_left()
   cast Write("crash") on client("dan")
-  wait()
+  until_all_left()
   io.print(actors.alive(clients("ada")), lists.length(actors.registered(clients)))
   for line in call Take on logs("log") do
     io.print(line)
@@ -126,35 +140,43 @@ fn main() do
   long = double("héllo ", 19)
   e = client("eve")
   cast Write(long) on e
-  time.sleep(300)
+  until_got(e, bytes.length(strings.bytes(long)))
   io.print((call Got on e) == strings.replace(strings.upper(long), "É", "é"))
   cast Leave on e
 
   hub = call Port on listeners("hub")
-  for word in ["x", "y"] do
+  for (word, length) in [("x", 1), ("y", 2)] do
     socket = results.unwrap(tcp.connect("127.0.0.1", hub, socket -> spawn Client(socket, word)))
     cast Send(strings.bytes(word)) on socket
-    wait()
+    until(() -> bytes.length(call All on hubs("hub")) == length)
     cast Close on socket
-    wait()
   end
   io.print(call All on hubs("hub"), actors.alive(hubs("hub")))
 
   # Nobody listens any more, but the one that is there goes on.
   f = client("fay")
-  wait()
+  cast Write("st") on f
+  until_got(f, 2)
   port = call Port on listeners("shout")
-  cast Close on listeners("shout")
-  wait()
-  cast Write("still") on f
-  wait()
+  first = listeners("shout")
+  monitor first
+  cast Close on first
+  receive do
+    Down(_, reason) -> assert.is_true(reason == "normal")
+  end
+  until(() -> lists.length(actors.registered(listeners)) == 2)
+  cast Write("ill") on f
+  until_got(f, 5)
   io.print(call Got on f)
 
   # A Listener that stops is started again by its supervisor, at another free port.
   io.print((call Port on listeners("shout")) != port)
 
-  spawn Listener(70000, socket -> spawn Shout(socket))
-  wait()
+  wrong = spawn Listener(70000, socket -> spawn Shout(socket))
+  monitor wrong
+  receive do
+    Down(_, reason) -> assert.is_true(reason != "normal")
+  end
   match tcp.connect("127.0.0.1", 1, socket -> spawn Shout(socket)) do
     Ok(_) -> io.print("connected")
     Err(why) -> io.print(why)

@@ -22,7 +22,7 @@
 use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
-use crate::rt::{client, database, http, log, net, text, websocket, world};
+use crate::rt::{client, database, http, log, net, system, text, websocket, world};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -33,7 +33,7 @@ use std::fmt::Write as _;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::ptr::null_mut;
-use std::sync::atomic::{fence, AtomicBool, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{fence, AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
@@ -193,6 +193,9 @@ const RECEIPT: u64 = u64::MAX;
 /// Who sent this waits for nothing.
 const NOBODY: u64 = u64::MAX - 1;
 
+/// It is the program itself that waits, to end.
+const ENDING: u64 = u64::MAX - 2;
+
 /// An address outside of any heap.
 #[derive(Clone, PartialEq)]
 pub enum Who {
@@ -260,6 +263,7 @@ struct Mine {
     is_large: bool,          // it is there
     has_begun: bool,
     is_done: bool, // it said its last word
+    deadline: Option<(Instant, i64)>, // what it does now has to be done by then, and how many ms that were
 }
 
 struct Actor {
@@ -337,6 +341,8 @@ struct Connection {
     came: bool,       // there may be something to read
     ended: bool,      // and nothing more after that
     room: bool,       // there may be room to write
+    server: usize,    // the HttpServer that it came to, or 0
+    was_told: bool,   // that this server is closing
     http: Option<Box<http::Reader>>,
     socket: Option<Box<websocket::Reader>>,
     tls: Option<Box<rustls::ClientConnection>>, // what goes over it is secret
@@ -436,7 +442,11 @@ impl Table {
     }
 
     fn iter(&mut self) -> impl Iterator<Item = &mut Actor> {
-        self.blocks.iter().filter_map(there).flat_map(|b| &b.pages).filter_map(there).flat_map(|p| &p.actors).map(|a| a.load(Ordering::SeqCst)).filter(|a| !a.is_null()).map(|a| unsafe { &mut *a })
+        self.all().map(|a| unsafe { &mut *a })
+    }
+
+    fn all(&self) -> impl Iterator<Item = *mut Actor> {
+        self.blocks.iter().filter_map(there).flat_map(|b| &b.pages).filter_map(there).flat_map(|p| &p.actors).map(|a| a.load(Ordering::SeqCst)).filter(|a| !a.is_null())
     }
 }
 
@@ -851,6 +861,35 @@ fn pause(why: Pause) {
     if !mine.is_large && matches!(why, Pause::Wait) { mine.large = None }
     unsafe { (*mine.yielder).suspend(why) };
     if me().ending.is_some() { give_up() }
+    look_at_deadline();
+}
+
+fn look_at_deadline() {
+    if let Some((at, ms)) = me().deadline && Instant::now() >= at { crash(format!("this took longer than {ms} ms. `actors.limit_time` sets another limit")) }
+}
+
+/// The running actor has too much memory, so its next step is a turn, where it can crash.
+#[cold]
+pub fn look_soon() {
+    if !my_part().is_null() { ctx().fuel = 0 }
+}
+
+/// The most memory that one actor has if nobody says otherwise: a quarter of what there is, so one
+/// that never has enough does not take the others along.
+fn usual_memory() -> usize {
+    static USUAL: LazyLock<usize> = LazyLock::new(|| (system::memory() / 4).max(32 << 20));
+    *USUAL
+}
+
+pub fn limit_memory(bytes: i64) {
+    if bytes < 1 { crash(format!("an actor cannot do with {bytes} bytes of memory")) }
+    me().heap.most = bytes as usize;
+    look_soon();
+}
+
+/// From now on, and only for the message that a server is at.
+pub fn limit_time(ms: i64) {
+    me().deadline = moment(ms).map(|at| (at, ms));
 }
 
 /// It was told to end: what it put off still runs, and then it is gone.
@@ -870,6 +909,9 @@ pub fn crash(message: impl Into<String>) -> ! {
     let at = ctx().place;
     let file = &program().files[(at >> 32) as usize];
     let place = if file.is_empty() { String::new() } else { format!("{file}:{}", at as u32) };
+    // What it put off needs time and memory too.
+    me().deadline = None;
+    me().heap.most = usize::MAX;
     if me().crash.is_none() {
         me().crash = Some(Box::new((message.into(), place)));
         if me().is_large { ctx().stack_limit -= LARGE.reserve / 2 } // there has to be room again for what was put off
@@ -931,8 +973,15 @@ pub fn with_room<T>(f: impl FnOnce() -> T) -> T {
 
 pub fn turn() {
     ctx().fuel = FUEL;
+    let heap = &me().heap;
+    if heap.size() > heap.most { crash(format!("this needs more than {} of memory, the most that one actor may have. `actors.limit_memory` sets another limit", shown_size(heap.most))) }
+    look_at_deadline();
     // Whoever says its last words does not get to talk for ever.
     if is_alone() || is_wanted() { pause(Pause::Turn) }
+}
+
+fn shown_size(bytes: usize) -> String {
+    if bytes < 10_000_000 { format!("{} KB", bytes / 1000) } else { format!("{} MB", bytes / 1_000_000) }
 }
 
 fn moment(ms: i64) -> Option<Instant> {
@@ -1277,6 +1326,7 @@ fn serve(own: usize) {
         let value = (h.run)(c, me().given.as_ptr());
         let a = me();
         a.given = [].into();
+        a.deadline = None;
         let params = spec.params.len();
         for (i, v) in a.next.drain(..) {
             if ty(spec.state[i - params]).counted { release(a.state[i]) }
@@ -1609,7 +1659,7 @@ pub fn own_connection(fd: RawFd) {
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, http: None, socket: None, tls: None };
+    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None };
     let c = Box::into_raw(Box::new(c));
     let at = fd as usize;
     if at >= seen().connections.room.load(Ordering::Relaxed) {
@@ -1757,7 +1807,12 @@ pub fn begin_http(fd: RawFd) {
     net::give_up_on_silence(fd);
     let mut reader = Box::new(http::Reader::new(http::MOST_BODY));
     reader.peer = net::peer(fd);
-    shared(|| grip_line(fd).http = Some(reader));
+    let id = me().id;
+    shared(|| {
+        let server = actor(id).unwrap().starter;
+        let mut c = grip_line(fd);
+        (c.http, c.server) = (Some(reader), server);
+    });
 }
 
 /// Works with what is known about the requests of a connection. Only its own actor does,
@@ -1770,6 +1825,50 @@ fn with_http<T>(fd: RawFd, f: impl FnOnce(&mut http::Reader) -> T) -> T {
 /// Who sends the requests of a connection.
 pub fn http_peer(fd: RawFd) -> String {
     with_http(fd, |r| r.peer.clone())
+}
+
+/// The next look at a port or a connection really asks the system, and does not wait for news.
+pub fn look_again(fd: RawFd) {
+    may_be_more(fd);
+}
+
+/// Closes something before its actor ends.
+pub fn let_go_of(fd: RawFd) {
+    let mine = me();
+    if !mine.connections.contains(&fd) { return }
+    mine.connections.retain(|c| *c != fd);
+    shared(|| seen().connections.remove(fd));
+    net::close(fd);
+}
+
+/// Tells the connections of the running HttpServer that it is closing, each of them once, and gives
+/// how many there still are.
+pub fn drain() -> i64 {
+    let id = me().id;
+    shared(|| {
+        // Some may not have come far enough to have a connection.
+        let mut left = seen().actors.all().map(|a| unsafe { &*a }).filter(|a| a.starter == id && a.name == "HttpConnection").count();
+        for c in seen().connections.all.iter().filter_map(there) {
+            if c.server != id { continue }
+            let at: *const Connection = c;
+            let mut c = Grip::new(at.cast_mut(), unsafe { &raw const (*at).grip });
+            left += c.socket.is_some() as usize;
+            if std::mem::replace(&mut c.was_told, true) { continue }
+            let id = c.actor;
+            drop(c);
+            tell(id, "Drain/0", NOBODY);
+        }
+        left as i64
+    })
+}
+
+/// The next answer is the last one. Gives whether that was so already.
+pub fn is_last(fd: RawFd) -> bool {
+    with_http(fd, |r| std::mem::replace(&mut r.is_last, true))
+}
+
+pub fn is_idle(fd: RawFd) -> bool {
+    with_http(fd, |r| r.is_idle())
 }
 
 /// Ends the actor of a connection. Whoever goes away does not have to say why.
@@ -1820,7 +1919,7 @@ pub fn upgrade(fd: RawFd, headers: &[(&str, &str)]) -> bool {
     let reader = Box::new(websocket::Reader::new(came, websocket::MOST, false));
     shared(|| {
         let mut c = grip_line(fd);
-        (c.http, c.socket) = (None, Some(reader));
+        (c.http, c.socket, c.was_told) = (None, Some(reader), false);
     });
     me().connections.retain(|c| *c != fd);
     true
@@ -1964,6 +2063,111 @@ pub fn exit(code: i32) -> ! {
     loop { pause(Pause::Wait) }
 }
 
+// ---- when somebody asks the program to end
+
+const SHUTDOWN: &str = "Shutdown/0";
+
+/// So many servers are not done yet with what they do at the end.
+static LEFT: Mutex<usize> = Mutex::new(0);
+static ONE_LESS: Condvar = Condvar::new();
+
+fn one_less() {
+    let mut left = open(&LEFT);
+    *left = left.saturating_sub(1);
+    ONE_LESS.notify_all();
+}
+
+/// All servers that want to hear it, the last that started first, with those of a kind together.
+fn who_hears_the_end() -> Vec<Vec<usize>> {
+    let mut all: Vec<(usize, usize)> = locked(|w| {
+        w.actors.iter().filter(|a| !a.dormant && !a.is_gone).filter_map(|a| match a.mine.job {
+            Job::Server(spec) if program().specs[spec].handlers.iter().any(|h| h.name == SHUTDOWN) => Some((a.mine.id, spec)),
+            _ => None,
+        }).collect()
+    });
+    all.sort_by_key(|a| Reverse(a.0));
+    all.chunk_by(|a, b| a.1 == b.1).map(|some| some.iter().map(|a| a.0).collect()).collect()
+}
+
+/// Lets servers finish what they are at, and then the program is over. Runs in a thread of its own.
+/// Gives false if there is nobody to wait for, and then nothing has happened.
+fn end_well(patience: Duration) -> bool {
+    let until = Instant::now() + patience;
+    let all = who_hears_the_end();
+    if all.is_empty() { return false }
+    for some in all {
+        let name = locked(|_| actor(some[0]).map_or("", |a| a.name));
+        *open(&LEFT) = some.len();
+        for id in some {
+            if !locked(|_| tell(id, SHUTDOWN, ENDING)) { one_less() }
+        }
+        ring();
+        let time = until.saturating_duration_since(Instant::now());
+        let (left, _) = ONE_LESS.wait_timeout_while(open(&LEFT), time, |n| *n > 0).unwrap_or_else(|e| e.into_inner());
+        if *left > 0 {
+            drop(left);
+            log::crash(&format!("[{name} was not done {} ms after the program was asked to end. Stopped]", patience.as_millis()));
+            over(1);
+            return true;
+        }
+    }
+    over(0);
+    true
+}
+
+fn over(code: i32) {
+    let _held = lock();
+    if world().over.is_none() { world().is_over_with(code, String::new()) }
+    OVER.notify_all();
+}
+
+/// Somebody presses Ctrl-C, or the system wants the program to end. If a server has `on Shutdown`,
+/// it hears that first. A second time ends the program at once, and so does the first if nobody
+/// cares.
+fn heed_signals() {
+    static BELL: AtomicI32 = AtomicI32::new(-1);
+    static CAME: AtomicI32 = AtomicI32::new(0);
+    // Only does what is allowed in the middle of anything.
+    extern "C" fn came(signal: libc::c_int) {
+        unsafe {
+            let errno = *libc::__errno_location();
+            if CAME.swap(signal, Ordering::SeqCst) != 0 {
+                libc::signal(signal, libc::SIG_DFL);
+                libc::raise(signal);
+            }
+            let one = 1u64;
+            libc::write(BELL.load(Ordering::SeqCst), (&raw const one).cast(), 8);
+            *libc::__errno_location() = errno;
+        }
+    }
+    let bell = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC) };
+    if bell < 0 { return }
+    BELL.store(bell, Ordering::SeqCst);
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(signal, std::ptr::null(), &mut action);
+            // Whoever started the program may not want it to hear this.
+            if action.sa_sigaction == libc::SIG_IGN { continue }
+            action.sa_sigaction = came as *const () as usize;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigaction(signal, &action, std::ptr::null_mut());
+        }
+    }
+    std::thread::spawn(move || {
+        let mut n = 0u64;
+        while unsafe { libc::read(bell, (&raw mut n).cast(), 8) } < 0 {}
+        let patience = system::env("SWARM_SHUTDOWN_TIMEOUT").and_then(|t| t.parse().ok()).unwrap_or(9000);
+        if end_well(Duration::from_millis(patience)) { return }
+        flush();
+        let signal = CAME.load(Ordering::SeqCst);
+        unsafe {
+            libc::signal(signal, libc::SIG_DFL);
+            libc::raise(signal);
+        }
+    });
+}
+
 fn globals() -> &'static mut Vec<AtomicI64> {
     unsafe { &mut *(&raw mut GLOBALS) }
 }
@@ -2004,6 +2208,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     let id = w.insert("main", None, Job::Main(main), Parcel { words: [].into(), _heap: None }, None, Restart::Never);
     w.start(id);
     let workers: Vec<_> = (0..threads.max(1)).map(|i| std::thread::spawn(move || work(i))).collect();
+    if !is_test { heed_signals() }
     while w.over.is_none() { held.wait_for(&OVER) }
     // Somebody may be writing the last lines right now, and has to be done first.
     flush_all(&mut open(&OUT));
@@ -2053,6 +2258,7 @@ fn will_wait(until: Option<Instant>, what: Wait) {
 }
 
 fn will_wait_it(id: usize, a: &mut Actor, until: Option<Instant>, what: Wait) {
+    let until = until.into_iter().chain(me().deadline.map(|d| d.0)).min();
     a.woken = false;
     a.waits = Some(what);
     a.until = until;
@@ -2089,7 +2295,18 @@ fn put(id: usize, news: News) {
     tell_it(id, &mut a);
 }
 
+/// Sends a server a message without values that it may know, and says whether it does.
+fn tell(id: usize, name: &str, call: u64) -> bool {
+    let Some(mut a) = grip(id) else { return false };
+    let Job::Server(spec) = a.mine.job else { return false };
+    let Some(tag) = program().specs[spec].handlers.iter().position(|h| h.name == name) else { return false };
+    a.mailbox.push_back(News::Message(Message { spec: spec as u32, tag: tag as u32, args: Parcel { words: [].into(), _heap: None }, caller: Some((usize::MAX, call)) }));
+    tell_it(id, &mut a);
+    true
+}
+
 fn answer((id, call): (usize, u64), reply: Reply) {
+    if call == ENDING { return one_less() }
     let Some(mut a) = grip(id) else { return };
     if call == RECEIPT {
         a.mailbox.push_back(News::Ready);
@@ -2481,12 +2698,12 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
             }
             Job::Task | Job::Errand => {
                 // It never starts again, so it can have the memory that its function came in.
-                if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
+                if let Some(heap) = mine.args._heap.take() { mine.take_heap(*heap) }
                 let f = mine.args.words[0];
                 (program().invoke)(c, &f);
             }
             Job::Deputy(t) => {
-                if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
+                if let Some(heap) = mine.args._heap.take() { mine.take_heap(*heap) }
                 let f = mine.args.words[0];
                 let value = (program().invoke)(c, &f);
                 if let Some((caller, reply)) = answer_with(t, value) { shared(|| answer(caller, reply)) }
@@ -2828,12 +3045,20 @@ impl World {
     }
 }
 
+impl Mine {
+    fn take_heap(&mut self, heap: Heap) {
+        let most = self.heap.most;
+        self.heap = heap;
+        self.heap.most = most;
+    }
+}
+
 impl Actor {
     /// It has no number yet, and does nothing before it begins.
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
@@ -2853,6 +3078,9 @@ impl Actor {
             mine.next.clear();
         }
         mine.ctx.state = mine.state.as_mut_ptr();
+        // What main does may be the whole program, and nobody else suffers if it crashes.
+        if !matches!(mine.job, Job::Main(_)) { mine.heap.most = usual_memory() }
+        mine.deadline = None;
         (mine.ending, mine.crash, mine.has_begun, mine.is_done) = (None, None, false, false);
         self.lives += 1;
         self.life = Some(Life::Rests);

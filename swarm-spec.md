@@ -384,6 +384,8 @@ Files end in `.swr`. Generated with PL Studio.
 | `actors.alive(Address[A]) -> Bool` | Whether an actor still runs |
 | `actors.as(Address[A], kind) -> Option[Address[B]]` | The same address with its kind, if it leads to this kind of server, or to one that keeps this protocol |
 | `actors.registered(registry) -> List[Address[A]]` | The addresses in a registry |
+| `actors.limit_memory(Int)` | How much memory the running actor may have, in bytes. With more it crashes |
+| `actors.limit_time(Int)` | How long the running actor may take from now on, in milliseconds. After that it crashes. For a server it counts for the message it is at |
 
 ### tasks
 
@@ -530,6 +532,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A supervisor starts its actors in the order they are listed, and stops them in reverse.
 - It gives up after more than 3 restarts in 5 seconds, unless it says otherwise. An actor is always restarted, unless its line says otherwise.
 - An address belongs to one actor at a time. Taking one that is in use is a crash.
+- When the system asks the program to end, every server that handles `Shutdown` gets this message, the last that started first. The program waits until they are done, but not for ever. It carries nothing, and a program can send it too.
 - When every task waits for another one, the program stops and says so.
 - `time.sleep(time.infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.
 - `time.infinity` goes wherever a number of milliseconds goes, so it also takes the limit off a call. It is no number, so nothing can be calculated with it.

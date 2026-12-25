@@ -157,21 +157,38 @@ pub fn work[A](queue: Queue[A], run: fn(A) Result[Void, String]) Work do
 end
 
 ## Does the jobs of a queue, at most so many at once and each in an actor of its own. Several
-## workers, also in other programs, can share a queue.
+## workers, also in other programs, can share a queue. When the program is asked to end, it begins
+## no more jobs and finishes those it is at.
 pub server Worker(work: Work, at_once: Int) do
   state running: List[Int] = begin(self)
+  state is_closing: Bool = false
 
   on Look() do
     cast Look on self after LOOK
     hold(work, running)
-    next with (running: running + fill(self, work, at_once - lists.length(running)))
+    more = if is_closing do [] else fill(self, work, at_once - lists.length(running)) end
+    next with (running: running + more)
   end
 
   on Done(taken: Taken, found: Result[Void, String]) do
     report(work, taken, finish(work, taken, found))
     left = lists.filter(running, id -> id != taken.id)
-    next with (running: left + fill(self, work, at_once - lists.length(left)))
+    more = if is_closing do [] else fill(self, work, at_once - lists.length(left)) end
+    next with (running: left + more)
   end
+
+  ## How many jobs it is at.
+  on Running Int, do: lists.length(running)
+
+  on Shutdown Bool, do: delegate finished(self) with (is_closing: true)
+end
+
+fn finished(worker: Address[Worker]) Bool do
+  if call Running on worker == 0 do
+    return true
+  end
+  time.sleep(20)
+  finished(worker)
 end
 
 fn begin(me: Address[Worker]) List[Int] do

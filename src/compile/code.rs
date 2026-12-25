@@ -459,6 +459,7 @@ impl Builder<'_, '_, '_> {
         self.b.set_cold_block(turn);
         self.b.ins().brif(over, turn, &[], go, &[]);
         self.b.switch_to_block(turn);
+        self.at(self.f.line);
         self.rt("turn", &[]);
         self.b.ins().jump(go, &[]);
         self.b.switch_to_block(go);

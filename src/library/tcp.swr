@@ -16,6 +16,7 @@ extern fn accept(handle: Int) Option[Int]
 extern fn dial(host: String, port: Int) Result[Int, String]
 extern fn own(handle: Int)
 extern fn await(handle: Int)
+extern fn let_go(handle: Int)
 extern fn port_of(handle: Int) Int
 extern fn peer(handle: Int) String
 extern fn read(handle: Int, owner: Address) Option[Bytes]
@@ -28,6 +29,7 @@ extern fn leave(owner: Address)
 ## which `start` gives for it. Port 0 is any free one, and `Port()` says which.
 pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
   state handle: Handle = listen(port)
+  state is_open: Bool = true
 
   ## The port it listens at.
   on Port() Int, do: port_of(handle.number)
@@ -38,7 +40,15 @@ pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) d
   end
 
   on Ready() do
-    take(handle.number, start, 64)
+    if is_open do
+      take(handle.number, start, 64)
+    end
+  end
+
+  # The servers of the program know best how to say goodbye.
+  on Shutdown() do
+    let_go(handle.number)
+    next with (is_open: false)
   end
 end
 

@@ -783,6 +783,8 @@ library! {
 
     "sleep" (ms, _, _, _, _) { actors::sleep(ms); 0 }
     "address_as" (who, spec, _, r, t) { option(actors::is_kind(who, spec as usize).then(|| kept(who, t as usize)), r) }
+    "limit_memory" (bytes, _, _, _, _) { actors::limit_memory(bytes); 0 }
+    "limit_time" (ms, _, _, _, _) { actors::limit_time(ms); 0 }
     "alive" (who, _, _, _, _) { actors::alive(who) as i64 }
     "name" (who, _, _, _, _) { keep(word(who, 2)) }
 
@@ -828,6 +830,9 @@ library! {
         if !is_there { actors::hang_up() }
         0
     }
+    "http_drain" (_, _, _, _, _) { actors::drain() }
+    "http_is_last" (fd, _, _, _, _) { actors::is_last(fd as i32) as i64 }
+    "http_is_idle" (fd, _, _, _, _) { actors::is_idle(fd as i32) as i64 }
     "http_is_stale" (fd, _, _, _, _) { actors::is_stale(fd as i32) as i64 }
     "http_upgrade" (fd, response, _, _, _) { actors::upgrade(fd as i32, &headers_of(response)) as i64 }
     "http_take_over" (fd, _, _, _, _) { actors::take_over(fd as i32); 0 }
@@ -841,6 +846,8 @@ library! {
     "tcp_dial" (host, port, _, r, _) { result(actors::dial(text::str(host), port).map(i64::from), r) }
     "tcp_own" (fd, _, _, _, _) { actors::own_connection(fd as i32); 0 }
     "tcp_await" (fd, _, _, _, _) { actors::await_connection(fd as i32); 0 }
+    "tcp_look_again" (fd, _, _, _, _) { actors::look_again(fd as i32); 0 }
+    "tcp_let_go" (fd, _, _, _, _) { actors::let_go_of(fd as i32); 0 }
     "tcp_port_of" (fd, _, _, _, _) { net::port(fd as i32) }
     "tcp_peer" (fd, _, _, _, _) { text::make(&net::peer(fd as i32)) }
     "tcp_read" (fd, owner, _, r, _) { option(actors::read(fd as i32, owner).map(|s| bytes::make(&s)), r) }

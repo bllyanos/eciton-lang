@@ -12,6 +12,15 @@ pub fn env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
 }
 
+/// How much memory the program may have: what its container allows, or all that there is.
+pub fn memory() -> usize {
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    let all = read("/proc/meminfo").lines().find_map(|l| l.strip_prefix("MemTotal:")?.trim().strip_suffix(" kB")?.parse::<usize>().ok()).map_or(usize::MAX, |kb| kb * 1024);
+    // A group can allow less than the one around it, or more, which means nothing.
+    let own = read("/proc/self/cgroup").lines().find_map(|l| l.strip_prefix("0::").map(String::from)).unwrap_or_default();
+    std::path::Path::new(&own).ancestors().filter_map(|p| read(&format!("/sys/fs/cgroup{}/memory.max", p.display())).trim().parse().ok()).fold(all, usize::min)
+}
+
 // ---- the clock
 
 /// Milliseconds since 1970. Clocks can be wrong, even that much.

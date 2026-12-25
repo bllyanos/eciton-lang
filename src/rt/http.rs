@@ -56,6 +56,7 @@ pub struct Reader {
     has_news: bool,
     checks: u32, // how often somebody looked since this request began
     pub is_over: bool,
+    pub is_last: bool, // no request after this one, as the program is about to end
     pub peer: String, // who is on the other side
 }
 
@@ -158,7 +159,7 @@ impl Reader {
     pub fn new(most: usize) -> Self {
         Reader {
             came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], most, greets: false, is_head: false, stays: true, key: None,
-            has_news: true, checks: 0, is_over: false, peer: String::new(),
+            has_news: true, checks: 0, is_over: false, is_last: false, peer: String::new(),
         }
     }
 
@@ -356,7 +357,7 @@ impl Reader {
     /// connection has to be closed.
     pub fn answer(&mut self, status: u16, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
         self.has_news = true;
-        self.is_over = !self.stays;
+        self.is_over = !self.stays || self.is_last;
         let has = |name: &str| headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
         let mut out = String::with_capacity(256 + body.len());
         write!(out, "HTTP/1.1 {status} {}\r\n", phrase(status)).unwrap();
@@ -390,6 +391,11 @@ impl Reader {
         }
         out += "\r\n";
         Some((out.into_bytes(), std::mem::take(&mut self.came)))
+    }
+
+    /// Whether nothing of a request is here.
+    pub fn is_idle(&self) -> bool {
+        self.is_over || self.head.is_none() && self.came.is_empty()
     }
 
     /// Somebody looks now and then. Whether this connection only takes up room: it is

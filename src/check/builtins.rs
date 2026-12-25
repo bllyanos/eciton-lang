@@ -24,7 +24,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("bytes", _) => syntax::keep(format!("bytes_{name}")),
         ("files", _) => syntax::keep(format!("files_{name}")),
         ("http", "as_json") => "json_write",
-        ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
+        ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave" | "look_again" | "let_go") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),
         ("io", "write" | "read_line" | "read_all") => syntax::keep(format!("io_{name}")),
         ("log", _) if takes == 1 => syntax::keep(format!("log_{name}_plain")),
@@ -338,7 +338,7 @@ impl Checker {
                 let time = self.time(time);
                 made(Head::Unit, vec![time])
             }
-            ("tasks_await", 2) => {
+            ("tasks_await", 2) | ("limit_time", 1) => {
                 // The signature says Int, and `time.infinity` is none.
                 let limit = self.arg(args.pop().unwrap(), None);
                 let mut limit = self.time(limit);

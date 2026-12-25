@@ -28,7 +28,9 @@ fn main(), do: http.serve(8080, route)
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with`
   changes it.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not
-  notice.
+  notice. The same goes for one that takes longer than 60 seconds, or [too much
+  memory](production.md#limits).
+- When the program has to end, it [answers what it has begun](production.md#when-it-has-to-end) first.
 - Bodies are `Bytes`. `http.body_text(request)` makes a text of one, and `http.bytes(picture, "image/png")`
   answers with any.
 - Headers can have 64 KB and a body 10 MB. Whoever is silent for a minute is cut off.

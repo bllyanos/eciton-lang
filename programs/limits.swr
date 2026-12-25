@@ -1,0 +1,75 @@
+# What one actor may take: so much memory, and so much time. Whoever takes more crashes alone.
+
+import actors
+import io
+import lists
+import tasks
+import time
+
+fn grow(all: List[Int]) List[Int], do: grow([1 | all])
+
+fn turn(n: Int) Int, do: turn(n + 1 - 1)
+
+server Worker do
+  state done: Int = 0
+
+  on Turn() do
+    actors.limit_time(30)
+    io.print(turn(1))
+  end
+
+  on Nap(ms: Int) Int do
+    actors.limit_time(50)
+    time.sleep(ms)
+    reply done with (done: done + 1)
+  end
+
+  # The limit of the message before does not count here.
+  on Rest() Int do
+    time.sleep(60)
+    done
+  end
+
+  on Down(_, reason), do: io.print("down:", reason)
+end
+
+fn hungry() Int do
+  actors.limit_memory(1_000_000)
+  defer io.print("put off:", lists.length(lists.map([1, 2, 3], n -> n * 2)))
+  lists.length(grow([]))
+end
+
+fn modest() Int do
+  actors.limit_memory(1_000_000)
+  # What goes again does not count.
+  for n in 1..200 do
+    _ = lists.length(lists.map([n, n], _ -> "some text that is a little longer"))
+  end
+  7
+end
+
+fn main() do
+  io.print(tasks.await(tasks.async(() -> hungry())))
+  io.print(tasks.await(tasks.async(() -> modest())))
+  io.print(tasks.await(tasks.async(() -> do
+    actors.limit_time(20)
+    turn(1)
+  end)))
+  io.print(tasks.await(tasks.async(() -> do
+    actors.limit_time(20)
+    time.sleep(time.infinity)
+  end)))
+  io.print(tasks.await(tasks.async(() -> do
+    actors.limit_time(20)
+    actors.limit_time(time.infinity)
+    time.sleep(40)
+    "no limit any more"
+  end)))
+  worker = spawn Worker()
+  io.print(call Nap(1) on worker, call Rest on worker)
+  monitor worker
+  cast Turn on worker
+  receive do
+    Down(_, reason) -> io.print("down:", reason)
+  end
+end

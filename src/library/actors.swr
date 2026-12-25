@@ -18,5 +18,14 @@ pub extern fn alive(actor: Address) Bool
 ## also knows for an actor that is gone, so `Down` can ask: `actors.as(who, Guest)`.
 pub extern fn as(address: Address, kind: Address) Option[Address]
 
+## Sets how much memory the running actor may have, in bytes. With more it crashes, and the others go
+## on. Without this it is a quarter of what the program may have. Only `main` has no limit.
+pub extern fn limit_memory(bytes: Int)
+
+## Sets how long the running actor may take from now on, in milliseconds. After that it crashes. A
+## server has this limit for the message it is at, and not for the next one. A request to an
+## `HttpServer` starts with 60 seconds, and its route can set another limit.
+pub extern fn limit_time(milliseconds: Int)
+
 ## The addresses in a registry.
 pub extern fn registered(names: fn(String) Address) List[Address]

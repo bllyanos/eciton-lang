@@ -91,6 +91,7 @@ programs! {
     delegate "programs/delegate.swr" 1
     replies "programs/replies.swr" 0
     said "programs/said.swr" 0
+    limits "programs/limits.swr" 0
 }
 
 #[test]
@@ -767,6 +768,63 @@ end
     child.wait().unwrap();
     std::fs::remove_file(file).unwrap();
     assert!(!line.is_empty() && most > 30 && left < 20, "{line} {most} MB, and then {left} MB");
+}
+
+/// Asked to end, a program answers what it has begun, finishes the job it is at, and says goodbye.
+#[test]
+fn ends_well() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let start = |args: &[&str], patience: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/ending.swr"]).args(args).env("SWARM_SHUTDOWN_TIMEOUT", patience)
+            .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut port = String::new();
+        out.read_line(&mut port).unwrap();
+        (child, out, port.trim().parse::<u16>().unwrap())
+    };
+    let ask = |port: u16, more: &str| {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        write!(s, "GET /{more}\r\n\r\n").unwrap();
+        s
+    };
+    let end = |child: &std::process::Child| assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+
+    let (mut child, mut out, port) = start(&[], "5000");
+    let mut socket = ask(port, "socket HTTP/1.1\r\nhost: a\r\nupgrade: websocket\r\nconnection: upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==");
+    let mut hello = [0; 512];
+    let n = socket.read(&mut hello).unwrap();
+    assert!(hello[..n].starts_with(b"HTTP/1.1 101"));
+    let mut idle = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut page = ask(port, " HTTP/1.1\r\nhost: a");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    end(&child);
+    let mut got = String::new();
+    page.read_to_string(&mut got).unwrap();
+    assert!(got.starts_with("HTTP/1.1 200") && got.contains("connection: close") && got.ends_with("written"), "{got}");
+    assert_eq!(idle.read(&mut [0; 9]).unwrap_or(0), 0);
+    let mut goodbye = [0; 4];
+    socket.read_exact(&mut goodbye).unwrap();
+    assert_eq!(goodbye, [0x88, 2, 3, 0xe9]); // 1001: it goes away
+    socket.write_all(&[0x88, 0x82, 0, 0, 0, 0, 3, 0xe9]).unwrap();
+    let mut said = String::new();
+    out.read_to_string(&mut said).unwrap();
+    // The letter that it was at got sent, and the many others stay for the next time.
+    let sent = said.lines().filter(|l| l.starts_with("sent: ")).count();
+    assert!((1..50).contains(&sent) && said.ends_with(&format!("diary: {} pages\n", sent + 1)), "{said}");
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+
+    // One takes too long, and somebody has no patience.
+    let (mut child, ..) = start(&["slow"], "200");
+    end(&child);
+    let mut said = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+    assert_eq!((said.as_str(), child.wait().unwrap().code()), ("[Slow was not done 200 ms after the program was asked to end. Stopped]\n", Some(1)));
+    let (mut child, ..) = start(&["slow"], "60000");
+    end(&child);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    end(&child);
+    assert_eq!(child.wait().unwrap().code(), None);
 }
 
 /// Every piece of code in docs/ and in the comments of the library is right, and no link is dead.

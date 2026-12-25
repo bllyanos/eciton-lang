@@ -195,6 +195,11 @@ extern fn read(handle: Int) Option[Request]
 extern fn check(response: Response)
 extern fn write(handle: Int, response: Response)
 extern fn is_stale(handle: Int) Bool
+extern fn look_again(handle: Int)
+extern fn let_go(handle: Int)
+extern fn drain() Int
+extern fn is_last(handle: Int) Bool
+extern fn is_idle(handle: Int) Bool
 extern fn upgrade(handle: Int, response: Response) Bool
 extern fn take_over(handle: Int)
 extern fn hear(handle: Int, owner: Address) Option[String]
@@ -214,9 +219,14 @@ end
 
 ## Answers requests at a port. Every request runs in an actor of its own, so one that is
 ## slow or crashes does not hurt the others. Port 0 is any free one, and `Port()` says
-## which. A body can have 10 MB.
+## which. A body can have 10 MB. A request that takes longer than 60 seconds crashes, unless its
+## route sets another limit with `actors.limit_time`.
+##
+## When the program is asked to end, it takes no more connections, answers what it has begun, and
+## closes WebSockets.
 pub server HttpServer(port: Int, route: fn(Request) Response) do
   state line: Line = listen(port)
+  state is_open: Bool = true
 
   ## The port it listens at.
   on Port() Int, do: port_of(line.number)
@@ -227,7 +237,20 @@ pub server HttpServer(port: Int, route: fn(Request) Response) do
   end
 
   on Ready() do
-    take(line.number, route, 64)
+    if is_open do
+      take(line.number, route, 64)
+    end
+  end
+
+  on Shutdown() do
+    if is_open do
+      # Those that knocked already come in.
+      look_again(line.number)
+      take(line.number, route, 10_000)
+      let_go(line.number)
+      wait_for_connections()
+    end
+    next with (is_open: false)
   end
 end
 
@@ -257,6 +280,18 @@ server HttpConnection(line: Line, route: fn(Request) Response) do
       write(line.number, status(500))
       next with (worker: go_on(line.number, route, self))
     end
+  end
+
+  # The server closes. What has begun gets its answer, and what is on its way too.
+  on Drain() do
+    # A client that is about to send something hears with that answer that it was the last.
+    was_last = is_last(line.number)
+    now = if worker == None do again(line.number, route, self) else worker end
+    if was_last and now == None and is_idle(line.number) do
+      stop
+    end
+    cast Drain on self after 100
+    next with (worker: now)
   end
 
   on Look() do
@@ -295,6 +330,15 @@ pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]
     end
   end
 
+  # Whoever does not answer the farewell is not waited for.
+  on Drain() do
+    if is_over(line.number) do
+      leave(owner)
+    end
+    close(line.number, 1001, owner)
+    cast Drain on self after 2000
+  end
+
   on Down(_, reason) do
     close(line.number, if reason == "normal" do 1000 else 1011 end, owner)
   end
@@ -327,6 +371,13 @@ fn listen(port: Int) Line do
   own(number)
   await(number)
   Line(number:)
+end
+
+fn wait_for_connections() do
+  if drain() > 0 do
+    time.sleep(10)
+    wait_for_connections()
+  end
 end
 
 # Now and then the server looks at its messages too.
@@ -366,9 +417,15 @@ fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   end
 end
 
+fn again(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) Option[Address] do
+  look_again(number)
+  go_on(number, route, me)
+end
+
 # A server and no function, as a crash in there would end the whole program.
 server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
   on Work(request: Request) do
+    actors.limit_time(60_000)
     response = route(request)
     check(response)
     cast Answer(response) on to

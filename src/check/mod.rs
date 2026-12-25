@@ -559,7 +559,7 @@ impl Checker {
         for h in &s.handlers {
             let is_down = h.f.name == "Down";
             // The servers of the library keep to themselves how they work inside.
-            let is_news = is_down || self.m.is_library && ["Ready", "Look", "Begin", "Finish", "Leave"].contains(&h.f.name);
+            let is_news = is_down || self.m.is_library && ["Ready", "Look", "Begin", "Finish", "Leave", "Drain", "Shutdown"].contains(&h.f.name);
             let func = if is_down {
                 if h.f.ret.is_some() || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
                     self.report(h.f.loc, "news about an actor arrive as `on Down(who, reason)`, without types");
@@ -574,6 +574,9 @@ impl Checker {
                 }).collect();
                 Func { params, node: Some(&h.f), ..new_func("Down", self.m, h.f.loc) }
             } else {
+                if h.f.name == "Shutdown" && !h.f.params.is_empty() {
+                    self.report(h.f.loc, "`on Shutdown` takes nothing, as swarm sends it when the program is asked to end");
+                }
                 self.signature(&h.f)
             };
             if handlers.iter().any(|o| o.func.is_same_message(&func)) {

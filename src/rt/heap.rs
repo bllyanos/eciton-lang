@@ -71,6 +71,9 @@ pub struct Heap {
     chunks: *mut Chunk,
     large: *mut Large,
     tables: *mut Link, // what leads to tables from here
+    size: usize,
+    /// More than this is too much for its actor, which hears so at its next step.
+    pub most: usize,
 }
 
 fn layout(size: usize) -> Layout {
@@ -85,7 +88,7 @@ fn take(size: usize) -> *mut u8 {
 
 impl Heap {
     pub const fn new() -> Heap {
-        Heap { free: Vec::new(), at: std::ptr::null_mut(), left: 0, chunks: std::ptr::null_mut(), large: std::ptr::null_mut(), tables: std::ptr::null_mut() }
+        Heap { free: Vec::new(), at: std::ptr::null_mut(), left: 0, chunks: std::ptr::null_mut(), large: std::ptr::null_mut(), tables: std::ptr::null_mut(), size: 0, most: usize::MAX }
     }
 
     fn alloc(&mut self, size: usize) -> (*mut u8, u8) {
@@ -108,17 +111,20 @@ impl Heap {
             l.write(Large { prev: std::ptr::null_mut(), next: self.large, size: whole, _pad: 0 });
             if !self.large.is_null() { (*self.large).prev = l }
             self.large = l;
+            self.count(whole);
             (l.add(1) as *mut u8, 0)
         }
     }
 
     /// How much memory it has.
-    #[cfg(test)]
     pub fn size(&self) -> usize {
-        let (mut all, mut c, mut l) = (0, self.chunks, self.large);
-        while !c.is_null() { unsafe { (all, c) = (all + (*c).size, (*c).next) } }
-        while !l.is_null() { unsafe { (all, l) = (all + (*l).size, (*l).next) } }
-        all
+        self.size
+    }
+
+    /// Whoever is in the middle of something cannot crash here: it may hold a lock, or be half done.
+    fn count(&mut self, more: usize) {
+        self.size += more;
+        if self.size > self.most { crate::rt::actors::look_soon() }
     }
 
     #[cold]
@@ -133,6 +139,7 @@ impl Heap {
         }
         self.left = whole - size_of::<Chunk>();
         self.chunks = chunk;
+        self.count(whole);
     }
 
     fn give_back(&mut self, p: *mut u8, class: u8) {
@@ -149,6 +156,7 @@ impl Heap {
             if prev.is_null() { self.large = next } else { (*prev).next = next }
             if !next.is_null() { (*next).prev = prev }
             dealloc(l as *mut u8, layout(size));
+            self.size -= size;
         }
     }
 }

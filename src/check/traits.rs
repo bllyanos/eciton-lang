@@ -128,7 +128,7 @@ impl Checker {
             alias.or_else(|| m.types.borrow().get(name).map(|d| (Some(*d), d.is_pub)))
         };
         let (head, takes, home) = match built_in(name) {
-            Some((Head::Unit | Head::File | Head::Address(_), _)) => {
+            Some((Head::Unit | Head::Address(_), _)) => {
                 self.report(loc, format!("`{name}` cannot have a trait: only types of data can"));
                 return None;
             }

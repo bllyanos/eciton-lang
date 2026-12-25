@@ -99,6 +99,7 @@
     "entryPoint": "main",
     "memory": "gc",
     "cleanup": "defer",
+    "openFiles": "actor",
     "errors": "result",
     "unusedResult": "error",
     "concurrency": "actors",
@@ -502,6 +503,10 @@
       "label": "Closing files and connections",
       "value": "Defer"
     },
+    "openFiles": {
+      "label": "An open file",
+      "value": "An actor"
+    },
     "errors": {
       "label": "Error handling",
       "value": "Result<T, E> + ?"
@@ -891,7 +896,7 @@
         "A crash ends the actor it happens in. In `main` it ends the program with exit code 1.",
         "A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.",
         "`?` works in functions that return a Result with the same kind of error, or an Option. `results.map_err` turns one error into another.",
-        "Files are also closed when a function leaves early, fails or crashes.",
+        "An open file is an actor. `files.open(path, Adding)` gives an `Address[OpenFile]`, which takes ReadLine, Read, Write, WriteLine, Seek, Size and Close, and every reply is a Result. It is opened for Reading, Writing, Adding or Changing, and closes when the actor that opened it ends.",
         "What was put off last runs first."
       ]
     },
@@ -1345,26 +1350,6 @@
           "about": "The lines of a file, by its path"
         },
         {
-          "text": "files.open(String) -> Result[File, String]",
-          "about": "Opens a file"
-        },
-        {
-          "text": "files.read_all(File) -> String",
-          "about": "Everything in an open file"
-        },
-        {
-          "text": "files.read_line(File) -> Option[String]",
-          "about": "The next line, if there is one"
-        },
-        {
-          "text": "files.write_line(File, String)",
-          "about": "Adds a line at the end"
-        },
-        {
-          "text": "files.close(File)",
-          "about": "Closes a file"
-        },
-        {
           "text": "files.write(String, String) -> Result[Void, String]",
           "about": "Makes a file with this text, or puts it in the place of what was there"
         },
@@ -1607,7 +1592,7 @@
   "samples": {
     "user_service.swr": "import io\n\npub type User =\n  | Admin(name: String, email: Option[String])\n  | Member(name: String, email: Option[String])\n\n# An absent email is None, never null\nfn contact_line(user: User) String do\n  match user.email do\n    Some(email) -> email\n    None -> \"no email\"\n  end\nend\n\nfn find_user(id: Int) Result[User, String] do\n  match id do\n    1 -> Ok(Admin(name: \"Ada\", email: Some(\"ada@example.dev\")))\n    2 -> Ok(Member(name: \"Linus\", email: None))\n    _ -> Err(\"user not found\")\n  end\nend\n\n# Errors are values, ? hands them to the caller\npub fn greet_user(id: Int, greeting: String) Result[String, String] do\n  user = find_user(id)?\n  contact = contact_line(user)\n  message = \"#{greeting}, #{user.name} <#{contact}>\"\n  Ok(message)\nend\n\nfn report(id: Int) do\n  greeting = \"Hello\"\n  match greet_user(id, greeting) do\n    Ok(message) -> io.print(message)\n    Err(reason) -> io.print(\"Error:\", reason)\n  end\nend\n\nfn main() do\n  for id in 1..3 do\n    report(id)\n  end\nend\n",
     "recursion.swr": "import io\n\npub fn fibonacci(n: Int) Int\nfn fibonacci(0), do: 0\nfn fibonacci(1), do: 1\nfn fibonacci(n), do: fibonacci(n - 1) + fibonacci(n - 2)\n\n## Looks at the first item, and calls itself with the rest\nfn largest(items: List[Int], best: Int) Int\nfn largest([], best), do: best\nfn largest([first | rest], best) when first > best, do: largest(rest, first)\nfn largest([_ | rest], best), do: largest(rest, best)\n\nfn main() do\n  result = fibonacci(10)\n  io.print(\"fibonacci(10) =\", result)\n  io.print(\"largest =\", largest([3, 9, 4], 0))\nend\n",
-    "values.swr": "import bytes\nimport files\nimport io\nimport maps\nimport results\nimport strings\n\npub struct Item do\n  name: String\n  price: Int\nend\n\n## The name and price of an item, ready to print\nfn price_tag(item: Item, sign: String) String do\n  \"#{item.name}: #{sign}#{item.price}\"\nend\n\nfn larger[T: Ord](a: T, b: T) T do\n  if a > b do\n    a\n  else\n    b\n  end\nend\n\n## What a file says. It is closed again in any case\nfn read_note(path: String) Result[String, String] do\n  file = files.open(path)?\n  defer files.close(file)\n  Ok(files.read_all(file))\nend\n\nfn main() do\n  io.print(\"7 / 2 =\", 7 / 2)\n  io.print(\"-7 % 2 =\", -7 % 2)\n  io.print(\"0.1 + 0.2 =\", Decimal(\"0.1\") + Decimal(\"0.2\"))\n  hours = 3\n  io.print(\"Pay:\", hours * 12.5)\n  io.print(\"One byte:\", U8(250) + 5)\n  greeting = \"Zoë 👋🏽\"\n  io.print(\"Characters:\", strings.length(greeting), \"First:\", strings.chars(greeting)[0])\n  io.print(\"Joined:\", \"tea\" + \"pot\")\n  io.print(\"Bytes:\", bytes.length(b\"No\\xc3\\xabl\"))\n  stock = {\"tea\": 3, \"jam\": 0}\n  io.print(\"Tea:\", stock[\"tea\"], \"Milk:\", maps.has_key(stock, \"milk\"))\n  tea = Item(name: \"tea\", price: 4)\n  io.print(price_tag(tea, \"$\"))\n  sale = tea with (price: 3)\n  io.print(price_tag(sale, \"€\"))\n  io.print(\"Larger:\", larger(3, 5))\n  io.print(\"Note:\", results.unwrap_or(read_note(\"notes.txt\"), \"none\"))\nend\n",
+    "values.swr": "import bytes\nimport files\nimport io\nimport maps\nimport results\nimport strings\n\npub struct Item do\n  name: String\n  price: Int\nend\n\n## The name and price of an item, ready to print\nfn price_tag(item: Item, sign: String) String do\n  \"#{item.name}: #{sign}#{item.price}\"\nend\n\nfn larger[T: Ord](a: T, b: T) T do\n  if a > b do\n    a\n  else\n    b\n  end\nend\n\n## What a file says\nfn read_note(path: String) Result[String, String] do\n  defer io.print(\"Looked for\", path)\n  files.read(path)\nend\n\nfn main() do\n  io.print(\"7 / 2 =\", 7 / 2)\n  io.print(\"-7 % 2 =\", -7 % 2)\n  io.print(\"0.1 + 0.2 =\", Decimal(\"0.1\") + Decimal(\"0.2\"))\n  hours = 3\n  io.print(\"Pay:\", hours * 12.5)\n  io.print(\"One byte:\", U8(250) + 5)\n  greeting = \"Zoë 👋🏽\"\n  io.print(\"Characters:\", strings.length(greeting), \"First:\", strings.chars(greeting)[0])\n  io.print(\"Joined:\", \"tea\" + \"pot\")\n  io.print(\"Bytes:\", bytes.length(b\"No\\xc3\\xabl\"))\n  stock = {\"tea\": 3, \"jam\": 0}\n  io.print(\"Tea:\", stock[\"tea\"], \"Milk:\", maps.has_key(stock, \"milk\"))\n  tea = Item(name: \"tea\", price: 4)\n  io.print(price_tag(tea, \"$\"))\n  sale = tea with (price: 3)\n  io.print(price_tag(sale, \"€\"))\n  io.print(\"Larger:\", larger(3, 5))\n  io.print(\"Note:\", results.unwrap_or(read_note(\"notes.txt\"), \"none\"))\nend\n",
     "data_types.swr": "import io\n\n## Another name for a type that exists\npub alias Seats = Int\n\n## A type of its own: no other Int is a ticket number\npub newtype TicketId = Int\n\n## One shape, with everything in it\npub struct Ticket do\n  id: TicketId\n  guest: String\n  seats: Seats = 1\nend\n\n## A type by itself, and a part of the next one\npub struct Card do\n  name: String\nend\n\n## Several shapes, and one of them has a whole Card in it\npub type Payment =\n  | Cash\n  | ByCard(card: Card)\n  | Voucher(name: String, amount: Int)\n\nfn describe(payment: Payment) String\nfn describe(Cash), do: \"cash\"\nfn describe(ByCard(card:)), do: card.name\nfn describe(Voucher(name:, ..)), do: \"voucher #{name}\"\n\n## One function, with its own version for every type that has an impl\ntrait Titled do\n  fn title(item: Self) String\nend\n\nimpl Titled for Ticket do\n  fn title(item), do: item.guest\nend\n\nimpl Titled for Card do\n  fn title(item), do: item.name\nend\n\n## Takes any type that has one\nfn titled[T: Titled](item: T) String, do: \"for #{Titled.title(item)}\"\n\nfn main() do\n  first = Ticket(id: TicketId(7), guest: \"Ada\")\n  io.print(\"Ticket:\", first.id, first.guest, first.seats)\n  same = Ticket(id: TicketId(7), guest: \"Ada\")\n  io.print(\"Equal:\", first == same)\n  second = first with (seats: 4)\n  io.print(\"Seats:\", second.seats)\n  io.print(\"Smaller:\", same.seats < second.seats)\n  Ticket(guest:, seats:, ..) = second\n  io.print(\"Taken apart:\", guest, seats)\n  io.print(\"Paid with\", describe(Cash))\n  card = Card(name: \"Visa\")\n  io.print(\"Paid with\", describe(ByCard(card:)))\n  io.print(\"Paid with\", describe(Voucher(name: \"TEA\", amount: 5)))\n  io.print(\"Titles:\", titled(second), titled(card))\nend\n",
     "text_and_bytes.swr": "import bytes\nimport io\n\n## Says what a line asks for\nfn asked(line: String) String\nfn asked(\"GET /users/\" + user + \".json\"), do: \"data of #{user}\"\nfn asked(\"GET \" + path), do: \"page #{path}\"\nfn asked(_), do: \"no idea\"\n\n## One byte for the kind, two for the size, and then the name\nfn packed(name: Bytes) Bytes do\n  <<1: U8, bytes.length(name): U16, name: Bytes>>\nend\n\n## The name in such a message, whatever comes after it\nfn name_in(message: Bytes) Bytes\nfn name_in(<<1: U8, size: U16, name: Bytes(size) | _>>), do: name\nfn name_in(_), do: b\"\"\n\n## Parts can be smaller than a byte: here it is the last four bits\nfn kind_of(frame: Bytes) Int\nfn kind_of(<<_: Bits(4), kind: Bits(4) | _>>), do: kind\nfn kind_of(_), do: 0\n\nfn main() do\n  io.print(asked(\"GET /users/ada.json\"))\n  io.print(asked(\"GET /notes\"))\n  io.print(asked(\"hello\"))\n  message = packed(b\"Ada\")\n  io.print(message)\n  io.print(name_in(message))\n  io.print(kind_of(b\"\\x81\\x05\"))\nend\n",
     "json_data.swr": "import io\nimport json\n\n## An annotation of this program. Whoever looks at the type finds it there\nannotation Table(name: String)\n\npub type Role =\n  | Guest\n  | @json.Name(\"member\") Member(level: Int)\n\n## The type says what the text has to look like\n@Table(\"users\")\npub struct User do\n  @json.Name(\"userName\")\n  name: String\n  tags: List[String]\n  role: Role = Guest\nend\n\nfn read_user(text: String) Result[User, String], do: json.read(text)\n\nfn show(found: Result[User, String]) do\n  match found do\n    Ok(user) -> io.print(json.write(user))\n    Err(why) -> io.print(why)\n  end\nend\n\nfn main() do\n  show(read_user(\"\"\"{\"userName\": \"Ada\", \"tags\": [\"math\", \"code\"], \"role\": {\"type\": \"member\", \"level\": 3}}\"\"\"))\n  show(read_user(\"\"\"{\"userName\": \"Linus\", \"tags\": [1]}\"\"\"))\n  show(read_user(\"\"\"{\"nobody\": true}\"\"\"))\nend\n",

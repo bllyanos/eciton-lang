@@ -17,14 +17,14 @@ fn add_up([], sum), do: Ok(sum)
 fn add_up([one | rest], sum), do: add_up(rest, summary.merge(sum, one?))
 
 fn read(path: String) Result[Summary, String] do
-  file = files.open(path) |> results.map_err(reason -> "#{path}: #{reason}")?
-  defer files.close(file)
-  Ok(read_lines(file, summary.empty()))
+  file = files.open(path, Reading) |> results.map_err(reason -> "#{path}: #{reason}")?
+  defer cast Close on file
+  read_lines(file, summary.empty()) |> results.map_err(reason -> "#{path}: #{reason}")
 end
 
-fn read_lines(file: File, sum: Summary) Summary do
-  match files.read_line(file) do
+fn read_lines(file: Address[OpenFile], sum: Summary) Result[Summary, String] do
+  match call ReadLine on file? do
     Some(line) -> read_lines(file, summary.add(sum, entry.parse(line)))
-    None -> sum
+    None -> Ok(sum)
   end
 end

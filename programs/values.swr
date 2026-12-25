@@ -23,11 +23,10 @@ fn larger[T: Ord](a: T, b: T) T do
   end
 end
 
-## What a file says. It is closed again in any case
+## What a file says
 fn read_note(path: String) Result[String, String] do
-  file = files.open(path)?
-  defer files.close(file)
-  Ok(files.read_all(file))
+  defer io.print("Looked for", path)
+  files.read(path)
 end
 
 fn main() do

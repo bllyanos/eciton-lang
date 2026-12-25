@@ -825,15 +825,6 @@ library! {
     "tcp_tell_end" (owner, _, _, _, _) { actors::tell_end(owner); 0 }
     "tcp_leave" (owner, _, _, _, _) { actors::leave(owner, "normal".into()) }
 
-    "open" (path, _, _, r, _) {
-        let file = world::open(text::str(path)).map(|i| {
-            actors::owns_file(i);
-            let w = new(Kind::File, shapes(r as usize)[0].fields[0].1, 0, 8);
-            set(w, 0, i);
-            w
-        });
-        result(file, r)
-    }
     "files_read" (path, _, _, r, _) { result(actors::read_file(text::str(path)).map(|s| text::make(&s)), r) }
     "files_read_bytes" (path, _, _, r, _) { result(actors::read_bytes(text::str(path)).map(|b| bytes::make(&b)), r) }
     "files_lines" (path, _, _, r, _) {
@@ -902,10 +893,6 @@ library! {
         if !(0..=1 << 30).contains(&n) { crash(format!("cannot make {n} bytes")) }
         bytes::make(&system::random_bytes(n as usize))
     }
-    "read_all" (f, _, _, _, _) { text::make(&or_crash(world::read_all(word(f, 0)))) }
-    "read_line" (f, _, _, r, _) { option(or_crash(world::read_line(word(f, 0))).map(|s| text::make(&s)), r) }
-    "write_line" (f, line, _, _, _) { or_crash(world::write_line(word(f, 0), text::str(line))); 0 }
-    "close" (f, _, _, _, _) { or_crash(world::close(word(f, 0))); 0 }
 }
 
 /// Name, address, and how many words it takes. All give one back.

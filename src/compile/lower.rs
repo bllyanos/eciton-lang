@@ -263,7 +263,6 @@ impl Lowerer {
             Head::Text => Form::Text,
             Head::Bytes => Form::Bytes,
             Head::Bool => Form::Bool,
-            Head::File => Form::File,
             Head::Infinity => Form::Infinity,
             Head::Function => Form::Function,
             Head::Address(_) => Form::Address,

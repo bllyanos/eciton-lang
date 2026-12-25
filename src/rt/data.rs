@@ -153,7 +153,6 @@ fn read_at(w: i64, t: usize, format: usize, depth: usize) -> Result<Data<'static
         Form::Infinity => return Err(no_form("infinity")),
         Form::Function => return Err(no_form("a function")),
         Form::Address => return Err(no_form("an address")),
-        Form::File => return Err(no_form("a file")),
         Form::Table(_) => return Err(no_form("a table")),
         Form::Bytes if format == SQLITE => Data::Bytes(bytes::data(w).to_vec()),
         Form::Bytes => return Err(no_form("bytes")),

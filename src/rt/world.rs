@@ -22,7 +22,7 @@ fn opened(i: i64) -> &'static Open {
     FILES.lock().unwrap()[i as usize]
 }
 
-pub fn path_of(i: i64) -> &'static str {
+fn path_of(i: i64) -> &'static str {
     &opened(i).path
 }
 
@@ -30,14 +30,6 @@ fn reason(path: &str, e: std::io::Error) -> String {
     if e.kind() == ErrorKind::NotFound { return format!("there is no file {path}") }
     let text = e.to_string();
     format!("{path}: {}", text.split(" (os error").next().unwrap().to_lowercase())
-}
-
-/// A file nobody may change can still be read.
-pub fn open(path: &str) -> Result<i64, String> {
-    let both = OpenOptions::new().read(true).append(true).open(path);
-    let writes = both.is_ok();
-    let file = both.or_else(|_| File::open(path)).map_err(|e| reason(path, e))?;
-    keep(path, file, writes, writes)
 }
 
 fn keep(path: &str, file: File, writes: bool, adds: bool) -> Failing<i64> {
@@ -195,54 +187,6 @@ fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>) -> std::io::Result<T>) 
         Some(file) => f(file).map_err(|e| reason(&open.path, e)),
         None => Err(format!("{} is already closed", open.path)),
     }
-}
-
-/// Everything in it, wherever read_line is.
-pub fn read_all(i: i64) -> Failing<String> {
-    using(i, |r| {
-        let at = r.stream_position()?;
-        r.seek(SeekFrom::Start(0))?;
-        let mut all = vec![];
-        r.read_to_end(&mut all)?;
-        r.seek(SeekFrom::Start(at))?;
-        Ok(String::from_utf8_lossy(&all).into_owned())
-    })
-}
-
-pub fn read_line(i: i64) -> Failing<Option<String>> {
-    using(i, |r| {
-        let mut line = vec![];
-        if r.read_until(b'\n', &mut line)? == 0 { return Ok(None) }
-        if line.ends_with(b"\n") { line.pop(); }
-        if line.ends_with(b"\r") { line.pop(); }
-        Ok(Some(String::from_utf8_lossy(&line).into_owned()))
-    })
-}
-
-/// If the last line does not end yet, it does now.
-pub fn write_line(i: i64, line: &str) -> Failing<()> {
-    if !opened(i).writes && opened(i).file.lock().unwrap().is_some() {
-        return Err(format!("{} can only be read", path_of(i)));
-    }
-    using(i, |r| {
-        let at = r.stream_position()?;
-        let end = r.seek(SeekFrom::End(0))?;
-        let mut last = [b'\n'];
-        if end > 0 {
-            r.seek(SeekFrom::Start(end - 1))?;
-            r.read_exact(&mut last)?;
-        }
-        let gap = if last[0] == b'\n' { "" } else { "\n" };
-        r.get_mut().write_all(format!("{gap}{line}\n").as_bytes())?;
-        r.seek(SeekFrom::Start(at))?;
-        Ok(())
-    })
-}
-
-pub fn close(i: i64) -> Failing<()> {
-    using(i, |_| Ok(()))?;
-    forget(i);
-    Ok(())
 }
 
 /// Closes what an actor left open.

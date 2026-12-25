@@ -35,7 +35,6 @@ pub enum Kind {
     Map,
     Decimal,
     Address,
-    File,
     Table, // leads to one, see table.rs
 }
 

@@ -22,7 +22,6 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("assert", "equal") => "assert_equal",
         ("tables", _) => syntax::keep(format!("tables_{name}")),
         ("bytes", _) => syntax::keep(format!("bytes_{name}")),
-        ("files", "open" | "read_all" | "read_line" | "write_line" | "close") => name,
         ("files", _) => syntax::keep(format!("files_{name}")),
         ("http", "as_json") => "json_write",
         ("http", "bind" | "accept" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
@@ -93,7 +92,6 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("String", "type String", "A text in UTF-8. The module `strings` works on it."),
     ("Bytes", "type Bytes", "Bytes as they are, written `b\"...\"`. The module `bytes` works on them."),
     ("Void", "type Void", "What a function gives that gives nothing. `Ok()` is a `Result[Void, E]` that worked."),
-    ("File", "type File", "An open file, from `files.open`."),
     ("Type", "type Type[A]", "A type itself, written as its name. The module `reflection` looks at it."),
     ("List", "type List[A]", "Values of one type in a row. The module `lists` works on them."),
     ("Map", "type Map[K, V]", "Values that are found by a key. The module `maps` works on them."),
@@ -121,7 +119,7 @@ fn signature_of(name: &str) -> Option<&'static str> {
 
 /// How one of them is used.
 pub const TYPES: &[&str] = &[
-    "Int", "Float", "Decimal", "String", "Bytes", "Bool", "Void", "File", "Address", "List", "Map", "Option", "Result", "Type", "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64",
+    "Int", "Float", "Decimal", "String", "Bytes", "Bool", "Void", "Address", "List", "Map", "Option", "Result", "Type", "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64",
 ];
 
 pub fn shown(name: &str, is_type: bool) -> String {
@@ -146,7 +144,6 @@ pub fn home(t: Ty) -> Option<&'static str> {
         Head::Map => "maps",
         Head::Option => "options",
         Head::Result => "results",
-        Head::File => "files",
         Head::Address(_) => "actors",
         Head::Def(def) if def.module.is_library => def.module.name,
         _ if t.is_number() => "math",
@@ -426,7 +423,7 @@ pub fn no_data(t: Ty, has_bytes: bool, seen: &mut Vec<Ref<TypeDef>>) -> Option<T
     let t = t.now();
     match t.head {
         Head::Bytes if has_bytes => {}
-        Head::Bytes | Head::Function | Head::Address(_) | Head::File | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
+        Head::Bytes | Head::Function | Head::Address(_) | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
         Head::Def(def) if def.is_table() => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {

@@ -10,5 +10,6 @@ Tea: 3 Milk: false
 tea: $4
 tea: €3
 Larger: 5
+Looked for notes.txt
 Note: none
 --- errors

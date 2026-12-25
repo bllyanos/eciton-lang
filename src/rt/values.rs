@@ -25,7 +25,6 @@ pub enum Form {
     New(String, usize, Vec<Rule>),
     Function,
     Address,
-    File,
     /// With the type of a map that has the same keys and values.
     Table(usize),
 }
@@ -121,7 +120,7 @@ fn each_part(w: i64, mut f: impl FnMut(*mut i64)) {
         }
         Kind::Map => map::each_part(w, f),
         Kind::Address => f(slot(w, 2)),
-        Kind::Text | Kind::Decimal | Kind::File | Kind::Table => {}
+        Kind::Text | Kind::Decimal | Kind::Table => {}
     }
 }
 
@@ -134,7 +133,7 @@ pub fn release(w: i64) {
 }
 
 pub extern "C" fn destroy(first: i64) {
-    if matches!(head(first).kind, Kind::Text | Kind::Decimal | Kind::File) { return drop_shell(first) }
+    if matches!(head(first).kind, Kind::Text | Kind::Decimal) { return drop_shell(first) }
     let mut rest = vec![first];
     while let Some(w) = rest.pop() {
         if head(w).kind == Kind::Table { table::leave(w) }
@@ -193,7 +192,6 @@ fn copy_with(root: *mut i64, count: i64) {
                     Kind::Map => map::bytes(old),
                     Kind::Decimal => Decimal::bytes(old),
                     Kind::Address => 24,
-                    Kind::File => 8,
                     Kind::Table => table::LINK,
                     Kind::List | Kind::Bytes => unreachable!(),
                 };
@@ -251,7 +249,6 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
             which == tag(b) && with_room(|| shapes[which].fields.iter().enumerate().all(|(i, (_, t))| equal(word(a, i), word(b, i), *t)))
         }
         Form::Address => word(a, 0) == word(b, 0) && if word(a, 0) < 0 { word(a, 1) == word(b, 1) } else { text::str(word(a, 2)) == text::str(word(b, 2)) },
-        Form::File => word(a, 0) == word(b, 0),
         Form::Table(_) => table::place(a) == table::place(b),
         Form::Function => a == b,
     }
@@ -310,7 +307,6 @@ pub fn hash(w: i64, t: usize) -> u64 {
             with_room(|| shapes[which].fields.iter().enumerate().fold(which as u64 + 17, |h, (i, (_, t))| mix(h, hash(word(w, i), *t))))
         }
         Form::Address => if word(w, 0) < 0 { mix(word(w, 1) as u64, 19) } else { mix(word(w, 0) as u64, text::hash(text::raw(word(w, 2)))) },
-        Form::File => word(w, 0) as u64,
         Form::Table(_) => mix(table::place(w) as u64, 23),
         Form::Function => w as u64,
     }
@@ -406,7 +402,6 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
             out.push_str(if *is_struct { " }" } else { ")" });
         }),
         Form::Address => crate::rt::actors::show_address(w, out),
-        Form::File => write!(out, "<File {}>", crate::rt::world::path_of(word(w, 0))).unwrap(),
         Form::Table(_) => out.push_str("<Table>"),
         Form::Function => out.push_str("<Function>"),
     }

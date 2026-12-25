@@ -70,6 +70,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Module `jobs`: work that does not get lost, with retries and jobs that repeat. Written in swarm on top of `sqlite`
 - [x] Module `clib`: programs for the command line with several commands, on top of `args`
 - [x] `swarm build`: a program as a file of its own, which is swarm with the sources behind it (`src/bundle.rs`). It still compiles at the start (0.1 s): machine code in the file would need relocations for every type and constant, and saves only that
+- [x] The old `File` value is gone, with `files.open(path)`, `read_all`, `read_line`, `write_line` and `close`, which crashed when something went wrong. An open file is always an actor, and PL Studio has the choice "An open file"
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 
 143 tests pass. About 5,000 programs with random mistakes did not crash the compiler.

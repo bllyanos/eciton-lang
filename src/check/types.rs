@@ -84,7 +84,6 @@ pub enum Head {
     Bytes,
     Bool,
     Unit,
-    File,
     Infinity,
     /// A type itself, for functions that look at any of them.
     Type,
@@ -254,7 +253,6 @@ pub fn built_in(name: &str) -> Option<(Head, usize)> {
         "Bytes" => (Head::Bytes, 0),
         "Bool" => (Head::Bool, 0),
         "Void" => (Head::Unit, 0),
-        "File" => (Head::File, 0),
         "Type" => (Head::Type, 1),
         "Address" => (Head::Address(None), 1),
         "List" => (Head::List, 1),
@@ -490,7 +488,6 @@ impl fmt::Display for Type {
             Head::Bytes => "Bytes",
             Head::Bool => "Bool",
             Head::Unit => "Void",
-            Head::File => "File",
             Head::Infinity => "Infinity",
             Head::Type => "Type",
             Head::Down => "Down",

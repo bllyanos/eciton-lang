@@ -105,6 +105,7 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- | --- |
 | Memory management | Tracing GC | Automatic, with occasional pauses. |
 | Closing files and connections | Defer | Says right after opening what runs when the function ends. Go, Zig, Swift. |
+| An open file | An actor | It gets messages like any other, so many can use one file, and a failure is a reply. Close to Erlang. |
 | Error handling | Result\<T, E\> + ? | Errors are values, propagated with ?. |
 | A Result nobody looks at | Does not compile | Give it to \_ to ignore it on purpose. Zig, close to Rust. |
 | Concurrency model | Actors | Isolated state, talking only through messages. |
@@ -310,11 +311,6 @@ Files end in `.swr`. Generated with PL Studio.
 | `files.read(String) -> Result[String, String]` | Everything in a file, by its path |
 | `files.read_bytes(String) -> Result[Bytes, String]` | Everything in a file, also if it is no text |
 | `files.lines(String) -> Result[List[String], String]` | The lines of a file, by its path |
-| `files.open(String) -> Result[File, String]` | Opens a file |
-| `files.read_all(File) -> String` | Everything in an open file |
-| `files.read_line(File) -> Option[String]` | The next line, if there is one |
-| `files.write_line(File, String)` | Adds a line at the end |
-| `files.close(File)` | Closes a file |
 | `files.write(String, String) -> Result[Void, String]` | Makes a file with this text, or puts it in the place of what was there |
 | `files.append(String, String) -> Result[Void, String]` | Adds a text at the end of a file, and makes the file if there is none |
 | `files.exists(String) -> Bool` | Whether there is such a file |
@@ -488,7 +484,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A crash ends the actor it happens in. In `main` it ends the program with exit code 1.
 - A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.
 - `?` works in functions that return a Result with the same kind of error, or an Option. `results.map_err` turns one error into another.
-- Files are also closed when a function leaves early, fails or crashes.
+- An open file is an actor. `files.open(path, Adding)` gives an `Address[OpenFile]`, which takes ReadLine, Read, Write, WriteLine, Seek, Size and Close, and every reply is a Result. It is opened for Reading, Writing, Adding or Changing, and closes when the actor that opened it ends.
 - What was put off last runs first.
 
 ### Tasks and messages
@@ -659,11 +655,10 @@ fn larger[T: Ord](a: T, b: T) T do
   end
 end
 
-## What a file says. It is closed again in any case
+## What a file says
 fn read_note(path: String) Result[String, String] do
-  file = files.open(path)?
-  defer files.close(file)
-  Ok(files.read_all(file))
+  defer io.print("Looked for", path)
+  files.read(path)
 end
 
 fn main() do

@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -37,6 +37,18 @@ const GLANCE: Duration = Duration::from_millis(1);
 /// How long news about connections and printed lines can wait, while there is something
 /// else to do.
 const SLICE: Duration = Duration::from_micros(200);
+/// What it costs to take the lock while others want it too. Actors that do nothing but send
+/// messages have it most of the time, and then more threads only get in each other's way. So
+/// everybody has a load, which is the share of its turns that goes into this, and only as many
+/// run at once as make up `MOST` together.
+const LOCKING: Duration = Duration::from_nanos(100);
+const MOST: f32 = 1.1;
+/// Below this it does not count: many who hardly need the lock are no trouble.
+const LIGHT: f32 = 0.4;
+/// How long a thread that finds nothing waits before it goes to sleep.
+const NAP: Duration = Duration::from_micros(25);
+/// If nobody began a turn for this long, those that run do something else.
+const LONG: Duration = Duration::from_micros(50);
 /// With fewer turns than this in a second it is quiet, and after fewer there is hardly any
 /// memory to give back.
 const QUIET: u64 = 1000;
@@ -246,6 +258,7 @@ struct Actor {
     restart: Restart,
     joined: bool, // later on, with `under`
     starter: u32,
+    effort: (f32, f32), // seconds with the lock, and altogether, of late: see `LOCKING`
     // Its life.
     mine: Box<Mine>,
     life: Option<Life>, // not while it runs
@@ -376,7 +389,10 @@ struct World {
     looked: (Instant, u64), // when somebody last looked whether it is quiet, and the turns by then
     given_back: u64,        // the turns by the time that memory went back to the system
     running: usize,
-    idle: usize,   // threads
+    load: f32,      // of all that run
+    begun: Instant, // when somebody last began a turn
+    napping: usize, // threads that look out for `CALLS`
+    idle: usize,   // threads that sleep
     watched: bool, // one of those waits for news and for timers
     rung: bool,    // and it was told to stop waiting
     watched_until: Option<Instant>, // when it stops by itself
@@ -388,13 +404,29 @@ struct World {
 static LOCK: Mutex<()> = Mutex::new(());
 /// There may be something to do. Whoever waits for news does not hear it: see `ring`.
 static BELL: Condvar = Condvar::new();
+/// How many of those that nap should get up. Only whoever has the lock adds to it.
+static CALLS: AtomicUsize = AtomicUsize::new(0);
 /// The program is over.
 static OVER: Condvar = Condvar::new();
 static mut WORLD: *mut World = std::ptr::null_mut();
 static mut GLOBALS: Vec<AtomicI64> = Vec::new();
 
+/// Not inlined, for the reason that stands at `heap::heap`.
+#[inline(never)]
 fn lock() -> MutexGuard<'static, ()> {
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    LOCKED.set(LOCKED.get() + 1);
+    if let Ok(held) = LOCK.try_lock() { return held }
+    let start = Instant::now();
+    // Nobody has it for long, and to sleep and be woken takes much longer.
+    let mut pauses = 8;
+    let held = loop {
+        for _ in 0..pauses { std::hint::spin_loop() }
+        if let Ok(held) = LOCK.try_lock() { break held }
+        if pauses >= 256 { break LOCK.lock().unwrap_or_else(|e| e.into_inner()) }
+        pauses *= 2;
+    };
+    WAITED.set(WAITED.get() + start.elapsed());
+    held
 }
 
 /// Only for whoever holds the lock.
@@ -412,6 +444,9 @@ fn locked<T>(f: impl FnOnce(&'static mut World) -> T) -> T {
 thread_local! {
     static ME: Cell<*mut Mine> = const { Cell::new(std::ptr::null_mut()) };
     static ALONE: Cell<bool> = const { Cell::new(false) };
+    /// How often this thread took the lock in this turn, and how long it waited for that.
+    static LOCKED: Cell<u32> = const { Cell::new(0) };
+    static WAITED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
 // These are not inlined, for the reason that stands at `heap::heap`.
@@ -754,20 +789,32 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
     let now = me().id;
     let limit = limit.unwrap_or(PATIENCE);
     let until = moment(limit);
-    let (id, name, call) = or_crash(locked(|_| {
+    let h = handler(spec, tag);
+    let mut message = Some(message(spec, tag, args, None));
+    let (id, name) = or_crash(locked(|w| {
         let id = must_find(to)?;
         let a = actor(now).unwrap();
         a.calls += 1;
         a.until = until;
         a.reply = None;
-        Ok((id, actor(id).unwrap().name, a.calls))
+        message.as_mut().unwrap().caller = Some((now, a.calls));
+        let to = actor(id).unwrap();
+        // Mostly it can go there at once, without looking again.
+        if id != now && limit > 0 && to.mailbox.len() < MAILBOX && is_one_of(kind_of(to.mine.job), spec) {
+            to.mailbox.push_back(News::Message(message.take().unwrap()));
+            w.tell(id);
+            w.will_wait(until, ("an answer from ", to.name));
+        }
+        Ok((id, to.name))
     }));
     if id == now { crash("an actor that waits for its own reply would wait forever") }
-    let h = handler(spec, tag);
-    match deliver(to, message(spec, tag, args, Some((now, call))), until) {
-        Sent::Yes => {}
-        Sent::Nobody => crash(format!("{name} has stopped")),
-        Sent::TooLate => crash(format!("{name} did not answer within {limit} ms")),
+    match message {
+        None => pause(Pause::Wait),
+        Some(message) => match deliver(to, message, until) {
+            Sent::Yes => {}
+            Sent::Nobody => crash(format!("{name} has stopped")),
+            Sent::TooLate => crash(format!("{name} did not answer within {limit} ms")),
+        },
     }
     loop {
         let reply = locked(|w| {
@@ -789,10 +836,11 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
 }
 
 /// The next one in the mailbox. If there is none, it has to pause now, or stop before
-/// `until`.
-fn next_news(until: Option<Instant>, what: &'static str) -> Option<News> {
+/// `until`. The reply to the last one goes out first.
+fn next_news(until: Option<Instant>, what: &'static str, answer: Option<Answer>) -> Option<News> {
     let id = me().id;
     locked(|w| {
+        if let Some((caller, reply)) = answer { w.answer(caller, reply) }
         let a = actor(id).unwrap();
         if let Some(m) = a.mailbox.pop_front() {
             while !a.senders.is_empty() {
@@ -809,7 +857,7 @@ fn next_news(until: Option<Instant>, what: &'static str) -> Option<News> {
 pub fn receive(limit: i64) -> i64 {
     let until = moment(limit);
     loop {
-        match next_news(until, NEWS) {
+        match next_news(until, NEWS, None) {
             Some(News::Down { who, kind, reason }) => {
                 let w = new(Kind::Parts, program().down, 0, 16);
                 set(w, 0, address_of(&who, kind));
@@ -835,7 +883,8 @@ fn serve(own: usize) {
         a.state[..spec.params.len()].copy_from_slice(&a.args.open(&spec.params));
         (spec.init)(c, std::ptr::null());
     }
-    while let Some(news) = next_news(None, WORK) {
+    let mut answer = None;
+    while let Some(news) = next_news(None, WORK, answer.take()) {
         let (h, args, caller) = match news {
             News::Message(m) => {
                 let mut h = handler(m.spec as usize, m.tag as usize);
@@ -859,17 +908,20 @@ fn serve(own: usize) {
             if ty(spec.state[i - params]).counted { release(a.state[i]) }
             a.state[i] = v;
         }
-        reply(h.ret, value);
+        answer = answer_with(h.ret, value);
     }
 }
 
-/// Answers whoever waits, if somebody does. Takes the value.
-fn reply(t: usize, value: i64) {
-    if let Some(caller) = me().serving.take().filter(|c| c.1 != NOBODY) {
-        let reply = if caller.1 == RECEIPT { Reply::Failed(String::new()) } else { Reply::Value(pack(&[t], &[value])) };
-        locked(|w| w.answer(caller, reply));
-    }
+/// Who waits, and for what.
+type Answer = ((usize, u64), Reply);
+
+/// What goes to whoever waits, if somebody does. Takes the value.
+fn answer_with(t: usize, value: i64) -> Option<Answer> {
+    let answer = me().serving.take().filter(|c| c.1 != NOBODY).map(|caller| {
+        (caller, if caller.1 == RECEIPT { Reply::Failed(String::new()) } else { Reply::Value(pack(&[t], &[value])) })
+    });
     if ty(t).counted { release(value) }
+    answer
 }
 
 /// Lets a new actor work out the reply to the message that this server has now. Whoever
@@ -1445,7 +1497,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::default(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
             ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), news: VecDeque::new(), calm: Instant::now(), ends: VecDeque::new(), turns: 0, looked: (Instant::now(), 0), given_back: 0,
-            running: 0, idle: 0, watched: false, rung: false, watched_until: None, out: vec![], is_test, over: None,
+            running: 0, load: 0.0, begun: Instant::now(), napping: 0, idle: 0, watched: false, rung: false, watched_until: None, out: vec![], is_test, over: None,
         }))
     }
     let w = world();
@@ -1473,6 +1525,7 @@ fn work() {
     let mut stacks = Stacks::new();
     let mut held = lock();
     let w = world();
+    let mut has_waited = false;
     loop {
         if w.over.is_some() {
             OVER.notify_all();
@@ -1490,20 +1543,38 @@ fn work() {
             let now = Instant::now();
             w.look_at_timers(now);
             w.look_at_news(now);
-            if let Some(id) = w.ready.pop_front() {
+            if let Some(id) = w.next(now).and_then(|i| w.ready.remove(i)) {
                 let Some(a) = actor(id) else { continue };
                 a.is_ready = false;
                 let Some(life) = a.life.take() else { continue };
+                let weight = a.weight();
+                has_waited = false;
                 w.running += 1;
+                w.load += weight;
+                w.begun = now;
                 w.turns += 1;
+                // The clock takes time too. Those who take turns with each other all get measured,
+                // and with a single thread it does not matter.
+                let is_measured = w.turns % 7 == 0 && w.running + w.napping + w.idle > 1;
                 // One after the other gets up, and only if there is more to do.
-                if w.idle > 0 && (!w.ready.is_empty() || !w.news.is_empty() || !w.watched) { w.ring() }
+                if w.idle + w.napping > 0 && (w.next(now).is_some() || !w.news.is_empty() || !w.watched) { w.ring() }
+                // Somebody has to wait for this turn, which may take longer than it mostly does.
+                // So whoever watches must not sleep for ever.
+                if !w.ready.is_empty() && w.watched && !w.rung && w.watched_until.is_none_or(|t| t > now + 2 * GLANCE) {
+                    w.rung = true;
+                    net::ring();
+                }
                 let mine: *mut Mine = &mut *a.mine;
                 drop(held);
+                LOCKED.set(1); // with the one below
+                WAITED.set(Duration::ZERO);
                 let (out, life) = resume(mine, life, &mut stacks);
+                let measured = is_measured.then(|| (now.elapsed(), LOCKING * LOCKED.get() + WAITED.get()));
                 held = lock();
                 w.running -= 1;
+                w.load = if w.running == 0 { 0.0 } else { w.load - weight };
                 let a = actor(id).unwrap();
+                if let Some((took, locking)) = measured { a.effort = (a.effort.0 * 0.75 + locking.as_secs_f32(), a.effort.1 * 0.75 + took.as_secs_f32()) }
                 a.life = Some(life);
                 match out {
                     Pause::Turn => w.is_now_ready(id),
@@ -1523,6 +1594,19 @@ fn work() {
         }
         w.flush();
         if w.running == 0 && w.is_stuck() { continue }
+        // To sleep and to be woken takes longer than most turns, so it waits a little first.
+        if w.running > 0 && !std::mem::replace(&mut has_waited, true) {
+            w.napping += 1;
+            drop(held);
+            let start = Instant::now();
+            let is_called = || CALLS.load(Ordering::Relaxed) > 0 && CALLS.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok();
+            while !is_called() && start.elapsed() < NAP { std::hint::spin_loop() }
+            held = lock();
+            w.napping -= 1;
+            // One of those that were called may have got up by itself.
+            if CALLS.load(Ordering::Relaxed) > w.napping { CALLS.store(w.napping, Ordering::Relaxed) }
+            continue;
+        }
         let next = w.timers.peek().map(|t| t.0.0.saturating_duration_since(Instant::now()));
         let next = if w.running > 0 { Some(next.map_or(GLANCE, |t| t.min(GLANCE))) } else { next };
         w.idle += 1;
@@ -1647,7 +1731,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
                 if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
                 let f = mine.args.words[0];
                 let value = (program().invoke)(c, &f);
-                reply(t, value);
+                if let Some((caller, reply)) = answer_with(t, value) { locked(|w| w.answer(caller, reply)) }
             }
             Job::Server(spec) => {
                 serve(spec);
@@ -1703,7 +1787,7 @@ impl World {
             next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
         });
         self.actors.push(Box::new(Actor {
-            name, parent, restart, joined: false, starter: 0, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
+            name, parent, restart, joined: false, starter: 0, effort: (0.0, 0.0), mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
             woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, errands: None, fetched: None,
             watchers: Rare::default(), links: Rare::default(), children: Rare::default(), recent: Rare::default(),
         }));
@@ -1754,6 +1838,14 @@ impl World {
     fn is_now_ready(&mut self, id: usize) {
         let a = actor(id).unwrap();
         if !std::mem::replace(&mut a.is_ready, true) { self.ready.push_back(id) }
+    }
+
+    /// Where in the queue the next one is that may run now: mostly the first. While the lock
+    /// can take no more of its kind, one close behind it that hardly needs it goes first.
+    fn next(&self, now: Instant) -> Option<usize> {
+        const CLOSE: usize = 8;
+        if self.running == 0 || now.saturating_duration_since(self.begun) > LONG { return (!self.ready.is_empty()).then_some(0) }
+        self.ready.iter().take(CLOSE).position(|id| self.load + actor(*id).map_or(0.0, |a| a.weight()) <= MOST)
     }
 
     /// Whether somebody else should run now.
@@ -1828,7 +1920,9 @@ impl World {
 
     /// Somebody without work should look for some.
     fn ring(&mut self) {
-        if self.idle > self.watched as usize {
+        if CALLS.load(Ordering::Relaxed) < self.napping {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+        } else if self.idle > self.watched as usize {
             BELL.notify_one();
         } else if self.watched && !std::mem::replace(&mut self.rung, true) {
             net::ring();
@@ -2107,6 +2201,12 @@ impl World {
 }
 
 impl Actor {
+    /// What it counts for among those that run.
+    fn weight(&self) -> f32 {
+        let load = if self.effort.1 > 0.0 { (self.effort.0 / self.effort.1).min(1.0) } else { 0.0 };
+        if load < LIGHT { 0.0 } else { load }
+    }
+
     /// Whether it started tasks that still run. They end with it.
     fn has_tasks(&self) -> bool {
         self.errands.as_ref().is_some_and(|all| all.values().any(Option::is_none))

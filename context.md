@@ -85,7 +85,7 @@ To choose from:
 - [ ] Time zones other than UTC
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
-- [ ] Messages between threads: one server that 32 actors ask answers 1.9 million calls a second on one core, 0.6 on four and 0.3 on eight. The one lock for what actors share is the first suspect
+- [ ] A mailbox and a queue of its own for every thread, instead of the one lock. Pairs of actors that only talk to each other could then use every core. Now they stay at about 2.3 million calls a second on any number of cores
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
 - [ ] `swarm build`: a program as a file of its own
 - [ ] `extern fn`: calling C
@@ -98,7 +98,7 @@ To choose from:
 
 ## Known limits
 
-- All mailboxes share one lock. Programs that mostly send messages gain little from more cores.
+- All mailboxes share one lock. Programs that mostly send messages gain nothing from more cores, and with 5 microseconds of work for each message 4 cores do 3.7 times as much as one.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
 - `http.get` needs the `curl` program and full addresses.
@@ -112,6 +112,7 @@ To choose from:
 - **Whoever has nothing to do waits for news about connections**, instead of a thread that only does that and hands everything on. The system tells each change once (`EPOLLET`), so what is known about a connection is forgotten before somebody tries to read or write, and never after.
 - **What is begun gets done first.** News about connections waits until no actor is ready, at most 0.2 ms, so a server with 1,000 connections works on few at a time, whose memory is still in the cache.
 - **One lock for what actors share**, and none for what they own. Simple first: split it when measurements ask for it.
+- **Only as many threads as the lock can take.** With 32 pairs that only talk, 4 of 10 tries to get the lock had to wait, and 4 cores did a quarter of what one does. So every actor has a share of its turns that goes into the lock (`LOCKING`), and those with a large one run one at a time. Who waits for the lock spins for a moment, and a thread without work looks out for some for 25 µs (`NAP`), as sleeping and waking take longer than most turns. The numbers were found by trying, with `bench/messages.swr`.
 - **Ends that take others along wait until nobody runs**, so an actor is never stopped in the middle of something. That is at most one turn away.
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.
 - **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.

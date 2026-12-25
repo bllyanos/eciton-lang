@@ -238,7 +238,7 @@ Reads each second, 1,000 keys and 32 actors that look, on a Ryzen 5 5600G:
 
 | | 1 core | 4 cores | 8 threads |
 | --- | --- | --- | --- |
-| One server with a map | 1.9 million | 0.6 million | 0.3 million |
+| One server with a map | 1.8 million | 1.5 million | 1.2 million |
 | A table | 18 million | 53 million | 71 to 83 million |
 | A table, with a write for every ten reads | 14 million | 35 million | 52 million |
 
@@ -683,7 +683,7 @@ end
 
 ## How it runs
 
-- The scheduler is our own (`src/rt/actors.rs`). It shares the actors between all cores, or as many threads as `--threads=4` says. Every actor has its own stack and heap, and is interrupted after 20,000 calls and loop turns, so nobody can keep the others waiting. It may go on in another thread. `corosensei` only switches the stacks.
+- The scheduler is our own (`src/rt/actors.rs`). It shares the actors between all cores, or as many threads as `--threads=4` says. Every actor has its own stack and heap, and is interrupted after 20,000 calls and loop turns, so nobody can keep the others waiting. It may go on in another thread. All mailboxes share one lock, so actors that do nothing but send messages run on few threads, and others get more as soon as they have a few microseconds of work for each message (`bench/messages.swr`). `corosensei` only switches the stacks.
 - Messages from one actor to another arrive in the order they were sent. Between different actors there is no order, unless one waits for the other.
 - Values are counted, and freed or reused as soon as nobody needs them. There is no garbage collector. A message is copied to the heap of whoever gets it.
 

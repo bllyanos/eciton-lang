@@ -560,7 +560,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A function with several versions is described once, above the first.
 - The ordinary comment at the top of a file describes its module, if an empty line follows it.
 - The text is CommonMark.
-- An example is a line that starts with `> `, and what it gives stands below it. The tests run it with the names of its module, and compare with `==`.
+- An example says what it gives behind `# =>`. The tests run it with the names of its module, and compare what comes out.
 - The manual has only what is public, module by module, in the order of the file.
 
 ## 9. Design Notes

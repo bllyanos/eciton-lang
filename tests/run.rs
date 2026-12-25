@@ -399,8 +399,6 @@ end
 fn keeps_nothing_of_actors_that_are_gone() {
     let used = |count: usize| {
         let code = format!("
-import time
-
 server Once(n: Int) do
   on Take(text: String) do
     stop
@@ -410,8 +408,12 @@ end
 fn main() do
   for i in 1..{count} do
     one = spawn Once(i)
+    monitor one
     cast Take(\"something\") on one
-    time.sleep(0)
+    # Without this, main can be far ahead of them on a busy computer.
+    receive do
+      Down(_, _) -> None
+    end
   end
 end
 ");
@@ -420,7 +422,7 @@ end
         ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse::<usize>().unwrap()
     };
     let (few, many) = (used(200_000), used(800_000)); // it would be 25 MB more
-    assert!(many <= few + 12, "{few} MB for few, and {many} MB for many");
+    assert!(many <= few + 3, "{few} MB for few, and {many} MB for many");
 }
 
 /// An endless loop in one actor leaves time for the others.

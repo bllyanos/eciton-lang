@@ -1,0 +1,49 @@
+version,threads,case,per_s,p99_us,cpu_us
+before,1,"one server, 32 ask",2312000,,
+after,1,"one server, 32 ask",2116000,,
+before,2,"one server, 32 ask",1923000,,
+after,2,"one server, 32 ask",2162000,,
+before,4,"one server, 32 ask",1826000,,
+after,4,"one server, 32 ask",1877000,,
+before,1,"one server, 1 asks",2857000,,
+after,1,"one server, 1 asks",2702000,,
+before,2,"one server, 1 asks",2597000,,
+after,2,"one server, 1 asks",2666000,,
+before,4,"one server, 1 asks",2597000,,
+after,4,"one server, 1 asks",2564000,,
+before,1,"one server, 8 cast",7547000,,
+after,1,"one server, 8 cast",7547000,,
+before,2,"one server, 8 cast",6779000,,
+after,2,"one server, 8 cast",7272000,,
+before,4,"one server, 8 cast",6896000,,
+after,4,"one server, 8 cast",7142000,,
+before,1,32 pairs,2739000,,
+after,1,32 pairs,2531000,,
+before,2,32 pairs,2179000,,
+after,2,32 pairs,4597000,,
+before,4,32 pairs,1955000,,
+after,4,32 pairs,6557000,,
+before,1,"32 pairs, 5 us of work",121000,,
+after,1,"32 pairs, 5 us of work",117000,,
+before,2,"32 pairs, 5 us of work",228000,,
+after,2,"32 pairs, 5 us of work",232000,,
+before,4,"32 pairs, 5 us of work",439000,,
+after,4,"32 pairs, 5 us of work",456000,,
+before,1,"WebSocket, 100 connections",95752.0,1833.0,6.7
+after,1,"WebSocket, 100 connections",97380.0,1833.0,6.5
+before,2,"WebSocket, 100 connections",161556.0,1368.0,8.2
+after,2,"WebSocket, 100 connections",182772.0,1583.0,6.9
+before,4,"WebSocket, 100 connections",182897.0,1436.0,15.9
+after,4,"WebSocket, 100 connections",297812.0,1021.0,9.2
+before,1,"WebSocket, 1000 connections",74114.0,16469.0,9.3
+after,1,"WebSocket, 1000 connections",74903.0,17293.0,9.2
+before,2,"WebSocket, 1000 connections",113730.0,11704.0,13.0
+after,2,"WebSocket, 1000 connections",139683.0,14227.0,10.0
+before,4,"WebSocket, 1000 connections",176590.0,9171.0,17.2
+after,4,"WebSocket, 1000 connections",253293.0,7185.0,10.9
+before,1,"HTTP and JSON, 100 connections",50987.2,3113,15.0
+after,1,"HTTP and JSON, 100 connections",50324.6,3430,15.2
+before,2,"HTTP and JSON, 100 connections",85202.1,2060,18.4
+after,2,"HTTP and JSON, 100 connections",93720.1,2571,16.5
+before,4,"HTTP and JSON, 100 connections",118324.4,1670,27.3
+after,4,"HTTP and JSON, 100 connections",154837.7,2310,20.1

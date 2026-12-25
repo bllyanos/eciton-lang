@@ -24,8 +24,10 @@
 - Each is interrupted after 20,000 calls and turns of loops, so nobody can keep the others waiting. Only a
   function of the library, like `lists.sort` on a very long list, is not interrupted halfway.
 - Actors that wait for a time, a message or a connection cost nothing in the meantime.
-- All mailboxes share one lock. Actors that do nothing but send messages run on few threads, and get more
-  as soon as they have a few microseconds of work for each message.
+- Every thread has a queue of its own. An actor runs next where the one runs that sent it something, and
+  threads without work take some from those that have too much.
+- One server is one actor, so it never uses more than one core. If very many ask it at once, more of
+  them, each for a part, are the way out, or a [table](../guide/tasks.md).
 
 ## Limits
 

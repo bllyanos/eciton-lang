@@ -5,7 +5,7 @@ Last updated: 2026-12-25
 ## Now
 
 The basics of the language work from source to machine code. Nothing is half done.
-Several threads work too, but have not been tried on several real cores yet (see Next).
+It uses all cores.
 
 ## Done
 
@@ -49,6 +49,7 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Memory goes back to the system when it gets quiet: a second with little to do, after a rush. After 1,000 connections a web server goes from 16 to 11 MB
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is in `bench`
 - [x] Several threads: actors move freely between cores, `--threads=N`
+- [x] A queue for each thread, which others help with, and a lock for each actor, instead of one for all. `bench/cores/run.py` compares versions, and `tests/stress.py` looks for mistakes that are rare
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
 - [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
 - [x] Module `args`: a struct from the command line, written in swarm on top of `reflection`. Kept small on purpose
@@ -102,7 +103,6 @@ To choose from:
 - [ ] Time zones other than UTC
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
-- [ ] A mailbox and a queue of its own for every thread, instead of the one lock. Pairs of actors that only talk to each other could then use every core. Now they stay at about 2.3 million calls a second on any number of cores
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
 - [ ] Traces: a `trace_id` that goes along with messages between actors, and into every log
 - [ ] `swarm build` for another system, and with files that are no code in it
@@ -115,7 +115,8 @@ To choose from:
 
 ## Known limits
 
-- All mailboxes share one lock. Programs that mostly send messages gain nothing from more cores, and with 5 microseconds of work for each message 4 cores do 3.7 times as much as one.
+- One server that very many others ask at once gets slower with many threads: with 32 of them that do nothing else, 1 to 4 threads do about 2 million calls a second, and 8 threads 0.9 million. It goes to where its messages come from, and so moves between cores.
+- A start and an end of an actor still need the world for themselves for a moment, so a program that mostly starts actors gains less from more cores.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
 - The name of a host is looked up without a limit of time, so `timeout` can come a few seconds late.
@@ -128,8 +129,8 @@ To choose from:
 - **Own scheduler**, preemptive, so one busy actor cannot stop the others.
 - **Whoever has nothing to do waits for news about connections**, instead of a thread that only does that and hands everything on. The system tells each change once (`EPOLLET`), so what is known about a connection is forgotten before somebody tries to read or write, and never after.
 - **What is begun gets done first.** News about connections waits until no actor is ready, at most 0.2 ms, so a server with 1,000 connections works on few at a time, whose memory is still in the cache.
-- **One lock for what actors share**, and none for what they own. Simple first: split it when measurements ask for it.
-- **Only as many threads as the lock can take.** With 32 pairs that only talk, 4 of 10 tries to get the lock had to wait, and 4 cores did a quarter of what one does. So every actor has a share of its turns that goes into the lock (`LOCKING`), and those with a large one run one at a time. Who waits for the lock spins for a moment, and a thread without work looks out for some for 25 µs (`NAP`), as sleeping and waking take longer than most turns. The numbers were found by trying, with `bench/messages.swr`.
+- **Two ways to the world: `shared` and `locked`.** What happens all the time is done by all threads at once, with a small lock for each actor and each connection (`grip`). What changes who is there, a start, an end or a name, has the world for itself, and that code stayed as simple as it was with one lock. `shared` only writes to memory of its own thread, so it costs the others nothing, and `locked` waits until nobody is in there.
+- **An actor is ready where the one runs that woke it**, as the message is in that cache. Others take half of a queue only if more than 20 µs of work waits there (`WORTH`), or its thread is busy with one turn for 50 µs (`LONG`). Time that went into waiting for a lock does not count as work, or helpers would call for more helpers. Before, a limit on how many actors run at once did that (`LOCKING`), and is gone.
 - **Ends that take others along wait until nobody runs**, so an actor is never stopped in the middle of something. That is at most one turn away.
 - **A small stack first, a large one when it is full.** A stack cannot move, as machine code holds pointers into it. So the function that has no more room runs on a second one (`grow`), and comes back.
 - **`1 + itself(...)` is not made into a loop**, as adding in another order could overflow where the program did not.

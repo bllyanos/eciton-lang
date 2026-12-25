@@ -3,8 +3,15 @@
 //! stands, or run out of stack without anybody else noticing.
 //!
 //! What an actor has for itself is in `Mine`: whichever thread runs it uses that
-//! without asking. Everything that others see is in `World`, behind one lock. What is
-//! sent is copied before and after, and not while somebody holds the lock.
+//! without asking. Everything that others see is in `World`, and there are two ways to it:
+//!
+//! - `shared`: all threads at once, for what happens all the time, like messages, turns and
+//!   connections. Nobody comes or goes meanwhile, and what changes has a lock of its own:
+//!   each actor and each connection (`grip`), and the queue of each thread.
+//! - `locked`: one thread alone, for what changes who is there, like a start or an end.
+//!
+//! What is sent is copied before and after, and not while somebody holds a lock. Whoever has
+//! the grip of an actor may take the lock of a queue or of the timers, but no second grip.
 //!
 //! An end that takes others along waits until no actor runs. Then one thread sorts it
 //! out alone, so nobody is ever stopped in the middle of something.
@@ -22,8 +29,9 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicI64, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
+use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 /// How many calls and loop turns an actor gets before the next one runs.
@@ -36,19 +44,17 @@ pub const FOR_EVER: i64 = i64::MAX;
 const GLANCE: Duration = Duration::from_millis(1);
 /// How long news about connections and printed lines can wait, while there is something
 /// else to do.
-const SLICE: Duration = Duration::from_micros(200);
-/// What it costs to take the lock while others want it too. Actors that do nothing but send
-/// messages have it most of the time, and then more threads only get in each other's way. So
-/// everybody has a load, which is the share of its turns that goes into this, and only as many
-/// run at once as make up `MOST` together.
-const LOCKING: Duration = Duration::from_nanos(100);
-const MOST: f32 = 1.1;
-/// Below this it does not count: many who hardly need the lock are no trouble.
-const LIGHT: f32 = 0.4;
+const SLICE: u64 = 200_000;
 /// How long a thread that finds nothing waits before it goes to sleep.
 const NAP: Duration = Duration::from_micros(25);
-/// If nobody began a turn for this long, those that run do something else.
-const LONG: Duration = Duration::from_micros(50);
+/// Whoever waits behind a turn that takes longer than this can go to another thread, in ns.
+const LONG: u64 = if SCATTERS { 0 } else { 50_000 };
+/// So much work has to wait at a thread before others help, in ns. An actor runs best where the
+/// one is that sent it something, as the message is still in the cache there.
+const WORTH: u64 = if SCATTERS { 0 } else { 20_000 };
+/// Everything moves between threads as often as it can, to find what goes wrong only rarely: see
+/// `tests/stress.py`.
+const SCATTERS: bool = cfg!(feature = "scatter");
 /// With fewer turns than this in a second it is quiet, and after fewer there is hardly any
 /// memory to give back.
 const QUIET: u64 = 1000;
@@ -258,7 +264,7 @@ struct Actor {
     restart: Restart,
     joined: bool, // later on, with `under`
     starter: u32,
-    effort: (f32, f32), // seconds with the lock, and altogether, of late: see `LOCKING`
+    grip: AtomicBool, // somebody uses what follows, but for `mine`
     // Its life.
     mine: Box<Mine>,
     life: Option<Life>, // not while it runs
@@ -316,6 +322,7 @@ impl Ord for Timer { fn cmp(&self, o: &Self) -> std::cmp::Ordering { (self.0, se
 /// An open connection, what its actor wants to hear, and what is known. The system only
 /// tells what changes, so this is forgotten before somebody tries, and never after.
 struct Connection {
+    grip: AtomicBool,
     actor: usize,
     serial: u32,
     is_watched: bool, // the system tells what happens to it
@@ -352,8 +359,8 @@ impl Table {
         self.count += 1;
     }
 
-    fn get(&mut self, id: usize) -> Option<&mut Actor> {
-        self.pages[id / PAGE].as_mut()?.actors[id % PAGE].as_deref_mut()
+    fn get(&self, id: usize) -> Option<*mut Actor> {
+        self.pages[id / PAGE].as_ref()?.actors[id % PAGE].as_deref().map(|a| (&raw const *a).cast_mut())
     }
 
     /// The place of one that is there, or was there until now.
@@ -377,77 +384,268 @@ struct World {
     number: u64, // every test has a world of its own
     actors: Table,
     names: Vec<HashMap<String, usize>>,
-    ready: VecDeque<usize>,
-    timers: BinaryHeap<Reverse<Timer>>,
-    timer_count: u64,
     lasting: Heap,
     fetching: usize,
-    connections: HashMap<RawFd, Connection>,
-    news: VecDeque<net::News>, // about connections, and nobody heard it yet
-    calm: Instant,             // when there was nothing else to do, or somebody looked for news
+    connections: HashMap<RawFd, Box<Connection>>,
     ends: VecDeque<End>, // they wait until no actor runs
-    turns: u64,             // of all actors so far
     looked: (Instant, u64), // when somebody last looked whether it is quiet, and the turns by then
     given_back: u64,        // the turns by the time that memory went back to the system
-    running: usize,
-    load: f32,      // of all that run
-    begun: Instant, // when somebody last began a turn
-    napping: usize, // threads that look out for `CALLS`
-    idle: usize,   // threads that sleep
-    watched: bool, // one of those waits for news and for timers
-    rung: bool,    // and it was told to stop waiting
-    watched_until: Option<Instant>, // when it stops by itself
-    out: Vec<u8>,
     is_test: bool,
     over: Option<(i32, String)>,
 }
 
+/// What a thread works on. Others only look, or take some of it.
+#[repr(align(128))]
+struct Desk {
+    shares: AtomicBool,     // the thread is in `shared`
+    is_running: AtomicBool, // an actor
+    is_away: AtomicBool,    // it sleeps, or waits for news
+    is_called: AtomicBool,  // and should get up
+    thread: Mutex<Option<Thread>>,
+    begun: AtomicU64, // when its last turn began
+    usual: AtomicU64, // how long its turns take
+    turns: AtomicU64,
+    calm: AtomicU64, // when it had nothing else to do, or looked for news
+    ready: Mutex<VecDeque<usize>>,
+    queued: AtomicUsize, // so many of them
+    news: Mutex<VecDeque<net::News>>, // about connections, and nobody heard it yet
+    heard: AtomicUsize,               // so much of it
+}
+
+impl Desk {
+    fn new() -> Desk {
+        Desk {
+            shares: AtomicBool::new(false), is_running: AtomicBool::new(false), is_away: AtomicBool::new(false), is_called: AtomicBool::new(false), thread: Mutex::new(None),
+            begun: AtomicU64::new(0), usual: AtomicU64::new(1000), turns: AtomicU64::new(0), calm: AtomicU64::new(0), ready: Mutex::default(), queued: AtomicUsize::new(0), news: Mutex::default(), heard: AtomicUsize::new(0),
+        }
+    }
+
+    fn push(&self, id: usize) {
+        let mut all = open(&self.ready);
+        all.push_back(id);
+        self.queued.store(all.len(), Ordering::Release);
+    }
+
+    fn pop(&self) -> Option<usize> {
+        if self.queued.load(Ordering::Acquire) == 0 { return None }
+        let mut all = open(&self.ready);
+        let id = all.pop_front();
+        self.queued.store(all.len(), Ordering::Release);
+        id
+    }
+
+    fn add_news(&self, news: impl IntoIterator<Item = net::News>) {
+        let mut all = open(&self.news);
+        all.extend(news);
+        self.heard.store(all.len(), Ordering::Release);
+    }
+
+    fn next_news(&self) -> Option<net::News> {
+        if self.heard.load(Ordering::Acquire) == 0 { return None }
+        let mut all = open(&self.news);
+        let n = all.pop_front();
+        self.heard.store(all.len(), Ordering::Release);
+        n
+    }
+
+    /// How much of its queue and of its news others should take now.
+    fn too_much(&self, now: u64) -> (usize, usize) {
+        let (queued, heard) = (self.queued.load(Ordering::Acquire), self.heard.load(Ordering::Acquire));
+        if queued + heard == 0 { return (0, 0) }
+        // The one who sits there does not come back to it soon, or not at all.
+        if self.is_away.load(Ordering::SeqCst) || self.is_running.load(Ordering::Relaxed) && now.saturating_sub(self.begun.load(Ordering::Relaxed)) > LONG { return (queued.div_ceil(2), heard.div_ceil(2)) }
+        if (queued + heard) as u64 * self.usual.load(Ordering::Relaxed) < WORTH { return (0, 0) }
+        if SCATTERS { (queued.div_ceil(2), heard.div_ceil(2)) } else { (queued / 2, heard / 2) }
+    }
+}
+
+/// When actors want to be woken.
+struct Timers {
+    all: BinaryHeap<Reverse<Timer>>,
+    count: u64,
+}
+
+/// Whoever is in `locked`. The others wait for `ALL_MINE`.
 static LOCK: Mutex<()> = Mutex::new(());
-/// There may be something to do. Whoever waits for news does not hear it: see `ring`.
-static BELL: Condvar = Condvar::new();
-/// How many of those that nap should get up. Only whoever has the lock adds to it.
-static CALLS: AtomicUsize = AtomicUsize::new(0);
+static ALL_MINE: AtomicBool = AtomicBool::new(false);
 /// The program is over.
 static OVER: Condvar = Condvar::new();
 static mut WORLD: *mut World = std::ptr::null_mut();
+static mut DESKS: Vec<Desk> = Vec::new();
 static mut GLOBALS: Vec<AtomicI64> = Vec::new();
 
-/// Not inlined, for the reason that stands at `heap::heap`.
+static TIMERS: Mutex<Timers> = Mutex::new(Timers { all: BinaryHeap::new(), count: 0 });
+/// When the next of them is due.
+static DUE: AtomicU64 = AtomicU64::new(u64::MAX);
+static OUT: Mutex<Vec<u8>> = Mutex::new(vec![]);
+static HAS_OUT: AtomicBool = AtomicBool::new(false);
+/// There are ends that wait until no actor runs, so nobody should begin a turn.
+static ENDS: AtomicBool = AtomicBool::new(false);
+static IS_OVER: AtomicBool = AtomicBool::new(false);
+static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+/// Threads that look around for something to do, those that sleep, and whether one waits for
+/// news and for timers, was told to stop that, and when it stops by itself.
+static NAPPING: AtomicUsize = AtomicUsize::new(0);
+static SLEEPERS: Mutex<Vec<usize>> = Mutex::new(vec![]);
+static ASLEEP: AtomicUsize = AtomicUsize::new(0);
+static WATCHED: AtomicBool = AtomicBool::new(false);
+static RUNG: AtomicBool = AtomicBool::new(false);
+static WATCHED_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+/// The time in ns, as the clock for turns.
+fn time_of(at: Instant) -> u64 {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    at.saturating_duration_since(*START).as_nanos() as u64
+}
+
+fn open<T>(all: &Mutex<T>) -> MutexGuard<'_, T> {
+    all.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Nobody has these for long, and to sleep and be woken takes much longer.
+fn spin_until(is_so: impl Fn() -> bool) {
+    let mut times = 0;
+    while !is_so() {
+        times += 1;
+        if times < 500 { std::hint::spin_loop() } else { std::thread::yield_now() }
+    }
+}
+
+/// The same in the middle of a turn. This is no work, so it does not count as such: helpers would
+/// only make it longer.
 #[inline(never)]
-fn lock() -> MutexGuard<'static, ()> {
-    LOCKED.set(LOCKED.get() + 1);
-    if let Ok(held) = LOCK.try_lock() { return held }
+fn wait_until(is_so: impl Fn() -> bool) {
     let start = Instant::now();
-    // Nobody has it for long, and to sleep and be woken takes much longer.
-    let mut pauses = 8;
-    let held = loop {
-        for _ in 0..pauses { std::hint::spin_loop() }
-        if let Ok(held) = LOCK.try_lock() { break held }
-        if pauses >= 256 { break LOCK.lock().unwrap_or_else(|e| e.into_inner()) }
-        pauses *= 2;
-    };
-    WAITED.set(WAITED.get() + start.elapsed());
+    spin_until(is_so);
+    WAITED.set(WAITED.get() + start.elapsed().as_nanos() as u64);
+}
+
+fn desks() -> &'static [Desk] {
+    unsafe { &*(&raw const DESKS) }
+}
+
+/// The one of this thread, if it runs actors. Not inlined, for the reason that stands at
+/// `heap::heap`.
+#[inline(never)]
+fn desk() -> Option<&'static Desk> {
+    desks().get(NUMBER.get())
+}
+
+/// This thread is alone with the world.
+struct Held(Option<MutexGuard<'static, ()>>);
+
+fn lock() -> Held {
+    let mut held = Held(Some(open(&LOCK)));
+    held.take_all();
     held
 }
 
-/// Only for whoever holds the lock.
+impl Held {
+    fn take_all(&mut self) {
+        ALL_MINE.store(true, Ordering::SeqCst);
+        for d in desks() { spin_until(|| !d.shares.load(Ordering::SeqCst)) }
+    }
+
+    fn wait_for(&mut self, bell: &Condvar) {
+        ALL_MINE.store(false, Ordering::SeqCst);
+        self.0 = Some(bell.wait(self.0.take().unwrap()).unwrap_or_else(|e| e.into_inner()));
+        self.take_all();
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        ALL_MINE.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Only for whoever is alone with it.
 fn world() -> &'static mut World {
     unsafe { &mut *WORLD }
 }
 
-/// Does something with what all share. An actor must neither pause nor crash in here,
-/// as it would keep the lock.
+/// For whoever is in `shared` too.
+fn seen() -> &'static World {
+    unsafe { &*WORLD }
+}
+
+/// Does something alone with the world. An actor must neither pause nor crash in here, as it
+/// would keep the lock.
 fn locked<T>(f: impl FnOnce(&'static mut World) -> T) -> T {
     let _lock = if is_alone() { None } else { Some(lock()) };
     f(world())
 }
 
+/// Does something while others may do so too. The same is forbidden in here, and `locked` too.
+fn shared<T>(f: impl FnOnce() -> T) -> T {
+    let _share = if is_alone() { None } else { Some(share()) };
+    f()
+}
+
+struct Share(&'static Desk);
+
+fn share() -> Share {
+    let d = desk().expect("only threads that run actors share the world");
+    loop {
+        d.shares.store(true, Ordering::SeqCst);
+        if !ALL_MINE.load(Ordering::SeqCst) { return Share(d) }
+        d.shares.store(false, Ordering::SeqCst);
+        wait_until(|| !ALL_MINE.load(Ordering::Relaxed));
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        self.0.shares.store(false, Ordering::Release);
+    }
+}
+
+/// An actor or a connection that nobody else changes now.
+struct Grip<T: 'static>(&'static mut T, *const AtomicBool);
+
+impl<T> Grip<T> {
+    fn new(it: *mut T, grip: *const AtomicBool) -> Grip<T> {
+        let is_free = || !unsafe { &*grip }.swap(true, Ordering::Acquire);
+        if !is_free() { wait_until(is_free) }
+        Grip(unsafe { &mut *it }, grip)
+    }
+}
+
+impl<T> Drop for Grip<T> {
+    fn drop(&mut self) { unsafe { &*self.1 }.store(false, Ordering::Release) }
+}
+
+impl<T> Deref for Grip<T> {
+    type Target = T;
+    fn deref(&self) -> &T { self.0 }
+}
+
+impl<T> DerefMut for Grip<T> {
+    fn deref_mut(&mut self) -> &mut T { self.0 }
+}
+
+fn grip(id: usize) -> Option<Grip<Actor>> {
+    let a = seen().actors.get(id)?;
+    Some(Grip::new(a, unsafe { &raw const (*a).grip }))
+}
+
+/// The connection itself. Its actor may use what it reads with without asking.
+fn line(fd: RawFd) -> *mut Connection {
+    (&raw const **seen().connections.get(&fd).unwrap()).cast_mut()
+}
+
+fn grip_line(fd: RawFd) -> Grip<Connection> {
+    let c = line(fd);
+    Grip::new(c, unsafe { &raw const (*c).grip })
+}
+
 thread_local! {
     static ME: Cell<*mut Mine> = const { Cell::new(std::ptr::null_mut()) };
     static ALONE: Cell<bool> = const { Cell::new(false) };
-    /// How often this thread took the lock in this turn, and how long it waited for that.
-    static LOCKED: Cell<u32> = const { Cell::new(0) };
-    static WAITED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// Of its desk.
+    static NUMBER: Cell<usize> = const { Cell::new(usize::MAX) };
+    /// How long this thread waited for others in this turn, in ns.
+    static WAITED: Cell<u64> = const { Cell::new(0) };
 }
 
 // These are not inlined, for the reason that stands at `heap::heap`.
@@ -472,8 +670,9 @@ fn me() -> &'static mut Mine {
     unsafe { &mut *my_part() }
 }
 
+/// For whoever is alone with the world. Others only read what never changes: its name and its job.
 fn actor(id: usize) -> Option<&'static mut Actor> {
-    world().actors.get(id)
+    seen().actors.get(id).map(|a| unsafe { &mut *a })
 }
 
 /// Whether it is there, and not only waits for its supervisor to start again.
@@ -574,7 +773,7 @@ pub fn with_room<T>(f: impl FnOnce() -> T) -> T {
 pub fn turn() {
     ctx().fuel = FUEL;
     // Whoever says its last words does not get to talk for ever.
-    if is_alone() || locked(|w| w.is_wanted()) { pause(Pause::Turn) }
+    if is_alone() || is_wanted() { pause(Pause::Turn) }
 }
 
 fn moment(ms: i64) -> Option<Instant> {
@@ -587,9 +786,9 @@ fn is_over(until: Option<Instant>) -> bool {
 
 pub fn sleep(ms: i64) {
     let until = moment(ms);
-    if until.is_none() && me().id == 0 && locked(|w| w.is_test) { crash("this test would sleep forever") }
+    if until.is_none() && me().id == 0 && shared(|| seen().is_test) { crash("this test would sleep forever") }
     while !is_over(until) {
-        locked(|w| w.will_wait(until, ("the end of time", "")));
+        shared(|| will_wait(until, ("the end of time", "")));
         pause(Pause::Wait);
     }
 }
@@ -624,7 +823,7 @@ fn kind_of(job: Job) -> u32 {
 
 /// Whether an address leads to an actor of this kind, or to one that keeps this protocol.
 pub fn is_kind(w: i64, spec: usize) -> bool {
-    let kind = locked(|_| match (word(w, 0), word(w, 1)) {
+    let kind = shared(|| match (word(w, 0), word(w, 1)) {
         (reg, _) if reg < 0 => Some((-1 - reg) as u32),
         (_, 1..) => Some(word(w, 1) as u32 - 1),
         // Without anybody there, it is what its registry holds.
@@ -654,7 +853,7 @@ fn who(w: i64) -> Who {
 pub fn show_address(w: i64, out: &mut String) {
     match who(w) {
         Who::Name(place) => show_place(&place, out),
-        Who::Id(id) => out.push_str(&locked(|_| shown(&Who::Id(id)))),
+        Who::Id(id) => out.push_str(&shared(|| shown(&Who::Id(id)))),
     }
 }
 
@@ -664,7 +863,7 @@ fn show_place((reg, name): &Place, out: &mut String) {
     out.push(')');
 }
 
-// From here on, functions that look at other actors need the lock.
+// From here on, functions that look at other actors are for whoever is in `shared` or `locked`.
 
 fn shown(who: &Who) -> String {
     match who {
@@ -682,12 +881,12 @@ fn find(w: i64) -> Option<usize> {
         let id = word(w, 1) as usize;
         return awake(id).then_some(id);
     }
-    world().names[word(w, 0) as usize].get(text::str(word(w, 2))).copied()
+    seen().names[word(w, 0) as usize].get(text::str(word(w, 2))).copied()
 }
 
 fn find_who(who: &Who) -> Option<usize> {
     match who {
-        Who::Name((reg, name)) => world().names[*reg].get(name).copied(),
+        Who::Name((reg, name)) => seen().names[*reg].get(name).copied(),
         Who::Id(id) => awake(*id).then_some(*id),
     }
 }
@@ -705,7 +904,7 @@ pub fn own_address() -> i64 {
 }
 
 pub fn alive(w: i64) -> bool {
-    locked(|_| find(w).is_some())
+    shared(|| find(w).is_some())
 }
 
 pub fn registered(reg: usize) -> Vec<i64> {
@@ -747,23 +946,30 @@ enum Sent {
 fn deliver(to: i64, message: Message, until: Option<Instant>) -> Sent {
     let (me, mut message, mut waited) = (me().id, Some(message), false);
     loop {
-        let sent = locked(|w| {
+        let sent = shared(|| {
             let Some(id) = find(to) else { return Some(Sent::Nobody) };
-            let a = actor(id).unwrap();
+            let mut a = grip(id).unwrap();
             // The registry of a protocol can hold another kind of server by now.
             if !is_one_of(kind_of(a.mine.job), message.as_ref().unwrap().spec as usize) { return Some(Sent::Nobody) }
             if waited { a.senders.retain(|s| *s != me) }
             // There is only one with a receipt at a time. Its sender has to stay free, as
             // the receiver may be waiting for it.
-            if a.mailbox.len() < MAILBOX || message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 == RECEIPT)) {
-                a.mailbox.push_back(News::Message(message.take().unwrap()));
-                w.tell(id);
-                return Some(Sent::Yes);
+            let has_receipt = message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 == RECEIPT));
+            if a.mailbox.len() >= MAILBOX && !has_receipt {
+                if is_over(until) { return Some(Sent::TooLate) }
+                let name = a.name;
+                drop(a);
+                // Whatever makes room from here on wakes it. There may be some already.
+                will_wait(until, ("room in the mailbox of ", name));
+                a = grip(id).unwrap();
+                if a.mailbox.len() >= MAILBOX {
+                    a.senders.push_back(me);
+                    return None;
+                }
             }
-            if is_over(until) { return Some(Sent::TooLate) }
-            a.senders.push_back(me);
-            w.will_wait(until, ("room in the mailbox of ", a.name));
-            None
+            a.mailbox.push_back(News::Message(message.take().unwrap()));
+            tell_it(id, &mut a);
+            Some(Sent::Yes)
         });
         if let Some(sent) = sent { return sent }
         pause(Pause::Wait);
@@ -781,7 +987,7 @@ pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
         None => { deliver(to, message, None); }
         Some(at) => {
             let to = who(to);
-            locked(|w| w.set_alarm(at, Alarm::Send(to, message)));
+            set_alarm(at, Alarm::Send(to, message));
         }
     }
 }
@@ -792,21 +998,25 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
     let until = moment(limit);
     let h = handler(spec, tag);
     let mut message = Some(message(spec, tag, args, None));
-    let (id, name) = or_crash(locked(|w| {
+    let (id, name) = or_crash(shared(|| {
         let id = must_find(to)?;
-        let a = actor(now).unwrap();
+        let name = actor(id).unwrap().name;
+        if id == now { return Ok((id, name)) }
+        let mut a = grip(now).unwrap();
         a.calls += 1;
         a.until = until;
         a.reply = None;
         message.as_mut().unwrap().caller = Some((now, a.calls));
-        let to = actor(id).unwrap();
+        // The answer may be there before this one sleeps.
+        will_wait_it(now, &mut a, until, ("an answer from ", name));
+        drop(a);
         // Mostly it can go there at once, without looking again.
-        if id != now && limit > 0 && to.mailbox.len() < MAILBOX && is_one_of(kind_of(to.mine.job), spec) {
+        let mut to = grip(id).unwrap();
+        if limit > 0 && to.mailbox.len() < MAILBOX && is_one_of(kind_of(to.mine.job), spec) {
             to.mailbox.push_back(News::Message(message.take().unwrap()));
-            w.tell(id);
-            w.will_wait(until, ("an answer from ", to.name));
+            tell_it(id, &mut to);
         }
-        Ok((id, to.name))
+        Ok((id, name))
     }));
     if id == now { crash("an actor that waits for its own reply would wait forever") }
     match message {
@@ -818,14 +1028,14 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
         },
     }
     loop {
-        let reply = locked(|w| {
-            let a = actor(now).unwrap();
+        let reply = shared(|| {
+            let mut a = grip(now).unwrap();
             if let Some(r) = a.reply.take() { return Some(r) }
             if is_over(until) {
                 a.calls += 1; // an answer that still comes is for nobody
                 return Some(Reply::Failed(format!("{name} did not answer within {limit} ms")));
             }
-            w.will_wait(until, ("an answer from ", name));
+            will_wait_it(now, &mut a, until, ("an answer from ", name));
             None
         });
         match reply {
@@ -840,17 +1050,21 @@ pub fn ask(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>) -
 /// `until`. The reply to the last one goes out first.
 fn next_news(until: Option<Instant>, what: &'static str, answer: Option<Answer>) -> Option<News> {
     let id = me().id;
-    locked(|w| {
-        if let Some((caller, reply)) = answer { w.answer(caller, reply) }
-        let a = actor(id).unwrap();
-        if let Some(m) = a.mailbox.pop_front() {
-            while !a.senders.is_empty() {
-                if a.senders.pop_front().is_some_and(|s| w.wake(s)) { break }
-            }
-            return Some(m);
+    shared(|| {
+        if let Some((caller, reply)) = answer { self::answer(caller, reply) }
+        let mut a = grip(id).unwrap();
+        let Some(news) = a.mailbox.pop_front() else {
+            will_wait_it(id, &mut a, until, (what, ""));
+            return None;
+        };
+        // There is room for one more now.
+        while !a.senders.is_empty() {
+            let sender = a.senders.pop_front().unwrap();
+            drop(a);
+            if wake(sender) { break }
+            a = grip(id).unwrap();
         }
-        w.will_wait(until, (what, ""));
-        None
+        Some(news)
     })
 }
 
@@ -1031,7 +1245,7 @@ pub fn outcome(id: usize, limit: i64, t: usize) -> Result<i64, String> {
     let now = me().id;
     let until = moment(limit);
     loop {
-        let found = locked(|w| {
+        let found = locked(|_| {
             let a = actor(now).unwrap();
             let all = a.errands.get_or_insert_default();
             match all.get(&id) {
@@ -1040,7 +1254,7 @@ pub fn outcome(id: usize, limit: i64, t: usize) -> Result<i64, String> {
                 Some(None) => {}
             }
             if is_over(until) { return Some(Err(format!("the task is not done after {limit} ms"))) }
-            w.will_wait(until, (TASK, ""));
+            will_wait(until, (TASK, ""));
             None
         });
         match found {
@@ -1075,7 +1289,7 @@ pub fn own_database(i: i64) {
 pub fn who_asks() -> (usize, bool, Option<Instant>) {
     let Some((id, call)) = me().serving else { return (me().id, false, None) };
     if call >= NOBODY { return (id, false, None) }
-    (id, true, locked(|_| actor(id).and_then(|a| a.until)))
+    (id, true, shared(|| grip(id).and_then(|a| a.until)))
 }
 
 pub fn owns_file(i: i64) {
@@ -1122,14 +1336,14 @@ pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Inst
         // That world may be gone by now.
         if !unsafe { WORLD }.is_null() && world().number == number {
             world().arrived(id, call, found);
-            world().ring();
+            ring();
         }
     }));
     let (mut until, mut withdraw) = (until, Some(withdraw));
     loop {
-        let found = locked(|w| {
+        let found = locked(|_| {
             let found = actor(id).unwrap().fetched.take();
-            if found.is_none() { w.will_wait(until, (what, "")) }
+            if found.is_none() { will_wait(until, (what, "")) }
             found
         });
         if let Some(found) = found { return Some(*found.downcast().unwrap()) }
@@ -1208,21 +1422,22 @@ pub fn own_connection(fd: RawFd) {
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, http: None, socket: None, tls: None };
-    locked(|w| w.connections.insert(fd, c));
+    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, http: None, socket: None, tls: None };
+    locked(|w| w.connections.insert(fd, Box::new(c)));
+    CONNECTIONS.fetch_add(1, Ordering::SeqCst);
 }
 
 /// `Ready` comes when there is something to read or to accept.
 pub fn await_connection(fd: RawFd) {
-    locked(|w| {
-        let c = w.connections.get_mut(&fd).unwrap();
-        if c.came {
-            let id = c.actor;
-            actor(id).unwrap().mailbox.push_back(News::Ready);
-            return w.tell(id);
+    shared(|| {
+        let mut c = grip_line(fd);
+        if !c.came {
+            c.reads = true;
+            return c.watch(fd);
         }
-        c.reads = true;
-        c.watch(fd);
+        let id = c.actor;
+        drop(c);
+        put(id, News::Ready);
     })
 }
 
@@ -1234,14 +1449,15 @@ impl Connection {
 
 /// Whether it is worth to try. What comes from here on is news.
 fn may_come(fd: RawFd) -> bool {
-    locked(|w| {
-        let c = w.connections.get_mut(&fd).unwrap();
-        std::mem::replace(&mut c.came, c.ended)
+    shared(|| {
+        let mut c = grip_line(fd);
+        let ended = c.ended;
+        std::mem::replace(&mut c.came, ended)
     })
 }
 
 fn may_be_more(fd: RawFd) {
-    locked(|w| w.connections.get_mut(&fd).unwrap().came = true)
+    shared(|| grip_line(fd).came = true)
 }
 
 /// The next connection. If there can be no more now, that may pass.
@@ -1273,10 +1489,8 @@ fn read_piece(fd: RawFd) -> std::io::Result<net::Read> {
 
 /// Works with the secrets of a connection, if it has some. Only its own actor does.
 fn with_tls<T>(fd: RawFd, f: impl FnOnce(&mut rustls::ClientConnection) -> T) -> Option<T> {
-    let mut tls = locked(|w| w.connections.get_mut(&fd).unwrap().tls.take())?;
-    let out = f(&mut tls);
-    locked(|w| w.connections.get_mut(&fd).unwrap().tls = Some(tls));
-    Some(out)
+    let c = shared(|| line(fd));
+    unsafe { (*c).tls.as_mut() }.map(|tls| f(tls))
 }
 
 /// What came in, as the other side wrote it. That can be nothing yet.
@@ -1330,12 +1544,12 @@ fn write_plain(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
     loop {
         rest = &rest[net::write(fd, rest)?..];
         if rest.is_empty() { return Ok(()) }
-        let waits = locked(|w| {
-            let c = w.connections.get_mut(&fd).unwrap();
+        let waits = shared(|| {
+            will_wait(None, ("the other side of a connection to read", ""));
+            let mut c = grip_line(fd);
             if std::mem::take(&mut c.room) { return false }
             c.writes = true;
             c.watch(fd);
-            w.will_wait(None, ("the other side of a connection to read", ""));
             true
         });
         if waits { pause(Pause::Wait) }
@@ -1352,10 +1566,8 @@ pub fn begin_http(fd: RawFd) {
 /// Works with what is known about the requests of a connection. Only its own actor does,
 /// so nobody misses it in the meantime.
 fn with_http<T>(fd: RawFd, f: impl FnOnce(&mut http::Reader) -> T) -> T {
-    let mut reader = locked(|w| w.connections.get_mut(&fd).unwrap().http.take().unwrap());
-    let out = f(&mut reader);
-    locked(|w| w.connections.get_mut(&fd).unwrap().http = Some(reader));
-    out
+    let c = shared(|| line(fd));
+    f(unsafe { (*c).http.as_mut() }.unwrap())
 }
 
 /// Ends the actor of a connection. Whoever goes away does not have to say why.
@@ -1419,10 +1631,8 @@ pub fn take_over(fd: RawFd) {
 }
 
 fn with_socket<T>(fd: RawFd, f: impl FnOnce(&mut websocket::Reader) -> T) -> T {
-    let mut reader = locked(|w| w.connections.get_mut(&fd).unwrap().socket.take().unwrap());
-    let out = f(&mut reader);
-    locked(|w| w.connections.get_mut(&fd).unwrap().socket = Some(reader));
-    out
+    let c = shared(|| line(fd));
+    f(unsafe { (*c).socket.as_mut() }.unwrap())
 }
 
 /// The next text of a WebSocket. None if it is not there yet, and at the end the actor
@@ -1506,37 +1716,48 @@ pub fn tell_end(owner: i64) {
 /// message, unless it watches.
 pub fn leave(owner: i64, reason: String) -> ! {
     let now = me().id;
-    locked(|w| {
+    locked(|_| {
         let Some(id) = find(owner) else { return };
         if actor(id).unwrap().starter as usize != now || actor(now).unwrap().watchers.iter().any(|(who, _)| *who == id) { return }
-        actor(id).unwrap().mailbox.push_back(News::Stop);
-        w.tell(id);
+        put(id, News::Stop);
     });
     end(reason, false, String::new())
 }
 
 pub fn print(line: &str) {
-    locked(|w| {
-        if w.over.is_some() { return }
-        w.out.extend(line.as_bytes());
-        w.out.push(b'\n');
-        if w.out.len() > 8192 { w.flush() }
-    })
+    if IS_OVER.load(Ordering::SeqCst) { return }
+    let mut out = open(&OUT);
+    out.extend(line.as_bytes());
+    out.push(b'\n');
+    HAS_OUT.store(true, Ordering::Relaxed);
+    if out.len() > 8192 { flush_all(&mut out) }
 }
 
 /// Writes a text without ending the line, so it has to be seen at once.
 pub fn write_out(text: &str) {
-    locked(|w| {
-        if w.over.is_some() { return }
-        w.out.extend(text.as_bytes());
-        w.flush();
-    })
+    if IS_OVER.load(Ordering::SeqCst) { return }
+    let mut out = open(&OUT);
+    out.extend(text.as_bytes());
+    flush_all(&mut out);
+}
+
+/// For whoever has nothing better to do.
+fn flush() {
+    if HAS_OUT.load(Ordering::Relaxed) { flush_all(&mut open(&OUT)) }
+}
+
+fn flush_all(out: &mut Vec<u8>) {
+    HAS_OUT.store(false, Ordering::Relaxed);
+    if out.is_empty() { return }
+    std::io::stdout().write_all(out).ok();
+    std::io::stdout().flush().ok();
+    out.clear();
 }
 
 /// Ends the program. The first who does so decides how.
 pub fn exit(code: i32) -> ! {
-    if locked(|w| w.is_test) { crash("a test cannot end the program") }
-    locked(|w| { w.over.get_or_insert((code, String::new())); });
+    if shared(|| seen().is_test) { crash("a test cannot end the program") }
+    locked(|w| if w.over.is_none() { w.is_over_with(code, String::new()) });
     loop { pause(Pause::Wait) }
 }
 
@@ -1565,18 +1786,24 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     *globals() = p.globals.iter().map(|_| AtomicI64::new(0)).collect();
     let mut held = lock();
     unsafe {
+        DESKS = (0..threads.max(1)).map(|_| Desk::new()).collect();
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::default(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
-            ready: VecDeque::new(), timers: BinaryHeap::new(), timer_count: 0, lasting: Heap::new(), fetching: 0, connections: HashMap::new(), news: VecDeque::new(), calm: Instant::now(), ends: VecDeque::new(), turns: 0, looked: (Instant::now(), 0), given_back: 0,
-            running: 0, load: 0.0, begun: Instant::now(), napping: 0, idle: 0, watched: false, rung: false, watched_until: None, out: vec![], is_test, over: None,
+            lasting: Heap::new(), fetching: 0, connections: HashMap::new(), ends: VecDeque::new(), looked: (Instant::now(), 0), given_back: 0, is_test, over: None,
         }))
     }
+    *open(&TIMERS) = Timers { all: BinaryHeap::new(), count: 0 };
+    DUE.store(u64::MAX, Ordering::SeqCst);
+    open(&SLEEPERS).clear();
+    for n in [&NAPPING, &ASLEEP, &CONNECTIONS] { n.store(0, Ordering::SeqCst) }
+    for b in [&ENDS, &IS_OVER, &WATCHED, &RUNG] { b.store(false, Ordering::SeqCst) }
     let w = world();
     let id = w.insert("main", None, Job::Main(main), Parcel { words: [].into(), _heap: None }, None, Restart::Never);
     w.start(id);
-    let workers: Vec<_> = (0..threads.max(1)).map(|_| std::thread::spawn(work)).collect();
-    while w.over.is_none() { held = OVER.wait(held).unwrap_or_else(|e| e.into_inner()) }
-    w.flush();
+    let workers: Vec<_> = (0..threads.max(1)).map(|i| std::thread::spawn(move || work(i))).collect();
+    while w.over.is_none() { held.wait_for(&OVER) }
+    // Somebody may be writing the last lines right now, and has to be done first.
+    flush_all(&mut open(&OUT));
     let over = w.over.clone().unwrap();
     // After main the whole program ends, whatever the others are at.
     drop(held);
@@ -1591,115 +1818,354 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     over
 }
 
+// ---- turns
+
+/// Whether somebody else should run now.
+fn is_wanted() -> bool {
+    let d = desk().unwrap();
+    if d.queued.load(Ordering::Relaxed) + d.heard.load(Ordering::Relaxed) > 0 || ENDS.load(Ordering::Relaxed) || IS_OVER.load(Ordering::Relaxed) { return true }
+    let now = time_of(Instant::now());
+    let has_more = HAS_OUT.load(Ordering::Relaxed) || CONNECTIONS.load(Ordering::Relaxed) > 0 && !WATCHED.load(Ordering::Relaxed);
+    DUE.load(Ordering::Relaxed) <= now || has_more && now.saturating_sub(d.calm.load(Ordering::Relaxed)) > SLICE
+}
+
+fn queue_up(id: usize, a: &mut Actor) {
+    // Whoever is not at a desk only comes by now and then, and rings.
+    if !std::mem::replace(&mut a.is_ready, true) { desk().unwrap_or(&desks()[0]).push(id) }
+}
+
+fn set_alarm(at: Instant, what: Alarm) {
+    let mut timers = open(&TIMERS);
+    timers.count += 1;
+    let count = timers.count;
+    timers.all.push(Reverse(Timer(at, count, what)));
+    DUE.fetch_min(time_of(at), Ordering::SeqCst);
+}
+
+/// Says what the running actor is going to wait for. Whatever wakes it from here on counts,
+/// also before it is asleep. So this comes before it looks for the last time.
+fn will_wait(until: Option<Instant>, what: Wait) {
+    let id = me().id;
+    will_wait_it(id, &mut grip(id).unwrap(), until, what);
+}
+
+fn will_wait_it(id: usize, a: &mut Actor, until: Option<Instant>, what: Wait) {
+    a.woken = false;
+    a.waits = Some(what);
+    a.until = until;
+    if let Some(at) = until && a.alarm.is_none_or(|old| old > at) {
+        a.alarm = Some(at);
+        set_alarm(at, Alarm::Look(id));
+    }
+}
+
+/// Gives whether it waited.
+fn wake(id: usize) -> bool {
+    grip(id).is_some_and(|mut a| wake_it(id, &mut a))
+}
+
+fn wake_it(id: usize, a: &mut Actor) -> bool {
+    a.woken = true;
+    let waited = a.waits.is_some();
+    if std::mem::take(&mut a.asleep) {
+        a.waits = None;
+        queue_up(id, a);
+    }
+    waited
+}
+
+/// Something is in the mailbox. One that waits for an answer is not disturbed.
+fn tell_it(id: usize, a: &mut Actor) {
+    if !a.asleep || a.waits.is_some_and(|w| w.0 == WORK || w.0 == NEWS) { wake_it(id, a); }
+}
+
+fn put(id: usize, news: News) {
+    let mut a = grip(id).unwrap();
+    a.mailbox.push_back(news);
+    tell_it(id, &mut a);
+}
+
+fn answer((id, call): (usize, u64), reply: Reply) {
+    let Some(mut a) = grip(id) else { return };
+    if call == RECEIPT {
+        a.mailbox.push_back(News::Ready);
+        return tell_it(id, &mut a);
+    }
+    if a.calls != call { return }
+    a.reply = Some(reply);
+    wake_it(id, &mut a);
+}
+
+/// What is begun gets done first: news waits until nothing else is ready, and then one after
+/// the other gets heard. So a server with many connections works on few at a time, whose memory
+/// is at hand. But nobody who computes for long keeps news away.
+fn look_at_news(d: &Desk, now: u64) {
+    let is_calm = d.queued.load(Ordering::Relaxed) == 0;
+    if !is_calm && now.saturating_sub(d.calm.load(Ordering::Relaxed)) <= SLICE { return }
+    d.calm.store(now, Ordering::Relaxed);
+    // What was printed should not wait for long either.
+    if !is_calm { flush() }
+    if !is_calm { ask_for_news(d) }
+    while !is_calm || d.queued.load(Ordering::Relaxed) == 0 {
+        let Some(n) = d.next_news() else { return };
+        // It may be closed by now.
+        if !seen().connections.get(&n.fd).is_some_and(|c| c.serial == n.serial) { continue }
+        let mut c = grip_line(n.fd);
+        c.came |= n.came;
+        c.ended |= n.ended;
+        c.room |= n.room;
+        let (reads, writes, id) = (c.reads && c.came, c.writes && c.room, c.actor);
+        c.reads &= !reads;
+        c.writes &= !writes;
+        drop(c);
+        if reads { put(id, News::Ready) }
+        if writes { wake(id); }
+    }
+}
+
+/// Looks whether something happened to connections, if nobody else waits for that.
+fn ask_for_news(d: &Desk) {
+    if CONNECTIONS.load(Ordering::Relaxed) == 0 || WATCHED.load(Ordering::Relaxed) { return }
+    let mut news = vec![];
+    net::wait(Some(Duration::ZERO), |n| news.push(n));
+    if !news.is_empty() { d.add_news(news) }
+}
+
+fn look_at_timers(now: Instant) {
+    while DUE.load(Ordering::Relaxed) <= time_of(now) {
+        let mut timers = open(&TIMERS);
+        let what = timers.all.peek().is_some_and(|t| t.0.0 <= now).then(|| timers.all.pop().unwrap().0.2);
+        DUE.store(timers.all.peek().map_or(u64::MAX, |t| time_of(t.0.0)), Ordering::SeqCst);
+        drop(timers);
+        match what {
+            None => return,
+            Some(Alarm::Look(id)) => {
+                let Some(mut a) = grip(id) else { continue };
+                a.alarm = None;
+                if a.waits.is_none() { continue }
+                match a.until {
+                    Some(at) if at <= now => { wake_it(id, &mut a); }
+                    // It waits for something else by now, and longer.
+                    Some(at) => {
+                        a.alarm = Some(at);
+                        set_alarm(at, Alarm::Look(id));
+                    }
+                    None => {}
+                }
+            }
+            Some(Alarm::Send(to, m)) => {
+                let Some(id) = find_who(&to) else { continue };
+                let mut a = grip(id).unwrap();
+                if !is_one_of(kind_of(a.mine.job), m.spec as usize) { continue }
+                if a.mailbox.len() < MAILBOX {
+                    a.mailbox.push_back(News::Message(m));
+                    tell_it(id, &mut a);
+                } else {
+                    set_alarm(now + Duration::from_millis(1), Alarm::Send(to, m));
+                }
+            }
+        }
+    }
+}
+
+/// Somebody without work should look for some.
+fn ring() {
+    // Whoever is about to sleep looks once more.
+    if NAPPING.load(Ordering::SeqCst) > 0 { return }
+    if ASLEEP.load(Ordering::SeqCst) > 0 && let Some(i) = open(&SLEEPERS).pop() {
+        ASLEEP.fetch_sub(1, Ordering::SeqCst);
+        return desks()[i].call();
+    }
+    if WATCHED.load(Ordering::SeqCst) && !RUNG.swap(true, Ordering::SeqCst) { net::ring() }
+}
+
+impl Desk {
+    fn call(&self) {
+        self.is_called.store(true, Ordering::SeqCst);
+        if let Some(t) = &*open(&self.thread) { t.unpark() }
+    }
+
+    /// Takes about half of what waits at another desk, if that is worth it.
+    fn help(&self, own: usize) -> bool {
+        let all = desks();
+        let now = time_of(Instant::now());
+        for i in 1..all.len() {
+            let other = &all[(own + i) % all.len()];
+            let (some, heard) = other.too_much(now);
+            if some + heard == 0 { continue }
+            // What is on its way must not look like nothing to whoever is alone with the world.
+            let _share = share();
+            if some > 0 {
+                let mut from = open(&other.ready);
+                let n = some.min(from.len());
+                let taken: Vec<usize> = from.drain(..n).collect();
+                other.queued.store(from.len(), Ordering::Release);
+                drop(from);
+                let mut to = open(&self.ready);
+                to.extend(&taken);
+                self.queued.store(to.len(), Ordering::Release);
+                if n > 0 { return true }
+            }
+            if heard > 0 {
+                let mut from = open(&other.news);
+                let n = heard.min(from.len());
+                let taken: Vec<net::News> = from.drain(..n).collect();
+                other.heard.store(from.len(), Ordering::Release);
+                drop(from);
+                self.add_news(taken);
+                if n > 0 { return true }
+            }
+        }
+        false
+    }
+}
+
 /// What every thread does: it runs an actor that is ready, for one turn, and again.
-fn work() {
+fn work(number: usize) {
+    NUMBER.set(number);
+    let d = &desks()[number];
+    *open(&d.thread) = Some(std::thread::current());
     let mut stacks = Stacks::new();
-    let mut held = lock();
-    let w = world();
     let mut has_waited = false;
+    let mut began: Option<u64> = None;
     loop {
-        if w.over.is_some() {
+        if IS_OVER.load(Ordering::SeqCst) {
+            let _held = lock();
             OVER.notify_all();
-            BELL.notify_all();
-            if w.watched { net::ring() }
+            desks().iter().for_each(Desk::call);
+            if WATCHED.load(Ordering::SeqCst) { net::ring() }
             return;
         }
-        if !w.ends.is_empty() && w.running == 0 {
-            ALONE.set(true);
-            w.settle();
-            ALONE.set(false);
-            continue;
-        }
-        if w.ends.is_empty() {
-            let now = Instant::now();
-            w.look_at_timers(now);
-            w.look_at_news(now);
-            if let Some(id) = w.next(now).and_then(|i| w.ready.remove(i)) {
-                let Some(a) = actor(id) else { continue };
-                a.is_ready = false;
-                let Some(life) = a.life.take() else { continue };
-                let weight = a.weight();
-                has_waited = false;
-                w.running += 1;
-                w.load += weight;
-                w.begun = now;
-                w.turns += 1;
-                // The clock takes time too. Those who take turns with each other all get measured,
-                // and with a single thread it does not matter.
-                let is_measured = w.turns % 7 == 0 && w.running + w.napping + w.idle > 1;
-                // One after the other gets up, and only if there is more to do.
-                if w.idle + w.napping > 0 && (w.next(now).is_some() || !w.news.is_empty() || !w.watched) { w.ring() }
-                // Somebody has to wait for this turn, which may take longer than it mostly does.
-                // So whoever watches must not sleep for ever.
-                if !w.ready.is_empty() && w.watched && !w.rung && w.watched_until.is_none_or(|t| t > now + 2 * GLANCE) {
-                    w.rung = true;
-                    net::ring();
-                }
-                let mine: *mut Mine = &mut *a.mine;
-                drop(held);
-                LOCKED.set(1); // with the one below
-                WAITED.set(Duration::ZERO);
-                let (out, life) = resume(mine, life, &mut stacks);
-                let measured = is_measured.then(|| (now.elapsed(), LOCKING * LOCKED.get() + WAITED.get()));
-                held = lock();
-                w.running -= 1;
-                w.load = if w.running == 0 { 0.0 } else { w.load - weight };
-                let a = actor(id).unwrap();
-                if let Some((took, locking)) = measured { a.effort = (a.effort.0 * 0.75 + locking.as_secs_f32(), a.effort.1 * 0.75 + took.as_secs_f32()) }
-                a.life = Some(life);
-                match out {
-                    Pause::Turn => w.is_now_ready(id),
-                    Pause::Wait | Pause::Rest => {
-                        a.asleep = true;
-                        if a.woken { w.wake(id); }
-                    }
-                    Pause::End { reason, failed, place } => {
-                        a.mine.is_done = true;
-                        a.life = Some(stacks.keep(a.life.take().unwrap()));
-                        let end = End { id, life: a.lives, reason, failed, place };
-                        if w.takes_others_along(id, failed) { w.ends.push_back(end) } else { w.ended(end) }
-                    }
-                }
+        if ENDS.load(Ordering::SeqCst) {
+            let _held = lock();
+            if !desks().iter().any(|d| d.is_running.load(Ordering::SeqCst)) {
+                ALONE.set(true);
+                world().settle();
+                ALONE.set(false);
+                ENDS.store(false, Ordering::SeqCst);
                 continue;
             }
         }
-        w.flush();
-        if w.running == 0 && w.is_stuck() { continue }
-        // To sleep and to be woken takes longer than most turns, so it waits a little first.
-        if w.running > 0 && !std::mem::replace(&mut has_waited, true) {
-            w.napping += 1;
-            drop(held);
-            let start = Instant::now();
-            let is_called = || CALLS.load(Ordering::Relaxed) > 0 && CALLS.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok();
-            while !is_called() && start.elapsed() < NAP { std::hint::spin_loop() }
-            held = lock();
-            w.napping -= 1;
-            // One of those that were called may have got up by itself.
-            if CALLS.load(Ordering::Relaxed) > w.napping { CALLS.store(w.napping, Ordering::Relaxed) }
+        let now = Instant::now();
+        let ns = time_of(now);
+        if let Some(began) = began.take() {
+            let usual = d.usual.load(Ordering::Relaxed);
+            d.usual.store((usual * 7 + ns.saturating_sub(began + WAITED.replace(0)).min(1_000_000)) / 8, Ordering::Relaxed);
+        }
+        let next = shared(|| {
+            // Whoever is alone with the world sees either this or that an actor runs.
+            if ENDS.load(Ordering::SeqCst) { return None }
+            look_at_timers(now);
+            look_at_news(d, ns);
+            loop {
+                let id = d.pop()?;
+                let Some(mut a) = grip(id) else { continue };
+                a.is_ready = false;
+                let Some(life) = a.life.take() else { continue };
+                d.is_running.store(true, Ordering::Release);
+                return Some((id, &raw mut *a.mine, life));
+            }
+        });
+        if let Some((id, mine, life)) = next {
+            has_waited = false;
+            began = Some(ns);
+            d.begun.store(ns, Ordering::Relaxed);
+            d.turns.store(d.turns.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+            let is_unwatched = !WATCHED.load(Ordering::Relaxed);
+            // One after the other gets up, and only if there is more to do.
+            if (is_unwatched || d.too_much(ns) != (0, 0)) && ASLEEP.load(Ordering::Relaxed) + WATCHED.load(Ordering::Relaxed) as usize > 0 { ring() }
+            // Somebody has to wait for this turn, which may take longer than it mostly does.
+            // So whoever watches must not sleep for ever.
+            else if d.queued.load(Ordering::Relaxed) > 0 && !is_unwatched && WATCHED_UNTIL.load(Ordering::Relaxed) > ns + 2 * GLANCE.as_nanos() as u64 && !RUNG.swap(true, Ordering::SeqCst) { net::ring() }
+            let (out, life) = resume(mine, life, &mut stacks);
+            if let Pause::End { reason, failed, place } = out {
+                let _held = lock();
+                let w = world();
+                d.is_running.store(false, Ordering::Release);
+                let a = actor(id).unwrap();
+                a.mine.is_done = true;
+                a.life = Some(stacks.keep(life));
+                let end = End { id, life: a.lives, reason, failed, place };
+                if w.takes_others_along(id, failed) {
+                    w.ends.push_back(end);
+                    ENDS.store(true, Ordering::SeqCst);
+                } else {
+                    w.ended(end)
+                }
+                continue;
+            }
+            shared(|| {
+                d.is_running.store(false, Ordering::Release);
+                let mut a = grip(id).unwrap();
+                a.life = Some(life);
+                if let Pause::Turn = out { return queue_up(id, &mut a) }
+                a.asleep = true;
+                if a.woken { wake_it(id, &mut a); }
+            });
             continue;
         }
-        let next = w.timers.peek().map(|t| t.0.0.saturating_duration_since(Instant::now()));
-        let next = if w.running > 0 { Some(next.map_or(GLANCE, |t| t.min(GLANCE))) } else { next };
-        w.idle += 1;
-        if w.watched {
-            // Who watches may have begun before there was this timer.
-            if let Some(t) = w.timers.peek() && w.watched_until.is_none_or(|until| t.0.0 < until) && !std::mem::replace(&mut w.rung, true) { net::ring() }
-            held = BELL.wait(held).unwrap_or_else(|e| e.into_inner());
-        } else {
-            w.watched = true;
-            let (is_quiet, look) = w.is_quiet();
-            let next = next.into_iter().chain(look).min();
-            w.watched_until = next.map(|t| Instant::now() + t);
-            drop(held);
-            if is_quiet { give_back() }
-            let mut news = vec![];
-            net::wait(next, |n| news.push(n));
-            held = lock();
-            (w.watched, w.rung) = (false, false);
-            w.news.extend(news);
+        flush();
+        let is_alone_here = desks().len() == 1;
+        // To sleep and to be woken takes longer than most turns, so it looks around a little first.
+        if !is_alone_here && !std::mem::replace(&mut has_waited, true) && !ENDS.load(Ordering::SeqCst) {
+            shared(|| ask_for_news(d));
+            if d.heard.load(Ordering::Relaxed) > 0 || d.help(number) { has_waited = false; continue }
+            if desks().iter().any(|d| d.is_running.load(Ordering::Relaxed)) {
+                NAPPING.fetch_add(1, Ordering::SeqCst);
+                let start = Instant::now();
+                let mut found = false;
+                while !found && start.elapsed() < NAP {
+                    for _ in 0..20 { std::hint::spin_loop() }
+                    found = d.queued.load(Ordering::Relaxed) > 0 || d.help(number);
+                }
+                NAPPING.fetch_sub(1, Ordering::SeqCst);
+                if found { has_waited = false; continue }
+            }
         }
-        w.idle -= 1;
+        rest(number, d);
+        has_waited = false;
     }
+}
+
+/// Nothing to do: it sleeps until somebody rings, or waits for news and for timers.
+fn rest(number: usize, d: &'static Desk) {
+    let held = lock();
+    let w = world();
+    let now = time_of(Instant::now());
+    let runs = desks().iter().any(|d| d.is_running.load(Ordering::SeqCst));
+    // Something may have come in the meantime.
+    if IS_OVER.load(Ordering::SeqCst) || w.ends.iter().next().is_some() && !runs || DUE.load(Ordering::SeqCst) <= now { return }
+    if w.ends.is_empty() && (d.queued.load(Ordering::Acquire) + d.heard.load(Ordering::Acquire) > 0 || desks().iter().any(|o| o.too_much(now) != (0, 0))) {
+        drop(held);
+        d.help(number);
+        return;
+    }
+    let is_empty = desks().iter().all(|d| d.queued.load(Ordering::Acquire) + d.heard.load(Ordering::Acquire) == 0);
+    if !runs && is_empty && w.is_stuck() { return }
+    let due = DUE.load(Ordering::SeqCst);
+    d.is_away.store(true, Ordering::SeqCst);
+    if WATCHED.load(Ordering::SeqCst) {
+        // Who watches may have begun before there was this timer.
+        if due < WATCHED_UNTIL.load(Ordering::SeqCst) && !RUNG.swap(true, Ordering::SeqCst) { net::ring() }
+        open(&SLEEPERS).push(number);
+        ASLEEP.fetch_add(1, Ordering::SeqCst);
+        drop(held);
+        while !d.is_called.swap(false, Ordering::SeqCst) { std::thread::park() }
+        d.is_away.store(false, Ordering::SeqCst);
+        return;
+    }
+    WATCHED.store(true, Ordering::SeqCst);
+    let (is_quiet, look) = w.is_quiet();
+    let next = (due != u64::MAX).then(|| Duration::from_nanos(due - now));
+    let next = next.into_iter().chain(look).chain((runs || !is_empty).then_some(GLANCE)).min();
+    WATCHED_UNTIL.store(next.map_or(u64::MAX, |t| now + t.as_nanos() as u64), Ordering::SeqCst);
+    drop(held);
+    if is_quiet { give_back() }
+    let mut news = vec![];
+    net::wait(next, |n| news.push(n));
+    let _held = lock();
+    for b in [&WATCHED, &RUNG, &d.is_away] { b.store(false, Ordering::SeqCst) }
+    d.add_news(news);
 }
 
 /// The allocator keeps what was freed for the next time, so after a rush a program would
@@ -1802,7 +2268,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
                 if let Some(heap) = mine.args._heap.take() { mine.heap = *heap }
                 let f = mine.args.words[0];
                 let value = (program().invoke)(c, &f);
-                if let Some((caller, reply)) = answer_with(t, value) { locked(|w| w.answer(caller, reply)) }
+                if let Some((caller, reply)) = answer_with(t, value) { shared(|| answer(caller, reply)) }
             }
             Job::Server(spec) => {
                 serve(spec);
@@ -1824,7 +2290,7 @@ fn cut_off(a: &mut Actor) {
     a.mine.databases.take().into_iter().for_each(database::forget);
     a.mine.receipt = false;
     for fd in a.mine.connections.take() {
-        if !unsafe { WORLD }.is_null() { world().connections.remove(&fd); }
+        if !unsafe { WORLD }.is_null() && world().connections.remove(&fd).is_some() { CONNECTIONS.fetch_sub(1, Ordering::SeqCst); }
         net::close(fd);
     }
     a.mine.later.clear();
@@ -1833,21 +2299,15 @@ fn cut_off(a: &mut Actor) {
 }
 
 impl World {
-    fn flush(&mut self) {
-        if self.out.is_empty() { return }
-        std::io::stdout().write_all(&self.out).ok();
-        std::io::stdout().flush().ok();
-        self.out.clear();
-    }
-
     fn say(&mut self, line: String) {
-        self.flush();
+        flush_all(&mut open(&OUT));
         log::crash(&line);
     }
 
-    fn set_alarm(&mut self, at: Instant, what: Alarm) {
-        self.timer_count += 1;
-        self.timers.push(Reverse(Timer(at, self.timer_count, what)));
+    /// The program is over. Whoever notices tells the others.
+    fn is_over_with(&mut self, code: i32, why: String) {
+        self.over = Some((code, why));
+        IS_OVER.store(true, Ordering::SeqCst);
     }
 
     fn insert(&mut self, name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> usize {
@@ -1858,7 +2318,7 @@ impl World {
             next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false,
         });
         self.actors.push(Box::new(Actor {
-            name, parent, restart, joined: false, starter: 0, effort: (0.0, 0.0), mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
+            name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
             woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, errands: None, fetched: None,
             watchers: Rare::default(), links: Rare::default(), children: Rare::default(), recent: Rare::default(),
         }));
@@ -1903,67 +2363,7 @@ impl World {
         (mine.ending, mine.crash, mine.has_begun, mine.is_done) = (None, None, false, false);
         a.lives += 1;
         a.life = Some(Life::Rests);
-        self.is_now_ready(id);
-    }
-
-    fn is_now_ready(&mut self, id: usize) {
-        let a = actor(id).unwrap();
-        if !std::mem::replace(&mut a.is_ready, true) { self.ready.push_back(id) }
-    }
-
-    /// Where in the queue the next one is that may run now: mostly the first. While the lock
-    /// can take no more of its kind, one close behind it that hardly needs it goes first.
-    fn next(&self, now: Instant) -> Option<usize> {
-        const CLOSE: usize = 8;
-        if self.running == 0 || now.saturating_duration_since(self.begun) > LONG { return (!self.ready.is_empty()).then_some(0) }
-        self.ready.iter().take(CLOSE).position(|id| self.load + actor(*id).map_or(0.0, |a| a.weight()) <= MOST)
-    }
-
-    /// Whether somebody else should run now.
-    fn is_wanted(&self) -> bool {
-        !self.ready.is_empty() || !self.news.is_empty() || (!self.out.is_empty() || !self.connections.is_empty() && !self.watched) && self.calm.elapsed() > SLICE || !self.ends.is_empty() || self.over.is_some() || self.timers.peek().is_some_and(|t| t.0.0 <= Instant::now())
-    }
-
-    /// Says what the running actor is going to wait for. Whatever wakes it from here on
-    /// counts, also before it is asleep.
-    fn will_wait(&mut self, until: Option<Instant>, what: Wait) {
-        let id = me().id;
-        let a = actor(id).unwrap();
-        a.woken = false;
-        a.waits = Some(what);
-        a.until = until;
-        if let Some(at) = until && a.alarm.is_none_or(|old| old > at) {
-            a.alarm = Some(at);
-            self.set_alarm(at, Alarm::Look(id));
-        }
-    }
-
-    /// Gives whether it waited.
-    fn wake(&mut self, id: usize) -> bool {
-        let Some(a) = actor(id) else { return false };
-        a.woken = true;
-        let waited = a.waits.is_some();
-        if std::mem::take(&mut a.asleep) {
-            a.waits = None;
-            self.is_now_ready(id);
-        }
-        waited
-    }
-
-    /// Something is in the mailbox. One that waits for an answer is not disturbed.
-    fn tell(&mut self, id: usize) {
-        if actor(id).is_some_and(|a| !a.asleep || a.waits.is_some_and(|w| w.0 == WORK || w.0 == NEWS)) { self.wake(id); }
-    }
-
-    fn answer(&mut self, (id, call): (usize, u64), reply: Reply) {
-        let Some(a) = actor(id) else { return };
-        if call == RECEIPT {
-            a.mailbox.push_back(News::Ready);
-            return self.tell(id);
-        }
-        if a.calls != call { return }
-        a.reply = Some(reply);
-        self.wake(id);
+        queue_up(id, a);
     }
 
     /// Keeps what came out of a task for whoever started it.
@@ -1972,96 +2372,22 @@ impl World {
         let Some(a) = actor(starter) else { return };
         let Some(e) = a.errands.as_mut().and_then(|all| all.get_mut(&id)).filter(|e| e.is_none()) else { return };
         *e = Some(found);
-        if !a.asleep || a.waits.is_some_and(|w| w.0 == TASK) { self.wake(starter); }
+        if !a.asleep || a.waits.is_some_and(|w| w.0 == TASK) { wake(starter); }
     }
 
     /// Whether it got quiet after a rush, for whoever has nothing to do. If that is not
     /// clear yet, it also says when to look again.
     fn is_quiet(&mut self) -> (bool, Option<Duration>) {
         const WHILE: Duration = Duration::from_secs(1);
-        if self.turns - self.given_back < QUIET { return (false, None) }
+        let all: u64 = desks().iter().map(|d| d.turns.load(Ordering::Relaxed)).sum();
+        if all - self.given_back < QUIET { return (false, None) }
         let (at, turns) = self.looked;
         let time = at.elapsed();
         if time < WHILE { return (false, Some(WHILE - time)) }
-        self.looked = (Instant::now(), self.turns);
-        if self.turns - turns >= QUIET { return (false, Some(WHILE)) }
-        self.given_back = self.turns;
+        self.looked = (Instant::now(), all);
+        if all - turns >= QUIET { return (false, Some(WHILE)) }
+        self.given_back = all;
         (true, None)
-    }
-
-    /// Somebody without work should look for some.
-    fn ring(&mut self) {
-        if CALLS.load(Ordering::Relaxed) < self.napping {
-            CALLS.fetch_add(1, Ordering::Relaxed);
-        } else if self.idle > self.watched as usize {
-            BELL.notify_one();
-        } else if self.watched && !std::mem::replace(&mut self.rung, true) {
-            net::ring();
-        }
-    }
-
-    /// What is begun gets done first: news waits until nothing else is ready, and then one
-    /// after the other gets heard. So a server with many connections works on few at a
-    /// time, whose memory is at hand. But nobody who computes for long keeps news away.
-    fn look_at_news(&mut self, now: Instant) {
-        let is_calm = self.ready.is_empty();
-        if !is_calm && now.saturating_duration_since(self.calm) <= SLICE { return }
-        self.calm = now;
-        // What was printed should not wait for long either.
-        if !is_calm { self.flush() }
-        if !is_calm && !self.watched && !self.connections.is_empty() {
-            let news = &mut self.news;
-            net::wait(Some(Duration::ZERO), |n| news.push_back(n));
-        }
-        while !is_calm || self.ready.is_empty() {
-            let Some(n) = self.news.pop_front() else { return };
-            // It may be closed by now.
-            let Some(c) = self.connections.get_mut(&n.fd).filter(|c| c.serial == n.serial) else { continue };
-            c.came |= n.came;
-            c.ended |= n.ended;
-            c.room |= n.room;
-            let (reads, writes, id) = (c.reads && c.came, c.writes && c.room, c.actor);
-            c.reads &= !reads;
-            c.writes &= !writes;
-            if reads {
-                actor(id).unwrap().mailbox.push_back(News::Ready);
-                self.tell(id);
-            }
-            if writes { self.wake(id); }
-        }
-    }
-
-    fn look_at_timers(&mut self, now: Instant) {
-        while self.timers.peek().is_some_and(|t| t.0.0 <= now) {
-            let Reverse(Timer(_, _, what)) = self.timers.pop().unwrap();
-            match what {
-                Alarm::Look(id) => {
-                    let Some(a) = actor(id) else { continue };
-                    a.alarm = None;
-                    if a.waits.is_none() { continue }
-                    match a.until {
-                        Some(at) if at <= now => { self.wake(id); }
-                        // It waits for something else by now, and longer.
-                        Some(at) => {
-                            a.alarm = Some(at);
-                            self.set_alarm(at, Alarm::Look(id));
-                        }
-                        None => {}
-                    }
-                }
-                Alarm::Send(to, m) => {
-                    let Some(id) = find_who(&to) else { continue };
-                    if !is_one_of(kind_of(actor(id).unwrap().mine.job), m.spec as usize) { continue }
-                    let a = actor(id).unwrap();
-                    if a.mailbox.len() < MAILBOX {
-                        a.mailbox.push_back(News::Message(m));
-                        self.tell(id);
-                    } else {
-                        self.set_alarm(now + Duration::from_millis(1), Alarm::Send(to, m));
-                    }
-                }
-            }
-        }
     }
 
     /// This may be before the actor is asleep, or after it started again.
@@ -2069,19 +2395,19 @@ impl World {
         self.fetching -= 1;
         if let Some(a) = actor(id) && a.calls == call {
             a.fetched = Some(found);
-            self.wake(id);
+            wake(id);
         }
     }
 
     /// Nothing runs and nothing is ready. If nothing can ever come, the program is over.
     fn is_stuck(&mut self) -> bool {
         // A main that sleeps for ever is a service, until somebody stops it.
-        if !self.timers.is_empty() || self.fetching > 0 || !self.connections.is_empty() || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
+        if DUE.load(Ordering::SeqCst) != u64::MAX || self.fetching > 0 || !self.connections.is_empty() || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
         let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
         for a in self.actors.iter() {
             if let Some((what, whom)) = a.waits.filter(|w| w.0 != WORK) { write!(report, "\n  {} waits for {what}{whom}", a.name).unwrap() }
         }
-        self.over = Some((1, report));
+        self.is_over_with(1, report);
         true
     }
 
@@ -2120,10 +2446,10 @@ impl World {
             Job::Errand => {
                 self.errand_ended(id, Err(if failed { format!("a task crashed: {reason}") } else { "the task stopped before it was done".into() }));
             }
-            Job::Main(_) if !failed => return self.over = Some((0, String::new())),
+            Job::Main(_) if !failed => return self.is_over_with(0, String::new()),
             Job::Main(_) | Job::Task if failed => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
-                return self.over = Some((1, format!("{} crashed: {reason}{place}", a.name)));
+                return self.is_over_with(1, format!("{} crashed: {reason}{place}", a.name));
             }
             _ => {}
         }
@@ -2224,13 +2550,10 @@ impl World {
                 _ => "stopped before it answered".into(),
             };
             let (caller, watchers, links) = (a.mine.serving.take(), a.watchers.take(), a.links.take());
-            if let Some(c) = caller { self.answer(c, Reply::Failed(format!("{name} {how}"))) }
+            if let Some(c) = caller { answer(c, Reply::Failed(format!("{name} {how}"))) }
             if gone.contains(id) || matches!(a.mine.job, Job::Errand) { self.gone(*id, &format!("{name} {how}"), true) }
             for (watcher, who) in watchers {
-                if let Some(w) = actor(watcher) {
-                    w.mailbox.push_back(News::Down { who, kind, reason: reason.clone() });
-                    self.tell(watcher);
-                }
+                if actor(watcher).is_some() { put(watcher, News::Down { who, kind, reason: reason.clone() }) }
             }
             for l in links {
                 if let Some(l) = actor(l).filter(|l| !l.links.is_empty()) { l.links.retain(|x| x != id) }
@@ -2259,9 +2582,9 @@ impl World {
         if let Some((reg, name)) = &a.mine.place && !a.dormant { self.names[*reg].remove(name); }
         let stays = may_return && a.parent.is_some() && !a.joined;
         for m in a.mailbox.drain(..) {
-            if let News::Message(Message { caller: Some(c), .. }) = m { self.answer(c, Reply::Failed(how.into())) }
+            if let News::Message(Message { caller: Some(c), .. }) = m { answer(c, Reply::Failed(how.into())) }
         }
-        a.senders.take().into_iter().for_each(|s| { self.wake(s); });
+        a.senders.take().into_iter().for_each(|s| { wake(s); });
         if stays {
             a.dormant = true;
             *self.actors.place(id) = Some(a);
@@ -2272,12 +2595,6 @@ impl World {
 }
 
 impl Actor {
-    /// What it counts for among those that run.
-    fn weight(&self) -> f32 {
-        let load = if self.effort.1 > 0.0 { (self.effort.0 / self.effort.1).min(1.0) } else { 0.0 };
-        if load < LIGHT { 0.0 } else { load }
-    }
-
     /// Whether it started tasks that still run. They end with it.
     fn has_tasks(&self) -> bool {
         self.errands.as_ref().is_some_and(|all| all.values().any(Option::is_none))

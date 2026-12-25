@@ -142,6 +142,7 @@ fn main() do
 
   # Nobody listens any more, but the one that is there goes on.
   f = client("fay")
+  wait()
   port = call Port on listeners("shout")
   cast Close on listeners("shout")
   wait()

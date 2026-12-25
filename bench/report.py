@@ -176,6 +176,21 @@ def websockets():
 <div class="wide"><table><tr><th>Connections</th>{''.join(f'<th colspan="3">{name}</th>' for name in names.values())}</tr>{against}</table></div>'''
 
 
+def more_cores():
+    """Two versions of swarm with 1, 2 and 4 threads, from bench/cores/run.py --save."""
+    rows = list(csv.DictReader(read('bench/cores/results.csv').splitlines()))
+    of = {(r['case'], r['version'], r['threads']): r for r in rows}
+    cases, versions, threads = (list(dict.fromkeys(r[k] for r in rows)) for k in ('case', 'version', 'threads'))
+    def row(case, version):
+        speeds = [float(of[case, version, t]['per_s']) for t in threads]
+        gain = speeds[-1] / speeds[0]
+        last = of[case, version, threads[-1]]
+        return f'<tr><td>{case}, {version}</td>' + ''.join(f'<td>{v:,.0f}</td>' for v in speeds) + f'<td class="{"good" if gain > 2 else "bad" if gain < 1 else ""}">{gain:.1f}</td><td>{last["cpu_us"]}</td><td>{last["p99_us"]}</td></tr>'
+    return f'''<h2 id="cores">What more cores bring</h2>
+<p>Before and after every thread got a queue and every actor a lock of its own, instead of one lock for all. The client has other cores.</p>
+<div class="wide"><table><tr><th>In a second, with threads:</th>{''.join(f'<th>{t}</th>' for t in threads)}<th>{threads[-1]} against 1</th><th>CPU µs each, with {threads[-1]}</th><th>p99 µs, with {threads[-1]}</th></tr>{''.join(row(c, v) for c in cases for v in versions)}</table></div>'''
+
+
 total = len(done) + len(todo) + len(later)
 state = subprocess.run(['git', 'log', '-1', '--format=%h, %cs'], cwd=root, capture_output=True, text=True).stdout.strip()
 
@@ -216,7 +231,7 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <main>
 <h1>swarm: progress and benchmarks</h1>
 <p class="muted">As of {state}. {tests} tests.</p>
-<nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#websockets">WebSockets</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
+<nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#websockets">WebSockets</a><a href="#cores">Cores</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
 <progress max="{total}" value="{len(done)}"></progress>
 <p>{len(done)} done, {len(todo)} to come, {len(later)} for later</p>
 
@@ -252,6 +267,8 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <div class="wide"><table><tr><th>When</th><th>Commit</th><th>Threads</th>{"".join(f"<th>{n}</th>" for n in names)}</tr>{history}</table></div>
 
 {websockets()}
+
+{more_cores()}
 
 <h2 id="limits">Known limits</h2>
 <p>What works, but not as far as one might think.</p>

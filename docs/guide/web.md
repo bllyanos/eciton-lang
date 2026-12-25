@@ -99,8 +99,29 @@ fn route(_), do: http.status(404)
 - `cast Close on socket` ends it, and so does the end of `Guest`. If the other side goes, `Guest` ends
   too, unless it has `on Down(who, reason)`.
 - `Received` always has a whole text, of up to 10 MB. Binary messages are refused.
+- A connection takes about 9 KB, half of it in Linux. One core and 1 GB held 110,000 of them.
 - A `ping` every 30 seconds keeps proxies from closing it.
 - Every page in the world may connect. If cookies matter, compare `origin` in the headers before the
   answer.
+
+### The other side
+
+`http.connect` goes to a WebSocket of another server, with the same kind of server to hear what comes:
+
+```swarm
+server Listener(socket: Address[WebSocket]) do
+  on Received(text: String), do: io.print(text)
+end
+
+fn main() do
+  match http.connect("ws://localhost:1/chat", socket -> spawn Listener(socket)) do
+    Ok(socket) -> cast Send("hello") on socket
+    Err(why) -> io.print(why)  # => cannot connect to ws://localhost:1/chat: connection refused
+  end
+end
+```
+
+`wss://` is with TLS, and `http.connect_with` takes headers too, such as `authorization`. Nobody
+connects again by itself: a server with `on Down` hears about the end, and can do that.
 
 The examples *chat*, *links*, *reminders* and *users_api* are whole programs with a web server.

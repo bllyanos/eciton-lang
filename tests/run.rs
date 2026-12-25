@@ -53,6 +53,7 @@ programs! {
     project "programs/project" 0
     shapes "programs/shapes" 0
     lists "programs/lists.swr" 0
+    websocket_client "programs/websocket_client.swr" 0
     library "programs/library.swr" 0
     actors "programs/actors.swr" 1
     isolation "programs/isolation.swr" 0
@@ -518,6 +519,110 @@ fn websocket() {
     let mut rest = String::new();
     out.read_to_string(&mut rest).unwrap();
     assert_eq!(rest, "the socket is gone: normal\n".repeat(2));
+}
+
+/// A server with TLS in front of the one in `programs/websocket.swr`.
+#[test]
+fn websocket_over_tls() {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+    use std::io::{BufRead, BufReader, Read, Write};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/websocket.swr"])
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut port = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
+    let behind = format!("127.0.0.1:{}", port.trim());
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
+    #[allow(deprecated)]
+    let config = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from_pem_file(format!("{folder}/server.pem")).unwrap()], PrivateKeyDer::from_pem_file(format!("{folder}/server.key")).unwrap()).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let front = listener.local_addr().unwrap().port();
+    let proxy = std::thread::spawn(move || {
+        let (mut outside, mut inside) = (listener.accept().unwrap().0, std::net::TcpStream::connect(behind).unwrap());
+        let mut tls = rustls::ServerConnection::new(config.into()).unwrap();
+        while tls.is_handshaking() { tls.complete_io(&mut outside).unwrap(); }
+        outside.set_nonblocking(true).unwrap();
+        inside.set_nonblocking(true).unwrap();
+        let mut piece = vec![0; 100_000];
+        let mut out: Vec<u8> = vec![]; // for the inside
+        loop {
+            let mut is_idle = true;
+            if tls.read_tls(&mut outside).is_ok_and(|n| n > 0) {
+                is_idle = false;
+                tls.process_new_packets().unwrap();
+            }
+            while let Ok(n @ 1..) = tls.reader().read(&mut piece) { out.extend(&piece[..n]) }
+            if !out.is_empty() && let Ok(n) = inside.write(&out) { out.drain(..n); }
+            if !tls.wants_write() {
+                match inside.read(&mut piece[..10_000]) {
+                    Ok(0) => break,
+                    Ok(n) => { is_idle = false; tls.writer().write_all(&piece[..n]).unwrap() }
+                    Err(_) => {}
+                }
+            }
+            while tls.wants_write() && tls.write_tls(&mut outside).is_ok() { is_idle = false }
+            if is_idle { std::thread::sleep(std::time::Duration::from_millis(1)) }
+        }
+        tls.send_close_notify();
+        outside.set_nonblocking(false).unwrap();
+        while tls.wants_write() { tls.write_tls(&mut outside).unwrap(); }
+    });
+    let code = r#"
+import actors
+import http
+import io
+import strings
+import time
+
+server Client(socket: Address[WebSocket]) do
+  on Received(text: String) do
+    io.print(strings.length(text))
+    if text == "a" do
+      cast Send(long("0123456789", 16)) on socket
+    elsif text != "bye" do
+      cast Send("close") on socket
+    end
+  end
+
+  on Down(_, reason) do
+    io.print(reason)
+    stop
+  end
+end
+
+fn long(text: String, times: Int) String
+fn long(text, 0), do: text
+fn long(text, times), do: long(text + text, times - 1)
+
+fn main() do
+  match http.connect("wss://localhost:PORT/echo", socket -> spawn Client(socket)) do
+    Ok(socket) -> do
+      cast Send("a") on socket
+      wait(socket)
+    end
+    Err(why) -> io.print(why)
+  end
+end
+
+fn wait(socket: Address[WebSocket]) do
+  if actors.alive(socket) do
+    time.sleep(5)
+    wait(socket)
+  end
+end
+"#.replace("PORT", &front.to_string());
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-wss.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let ran = |trusted: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file.to_str().unwrap()]).env("SSL_CERT_FILE", format!("{folder}/{trusted}.pem")).output().unwrap();
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    };
+    // After the long text comes its echo, then `close` is answered with `bye`.
+    assert_eq!(ran("ca"), "1\n655360\n3\nnormal\n");
+    proxy.join().unwrap();
+    std::fs::remove_file(file).unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 /// The system only tells what changes about a connection, so whatever is missed never

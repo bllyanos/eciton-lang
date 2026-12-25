@@ -76,10 +76,12 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] `lists.first`, `last`, `find`, `any`, `all`, `take` and `drop`
 - [x] A type can have its module in front: `row: users.Row`, `Address[users.Store]`. Types with the same name are shown that way in mistakes
 - [x] Language server: every use of a name, and another name for it, in all files of the project (`src/names.rs`). The project is checked again afterwards, and nothing changes if a place would mean something else. Tried with every name of the examples
+- [x] `bench/websocket/run.py`: 110,000 WebSockets at once with one core and 1 GB, 8.6 KB for each. Half of that is Linux, and the rest two actors: the `WebSocket` and the server of the program. Memory is what ends it
+- [x] WebSocket client: `http.connect(url, start)`, also over TLS (`tls` of a `Connection` in `src/rt/actors.rs`). It begins on a thread, and then is one more connection among the others
 - [x] `swarm docs`: a guide, a reference and the library as pages, with search, made from `docs/` and the `##` comments, also for any project. Code in there is checked, and run where it says what comes out. `--serve` shows it on this computer only, as the site is private for now. The first check found that the README had TCP wrong
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 
-153 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+156 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

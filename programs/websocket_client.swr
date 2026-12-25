@@ -1,0 +1,117 @@
+# Both sides of WebSockets in one program: a server, and those who connect to it.
+
+import http
+import io
+import lists
+import maps
+import options
+import strings
+import time
+
+server Echo(socket: Address[WebSocket]) do
+  on Received(text: String) do
+    match text do
+      "bye" -> cast Close on socket
+      "crash" -> panic("asked to")
+      _ -> cast Send(text) on socket
+    end
+  end
+end
+
+fn route(request: Request) Response
+fn route(Request(path: ["echo"], ..)), do: http.websocket(socket -> spawn Echo(socket))
+fn route(Request(path: ["hello"], ..) as request) do
+  name = maps.get(request.headers, "x-name") |> options.unwrap_or("you")
+  http.websocket(socket -> greet(socket, name)) with (headers: [("sec-websocket-protocol", "calm")])
+end
+
+fn route(_), do: http.status(404)
+
+# This comes right behind the answer.
+fn greet(socket: Address[WebSocket], name: String) Address[Echo] do
+  cast Send("hello #{name}") on socket
+  spawn Echo(socket)
+end
+
+# What was heard, and how it ended.
+server Notes() do
+  state all: List[String] = []
+
+  on Add(text: String), do: next with (all: lists.append(all, text))
+  on All() List[String], do: all
+end
+
+server Client(notes: Address[Notes]) do
+  on Received(text: String), do: cast Add(text) on notes
+
+  on Down(_, reason) do
+    cast Add("the end: #{reason}") on notes
+    stop
+  end
+end
+
+fn wait_for(notes: Address[Notes], count: Int) List[String] do
+  all = call All on notes
+  if lists.length(all) >= count do
+    all
+  else
+    time.sleep(5)
+    wait_for(notes, count)
+  end
+end
+
+fn main() do
+  running = spawn HttpServer(0, route)
+  at = "ws://localhost:#{call Port on running}"
+
+  notes = spawn Notes()
+  match http.connect("#{at}/echo", _ -> spawn Client(notes)) do
+    Ok(socket) -> do
+      cast Send("one") on socket
+      cast Send("") on socket
+      cast Send("é#{double("0123456789", 14)}") on socket
+      cast Send("bye") on socket
+    end
+    Err(why) -> io.print(why)
+  end
+  io.print(wait_for(notes, 4) |> lists.map(t -> if strings.length(t) > 30 do "#{strings.length(t)} letters" else t end))
+
+  notes = spawn Notes()
+  match http.connect("#{at}/echo", _ -> spawn Client(notes)) do
+    Ok(socket) -> cast Send("crash") on socket
+    Err(why) -> io.print(why)
+  end
+  io.print(wait_for(notes, 1))
+
+  notes = spawn Notes()
+  calm = http.Outgoing(url: "#{at}/hello", headers: [("x-name", "Ada"), ("sec-websocket-protocol", "wild, calm")])
+  match http.connect_with(calm, _ -> spawn Client(notes)) do
+    Ok(socket) -> do
+      _ = wait_for(notes, 1)
+      cast Close on socket
+    end
+    Err(why) -> io.print(why)
+  end
+  io.print(wait_for(notes, 2))
+
+  for (url, headers) in [
+    ("/nowhere", []),
+    ("/hello", []),
+    ("/echo", [("upgrade", "x")]),
+  ] do
+    match http.connect_with(http.Outgoing(url: at + url, headers:), _ -> spawn Client(notes)) do
+      Ok(_) -> io.print("connected")
+      Err(why) -> io.print(strings.replace(why, at, ""))
+    end
+  end
+  for url in ["localhost", "ftp://localhost", "ws://nowhere.invalid/"] do
+    match http.connect(url, _ -> spawn Client(notes)) do
+      Ok(_) -> io.print("connected")
+      Err(why) -> io.print(why)
+    end
+  end
+end
+
+fn double(text: String, times: Int) String
+fn double(text, 0), do: text
+fn double(text, times), do: double(text + text, times - 1)

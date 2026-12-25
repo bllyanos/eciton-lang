@@ -1,7 +1,7 @@
-//! WebSocket (RFC 6455), the side of the server: bytes in, texts out, and back. Like the
+//! WebSocket (RFC 6455), for both sides: bytes in, texts out, and back. Like the
 //! rest of HTTP it is strict, and knows nothing about actors.
 
-use crate::rt::bytes;
+use crate::rt::{bytes, system};
 
 pub const MOST: usize = 10_000_000;
 
@@ -23,6 +23,8 @@ pub struct Reader {
     message: Vec<u8>, // the parts of a text that are here
     is_open: bool, // more parts have to come
     most: usize,
+    /// This side is the client, which is the only one that masks.
+    pub is_client: bool,
     /// This side is done, and only waits for the other one.
     pub is_over: bool,
 }
@@ -64,8 +66,8 @@ pub fn close(code: u16, why: &str) -> Vec<u8> {
 
 impl Reader {
     /// Something may have come right behind the request that began it.
-    pub fn new(came: Vec<u8>, most: usize) -> Self {
-        Reader { came, at: 0, message: vec![], is_open: false, most, is_over: false }
+    pub fn new(came: Vec<u8>, most: usize, is_client: bool) -> Self {
+        Reader { came, at: 0, message: vec![], is_open: false, most, is_client, is_over: false }
     }
 
     pub fn add(&mut self, data: &[u8]) {
@@ -93,7 +95,7 @@ impl Reader {
             let [first, second, ..] = *all else { return Ok(None) };
             let (is_last, code, is_masked) = (first & 0x80 != 0, first & 15, second & 0x80 != 0);
             if first & 0x70 != 0 { return bad("no extension was agreed on") }
-            if !is_masked { return bad("a client has to mask what it sends") }
+            if is_masked == self.is_client { return bad(if is_masked { "a server does not mask what it sends" } else { "a client has to mask what it sends" }) }
             let (n, head) = match second & 0x7f {
                 n @ 0..=125 => (n as u64, 2),
                 126 => {
@@ -114,12 +116,14 @@ impl Reader {
                 _ => return bad("nobody knows this kind of frame"),
             }
             if code < CLOSE && n > (self.most - self.message.len()) as u64 { return Err((1009, "the message is too long")) }
-            let end = head + 4 + n as usize;
+            let body = if is_masked { head + 4 } else { head };
+            let end = body + n as usize;
             if all.len() < end { return Ok(None) }
-            let mask = &all[head..head + 4];
-            let data = all[head + 4..end].iter().enumerate().map(|(i, b)| b ^ mask[i % 4]);
             let mut rest = vec![];
-            if code < CLOSE { self.message.extend(data) } else { rest.extend(data) }
+            let to = if code < CLOSE { &mut self.message } else { &mut rest };
+            let start = to.len();
+            to.extend(&all[body..end]);
+            if is_masked { for (i, b) in to[start..].iter_mut().enumerate() { *b ^= all[head + i % 4] } }
             self.at += end;
             match code {
                 PING => return Ok(Some(News::Reply(frame(PONG, &rest)))),
@@ -141,6 +145,19 @@ impl Reader {
             }
         }
     }
+}
+
+/// A frame as a client has to send it: mixed with bytes nobody can guess, so that no program
+/// can make it look like something else to what is in between.
+pub fn masked(frame: &[u8]) -> Vec<u8> {
+    let head = match frame[1] { 126 => 4, 127 => 10, _ => 2 };
+    let mask = (system::random_int(0, u32::MAX as i64) as u32).to_ne_bytes();
+    let mut out = Vec::with_capacity(frame.len() + 4);
+    out.extend(&frame[..head]);
+    out[1] |= 0x80;
+    out.extend(mask);
+    out.extend(frame[head..].iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+    out
 }
 
 /// Shows that this server read the key, and speaks WebSocket.
@@ -198,7 +215,7 @@ mod tests {
     }
 
     fn read(all: &[u8], piece: usize) -> Vec<News> {
-        let mut r = Reader::new(vec![], 70_000);
+        let mut r = Reader::new(vec![], 70_000, false);
         let mut out = vec![];
         for p in all.chunks(piece) {
             r.add(p);
@@ -230,6 +247,18 @@ mod tests {
             News::Goodbye(vec![0x88, 2, 3, 0xe8]),
         ];
         for piece in [1, 2, 3, 7, 1000, all.len()] { assert!(read(&all, piece) == want, "pieces of {piece}") }
+    }
+
+    #[test]
+    fn a_client_masks_and_a_server_does_not() {
+        for n in [0, 5, 125, 126, 70_000] {
+            let said = "x".repeat(n);
+            let mut client = Reader::new(text(&said), MOST, true);
+            assert!(client.next() == Some(News::Text(said.clone())) && client.next().is_none());
+            let mut server = Reader::new(masked(&text(&said)), MOST, false);
+            assert!(server.next() == Some(News::Text(said)) && server.next().is_none());
+        }
+        assert!(matches!(Reader::new(masked(&text("a")), MOST, true).next(), Some(News::Mistake(_))));
     }
 
     #[test]

@@ -44,6 +44,7 @@ pub struct Outgoing do
 end
 
 extern fn exchange(request: Outgoing) Result[Response, String]
+extern fn dial(request: Outgoing) Result[Int, String]
 
 ## Fetches a page. An `Err` says why there was no answer. A status like 404 is an answer.
 pub fn get(url: String) Result[Response, String], do: send(Outgoing(url:))
@@ -131,6 +132,38 @@ end
 ## included: where that matters, look at `origin` in the headers of the request first.
 pub fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response do
   Response(socket: Some(start))
+end
+
+## Connects to a WebSocket of another server, at an address like `wss://example.com/chat`.
+## `start` gives the server of the program that hears what comes, and it is there when this
+## is done:
+##
+## ```swarm
+## #| import http
+## #| import io
+## server Listener(socket: Address[WebSocket]) do
+##   on Received(text: String), do: io.print(text)
+## end
+##
+## fn main() do
+##   match http.connect("ws://localhost:1/chat", socket -> spawn Listener(socket)) do
+##     Ok(socket) -> cast Send("hello") on socket
+##     Err(why) -> io.print(why)  # => cannot connect to ws://localhost:1/chat: connection refused
+##   end
+## end
+## ```
+pub fn connect(url: String, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String] do
+  connect_with(Outgoing(url:), start)
+end
+
+## The same with headers or another `timeout`, which is for the time until it is connected.
+## Nothing else in the request counts: `http.Outgoing(url:, headers: [("authorization", token)])`.
+pub fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String] do
+  number = dial(request)?
+  socket = spawn WebSocket(Line(number:), start)
+  # It answers as soon as the server of the program is there.
+  _ = call Peer on socket
+  Ok(socket)
 end
 
 ## Text as it can stand in HTML.

@@ -326,6 +326,7 @@ struct Connection {
     room: bool,       // there may be room to write
     http: Option<Box<http::Reader>>,
     socket: Option<Box<websocket::Reader>>,
+    tls: Option<Box<rustls::ClientConnection>>, // what goes over it is secret
 }
 
 /// The actors by their numbers, which are never used twice. A page goes away with the last
@@ -1185,6 +1186,21 @@ pub fn dial(host: &str, port: i64) -> Result<RawFd, String> {
     elsewhere("a connection", move || net::dial(&host, port)).map(OwnedFd::into_raw_fd)
 }
 
+/// Connects to a WebSocket of another server. Whoever gets the number has to `take_over`.
+pub fn dial_socket(asked: client::Asked) -> Result<RawFd, String> {
+    let client::Socket { stream, tls, came } = elsewhere("a connection", move || client::open(asked))?;
+    let fd = stream.into_raw_fd();
+    net::give_up_on_silence(fd);
+    own_connection(fd);
+    let reader = Box::new(websocket::Reader::new(came, websocket::MOST, true));
+    locked(|w| {
+        let c = w.connections.get_mut(&fd).unwrap();
+        (c.socket, c.tls) = (Some(reader), tls);
+    });
+    me().connections.retain(|c| *c != fd);
+    Ok(fd)
+}
+
 /// From here on it is closed when the running actor ends.
 pub fn own_connection(fd: RawFd) {
     static COUNT: AtomicU32 = AtomicU32::new(0);
@@ -1192,7 +1208,7 @@ pub fn own_connection(fd: RawFd) {
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, http: None, socket: None };
+    let c = Connection { actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, http: None, socket: None, tls: None };
     locked(|w| w.connections.insert(fd, c));
 }
 
@@ -1247,7 +1263,42 @@ fn read_piece(fd: RawFd) -> std::io::Result<net::Read> {
         Ok(net::Read::Some(data)) if data.len() < net::PIECE => {}
         _ => may_be_more(fd),
     }
+    if let Ok(net::Read::Some(data)) = &piece && let Some(plain) = with_tls(fd, |tls| opened(tls, data)) {
+        // It may have something to say about that too.
+        write_sealed(fd)?;
+        return plain.map(net::Read::Some);
+    }
     piece
+}
+
+/// Works with the secrets of a connection, if it has some. Only its own actor does.
+fn with_tls<T>(fd: RawFd, f: impl FnOnce(&mut rustls::ClientConnection) -> T) -> Option<T> {
+    let mut tls = locked(|w| w.connections.get_mut(&fd).unwrap().tls.take())?;
+    let out = f(&mut tls);
+    locked(|w| w.connections.get_mut(&fd).unwrap().tls = Some(tls));
+    Some(out)
+}
+
+/// What came in, as the other side wrote it. That can be nothing yet.
+fn opened(tls: &mut rustls::ClientConnection, mut data: &[u8]) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind, Read};
+    let mut plain = vec![];
+    while !data.is_empty() {
+        if tls.read_tls(&mut data)? == 0 { break }
+        tls.process_new_packets().map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
+        match tls.reader().read_to_end(&mut plain) {
+            Err(e) if e.kind() != ErrorKind::WouldBlock => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(plain)
+}
+
+/// Sends what the secrets of a connection have made ready.
+fn write_sealed(fd: RawFd) -> std::io::Result<()> {
+    let mut out = vec![];
+    with_tls(fd, |tls| while tls.wants_write() && tls.write_tls(&mut out).is_ok() {});
+    if out.is_empty() { Ok(()) } else { write_plain(fd, &out) }
 }
 
 /// What came in. None if there is nothing yet, and at the end the actor ends too.
@@ -1265,7 +1316,17 @@ pub fn write(fd: RawFd, data: &[u8], owner: i64) {
     if let Err(e) = write_all(fd, data) { leave(owner, net::reason(&e)) }
 }
 
-fn write_all(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
+fn write_all(fd: RawFd, mut data: &[u8]) -> std::io::Result<()> {
+    while let Some(n) = with_tls(fd, |tls| std::io::Write::write(&mut tls.writer(), data)) {
+        // It takes only so much at once.
+        data = &data[n?..];
+        write_sealed(fd)?;
+        if data.is_empty() { return Ok(()) }
+    }
+    write_plain(fd, data)
+}
+
+fn write_plain(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
     loop {
         rest = &rest[net::write(fd, rest)?..];
         if rest.is_empty() { return Ok(()) }
@@ -1342,7 +1403,7 @@ pub fn upgrade(fd: RawFd, headers: &[(&str, &str)]) -> bool {
         return false;
     };
     if write_all(fd, &hello).is_err() { hang_up() }
-    let reader = Box::new(websocket::Reader::new(came, websocket::MOST));
+    let reader = Box::new(websocket::Reader::new(came, websocket::MOST, false));
     locked(|w| {
         let c = w.connections.get_mut(&fd).unwrap();
         (c.http, c.socket) = (None, Some(reader));
@@ -1368,7 +1429,7 @@ fn with_socket<T>(fd: RawFd, f: impl FnOnce(&mut websocket::Reader) -> T) -> T {
 /// ends too.
 pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
     use websocket::News::*;
-    let send = |data: &[u8]| if let Err(e) = write_all(fd, data) { leave(owner, net::reason(&e)) };
+    let send = |data: &[u8]| if let Err(e) = write_frame(fd, data) { leave(owner, net::reason(&e)) };
     loop {
         match with_socket(fd, |r| r.next()) {
             Some(Text(text)) => return Some(text),
@@ -1383,7 +1444,7 @@ pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
             // Closed at once, this could be lost with what was not read yet.
             Some(Mistake(data)) => {
                 send(&data);
-                net::say_end(fd);
+                say_end(fd);
             }
             None => {}
         }
@@ -1396,6 +1457,17 @@ pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
     }
 }
 
+fn write_frame(fd: RawFd, frame: &[u8]) -> std::io::Result<()> {
+    if with_socket(fd, |r| r.is_client) { write_all(fd, &websocket::masked(frame)) } else { write_all(fd, frame) }
+}
+
+/// Says that nothing more will be sent.
+fn say_end(fd: RawFd) {
+    with_tls(fd, |tls| tls.send_close_notify());
+    let _ = write_sealed(fd);
+    net::say_end(fd);
+}
+
 /// Sends something over a WebSocket. After the last word nothing goes out any more.
 pub fn write_socket(fd: RawFd, data: &[u8], owner: i64, is_last: bool) {
     if with_socket(fd, |r| {
@@ -1403,8 +1475,8 @@ pub fn write_socket(fd: RawFd, data: &[u8], owner: i64, is_last: bool) {
         r.is_over |= is_last;
         was_over
     }) { return }
-    if let Err(e) = write_all(fd, data) { leave(owner, net::reason(&e)) }
-    if is_last { net::say_end(fd) }
+    if let Err(e) = write_frame(fd, data) { leave(owner, net::reason(&e)) }
+    if is_last { say_end(fd) }
 }
 
 /// Whether this side is done, and only waits for the other one.

@@ -138,6 +138,22 @@ def compared():
     return '<div class="wide"><table><tr><th>Time of swarm, if the other needs 1</th>' + ''.join(f'<th>{SERVERS[k]}</th>' for k in rivals) + f'</tr>{rows}</table></div>'
 
 
+def websockets():
+    """How many of them are held, and what they take, from bench/websocket/run.py --save."""
+    rows = list(csv.DictReader(read('bench/websocket/results.csv').splitlines()))
+    line = lambda key: [(int(r['connections']), float(r[key])) for r in rows]
+    most, last = int(rows[-1]['connections']), rows[-1]
+    each = float(last['memory_mb']) * 1000 / most
+    series = [('with the system', 'plain', line('memory_mb')), ('the program', 'swarm', line('program_mb'))]
+    return f'''<h2 id="websockets">WebSockets held at once</h2>
+<p>One core and 1 GB for the server, {rows[0]['date']}. The client is written in swarm too, and shares that core.</p>
+<h3>{most:,} connections, with {each:.1f} KB for each</h3>
+<p class="muted">Behind every one is a server of the program that sends back what it gets, and all of them said something after every {int(rows[0]['connections']):,}. With {int(rows[0]['connections']):,} more, the system stopped the server, as its memory was full. About half of the memory is what Linux itself keeps for a connection.</p>
+<h3>Memory by connections, in MB</h3>
+{lines(series, 'Memory by connections', lambda name, x, y: f'{name}: {y:,.0f} MB for {x:,} connections', [(v, short(v)) for v in range(0, most + 1, 20_000)])}
+<p class="muted">A text from every one of the {most:,} connections and back took {float(last['echo_ms']) / 1000:.1f} s for all of them together, and {float(last['new_per_s']):,.0f} new ones came per second.</p>'''
+
+
 total = len(done) + len(todo) + len(later)
 state = subprocess.run(['git', 'log', '-1', '--format=%h, %cs'], cwd=root, capture_output=True, text=True).stdout.strip()
 
@@ -178,7 +194,7 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <main>
 <h1>swarm: progress and benchmarks</h1>
 <p class="muted">As of {state}. {tests} tests.</p>
-<nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
+<nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#websockets">WebSockets</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
 <progress max="{total}" value="{len(done)}"></progress>
 <p>{len(done)} done, {len(todo)} to come, {len(later)} for later</p>
 
@@ -212,6 +228,8 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <details><summary>All numbers of the last run</summary><div class="wide"><table><tr><th>Case</th><th>Server</th><th>req/s</th><th>µs per request</th><th>p50 ms</th><th>p99 ms</th><th>MB</th><th>Errors</th></tr>{full}</table></div></details>
 <h3>Requests per second of swarm, run by run</h3>
 <div class="wide"><table><tr><th>When</th><th>Commit</th><th>Threads</th>{"".join(f"<th>{n}</th>" for n in names)}</tr>{history}</table></div>
+
+{websockets()}
 
 <h2 id="limits">Known limits</h2>
 <p>What works, but not as far as one might think.</p>

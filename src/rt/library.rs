@@ -355,6 +355,18 @@ fn headers_in(all: i64) -> Vec<(&'static str, &'static str)> {
     list::items(all).iter().map(|p| (text::str(word(*p, 0)), text::str(word(*p, 1)))).collect()
 }
 
+/// The request that an `Outgoing` describes.
+fn asked(request: i64) -> client::Asked {
+    client::Asked {
+        method: text::str(word(request, 0)).into(),
+        url: text::str(word(request, 1)).into(),
+        headers: headers_in(word(request, 2)).into_iter().map(|(a, b)| (a.into(), b.into())).collect(),
+        body: bytes::data(word(request, 3)).to_vec(),
+        timeout: std::time::Duration::from_millis(word(request, 4).max(0) as u64),
+        follows: word(request, 5) != 0,
+    }
+}
+
 fn logged(level: log::Level, message: i64, values: Option<(i64, i64)>, module: i64) -> i64 {
     if !log::is_heard(level) { return 0 }
     let fields = values.map(|(v, t)| or_crash(actors::with_room(|| data::read(v, t as usize, data::JSON))));
@@ -770,15 +782,7 @@ library! {
     "name" (who, _, _, _, _) { keep(word(who, 2)) }
 
     "http_exchange" (request, _, _, r, _) {
-        let page = actors::fetch(client::Asked {
-            method: text::str(word(request, 0)).into(),
-            url: text::str(word(request, 1)).into(),
-            headers: headers_in(word(request, 2)).into_iter().map(|(a, b)| (a.into(), b.into())).collect(),
-            body: bytes::data(word(request, 3)).to_vec(),
-            timeout: std::time::Duration::from_millis(word(request, 4).max(0) as u64),
-            follows: word(request, 5) != 0,
-        });
-        result(page.map(|page| {
+        result(actors::fetch(asked(request)).map(|page| {
             let t = shapes(r as usize)[0].fields[0].1;
             let w = make(5, t as i64, 0);
             set(w, 0, page.status);
@@ -789,6 +793,7 @@ library! {
             w
         }), r)
     }
+    "http_dial" (request, _, _, r, _) { result(actors::dial_socket(asked(request)).map(i64::from), r) }
     "http_encode" (s, _, _, _, _) { text::make(&http::encoded(text::str(s))) }
     "http_decode" (s, _, _, _, _) { text::make(&http::plain(text::str(s))) }
     "http_phrase" (status, _, _, _, _) { text::make(u16::try_from(status).map_or("", http::phrase)) }

@@ -1,12 +1,14 @@
-//! HTTP/1.1 as in RFC 9110 and RFC 9112, the side of the client: one request on a
+//! HTTP/1.1, and the beginning of a WebSocket, as in RFC 9110 and RFC 9112, the side of the client: one request on a
 //! connection of its own, with TLS where the address says `https`. All of it waits, so it
 //! runs on a thread that no actor needs.
 
-use crate::rt::http::{is_host, is_plain, is_token, readable};
+use crate::rt::http::{is_host, is_plain, is_token, phrase, readable};
+use crate::rt::{bytes, system, websocket};
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::os::fd::OwnedFd;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -148,8 +150,25 @@ impl Write for Timed {
     fn flush(&mut self) -> io::Result<()> { self.stream.flush() }
 }
 
-trait Both: Read + Write {}
-impl<T: Read + Write> Both for T {}
+enum Line {
+    Plain(Timed),
+    Secure(Box<StreamOwned<ClientConnection, Timed>>),
+}
+
+impl Read for Line {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        match self { Line::Plain(s) => s.read(to), Line::Secure(s) => s.read(to) }
+    }
+}
+
+impl Write for Line {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        match self { Line::Plain(s) => s.write(data), Line::Secure(s) => s.write(data) }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self { Line::Plain(s) => s.flush(), Line::Secure(s) => s.flush() }
+    }
+}
 
 /// Whom to trust: the certificates of the system, or those in the file `SSL_CERT_FILE`.
 fn trusted() -> Result<Arc<ClientConfig>, String> {
@@ -177,7 +196,7 @@ fn config(file: &str) -> Result<Arc<ClientConfig>, String> {
     Ok(Arc::new(config))
 }
 
-fn connect(url: &Url, until: Instant, trust: &dyn Fn() -> Result<Arc<ClientConfig>, String>) -> Result<Box<dyn Both>, String> {
+fn connect(url: &Url, until: Instant, trust: &dyn Fn() -> Result<Arc<ClientConfig>, String>) -> Result<Line, String> {
     let places: Vec<_> = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| "there is no such host".to_string())?.collect();
     let mut why = "there is no such host".to_string();
     for (i, place) in places.iter().enumerate() {
@@ -190,10 +209,10 @@ fn connect(url: &Url, until: Instant, trust: &dyn Fn() -> Result<Arc<ClientConfi
         };
         let _ = stream.set_nodelay(true);
         let stream = Timed { stream, until };
-        if !url.secure { return Ok(Box::new(stream)) }
+        if !url.secure { return Ok(Line::Plain(stream)) }
         let name = ServerName::try_from(url.host.clone()).map_err(|_| format!("`{}` cannot have a certificate", url.host))?;
         let tls = ClientConnection::new(trust()?, name).map_err(|e| e.to_string())?;
-        return Ok(Box::new(StreamOwned::new(tls, stream)));
+        return Ok(Line::Secure(Box::new(StreamOwned::new(tls, stream))));
     }
     Err(why)
 }
@@ -259,8 +278,7 @@ fn read_head(from: &mut impl BufRead) -> Result<Head, String> {
         }
         // Before the answer there can be others that only say that it will come.
         match status {
-            101 => return Err("the server wants to talk in another protocol".into()),
-            100..200 => {}
+            100 | 102..200 => {}
             _ => return Ok((status as i64, headers)),
         }
     }
@@ -277,6 +295,7 @@ fn too_much() -> String {
 }
 
 fn read_body(from: &mut impl BufRead, method: &str, (status, headers): &Head) -> Result<Vec<u8>, String> {
+    if *status == 101 { return Err("the server wants to talk in another protocol".into()) }
     let mut body = vec![];
     if method == "HEAD" || matches!(status, 204 | 304) { return Ok(body) }
     let all = |name: &str| headers.iter().filter(|(n, _)| n == name).flat_map(|(_, v)| v.split(',')).map(|v| v.trim().to_ascii_lowercase()).collect::<Vec<_>>();
@@ -306,7 +325,7 @@ fn read_body(from: &mut impl BufRead, method: &str, (status, headers): &Head) ->
     Ok(body)
 }
 
-fn exchange(connection: Box<dyn Both>, head: &str, body: &[u8], method: &str) -> Result<(Head, Vec<u8>), String> {
+fn exchange(connection: Line, head: &str, body: &[u8], method: &str) -> Result<(Head, Vec<u8>), String> {
     let mut connection = BufReader::new(connection);
     let to = connection.get_mut();
     let sent = to.write_all(head.as_bytes()).and_then(|()| to.write_all(body)).and_then(|()| to.flush());
@@ -351,6 +370,59 @@ fn send_with(mut asked: Asked, trust: &dyn Fn() -> Result<Arc<ClientConfig>, Str
         url = next;
     }
     Err(failed(format!("it was sent on more than {MOST_STEPS} times")))
+}
+
+/// A connection that is a WebSocket from here on.
+pub struct Socket {
+    pub stream: OwnedFd,
+    pub tls: Option<Box<ClientConnection>>,
+    /// What came right behind the answer.
+    pub came: Vec<u8>,
+}
+
+/// Asks a server to go on as a WebSocket, at an address like `wss://example.com/chat`.
+pub fn open(asked: Asked) -> Result<Socket, String> {
+    open_with(asked, &trusted)
+}
+
+fn open_with(asked: Asked, trust: &dyn Fn() -> Result<Arc<ClientConfig>, String>) -> Result<Socket, String> {
+    let failed = |why: String| format!("cannot connect to {}: {why}", asked.url);
+    if let Some(why) = mistake(&asked) { return Err(failed(why)) }
+    let own = ["upgrade", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
+    if let Some((name, _)) = asked.headers.iter().find(|(n, _)| own.iter().any(|o| n.eq_ignore_ascii_case(o))) { return Err(failed(format!("the header `{name}` is set by itself"))) }
+    let (scheme, rest) = asked.url.split_once("://").unwrap_or_default();
+    let scheme = match scheme.to_ascii_lowercase().as_str() {
+        "ws" | "http" => "http",
+        "wss" | "https" => "https",
+        _ => return Err(failed("an address starts with ws:// or wss://".into())),
+    };
+    let url = Url::parse(&format!("{scheme}://{rest}")).map_err(failed)?;
+    let key = bytes::base64(&system::random_bytes(16));
+    let mut head = format!("GET {} HTTP/1.1\r\nhost: {}\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: {key}\r\n", url.target, url.place());
+    for (name, value) in &asked.headers { head.push_str(&format!("{name}: {value}\r\n")) }
+    let mut line = BufReader::new(connect(&url, Instant::now() + asked.timeout, trust).map_err(failed)?);
+    let to = line.get_mut();
+    to.write_all((head + "\r\n").as_bytes()).and_then(|()| to.flush()).map_err(|e| failed(told(e)))?;
+    let (status, headers) = read_head(&mut line).map_err(failed)?;
+    if status != 101 { return Err(failed(format!("the server answers {status} {}", phrase(status as u16)).trim_end().into())) }
+    let all = |name: &str| headers.iter().filter(|(n, _)| n == name).flat_map(|(_, v)| v.split(',')).map(|v| v.trim().to_string()).collect::<Vec<_>>();
+    let has = |name: &str, word: &str| all(name).iter().any(|v| v.eq_ignore_ascii_case(word));
+    if !has("upgrade", "websocket") || !has("connection", "upgrade") || all("sec-websocket-accept") != [websocket::accept(&key)] { return Err(failed("the server does not speak WebSocket".into())) }
+    if !all("sec-websocket-extensions").is_empty() { return Err(failed("the server wants an extension that nobody asked for".into())) }
+    let wanted: Vec<&str> = asked.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("sec-websocket-protocol")).flat_map(|(_, v)| v.split(',')).map(str::trim).collect();
+    if let Some(other) = all("sec-websocket-protocol").iter().find(|p| !wanted.contains(&p.as_str())) { return Err(failed(format!("the server wants to speak `{}`, which nobody asked for", other.escape_debug()))) }
+    let mut came = line.buffer().to_vec();
+    let (stream, tls) = match line.into_inner() {
+        Line::Plain(s) => (s.stream, None),
+        Line::Secure(s) => {
+            let (mut tls, s) = s.into_parts();
+            // It can have more than it gave so far. At the end of that it says `WouldBlock`.
+            let _ = tls.reader().read_to_end(&mut came);
+            (s.stream, Some(Box::new(tls)))
+        }
+    };
+    stream.set_nonblocking(true).map_err(|e| failed(told(e)))?;
+    Ok(Socket { stream: stream.into(), tls, came })
 }
 
 #[cfg(test)]

@@ -10,10 +10,14 @@ registry hearers: Hearer
 
 protocol Hearer do
   on Hear(text: String)
+
+  # Whoever replies is done with everything before.
+  on Done() Bool
 end
 
 server Guest(name: String) do
   on Hear(text: String), do: io.print(name, "hears", text)
+  on Done() Bool, do: true
   on Leave() do
     stop
   end
@@ -33,6 +37,7 @@ end
 
 server Radio do
   on Hear(text: String), do: io.print("radio:", text)
+  on Done() Bool, do: true
   on Leave() do
     stop
   end
@@ -40,6 +45,7 @@ end
 
 server Room do
   state guests: Map[Address[Guest], String] = {}
+  state gone: Int = 0
 
   on Join(guest: Address[Guest], name: String) do
     monitor guest
@@ -55,12 +61,16 @@ server Room do
     match actors.as(who, Guest) do
       Some(guest) -> do
         io.print(maps.get(guests, guest), "left")
-        next with (guests: maps.remove(guests, guest))
+        next with (guests: maps.remove(guests, guest), gone: gone + 1)
       end
-      None -> io.print("not a guest, a lamp:", actors.as(who, Lamp) == None)
+      None -> do
+        io.print("not a guest, a lamp:", actors.as(who, Lamp) == None)
+        next with (gone: gone + 1)
+      end
     end
   end
 
+  on Gone() Int, do: gone
   on Names() List[String], do: maps.values(guests)
 end
 
@@ -71,14 +81,23 @@ end
 
 fn say(to: Address) do
   match to |> actors.as(Hearer) do
-    Some(hearer) -> cast Hear("hello") on hearer
+    Some(hearer) -> do
+      cast Hear("hello") on hearer
+      _ = call Done on hearer
+    end
     None -> io.print("that one does not listen")
   end
-  wait()
 end
 
 fn wait() do
   time.sleep(5)
+end
+
+fn wait_until_gone(room: Address[Room], count: Int) do
+  if call Gone on room < count do
+    time.sleep(1)
+    wait_until_gone(room, count)
+  end
 end
 
 fn main() do
@@ -100,14 +119,13 @@ fn main() do
   say(radio)
   say(spawn House())
   say(spawn wait())
-  wait()
 
   cast Leave on ada
-  wait()
+  wait_until_gone(room, 1)
   cast Leave on lamp
-  wait()
+  wait_until_gone(room, 2)
   cast Leave on bob
-  wait()
+  wait_until_gone(room, 3)
   io.print(call Names on room)
 
   # What nobody has is what its registry holds.

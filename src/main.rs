@@ -41,7 +41,7 @@ fn main() {
 }
 
 fn fail(what: impl std::fmt::Display) -> ! {
-    eprintln!("{what}");
+    let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{what}\n").as_bytes());
     exit(1)
 }
 

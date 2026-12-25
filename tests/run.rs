@@ -186,6 +186,22 @@ fn sends_logs_to_a_collector() {
     assert!(first.1.matches("\"severityNumber\"").count() == 6 && first.1.contains("{\"key\":\"service.name\",\"value\":{\"stringValue\":\"logs\"}}"), "{}", first.1);
 }
 
+/// Whoever reads what a program prints can go away. The program goes on.
+#[test]
+fn goes_on_when_nobody_reads() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/crashes.swr"]).current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    drop((child.stdout.take(), child.stderr.take()));
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() { break Some(status) }
+        if std::time::Instant::now() > until { break None }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let _ = child.kill();
+    assert_eq!(status.expect("it hangs").code(), Some(0));
+}
+
 /// A built program needs neither swarm nor its sources, and takes nothing from where it starts.
 #[test]
 fn builds_programs() {

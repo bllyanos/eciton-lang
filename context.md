@@ -94,7 +94,7 @@ It uses all cores.
 - [x] `regex`: patterns that take time in proportion to the text, looked at by the compiler if they are written out, and `@validations.Pattern`
 - [x] Time zones: `time.zone("Asia/Jakarta")`, from the files of the system
 
-173 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+174 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

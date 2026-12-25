@@ -133,12 +133,16 @@ pub fn write(level: Level, message: &str, fields: Fields, module: &str) {
 /// gets it as well.
 pub fn crash(line: &str) {
     let record = || Record { time: system::now(), level: Level::Error, module: "swarm".into(), message: line.into(), fields: vec![] };
-    if SETTINGS.is_json { show(&record()) } else { eprintln!("{line}") }
+    if SETTINGS.is_json { show(&record()) } else { put(line.into()) }
     if let Some(export) = &SETTINGS.export { export.add(record()) }
 }
 
 fn show(record: &Record) {
-    let mut line = if SETTINGS.is_json { as_json(record, &SETTINGS.service) } else { as_text(record, SETTINGS.has_colors) };
+    put(if SETTINGS.is_json { as_json(record, &SETTINGS.service) } else { as_text(record, SETTINGS.has_colors) });
+}
+
+/// If nobody reads it any more, the program goes on. `eprintln!` would panic in the middle of the scheduler.
+fn put(mut line: String) {
     line.push('\n');
     // All at once, so lines of several threads never mix.
     let _ = std::io::stderr().write_all(line.as_bytes());

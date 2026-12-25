@@ -3,26 +3,44 @@
 
 ## What somebody asks for. `path` has the parts of the address, so `/users/7` is
 ## `["users", "7"]` and `/` is `[]`. The names of the headers are in small letters. If a
-## name is in the query twice, the last one counts. The body is as it was sent, and
-## `http.body_text` gives it as a text. `target` is the address as it was sent.
+## name is in the query twice, the last one counts. `http.body` gives the body as it was sent,
+## and `http.body_text` as a text. `target` is the address as it was sent.
 pub struct Request do
   method: String
   path: List[String]
   query: Map[String, String]
   headers: Map[String, String]
-  body: Bytes
+  body: Body = Here(b"")
   peer: String
   target: String = ""
+  number: Int = 0
+end
+
+## The body of a request. One with more than 1 MB is still on its way when the route begins, so the
+## route decides what happens to it: `http.body` waits for all of it, `http.save_body` writes it to a
+## file, and `http.fold_body` does anything else with it, piece by piece. In a test it is
+## `http.Here(b"...")`.
+pub type Body =
+  ## All of it.
+  | Here(data: Bytes)
+  ## It can be read once, and before the request has its answer.
+  | Coming(from: Upload)
+
+## Where the body of one request comes from.
+pub struct Upload do
+  connection: Address[HttpConnection]
+  number: Int
 end
 
 ## The answer. `url` is where a page was found in the end, and only an answer from elsewhere has it.
-## `socket` is what `http.websocket` sets.
+## `socket` is what `http.websocket` sets, and `make` is what `http.stream` and `http.events` set.
 pub struct Response do
   status: Int = 200
   headers: List[(String, String)] = []
   body: Bytes = b""
   url: String = ""
   socket: Option[fn(Address[WebSocket]) Address[Receiver]] = None
+  make: Option[fn(Address[Stream]) Void] = None
 end
 
 ## A program has a server for each WebSocket, and it accepts what comes in. Every text
@@ -58,11 +76,140 @@ pub fn post_json[A](url: String, value: A) Result[Response, String] do
   send(Outgoing(method: "POST", url:, headers:, body: strings.bytes(as_json(value))))
 end
 
+## Sends a request and goes through the answer piece by piece, as it comes, so it can be larger
+## than the memory, or never end. `f` gets what it made of the pieces before and the next one. With
+## an `Err` it ends at once. Any status but one from 200 to 299 is no answer to go through: then the
+## response has its body, and `f` gets nothing. `timeout` counts for each piece.
+##
+## ```swarm
+## #| import bytes
+## #| import http
+## fn size_of(url: String) Result[Int, String] do
+##   response, size = http.fold_answer(http.Outgoing(url:), 0, (size, piece) -> Ok(size + bytes.length(piece)))?
+##   if response.status == 200 do Ok(size) else Err("status #{response.status}") end
+## end
+## ```
+pub fn fold_answer[A](request: Outgoing, first: A, f: fn(A, Bytes) Result[A, String]) Result[(Response, A), String] do
+  number, response = open_answer(request)?
+  made = fold_rest(number, first, f)
+  close_answer(number)
+  Ok((response, made?))
+end
+
+fn fold_rest[A](number: Int, so_far: A, f: fn(A, Bytes) Result[A, String]) Result[A, String] do
+  match next_of_answer(number)? do
+    Some(piece) -> fold_rest(number, f(so_far, piece)?, f)
+    None -> Ok(so_far)
+  end
+end
+
+## Writes a page of any size into a file, and gives its size. What was in there before is gone. If
+## something goes wrong, the file is deleted.
+pub fn download(url: String, path: String) Result[Int, String] do
+  file = files.open(path, Writing)?
+  found = fold_answer(Outgoing(url:), 0, (size, piece) -> do
+    call Write(piece) on file?
+    Ok(size + length_of(piece))
+  end)
+  cast Close on file
+  size = match found do
+    Ok((response, size)) -> if response.status >= 200 and response.status < 300 do
+      Ok(size)
+    else
+      Err("cannot fetch #{url}: the server answers #{response.status} #{phrase(response.status)}")
+    end
+    Err(why) -> Err(why)
+  end
+  if results.is_err(size) do
+    _ = files.delete(path)
+  end
+  size
+end
+
 ## A response with text in it.
 pub fn text(body: String) Response, do: Response(body: strings.bytes(body))
 
-## The body of a request as a text. An `Err` says where it is none in UTF-8.
-pub fn body_text(request: Request) Result[String, String], do: strings.from_bytes(request.body)
+## The whole body of a request. An `Err` says why it did not come, or that it has more than 10 MB.
+pub fn body(request: Request) Result[Bytes, String], do: body(request, 10_000_000)
+
+## The same with another limit, in bytes. All of it is in the memory at once.
+pub fn body(request: Request, most: Int) Result[Bytes, String] do
+  match request.body do
+    Here(data) -> if length_of(data) > most do Err(too_long(most)) else Ok(data) end
+    Coming(_) -> do
+      _, pieces = fold_body(request, (0, []), (all, piece) -> collect(all, piece, most))?
+      Ok(joined(lists.reverse(pieces)))
+    end
+  end
+end
+
+fn collect(all: (Int, List[Bytes]), piece: Bytes, most: Int) Result[(Int, List[Bytes]), String] do
+  size, pieces = all
+  now = size + length_of(piece)
+  if now > most do Err(too_long(most)) else Ok((now, [piece] + pieces)) end
+end
+
+fn too_long(most: Int) String, do: "the body has more than #{most} bytes"
+
+## The body of a request as a text, with at most 10 MB. An `Err` says where it is none in UTF-8.
+pub fn body_text(request: Request) Result[String, String], do: strings.from_bytes(body(request)?)
+
+## Goes through a body piece by piece, so it can be larger than the memory. `f` gets what it made
+## of the pieces before and the next one. With an `Err` it ends at once. The pieces are as they
+## come, so a line can be in two of them. There is no limit for the size of all of them. Waiting
+## for them does not count for `actors.limit_time`, but if nothing comes for a minute, it is over.
+##
+## ```swarm
+## #| import bytes
+## #| import http
+## fn size_of(request: Request) Result[Int, String] do
+##   http.fold_body(request, 0, (size, piece) -> Ok(size + bytes.length(piece)))
+## end
+## ```
+pub fn fold_body[A](request: Request, first: A, f: fn(A, Bytes) Result[A, String]) Result[A, String] do
+  match request.body do
+    Here(data) -> f(first, data)
+    Coming(from) -> fold_pieces(from, first, f)
+  end
+end
+
+fn fold_pieces[A](from: Upload, so_far: A, f: fn(A, Bytes) Result[A, String]) Result[A, String] do
+  match pull(from)? do
+    Some(piece) -> fold_pieces(from, f(so_far, piece)?, f)
+    None -> Ok(so_far)
+  end
+end
+
+fn pull(from: Upload) Result[Option[Bytes], String] do
+  if not actors.alive(from.connection) do
+    Err("this request has its answer, so nobody reads its body any more")
+  else
+    held = hold_limit()
+    piece = call Pull(from.number) on from.connection within time.infinity
+    go_on_with_limit(held)
+    piece
+  end
+end
+
+## Writes the body of a request into a file, and gives its size. What was in there before is gone.
+## If something goes wrong, or there are more than `most` bytes, the file is deleted.
+pub fn save_body(request: Request, path: String, most: Int) Result[Int, String] do
+  file = files.open(path, Writing)?
+  size = fold_body(request, 0, (size, piece) -> do
+    now = size + length_of(piece)
+    if now > most do
+      Err(too_long(most))
+    else
+      call Write(piece) on file?
+      Ok(now)
+    end
+  end)
+  cast Close on file
+  if results.is_err(size) do
+    _ = files.delete(path)
+  end
+  size
+end
 
 ## A response with any bytes, like a picture. `kind` says what they are: `image/png`.
 pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("content-type", kind)], body:)
@@ -125,6 +272,77 @@ end
 ## The same response, and the browser forgets a cookie.
 pub fn without_cookie(response: Response, name: String) Response do
   with_cookie(response, Cookie(name:, value: "", lifetime: Some(0)))
+end
+
+## A response whose body is made piece by piece, so it can be larger than the memory, and its
+## first part is there before the last one is known. `make` runs in an actor of its own, without
+## a limit of time, and the body ends when it is done. What it opens, like a file, is closed then.
+## If the other side goes away, it is stopped, and what it said with `defer` still runs. If it
+## crashes, the connection breaks, so nobody takes half of a body for all of it.
+##
+## ```swarm
+## #| import http
+## #| import strings
+## fn count(out: Address[Stream], n: Int) Void do
+##   if n <= 1_000_000 do
+##     cast Send(strings.bytes("#{n}\n")) on out
+##     count(out, n + 1)
+##   end
+## end
+##
+## fn numbers() Response, do: http.stream("text/plain", out -> count(out, 1))
+## ```
+pub fn stream(kind: String, make: fn(Address[Stream]) Void) Response do
+  Response(headers: [("content-type", kind)], make: Some(make))
+end
+
+## Sends events to a browser, whenever something happens (server-sent events). There they come
+## from `new EventSource("/news")`, which connects again if the connection breaks. Every event is
+## made with `http.event`. If others send them, `make` tells them where to, and waits:
+##
+## ```swarm
+## #| import http
+## #| import time
+## #| server News do
+## #|   on Subscribe(_: Address[Stream]), do: None
+## #| end
+## fn news(from: Address[News]) Response do
+##   http.events(out -> do
+##     cast Subscribe(out) on from
+##     time.sleep(time.infinity)
+##   end)
+## end
+## ```
+##
+## Whoever has a list of them can `monitor` them, and hears when a browser goes away.
+pub fn events(make: fn(Address[Stream]) Void) Response do
+  headers = [("content-type", "text/event-stream"), ("cache-control", "no-cache"), ("x-accel-buffering", "no")]
+  Response(headers:, make: Some(make))
+end
+
+## An event with a text, for a `Stream` of `http.events`: `cast Send(http.event("hello")) on out`.
+pub fn event(data: String) Bytes, do: event(data, "", "")
+
+## The same with a name, for `addEventListener(name, ...)` in the browser.
+pub fn event(data: String, name: String) Bytes, do: event(data, name, "")
+
+## The same with an `id`. A browser that connects again sends the last one it got in the header
+## `last-event-id`. Without a name, that is `""`.
+pub fn event(data: String, name: String, id: String) Bytes do
+  lines = strings.split(one_way(data), "\n") |> lists.map(line -> "data: #{line}\n")
+  strings.bytes(field("event", name) + field("id", id) + lists.join(lines, "") + "\n")
+end
+
+fn one_way(text: String) String, do: text |> strings.replace("\r\n", "\n") |> strings.replace("\r", "\n")
+
+# It ends with its line, so nobody can put another field behind it.
+fn field(name: String, value: String) String
+fn field(_, ""), do: ""
+fn field(name, value) do
+  match strings.split(one_way(value), "\n") do
+    [first | _] -> "#{name}: #{first}\n"
+    _ -> ""
+  end
 end
 
 ## Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the
@@ -202,6 +420,19 @@ extern fn is_last(handle: Int) Bool
 extern fn is_idle(handle: Int) Bool
 extern fn upgrade(handle: Int, response: Response) Bool
 extern fn take_over(handle: Int)
+extern fn begin_pieces(handle: Int, response: Response) Bool
+# Here `bytes` is a function.
+extern fn length_of(data: Bytes) Int
+extern fn joined(parts: List[Bytes]) Bytes
+extern fn open_answer(request: Outgoing) Result[(Int, Response), String]
+extern fn next_of_answer(number: Int) Result[Option[Bytes], String]
+extern fn close_answer(number: Int)
+extern fn next_piece(handle: Int, request: Int) Result[Option[Bytes], String]
+extern fn hold_limit() Int
+extern fn go_on_with_limit(held: Int)
+extern fn write_piece(handle: Int, data: Bytes, maker: Address)
+extern fn end_pieces(handle: Int, maker: Address)
+extern fn listen_for_end(handle: Int, maker: Address) Bool
 extern fn hear(handle: Int, owner: Address) Option[String]
 extern fn send_text(handle: Int, text: String, owner: Address)
 extern fn ping(handle: Int, owner: Address)
@@ -219,7 +450,7 @@ end
 
 ## Answers requests at a port. Every request runs in an actor of its own, so one that is
 ## slow or crashes does not hurt the others. Port 0 is any free one, and `Port()` says
-## which. A body can have 10 MB. A request that takes longer than 60 seconds crashes, unless its
+## which. A request that takes longer than 60 seconds crashes, unless its
 ## route sets another limit with `actors.limit_time`.
 ##
 ## When the program is asked to end, it takes no more connections, answers what it has begun, and
@@ -254,22 +485,28 @@ pub server HttpServer(port: Int, route: fn(Request) Response) do
   end
 end
 
-server HttpConnection(line: Line, route: fn(Request) Response) do
-  state worker: Option[Address] = greet(line.number, self)
+server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
+  state worker: Option[Address] = greet(line.number, self, is_new)
 
   on Ready() do
     next with (worker: go_on(line.number, route, self))
   end
 
   on Answer(response: Response) do
-    match response.socket do
-      None -> write(line.number, response)
-      Some(start) -> do
+    match (response.socket, response.make) do
+      (Some(start), _) -> do
         if upgrade(line.number, response) do
           spawn WebSocket(line, start)
           stop
         end
       end
+      (_, Some(make)) -> do
+        if begin_pieces(line.number, response) do
+          spawn Stream(line, route, make, lists.contains(response.headers, ("content-type", "text/event-stream")))
+          stop
+        end
+      end
+      _ -> write(line.number, response)
     end
     # The next request may be here already.
     next with (worker: go_on(line.number, route, self))
@@ -281,6 +518,9 @@ server HttpConnection(line: Line, route: fn(Request) Response) do
       next with (worker: go_on(line.number, route, self))
     end
   end
+
+  # Only the actor of the request asks for this, and waits meanwhile.
+  on Pull(request: Int) Result[Option[Bytes], String], do: next_piece(line.number, request)
 
   # The server closes. What has begun gets its answer, and what is on its way too.
   on Drain() do
@@ -300,6 +540,68 @@ server HttpConnection(line: Line, route: fn(Request) Response) do
     end
     self |> actors.cast(Look(), 30_000)
   end
+end
+
+## The body of a response while it is made, see `http.stream` and `http.events`.
+pub server Stream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool) do
+  state maker: Address = start_maker(line.number, make, self)
+
+  ## Sends the next piece. Whoever sends faster than the other side reads has to wait.
+  on Send(data: Bytes), do: write_piece(line.number, data, maker)
+
+  ## Ends the body, after everything that was sent before.
+  on Close() do
+    end_pieces(line.number, maker)
+    spawn HttpConnection(line, route, false)
+    stop
+  end
+
+  on Down(_, reason) do
+    # Without the end of the body, the other side knows that something is missing.
+    if reason != "normal" do
+      stop
+    end
+    cast Close on self
+  end
+
+  on Ready() do
+    if listen_for_end(line.number, maker) do
+      await(line.number)
+    end
+  end
+
+  # Proxies cut off who is silent.
+  on Look() do
+    if is_events do
+      write_piece(line.number, b":\n\n", maker)
+      self |> actors.cast(Look(), 30_000)
+    end
+  end
+
+  # A browser connects again, and finds the next program. Any other body goes on to its end.
+  on Drain() do
+    _ = is_last(line.number)
+    if is_events do
+      cast Close on self
+    end
+  end
+end
+
+server StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
+  on Work() do
+    make(out)
+    stop
+  end
+end
+
+fn start_maker(number: Int, make: fn(Address[Stream]) Void, me: Address[Stream]) Address do
+  take_over(number)
+  maker = spawn StreamMaker(make, me)
+  monitor maker
+  cast Work on maker
+  me |> actors.cast(Ready())
+  me |> actors.cast(Look(), 30_000)
+  maker
 end
 
 ## A connection where both sides send texts whenever they like. It ends when the other
@@ -386,17 +688,23 @@ fn take(port, _, 0), do: await(port)
 fn take(port, route, times) do
   match accept(port) do
     Some(number) -> do
-      spawn HttpConnection(Line(number:), route)
+      spawn HttpConnection(Line(number:), route, true)
       take(port, route, times - 1)
     end
     None -> await(port)
   end
 end
 
-fn greet(number: Int, me: Address[HttpConnection]) Option[Address] do
-  own(number)
-  begin(number)
-  await(number)
+fn greet(number: Int, me: Address[HttpConnection], is_new: Bool) Option[Address] do
+  if is_new do
+    own(number)
+    begin(number)
+    await(number)
+  else
+    # It comes from a Stream, and the next request may be here already.
+    take_over(number)
+    me |> actors.cast(Ready())
+  end
   me |> actors.cast(Look(), 30_000)
   None
 end
@@ -407,13 +715,21 @@ fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
     Some(request) -> do
       worker = spawn HttpRequest(route, me)
       monitor worker
-      cast Work(request) on worker
+      cast Work(with_upload(request, me)) on worker
       Some(worker)
     end
     None -> do
       await(number)
       None
     end
+  end
+end
+
+fn with_upload(request: Request, from: Address[HttpConnection]) Request do
+  if request.number == 0 do
+    request
+  else
+    request with (body: Coming(Upload(connection: from, number: request.number)))
   end
 end
 

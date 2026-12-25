@@ -227,11 +227,23 @@ impl Line {
         match self { Line::Plain(s) => s, Line::Secure(s) => &mut s.sock }
     }
 
+    /// Whether something is there already.
+    fn has_more(&mut self) -> bool {
+        self.peek().is_ok_and(|n| n > 0)
+    }
+
+    /// Looks what is there, without waiting.
+    fn peek(&mut self) -> io::Result<usize> {
+        let stream = &self.timed().stream;
+        stream.set_nonblocking(true)?;
+        let found = stream.peek(&mut [0]);
+        stream.set_nonblocking(false)?;
+        found
+    }
+
     /// Whether the other side is there, and has nothing to say. Whatever comes now is no answer.
     fn is_quiet(&mut self) -> bool {
-        let stream = &self.timed().stream;
-        let is_quiet = stream.set_nonblocking(true).is_ok() && stream.peek(&mut [0]).is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock);
-        if stream.set_nonblocking(false).is_err() || !is_quiet { return false }
+        if !self.peek().is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock) { return false }
         match self {
             Line::Plain(_) => true,
             Line::Secure(s) => s.conn.process_new_packets().is_ok_and(|s| s.plaintext_bytes_to_read() == 0 && !s.peer_has_closed()),
@@ -462,22 +474,56 @@ fn ask(line: &mut BufReader<Line>, head: &str, body: &[u8]) -> Result<Head, (boo
 }
 
 /// An answer whose body is still to come.
-struct Coming {
+pub struct Coming {
     page: Page,
     rest: Rest,
-    line: BufReader<Line>,
+    line: Option<BufReader<Line>>, // until the end
     stays: bool,
     at: Url,
+    /// For each piece, if they are read one by one.
+    patience: Duration,
 }
+
+/// So much is given at once, if it is there.
+const PIECE: usize = 256 * 1024;
 
 impl Coming {
     fn all(mut self) -> Result<Page, String> {
-        // Nobody knows whether more would come after an answer that only ends with the connection.
-        let stays = self.stays && self.rest != Rest::All;
-        self.page.body = self.rest.all(&mut self.line)?;
-        if stays && self.line.buffer().is_empty() { keep(self.at, self.line) }
+        if let Some(line) = &mut self.line { self.page.body = self.rest.all(line)? }
+        self.end();
         Ok(self.page)
     }
+
+    fn end(&mut self) {
+        let Some(line) = self.line.take() else { return };
+        // It is empty if the size was known. Otherwise nobody knows whether more would come.
+        if self.stays && self.rest == Rest::Bytes(0) && line.buffer().is_empty() { keep(self.at.clone(), line) }
+    }
+
+    /// The next piece of the body: what is there, but at least something. None is the end.
+    pub fn next(&mut self) -> Result<Option<Vec<u8>>, String> {
+        let Some(line) = &mut self.line else { return Ok(None) };
+        line.get_mut().timed().until = Instant::now() + self.patience;
+        let mut out = vec![];
+        loop {
+            if !self.rest.next(line, &mut out)? {
+                self.end();
+                return Ok(Some(out).filter(|o| !o.is_empty()));
+            }
+            if out.len() >= PIECE || line.buffer().is_empty() && !line.get_mut().has_more() { return Ok(Some(out)) }
+        }
+    }
+}
+
+/// Sends a request, and gives the head of the answer. Its body comes piece by piece, unless it is
+/// about something that went wrong.
+pub fn open_answer(asked: Asked) -> Result<(Page, Option<Coming>), String> {
+    let (start, patience) = (asked.url.clone(), asked.timeout);
+    let failed = |why: String| format!("cannot fetch {start}: {why}");
+    let coming = begin(asked, &trusted, true).map_err(failed)?;
+    if !(200..300).contains(&coming.page.status) { return Ok((coming.all().map_err(failed)?, None)) }
+    let page = Page { status: coming.page.status, headers: coming.page.headers.clone(), body: vec![], url: coming.page.url.clone() };
+    Ok((page, Some(Coming { patience, ..coming })))
 }
 
 type Trust<'a> = &'a dyn Fn() -> Result<Arc<ClientConfig>, String>;
@@ -488,7 +534,7 @@ fn reach(url: &Url, asked: &Asked, until: Instant, trust: Trust, keeps: bool) ->
     let coming = |line, head: Head| {
         let rest = Rest::of(&asked.method, &head)?;
         let page = Page { status: head.status, headers: head.headers, body: vec![], url: url.shown() };
-        Ok(Coming { page, rest, line, stays: head.stays && keeps, at: url.clone() })
+        Ok(Coming { page, rest, line: Some(line), stays: head.stays && keeps, at: url.clone(), patience: asked.timeout })
     };
     if keeps && let Some(mut line) = kept(url, &asked.method, until) {
         match ask(&mut line, &head, &asked.body) {
@@ -729,6 +775,15 @@ mod tests {
 
     #[test]
     fn uses_connections_again() {
+        // Piece by piece the connection is free after the last one.
+        let (at, seen) = patient(usize::MAX, "");
+        for _ in 0..3 {
+            let mut coming = open_answer(asked("GET", &at)).unwrap().1.unwrap();
+            let mut all = vec![];
+            while let Some(piece) = coming.next().unwrap() { all.extend(piece) }
+            assert_eq!((&all[..], coming.next()), (&b"hi"[..], Ok(None)));
+        }
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1);
         let count = |c: &Arc<std::sync::atomic::AtomicUsize>| c.load(std::sync::atomic::Ordering::SeqCst);
         let (at, seen) = patient(usize::MAX, "");
         for method in ["GET", "POST", "GET", "PUT"] { assert_eq!(send(Asked { body: b"some".to_vec(), ..asked(method, &at) }).unwrap().body, b"hi") }

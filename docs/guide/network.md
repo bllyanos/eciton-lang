@@ -26,8 +26,10 @@ http.send(http.Outgoing(
 - **Where an answer leads, the request follows**, up to 10 times, and not with `follow: false`. On the
   way to another server it leaves `authorization` and `cookie` behind.
 - **`https` only trusts the certificates of the system**, or those in the file `SSL_CERT_FILE`.
-- Only the actor that asked waits. Every request has a connection of its own, and an answer can have
-  100 MB.
+- Only the actor that asked waits. A connection is used again if the next request to the same server comes
+  within 30 seconds.
+- An answer can have 100 MB. `http.download(url, path)` writes one of any size to a file, and
+  `http.fold_answer` goes through it piece by piece, as it comes. What is sent has to be in the memory.
 
 `urls |> tasks.map(http.get)` asks many at once.
 

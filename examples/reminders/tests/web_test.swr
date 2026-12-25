@@ -14,7 +14,7 @@ import strings
 import time
 
 fn ask(site: Site, method: String, path: List[String], cookie: String, body: String) Response do
-  web.route(http.Request(method:, path:, query: {}, headers: {"cookie": cookie}, body: strings.bytes(body), peer: "test"), site)
+  web.route(http.Request(method:, path:, query: {}, headers: {"cookie": cookie}, body: http.Here(strings.bytes(body)), peer: "test"), site)
 end
 
 fn look(site: Site, cookie: String) String, do: results.unwrap(strings.from_bytes(ask(site, "GET", [], cookie, "").body))

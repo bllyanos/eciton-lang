@@ -8,13 +8,14 @@ use std::fmt::Write;
 use crate::rt::websocket;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const MOST_BODY: usize = 10_000_000;
+/// What is larger is not waited for. The program gets it in pieces.
+pub const SMALL_BODY: usize = 1_000_000;
 const MOST_HEAD: usize = 64 * 1024;
 const MOST_HEADERS: usize = 100;
 /// A chunk says how long it is, and may say more, which nobody reads.
 const MOST_SIZE_LINE: usize = 1024;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Request {
     pub method: String,
     pub target: String, // the address as it was sent
@@ -22,6 +23,8 @@ pub struct Request {
     pub query: Vec<(String, String)>,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// The body is not here, and `pull` gives it.
+    pub has_more: bool,
 }
 
 /// Why a request is not taken: the status, and a sentence for whoever sent it.
@@ -29,6 +32,14 @@ pub struct Request {
 pub struct Refusal(pub u16, pub &'static str);
 
 type Res<T> = Result<T, Refusal>;
+
+/// The next piece of a large body.
+#[derive(Debug, PartialEq)]
+pub enum Pulled {
+    Some(Vec<u8>),
+    Later,
+    End,
+}
 
 enum Stage {
     Head,
@@ -48,10 +59,13 @@ pub struct Reader {
     stage: Stage,
     head: Option<Request>,
     body: Vec<u8>,
-    most: usize,
+    small: usize,
+    is_pulled: bool, // the body that comes now
+    pub count: i64,  // of requests so far
     greets: bool, // it waits for a word before it sends the body
     is_head: bool, // the answer has no body
     stays: bool,
+    is_old: bool, // it speaks HTTP/1.0, which knows no chunks
     key: Option<String>, // it wants to go on as a WebSocket
     has_news: bool,
     checks: u32, // how often somebody looked since this request began
@@ -155,10 +169,10 @@ fn query_of(s: &str) -> Res<Vec<(String, String)>> {
 }
 
 impl Reader {
-    /// Bodies may have at most so many bytes.
-    pub fn new(most: usize) -> Self {
+    /// Bodies with more than so many bytes are given in pieces.
+    pub fn new(small: usize) -> Self {
         Reader {
-            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], most, greets: false, is_head: false, stays: true, key: None,
+            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, key: None,
             has_news: true, checks: 0, is_over: false, is_last: false, peer: String::new(),
         }
     }
@@ -170,7 +184,7 @@ impl Reader {
 
     /// The next request, if all of it is there.
     pub fn next(&mut self) -> Res<Option<Request>> {
-        if self.is_over { return Ok(None) }
+        if self.is_over || self.is_pulled { return Ok(None) }
         let found = self.step();
         if found.is_err() { self.stays = false }
         found
@@ -200,6 +214,7 @@ impl Reader {
                     self.begin(&head[..end])?;
                 }
                 Stage::Body(n) => {
+                    if n > self.small { return Ok(self.give_early()) }
                     if self.came.len() < n { return Ok(None) }
                     self.body = self.came.drain(..n).collect();
                     return self.done();
@@ -209,10 +224,11 @@ impl Reader {
                     let digits = line.split(';').next().unwrap().trim_end_matches([' ', '\t']);
                     if digits.is_empty() || digits.len() > 15 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) { return bad("a chunk does not say how long it is") }
                     let n = usize::from_str_radix(digits, 16).unwrap();
-                    if n > self.most - self.body.len() { return Err(Refusal(413, "the body is too long")) }
                     self.stage = if n == 0 { Stage::Trailer } else { Stage::Chunk(n) };
+                    if n > self.small.saturating_sub(self.body.len()) && !self.is_pulled { return Ok(self.give_early()) }
                 }
                 Stage::Chunk(n) => {
+                    if self.is_pulled && n > 0 { return Ok(None) }
                     if self.came.len() < n + 2 { return Ok(None) }
                     if &self.came[n..n + 2] != b"\r\n" { return bad("a chunk is longer than it says") }
                     self.body.extend(&self.came[..n]);
@@ -226,6 +242,33 @@ impl Reader {
                 },
             }
         }
+    }
+
+    /// The request, while its body is still on its way.
+    fn give_early(&mut self) -> Option<Request> {
+        self.is_pulled = true;
+        self.count += 1;
+        self.head.as_ref().map(|head| Request { has_more: true, ..head.clone() })
+    }
+
+    /// The next piece of the body of the request that was given last.
+    pub fn pull(&mut self) -> Res<Pulled> {
+        if !self.is_pulled { return Ok(Pulled::End) }
+        if !self.body.is_empty() { return Ok(Pulled::Some(std::mem::take(&mut self.body))) }
+        let found = self.step_in_body();
+        if found.is_err() { self.stays = false }
+        found
+    }
+
+    fn step_in_body(&mut self) -> Res<Pulled> {
+        if let Stage::Size | Stage::Trailer | Stage::Chunk(0) = self.stage && self.step()?.is_some() { return Ok(Pulled::End) }
+        let (Stage::Body(left) | Stage::Chunk(left)) = &mut self.stage else { return Ok(Pulled::Later) };
+        let n = self.came.len().min(*left);
+        if n == 0 { return Ok(Pulled::Later) }
+        *left -= n;
+        let piece = self.came.drain(..n).collect();
+        if let Stage::Body(0) = self.stage { self.done()?; }
+        Ok(Pulled::Some(piece))
     }
 
     fn line(&mut self) -> Res<Option<String>> {
@@ -244,6 +287,7 @@ impl Reader {
         self.stage = Stage::Head;
         self.checks = 0;
         self.greets = false;
+        if !std::mem::take(&mut self.is_pulled) { self.count += 1 }
         let body = std::mem::take(&mut self.body);
         Ok(self.head.take().map(|head| Request { body, ..head }))
     }
@@ -270,7 +314,7 @@ impl Reader {
                 _ => return bad("the first line has to be like `GET / HTTP/1.1`"),
             },
         };
-        self.is_head = method == "HEAD";
+        (self.is_head, self.is_old) = (method == "HEAD", is_old);
 
         let mut headers: Vec<(String, String)> = vec![];
         for (i, line) in lines.enumerate() {
@@ -308,7 +352,7 @@ impl Reader {
             (None, Some(n)) => {
                 if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) { return bad("`content-length` has to be a number") }
                 match n.parse() {
-                    Ok(n) if n <= self.most => Stage::Body(n),
+                    Ok(n) => Stage::Body(n),
                     _ => return Err(Refusal(413, "the body is too long")),
                 }
             }
@@ -343,7 +387,7 @@ impl Reader {
                 None => headers.push(("host".into(), host)),
             }
         }
-        self.head = Some(Request { method: method.into(), target: whole.into(), path, query, headers, body: vec![] });
+        self.head = Some(Request { method: method.into(), target: whole.into(), path, query, headers, body: vec![], has_more: false });
         self.stage = stage;
         Ok(())
     }
@@ -356,28 +400,65 @@ impl Reader {
     /// The answer to the last request, as bytes. After it, `is_over` says whether the
     /// connection has to be closed.
     pub fn answer(&mut self, status: u16, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
+        let body = if status == 205 { &[] } else { body };
+        let kind = match body {
+            [] => "",
+            b if std::str::from_utf8(b).is_ok() => "text/plain; charset=utf-8",
+            _ => "application/octet-stream",
+        };
+        let mut out = self.head(status, headers, kind, &format!("content-length: {}\r\n", body.len()), body.len());
+        if can_have_body(status) && !self.is_head { out.extend(body) }
+        out
+    }
+
+    /// The beginning of an answer whose body is made piece by piece, and whether there will be one.
+    pub fn begin_pieces(&mut self, status: u16, headers: &[(&str, &str)]) -> (Vec<u8>, bool) {
+        // Otherwise only the end of the connection says where the body ends.
+        self.stays &= !self.is_old;
+        let how = if self.is_old { "" } else { "transfer-encoding: chunked\r\n" };
+        let has_body = can_have_body(status) && status != 205 && !self.is_head;
+        (self.head(status, headers, "application/octet-stream", how, 0), has_body)
+    }
+
+    /// The next piece, as it goes out.
+    pub fn piece(&self, data: &[u8]) -> Vec<u8> {
+        // One without anything in it would be the end.
+        if self.is_old || data.is_empty() { return data.into() }
+        [format!("{:x}\r\n", data.len()).as_bytes(), data, b"\r\n"].concat()
+    }
+
+    /// What says that this was the last piece.
+    pub fn end_pieces(&mut self) -> &'static [u8] {
+        self.is_over |= self.is_last;
         self.has_news = true;
+        if self.is_old { b"" } else { b"0\r\n\r\n" }
+    }
+
+    /// Whether more of the next requests can wait here.
+    pub fn has_room(&self) -> bool {
+        self.came.len() < MOST_HEAD
+    }
+
+    fn head(&mut self, status: u16, headers: &[(&str, &str)], kind: &str, length: &str, room: usize) -> Vec<u8> {
+        self.has_news = true;
+        // Nobody reads the rest of a body after the answer.
+        self.stays &= !self.is_pulled;
         self.is_over = !self.stays || self.is_last;
         let has = |name: &str| headers.iter().any(|h| h.0.eq_ignore_ascii_case(name));
-        let mut out = String::with_capacity(256 + body.len());
+        let mut out = String::with_capacity(256 + room);
         write!(out, "HTTP/1.1 {status} {}\r\n", phrase(status)).unwrap();
         for (name, value) in headers {
             if !is_own(name) { write!(out, "{name}: {value}\r\n").unwrap() }
         }
-        let has_body = !matches!(status, 204 | 304);
-        let body = if status == 205 { &[] } else { body };
-        if has_body && !body.is_empty() && !has("content-type") {
-            let is_text = std::str::from_utf8(body).is_ok();
-            out += if is_text { "content-type: text/plain; charset=utf-8\r\n" } else { "content-type: application/octet-stream\r\n" };
+        if can_have_body(status) {
+            if !kind.is_empty() && !has("content-type") { write!(out, "content-type: {kind}\r\n").unwrap() }
+            out += length;
         }
-        if has_body { write!(out, "content-length: {}\r\n", body.len()).unwrap() }
         if !has("date") { write_date(&mut out) }
         // The old version closes unless somebody says so.
         let also = if has("upgrade") { ", upgrade" } else { "" };
         write!(out, "connection: {}{also}\r\n\r\n", if self.is_over { "close" } else { "keep-alive" }).unwrap();
-        let mut out = out.into_bytes();
-        if has_body && !self.is_head { out.extend(body) }
-        out
+        out.into_bytes()
     }
 
     /// Says that the connection goes on as a WebSocket, if the last request asked for that,
@@ -406,6 +487,10 @@ impl Reader {
         self.checks = if has_begun || self.is_over { self.checks + 1 } else { 0 };
         is_silent || self.checks > if self.head.is_some() { 10 } else { 1 }
     }
+}
+
+fn can_have_body(status: u16) -> bool {
+    !matches!(status, 204 | 304)
 }
 
 /// Headers that only the server can know. What a program says about them is left out.
@@ -474,13 +559,27 @@ mod tests {
     use super::*;
 
     fn read(all: &[u8], piece: usize) -> (Vec<Request>, Option<Refusal>) {
-        let mut r = Reader::new(1000);
-        let mut out = vec![];
+        read_small(all, piece, 1000)
+    }
+
+    fn read_small(all: &[u8], piece: usize, small: usize) -> (Vec<Request>, Option<Refusal>) {
+        let mut r = Reader::new(small);
+        let mut out: Vec<Request> = vec![];
+        let mut is_open = false; // the body of the last one
         for p in all.chunks(piece) {
             r.add(p);
             loop {
+                while is_open {
+                    match r.pull() {
+                        Ok(Pulled::Some(x)) => out.last_mut().unwrap().body.extend(x),
+                        Ok(Pulled::Later) => break,
+                        Ok(Pulled::End) => is_open = false,
+                        Err(e) => return (out, Some(e)),
+                    }
+                }
+                if is_open { break }
                 match r.next() {
-                    Ok(Some(x)) => out.push(x),
+                    Ok(Some(x)) => { is_open = x.has_more; out.push(x) }
                     Ok(None) => break,
                     Err(e) => return (out, Some(e)),
                 }
@@ -502,6 +601,13 @@ mod tests {
         assert_eq!(whole.0[0].query, [("x", "1 2"), ("y", "é"), ("z", "")].map(|(a, b)| (a.to_string(), b.to_string())));
         assert_eq!(whole.0[0].headers[1], ("cookie".into(), "a=1; b=2".into()));
         for n in 1..all.len() { assert_eq!(read(all, n), whole, "pieces of {n}") }
+        // It makes no difference if the bodies are pulled.
+        for n in 1..all.len() {
+            let (mut pulled, refused) = read_small(all, n, 1);
+            assert_eq!((refused, pulled.iter().filter(|r| r.has_more).count()), (None, 2));
+            pulled.iter_mut().for_each(|r| r.has_more = false);
+            assert_eq!(pulled, whole.0);
+        }
     }
 
     #[test]
@@ -539,9 +645,7 @@ mod tests {
             (400, "GET / HTTP/1.1\r\nhost: [::1\r\n\r\n".into()),
             (400, "GET http:///a HTTP/1.1\r\nhost: h\r\n\r\n".into()),
             (414, format!("GET /{}", "a".repeat(MOST_HEAD))),
-            (413, body("content-length: 1001", "")),
             (413, body("content-length: 99999999999999999999999", "")),
-            (413, body("transfer-encoding: chunked", "3e9\r\n")),
             (400, body("transfer-encoding: chunked", "-1\r\n")),
             (400, body("transfer-encoding: chunked", "1\r\nab\r\n")),
             (400, body("transfer-encoding: chunked", &"1".repeat(MOST_SIZE_LINE + 2))),
@@ -603,6 +707,29 @@ mod tests {
             let whole = read(&bytes, bytes.len());
             assert_eq!(read(&bytes, 1 + next(20)), whole, "{}", bytes.escape_ascii());
         }
+    }
+
+    #[test]
+    fn a_body_that_nobody_reads_is_the_last() {
+        let mut r = Reader::new(3);
+        r.add(b"PUT / HTTP/1.1\r\nhost: h\r\nexpect: 100-continue\r\ncontent-length: 5\r\n\r\n");
+        assert!(r.next().unwrap().unwrap().has_more && r.take_greeting());
+        assert_eq!((r.pull(), r.next()), (Ok(Pulled::Later), Ok(None)));
+        r.add(b"hell");
+        assert_eq!((r.pull(), r.count), (Ok(Pulled::Some(b"hell".into())), 1));
+        assert!(String::from_utf8(r.answer(200, &[], b"")).unwrap().contains("connection: close") && r.is_over);
+        let mut r = Reader::new(3);
+        r.add(b"PUT / HTTP/1.1\r\nhost: h\r\ntransfer-encoding: chunked\r\n\r\n2\r\nhe\r\n4\r\nllo!\r\n0\r\n\r\nGET / HTTP/1.1\r\nhost: h\r\n\r\n");
+        assert!(r.next().unwrap().unwrap().has_more);
+        assert_eq!([(); 4].map(|_| r.pull().unwrap()), [Pulled::Some(b"he".into()), Pulled::Some(b"llo!".into()), Pulled::End, Pulled::End]);
+        assert!(!r.answer(200, &[], b"").is_empty() && !r.is_over);
+        assert_eq!((r.next().unwrap().unwrap().method.as_str(), r.count), ("GET", 2));
+        // A chunk that is longer than it says.
+        let mut r = Reader::new(1);
+        r.add(b"PUT / HTTP/1.1\r\nhost: h\r\ntransfer-encoding: chunked\r\n\r\n2\r\nhello");
+        assert!(r.next().unwrap().unwrap().has_more && r.pull() == Ok(Pulled::Some(b"he".into())) && r.pull().is_err());
+        r.answer(400, &[], b"");
+        assert!(r.is_over);
     }
 
     #[test]

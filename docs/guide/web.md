@@ -31,9 +31,10 @@ fn main(), do: http.serve(8080, route)
   notice. The same goes for one that takes longer than 60 seconds, or [too much
   memory](production.md#limits).
 - When the program has to end, it [answers what it has begun](production.md#when-it-has-to-end) first.
-- Bodies are `Bytes`. `http.body_text(request)` makes a text of one, and `http.bytes(picture, "image/png")`
-  answers with any.
-- Headers can have 64 KB and a body 10 MB. Whoever is silent for a minute is cut off.
+- `http.body_text(request)` gives the body as a text, and `http.body(request)` as `Bytes`, with up to 10 MB
+  if nothing else is said. What is larger is for [`http.save_body`](#large-bodies).
+  `http.bytes(picture, "image/png")` answers with any.
+- Headers can have 64 KB. Whoever is silent for a minute is cut off.
 - It speaks HTTP/1.1. TLS, compression and HTTP/2 are for a proxy in front, like Caddy or nginx.
 
 `child HttpServer(8080, route)` puts it under a [supervisor](supervision.md):
@@ -51,7 +52,84 @@ fn main() do
 end
 ```
 
-As a route is a function, a test can ask it without a server: `route(Request(method: "GET", path: []))`.
+As a route is a function, a test can ask it without a server:
+`route(http.Request(method: "POST", path: ["users"], query: {}, headers: {}, body: http.Here(b"..."), peer: ""))`.
+
+## Large bodies
+
+A body with more than 1 MB is still on its way when the route begins, so the route decides what happens
+to it, and nothing has to fit into the memory:
+
+```swarm
+fn route(request: Request) Response
+fn route(Request(method: "PUT", path: ["videos", id], ..) as request) do
+  match http.save_body(request, "videos/#{http.encode(id)}", 5_000_000_000) do
+    Ok(size) -> http.text("#{size} bytes")
+    Err(why) -> http.text(why) with (status: 422)
+  end
+end
+
+fn route(Request(method: "GET", path: ["numbers"], ..)), do: http.stream("text/plain", out -> count(out, 1))
+fn route(_), do: http.status(404)
+
+fn count(out: Address[Stream], n: Int) Void do
+  if n <= 1_000_000 do
+    cast Send(strings.bytes("#{n}\n")) on out
+    count(out, n + 1)
+  end
+end
+```
+
+- **`http.save_body`** writes it to a file, and deletes that if something goes wrong or it is too large.
+- **`http.fold_body(request, first, f)`** does anything else with it, piece by piece.
+- **`http.stream(kind, make)`** answers with a body that is made meanwhile. `make` runs in an actor of its
+  own, and waits whenever the other side does not read as fast. Files that it opens are closed at its end.
+- **Whoever goes away stops it**, and its `defer` still runs. If `make` crashes, the connection breaks, so
+  nobody takes half of a body for all of it.
+- Waiting for a body does not count for the limit of 60 seconds, and a stream has none.
+- 500 MB went each way with 18 MB of memory.
+
+## Events for a browser
+
+`http.events` keeps a response open and sends events, which a page gets from `new EventSource("/news")`.
+It is simpler than a WebSocket if only the server has something to say:
+
+```swarm
+server News do
+  state readers: List[Address[Stream]] = []
+
+  on Subscribe(reader: Address[Stream]) do
+    monitor reader
+    next with (readers: [reader] + readers)
+  end
+
+  on Publish(text: String) do
+    for reader in readers do
+      cast Send(http.event(text)) on reader
+    end
+  end
+
+  on Down(who, _) do
+    next with (readers: lists.filter(readers, r -> r != who))
+  end
+end
+
+fn route(request: Request, news: Address[News]) Response do
+  match request.path do
+    ["news"] -> http.events(out -> do
+      cast Subscribe(out) on news
+      time.sleep(time.infinity)
+    end)
+    _ -> http.status(404)
+  end
+end
+```
+
+- The response stays open as long as the function runs. `cast Close on out` ends it from anywhere.
+- `http.event(text, name)` is for `addEventListener(name, ...)`, and `http.event(text, name, id)` lets a
+  browser say in the header `last-event-id` how far it got.
+- Every 30 seconds something goes out that browsers skip, so proxies do not close it.
+- When the program ends, so do these responses, and browsers connect again by themselves.
 
 ## Forms and cookies
 

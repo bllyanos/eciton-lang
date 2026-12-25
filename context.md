@@ -88,18 +88,20 @@ It uses all cores.
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 - [x] The HTTP client keeps connections for the next request to the same place, for 30 s (`IDLE` in `src/rt/client.rs`): 3,000 requests to the same computer take 0.49 s and not 1.34 s, on one thread and without TLS, where it saves more
 
+- [x] HTTP bodies in pieces: `http.stream` and `http.events` for answers, `http.save_body` and `http.fold_body` for requests, `http.download` and `http.fold_answer` for answers of others. 500 MB each way with 18 MB of memory
+
 156 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
 
-- [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
 - [ ] TLS for the HTTP server and `tcp`, with the crate `rustls` that the client already uses
 - [ ] HTTP/2 (RFC 9113)
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
-- [ ] The HTTP client reads and sends bodies in pieces
+- [ ] The HTTP client sends bodies in pieces. Now what is sent has to be in the memory
+- [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rules of a program's own for `validations`, and between fields. A pattern for texts needs regular expressions, which do not exist yet
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
@@ -168,9 +170,12 @@ To choose from:
 - **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
 - **Tasks belong to who started them.** Unlike in Elixir a crash does not take that actor along: `tasks.await` gives a `Result`. The module is `tasks`, so a variable can be called `task`.
 - **A request goes over a connection from before only if that is safe.** Servers close who is silent, maybe at the same moment. `GET` and the like are asked again on a new connection. `POST` is never sent twice, so it only takes a connection that was used in the last 4 s.
+- **A body is `Here` or `Coming`**, and not always bytes, so nobody can take a large one that did not come yet for an empty one. The functions of `http` take both, and most routes only use `http.body_text`.
+- **A body is pulled, and not pushed.** The connection reads only when the route asks for the next piece, so whoever sends faster than it is used has to wait, by the means of TCP. `Pull` carries the number of the request, so nobody can read the body of the next one.
+- **An answer in pieces has an actor for the connection (`Stream`) and one for what makes it.** So a server like a chat can send to a `Stream` too, and a stray `Send` after the end reaches nobody. The connection goes on with a new `HttpConnection`. `cut` in `src/rt/actors.rs` ends the maker when the other side is gone.
 - **The HTTP server stops at the protocol.** Reading requests safely belongs into the library, as everybody gets it wrong in another way. Routes are patterns of a function. Sessions, templates and the like are for packages.
 - **What comes from outside is `Bytes`**: the body of a request or response and what a TCP connection receives. `strings.from_bytes` makes a text of it and gives a `Result`, so nothing that is no text gets lost silently. Bytes are a view, like lists: a piece costs nothing, and a text shares its memory with its bytes.
-- **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
+- **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **The color of swarm is sage green** (`#64906c`, on dark `#a3c4a4`). In charts Go has its own light blue, Elixir purple and Rust orange.
 - **`examples/` holds whole projects only**, each like a real program and with tests. What shows or tries out one thing goes to `programs/`. A test runs those of every example.
 - **Documentation has one source for every fact.** Signatures come from the checker, descriptions from comments, choices and grammar from the spec of PL Studio, and only the guide and the explanations are written by hand. Crate `pulldown-cmark` reads the Markdown.

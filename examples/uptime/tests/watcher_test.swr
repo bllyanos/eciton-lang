@@ -32,7 +32,7 @@ end
 
 test "the page shows them, and names cannot bring HTML along" do
   _ = watch("<b>shop</b>", _ -> Ok(200))
-  request = http.Request(method: "GET", path: [], query: {}, headers: {}, body: b"", peer: "")
+  request = http.Request(method: "GET", path: [], query: {}, headers: {}, peer: "")
   body = status_http.route(request, ["<b>shop</b>"]).body
   match strings.from_bytes(body) do
     Ok(html) -> do

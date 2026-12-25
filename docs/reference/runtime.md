@@ -36,7 +36,7 @@
 | messages that wait for one actor | 16, then whoever sends waits |
 | a `call` | 5 seconds, unless it says otherwise |
 | the stack of an actor | 16 MB. More is a crash |
-| a request to `HttpServer` | 64 KB of headers and 10 MB of body |
+| a request to `HttpServer` | 64 KB of headers. `http.body` takes 10 MB, or what it is told, and `http.save_body` any size |
 | an answer to `http.send` | 100 MB |
 
 ## How a program ends

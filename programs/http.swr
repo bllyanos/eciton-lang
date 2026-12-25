@@ -27,7 +27,7 @@ fn route(Request(path: ["echo"], method:, query:, headers:, ..) as request) do
   http.text("#{method} #{query} #{maps.get(headers, "x-one")} #{results.unwrap(http.body_text(request))}")
 end
 
-fn route(Request(path: ["picture"], body:, ..)), do: http.bytes(b"\x89PNG" + body, "image/png")
+fn route(Request(path: ["picture"], ..) as request), do: http.bytes(b"\x89PNG" + results.unwrap(http.body(request)), "image/png")
 fn route(Request(path: ["raw"], ..)), do: http.Response(body: b"\xff\x00")
 
 fn route(Request(path: ["cookies"], ..)) do
@@ -36,7 +36,7 @@ end
 
 fn route(Request(path: ["empty"], ..)), do: http.status(204)
 fn route(Request(path: ["slow"], ..)) do
-  time.sleep(50)
+  time.sleep(300)
   http.text("slow")
 end
 
@@ -73,15 +73,26 @@ fn lines(got: Bytes) List[String] do
   end
 end
 
+# What came, when something did and then nothing for a while. It gives up after 10 seconds.
+fn all_of(name: String, before: Bytes, left: Int) (Bytes, Bool) do
+  time.sleep(100)
+  got, is_over = call Look on visitors(name)
+  is_done = is_over or (bytes.length(got) > 0 and got == before)
+  if is_done or left == 0 do (got, is_over) else all_of(name, got, left - 1) end
+end
+
 fn ask(name: String, pieces: List[String]) do
   port = call Port on servers("web")
   socket = results.unwrap(tcp.connect("127.0.0.1", port, socket -> spawn Visitor(socket) as visitors(name)))
   for piece in pieces do
     cast Send(strings.bytes(piece)) on socket
+    # Who asks whether the body is welcome waits for the answer.
+    if strings.contains(piece, "100-continue") do
+      _ = all_of(name, b"", 100)
+    end
     time.sleep(20)
   end
-  time.sleep(80)
-  got, is_over = call Look on visitors(name)
+  got, is_over = all_of(name, b"", 100)
   io.print("--- #{name}, over: #{is_over}")
   for line in lines(got) do
     if not strings.starts_with(line, "date: ") do

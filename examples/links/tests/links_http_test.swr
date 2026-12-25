@@ -16,7 +16,7 @@ fn start() Store do
 end
 
 fn ask(store: Store, method: String, path: List[String], body: String) Response do
-  links_http.route(http.Request(method:, path:, query: {}, headers: {}, body: strings.bytes(body), peer: ""), store)
+  links_http.route(http.Request(method:, path:, query: {}, headers: {}, body: http.Here(strings.bytes(body)), peer: ""), store)
 end
 
 WAY = "{\"url\": \"https://example.com/way\", \"code\": \"way\"}"

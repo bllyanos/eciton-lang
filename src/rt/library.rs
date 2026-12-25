@@ -310,6 +310,18 @@ fn result(v: Result<i64, String>, t: i64) -> i64 {
     w
 }
 
+/// An answer from another server.
+fn response(page: &client::Page, t: usize) -> i64 {
+    let w = make(6, t as i64, 0);
+    set(w, 0, page.status);
+    set(w, 1, pairs(&page.headers, shapes(t)[0].fields[1].1));
+    set(w, 2, bytes::make(&page.body));
+    set(w, 3, text::make(&page.url));
+    set(w, 4, option(None, 0));
+    set(w, 5, option(None, 0));
+    w
+}
+
 /// Something worked, and there is nothing to say about it.
 fn done(v: Result<(), String>, t: i64) -> i64 {
     result(v.map(|()| 0), t)
@@ -789,17 +801,25 @@ library! {
     "name" (who, _, _, _, _) { keep(word(who, 2)) }
 
     "http_exchange" (request, _, _, r, _) {
-        result(actors::fetch(asked(request)).map(|page| {
-            let t = shapes(r as usize)[0].fields[0].1;
-            let w = make(5, t as i64, 0);
-            set(w, 0, page.status);
-            set(w, 1, pairs(&page.headers, shapes(t)[0].fields[1].1));
-            set(w, 2, bytes::make(&page.body));
-            set(w, 3, text::make(&page.url));
-            set(w, 4, option(None, 0));
+        let t = shapes(r as usize)[0].fields[0].1;
+        result(actors::fetch(asked(request)).map(|p| response(&p, t)), r)
+    }
+    "http_open_answer" (request, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        result(actors::open_answer(asked(request)).map(|(number, page)| {
+            let w = make(2, t as i64, 0);
+            set(w, 0, number);
+            set(w, 1, response(&page, shapes(t)[0].fields[1].1));
             w
         }), r)
     }
+    "http_next_of_answer" (number, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        result(actors::next_of_answer(number).map(|p| option(p.map(|p| bytes::make(&p)), t)), r)
+    }
+    "http_close_answer" (number, _, _, _, _) { actors::close_answer(number); 0 }
+    "http_length_of" (b, _, _, _, _) { bytes::data(b).len() as i64 }
+    "http_joined" (l, _, _, _, _) { bytes::make(&list::items(l).iter().map(|b| bytes::data(*b)).collect::<Vec<_>>().concat()) }
     "http_dial" (request, _, _, r, _) { result(actors::dial_socket(asked(request)).map(i64::from), r) }
     "http_encode" (s, _, _, _, _) { text::make(&http::encoded(text::str(s))) }
     "http_decode" (s, _, _, _, _) { text::make(&http::plain(text::str(s))) }
@@ -810,14 +830,17 @@ library! {
         option(actors::read_request(fd as i32).map(|q| {
             let field = |i: usize| shapes(t)[0].fields[i].1;
             let peer = actors::http_peer(fd as i32);
-            let w = make(7, t as i64, 0);
+            let body = make(1, field(4) as i64, 0);
+            set(body, 0, bytes::make(&q.body));
+            let w = make(8, t as i64, 0);
             set(w, 0, text::make(&q.method));
             set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
             set(w, 2, map_of(&q.query, field(2)));
             set(w, 3, map_of(&q.headers, field(3)));
-            set(w, 4, bytes::make(&q.body));
+            set(w, 4, body);
             set(w, 5, text::make(&peer));
             set(w, 6, text::make(&q.target));
+            set(w, 7, actors::upload_of(fd as i32, &q));
             w
         }), r)
     }
@@ -835,6 +858,16 @@ library! {
     "http_is_idle" (fd, _, _, _, _) { actors::is_idle(fd as i32) as i64 }
     "http_is_stale" (fd, _, _, _, _) { actors::is_stale(fd as i32) as i64 }
     "http_upgrade" (fd, response, _, _, _) { actors::upgrade(fd as i32, &headers_of(response)) as i64 }
+    "http_begin_pieces" (fd, response, _, _, _) { actors::begin_pieces(fd as i32, word(response, 0) as u16, &headers_of(response)) as i64 }
+    "http_next_piece" (fd, request, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        result(actors::next_piece(fd as i32, request).map(|p| option(p.map(|p| bytes::make(&p)), t)), r)
+    }
+    "http_hold_limit" (_, _, _, _, _) { actors::hold_limit() }
+    "http_go_on_with_limit" (held, _, _, _, _) { actors::go_on_with_limit(held); 0 }
+    "http_write_piece" (fd, data, maker, _, _) { actors::write_piece(fd as i32, bytes::data(data), maker); 0 }
+    "http_end_pieces" (fd, maker, _, _, _) { actors::end_pieces(fd as i32, maker); 0 }
+    "http_listen_for_end" (fd, maker, _, _, _) { actors::listen_for_end(fd as i32, maker) as i64 }
     "http_take_over" (fd, _, _, _, _) { actors::take_over(fd as i32); 0 }
     "http_hear" (fd, owner, _, r, _) { option(actors::read_socket(fd as i32, owner).map(|s| text::make(&s)), r) }
     "http_send_text" (fd, s, owner, _, _) { actors::write_socket(fd as i32, &websocket::text(text::str(s)), owner, false); 0 }

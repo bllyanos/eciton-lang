@@ -1,0 +1,104 @@
+--- two, over: false
+HTTP/1.1 200 OK
+content-type: text/plain
+transfer-encoding: chunked
+connection: keep-alive
+
+2
+1
+
+2
+2
+
+0
+
+HTTP/1.1 200 OK
+content-type: text/plain
+transfer-encoding: chunked
+connection: keep-alive
+
+3
+all
+0
+
+HTTP/1.1 200 OK
+content-type: text/plain
+transfer-encoding: chunked
+connection: keep-alive
+
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: keep-alive
+
+home
+--- old, over: true
+HTTP/1.1 200 OK
+content-type: text/plain
+connection: close
+
+1
+2
+
+--- the last one, over: true
+HTTP/1.1 200 OK
+content-type: text/plain
+transfer-encoding: chunked
+connection: close
+
+2
+1
+
+0
+
+
+1288895 b"1\n2\n3\n" b"200000\n"
+true
+200 2621440 in many pieces: true
+200 2621440 b"012"
+413 the body has more than 1000 bytes
+200 no, thanks
+200 home
+200 Ok(2621440) true
+true
+b"Err(\"the body has more than 5000000 bytes\") false"
+--- chunks, over: false
+HTTP/1.1 100 Continue
+
+
+--- chunks, over: false
+HTTP/1.1 100 Continue
+
+HTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 28
+connection: keep-alive
+
+2000003 in many pieces: trueHTTP/1.1 200 OK
+content-type: text/plain; charset=utf-8
+content-length: 4
+connection: keep-alive
+
+home
+Ok(1288895) true
+Err("the connection ended in the middle of the answer") false
+Err("enough")
+--- news, over: false
+HTTP/1.1 200 OK
+content-type: text/event-stream
+cache-control: no-cache
+x-accel-buffering: no
+transfer-encoding: chunked
+connection: keep-alive
+
+21
+event: news
+data: one
+data: two
+
+
+
+b"event: x\nid: 7\ndata: a\ndata: b\n\n"
+--- errors
+[StreamMaker crashed: asked to. Stopped] pieces.swr:72
+[StreamMaker crashed: asked to. Stopped] pieces.swr:72

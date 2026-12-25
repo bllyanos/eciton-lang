@@ -26,7 +26,7 @@ fn read(text: String) do
 end
 
 fn request(cookie: String) Request do
-  http.Request(method: "GET", path: [], query: {}, headers: {"cookie": cookie}, body: b"", peer: "")
+  http.Request(method: "GET", path: [], query: {}, headers: {"cookie": cookie}, peer: "")
 end
 
 fn main() do
@@ -45,5 +45,5 @@ fn main() do
   io.print(http.without_cookie(http.status(204), "who").headers)
   found = http.cookies(request("who=Ada%3B%20L%C3%B6w%3D1; b=c=d;odd; e=100%"))
   io.print(maps.get(found, "who"), maps.get(found, "b"), maps.get(found, "e"), maps.length(found))
-  io.print(maps.length(http.cookies(http.Request(method: "GET", path: [], query: {}, headers: {}, body: b"", peer: ""))))
+  io.print(maps.length(http.cookies(http.Request(method: "GET", path: [], query: {}, headers: {}, peer: ""))))
 end

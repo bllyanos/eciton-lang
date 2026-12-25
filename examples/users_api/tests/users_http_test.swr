@@ -9,7 +9,7 @@ import users_api.users_http
 import users_api.users_store
 
 fn ask(db: Address[Database], method: String, body: String) Response do
-  request = http.Request(method:, path: ["users"], query: {}, headers: {}, body: strings.bytes(body), peer: "")
+  request = http.Request(method:, path: ["users"], query: {}, headers: {}, body: http.Here(strings.bytes(body)), peer: "")
   users_http.route(request, db)
 end
 

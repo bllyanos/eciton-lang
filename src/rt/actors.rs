@@ -255,6 +255,7 @@ struct Mine {
     files: Rare<Vec<i64>>,
     databases: Rare<Vec<i64>>,
     connections: Rare<Vec<RawFd>>,
+    answers: Rare<Vec<(i64, client::Coming)>>, // that it is reading
     receipt: bool, // for the next message it sends
     serving: Option<(usize, u64)>,
     ending: Option<Box<(String, bool)>>,
@@ -308,6 +309,9 @@ type Errands = BTreeMap<usize, Option<Result<Parcel, String>>>;
 /// What somebody waits for, and from whom.
 type Wait = (&'static str, &'static str);
 
+/// In the place of a life: the actor did not end yet, and somebody else wants it to.
+const CUT: u64 = u64::MAX;
+
 /// An actor that said its last word.
 struct End {
     id: usize,
@@ -338,6 +342,7 @@ struct Connection {
     is_watched: bool, // the system tells what happens to it
     reads: bool,      // `Ready`, when something comes in
     writes: bool,     // to be woken, when there is room to write
+    pulls: bool,      // to be woken, when something comes in
     came: bool,       // there may be something to read
     ended: bool,      // and nothing more after that
     room: bool,       // there may be room to write
@@ -1600,6 +1605,36 @@ pub fn fetch(asked: client::Asked) -> Result<client::Page, String> {
     elsewhere("an answer from another server", move || client::send(asked))
 }
 
+/// Begins to read an answer. Its number is 0 if all of it is here.
+pub fn open_answer(asked: client::Asked) -> Result<(i64, client::Page), String> {
+    static COUNT: AtomicU64 = AtomicU64::new(1);
+    let (page, coming) = elsewhere("an answer from another server", move || client::open_answer(asked))?;
+    let Some(coming) = coming else { return Ok((0, page)) };
+    let number = COUNT.fetch_add(1, Ordering::Relaxed) as i64;
+    me().answers.push((number, coming));
+    Ok((number, page))
+}
+
+fn take_answer(number: i64) -> Option<client::Coming> {
+    let at = me().answers.iter().position(|a| a.0 == number)?;
+    Some(me().answers.swap_remove(at).1)
+}
+
+/// The next piece of an answer. None is the end.
+pub fn next_of_answer(number: i64) -> Result<Option<Vec<u8>>, String> {
+    let Some(mut coming) = take_answer(number) else { return Ok(None) };
+    let (coming, piece) = elsewhere("an answer from another server", move || {
+        let piece = coming.next();
+        (coming, piece)
+    });
+    if let Ok(Some(_)) = piece { me().answers.push((number, coming)) }
+    piece
+}
+
+pub fn close_answer(number: i64) {
+    drop(take_answer(number));
+}
+
 /// Everything in a file. What is small is there at once, and a thread for it would cost more.
 pub fn read_file(path: &str) -> Result<String, String> {
     if world::is_small(path) { return world::read(path) }
@@ -1659,7 +1694,7 @@ pub fn own_connection(fd: RawFd) {
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None };
+    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None };
     let c = Box::into_raw(Box::new(c));
     let at = fd as usize;
     if at >= seen().connections.room.load(Ordering::Relaxed) {
@@ -1805,7 +1840,7 @@ fn write_plain(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
 /// From here on a connection speaks HTTP.
 pub fn begin_http(fd: RawFd) {
     net::give_up_on_silence(fd);
-    let mut reader = Box::new(http::Reader::new(http::MOST_BODY));
+    let mut reader = Box::new(http::Reader::new(http::SMALL_BODY));
     reader.peer = net::peer(fd);
     let id = me().id;
     shared(|| {
@@ -1852,7 +1887,7 @@ pub fn drain() -> i64 {
             if c.server != id { continue }
             let at: *const Connection = c;
             let mut c = Grip::new(at.cast_mut(), unsafe { &raw const (*at).grip });
-            left += c.socket.is_some() as usize;
+            left += 1;
             if std::mem::replace(&mut c.was_told, true) { continue }
             let id = c.actor;
             drop(c);
@@ -1893,6 +1928,63 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
     }
 }
 
+/// Whether the body of the last request is still to come: then this is the number of that request.
+pub fn upload_of(fd: RawFd, request: &http::Request) -> i64 {
+    if request.has_more { with_http(fd, |r| r.count) } else { 0 }
+}
+
+/// Waits for the next piece of the body of a request. None is the end of it.
+pub fn next_piece(fd: RawFd, request: i64) -> Result<Option<Vec<u8>>, String> {
+    if with_http(fd, |r| r.count != request || r.is_over) { return Err(TOO_LATE.into()) }
+    let until = Instant::now() + SILENCE;
+    loop {
+        match with_http(fd, |r| r.pull()).map_err(|r| r.1.to_string())? {
+            http::Pulled::Some(data) => return Ok(Some(data)),
+            http::Pulled::End => return Ok(None),
+            http::Pulled::Later => {}
+        }
+        let gone = |_| "the other side went away in the middle of the body".to_string();
+        if with_http(fd, |r| r.take_greeting()) { write_all(fd, b"HTTP/1.1 100 Continue\r\n\r\n").map_err(gone)? }
+        match read_piece(fd).map_err(gone)? {
+            net::Read::Some(data) => with_http(fd, |r| r.add(&data)),
+            net::Read::End => {
+                // The next one to look has to see it too.
+                may_be_more(fd);
+                return Err(gone(std::io::ErrorKind::UnexpectedEof.into()));
+            }
+            net::Read::Later => {
+                if Instant::now() >= until { return Err(format!("nothing more of the body came for {} s", SILENCE.as_secs())) }
+                let waits = shared(|| {
+                    will_wait(Some(until), ("the other side of a connection to send more", ""));
+                    let mut c = grip_line(fd);
+                    if c.came { return false }
+                    c.pulls = true;
+                    c.watch(fd);
+                    true
+                });
+                if waits { pause(Pause::Wait) }
+            }
+        }
+    }
+}
+
+pub const TOO_LATE: &str = "this request has its answer, so nobody reads its body any more";
+/// So long a body may stop on its way.
+const SILENCE: Duration = Duration::from_secs(60);
+
+/// Takes away the limit of time, and gives what `go_on_with_limit` needs to set it again, so waiting
+/// for others does not count.
+pub fn hold_limit() -> i64 {
+    // What takes weeks does not need it.
+    let Some((at, ms)) = me().deadline.filter(|d| d.1 < 1 << 31) else { return 0 };
+    me().deadline = None;
+    ((at.saturating_duration_since(Instant::now()).as_millis() as i64).max(1)) << 32 | ms
+}
+
+pub fn go_on_with_limit(held: i64) {
+    if held != 0 { me().deadline = Some((Instant::now() + Duration::from_millis((held >> 32) as u64), held as u32 as i64)) }
+}
+
 /// False if the other side is gone.
 pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[u8]) -> bool {
     let (bytes, is_over) = with_http(fd, |r| (r.answer(status, headers, body), r.is_over));
@@ -1901,6 +1993,62 @@ pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[
     // side hears the end, and closes.
     if is_over { net::say_end(fd) }
     true
+}
+
+/// Begins an answer whose body comes in pieces, and says whether it has one. Then the next actor has
+/// to `take_over` the connection.
+pub fn begin_pieces(fd: RawFd, status: u16, headers: &[(&str, &str)]) -> bool {
+    let (head, has_body) = with_http(fd, |r| r.begin_pieces(status, headers));
+    if write_all(fd, &head).is_err() { hang_up() }
+    if has_body { hand_on(fd) } else if with_http(fd, |r| r.is_over) { net::say_end(fd) }
+    has_body
+}
+
+/// From here on the running actor has nothing to do with a connection. Another one takes it over.
+fn hand_on(fd: RawFd) {
+    me().connections.retain(|c| *c != fd);
+}
+
+/// Sends a piece. If the other side is gone, so is `maker`, who makes them.
+pub fn write_piece(fd: RawFd, data: &[u8], maker: i64) {
+    let piece = with_http(fd, |r| r.piece(data));
+    if write_all(fd, &piece).is_err() { abandon(maker) }
+}
+
+pub fn end_pieces(fd: RawFd, maker: i64) {
+    let last = with_http(fd, |r| r.end_pieces());
+    if write_all(fd, last).is_err() { abandon(maker) }
+    if with_http(fd, |r| r.is_over) { net::say_end(fd) }
+    cut(maker);
+    hand_on(fd);
+}
+
+/// Hears whether the other side goes away. What it says is for later. False if that is too much
+/// already, and then nobody listens any more.
+pub fn listen_for_end(fd: RawFd, maker: i64) -> bool {
+    while with_http(fd, |r| r.has_room()) {
+        match read_piece(fd) {
+            Ok(net::Read::Later) => return true,
+            Ok(net::Read::Some(data)) => with_http(fd, |r| r.add(&data)),
+            Ok(net::Read::End) | Err(_) => abandon(maker),
+        }
+    }
+    false
+}
+
+fn abandon(maker: i64) -> ! {
+    cut(maker);
+    hang_up()
+}
+
+/// Ends another actor wherever it stands, and nobody is told that something went wrong. What it put
+/// off still runs.
+fn cut(who: i64) {
+    locked(|w| {
+        let Some(id) = find(who) else { return };
+        w.ends.push_back(End { id, life: CUT, reason: String::new(), failed: false, place: String::new() });
+        ENDS.store(true, Ordering::SeqCst);
+    })
 }
 
 pub fn is_stale(fd: RawFd) -> bool {
@@ -1919,16 +2067,20 @@ pub fn upgrade(fd: RawFd, headers: &[(&str, &str)]) -> bool {
     let reader = Box::new(websocket::Reader::new(came, websocket::MOST, false));
     shared(|| {
         let mut c = grip_line(fd);
-        (c.http, c.socket, c.was_told) = (None, Some(reader), false);
+        (c.http, c.socket) = (None, Some(reader));
     });
-    me().connections.retain(|c| *c != fd);
+    hand_on(fd);
     true
 }
 
 pub fn take_over(fd: RawFd) {
     let mine = me();
     mine.connections.push(fd);
-    shared(|| grip_line(fd).actor = mine.id);
+    shared(|| {
+        let mut c = grip_line(fd);
+        // The one before may not have heard it any more.
+        (c.actor, c.was_told) = (mine.id, false);
+    });
 }
 
 fn with_socket<T>(fd: RawFd, f: impl FnOnce(&mut websocket::Reader) -> T) -> T {
@@ -2335,12 +2487,13 @@ fn look_at_news(d: &Desk, now: u64) {
         c.came |= n.came;
         c.ended |= n.ended;
         c.room |= n.room;
-        let (reads, writes, id) = (c.reads && c.came, c.writes && c.room, c.actor);
+        let (reads, writes, pulls, id) = (c.reads && c.came, c.writes && c.room, c.pulls && c.came, c.actor);
         c.reads &= !reads;
         c.writes &= !writes;
+        c.pulls &= !pulls;
         drop(c);
         if reads { put(id, News::Ready) }
-        if writes { wake(id); }
+        if writes || pulls { wake(id); }
     }
 }
 
@@ -2735,6 +2888,7 @@ fn cut_off(a: &mut Actor) {
 fn let_go(mine: &mut Mine) {
     (mine.large, mine.is_large) = (None, false);
     mine.files.take().into_iter().for_each(world::forget);
+    mine.answers.take();
     mine.databases.take().into_iter().for_each(database::forget);
     mine.receipt = false;
     mine.later.clear();
@@ -2884,6 +3038,14 @@ impl World {
     /// Looks after those ends, as no actor runs.
     fn settle(&mut self) {
         while let Some(end) = self.ends.pop_front() {
+            if end.life == CUT {
+                if self.over.is_none() && awake(end.id) {
+                    let mut news = vec![];
+                    self.shut_down(end.id, &mut news);
+                    self.finish(news, &[end.id]);
+                }
+                continue;
+            }
             // An end before this one may have been its own already.
             if self.over.is_none() && actor(end.id).is_some_and(|a| a.lives == end.life && a.life.is_some()) { self.ended(end) }
         }
@@ -3058,7 +3220,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), answers: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,

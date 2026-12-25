@@ -144,6 +144,12 @@ def websockets():
     line = lambda key: [(int(r['connections']), float(r[key])) for r in rows]
     most, last = int(rows[-1]['connections']), rows[-1]
     each = float(last['memory_mb']) * 1000 / most
+    slow = list(csv.DictReader(read('bench/websocket/latency.csv').splitlines()))
+    tenth = [r for r in slow if int(r['senders']) * 10 == int(r['connections'])]
+    fixed = list({r['connections']: r for r in slow if r['senders'] == '1000'}.values())
+    pick = lambda rows, key: [(int(r['connections']), int(r[key])) for r in rows]
+    late = [('p99, a tenth sends', 'swarm', pick(tenth, 'p99')), ('p50, a tenth sends', 'go', pick(tenth, 'p50')), ('p99, 1,000 send', 'plain', pick(fixed, 'p99'))]
+    far = int(tenth[-1]['connections'])
     series = [('with the system', 'plain', line('memory_mb')), ('the program', 'swarm', line('program_mb'))]
     return f'''<h2 id="websockets">WebSockets held at once</h2>
 <p>One core and 1 GB for the server, {rows[0]['date']}. The client is written in swarm too, and shares that core.</p>
@@ -151,7 +157,10 @@ def websockets():
 <p class="muted">Behind every one is a server of the program that sends back what it gets, and all of them said something after every {int(rows[0]['connections']):,}. With {int(rows[0]['connections']):,} more, the system stopped the server, as its memory was full. About half of the memory is what Linux itself keeps for a connection.</p>
 <h3>Memory by connections, in MB</h3>
 {lines(series, 'Memory by connections', lambda name, x, y: f'{name}: {y:,.0f} MB for {x:,} connections', [(v, short(v)) for v in range(0, most + 1, 20_000)])}
-<p class="muted">A text from every one of the {most:,} connections and back took {float(last['echo_ms']) / 1000:.1f} s for all of them together, and {float(last['new_per_s']):,.0f} new ones came per second.</p>'''
+<p class="muted">A text from every one of the {most:,} connections and back took {float(last['echo_ms']) / 1000:.1f} s for all of them together, and {float(last['new_per_s']):,.0f} new ones came per second.</p>
+<h3>Time for a text to the server and back, by connections, in ms. Less is better</h3>
+<p class="muted">Every sender sends one text a second, {slow[0]['date']}. A tenth of all connections means more texts as there are more of them. With 1,000 senders only the number of silent connections grows.</p>
+{lines(late, 'Latency by connections', lambda name, x, y: f'{name}: {y} ms with {x:,} connections', [(v, short(v)) for v in range(0, far + 1, 20_000)])}'''
 
 
 total = len(done) + len(todo) + len(later)

@@ -3,6 +3,7 @@
 
     bench/websocket/run.py                    one core and 1 GB for the server, until it can hold no more
     bench/websocket/run.py --most 50000 --step 5000
+    bench/websocket/run.py --latency 10000,20000,40000   how long a text takes to the server and back
     bench/websocket/run.py --client-cpu 1     the client on a core of its own
 
 Both sides get a cgroup with a limit, and no swap. What the system needs for the connections counts
@@ -19,7 +20,8 @@ a.add_argument('--memory', default='1G', help='for the server')
 a.add_argument('--client-memory', default='1G')
 a.add_argument('--server-cpu', default='0')
 a.add_argument('--client-cpu', default='0')
-a.add_argument('--save', action='store_true', help='writes bench/websocket/results.csv, which report.html shows')
+a.add_argument('--latency', metavar='CONNECTIONS', help='measures this at each of these numbers, with a tenth of them sending every second, and then with 1,000')
+a.add_argument('--save', action='store_true', help='writes bench/websocket/results.csv, or latency.csv, which report.html shows')
 a = a.parse_args()
 
 
@@ -47,6 +49,39 @@ def cpu(group):
 server, at = limited('server', a.memory, a.server_cpu, f'{here}/server.swr')
 time.sleep(1)
 empty = memory(at)
+
+
+def save(name, rows):
+    if not a.save or not rows: return
+    with open(f'{here}/{name}', 'w', newline='') as f:
+        out = csv.DictWriter(f, ['date', *rows[0]], lineterminator='\n')
+        out.writeheader()
+        out.writerows({'date': datetime.date.today(), **r} for r in rows)
+
+
+if a.latency:
+    client, there = limited('client', a.client_memory, a.client_cpu, f'{here}/latency.swr', *a.latency.split(','))
+    rows = []
+    print('connections  senders   sent   back  p50 ms  p90 ms  p99 ms  slowest  server CPU %  client CPU %  server MB')
+    try:
+        for line in client.stdout:
+            words = line.split()
+            if words == ['begin']:
+                one, two = cpu(at), cpu(there)
+            elif len(words) == 8 and words[0].isdigit():
+                n = [int(w) for w in words]
+                took = 8 # seconds of sending, and the rest is quiet
+                r = dict(zip(['connections', 'senders', 'sent', 'back', 'p50', 'p90', 'p99', 'slowest'], n))
+                r |= {'server_cpu': round((cpu(at) - one) / took * 100), 'client_cpu': round((cpu(there) - two) / took * 100), 'memory_mb': round(memory(at)[0])}
+                rows.append(r)
+                print('{connections:11,}{senders:9,}{sent:7}{back:7}{p50:8}{p90:8}{p99:8}{slowest:9}{server_cpu:14}{client_cpu:14}{memory_mb:11}'.format(**r), flush=True)
+            else: print(line.rstrip())
+    finally:
+        for p in client, server:
+            if p.poll() is None: p.send_signal(signal.SIGTERM)
+    save('latency.csv', rows)
+    sys.exit()
+
 client, there = limited('client', a.client_memory, a.client_cpu, f'{here}/client.swr', str(a.most), str(a.step))
 rows, used = [], cpu(at)
 print(f'empty: {empty[0]:.0f} MB, {empty[1]:.0f} MB of it the program')
@@ -69,8 +104,4 @@ try:
 finally:
     for p in client, server:
         if p.poll() is None: p.send_signal(signal.SIGTERM)
-if a.save and rows:
-    with open(f'{here}/results.csv', 'w', newline='') as f:
-        out = csv.DictWriter(f, ['date', *rows[0]], lineterminator='\n')
-        out.writeheader()
-        out.writerows({'date': datetime.date.today(), **r} for r in rows)
+save('results.csv', rows)

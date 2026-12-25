@@ -67,7 +67,7 @@ fn is_soft_keyword(word: &str, before: &str, after: &str) -> bool {
         }
         "child" => is_upper(rest.strip_prefix('(').unwrap_or(rest)),
         "monitor" | "link" => rest.starts_with('"') || is_name || name == "self",
-        "after" | "within" => apart(&['[']) && (is_name || digits || rest.starts_with('(')),
+        "after" | "within" => apart(&['[']) && (is_name || is_upper(name) || digits || rest.starts_with('(')),
         "when" => apart(&[]) && rest.starts_with(|c: char| !is_space(c) && !"=:,;.)]}".contains(c)),
         "restart" => {
             let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-').unwrap_or(rest.len());

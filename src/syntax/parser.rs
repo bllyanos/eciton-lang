@@ -855,7 +855,9 @@ impl Parser {
 
     fn child(&mut self, at: Token) -> Res<Child> {
         let value = self.unary()?;
-        if !matches!(value.kind, Kind::Call(..)) { return self.fail_at(at, "`child` needs a call, like child Worker()") }
+        // One of another module has that in front.
+        let is_call = match &value.kind { Kind::Call(..) => true, Kind::MethodCall(_, name, _) => is_upper(name), _ => false };
+        if !is_call { return self.fail_at(at, "`child` needs a call, like child Worker()") }
         let address = if self.eat("as") { Some(self.binary(0)?) } else { None };
         let mut restart = Restart::Always;
         if self.tok().is_name() && self.tok().loc.line == at.loc.line {

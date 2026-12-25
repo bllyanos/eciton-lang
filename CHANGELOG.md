@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-26
+
 The first version with a number. Everything that the guide in `docs/` describes is in it: the language,
 actors with supervisors, the library, `swarm build`, the formatter and the language server.
 

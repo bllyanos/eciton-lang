@@ -86,6 +86,7 @@ It uses all cores.
 - [x] WebSocket client: `http.connect(url, start)`, also over TLS (`tls` of a `Connection` in `src/rt/actors.rs`). It begins on a thread, and then is one more connection among the others
 - [x] `swarm docs`: a guide, a reference and the library as pages, with search, made from `docs/` and the `##` comments, also for any project. Code in there is checked, and run where it says what comes out. `--serve` shows it on this computer only, as the site is private for now. The first check found that the README had TCP wrong
 - [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
+- [x] The HTTP client keeps connections for the next request to the same place, for 30 s (`IDLE` in `src/rt/client.rs`): 3,000 requests to the same computer take 0.49 s and not 1.34 s, on one thread and without TLS, where it saves more
 
 156 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
@@ -98,7 +99,7 @@ To choose from:
 - [ ] HTTP/2 (RFC 9113)
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
-- [ ] The HTTP client keeps connections for the next request, and reads and sends bodies in pieces
+- [ ] The HTTP client reads and sends bodies in pieces
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rules of a program's own for `validations`, and between fields. A pattern for texts needs regular expressions, which do not exist yet
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
@@ -166,6 +167,7 @@ To choose from:
 - **Comments in `##` describe what follows**, as the spec says. Editors show those and no others.
 - **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
 - **Tasks belong to who started them.** Unlike in Elixir a crash does not take that actor along: `tasks.await` gives a `Result`. The module is `tasks`, so a variable can be called `task`.
+- **A request goes over a connection from before only if that is safe.** Servers close who is silent, maybe at the same moment. `GET` and the like are asked again on a new connection. `POST` is never sent twice, so it only takes a connection that was used in the last 4 s.
 - **The HTTP server stops at the protocol.** Reading requests safely belongs into the library, as everybody gets it wrong in another way. Routes are patterns of a function. Sessions, templates and the like are for packages.
 - **What comes from outside is `Bytes`**: the body of a request or response and what a TCP connection receives. `strings.from_bytes` makes a text of it and gives a `Result`, so nothing that is no text gets lost silently. Bytes are a view, like lists: a piece costs nothing, and a text shares its memory with its bytes.
 - **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: bodies in pieces while they are made or read, TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.

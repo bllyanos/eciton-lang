@@ -1,6 +1,6 @@
-//! HTTP/1.1, and the beginning of a WebSocket, as in RFC 9110 and RFC 9112, the side of the client: one request on a
-//! connection of its own, with TLS where the address says `https`. All of it waits, so it
-//! runs on a thread that no actor needs.
+//! HTTP/1.1, and the beginning of a WebSocket, as in RFC 9110 and RFC 9112, the side of the client, with TLS
+//! where the address says `https`. A connection stays open for a while after an answer, and the next request to the
+//! same place goes over it. All of it waits, so it runs on a thread that no actor needs.
 
 use crate::rt::http::{is_host, is_plain, is_token, phrase, readable};
 use crate::rt::{bytes, system, websocket};
@@ -9,7 +9,7 @@ use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::os::fd::OwnedFd;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const MOST_HEAD: u64 = 256 * 1024;
@@ -113,6 +113,58 @@ impl Url {
     }
 }
 
+/// A connection that nobody uses now, and since when.
+struct Idle {
+    url: Url,
+    line: BufReader<Line>,
+    since: Instant,
+}
+
+static IDLE: Mutex<Vec<Idle>> = Mutex::new(vec![]);
+/// Servers close who is silent, many of them after 5 seconds, others after a minute.
+const LONGEST_IDLE: Duration = Duration::from_secs(30);
+/// What cannot be asked twice only goes where the server is still there for sure.
+const SURELY_THERE: Duration = Duration::from_secs(4);
+const MOST_IDLE: usize = 256;
+const MOST_IDLE_THERE: usize = 32;
+
+/// A connection from before, if there is one that still works.
+fn kept(url: &Url, method: &str, until: Instant) -> Option<BufReader<Line>> {
+    let most = if can_repeat(method) { LONGEST_IDLE } else { SURELY_THERE };
+    loop {
+        let (found, _old) = {
+            let mut all = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+            let old: Vec<Idle> = all.extract_if(.., |i| i.since.elapsed() > LONGEST_IDLE).collect();
+            // The last one was used last.
+            let at = all.iter().rposition(|i| i.url.is_same_place(url) && i.since.elapsed() <= most)?;
+            (all.remove(at), old) // closing takes time, and others wait for the lock
+        };
+        let mut line = found.line;
+        if line.get_mut().is_quiet() {
+            line.get_mut().timed().until = until;
+            return Some(line);
+        }
+    }
+}
+
+fn keep(url: Url, line: BufReader<Line>) {
+    let mut gone = vec![];
+    let mut all = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+    if all.iter().filter(|i| i.url.is_same_place(&url)).count() >= MOST_IDLE_THERE {
+        let first = all.iter().position(|i| i.url.is_same_place(&url)).unwrap();
+        gone.push(all.remove(first));
+    } else if all.len() >= MOST_IDLE {
+        gone.push(all.remove(0));
+    }
+    all.push(Idle { url, line, since: Instant::now() });
+    drop(all);
+}
+
+/// Whether it makes no difference if a server gets this twice.
+fn can_repeat(method: &str) -> bool {
+    matches!(method, "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE" | "TRACE")
+}
+
 /// A connection that gives up when the time is over.
 struct Timed {
     stream: TcpStream,
@@ -170,6 +222,23 @@ impl Write for Line {
     }
 }
 
+impl Line {
+    fn timed(&mut self) -> &mut Timed {
+        match self { Line::Plain(s) => s, Line::Secure(s) => &mut s.sock }
+    }
+
+    /// Whether the other side is there, and has nothing to say. Whatever comes now is no answer.
+    fn is_quiet(&mut self) -> bool {
+        let stream = &self.timed().stream;
+        let is_quiet = stream.set_nonblocking(true).is_ok() && stream.peek(&mut [0]).is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock);
+        if stream.set_nonblocking(false).is_err() || !is_quiet { return false }
+        match self {
+            Line::Plain(_) => true,
+            Line::Secure(s) => s.conn.process_new_packets().is_ok_and(|s| s.plaintext_bytes_to_read() == 0 && !s.peer_has_closed()),
+        }
+    }
+}
+
 /// Whom to trust: the certificates of the system, or those in the file `SSL_CERT_FILE`.
 fn trusted() -> Result<Arc<ClientConfig>, String> {
     static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
@@ -196,7 +265,7 @@ fn config(file: &str) -> Result<Arc<ClientConfig>, String> {
     Ok(Arc::new(config))
 }
 
-fn connect(url: &Url, until: Instant, trust: &dyn Fn() -> Result<Arc<ClientConfig>, String>) -> Result<Line, String> {
+fn connect(url: &Url, until: Instant, trust: Trust) -> Result<Line, String> {
     let places: Vec<_> = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| "there is no such host".to_string())?.collect();
     let mut why = "there is no such host".to_string();
     for (i, place) in places.iter().enumerate() {
@@ -228,7 +297,7 @@ fn mistake(asked: &Asked) -> Option<String> {
 }
 
 fn head_of(url: &Url, method: &str, headers: &[(String, String)], body: &[u8]) -> String {
-    let mut out = format!("{method} {} HTTP/1.1\r\nhost: {}\r\nconnection: close\r\n", url.target, url.place());
+    let mut out = format!("{method} {} HTTP/1.1\r\nhost: {}\r\n", url.target, url.place());
     for (name, value) in [("user-agent", "swarm"), ("accept", "*/*")] {
         if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) { out.push_str(&format!("{name}: {value}\r\n")) }
     }
@@ -255,7 +324,19 @@ fn line(from: &mut impl BufRead, left: &mut u64) -> Result<Vec<u8>, String> {
     Ok(line)
 }
 
-type Head = (i64, Vec<(String, String)>);
+struct Head {
+    status: i64,
+    headers: Vec<(String, String)>,
+    /// Whether the connection is there for another request.
+    stays: bool,
+}
+
+impl Head {
+    /// What a header says, which can have several parts and stand there several times.
+    fn all(&self, name: &str) -> Vec<String> {
+        self.headers.iter().filter(|(n, _)| n == name).flat_map(|(_, v)| v.split(',')).map(|v| v.trim().to_ascii_lowercase()).collect()
+    }
+}
 
 fn read_head(from: &mut impl BufRead) -> Result<Head, String> {
     let mut left = MOST_HEAD;
@@ -279,84 +360,172 @@ fn read_head(from: &mut impl BufRead) -> Result<Head, String> {
         // Before the answer there can be others that only say that it will come.
         match status {
             100 | 102..200 => {}
-            _ => return Ok((status as i64, headers)),
+            _ => {
+                let mut head = Head { status: status as i64, headers, stays: false };
+                head.stays = !first.starts_with("HTTP/1.0") && !head.all("connection").iter().any(|c| c == "close");
+                return Ok(head);
+            }
         }
     }
-}
-
-fn some(from: &mut impl BufRead, n: u64, body: &mut Vec<u8>) -> Result<(), String> {
-    if n > MOST_BODY - body.len() as u64 { return Err(too_much()) }
-    let got = from.by_ref().take(n).read_to_end(body).map_err(told)?;
-    if got as u64 == n { Ok(()) } else { Err(told(io::ErrorKind::UnexpectedEof.into())) }
 }
 
 fn too_much() -> String {
     format!("the answer has more than {} MB", MOST_BODY / 1_000_000)
 }
 
-fn read_body(from: &mut impl BufRead, method: &str, (status, headers): &Head) -> Result<Vec<u8>, String> {
-    if *status == 101 { return Err("the server wants to talk in another protocol".into()) }
-    let mut body = vec![];
-    if method == "HEAD" || matches!(status, 204 | 304) { return Ok(body) }
-    let all = |name: &str| headers.iter().filter(|(n, _)| n == name).flat_map(|(_, v)| v.split(',')).map(|v| v.trim().to_ascii_lowercase()).collect::<Vec<_>>();
-    let codings = all("transfer-encoding");
-    if !codings.is_empty() {
-        if codings != ["chunked"] { return Err(format!("the answer is packed as `{}`, which nobody asked for", codings.join(", "))) }
-        let mut left = MOST_HEAD;
-        loop {
-            let size = readable(&line(from, &mut MOST_HEAD.clone())?);
-            let size = size.split(';').next().unwrap().trim();
-            let size = Some(size).filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit())).and_then(|s| u64::from_str_radix(s, 16).ok()).ok_or("a piece of the answer has no size")?;
-            if size == 0 { break }
-            some(from, size, &mut body)?;
-            if !line(from, &mut MOST_HEAD.clone())?.is_empty() { return Err("a piece of the answer is longer than it says".into()) }
-        }
-        while !line(from, &mut left)?.is_empty() {}
-        return Ok(body);
-    }
-    let sizes = all("content-length");
-    if let Some(size) = sizes.first() {
-        let size = Some(size).filter(|s| sizes.iter().all(|o| o == *s) && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse().ok()).ok_or("the answer has no clear length")?;
-        some(from, size, &mut body)?;
-        return Ok(body);
-    }
-    from.by_ref().take(MOST_BODY + 1).read_to_end(&mut body).map_err(told)?;
-    if body.len() as u64 > MOST_BODY { return Err(too_much()) }
-    Ok(body)
+/// What is still to come of an answer.
+#[derive(Debug, PartialEq)]
+enum Rest {
+    Bytes(u64),
+    /// So many bytes until the next piece says how long it is, and whether there was one before.
+    Pieces(u64, bool),
+    /// Everything until the connection ends.
+    All,
 }
 
-fn exchange(connection: Line, head: &str, body: &[u8], method: &str) -> Result<(Head, Vec<u8>), String> {
-    let mut connection = BufReader::new(connection);
-    let to = connection.get_mut();
+impl Rest {
+    fn of(method: &str, head: &Head) -> Result<Rest, String> {
+        if head.status == 101 { return Err("the server wants to talk in another protocol".into()) }
+        if method == "HEAD" || matches!(head.status, 204 | 304) { return Ok(Rest::Bytes(0)) }
+        let codings = head.all("transfer-encoding");
+        if codings == ["chunked"] { return Ok(Rest::Pieces(0, false)) }
+        if !codings.is_empty() { return Err(format!("the answer is packed as `{}`, which nobody asked for", codings.join(", "))) }
+        let sizes = head.all("content-length");
+        let Some(size) = sizes.first() else { return Ok(Rest::All) };
+        let size = Some(size).filter(|s| sizes.iter().all(|o| o == *s) && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse().ok());
+        size.map(Rest::Bytes).ok_or("the answer has no clear length".into())
+    }
+
+    /// Adds what comes next, as much as is there. False is the end.
+    fn next(&mut self, from: &mut impl BufRead, to: &mut Vec<u8>) -> Result<bool, String> {
+        if let Rest::Pieces(left @ 0, had_one) = self {
+            if *had_one && !line(from, &mut MOST_HEAD.clone())?.is_empty() { return Err("a piece of the answer is longer than it says".into()) }
+            let size = readable(&line(from, &mut MOST_HEAD.clone())?);
+            let size = size.split(';').next().unwrap().trim();
+            *left = Some(size).filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit())).and_then(|s| u64::from_str_radix(s, 16).ok()).ok_or("a piece of the answer has no size")?;
+            *had_one = true;
+            if *left == 0 {
+                let mut most = MOST_HEAD;
+                while !line(from, &mut most)?.is_empty() {}
+                *self = Rest::Bytes(0);
+            }
+        }
+        if *self == Rest::Bytes(0) { return Ok(false) }
+        let there = loop {
+            match from.fill_buf() {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(told(e)),
+                Ok(_) => break from.fill_buf().map_err(told)?,
+            }
+        };
+        let n = match self {
+            Rest::All if there.is_empty() => return Ok(false),
+            _ if there.is_empty() => return Err(told(io::ErrorKind::UnexpectedEof.into())),
+            Rest::All => there.len(),
+            Rest::Bytes(left) | Rest::Pieces(left, _) => {
+                let n = there.len().min(usize::try_from(*left).unwrap_or(usize::MAX));
+                *left -= n as u64;
+                n
+            }
+        };
+        to.extend(&there[..n]);
+        from.consume(n);
+        Ok(true)
+    }
+
+    fn all(&mut self, from: &mut impl BufRead) -> Result<Vec<u8>, String> {
+        let mut body = vec![];
+        loop {
+            let known = match self { Rest::Bytes(n) | Rest::Pieces(n, _) => *n, Rest::All => 0 };
+            if known.saturating_add(body.len() as u64) > MOST_BODY { return Err(too_much()) }
+            if !self.next(from, &mut body)? { return Ok(body) }
+        }
+    }
+}
+
+/// Sends a request and waits for the head of the answer. With an error it says whether
+/// nothing at all came back.
+fn ask(line: &mut BufReader<Line>, head: &str, body: &[u8]) -> Result<Head, (bool, String)> {
+    let to = line.get_mut();
     let sent = to.write_all(head.as_bytes()).and_then(|()| to.write_all(body)).and_then(|()| to.flush());
     // Whoever does not want the body may answer and hang up before all of it is there.
-    let head = match (read_head(&mut connection), sent) {
-        (Ok(head), _) => head,
-        (Err(_), Err(e)) => return Err(told(e)),
-        (Err(e), Ok(())) => return Err(e),
+    let is_late = |e: &io::Error| e.kind() == io::ErrorKind::TimedOut;
+    match (line.fill_buf().map(|b| b.is_empty()), sent) {
+        (Ok(false), sent) => {
+            let mut head = read_head(line).map_err(|why| (false, why))?;
+            head.stays &= sent.is_ok();
+            Ok(head)
+        }
+        (_, Err(e)) | (Err(e), _) => Err((!is_late(&e), told(e))),
+        (Ok(true), Ok(())) => Err((true, told(io::ErrorKind::UnexpectedEof.into()))),
+    }
+}
+
+/// An answer whose body is still to come.
+struct Coming {
+    page: Page,
+    rest: Rest,
+    line: BufReader<Line>,
+    stays: bool,
+    at: Url,
+}
+
+impl Coming {
+    fn all(mut self) -> Result<Page, String> {
+        // Nobody knows whether more would come after an answer that only ends with the connection.
+        let stays = self.stays && self.rest != Rest::All;
+        self.page.body = self.rest.all(&mut self.line)?;
+        if stays && self.line.buffer().is_empty() { keep(self.at, self.line) }
+        Ok(self.page)
+    }
+}
+
+type Trust<'a> = &'a dyn Fn() -> Result<Arc<ClientConfig>, String>;
+
+/// Asks over a connection from before or a new one. Without `keeps` it is always a new one.
+fn reach(url: &Url, asked: &Asked, until: Instant, trust: Trust, keeps: bool) -> Result<Coming, String> {
+    let head = head_of(url, &asked.method, &asked.headers, &asked.body);
+    let coming = |line, head: Head| {
+        let rest = Rest::of(&asked.method, &head)?;
+        let page = Page { status: head.status, headers: head.headers, body: vec![], url: url.shown() };
+        Ok(Coming { page, rest, line, stays: head.stays && keeps, at: url.clone() })
     };
-    let body = read_body(&mut connection, method, &head)?;
-    Ok((head, body))
+    if keeps && let Some(mut line) = kept(url, &asked.method, until) {
+        match ask(&mut line, &head, &asked.body) {
+            Ok(head) => return coming(line, head),
+            // The server closed it at the same moment.
+            Err((true, _)) if can_repeat(&asked.method) => {}
+            Err((_, why)) => return Err(why),
+        }
+    }
+    let mut line = BufReader::with_capacity(16 * 1024, connect(url, until, trust)?);
+    let head = ask(&mut line, &head, &asked.body).map_err(|e| e.1)?;
+    coming(line, head)
 }
 
 /// Sends a request, and gives what came back. A status like 404 is an answer too.
 pub fn send(asked: Asked) -> Result<Page, String> {
-    send_with(asked, &trusted)
+    send_with(asked, &trusted, true)
 }
 
-fn send_with(mut asked: Asked, trust: &dyn Fn() -> Result<Arc<ClientConfig>, String>) -> Result<Page, String> {
+fn send_with(asked: Asked, trust: Trust, keeps: bool) -> Result<Page, String> {
     let start = asked.url.clone();
-    let failed = |why: String| format!("cannot fetch {start}: {why}");
-    if let Some(why) = mistake(&asked) { return Err(failed(why)) }
-    let mut url = Url::parse(&asked.url).map_err(failed)?;
+    begin(asked, trust, keeps).and_then(Coming::all).map_err(|why| format!("cannot fetch {start}: {why}"))
+}
+
+/// The first answer that leads nowhere else.
+fn begin(mut asked: Asked, trust: Trust, keeps: bool) -> Result<Coming, String> {
+    if let Some(why) = mistake(&asked) { return Err(why) }
+    let mut url = Url::parse(&asked.url)?;
     let until = Instant::now() + asked.timeout;
     for _ in 0..=MOST_STEPS {
-        let connection = connect(&url, until, trust).map_err(failed)?;
-        let head = head_of(&url, &asked.method, &asked.headers, &asked.body);
-        let ((status, headers), body) = exchange(connection, &head, &asked.body, &asked.method).map_err(failed)?;
-        let to = headers.iter().find(|(n, _)| n == "location").filter(|_| asked.follows && matches!(status, 301 | 302 | 303 | 307 | 308));
-        let Some((_, to)) = to else { return Ok(Page { status, headers, body, url: url.shown() }) };
-        let next = url.join(to).map_err(|e| failed(format!("it leads to `{}`, and {e}", to.escape_debug())))?;
+        let coming = reach(&url, &asked, until, trust, keeps)?;
+        let status = coming.page.status;
+        let to = coming.page.headers.iter().find(|(n, _)| n == "location").filter(|_| asked.follows && matches!(status, 301 | 302 | 303 | 307 | 308));
+        let Some((_, to)) = to else { return Ok(coming) };
+        let next = url.join(to).map_err(|e| format!("it leads to `{}`, and {e}", to.escape_debug()))?;
+        // Then the connection is free again. What stands there is for nobody.
+        let _ = coming.all();
         // After a form was sent, the next page is only looked at.
         if (status == 303 && asked.method != "HEAD") || (matches!(status, 301 | 302) && asked.method == "POST") {
             asked.method = "GET".into();
@@ -369,7 +538,7 @@ fn send_with(mut asked: Asked, trust: &dyn Fn() -> Result<Arc<ClientConfig>, Str
         }
         url = next;
     }
-    Err(failed(format!("it was sent on more than {MOST_STEPS} times")))
+    Err(format!("it was sent on more than {MOST_STEPS} times"))
 }
 
 /// A connection that is a WebSocket from here on.
@@ -385,7 +554,7 @@ pub fn open(asked: Asked) -> Result<Socket, String> {
     open_with(asked, &trusted)
 }
 
-fn open_with(asked: Asked, trust: &dyn Fn() -> Result<Arc<ClientConfig>, String>) -> Result<Socket, String> {
+fn open_with(asked: Asked, trust: Trust) -> Result<Socket, String> {
     let failed = |why: String| format!("cannot connect to {}: {why}", asked.url);
     if let Some(why) = mistake(&asked) { return Err(failed(why)) }
     let own = ["upgrade", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
@@ -403,7 +572,7 @@ fn open_with(asked: Asked, trust: &dyn Fn() -> Result<Arc<ClientConfig>, String>
     let mut line = BufReader::new(connect(&url, Instant::now() + asked.timeout, trust).map_err(failed)?);
     let to = line.get_mut();
     to.write_all((head + "\r\n").as_bytes()).and_then(|()| to.flush()).map_err(|e| failed(told(e)))?;
-    let (status, headers) = read_head(&mut line).map_err(failed)?;
+    let Head { status, headers, .. } = read_head(&mut line).map_err(failed)?;
     if status != 101 { return Err(failed(format!("the server answers {status} {}", phrase(status as u16)).trim_end().into())) }
     let all = |name: &str| headers.iter().filter(|(n, _)| n == name).flat_map(|(_, v)| v.split(',')).map(|v| v.trim().to_string()).collect::<Vec<_>>();
     let has = |name: &str, word: &str| all(name).iter().any(|v| v.eq_ignore_ascii_case(word));
@@ -476,7 +645,7 @@ mod tests {
         let read = |method: &str, answer: &str| {
             let mut from = answer.as_bytes();
             let head = read_head(&mut from)?;
-            Ok::<_, String>((head.0, String::from_utf8(read_body(&mut from, method, &head)?).unwrap()))
+            Ok::<_, String>((head.status, String::from_utf8(Rest::of(method, &head)?.all(&mut from)?).unwrap()))
         };
         for (method, answer, status, body) in [
             ("GET", "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nhi more", 200, "hi"),
@@ -507,7 +676,7 @@ mod tests {
         assert_eq!((page.status, &page.body[..], page.url), (200, &b"here"[..], format!("{other}/d")));
         let sent = run.join().unwrap();
         let host = at.strip_prefix("http://").unwrap();
-        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\nuser-agent: swarm\r\naccept: */*\r\ncontent-length: 3\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-one: 1\r\n\r\nn=1"));
+        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nuser-agent: swarm\r\naccept: */*\r\ncontent-length: 3\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-one: 1\r\n\r\nn=1"));
         assert!(sent[1].starts_with("GET /b?c HTTP/1.1\r\n") && sent[1].contains("secret") && !sent[1].contains("content-"));
         let last = &there.join().unwrap()[0];
         assert!(last.starts_with("GET /d HTTP/1.1\r\n") && last.contains("x-one") && !last.contains("secret"));
@@ -531,6 +700,59 @@ mod tests {
         assert!(send(asked("GET", &at)).err().unwrap().ends_with("more than 10 times"));
     }
 
+    /// Answers so many requests on every connection, and says how many connections there were.
+    fn patient(each: usize, last: &'static str) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}/", listener.local_addr().unwrap());
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || for stream in listener.incoming() {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::spawn(move || {
+                let mut from = BufReader::new(stream.unwrap());
+                for i in 1..=each {
+                    let mut size = 0;
+                    loop {
+                        let mut line = String::new();
+                        if from.read_line(&mut line).unwrap_or(0) == 0 { return }
+                        if let Some(n) = line.strip_prefix("content-length: ") { size = n.trim().parse().unwrap() }
+                        if line == "\r\n" { break }
+                    }
+                    from.read_exact(&mut vec![0; size]).unwrap();
+                    let answer = if i < each || last.is_empty() { "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n" } else { last };
+                    from.get_mut().write_all(answer.as_bytes()).unwrap();
+                }
+            });
+        });
+        (at, count)
+    }
+
+    #[test]
+    fn uses_connections_again() {
+        let count = |c: &Arc<std::sync::atomic::AtomicUsize>| c.load(std::sync::atomic::Ordering::SeqCst);
+        let (at, seen) = patient(usize::MAX, "");
+        for method in ["GET", "POST", "GET", "PUT"] { assert_eq!(send(Asked { body: b"some".to_vec(), ..asked(method, &at) }).unwrap().body, b"hi") }
+        assert_eq!(count(&seen), 1);
+        // Two at once need two, and both stay for the next ones.
+        let both = || std::thread::scope(|s| for _ in 0..2 { s.spawn(|| send(asked("GET", &at)).unwrap()); });
+        both();
+        both();
+        assert!(count(&seen) <= 2);
+        // The server hangs up without a word, or says that it will, or says more than it should.
+        for last in ["", "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 2\r\n\r\nhi", "HTTP/1.0 200 OK\r\ncontent-length: 2\r\n\r\nhi", "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nhi and more", "HTTP/1.1 200 OK\r\n\r\nhi"] {
+            let (at, seen) = patient(2, last);
+            for _ in 0..6 { assert_eq!(send(asked("GET", &at)).unwrap().body, b"hi") }
+            assert_eq!(count(&seen), 3, "{last}");
+        }
+        // Nobody asks for something twice that is not the same twice.
+        let (at, seen) = patient(1, "");
+        for _ in 0..3 {
+            assert_eq!(send(asked("POST", &at)).unwrap().body, b"hi");
+            std::thread::sleep(Duration::from_millis(50)); // until the end of the connection is here
+        }
+        assert_eq!(count(&seen), 3);
+    }
+
     /// The certificates in `tests/tls` are made by `tests/tls/make.sh`, and are good for nothing else.
     #[test]
     fn trusts_only_good_certificates() {
@@ -541,20 +763,27 @@ mod tests {
             .with_single_cert(vec![CertificateDer::from_pem_file(format!("{folder}/server.pem")).unwrap()], PrivateKeyDer::from_pem_file(format!("{folder}/server.key")).unwrap()).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
         std::thread::spawn(move || for stream in listener.incoming() {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let mut stream = StreamOwned::new(rustls::ServerConnection::new(Arc::new(server.clone())).unwrap(), stream.unwrap());
-            let mut some = [0; 1000];
-            if stream.read(&mut some).is_ok() {
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nsafe");
-                let _ = stream.flush();
-            }
+            std::thread::spawn(move || {
+                let mut some = [0; 1000];
+                while stream.read(&mut some).is_ok_and(|n| n > 0) {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nsafe");
+                    let _ = stream.flush();
+                }
+            });
         });
         let own = || config(&format!("{folder}/ca.pem"));
-        assert_eq!(send_with(asked("GET", &format!("https://localhost:{port}/")), &own).unwrap().body, b"safe");
+        assert_eq!(send_with(asked("GET", &format!("https://localhost:{port}/")), &own, false).unwrap().body, b"safe");
+        for _ in 0..5 { assert_eq!(send_with(asked("GET", &format!("https://localhost:{port}/")), &own, true).unwrap().body, b"safe") }
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
         // The right certificate for another name, and one that nobody knows.
-        let other = send_with(asked("GET", &format!("https://127.0.0.1:{port}/")), &own).err().unwrap();
+        let other = send_with(asked("GET", &format!("https://127.0.0.1:{port}/")), &own, false).err().unwrap();
         assert!(other.contains("certificate"), "{other}");
-        let stranger = send_with(asked("GET", &format!("https://localhost:{port}/")), &|| config(&format!("{folder}/other.pem"))).err().unwrap();
+        let stranger = send_with(asked("GET", &format!("https://localhost:{port}/")), &|| config(&format!("{folder}/other.pem")), false).err().unwrap();
         assert!(stranger.contains("certificate"), "{stranger}");
     }
 }

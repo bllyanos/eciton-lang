@@ -119,4 +119,3 @@ func main() {
 	}
 	fmt.Printf("%.0f %.0f %.0f %d\n", float64(total)/d.Seconds(), at(0.5), at(0.99), failed.Load())
 }
-

@@ -57,6 +57,7 @@ Always use `--release`, for tests too.
 | `bench/http/run.py` | the HTTP server against those of Go, Rust and Elixir. `--save` keeps the results, `--ramp 1000` goes up to so many connections and back to none, `--memory 500000` shows the memory |
 | `bench/websocket/run.py` | how many WebSockets the server holds with one core and 1 GB. `--server plug` is Elixir instead. `--latency 10000,80000` shows how long a text takes at so many. `--save` keeps the results |
 | `bench/cores/run.py` | what more cores bring, also for several versions at once: `old=path new=path` |
+| `bench/languages/run.py` | swarm, Go, Rust and Elixir as servers with 2 cores and 1 GB. `--hold` counts WebSockets instead of answers |
 | `bench/report.py` | makes `report.html` of those results and of `context.md`. Run it whenever one of them changes |
 | `experiments/cranelift/` | the first try. Not part of the build |
 

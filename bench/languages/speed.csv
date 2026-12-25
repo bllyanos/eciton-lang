@@ -1,0 +1,39 @@
+case,server,per_s,cpu_us,p50_us,p99_us,errors,mb
+text,swarm,92761.7,16.4,1069,2624,0,7.8
+text,go,92973.5,16.1,898,3557,0,13.9
+text,axum,148884.0,8.6,618,2092,0,4.1
+text,plug,34979.2,49.8,2624,4950,0,77.0
+route and JSON,swarm,83972.4,18.6,1185,2558,0,7.8
+route and JSON,go,70604.3,21.8,1196,4446,0,13.5
+route and JSON,axum,142763.1,9.0,651,1938,0,4.2
+route and JSON,plug,28552.4,61.3,3461,5291,0,77.9
+"route and JSON, 1000 connections",swarm,61191.0,26.0,16251,29679,0,22.5
+"route and JSON, 1000 connections",go,58958.6,24.7,16495,26161,0,48.5
+"route and JSON, 1000 connections",axum,105793.4,12.5,3636,49865,0,28.5
+"route and JSON, 1000 connections",plug,23899.2,70.7,38912,60301,0,137.5
+"JSON echo, 1040 bytes",swarm,31900.7,54.3,3233,5990,0,8.1
+"JSON echo, 1040 bytes",go,22148.0,78.9,3924,15768,0,14.1
+"JSON echo, 1040 bytes",axum,78833.5,20.5,1253,2586,0,4.3
+"JSON echo, 1040 bytes",plug,19417.8,94.6,4854,8074,0,92.0
+"text, new connections",swarm,30182.8,50.6,3204,8965,0,18.9
+"text, new connections",go,27830.9,50.1,3378,8582,0,14.7
+"text, new connections",axum,30177.8,35.4,3002,8557,0,4.7
+"text, new connections",plug,10236.9,167.7,9677,15131,0,72.5
+"route and JSON, 20000 a second",swarm,19970.6,21.8,967,3718,0,8.1
+"route and JSON, 20000 a second",go,19993.9,26.4,1108,5005,0,13.3
+"route and JSON, 20000 a second",axum,20011.2,11.2,505,2054,0,4.5
+"route and JSON, 20000 a second",plug,19950.3,70.1,2862,8193,0,78.6
+"WebSocket echo, 100 connections",swarm,162344.0,7.8,597.0,1663.0,0,7.1
+"WebSocket echo, 100 connections",go,153726.0,8.1,541.0,2456.0,0,13.5
+"WebSocket echo, 100 connections",axum,109516.0,13.3,882.0,2021.0,0,16.1
+"WebSocket echo, 100 connections",plug,63222.0,25.6,1583.0,2456.0,0,72.4
+"WebSocket echo, 100 connections",go-small,152092.0,8.3,568.0,2456.0,0,13.2
+"WebSocket echo, 100 connections",axum-small,202096.0,5.6,468.0,1508.0,0,3.3
+"WebSocket echo, 100 connections",plug-small,65044.0,24.9,1508.0,2986.0,0,74.4
+"WebSocket echo, 1000 connections",swarm,117557.0,11.6,8734.0,14938.0,0,18.8
+"WebSocket echo, 1000 connections",go,110072.0,11.4,9171.0,14938.0,0,46.2
+"WebSocket echo, 1000 connections",axum,59400.0,27.2,7922.0,58559.0,0,148.2
+"WebSocket echo, 1000 connections",plug,56366.0,30.1,18157.0,22070.0,0,131.3
+"WebSocket echo, 1000 connections",go-small,108948.0,11.5,9171.0,14938.0,0,48.3
+"WebSocket echo, 1000 connections",axum-small,160829.0,7.6,2456.0,35950.0,0,12.3
+"WebSocket echo, 1000 connections",plug-small,56373.0,29.9,18157.0,23174.0,0,126.0

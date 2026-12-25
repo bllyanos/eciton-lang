@@ -1,4 +1,5 @@
-// The same server as ../server.swr, to compare the two.
+// The same server as ../server.swr, to compare the two, and with WEBSOCKETS=usual or WEBSOCKETS=small as
+// ../../websocket/server.swr.
 package main
 
 import (
@@ -6,7 +7,11 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
+	"sync"
 	"unicode/utf8"
+
+	"github.com/gorilla/websocket"
 )
 
 type User struct {
@@ -24,7 +29,31 @@ func sendJSON(w http.ResponseWriter, value any) {
 	w.Write(data)
 }
 
+// Gives back every text. With `small` buffers a silent connection needs less memory.
+func echoes(kind string) http.HandlerFunc {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	if kind == "small" {
+		upgrader.ReadBufferSize, upgrader.WriteBufferSize, upgrader.WriteBufferPool = 512, 512, &sync.Pool{}
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		for {
+			kind, text, err := c.ReadMessage()
+			if err != nil || c.WriteMessage(kind, text) != nil {
+				return
+			}
+		}
+	}
+}
+
 func main() {
+	if kind := os.Getenv("WEBSOCKETS"); kind != "" {
+		log.Fatal(http.ListenAndServe(":18210", echoes(kind)))
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

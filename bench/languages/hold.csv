@@ -1,0 +1,8 @@
+server,connections,mb,kb_each,new_per_s,echo_ms,why
+swarm,100000,839,8.3,13831,1106,out of memory (-9)
+go,40000,899,22.3,13175,549,out of memory (-9)
+axum,0,,,,,out of memory (-9)
+plug,30000,841,25.9,8446,1012,out of memory (-9)
+go-small,40000,891,22.1,11628,1998,out of memory (-9)
+axum-small,120000,773,6.4,13717,1189,out of memory (-9)
+plug-small,50000,828,15.2,8143,1702,out of memory (-9)

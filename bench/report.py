@@ -191,6 +191,22 @@ def more_cores():
 <div class="wide"><table><tr><th>In a second, with threads:</th>{''.join(f'<th>{t}</th>' for t in threads)}<th>{threads[-1]} against 1</th><th>CPU µs each, with {threads[-1]}</th><th>p99 µs, with {threads[-1]}</th></tr>{''.join(row(c, v) for c in cases for v in versions)}</table></div>'''
 
 
+def languages():
+    """Servers with 2 cores and 1 GB, from bench/languages/run.py --save."""
+    speed, held = (list(csv.DictReader(read(f'bench/languages/{f}.csv').splitlines())) for f in ('speed', 'hold'))
+    names = {'swarm': 'swarm', 'go': 'Go', 'axum': 'Rust, axum', 'axum-small': 'axum, small buffers', 'plug': 'Elixir, Bandit', 'plug-small': 'Bandit, saves memory', 'go-small': 'Go, small buffers'}
+    main = ['swarm', 'go', 'axum', 'axum-small', 'plug']
+    of = {(r['case'], r['server']): r for r in speed}
+    cell = lambda r: f'<td>{float(r["per_s"]):,.0f}</td><td>{float(r["p99_us"]) / 1000:.1f}</td>' if r else '<td></td><td></td>'
+    fast = ''.join(f'<tr><td>{c}</td>' + ''.join(cell(of.get((c, s))) for s in main) + '</tr>' for c in dict.fromkeys(r['case'] for r in speed))
+    hold = ''.join(f'<tr><td>{names[r["server"]]}</td><td>{int(r["connections"]):,}</td><td>{r["kb_each"] or "-"}</td></tr>' for r in sorted(held, key=lambda r: -int(r['connections'])))
+    return f'''<h2 id="languages">Against others, with 2 cores and 1 GB</h2>
+<p>Answers in a second, and p99 in ms, at the median of three rounds. The client has other cores, and was the limit for new connections. Rounds differ by up to 20 %, so less than that says nothing. axum reads into 128 KB for each WebSocket unless told otherwise.</p>
+<div class="wide"><table><tr><th>Case</th>{''.join(f'<th colspan="2">{names[s]}</th>' for s in main)}</tr>{fast}</table></div>
+<p>WebSockets held at once, in steps of 10,000, until 1 GB was full. All send a text at the same time after each step.</p>
+<div class="wide"><table><tr><th>Server</th><th>Connections</th><th>KB each</th></tr>{hold}</table></div>'''
+
+
 total = len(done) + len(todo) + len(later)
 state = subprocess.run(['git', 'log', '-1', '--format=%h, %cs'], cwd=root, capture_output=True, text=True).stdout.strip()
 
@@ -231,7 +247,7 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <main>
 <h1>swarm: progress and benchmarks</h1>
 <p class="muted">As of {state}. {tests} tests.</p>
-<nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#websockets">WebSockets</a><a href="#cores">Cores</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
+<nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#websockets">WebSockets</a><a href="#cores">Cores</a><a href="#languages">Languages</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
 <progress max="{total}" value="{len(done)}"></progress>
 <p>{len(done)} done, {len(todo)} to come, {len(later)} for later</p>
 
@@ -269,6 +285,8 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 {websockets()}
 
 {more_cores()}
+
+{languages()}
 
 <h2 id="limits">Known limits</h2>
 <p>What works, but not as far as one might think.</p>

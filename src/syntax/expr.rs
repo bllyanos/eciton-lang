@@ -1,11 +1,14 @@
 use super::lexer::{layout, tokenize, Kind as Tok, Part, Token};
-use super::parser::{fail, node, Parser, Res};
+use super::parser::{fail, node, Item, Parser, Res};
 use super::*;
 
 /// The signs between two values, loosest first.
 const LEVELS: &[&[&str]] = &[
     &["??"], &["||", "or"], &["&&", "and"], &["==", "!="], &["<", ">", "<=", ">="], &["..", "..<"], &["+", "-"], &["*", "/", "%"],
 ];
+
+/// The level of `+`.
+pub const SUM: usize = 6;
 
 /// What is known of a call to an actor, while the rest of it is read.
 struct Asking {
@@ -266,6 +269,11 @@ impl Parser {
     fn primary(&mut self) -> Res<N> {
         let t = self.tok();
         let made = |kind| Ok(node(t.loc, kind));
+        if self.at_packed() {
+            let look = |n: &N| if let Kind::Bytes(_) = n.kind { Item::Bytes } else { Item::Other };
+            let (parts, rest) = self.packed(|p| p.binary(SUM), look, false)?;
+            return made(Kind::Packed(parts, rest));
+        }
         match (t.kind, t.value) {
             (Tok::Keyword, "if") => return self.if_else(),
             (Tok::Keyword, "match") => return self.match_on(),

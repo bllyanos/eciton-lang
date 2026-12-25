@@ -323,6 +323,22 @@ end
 A name at the top of a file is worked out once, before `main`, and never changes. Other modules
 see it if it is `pub`: `pub LIMIT = 3`, and then `limits.LIMIT`.
 
+### Texts and bytes in patterns
+
+```swarm
+fn route("GET /users/" + id), do: ...            # one part is open, and may be empty
+fn kind(b"\x89PNG" + _), do: "png"
+
+message = <<1: U8, bytes.length(name): U16, name: Bytes>>
+fn name_in(<<1: U8, size: U16, name: Bytes(size) | _>>), do: name
+```
+
+- Parts are `U8` to `U64`, `I8` to `I64`, `Bits(4)`, `Bytes(4)`, and bytes as they are. The first byte of a
+  number is the highest one, and `Little(U16)` turns that around.
+- A size can use the parts before it, with `+`, `-` and `*`. What is too short or too long does not fit,
+  and is no crash. A number that is too large for its part is a crash where bytes are made.
+- `programs/packed.swr` tries all of it.
+
 ### Looking at values
 
 `io.inspect` writes a value as it is made in a program, and gives it back. So it can stand in
@@ -476,7 +492,7 @@ fn main(), do: http.serve(8080, route)
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not notice.
 - It speaks HTTP/1.1 and 1.0: connections stay open, several requests can come at once, and bodies can come in chunks.
 - Headers can have 64 KB and a body 10 MB. Whoever is silent for a minute is cut off.
-- Bodies are text. One that is no UTF-8 gets a 415, so pictures cannot be sent or taken yet.
+- Bodies are `Bytes`. `strings.from_bytes(request.body)` makes a text of one, and `http.bytes(picture, "image/png")` answers with any.
 - TLS, compression and HTTP/2 are for a proxy in front, like Caddy or nginx.
 
 `examples/users_api` and `examples/links` are small services with JSON.
@@ -495,7 +511,7 @@ fn route(_), do: http.status(404)
 ```
 
 - `cast Close` ends it, and so does the end of `Guest`: a crash is told as code 1011. If the other side goes, `Guest` ends too, unless it has `on Down(who, reason)`.
-- `Received` always has a whole text, of up to 10 MB. Binary messages are refused, as there is no type for bytes yet.
+- `Received` always has a whole text, of up to 10 MB. Binary messages are refused.
 - A `ping` every 30 seconds keeps proxies from closing it. Whoever is gone is noticed after a minute or so.
 - Every page in the world may connect. If cookies matter, compare `origin` in the headers before the answer.
 
@@ -683,7 +699,7 @@ struct User do
 end
 ```
 
-Reading them back needs the module `reflection`, which does not exist yet.
+The module `reflection` reads them back.
 
 ### Validations
 

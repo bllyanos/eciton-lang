@@ -1,3 +1,4 @@
+use super::expr::SUM;
 use super::lexer::{is_upper, layout, tokenize, Kind as Tok, Token};
 use super::versions::{join_versions, named_once};
 use super::*;
@@ -536,7 +537,8 @@ impl Parser {
     // ---- patterns
 
     fn pattern(&mut self) -> Res<Pattern> {
-        let p = self.nested(Self::read_pattern)?;
+        let mut p = self.nested(Self::read_pattern)?;
+        if self.at("+") { p = self.joined(p)? }
         if !self.eat("as") { return Ok(p) }
         if matches!(p.kind, PatternKind::Any | PatternKind::Bind(_)) {
             return fail(p.loc, "this stands for the whole value already, so one name is enough");
@@ -547,9 +549,129 @@ impl Parser {
         Ok(Pattern { loc: p.loc, kind: PatternKind::Whole(Box::new(p), t.value, t.loc) })
     }
 
+    /// `"GET " + path`: known text or bytes around one part that is open.
+    fn joined(&mut self, first: Pattern) -> Res<Pattern> {
+        let (loc, sign) = (first.loc, self.tok().loc);
+        let mut parts = vec![first];
+        while self.eat("+") { parts.push(self.nested(Self::read_pattern)?) }
+        let is_open = |p: &&Pattern| matches!(p.kind, PatternKind::Any | PatternKind::Bind(_));
+        let known = |p: &Pattern| match p.kind {
+            PatternKind::Text(s) => Some((true, s.as_bytes())),
+            PatternKind::Bytes(b) => Some((false, b)),
+            _ => None,
+        };
+        if let Some(odd) = parts.iter().find(|p| !is_open(p) && known(p).is_none()) { return fail(odd.loc, "a pattern joins texts or bytes with one name, like `\"GET \" + path`") }
+        let place = parts.iter().position(|p| is_open(&p));
+        let Some(place) = place else { return fail(sign, "everything here is known, so write it as one") };
+        if let Some(second) = parts.iter().filter(is_open).nth(1) { return fail(second.loc, "only one part can be open, or nobody could say where it ends") }
+        let kinds: Vec<bool> = parts.iter().filter_map(known).map(|k| k.0).collect();
+        if kinds.iter().any(|k| *k != kinds[0]) { return fail(sign, "this joins a text and bytes, which no value is") }
+        let all = |list: &[Pattern]| -> Option<&'static [u8]> { (!list.is_empty()).then(|| list.iter().filter_map(known).flat_map(|k| k.1).copied().collect::<Vec<u8>>().leak() as &[u8]) };
+        let (before, after) = (all(&parts[..place]), all(&parts[place + 1..]));
+        if before.or(after).is_none() || before.unwrap_or(b"").is_empty() && after.unwrap_or(b"").is_empty() { return fail(sign, "nothing is known here, so the name is enough") }
+        Ok(Pattern { loc, kind: PatternKind::Join { is_text: kinds[0], before, part: Box::new(parts.swap_remove(place)), after } })
+    }
+
+    /// Whether `<<` stands here.
+    pub fn at_packed(&self) -> bool {
+        let (a, b) = (self.tok(), self.peek(1));
+        a.is("<") && b.is("<") && b.loc == a.loc.after("<")
+    }
+
+    /// `<<size: U16, data: Bytes(size) | rest>>`: how bytes are taken apart, and how they are made.
+    /// `look` tells a name, `None`, from bytes as they are, `Some`.
+    pub fn packed<T>(&mut self, read: fn(&mut Self) -> Res<T>, look: fn(&T) -> Item, taking: bool) -> Res<(Vec<(T, Option<Unit>)>, Option<T>)> {
+        let opener = self.tok();
+        self.skip(2);
+        let (mut parts, mut names, mut bits, mut rest) = (vec![], vec![], 0, None);
+        let whole = |bits: u32, loc: Loc| if bits % 8 == 0 { Ok(()) } else { fail(loc, format!("the bits before this make {bits}, and a byte has 8")) };
+        self.skip_lines();
+        while !self.at(">") {
+            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in swarm") }
+            let t = self.tok();
+            let item = read(self)?;
+            let kind = look(&item);
+            let unit = if matches!(kind, Item::Bytes) && !self.at(":") { None } else { Some(self.unit(taking, &names)?) };
+            if let Some(Unit::Bits(n)) = unit { bits += n } else { whole(bits, t.loc)? }
+            if taking && !match kind {
+                Item::Name(_) => true,
+                Item::Bytes => unit.is_none(),
+                Item::Whole => !matches!(unit, Some(Unit::Bytes(_))),
+                Item::Other => false,
+            } { return fail(t.loc, "a part of bytes is a name, `_`, a whole number, or bytes as they are") }
+            if let Item::Name(name) = kind { names.push(name) }
+            parts.push((item, unit));
+            self.skip_lines();
+            if self.eat("|") {
+                rest = Some(read(self)?);
+                self.skip_lines();
+                break;
+            }
+            if !self.eat(",") { break }
+            self.skip_lines();
+        }
+        whole(bits, self.tok().loc)?;
+        if !self.at(">") || !self.peek(1).is(">") { return self.expected(&format!("`>>` to close the bytes opened on line {}", opener.loc.line)) }
+        self.skip(2);
+        if parts.is_empty() { return fail(opener.loc, if rest.is_some() { "nothing is taken off here, so the name is enough" } else { "no bytes at all are `b\"\"`" }) }
+        if taking && rest.as_ref().is_some_and(|r| !matches!(look(r), Item::Name(_))) { return fail(opener.loc, "the rest is a name or `_`") }
+        Ok((parts, rest))
+    }
+
+    /// `: U16`, `: Little(U16)`, `: Bits(4)` or `: Bytes(size)`: how a part is stored.
+    fn unit(&mut self, taking: bool, names: &[Str]) -> Res<Unit> {
+        self.expect(":", "and how this is stored, like `: U8`")?;
+        let t = self.name("how this is stored")?;
+        let number = |t: Token| match t.value {
+            "U8" | "U16" | "U32" | "U64" | "I8" | "I16" | "I32" | "I64" => Ok(t.value),
+            other => fail(t.loc, format!("`{other}` does not say how many bytes this takes. There are U8 to U64, I8 to I64, Little(U16), Bits(4) and Bytes(4)")),
+        };
+        let open = |p: &mut Self| p.expect("(", &format!("after `{}`", t.value));
+        let close = |p: &mut Self| p.expect(")", &format!("to close `{}`", t.value));
+        match t.value {
+            "Little" => {
+                open(self)?;
+                let inner = self.name("a type")?;
+                let name = number(inner)?;
+                close(self)?;
+                if name.ends_with('8') { return fail(t.loc, "a single byte has no order") }
+                Ok(Unit::Number { name, little: true })
+            }
+            "Bits" => {
+                open(self)?;
+                let n = self.tok();
+                let size = if n.kind == Tok::Number { self.next().number().whole() } else { None };
+                let Some(size @ 1..=63) = size else { return fail(n.loc, "Bits takes a number from 1 to 63") };
+                close(self)?;
+                Ok(Unit::Bits(size as u32))
+            }
+            "Bytes" if !taking => if self.at("(") { self.fail("all of these bytes go in, so `Bytes` is enough") } else { Ok(Unit::Bytes(None)) },
+            "Bytes" => {
+                if !self.at("(") { return self.fail("say how many, like `Bytes(4)`, or take the rest with `| rest`") }
+                self.next();
+                let size = self.binary(SUM)?;
+                close(self)?;
+                is_size(size, names)?;
+                Ok(Unit::Bytes(Some(size)))
+            }
+            _ => Ok(Unit::Number { name: number(t)?, little: false }),
+        }
+    }
+
     fn read_pattern(&mut self) -> Res<Pattern> {
         let t = self.tok();
         let made = |kind| Ok(Pattern { loc: t.loc, kind });
+        if self.at_packed() {
+            let look = |p: &Pattern| match &p.kind {
+                PatternKind::Any => Item::Name("_"),
+                PatternKind::Bind(name) => Item::Name(name),
+                PatternKind::Bytes(_) => Item::Bytes,
+                PatternKind::Number(Number::Whole(_)) => Item::Whole,
+                _ => Item::Other,
+            };
+            let (parts, rest) = self.packed(|p| p.nested(Self::read_pattern), look, true)?;
+            return made(PatternKind::Packed(parts, rest.map(Box::new)));
+        }
         if self.eat("[") {
             let (items, rest) = self.items(Self::pattern)?;
             self.expect("]", "to close the list")?;
@@ -946,7 +1068,7 @@ impl Parser {
         self.list(")", "to close the parameters", |p| {
             let t = p.tok();
             if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
-            if patterns && (!t.is_name() || t.is_upper()) {
+            if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is("+")) {
                 let pattern = Some(p.pattern()?);
                 if p.at(":") { return p.fail("types go in a line of their own above the versions, with a name for every parameter") }
                 return Ok(Param { loc: Some(t.loc), name: "", ann: None, pattern });
@@ -1011,5 +1133,24 @@ impl Parser {
 
     fn return_type(&mut self) -> Res<Option<Type>> {
         if self.tok().is_upper() || self.at("(") || self.at_word("fn") { Ok(Some(self.type_expr()?)) } else { Ok(None) }
+    }
+}
+
+/// What a part of some bytes is, as far as its place in there matters.
+pub enum Item {
+    Name(Str),
+    Bytes,
+    Whole,
+    Other,
+}
+
+/// A size is worked out while a pattern is tried, so there is little that it can be.
+fn is_size(n: N, names: &[Str]) -> Res<()> {
+    match &n.kind {
+        Kind::Number(Number::Whole(_)) => Ok(()),
+        Kind::Name(name) if names.contains(name) => Ok(()),
+        Kind::Name(name) => fail(n.loc, format!("`{name}` is no part that stands before this one")),
+        Kind::Binary("+" | "-" | "*", a, b) => is_size(a, names).and_then(|_| is_size(b, names)),
+        _ => fail(n.loc, "a size is made of whole numbers and parts that stand before it, with `+`, `-` and `*`"),
     }
 }

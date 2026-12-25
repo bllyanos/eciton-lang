@@ -8,7 +8,7 @@ use crate::rt::values::release;
 
 const HOLDER: usize = 0;
 const START: usize = 1;
-const LEN: usize = 2;
+pub const LEN: usize = 2;
 
 pub fn data(w: i64) -> &'static [u8] {
     let len = word(w, LEN) as usize;
@@ -159,4 +159,106 @@ fn base64_and_hex_come_back() {
     for (all, part, at) in [("abab", "ba", Some(1)), ("aab", "ab", Some(1)), ("a", "ab", None), ("", "", Some(0)), ("abc", "c", Some(2)), ("abc", "d", None)] {
         assert_eq!(find(all.as_bytes(), part.as_bytes()), at, "{all} {part}");
     }
+}
+
+// ---- patterns, and `<<...>>`
+
+/// Known text or bytes around a part that is open.
+pub struct Around {
+    pub is_text: bool,
+    pub before: &'static [u8],
+    pub after: &'static [u8],
+}
+
+fn around(how: i64) -> &'static Around {
+    unsafe { &*(how as *const Around) }
+}
+
+pub extern "C" fn is_around(w: i64, how: i64) -> i64 {
+    let a = around(how);
+    let all = if a.is_text { text::raw(w) } else { data(w) };
+    (all.len() >= a.before.len() + a.after.len() && all.starts_with(a.before) && all.ends_with(a.after)) as i64
+}
+
+/// The open part, once `is_around` is true. A text stays one, as whole letters are cut off.
+pub extern "C" fn between(w: i64, how: i64) -> i64 {
+    let a = around(how);
+    if !a.is_text { return slice(w, a.before.len() as i64, word(w, LEN) - a.after.len() as i64) }
+    let all = text::raw(w);
+    text::make_raw(&all[a.before.len()..all.len() - a.after.len()], all.len() - a.before.len() - a.after.len())
+}
+
+pub extern "C" fn part(w: i64, from: i64, to: i64) -> i64 {
+    slice(w, from, to)
+}
+
+/// Where a part of n bytes ends, or -1 if there are not so many, as with every size that cannot be.
+pub extern "C" fn skip(w: i64, at: i64, n: i64) -> i64 {
+    if n < 0 || n > word(w, LEN) - at { -1 } else { at + n }
+}
+
+/// Where these bytes end, or -1 if others stand here.
+pub extern "C" fn is_at(w: i64, at: i64, want: i64) -> i64 {
+    let want = data(want);
+    if data(w)[at as usize..].starts_with(want) { at + want.len() as i64 } else { -1 }
+}
+
+/// A number that is worked out for a size. Too large ones become the smallest there is, and stay it.
+pub extern "C" fn length(op: i64, a: i64, b: i64) -> i64 {
+    const NONE: i64 = i64::MIN;
+    if a == NONE || b == NONE { return NONE }
+    match op as u8 {
+        b'+' => a.checked_add(b),
+        b'-' => a.checked_sub(b),
+        b'*' => a.checked_mul(b),
+        _ => (a >= 0).then_some(a), // a U64
+    }.unwrap_or(NONE)
+}
+
+// How a number is stored, next to how many bits it has.
+pub const BITS: i64 = 1 << 8;
+pub const SIGNED: i64 = 1 << 9;
+pub const LITTLE: i64 = 1 << 10;
+
+/// The number that begins so many bits after a place. All of it is there.
+pub extern "C" fn number(w: i64, at: i64, bit: i64, how: i64) -> i64 {
+    let bits = how & 255;
+    let own = &data(w)[(at + bit / 8) as usize..];
+    let own = &own[..((bit % 8 + bits + 7) / 8) as usize]; // at most 9 bytes
+    let join = |n: u128, b: &u8| n << 8 | *b as u128;
+    let n = if how & LITTLE != 0 { own.iter().rev().fold(0, join) } else { own.iter().fold(0, join) };
+    let n = n >> (own.len() as i64 * 8 - bit % 8 - bits) & ((1 << bits) - 1);
+    if how & SIGNED != 0 { ((n as i64) << (64 - bits)) >> (64 - bits) } else { n as i64 }
+}
+
+/// Makes bytes of numbers and bytes. `values` says for each whether its word has no sign.
+pub fn pack(values: impl Iterator<Item = (i64, bool)>, how: &[i64]) -> Result<i64, String> {
+    let mut out: Vec<u8> = vec![];
+    let (mut open, mut left) = (0u128, 0); // bits that fill no byte yet
+    for ((w, no_sign), how) in values.zip(how) {
+        let bits = how & 255;
+        if bits == 0 {
+            out.extend_from_slice(data(w));
+            continue;
+        }
+        let n = if no_sign { w as u64 as i128 } else { w as i128 };
+        let (low, high) = if how & SIGNED != 0 { (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1) } else { (0, (1i128 << bits) - 1) };
+        if n < low || n > high {
+            let name = if how & BITS != 0 { format!("{bits} bit{}", if bits == 1 { "" } else { "s" }) } else { format!("{}{bits}", if how & SIGNED != 0 { "I" } else { "U" }) };
+            return Err(format!("{n} does not fit in {name}, which goes from {low} to {high}"));
+        }
+        if how & BITS == 0 {
+            let all = (n as u64).to_be_bytes();
+            let own = &all[8 - bits as usize / 8..];
+            if how & LITTLE != 0 { out.extend(own.iter().rev()) } else { out.extend(own) }
+            continue;
+        }
+        (open, left) = (open << bits | n as u128, left + bits);
+        while left >= 8 {
+            left -= 8;
+            out.push((open >> left) as u8);
+            open &= (1 << left) - 1;
+        }
+    }
+    Ok(make(&out))
 }

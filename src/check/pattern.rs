@@ -1,7 +1,7 @@
 //! Patterns, and whether the branches of a match cover every value.
 
 use super::*;
-use crate::syntax::{Number, PatternKind};
+use crate::syntax::{Number, PatternKind, Unit};
 
 impl Checker {
     /// Checks a pattern against the type of the value, and introduces its names.
@@ -20,6 +20,34 @@ impl Checker {
             PatternKind::Whole(p, name, loc) => {
                 let inner = self.pattern(p, t);
                 Pattern::Whole(Box::new(inner), self.introduce(name, t.now(), *loc))
+            }
+            PatternKind::Join { is_text, before, part, after } => {
+                let own = basic(if *is_text { Head::Text } else { Head::Bytes });
+                if !fits(t, own) { never(self, &own.to_string()); }
+                let part = Box::new(self.pattern(part, own));
+                Pattern::Join { is_text: *is_text, before: before.unwrap_or(b""), part, after: after.unwrap_or(b"") }
+            }
+            PatternKind::Packed(parts, rest) => {
+                let own = basic(Head::Bytes);
+                if !fits(t, own) { never(self, "Bytes"); }
+                let mut names = vec![];
+                let parts = parts.iter().map(|(p, unit)| {
+                    let (part, stored) = match unit {
+                        None => (self.pattern(p, own), Stored::Bytes(None)),
+                        Some(Unit::Bytes(size)) => {
+                            let length = self.length(size.unwrap(), &names);
+                            (self.pattern(p, own), Stored::Bytes(Some(length)))
+                        }
+                        Some(unit) => {
+                            let (t, stored) = number_in(unit);
+                            if let (PatternKind::Number(n), Stored::Bits(bits)) = (&p.kind, &stored) { self.fits_bits(n, *bits, p.loc) }
+                            (self.pattern(p, t), stored)
+                        }
+                    };
+                    names.push(if let PatternKind::Bind(name) = p.kind { name } else { "" });
+                    (part, stored)
+                }).collect();
+                Pattern::Packed(parts, rest.as_ref().map(|p| Box::new(self.pattern(p, own))))
             }
             PatternKind::Tuple(items) => {
                 let types: Vec<Ty> = items.iter().map(|_| self.fresh()).collect();
@@ -46,6 +74,62 @@ impl Checker {
                 _ => self.shape(p, t, name),
             },
         }
+    }
+
+    /// The size of a part, which can use the names of the parts before it.
+    fn length(&mut self, n: syntax::N, names: &[Str]) -> Length {
+        match &n.kind {
+            Syntax::Name(name) => {
+                let t = self.expr(n, None).ty;
+                if !t.is_silent() && !t.is_whole() { self.report(n.loc, format!("a size is a whole number, and `{name}` is {t}")); }
+                names.iter().position(|x| x == name).map_or(Length::Known(-1), Length::Part)
+            }
+            // No bytes are longer than what fits here.
+            Syntax::Number(n) => Length::Known(n.whole().map_or(i64::MAX, |n| n.min(i64::MAX as i128) as i64)),
+            Syntax::Binary(op, a, b) => Length::Of(op.chars().next().unwrap(), Box::new(self.length(a, names)), Box::new(self.length(b, names))),
+            _ => unreachable!("the parser knows what a size can be"),
+        }
+    }
+
+    fn fits_bits(&mut self, n: &Number, bits: u32, loc: Loc) {
+        if !n.whole().is_some_and(|n| n >= 0 && n >> bits == 0) {
+            let Number::Whole(n) = n else { return };
+            self.report(loc, format!("{n} does not fit in {}", counted(bits as usize, "bit")));
+        }
+    }
+
+    /// `<<1: U8, data: Bytes>>` as a value.
+    pub fn packed(&mut self, parts: &[(syntax::N, Option<Unit>)], rest: Option<syntax::N>, loc: Loc) -> Expr {
+        let own = basic(Head::Bytes);
+        let mut stored = vec![];
+        let mut items: Vec<Expr> = parts.iter().map(|(n, unit)| {
+            let (Some(unit @ (Unit::Number { .. } | Unit::Bits(_))), at) = (unit, n.loc) else {
+                stored.push(Stored::Bytes(None));
+                return self.wanted_as(n, own, "this part");
+            };
+            let (t, how) = number_in(unit);
+            stored.push(how.clone());
+            let e = self.value(n, Some(t));
+            if let Syntax::Number(number) = &n.kind {
+                if let Stored::Bits(bits) = how { self.fits_bits(number, bits, at) }
+                fits(t, e.ty);
+            }
+            let got = e.ty;
+            self.later(move |c| if !got.is_silent() && !got.is_whole() { c.report(at, format!("this part is a whole number, and not {got}")); });
+            e
+        }).collect();
+        if let Some(rest) = rest {
+            stored.push(Stored::Bytes(None));
+            items.push(self.wanted_as(rest, own, "the rest"));
+        }
+        let tuple = Expr { loc, ty: of(Head::Tuple, items.iter().map(|e| e.ty).collect()), kind: Kind::Tuple(items) };
+        Expr { loc, ty: own, kind: Kind::Packed(Box::new(tuple), stored) }
+    }
+
+    fn wanted_as(&mut self, n: syntax::N, want: Ty, what: &str) -> Expr {
+        let e = self.value(n, Some(want));
+        if !fits(want, e.ty) { self.report(n.loc, format!("{what} has to be {want}, got {}", e.ty)); }
+        e
     }
 
     fn built_in_shape(&mut self, p: &syntax::Pattern, t: Ty, name: Str, args: &[syntax::Pattern], by_name: bool) -> Pattern {
@@ -152,6 +236,18 @@ impl Checker {
     }
 }
 
+/// The type of a number in some bytes, and how it is stored.
+fn number_in(unit: &Unit) -> (Ty, Stored) {
+    match unit {
+        Unit::Number { name, little } => {
+            let size = Size::named(name).expect("the parser knows them");
+            (basic(Head::Sized(size)), Stored::Number { bits: size.bits, signed: size.signed, little: *little })
+        }
+        Unit::Bits(bits) => (basic(Head::Int), Stored::Bits(*bits)),
+        Unit::Bytes(_) => unreachable!("no number"),
+    }
+}
+
 /// The types of what stands in a shape of the language itself.
 fn parts_of(name: &str, whole: Ty) -> Vec<Ty> {
     match name {
@@ -190,6 +286,7 @@ fn outside(p: &Pattern) -> Option<Outside> {
     let (key, parts) = match p {
         Pattern::Any | Pattern::Bind(_) => return None,
         Pattern::Whole(p, _) => return outside(p),
+        Pattern::Join { .. } | Pattern::Packed(..) => (shown(p), vec![]),
         Pattern::Number(Number::Whole(n), _) => (n.clone(), vec![]),
         Pattern::Number(Number::Float(x), _) => (if x.fract() == 0.0 { format!("{:.0}", x + 0.0) } else { x.to_string() }, vec![]),
         Pattern::Bytes(b) => (format!("b\"{}\"", b.escape_ascii()), vec![]),
@@ -204,6 +301,24 @@ fn outside(p: &Pattern) -> Option<Outside> {
         },
     };
     Some(Outside { key, parts })
+}
+
+/// Whether known text or bytes around an open part take everything that another pattern takes.
+fn covers(p: &Pattern, other: &Pattern) -> bool {
+    let (p, other) = (without_name(p), without_name(other));
+    let Pattern::Join { before, after, .. } = p else { return false };
+    match other {
+        Pattern::Join { before: b, after: a, .. } => b.starts_with(before) && a.ends_with(after),
+        Pattern::Text(_) | Pattern::Bytes(_) => {
+            let all = if let Pattern::Text(s) = other { s.as_bytes() } else if let Pattern::Bytes(b) = other { *b } else { b"" };
+            all.len() >= before.len() + after.len() && all.starts_with(before) && all.ends_with(after)
+        }
+        _ => false,
+    }
+}
+
+fn without_name(p: &Pattern) -> &Pattern {
+    if let Pattern::Whole(p, _) = p { without_name(p) } else { p }
 }
 
 /// Puts a pattern for one form together again.
@@ -224,18 +339,18 @@ fn inside(f: &Form, mut parts: Vec<Pattern>) -> Pattern {
     }
 }
 
-/// What is left of a row if the first value has this form.
-fn narrowed(row: &[Pattern], key: &str, parts: usize) -> Option<Row> {
+/// What is left of a row if the first value has this form, or fits the pattern `like`.
+fn narrowed(row: &[Pattern], key: &str, parts: usize, like: Option<&Pattern>) -> Option<Row> {
     let own = outside(&row[0]);
-    if own.as_ref().is_some_and(|o| o.key != key) { return None }
+    if own.as_ref().is_some_and(|o| o.key != key) { return like.filter(|like| covers(&row[0], like)).map(|_| row[1..].to_vec()) }
     let mut out = own.map_or(vec![], |o| o.parts);
     out.resize(parts, Pattern::Any);
     out.extend_from_slice(&row[1..]);
     Some(out)
 }
 
-fn narrow(rows: &[Row], key: &str, parts: usize) -> Vec<Row> {
-    rows.iter().filter_map(|r| narrowed(r, key, parts)).collect()
+fn narrow(rows: &[Row], key: &str, parts: usize, like: Option<&Pattern>) -> Vec<Row> {
+    rows.iter().filter_map(|r| narrowed(r, key, parts, like)).collect()
 }
 
 fn open_rows(rows: &[Row]) -> Vec<Row> {
@@ -275,7 +390,7 @@ fn uncovered(rows: &[Row], types: &[Ty], limit: usize) -> Vec<Row> {
         if out.len() >= limit { break }
         let n = f.types.len();
         let inner = [&f.types[..], more].concat();
-        for mut left in uncovered(&narrow(rows, &f.key, n), &inner, limit - out.len()) {
+        for mut left in uncovered(&narrow(rows, &f.key, n, None), &inner, limit - out.len()) {
             let rest = left.split_off(n);
             out.push([vec![inside(&f, left)], rest].concat());
         }
@@ -287,7 +402,7 @@ fn uncovered(rows: &[Row], types: &[Ty], limit: usize) -> Vec<Row> {
 fn is_reachable(rows: &[Row], row: &[Pattern], types: &[Ty]) -> bool {
     let Some((first, more)) = types.split_first() else { return rows.is_empty() };
     let into = |key: &str, types: &[Ty]| {
-        is_reachable(&narrow(rows, key, types.len()), &narrowed(row, key, types.len()).unwrap(), &[types, more].concat())
+        is_reachable(&narrow(rows, key, types.len(), Some(&row[0])), &narrowed(row, key, types.len(), None).unwrap(), &[types, more].concat())
     };
     let own = outside(&row[0]);
     let asked = own.is_some() || rows.iter().any(|r| outside(&r[0]).is_some());
@@ -315,6 +430,15 @@ pub fn shown(p: &Pattern) -> String {
         Pattern::Tuple(_, parts) => format!("({})", shown_all(parts)),
         Pattern::List(items, None) => format!("[{}]", shown_all(items)),
         Pattern::List(items, Some(rest)) => format!("[{} | {}]", shown_all(items), shown(rest)),
+        Pattern::Join { is_text, before, after, .. } => {
+            let known = |b: &[u8]| if *is_text { format!("{:?}", String::from_utf8_lossy(b)) } else { format!("b\"{}\"", b.escape_ascii()) };
+            let known = |b: &[u8]| if b.is_empty() { None } else { Some(known(b)) };
+            [known(before), Some("_".into()), known(after)].into_iter().flatten().collect::<Vec<_>>().join(" + ")
+        }
+        Pattern::Packed(parts, rest) => {
+            let parts: Vec<String> = parts.iter().map(|(p, how)| format!("{}: {how:?}", if let Pattern::Bind(_) = p { "_".into() } else { shown(p) })).collect();
+            format!("<<{}{}>>", parts.join(", "), if rest.is_some() { " | _" } else { "" })
+        }
         Pattern::Shape(s) if s.parts.is_empty() => s.name.into(),
         Pattern::Shape(s) => match s.shape.filter(|shape| !shape.def.is_new()) {
             None => format!("{}({})", s.name, shown_all(&s.parts)),

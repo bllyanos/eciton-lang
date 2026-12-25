@@ -79,6 +79,16 @@ fn number(n: &Number) -> Value {
     }
 }
 
+fn unit(u: &Option<Unit>) -> Value {
+    let (name, size, little) = match u {
+        None => return Value::Null,
+        Some(Unit::Number { name, little }) => (*name, Value::Null, *little),
+        Some(Unit::Bits(n)) => ("Bits", json!({ "int": n.to_string() }), false),
+        Some(Unit::Bytes(size)) => ("Bytes", maybe(size), false),
+    };
+    object(vec![("name", name.into()), ("size", size), ("little", little.into())])
+}
+
 fn patterns(list: &[Pattern]) -> Value {
     all(list, pattern)
 }
@@ -97,6 +107,13 @@ fn pattern(p: &Pattern) -> Value {
         ]),
         PatternKind::List(items, rest) => ("PList", vec![("items", patterns(items)), ("rest", rest.as_ref().map_or(Value::Null, |p| pattern(p)))]),
         PatternKind::Tuple(items) => ("PTuple", vec![("items", patterns(items))]),
+        PatternKind::Join { is_text, before, part, after } => {
+            let known = |b: &Option<&[u8]>| b.map_or(Value::Null, |b| if *is_text { json!(std::str::from_utf8(b).unwrap()) } else { json!({ "bytes": b }) });
+            ("PJoin", vec![("before", known(before)), ("after", known(after)), ("items", json!([pattern(part)]))])
+        }
+        PatternKind::Packed(parts, rest) => ("PBytes", vec![
+            ("items", all(parts, |p| pattern(&p.0))), ("units", all(parts, |p| unit(&p.1))), ("rest", rest.as_ref().map_or(Value::Null, |p| pattern(p))),
+        ]),
         PatternKind::Whole(p, name, _) => ("PWhole", vec![("pattern", pattern(p)), ("name", json!(name))]),
     };
     fields.extend([("type", kind.into()), ("loc", at(p.loc))]);
@@ -176,6 +193,7 @@ fn node(n: N) -> Value {
         Kind::None => ("Null", vec![]),
         Kind::List(items, rest) => ("List", vec![("items", nodes(items)), ("rest", maybe(rest))]),
         Kind::Map(entries) => ("Map", vec![("entries", all(entries, |(k, v)| json!({ "key": node(k), "value": node(v) })))]),
+        Kind::Packed(parts, rest) => ("Packed", vec![("items", all(parts, |p| node(p.0))), ("units", all(parts, |p| unit(&p.1))), ("rest", maybe(rest))]),
         Kind::Tuple(items) => ("Tuple", vec![("items", nodes(items))]),
         Kind::If(cond, then, other) => ("If", vec![("cond", node(cond)), ("then", nodes(then)), ("else", other.as_ref().map_or(Value::Null, |b| nodes(b)))]),
         Kind::Match(subject, list) => ("Match", vec![("subject", node(subject)), ("arms", arms(list))]),

@@ -44,6 +44,7 @@ programs! {
     tuples "programs/tuples.swr" 0
     crypto "programs/crypto.swr" 0
     clib "programs/clib.swr" 0
+    packed "programs/packed.swr" 1
     kv "programs/kv.swr" 0
     jobs "programs/jobs.swr" 0
     control_flow "programs/control_flow.swr" 0

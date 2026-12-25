@@ -1,4 +1,5 @@
 import assert
+import bytes
 import io
 import lists
 import maps
@@ -65,6 +66,19 @@ fn count(list: List[Int], n: Int) Int
 fn count([], n), do: n
 fn count([_ | rest], n), do: count(rest, n + 1)
 
+# What a pattern cuts out is a value of its own.
+fn cut(list: List[Int]) Int
+fn cut([_ | rest]), do: lists.length(rest)
+fn cut([]), do: 0
+
+fn path(line: String) Int
+fn path("GET " + path + "!"), do: strings.length(path)
+fn path(_), do: 0
+
+fn unpack(data: Bytes) Int
+fn unpack(<<size: U8, one: Bytes(size) | rest>>), do: bytes.length(one) + bytes.length(rest)
+fn unpack(_), do: 0
+
 fn main() do
   store = stores("s")
   spawn Store() as store
@@ -86,6 +100,9 @@ fn main() do
       end
       assert.is_true(lists.length(value) == 1)
     end
+  end
+  for i in 1..1000000 do
+    assert.is_true(cut([i, i]) + path("GET /a!") + unpack(b"\x01abc") == 6)
   end
   big = lists.map(1..100000, x -> [x, x])
   assert.is_true(lists.length(big) == 100000)

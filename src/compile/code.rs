@@ -4,7 +4,10 @@
 //! its place.
 
 use super::tree::{self, Arm, Expr, Function, Message, Op, Pattern, Program};
+use super::lower::how_stored;
+use crate::check::{Length, Stored};
 use crate::rt::actors::{self, Entry, Handler, Spec, Super};
+use crate::rt::bytes::Around;
 use crate::rt::heap::{self, Kind, FOREVER};
 use crate::rt::values::{self, base, shapes, ty, Form};
 use crate::rt::{bytes, decimal, library, list, text};
@@ -312,11 +315,22 @@ struct Val {
     owned: bool,
 }
 
-/// A name in a pattern, and the value it gets: all of it, or a list without its first items.
+/// A name in a pattern, and the value it gets.
 struct Named {
     name: usize,
     value: Value,
-    start: usize,
+    part: Taken,
+}
+
+/// Which part of a value a name stands for. It is only made once the whole pattern fits.
+enum Taken {
+    All,
+    /// A list without its first items.
+    After(usize),
+    /// What stands between known text or bytes.
+    Between(&'static Around),
+    /// Bytes from one place up to another.
+    Bytes(Value, Value),
 }
 
 struct Loop {
@@ -1132,7 +1146,7 @@ impl Builder<'_, '_, '_> {
     fn fits(&mut self, p: &Pattern, v: Value, t: usize, other: Block, names: &mut Vec<Named>) {
         match p {
             Pattern::Any => {}
-            Pattern::Bind(name) => names.push(Named { name: *name, value: v, start: 0 }),
+            Pattern::Bind(name) => names.push(Named { name: *name, value: v, part: Taken::All }),
             Pattern::Same(e) => {
                 let want = self.expr(e, false).v;
                 let same = self.same(v, want, e.ty);
@@ -1192,28 +1206,123 @@ impl Builder<'_, '_, '_> {
                     let part = self.item(v, i);
                     self.fits(p, part, item_of(t), other, names);
                 }
-                names.extend(tails.into_iter().map(|(name, start)| Named { name, value: v, start }));
+                names.extend(tails.into_iter().map(|(name, start)| Named { name, value: v, part: if start == 0 { Taken::All } else { Taken::After(start) } }));
             }
             Pattern::Whole(p, name) => {
                 self.fits(p, v, t, other, names);
-                names.push(Named { name: *name, value: v, start: 0 });
+                names.push(Named { name: *name, value: v, part: Taken::All });
             }
+            Pattern::Join(around, part) => {
+                let how = self.int(*around as *const Around as i64);
+                let same = self.rt("bytes::is_around", &[v, how]);
+                self.only_if(same, other);
+                if let Pattern::Bind(name) = **part { names.push(Named { name, value: v, part: Taken::Between(around) }) }
+            }
+            Pattern::Packed(parts, rest) => self.unpack(parts, rest.as_deref(), v, other, names),
         }
+    }
+
+    /// Goes through bytes part by part.
+    fn unpack(&mut self, parts: &[(Pattern, usize, Stored)], rest: Option<&Pattern>, v: Value, other: Block, names: &mut Vec<Named>) {
+        let mut at = self.int(0);
+        let mut found: Vec<Option<Value>> = vec![]; // the numbers, which can say how long others are
+        let mut bit = 0; // how far in a row of bits is
+        for (i, (p, t, how)) in parts.iter().enumerate() {
+            let mut number = None;
+            match how {
+                Stored::Bytes(length) => {
+                    let end = match (length, p) {
+                        (Some(length), _) => {
+                            let n = self.length(length, &found, parts);
+                            self.rt("bytes::skip", &[v, at, n])
+                        }
+                        (None, Pattern::Same(e)) => {
+                            let want = self.expr(e, false).v;
+                            self.rt("bytes::is_at", &[v, at, want])
+                        }
+                        _ => unreachable!("only known bytes have no length"),
+                    };
+                    self.is_there(end, other);
+                    if let Pattern::Bind(name) = p { names.push(Named { name: *name, value: v, part: Taken::Bytes(at, end) }) }
+                    at = end;
+                }
+                Stored::Bits(n) => {
+                    if bit == 0 {
+                        // They fill whole bytes together.
+                        let all: u32 = parts[i..].iter().map_while(|p| if let Stored::Bits(n) = p.2 { Some(n) } else { None }).sum();
+                        let all = self.int(all as i64 / 8);
+                        let end = self.rt("bytes::skip", &[v, at, all]);
+                        self.is_there(end, other);
+                    }
+                    let (from, how) = (self.int(bit), self.int(how_stored(how)));
+                    number = Some(self.rt("bytes::number", &[v, at, from, how]));
+                    bit += *n as i64;
+                    if !matches!(parts.get(i + 1), Some((_, _, Stored::Bits(_)))) {
+                        at = self.b.ins().iadd_imm_s(at, bit / 8);
+                        bit = 0;
+                    }
+                }
+                Stored::Number { bits, .. } => {
+                    let size = self.int(*bits as i64 / 8);
+                    let end = self.rt("bytes::skip", &[v, at, size]);
+                    self.is_there(end, other);
+                    let (from, how) = (self.int(0), self.int(how_stored(how)));
+                    number = Some(self.rt("bytes::number", &[v, at, from, how]));
+                    at = end;
+                }
+            }
+            if let Some(n) = number { self.fits(p, n, *t, other, names) }
+            found.push(number);
+        }
+        let end = self.load(v, bytes::LEN);
+        match rest {
+            None => {
+                let same = self.b.ins().icmp(IntCC::Equal, at, end);
+                self.only_if(same, other);
+            }
+            Some(Pattern::Bind(name)) => names.push(Named { name: *name, value: v, part: Taken::Bytes(at, end) }),
+            Some(_) => {}
+        }
+    }
+
+    /// Goes to another block if a part does not end in the bytes.
+    fn is_there(&mut self, end: Value, other: Block) {
+        let is = self.b.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, end, 0);
+        self.only_if(is, other);
+    }
+
+    fn length(&mut self, l: &Length, found: &[Option<Value>], parts: &[(Pattern, usize, Stored)]) -> Value {
+        let (op, a, b) = match l {
+            Length::Known(n) => return self.int(*n),
+            Length::Part(i) => {
+                let n = found[*i].expect("a number");
+                if !matches!(parts[*i].2, Stored::Number { bits: 64, signed: false, .. }) { return n }
+                ('u', n, self.int(0))
+            }
+            Length::Of(op, a, b) => (*op, self.length(a, found, parts), self.length(b, found, parts)),
+        };
+        let op = self.int(op as i64);
+        self.rt("bytes::length", &[op, a, b])
     }
 
     /// Gives the names of a pattern their values, once all of it fits.
     fn name(&mut self, names: Vec<Named>) {
-        for Named { name, value, start } in names {
-            let value = if start == 0 { value } else {
-                let n = self.int(start as i64);
-                let rest = self.rt("list::rest", &[value, n]);
-                // Names hold their values once more, and this one is new.
-                let one = self.int(0);
-                self.b.ins().store(trusted(), one, rest, COUNT);
-                rest
+        for Named { name, value, part } in names {
+            let new = match part {
+                Taken::All => None,
+                Taken::After(start) => {
+                    let n = self.int(start as i64);
+                    Some(self.rt("list::rest", &[value, n]))
+                }
+                Taken::Between(around) => {
+                    let how = self.int(around as *const Around as i64);
+                    Some(self.rt("bytes::between", &[value, how]))
+                }
+                Taken::Bytes(from, to) => Some(self.rt("bytes::part", &[value, from, to])),
             };
-            self.keep(value, self.f.vars[name]);
-            self.define(name, value);
+            // A name holds its value once more, and a new one belongs to it already.
+            if new.is_none() { self.keep(value, self.f.vars[name]) }
+            self.define(name, new.unwrap_or(value));
         }
     }
 

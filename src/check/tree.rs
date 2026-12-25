@@ -259,6 +259,8 @@ pub enum Kind {
     List(Vec<Expr>, Option<Part>),
     Map(Vec<(Expr, Expr)>),
     Tuple(Vec<Expr>),
+    /// Bytes made of the values in a tuple.
+    Packed(Part, Vec<Stored>),
     Template(Vec<Expr>),
     /// The operands have one type, or are an Int and a Float that are compared.
     Binary(Str, Part, Part),
@@ -321,6 +323,28 @@ pub enum Pattern {
     Tuple(Ty, Vec<Pattern>),
     List(Vec<Pattern>, Option<Box<Pattern>>),
     Whole(Box<Pattern>, Ref<Var>),
+    /// Known text or bytes around one part.
+    Join { is_text: bool, before: &'static [u8], part: Box<Pattern>, after: &'static [u8] },
+    /// Bytes, part by part. What is nowhere in here stands in the last pattern, or cannot be there.
+    Packed(Vec<(Pattern, Stored)>, Option<Box<Pattern>>),
+}
+
+/// How a part of some bytes is stored.
+#[derive(Clone, Debug)]
+pub enum Stored {
+    Number { bits: u32, signed: bool, little: bool },
+    Bits(u32),
+    /// Where they are made, all of them go in.
+    Bytes(Option<Length>),
+}
+
+/// How many bytes a part has.
+#[derive(Clone, Debug)]
+pub enum Length {
+    Known(i64),
+    /// What the part at this place says.
+    Part(usize),
+    Of(char, Box<Length>, Box<Length>),
 }
 
 /// A declared shape, or Some, None, Ok, Err or Down. Parts are empty or complete.

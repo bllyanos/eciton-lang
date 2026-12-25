@@ -38,6 +38,7 @@ impl Checker {
                 }).collect();
                 Expr { loc, ty: of(Head::Tuple, items.iter().map(|e| e.ty).collect()), kind: Kind::Tuple(items) }
             }
+            Syntax::Packed(parts, rest) => self.packed(parts, *rest, loc),
             Syntax::If(_, _, other) => self.if_else(n, other.is_some(), want),
             Syntax::Match(..) => self.match_on(n, true, want),
             Syntax::Receive(..) => self.receive(n, want),

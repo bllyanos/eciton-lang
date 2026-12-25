@@ -1,0 +1,88 @@
+# Texts and bytes that are taken apart in patterns, and bytes that are put together.
+
+import bytes
+import io
+import lists
+import math
+import strings
+
+type Frame =
+  | Text(text: String)
+  | Ping(id: Int)
+  | Bad(why: String)
+
+fn route(line: String) String
+fn route("GET /users/" + id + ".json"), do: "user #{id}"
+fn route("GET " + path as line), do: "page #{path} of #{line}"
+fn route(path + " HTTP/1.0"), do: "old #{path}"
+fn route("a" + "b" + rest), do: "ab then #{rest}"
+fn route(_), do: "nothing"
+
+fn kind(file: Bytes) String
+fn kind(b"\x89PNG" + _), do: "png"
+fn kind(b"GIF8" + rest + b";"), do: "gif with #{bytes.length(rest)}"
+fn kind(_), do: "unknown"
+
+# Four bits, twelve bits, and then as many bytes as they say.
+fn frame(data: Bytes) Frame
+fn frame(<<1: Bits(4), size: Bits(12), text: Bytes(size)>>) do
+  match strings.from_bytes(text) do
+    Ok(text) -> Text(text)
+    Err(_) -> Bad("no text")
+  end
+end
+
+fn frame(<<2: Bits(4), _: Bits(4), id: Little(U32)>>), do: Ping(math.to_int(id))
+fn frame(<<_: U8 | rest>>), do: Bad("#{bytes.length(rest)} more")
+fn frame(_), do: Bad("nothing at all")
+
+fn numbers(data: Bytes) String
+fn numbers(<<a: I8, b: I16, c: Little(I16), d: U64, e: I64>>), do: "#{a} #{b} #{c} #{d} #{e}"
+fn numbers(<<n: U8, first: Bytes(n * 2 - 1), b"--", last: Bytes(n + 1)>>), do: "#{first} #{last}"
+fn numbers(<<n: U64 | rest>>), do: "#{n} before #{rest}"
+fn numbers(_), do: "no fit"
+
+# A row of parts, each with its size in front.
+fn parts(data: Bytes, found: List[Bytes]) List[Bytes]
+fn parts(<<size: U8, one: Bytes(size) | rest>>, found), do: parts(rest, lists.append(found, one))
+fn parts(_, found), do: found
+
+# A size that nothing can have fits nothing, and is no crash.
+fn odd(data: Bytes) Bool
+fn odd(<<n: U64, _: Bytes(n * n) | _>>), do: true
+fn odd(<<n: U8, _: Bytes(n - 9) | _>>), do: true
+fn odd(_), do: false
+
+fn main() do
+  for line in ["GET /users/7.json", "GET /users/.json", "GET /é", "GET ", "x HTTP/1.0", "abc", "ab", "a", ""] do
+    io.print(route(line))
+  end
+  io.print(kind(b"\x89PNG\r\n"), kind(b"GIF89a;"), kind(b"GIF8"), kind(b""))
+
+  text = "héllo"
+  data = strings.bytes(text)
+  io.inspect(frame(<<1: Bits(4), bytes.length(data): Bits(12), data: Bytes>>))
+  io.inspect(frame(<<0x25: U8, 70_000: Little(U32)>>))
+  io.inspect(frame(b"\x10\x05abc"))
+  io.inspect(frame(b""))
+
+  io.print(numbers(<<-1: I8, -2: I16, -3: Little(I16), 18_446_744_073_709_551_615: U64, -9_223_372_036_854_775_808: I64>>))
+  io.print(numbers(b"\x02abc--xyz"), numbers(b"\x02abc--xy"))
+  io.print(numbers(<<
+    258: U64
+      | b"end"
+  >>))
+  io.print(parts(b"\x01a\x00\x03bcd\x09z", []))
+  io.print(odd(b"\xff\xff\xff\xff\xff\xff\xff\xff\x00"), odd(b"\x09"), odd(b"\x08"))
+  io.print(<<1: Bits(1), 0: Bits(6), 3: Bits(2), 5: Bits(7), 9: Little(U16)>>)
+
+  # In a list, with the rest of it.
+  match [b"a1", b"b2"] do
+    [b"a" + n, <<_: U8 | m>>] -> io.print(n, m)
+    _ -> io.print("no")
+  end
+
+  size = 300
+  io.print(<<size: U16>>)
+  io.print(<<size: U8>>)
+end

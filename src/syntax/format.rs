@@ -87,7 +87,12 @@ fn lines_of(code: Str) -> Res<Vec<Line>> {
         }
         let Some(t) = t else { break };
         if is_new { out.push(Line { tokens: vec![], comment: "", gap, was: between.last().unwrap().chars().count() }) }
-        out.last_mut().unwrap().tokens.push(*t);
+        // `<<` and `>>` are brackets of their own.
+        let list = &mut out.last_mut().unwrap().tokens;
+        match list.last_mut() {
+            Some(last) if t.is_one(&["<", ">"]) && last.is(t.value) && between.len() == 1 && between[0].is_empty() => last.value = if t.is("<") { "<<" } else { ">>" },
+            _ => list.push(*t),
+        }
         (is_new, gap) = (false, false);
         from = to + t.value.len();
     }
@@ -171,7 +176,7 @@ fn write(lines: &[Line]) -> String {
                     if !has_opened { open.pop(); }
                 }
                 let is_block = t.kind == Kind::Keyword && t.value == "do" && !next.is_some_and(|n| n.is(":"));
-                if is_block || t.is_one(&["(", "[", "{"]) {
+                if is_block || t.is_one(&["(", "[", "{", "<<"]) {
                     let o = open.last().unwrap();
                     let outer = if is_block && !(o.is_fresh && !o.is_block) { o.at } else { indent };
                     open.push(Open { is_block, inner: outer + STEP, outer, at: outer + STEP, is_fresh: true });
@@ -201,7 +206,7 @@ fn put(out: &mut String, spaces: usize, text: &str) {
 /// Whether a block or a bracket ends here. After `else` the next block begins at once.
 fn closes(t: &Token) -> bool {
     match t.kind {
-        Kind::Sign => t.is_one(&[")", "]", "}"]),
+        Kind::Sign => t.is_one(&[")", "]", "}", ">>"]),
         Kind::Keyword => t.is_one(&["end", "elsif", "else"]),
         _ => false,
     }
@@ -212,14 +217,14 @@ fn ends_value(kind: Kind, value: &str) -> bool {
     match kind {
         Kind::Name | Kind::Type | Kind::Number | Kind::Text | Kind::Bytes => true,
         Kind::Keyword => ["self", "None", "true", "false", "end"].contains(&value),
-        Kind::Sign => [")", "]", "}", "?"].contains(&value),
+        Kind::Sign => [")", "]", "}", "?", ">>"].contains(&value),
         Kind::NewLine | Kind::End => false,
     }
 }
 
 fn has_space(last: Token, is_unary: bool, t: &Token) -> bool {
     let is_name = last.is_name() || last.is_one(&["self", "?", "]"]);
-    if t.is_one(&[",", ";", ")", "]", "}", ".", "?.", "?", ":"]) || last.is_one(&["(", "[", "{", ".", "?.", "..", "@"]) { return false }
+    if t.is_one(&[",", ";", ")", "]", "}", ">>", ".", "?.", "?", ":"]) || last.is_one(&["(", "[", "{", "<<", ".", "?.", "..", "@"]) { return false }
     if last.is("-") && is_unary { return false }
     match t.value {
         _ if matches!(t.kind, Kind::Text | Kind::Bytes) => true,

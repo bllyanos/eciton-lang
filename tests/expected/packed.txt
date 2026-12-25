@@ -1,0 +1,25 @@
+user 7
+user 
+page /é of GET /é
+page  of GET 
+old x
+ab then c
+ab then 
+nothing
+nothing
+png gif with 2 unknown unknown
+Text(text: "héllo")
+Ping(id: 70000)
+Bad(why: "4 more")
+Bad(why: "nothing at all")
+-1 -2 -3 18446744073709551615 -9223372036854775808
+b"abc" b"xyz" 171526438916028537 before b""
+258 before b"end"
+[b"a", b"", b"bcd"]
+false true false
+b"\x81\x85\t\x00"
+b"1" b"2"
+b"\x01,"
+--- errors
+main crashed: 300 does not fit in U8, which goes from 0 to 255
+  at packed.swr:87

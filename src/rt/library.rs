@@ -892,6 +892,12 @@ library! {
         system::random_int(from, to)
     }
     "random_float" (_, _, _, _, _) { of_float(system::random_float()) }
+    "bytes_pack" (parts, how, _, _, t) {
+        let how = unsafe { &*(how as *const Vec<i64>) };
+        let no_sign = |t: usize| matches!(ty(base(t)).form, Form::Sized { signed: false, .. });
+        let values = shapes(t as usize)[0].fields.iter().enumerate().map(|(i, f)| (word(parts, i), no_sign(f.1)));
+        bytes::pack(values, how).unwrap_or_else(|why| crash(why))
+    }
     "random_bytes" (n, _, _, _, _) {
         if !(0..=1 << 30).contains(&n) { crash(format!("cannot make {n} bytes")) }
         bytes::make(&system::random_bytes(n as usize))
@@ -909,7 +915,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         turn, 0; grow, 3; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
         values::destroy, 1; values::unique, 1; make, 3; equals, 3; compares, 3; compares_mixed, 2;
         bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
-        text::concat, 2; bytes::concat, 2; template, 3; print, 3;
+        text::concat, 2; bytes::concat, 2; bytes::is_around, 2; bytes::between, 2; bytes::part, 3; bytes::skip, 3; bytes::is_at, 3; bytes::length, 3; bytes::number, 4; template, 3; print, 3;
         list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
         new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;

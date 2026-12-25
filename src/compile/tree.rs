@@ -1,6 +1,8 @@
 //! The tree that machine code is made of, and where each name is read for the last
 //! time.
 
+use crate::check::Stored;
+use crate::rt::bytes::Around;
 use crate::rt::values::Form;
 use crate::syntax::Str;
 
@@ -134,6 +136,8 @@ pub enum Pattern {
     Shape(usize, usize, Vec<Pattern>),
     Items(Vec<Pattern>, Option<Box<Pattern>>),
     Whole(Box<Pattern>, usize),
+    Join(&'static Around, Box<Pattern>),
+    Packed(Vec<(Pattern, usize, Stored)>, Option<Box<Pattern>>), // with the type of each part
 }
 
 pub struct Function {
@@ -186,6 +190,11 @@ fn names(p: &Pattern, out: &mut Vec<usize>) {
         Pattern::Shape(_, _, parts) => parts.iter().for_each(|p| names(p, out)),
         Pattern::Items(parts, rest) => {
             parts.iter().for_each(|p| names(p, out));
+            if let Some(r) = rest { names(r, out) }
+        }
+        Pattern::Join(_, p) => names(p, out),
+        Pattern::Packed(parts, rest) => {
+            parts.iter().for_each(|p| names(&p.0, out));
             if let Some(r) = rest { names(r, out) }
         }
         Pattern::Whole(p, v) => {

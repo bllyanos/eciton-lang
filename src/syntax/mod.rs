@@ -38,7 +38,7 @@ pub struct Loc {
 
 impl Loc {
     /// The place behind some text that starts here.
-    fn after(mut self, text: &str) -> Loc {
+    pub fn after(mut self, text: &str) -> Loc {
         for c in text.chars() {
             if c == '\n' {
                 self = Loc { line: self.line + 1, col: 1 };

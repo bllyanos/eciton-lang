@@ -3,7 +3,8 @@
 //! a lambda says what it takes along from outside.
 
 use super::tree::{self, Actor, Expr, Function, Handler, Op, Program, Super};
-use crate::check::{self, basic, of, Block, Func, Head, Kind, Message, Over, Ref, Start, State, Ty, TypeParam, Var};
+use crate::check::{self, basic, of, Block, Func, Head, Kind, Message, Over, Ref, Size, Start, State, Stored, Ty, TypeParam, Var};
+use crate::rt::bytes::{self, Around};
 use crate::rt::rules::{Limit, Rule};
 use crate::rt::values::{Form, Names, Shape};
 use crate::syntax::{self, Number, Restart, Str};
@@ -814,6 +815,11 @@ impl Lowerer {
             Kind::List(items, rest) => Op::List(self.all(items), self.maybe(rest)),
             Kind::Map(entries) => Op::Map(entries.iter().map(|(k, v)| (self.expr(k), self.expr(v))).collect()),
             Kind::Tuple(items) => Op::Make(0, self.all(items).into_iter().enumerate().collect()),
+            Kind::Packed(tuple, stored) => {
+                let how: &'static Vec<i64> = Box::leak(Box::new(stored.iter().map(how_stored).collect()));
+                let how = Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(how as *const Vec<i64> as i64), line };
+                Op::Runtime("bytes_pack", vec![*self.part(tuple), how])
+            }
             Kind::Template(parts) => Op::Runtime("template", self.all(parts)),
             Kind::Binary(op, a, b) => Op::Binary(op, self.part(a), self.part(b)),
             Kind::Unary("-", value) => Op::Negative(self.part(value)),
@@ -956,6 +962,21 @@ impl Lowerer {
             P::Bytes(b) => literal(self.ty(basic(Head::Bytes)), Op::Bytes(b)),
             P::Text(s) => literal(self.ty(basic(Head::Text)), Op::Text(s)),
             P::Bool(b) => literal(self.ty(basic(Head::Bool)), Op::Int(*b as i64)),
+            P::Join { is_text, before, part, after } => {
+                let around = Box::leak(Box::new(Around { is_text: *is_text, before, after }));
+                tree::Pattern::Join(around, Box::new(self.pattern(part)))
+            }
+            P::Packed(parts, rest) => {
+                let parts = parts.iter().map(|(p, how)| {
+                    let t = match how {
+                        Stored::Bytes(_) => basic(Head::Bytes),
+                        Stored::Bits(_) => basic(Head::Int),
+                        Stored::Number { bits, signed, .. } => basic(Head::Sized(Size { bits: *bits, signed: *signed })),
+                    };
+                    (self.pattern(p), self.ty(t), how.clone())
+                }).collect();
+                tree::Pattern::Packed(parts, rest.as_ref().map(|r| Box::new(self.pattern(r))))
+            }
             P::Tuple(t, parts) => tree::Pattern::Shape(self.ty(t), 0, all(self, parts)),
             P::List(items, rest) => {
                 let items = all(self, items);
@@ -1021,4 +1042,14 @@ fn is_huge(t: Ty) -> bool {
 /// Any function: they all have one form.
 fn of_function() -> Ty {
     basic(Head::Function)
+}
+
+/// How a part of some bytes is stored, as `bytes::pack` and `bytes::number` read it: how many
+/// bits, then whether they are only bits, have a sign, and begin with the lowest byte.
+pub fn how_stored(how: &Stored) -> i64 {
+    match how {
+        Stored::Bytes(_) => 0,
+        Stored::Bits(n) => *n as i64 | bytes::BITS,
+        Stored::Number { bits, signed, little } => *bits as i64 | if *signed { bytes::SIGNED } else { 0 } | if *little { bytes::LITTLE } else { 0 },
+    }
 }

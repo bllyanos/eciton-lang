@@ -153,7 +153,8 @@ fn read(code: Str, mut at: Loc, mut on_comment: impl FnMut(Loc, Str)) -> Res<Vec
                 Kind::Name
             };
             (kind, len)
-        } else if let Some(sign) = LONG_SIGNS.iter().find(|s| rest.starts_with(**s)) {
+        } else if let Some(sign) = LONG_SIGNS.iter().find(|s| rest.starts_with(**s)).filter(|_| c != '<' || !code[..i].ends_with('<')) {
+            // `<<-1: I8>>` holds a number, and no arrow.
             (Kind::Sign, sign.len())
         } else if SIGNS.contains(c) {
             (Kind::Sign, 1)

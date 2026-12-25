@@ -70,15 +70,14 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Module `jobs`: work that does not get lost, with retries and jobs that repeat. Written in swarm on top of `sqlite`
 - [x] Module `clib`: programs for the command line with several commands, on top of `args`
 - [x] `swarm build`: a program as a file of its own, which is swarm with the sources behind it (`src/bundle.rs`). It still compiles at the start (0.1 s): machine code in the file would need relocations for every type and constant, and saves only that
+- [x] Texts and bytes taken apart in patterns: `"GET " + path`, `<<size: U16, data: Bytes(size) | rest>>`, and the same form makes bytes. The same trees as PL Studio for 340 small programs, right and wrong ones
 
-142 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+143 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
 
-- [ ] Texts taken apart in patterns: `"GET " + path`. In PL Studio, not here yet
-- [ ] Bytes taken apart and made by how they are stored: `<<size: U16, data: Bytes(size) | rest>>`. In PL Studio, not here yet
 - [ ] HTTP bodies in pieces: while they are read, and while they are made. Server-sent events need it
 - [ ] TLS for the HTTP server and `tcp`, with the crate `rustls` that the client already uses
 - [ ] HTTP/2 (RFC 9113)
@@ -87,7 +86,7 @@ To choose from:
 - [ ] The HTTP client keeps connections for the next request, and reads and sends bodies in pieces
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rules of a program's own for `validations`, and between fields. A pattern for texts needs regular expressions, which do not exist yet
-- [ ] `validations`, `reflection`, `args` and `sqlite` in the simulator of PL Studio
+- [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
 - [ ] More for `crypto`: signatures with two keys, like Ed25519, and Argon2 for passwords, which `ring` does not have
 - [ ] `kv.watch`: changes of keys as messages to an actor
 - [ ] Time zones other than UTC

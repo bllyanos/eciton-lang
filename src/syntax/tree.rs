@@ -80,6 +80,8 @@ pub enum Kind {
     Binary(Str, N, N),
     Unary(Str, N),
     Range(N, N),
+    /// `<<size: U16, data: Bytes>>`
+    Packed(Vec<(N, Option<Unit>)>, Option<N>),
     Pipe(N, N),
     Ask { target: N, message: N, limit: Option<N> },
     Spawn { value: N, address: Option<N>, under: Option<N> },
@@ -315,6 +317,19 @@ pub enum PatternKind {
     Tuple(Vec<Pattern>),
     /// `Circle(radius:) as shape`: a name for the whole value next to what is in it.
     Whole(Box<Pattern>, Str, Loc),
+    /// `"GET " + path + " HTTP"`: a text or bytes with one part that is open.
+    Join { is_text: bool, before: Option<&'static [u8]>, part: Box<Pattern>, after: Option<&'static [u8]> },
+    /// `<<size: U16, data: Bytes(size) | rest>>`
+    Packed(Vec<(Pattern, Option<Unit>)>, Option<Box<Pattern>>),
+}
+
+/// How a part of some bytes is stored.
+#[derive(Clone)]
+pub enum Unit {
+    Number { name: Str, little: bool },
+    Bits(u32),
+    /// How many there are is only said where they are taken apart.
+    Bytes(Option<N>),
 }
 
 impl Pattern {
@@ -324,6 +339,8 @@ impl Pattern {
             PatternKind::Tuple(items) => items.iter().collect(),
             PatternKind::List(items, rest) => items.iter().chain(rest.as_deref()).collect(),
             PatternKind::Whole(p, ..) => vec![p],
+            PatternKind::Join { part, .. } => vec![part],
+            PatternKind::Packed(parts, rest) => parts.iter().map(|p| &p.0).chain(rest.as_deref()).collect(),
             _ => vec![],
         }
     }

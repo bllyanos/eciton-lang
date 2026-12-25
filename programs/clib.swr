@@ -1,0 +1,59 @@
+# A program for the command line with several commands.
+
+import args
+import clib
+import io
+import lists
+
+## Writes a note
+## down.
+struct Add do
+  ## What to write.
+  @args.Positional
+  text: String
+  ## Words to find it by.
+  @args.Short("t")
+  tags: List[String]
+end
+
+struct Remove do
+  @args.Positional
+  id: Int
+end
+
+fn add(options: Add) Result[Void, String] do
+  io.print("added", options)
+  Ok()
+end
+
+fn remove(options: Remove) Result[Void, String], do: Err("there is no note #{options.id}")
+
+fn list() Result[Void, String] do
+  io.print("no notes")
+  Ok()
+end
+
+fn main() do
+  commands = [clib.command("add", Add, add), clib.command("remove", Remove, remove), clib.simple("list", "Shows all notes.", list)]
+  for words in [
+    ["add", "buy tea", "-t", "home"],
+    ["list"],
+    ["remove", "7"],
+    ["remove", "x"],
+    ["remove"],
+    ["list", "x"],
+    ["lsit"],
+    ["add", "--help"],
+    ["help", "list"],
+    ["--help"],
+    [],
+  ] do
+    io.print(">", lists.join(words, " "))
+    match clib.start("notes", "Keeps notes.", commands, words) do
+      Ok() -> io.print("0")
+      Err(Asked(text)) -> io.print(text)
+      Err(Misused(problem)) -> io.print("2:", problem)
+      Err(Failed(reason)) -> io.print("1:", reason)
+    end
+  end
+end

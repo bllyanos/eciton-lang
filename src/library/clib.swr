@@ -1,0 +1,111 @@
+# Programs for the command line that have several commands, like `git add` and `git log`.
+#
+#   ## Writes a note down.
+#   struct Add do
+#     ## What to write.
+#     @args.Positional
+#     text: String
+#     @args.Short("t")
+#     tags: List[String]
+#   end
+#
+#   fn main() do
+#     clib.run("notes", "Keeps notes in a file.", [
+#       clib.command("add", Add, add),
+#       clib.simple("list", "Shows all notes.", list),
+#     ])
+#   end
+#
+#   fn add(options: Add) Result[Void, String] ...
+#
+# Each command has a struct for its options, as in `args`. `notes --help` shows the commands, and
+# `notes add --help` what one of them takes.
+
+import args
+import io
+import lists
+import math
+import reflection
+import results
+import strings
+import system
+
+## One command, made by `clib.command` or `clib.simple`.
+pub struct Command do
+  name: String
+  about: String
+  start: fn(String, List[String]) Result[Void, End]
+end
+
+## Why a program ends early: somebody asked for help, the words make no sense, or the command
+## did not work.
+pub type End =
+  | Asked(help: String)
+  | Misused(problem: String)
+  | Failed(reason: String)
+
+## A command with options, which are a struct. The comment of the struct says what it does.
+pub fn command[A](name: String, of: Type[A], run: fn(A) Result[Void, String]) Command do
+  Command(name:, about: strings.replace(reflection.docs(of), "\n", " "), start: (program, words) -> do
+    match args.parse(of, words) do
+      Ok(options) -> run(options) |> results.map_err(reason -> Failed(reason))
+      Err(Help(text)) -> Err(Asked(strings.replace(text, "Usage:", "Usage: #{program} #{name}")))
+      Err(Wrong(problem)) -> Err(Misused("#{problem}\nTry #{program} #{name} --help"))
+    end
+  end)
+end
+
+## A command that takes no options.
+pub fn simple(name: String, about: String, run: fn() Result[Void, String]) Command do
+  Command(name:, about:, start: (program, words) -> do
+    match words do
+      [] -> run() |> results.map_err(reason -> Failed(reason))
+      ["--help"] -> Err(Asked("#{about}\n\nUsage: #{program} #{name}"))
+      ["-h"] -> Err(Asked("#{about}\n\nUsage: #{program} #{name}"))
+      [word | _] -> Err(Misused("nothing takes `#{word}`\nTry #{program} #{name} --help"))
+    end
+  end)
+end
+
+## Does what the command line says. The program ends with 0 if that worked, with 1 if not, and
+## with 2 if the words make no sense.
+pub fn run(program: String, about: String, commands: List[Command]) do
+  match start(program, about, commands, system.args()) do
+    Ok() -> None
+    Err(Asked(text)) -> leave(text, 0)
+    Err(Misused(problem)) -> leave(problem, 2)
+    Err(Failed(reason)) -> leave(reason, 1)
+  end
+end
+
+## The same for words from anywhere, for example in a test.
+pub fn start(program: String, about: String, commands: List[Command], words: List[String]) Result[Void, End] do
+  match words do
+    [] -> Err(Misused(help(program, about, commands)))
+    ["help", name] -> start(program, about, commands, [name, "--help"])
+    [word | _] when word == "help" or word == "--help" or word == "-h" -> Err(Asked(help(program, about, commands)))
+    [name | rest] -> match lists.filter(commands, one -> one.name == name) do
+      [found | _] -> do
+        begin = found.start
+        begin(program, rest)
+      end
+      [] -> Err(Misused("there is no command #{name}\nTry #{program} --help"))
+    end
+  end
+end
+
+## What `--help` shows.
+pub fn help(program: String, about: String, commands: List[Command]) String do
+  width = lists.reduce(commands, 0, (most, one) -> math.max(most, strings.length(one.name)))
+  rows = lists.map(commands, one -> "  #{pad(one.name, width)}  #{one.about}")
+  lists.join([about, "", "Usage: #{program} <command>", ""] + rows + ["", "Try #{program} <command> --help"], "\n")
+end
+
+fn pad(text: String, width: Int) String do
+  if strings.length(text) < width do pad(text + " ", width) else text end
+end
+
+fn leave(text: String, code: Int) Option[Void] do
+  io.print(text)
+  system.exit(code)
+end

@@ -68,8 +68,9 @@ Several threads work too, but have not been tried on several real cores yet (see
 - [x] Module `crypto`, with the crate `ring`: hashes, HMAC, passwords, tokens, and `seal` with `open` (`src/rt/crypto.rs`)
 - [x] Module `kv`: typed values under ordered keys, on top of `sqlite`. Written in swarm, only the keys as bytes are in `src/rt/key.rs`
 - [x] Module `jobs`: work that does not get lost, with retries and jobs that repeat. Written in swarm on top of `sqlite`
+- [x] Module `clib`: programs for the command line with several commands, on top of `args`
 
-142 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+141 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -85,7 +86,6 @@ To choose from:
 - [ ] The HTTP client keeps connections for the next request, and reads and sends bodies in pieces
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rules of a program's own for `validations`, and between fields. A pattern for texts needs regular expressions, which do not exist yet
-- [ ] Module `clib` (maybe called so): whole programs for the command line, with commands, on top of `args` and `reflection`
 - [ ] `validations`, `reflection`, `args` and `sqlite` in the simulator of PL Studio
 - [ ] More for `crypto`: signatures with two keys, like Ed25519, and Argon2 for passwords, which `ring` does not have
 - [ ] `kv.watch`: changes of keys as messages to an actor

@@ -12,9 +12,8 @@
 # field later, the old values can still be read, as long as that field has a default value or is
 # an Option.
 
-import bytes
 import json
-import maps
+import lists
 import options
 import results
 import sqlite

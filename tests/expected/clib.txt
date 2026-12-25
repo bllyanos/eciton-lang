@@ -1,0 +1,54 @@
+> add buy tea -t home
+added Add { text: "buy tea", tags: ["home"] }
+0
+> list
+no notes
+0
+> remove 7
+1: there is no note 7
+> remove x
+2: <id>: expected a whole number, got "x"
+Try notes remove --help
+> remove
+2: <id> is missing
+Try notes remove --help
+> list x
+2: nothing takes `x`
+Try notes list --help
+> lsit
+2: there is no command lsit
+Try notes --help
+> add --help
+Writes a note
+down.
+
+Usage: notes add [options] <text>
+
+  <text>                  What to write.
+  -t, --tags <String>...  Words to find it by.
+  -h, --help              Shows this.
+> help list
+Shows all notes.
+
+Usage: notes list
+> --help
+Keeps notes.
+
+Usage: notes <command>
+
+  add     Writes a note down.
+  remove  
+  list    Shows all notes.
+
+Try notes <command> --help
+> 
+2: Keeps notes.
+
+Usage: notes <command>
+
+  add     Writes a note down.
+  remove  
+  list    Shows all notes.
+
+Try notes <command> --help
+--- errors

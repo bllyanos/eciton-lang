@@ -19,7 +19,7 @@ given, and `swarm parse --json` the tree of a file.
 ## The library
 
 Every function stands in a module, and a file imports those it uses, like `import io`:
-`actors`, `args`, `assert`, `bytes`, `crypto`, `files`, `http`, `io`, `jobs`, `json`, `kv`, `lists`, `log`, `maps`, `math`, `options`,
+`actors`, `args`, `assert`, `bytes`, `clib`, `crypto`, `files`, `http`, `io`, `jobs`, `json`, `kv`, `lists`, `log`, `maps`, `math`, `options`,
 `random`, `reflection`, `results`, `sqlite`, `strings`, `system`, `tables`, `tasks`, `tcp`, `time`, `validations` and `yaml`. Their files in `src/library/` say what is in them.
 
 ```swarm
@@ -771,6 +771,22 @@ This takes `ada grace -t 2 --dry-run`, also as `--times=2`. See `examples/log_re
   everything goes by its place.
 - It does no more than this on purpose: commands with options of their own are for a module
   that builds whole programs for the command line.
+
+### Several commands
+
+`clib` is for programs like `git add` and `git log`. Each command has a struct for its options:
+
+```swarm
+fn main() do
+  clib.run("notes", "Keeps notes in a file.", [
+    clib.command("add", Add, add),                     # fn add(options: Add) Result[Void, String]
+    clib.simple("list", "Shows all notes.", list),     # fn list() Result[Void, String]
+  ])
+end
+```
+
+`notes --help` shows the commands, with the comments of the structs, and `notes add --help` what one
+of them takes. The program ends with 0, with 1 after an `Err`, and with 2 if the words make no sense.
 
 ### JSON and YAML as a tree
 

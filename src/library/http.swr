@@ -572,6 +572,15 @@ fn field(name, value) do
   end
 end
 
+## The same response, and it goes out as it is. Usually texts, JSON and the like are packed with gzip from
+## 1 KB on, if the other side says that it can read that. Whoever sees how long such answers are, and can
+## have the server repeat a text of theirs in them, finds out letter by letter what else stands there. So
+## this is for answers that have both in them, a secret and something that others choose:
+## `http.json(found) |> http.uncompressed`. It says `cache-control: no-transform`, which proxies respect too.
+pub fn uncompressed(response: Response) Response do
+  response with (headers: lists.append(response.headers, ("cache-control", "no-transform")))
+end
+
 ## Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the
 ## server that gets them. A browser lets every page in the world connect, cookies
 ## included: where that matters, look at `origin` in the headers of the request first.
@@ -664,6 +673,8 @@ extern fn begin(handle: Int)
 extern fn read(handle: Int) Option[Request]
 extern fn check(response: Response)
 extern fn write(handle: Int, response: Response)
+extern fn pack(accepts: String, response: Response) (Response, Bool)
+extern fn pack_more(known: Bytes, pieces: List[Bytes], is_last: Bool) (Bytes, Bytes)
 extern fn is_stale(handle: Int) Bool
 extern fn look_again(handle: Int)
 extern fn let_go(handle: Int)
@@ -805,7 +816,7 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
     end
   end
 
-  on Answer(response: Response) do
+  on Answer(response: Response, is_packed: Bool) do
     match (response.socket, response.make) do
       (Some(start), _) -> do
         if upgrade(line.number, response) do
@@ -815,7 +826,7 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
       end
       (_, Some(make)) -> do
         if begin_pieces(line.number, response) do
-          spawn HttpStream(line, route, make, has_events(response))
+          spawn HttpStream(line, route, make, has_events(response), is_packed)
           stop
         end
       end
@@ -868,12 +879,29 @@ pub protocol Stream do
   on Close()
 end
 
-server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool) do
+server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool, is_packed: Bool) do
   state maker: Address = start_maker(line.number, make, self)
+  state packing: Packing = Packing()
 
-  on Send(data: Bytes), do: write_piece(line.number, data, maker)
+  on Send(data: Bytes) do
+    if is_packed do
+      next with (packing: gather(packing, data, self))
+    end
+    write_piece(line.number, data, maker)
+  end
+
+  on Flush() do
+    if packing.pieces != [] do
+      known, data = pack_more(packing.known, packing.pieces, false)
+      write_piece(line.number, data, maker)
+      next with (packing: Packing(known:))
+    end
+  end
 
   on Close() do
+    if is_packed do
+      write_piece(line.number, pack_more(packing.known, packing.pieces, true)[1], maker)
+    end
     end_pieces(line.number, maker)
     spawn HttpConnection(line, route, false)
     stop
@@ -896,7 +924,7 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
   # Proxies cut off who is silent.
   on Look() do
     if is_events do
-      write_piece(line.number, b":\n\n", maker)
+      cast Send(b":\n\n") on self
       self |> actors.cast(Look(), 30_000)
     end
   end
@@ -908,6 +936,24 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
       cast Close on self
     end
   end
+end
+
+# What a stream keeps to pack its pieces: what is known of those before, and those that wait, the last one
+# first. All that are here already go out together, as many small ones would not get any smaller.
+struct Packing do
+  known: Bytes = b""
+  pieces: List[Bytes] = []
+end
+
+protocol Packs do
+  on Flush()
+end
+
+fn gather(packing: Packing, data: Bytes, me: Address[Packs]) Packing do
+  if packing.pieces == [] do
+    cast Flush on me
+  end
+  packing with (pieces: [data] + packing.pieces)
 end
 
 server StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
@@ -947,12 +993,12 @@ server Http2Connection(line: Line, route: fn(Request) Response) do
     next with (waiting: settle(line.number, waiting))
   end
 
-  on Answer(number: Int, response: Response) do
+  on Answer(number: Int, response: Response, is_packed: Bool) do
     match (response.socket, response.make) do
       (Some(_), _) -> write_one(line.number, number, text("a WebSocket needs HTTP/1.1") with (status: 426))
       (_, Some(make)) -> do
         if begin_one(line.number, number, response) do
-          out = spawn Http2Stream(self, number, make, has_events(response))
+          out = spawn Http2Stream(self, number, make, has_events(response), is_packed)
           hands_on(line.number, number, out)
           monitor out
           cast Work on out
@@ -1061,14 +1107,15 @@ end
 server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
   on Work(request: Request) do
     actors.limit_time(60_000)
-    response = route(request)
-    check(response)
-    cast Answer(number, response) on to
+    response, is_packed = answer_to(request, route)
+    cast Answer(number, response, is_packed) on to
     stop
   end
 end
 
-server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, is_events: Bool) do
+server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, is_events: Bool, is_packed: Bool) do
+  state packing: Packing = Packing()
+
   on Work() do
     maker = begin_maker(make, self)
     cast Made(number, maker) on to
@@ -1078,22 +1125,38 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
   end
 
   on Send(data: Bytes) do
+    if is_packed do
+      next with (packing: gather(packing, data, self))
+    end
     if not (call Part(number, data) on to within time.infinity) do
       stop
     end
   end
 
+  on Flush() do
+    if packing.pieces != [] do
+      known, data = pack_more(packing.known, packing.pieces, false)
+      if not (call Part(number, data) on to within time.infinity) do
+        stop
+      end
+      next with (packing: Packing(known:))
+    end
+  end
+
   on Close() do
+    if is_packed do
+      _ = call Part(number, pack_more(packing.known, packing.pieces, true)[1]) on to within time.infinity
+    end
     cast End(number) on to
     stop
   end
 
   on Down(_, reason) do
     # Without the end of the body, the other side hears that something is missing.
-    if reason == "normal" do
-      cast End(number) on to
+    if reason != "normal" do
+      stop
     end
-    stop
+    cast Close on self
   end
 
   on Look() do
@@ -1244,6 +1307,16 @@ fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   end
 end
 
+# The answer of a route, and whether the pieces of its body have to be packed on their way.
+fn answer_to(request: Request, route: fn(Request) Response) (Response, Bool) do
+  response = route(request)
+  check(response)
+  match maps.get(request.headers, "accept-encoding") do
+    Some(accepts) -> pack(accepts, response)
+    None -> pack("", response)
+  end
+end
+
 fn with_upload(request: Request, from: Address[Uploading]) Request do
   if request.number == 0 do
     request
@@ -1261,9 +1334,8 @@ end
 server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
   on Work(request: Request) do
     actors.limit_time(60_000)
-    response = route(request)
-    check(response)
-    cast Answer(response) on to
+    response, is_packed = answer_to(request, route)
+    cast Answer(response, is_packed) on to
     stop
   end
 end

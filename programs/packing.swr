@@ -1,0 +1,105 @@
+# Answers that are packed on their way, and what comes back out of them.
+
+import bytes
+import http
+import io
+import lists
+import maps
+import math
+import options
+import random
+import results
+import strings
+import time
+
+pub WORDS = """
+  One of the texts of the program itself. It never changes, so it is only packed once, however often it goes out.
+  To be worth it, it has to be long, so here it says the same again, and once more after that, in other words.
+  Files of the program are the same: pages, styles and scripts, which browsers ask for all the time. For pictures
+  nobody tries, because those are small already, and get larger if they are packed another time.
+  A short answer stays as it is. It fits into one packet anyway, and then nothing gets faster if it is smaller.
+  The first letters of a packed answer do not say much, but every text that comes again takes next to nothing.
+  Whoever cannot read such answers gets them as they are, and a proxy that keeps them knows that there are two.
+  Long enough is what has a thousand letters and a few more, which is what this line is there for, and no other.
+  A text needs a few more lines to get there, and nobody reads them, so here is the last one of them, at the end.
+  This text ends here, after a few more words that say nothing: one, two, three, four, five, six, seven, eight.
+  """
+
+fn numbers(n: Int) List[Int], do: lists.map(0..n, i -> i)
+
+fn count(out: Address[Stream], n: Int) Void do
+  if n < 20_000 do
+    cast Send(strings.bytes("line #{n}\n")) on out
+    count(out, n + 1)
+  end
+end
+
+fn route(request: Request) Response
+fn route(Request(path: ["words"], ..)), do: http.text(WORDS) with (headers: [("etag", "\"w1\"")])
+fn route(Request(path: ["numbers", n], ..)), do: http.json(numbers(options.unwrap(strings.parse_int(n))))
+fn route(Request(path: ["as_it_is"], ..)), do: http.json(numbers(1000)) |> http.uncompressed()
+fn route(Request(path: ["picture"], ..)), do: http.bytes(strings.bytes(WORDS), "image/png")
+fn route(Request(path: ["packed"], ..)) do
+  http.Response(headers: [("content-type", "text/plain"), ("content-encoding", "gzip")], body: bytes.gzip(b"by hand"))
+end
+
+fn route(Request(path: ["wrong"], ..)) do
+  http.Response(headers: [("content-type", "text/plain"), ("content-encoding", "gzip")], body: b"by hand")
+end
+
+fn route(Request(path: ["bomb"], ..)) do
+  http.Response(headers: [("content-type", "text/plain"), ("content-encoding", "gzip")], body: bytes.gzip(double(b"x", 27)))
+end
+
+fn route(Request(path: ["count"], ..)), do: http.stream("text/plain", out -> count(out, 0))
+fn route(Request(path: ["nothing"], ..)), do: http.stream("text/plain", _ -> Ok())
+fn route(Request(path: ["news"], ..)) do
+  http.events(out -> do
+    cast Send(http.event("fresh")) on out
+    time.sleep(time.infinity)
+  end)
+end
+
+fn route(_), do: http.status(404)
+
+fn double(data: Bytes, times: Int) Bytes
+fn double(data, 0), do: data
+fn double(data, times), do: double(data + data, times - 1)
+
+fn show(at: String, path: String, accepts: String) do
+  got = http.send(http.Outgoing(url: at + path, headers: [("accept-encoding", accepts)])) |> results.unwrap
+  headers = lists.filter(got.headers, h -> lists.contains(["content-encoding", "vary", "etag", "cache-control"], h[0]))
+  body = if lists.contains(headers, ("content-encoding", "gzip")) do results.unwrap(bytes.gunzip(got.body, 10_000_000)) else got.body end
+  io.print("#{path}: #{headers}, smaller: #{bytes.length(got.body) < bytes.length(body)}")
+  # The same comes out when nobody has to know about it.
+  io.print(results.unwrap(http.get(at + path)).body == body)
+end
+
+fn main() do
+  web = spawn HttpServer(0, route)
+  at = "http://localhost:#{call Port on web}"
+  for accepts in ["br, gzip", "gzip;q=0"] do
+    for path in ["/words", "/words", "/numbers/3", "/numbers/1000", "/numbers/300000", "/as_it_is", "/picture", "/count", "/nothing"] do
+      show(at, path, accepts)
+    end
+  end
+  show(at, "/packed", "")
+  plain = http.get(at + "/words") |> results.unwrap
+  io.print(maps.keys(maps.from(plain.headers)))
+  io.print(plain.body == strings.bytes(WORDS))
+  # An event is there at once, and not when there are enough of them.
+  io.print(http.fold_answer(http.Outgoing(url: at + "/news"), b"", (_, piece) -> Err("#{piece}")))
+  for path in ["/wrong", "/bomb"] do
+    io.print(http.get(at + path) |> results.map_err(why -> strings.replace(why, at, "")))
+  end
+  sizes = http.fold_answer(http.Outgoing(url: at + "/bomb"), (0, 0), (all, piece) -> Ok((all[0] + bytes.length(piece), math.max(all[1], bytes.length(piece)))))
+  match sizes do
+    Ok((_, (size, largest))) -> io.print(size, largest < 300_000)
+    Err(why) -> io.print(why)
+  end
+
+  data = random.bytes(3_000_000)
+  packed = bytes.gzip(data)
+  io.print(bytes.length(packed) < 3_001_000, bytes.gunzip(packed, 3_000_000) == Ok(data))
+  io.print(bytes.gunzip(packed, 2_999_999), bytes.gunzip(bytes.slice(packed, 0, 1000), 1000), bytes.gunzip(b"no", 1000))
+end

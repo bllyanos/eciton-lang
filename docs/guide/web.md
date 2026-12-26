@@ -35,8 +35,8 @@ fn main(), do: http.serve(8080, route)
   if nothing else is said. What is larger is for [`http.save_body`](#large-bodies).
   `http.bytes(picture, "image/png")` answers with any.
 - Headers can have 64 KB. Whoever is silent for a minute is cut off.
-- It speaks HTTP/1.1 and [HTTP/2](#http-2), also [over TLS](#https). Compression is for a proxy in front, like
-  Caddy or nginx.
+- It speaks HTTP/1.1 and [HTTP/2](#http-2), also [over TLS](#https), and [packs](#compression) what gets
+  smaller by that.
 
 `child HttpServer(8080, route)` puts it under a [supervisor](supervision.md):
 
@@ -113,6 +113,38 @@ the same. Without TLS it is for whoever knows that it is there, like a proxy, or
 - **Nobody can wear it down for free.** Whoever begins requests only to give them up, sends frames that bring
   nothing, or headers that never end, is cut off. An answer that nobody takes for a minute is given up, and
   while 16 MB of answers wait, no other request of that connection begins.
+
+## Compression
+
+Texts, JSON, styles, scripts and the like go out packed with gzip, from 1 KB on, to everybody who says
+`accept-encoding: gzip`. Browsers do, and there is nothing to switch on.
+
+- **What is made in pieces** is packed too, `http.stream` and `http.events`. Nothing waits for more: every
+  piece can be read as soon as it is there. Up to 8 KB of what came before are kept for each of them.
+- Files and texts that are part of the program are packed once, and not for every request.
+- Pictures, films and other kinds stay as they are, and so does an answer that has a `content-encoding`
+  already. `vary: accept-encoding` tells caches that there are two versions.
+- 10 KB of JSON become 1.4 KB and take about 0.1 ms. More than 1 MB is packed in another thread, so nobody
+  else waits for it.
+
+> **A secret beside what others choose.** Encryption hides what an answer says, but not how long it is. If
+> somebody can have a text of theirs repeated in it, it gets shorter whenever that text is also somewhere
+> else in there. Whoever sees the size and can try often finds out a secret that way, letter by letter (the
+> attack is called BREACH). So do not put both in one answer, or send that one as it is:
+
+```swarm
+#| fn found(_: String) List[String], do: []
+#| struct Found do
+#|   words: String
+#|   token: String
+#|   pages: List[String]
+#| end
+fn search(words: String, token: String) Response do
+  http.json(Found(words:, token:, pages: found(words))) |> http.uncompressed()
+end
+```
+
+Cookies are no such secret, because headers are not packed together with the body.
 
 ## Files for a browser
 

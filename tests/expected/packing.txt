@@ -1,0 +1,47 @@
+/words: [("etag", "W/\"w1\""), ("vary", "accept-encoding"), ("content-encoding", "gzip")], smaller: true
+true
+/words: [("etag", "W/\"w1\""), ("vary", "accept-encoding"), ("content-encoding", "gzip")], smaller: true
+true
+/numbers/3: [], smaller: false
+true
+/numbers/1000: [("vary", "accept-encoding"), ("content-encoding", "gzip")], smaller: true
+true
+/numbers/300000: [("vary", "accept-encoding"), ("content-encoding", "gzip")], smaller: true
+true
+/as_it_is: [("cache-control", "no-transform")], smaller: false
+true
+/picture: [], smaller: false
+true
+/count: [("vary", "accept-encoding"), ("content-encoding", "gzip")], smaller: true
+true
+/nothing: [("vary", "accept-encoding"), ("content-encoding", "gzip")], smaller: false
+true
+/words: [("etag", "\"w1\""), ("vary", "accept-encoding")], smaller: false
+true
+/words: [("etag", "\"w1\""), ("vary", "accept-encoding")], smaller: false
+true
+/numbers/3: [], smaller: false
+true
+/numbers/1000: [("vary", "accept-encoding")], smaller: false
+true
+/numbers/300000: [("vary", "accept-encoding")], smaller: false
+true
+/as_it_is: [("cache-control", "no-transform")], smaller: false
+true
+/picture: [], smaller: false
+true
+/count: [("vary", "accept-encoding")], smaller: false
+true
+/nothing: [("vary", "accept-encoding")], smaller: false
+true
+/packed: [("content-encoding", "gzip")], smaller: false
+true
+["etag", "vary", "content-type", "date", "connection"]
+true
+Err("b\"data: fresh\\n\\n\"")
+Err("cannot fetch /wrong: this is no gzip, or a part of it is broken")
+Err("cannot fetch /bomb: the answer has more than 100 MB")
+134217728 true
+true true
+Err("there are more than 2999999 bytes in this gzip") Err("the end of the gzip is missing") Err("this is no gzip, or a part of it is broken")
+--- errors

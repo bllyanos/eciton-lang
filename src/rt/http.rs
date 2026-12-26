@@ -520,6 +520,32 @@ pub fn can_have_body(status: u16) -> bool {
     !matches!(status, 204 | 304)
 }
 
+/// What is shorter goes out as it is: it fits into one packet anyway.
+const WORTH_PACKING: usize = 1024;
+
+/// Whether an answer gets smaller if it is packed, and nobody says that it should stay as it is. Without a
+/// body it is made piece by piece.
+pub fn can_be_packed(status: u16, headers: &[(&str, &str)], body: Option<&[u8]>) -> bool {
+    if body.is_some_and(|b| b.len() < WORTH_PACKING) || !can_have_body(status) || matches!(status, 205 | 206) { return false }
+    let mut all = headers.iter().map(|(name, value)| (name.to_ascii_lowercase(), value.to_ascii_lowercase()));
+    if all.clone().any(|(name, value)| name == "content-encoding" || name == "content-range" || name == "cache-control" && value.contains("no-transform")) { return false }
+    let Some((_, kind)) = all.find(|h| h.0 == "content-type") else { return body.is_some_and(|b| std::str::from_utf8(b).is_ok()) };
+    let kind = kind.split(';').next().unwrap().trim();
+    let small = ["javascript", "json", "ndjson", "x-ndjson", "xml", "yaml", "wasm", "x-www-form-urlencoded", "rtf"];
+    kind.starts_with("text/") || kind.ends_with("+json") || kind.ends_with("+xml") || kind == "font/ttf" || kind == "image/x-icon"
+        || kind.strip_prefix("application/").is_some_and(|k| small.contains(&k))
+}
+
+/// Whether the header `accept-encoding` has gzip in it. `gzip;q=0` says that it is not wanted.
+pub fn accepts_gzip(all: &str) -> bool {
+    let quality = |name: &str| all.split(',').find_map(|one| {
+        let mut parts = one.split(';').map(str::trim);
+        if !parts.next().unwrap().eq_ignore_ascii_case(name) { return None }
+        Some(parts.find_map(|p| p.strip_prefix("q=").or(p.strip_prefix("Q="))).is_none_or(|q| q.parse::<f32>().is_ok_and(|q| q > 0.0)))
+    });
+    quality("gzip").or(quality("*")) == Some(true)
+}
+
 /// Headers that only the server can know. What a program says about them is left out.
 pub fn is_own(name: &str) -> bool {
     ["content-length", "transfer-encoding", "connection"].iter().any(|n| name.eq_ignore_ascii_case(n))
@@ -777,6 +803,20 @@ mod tests {
         assert_eq!(date(951782400), "Tue, 29 Feb 2000 00:00:00 GMT");
         assert_eq!(date(1767225599), "Wed, 31 Dec 2025 23:59:59 GMT");
         assert!(mistake(200, &[("a", "b\r\nc: d")]).is_some() && mistake(101, &[]).is_some() && mistake(404, &[("a b", "")]).is_some() && mistake(599, &[("a", "é")]).is_none());
+    }
+
+    #[test]
+    fn knows_what_gets_smaller() {
+        let long = "a".repeat(WORTH_PACKING);
+        let packs = |kind: &str, body: &str| can_be_packed(200, &[("Content-Type", kind)], Some(body.as_bytes()));
+        for kind in ["text/html; charset=utf-8", "TEXT/plain", "application/json", "application/problem+json", "image/svg+xml", "application/wasm"] { assert!(packs(kind, &long) && !packs(kind, &long[1..])) }
+        for kind in ["image/png", "video/mp4", "application/zip", "application/octet-stream", "font/woff2", ""] { assert!(!packs(kind, &long)) }
+        assert!(can_be_packed(200, &[], Some(long.as_bytes())) && !can_be_packed(200, &[], Some(&[0xff; WORTH_PACKING])));
+        assert!(can_be_packed(200, &[("content-type", "text/event-stream")], None) && !can_be_packed(200, &[], None));
+        for other in [("content-encoding", "br"), ("Content-Encoding", "identity"), ("cache-control", "private, No-Transform")] { assert!(!can_be_packed(200, &[("content-type", "text/html"), other], Some(long.as_bytes()))) }
+        assert!(!can_be_packed(206, &[("content-type", "text/html")], None));
+        for all in ["gzip", "br, GZIP;q=0.5, *;q=0", "*", "deflate , gzip ; q=1.000"] { assert!(accepts_gzip(all), "{all}") }
+        for all in ["", "br", "gzip;q=0", "gzip;q=0.000, *", "x-gzip", "identity", "gzip;q=x"] { assert!(!accepts_gzip(all), "{all}") }
     }
 
     #[test]

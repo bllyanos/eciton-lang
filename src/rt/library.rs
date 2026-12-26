@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, c, client, crypto, data, database, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, c, client, crypto, data, database, gzip, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -428,6 +428,46 @@ fn request(fd: i32, q: &http::Request, number: i64, t: usize) -> i64 {
     w
 }
 
+/// The same response, for somebody who can read gzip or not. What is made piece by piece is packed on its way.
+fn packed(response: i64, headers: &[(&str, &str)], packs: bool, is_made: bool) -> i64 {
+    let mut headers: Vec<(String, String)> = headers.iter().map(|(name, value)| {
+        // The tag is no longer one for exactly these bytes.
+        let is_strong = packs && name.eq_ignore_ascii_case("etag") && value.starts_with('"');
+        (name.to_string(), if is_strong { format!("W/{value}") } else { value.to_string() })
+    }).collect();
+    headers.push(("vary".into(), "accept-encoding".into()));
+    let mut body = word(response, 2);
+    if packs {
+        headers.push(("content-encoding".into(), "gzip".into()));
+        if !is_made { body = bytes::make(&packed_body(body)) } else { keep(body); }
+    } else { keep(body); }
+    let t = head(response).ty as usize;
+    let w = make(6, t as i64, 0);
+    set(w, 0, word(response, 0));
+    set(w, 1, pairs(&headers, shapes(t)[0].fields[1].1));
+    set(w, 2, body);
+    for i in 3..6 { set(w, i, keep(word(response, i))) }
+    w
+}
+
+/// Files and texts of the program itself are packed once, as they never change.
+fn packed_body(body: i64) -> std::sync::Arc<Vec<u8>> {
+    static PACKED: Mutex<std::collections::BTreeMap<i64, std::sync::Arc<Vec<u8>>>> = Mutex::new(std::collections::BTreeMap::new());
+    let data = bytes::data(body);
+    if !lasts(body) { return with_large(data, LARGE, gzip::pack).into() }
+    if let Some(found) = PACKED.lock().unwrap().get(&body) { return found.clone() }
+    let made = std::sync::Arc::new(with_large(data, LARGE, gzip::pack));
+    PACKED.lock().unwrap().insert(body, made.clone());
+    made
+}
+
+/// Works on data, and from `large` bytes on in another thread, so the other actors do not wait for it.
+fn with_large<T: Send + 'static>(data: &[u8], large: i64, f: impl FnOnce(&[u8]) -> T + Send + 'static) -> T {
+    if data.len() < large as usize { return f(data) }
+    let data = data.to_vec();
+    actors::elsewhere("a lot of data to be packed", move || f(&data))
+}
+
 fn headers_of(response: i64) -> Vec<(&'static str, &'static str)> {
     headers_in(word(response, 1))
 }
@@ -807,6 +847,11 @@ library! {
     "bytes_to_list" (b, _, _, r, _) { list::make(r as usize, &bytes::data(b).iter().map(|b| *b as i64).collect::<Vec<_>>()) }
     "bytes_to_base64" (b, _, _, _, _) { text::make(&bytes::base64(bytes::data(b))) }
     "bytes_from_base64" (s, _, _, r, _) { result(bytes::from_base64(text::str(s)).map(|b| bytes::make(&b)).ok_or("this is no Base64".into()), r) }
+    "bytes_gzip" (b, _, _, _, _) { bytes::make(&with_large(bytes::data(b), LARGE, gzip::pack)) }
+    "bytes_gunzip" (b, most, _, r, _) {
+        let most = usize::try_from(most).unwrap_or(0);
+        result(with_large(bytes::data(b), LARGE / 16, move |b| gzip::unpack(b, most)).map(|b| bytes::make(&b)), r)
+    }
     "bytes_to_hex" (b, _, _, _, _) { text::make(&bytes::hex(bytes::data(b))) }
     "bytes_from_hex" (s, _, _, r, _) { result(bytes::from_hex(text::str(s)).map(|b| bytes::make(&b)).ok_or("bytes have two digits each, from 0 to f".into()), r) }
 
@@ -1035,6 +1080,26 @@ library! {
     "http_check" (response, _, _, _, _) {
         if let Some(why) = http::mistake(word(response, 0), &headers_of(response)) { crash(why) }
         0
+    }
+    "http_pack" (accepts, response, _, r, _) {
+        let headers = headers_of(response);
+        let is_made = word(response, 5) != 2;
+        let body = word(response, 2);
+        let is_text = word(response, 4) == 2 && http::can_be_packed(word(response, 0) as u16, &headers, (!is_made).then(|| bytes::data(body)));
+        let packs = is_text && http::accepts_gzip(text::str(accepts));
+        let w = make(2, r, 0);
+        set(w, 0, if is_text { packed(response, &headers, packs, is_made) } else { keep(response) });
+        set(w, 1, (packs && is_made) as i64);
+        w
+    }
+    "http_pack_more" (known, pieces, is_last, r, _) {
+        let all = list::items(pieces).iter().rev().map(|b| bytes::data(*b)).collect::<Vec<_>>().concat();
+        let (known, mut out) = gzip::pack_more(bytes::data(known), &all);
+        if is_last != 0 { out.extend(gzip::pack_end(&known)) }
+        let w = make(2, r, 0);
+        set(w, 0, bytes::make(&known));
+        set(w, 1, bytes::make(&out));
+        w
     }
     "http_write" (fd, response, _, _, _) {
         let is_there = actors::write_response(fd as i32, word(response, 0) as u16, &headers_of(response), bytes::data(word(response, 2)));

@@ -92,6 +92,7 @@ programs! {
     http "programs/http.swr" 0
     secure "programs/secure.swr" 0
     after_stream "programs/after_stream.swr" 0
+    packing "programs/packing.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0
@@ -1507,6 +1508,7 @@ struct Http2 {
     line: Box<dyn ReadWrite>,
     came: Vec<u8>,
     room: usize, // so much data can be sent, by the window of the connection
+    accepts: &'static str, // the header `accept-encoding`
 }
 
 trait ReadWrite: std::io::Read + std::io::Write {}
@@ -1515,7 +1517,7 @@ impl<T: std::io::Read + std::io::Write> ReadWrite for T {}
 impl Http2 {
     fn new(mut line: Box<dyn ReadWrite>) -> Http2 {
         line.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").unwrap();
-        let mut s = Http2 { line, came: vec![], room: 65_535 };
+        let mut s = Http2 { line, came: vec![], room: 65_535, accepts: "" };
         s.send(4, 0, 0, &[]);
         s
     }
@@ -1527,7 +1529,7 @@ impl Http2 {
 
     fn ask(&mut self, stream: u32, method: &str, path: &str, ends: bool) {
         let mut block = vec![];
-        for (name, value) in [(":method", method), (":scheme", "http"), (":path", path), (":authority", "h")] {
+        for (name, value) in [(":method", method), (":scheme", "http"), (":path", path), (":authority", "h"), ("accept-encoding", self.accepts)] {
             block.extend([&[0, name.len() as u8], name.as_bytes(), &[value.len() as u8], value.as_bytes()].concat());
         }
         self.send(1, 4 | ends as u8, stream, &block);
@@ -1627,6 +1629,10 @@ fn route(Request(path: ["news"], ..)), do: http.events(out -> do
   call Knock on door("main") within time.infinity
 end)
 fn route(Request(path: ["for_ever"], ..)), do: http.stream("text/plain", for_ever)
+fn route(Request(path: ["long"], ..)), do: http.bytes(double(b"x", 13), "text/plain")
+fn route(Request(path: ["pieces"], ..)), do: http.stream("text/plain", out -> do
+  cast Send(double(b"x", 13)) on out
+end)
 fn route(Request(path: ["socket"], ..)), do: http.websocket(_ -> panic("nobody comes"))
 fn route(Request(path: ["size"], ..) as request) do
   size = http.fold_body(request, 0, (size, piece) -> Ok(size + bytes.length(piece)))
@@ -1705,36 +1711,45 @@ end
         let (head, body, _) = s.answer(100_007);
         assert!(head.starts_with("\\x88") && body.is_empty());
 
+        // Both kinds of answers can be packed.
+        s.accepts = "gzip";
+        for (stream, path) in [(100_009, "/long"), (100_011, "/pieces")] {
+            s.ask(stream, "GET", path, true);
+            let (_, body, is_whole) = s.answer(stream);
+            assert!(is_whole && body.starts_with(&[0x1f, 0x8b, 8]) && body.len() < 200, "{}", body.escape_ascii());
+        }
+        s.accepts = "";
+
         // A large body in as many pieces as there is room for.
-        s.ask(100_009, "POST", "/size", false);
+        s.ask(100_013, "POST", "/size", false);
         let (mut room, mut left) = (1 << 20, 5_000_000);
         while left > 0 {
             let n = left.min(16_000);
             if room.min(s.room) >= n {
                 (room, left, s.room) = (room - n, left - n, s.room - n);
-                s.send(0, (left == 0) as u8, 100_009, &vec![1; n]);
+                s.send(0, (left == 0) as u8, 100_013, &vec![1; n]);
                 continue;
             }
             let (kind, _, of, data) = s.next().unwrap();
             if kind == 8 && of > 0 { room += u32::from_be_bytes(data.try_into().unwrap()) as usize }
         }
-        assert_eq!(s.answer(100_009).1, b"Ok(5000000)");
+        assert_eq!(s.answer(100_013).1, b"Ok(5000000)");
 
         // Nobody makes more of a body than somebody reads.
-        s.ask(100_011, "GET", "/for_ever", true);
+        s.ask(100_015, "GET", "/for_ever", true);
         let mut got = 0;
         while got < 60_000 {
             let (kind, _, of, data) = s.next().unwrap();
-            if kind == 0 && of == 100_011 { got += data.len() }
+            if kind == 0 && of == 100_015 { got += data.len() }
         }
         for i in 0..20 {
-            s.ask(100_013 + i * 2, "GET", "/made", true);
-            let head = s.answer(100_013 + i * 2).0;
+            s.ask(100_017 + i * 2, "GET", "/made", true);
+            let head = s.answer(100_017 + i * 2).0;
             // Both connections count. A number that was there already is not spelled out again.
             let made = head.split(['<', '>']).nth(1).map(|n| n.parse::<usize>().unwrap());
             assert!(made.map_or(i > 0, |n| n < 100), "{head}");
         }
-        s.send(3, 0, 100_011, &[0, 0, 0, 8]);
+        s.send(3, 0, 100_015, &[0, 0, 0, 8]);
     }
 
     // At the end what has begun is answered, and events end so that a browser comes back.

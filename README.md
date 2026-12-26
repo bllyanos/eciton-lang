@@ -56,4 +56,4 @@ the tests, so it stays right.
 ## What is missing
 
 [How it runs](docs/reference/runtime.md) tells about memory and threads, and
-[Running it for real](docs/guide/production.md#what-is-missing) what is not there yet.
+[Running it for real](docs/guide/production.md) what to know before others depend on it.

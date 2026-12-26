@@ -10,6 +10,7 @@ pub mod decimal;
 mod dial;
 pub mod heap;
 mod client;
+mod gzip;
 pub mod crypto;
 mod http;
 mod http2;

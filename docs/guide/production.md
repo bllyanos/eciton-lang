@@ -259,13 +259,8 @@ makes it 25% slower, and one of a hundred 10%.
 
 ## A web server for others
 
-- An `HttpsServer` can stand in the open [with a certificate](web.md#https). For compression, put a proxy
-  like Caddy or nginx in front.
+- An `HttpsServer` can stand in the open [with a certificate](web.md#https).
 - Put everything under a [supervisor](supervision.md), so a crash is only a line in the log.
 - Keep what must not get lost in a [database](storage.md). Whatever is in the state of a server or in a
   table is gone after a restart.
 - Hand passwords and keys over with the environment, and read them with `system.env`.
-
-## What is missing
-
-swarm is young. Not there yet: compressed answers of the web server.

@@ -33,6 +33,6 @@ pub mod text;
 pub mod traces;
 pub mod values;
 mod websocket;
-mod world;
+pub mod world;
 mod yaml;
 mod zone;

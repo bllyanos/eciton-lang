@@ -107,6 +107,7 @@ impl Checker<'_> {
             self.report(loc, format!("an impl stands with its trait or with its type: in module `{}`{or}", t.module.name));
             return;
         }
+        if m.is_talk() { t.impls.borrow_mut().retain(|i| i.target.head() != target.head()) }
         if t.impl_for(target).is_some() {
             self.report(loc, format!("`{name}` has two impls of `{}`", t.name));
             return;

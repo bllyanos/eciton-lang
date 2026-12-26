@@ -116,14 +116,22 @@ pub struct Program {
     pub down: usize,
 }
 
-static mut PROGRAM: *const Program = std::ptr::null();
+static PROGRAM: AtomicPtr<Program> = AtomicPtr::new(null_mut());
 
 pub fn program() -> &'static Program {
-    unsafe { &*PROGRAM }
+    unsafe { &*PROGRAM.load(Ordering::Acquire) }
 }
 
+/// The first one comes before anything runs. `swarm repl` puts others in its place, which have the same at the
+/// same numbers and more behind that. What the old ones were made of stays.
 pub fn set_program(p: Program) {
-    unsafe { PROGRAM = Box::leak(Box::new(p)) }
+    let is_running = !unsafe { WORLD }.is_null();
+    if is_running {
+        let old = globals();
+        set_globals((0..p.globals.len()).map(|i| old.get(i).map_or(0, |g| g.load(Ordering::Acquire))));
+        locked(|w| w.names.resize_with(p.registries.len(), HashMap::new));
+    }
+    PROGRAM.store(Box::leak(Box::new(p)), Ordering::Release);
 }
 
 enum Pause {
@@ -632,16 +640,17 @@ struct Tally {
 }
 
 fn tally(d: &Desk, of: usize, what: impl Fn(&Tally) -> &AtomicU64, more: u64) {
-    let n = what(&d.tallies[of]);
+    // Kinds that `swarm repl` gets to know later may have no room.
+    let Some(t) = d.tallies.get(of) else { return };
+    let n = what(t);
     n.store(n.load(Ordering::Relaxed) + more, Ordering::Relaxed);
 }
 
-/// The kinds of actors: first those of the program, then these.
+/// The kinds of actors: first these, then those of the program.
 const OTHERS: [&str; 4] = ["main", "a function", "a task", "a reply"];
 
 fn sort_of(job: Job) -> usize {
-    let all = program().specs.len();
-    match job { Job::Server(spec) | Job::Super(spec) => spec, Job::Main(_) => all, Job::Task => all + 1, Job::Errand => all + 2, Job::Deputy(_) => all + 3 }
+    match job { Job::Main(_) => 0, Job::Task => 1, Job::Errand => 2, Job::Deputy(_) => 3, Job::Server(spec) | Job::Super(spec) => OTHERS.len() + spec }
 }
 
 /// What is known about all actors of one name.
@@ -669,7 +678,7 @@ pub struct Look {
 /// Counts everything. That can be a million actors, so the others go on in between.
 pub fn look() -> Look {
     let p = program();
-    let mut all: Vec<Sort> = p.specs.iter().map(|s| s.name.as_str()).chain(OTHERS).map(|n| Sort { name: n.into(), ..Sort::default() }).collect();
+    let mut all: Vec<Sort> = OTHERS.into_iter().chain(p.specs.iter().map(|s| s.name.as_str())).map(|n| Sort { name: n.into(), ..Sort::default() }).collect();
     let mut out = Look { kinds: vec![], threads: 0, ready: 0, connections: CONNECTIONS.load(Ordering::Relaxed) };
     let mut next = 0;
     let mut is_over = false;
@@ -687,7 +696,7 @@ pub fn look() -> Look {
                     for a in &page.actors {
                         let Some(a) = there(a) else { continue };
                         if a.dormant { continue }
-                        let k = &mut all[sort_of(a.mine.job)];
+                        let Some(k) = all.get_mut(sort_of(a.mine.job)) else { continue };
                         // It may be running, and then this is only about right.
                         let size = a.mine.heap.size() as u64;
                         let waiting = (a.mailbox.len() + a.mine.unread.load(Ordering::Relaxed)) as u64;
@@ -725,7 +734,7 @@ pub fn look() -> Look {
 impl Desk {
     fn new() -> Desk {
         Desk {
-            tallies: (0..program().specs.len() + OTHERS.len()).map(|_| Tally::default()).collect(),
+            tallies: (0..OTHERS.len() + program().specs.len() + if talks() { 1000 } else { 0 }).map(|_| Tally::default()).collect(),
             own: Apart { shares: AtomicU64::new(0), turns: AtomicU64::new(0), calm: AtomicU64::new(0) }, is_running: AtomicBool::new(false), is_away: AtomicBool::new(false), is_called: AtomicBool::new(false), thread: Mutex::new(None),
             begun: AtomicU64::new(0), usual: AtomicU64::new(1000), ready: Mutex::default(), queued: AtomicUsize::new(0), news: Mutex::default(), heard: AtomicUsize::new(0), graves: Mutex::default(),
         }
@@ -800,7 +809,7 @@ static ALL_MINE: AtomicBool = AtomicBool::new(false);
 static OVER: Condvar = Condvar::new();
 static mut WORLD: *mut World = std::ptr::null_mut();
 static mut DESKS: Vec<Desk> = Vec::new();
-static mut GLOBALS: Vec<AtomicI64> = Vec::new();
+static GLOBALS: AtomicPtr<Vec<AtomicI64>> = AtomicPtr::new(null_mut());
 
 static TIMERS: Mutex<Timers> = Mutex::new(Timers { all: BinaryHeap::new(), count: 0 });
 /// When the next of them is due.
@@ -1553,7 +1562,7 @@ fn serve(own: usize) {
             a.state[i] = v;
         }
         answer = answer_with(h.ret, value);
-        if is_message && let Some(d) = desk() { tally(d, own, |t| &t.handled, 1) }
+        if is_message && let Some(d) = desk() { tally(d, OTHERS.len() + own, |t| &t.handled, 1) }
         if a.trace.is_some() { stop_following(&mut a.trace, None); }
     }
 }
@@ -3218,7 +3227,7 @@ fn heed_signals() {
     }
     // `swarm top` knows by this name that it may ask.
     let _ = std::thread::Builder::new().name(LISTENER.into()).spawn(move || {
-        while CAME.load(Ordering::SeqCst) == 0 {
+        while CAME.load(Ordering::SeqCst) == 0 || CAME.load(Ordering::SeqCst) == libc::SIGINT && interrupt() && { CAME.store(0, Ordering::SeqCst); true } {
             let mut n = 0u64;
             unsafe { libc::read(bell, (&raw mut n).cast(), 8) };
             if ASKED.swap(false, Ordering::SeqCst) { metrics::answer() }
@@ -3234,8 +3243,12 @@ fn heed_signals() {
     });
 }
 
-fn globals() -> &'static mut Vec<AtomicI64> {
-    unsafe { &mut *(&raw mut GLOBALS) }
+fn globals() -> &'static [AtomicI64] {
+    unsafe { &*GLOBALS.load(Ordering::Acquire) }
+}
+
+fn set_globals(all: impl Iterator<Item = i64>) {
+    GLOBALS.store(Box::leak(Box::new(all.map(AtomicI64::new).collect())), Ordering::Release);
 }
 
 pub fn global(i: usize) -> i64 {
@@ -3250,13 +3263,74 @@ pub fn set_global(i: usize, v: i64) {
     if ty(t).counted { release(v) }
 }
 
+// ---- what somebody types, line by line
+
+/// It is `swarm repl` that runs. Then main has one life after the other.
+static TALKS: AtomicBool = AtomicBool::new(false);
+
+fn talks() -> bool {
+    TALKS.load(Ordering::Relaxed)
+}
+
+/// One thing to do, and what to show then: a constant, its type, and what stands before and behind it.
+pub struct Line {
+    pub run: Entry,
+    pub shows: Vec<(String, usize, usize, String)>,
+}
+
+pub type Give = Box<dyn FnOnce(Option<Line>) + Send>;
+
+/// Hands over the next one, or none at the end. It hears whether the one before went well.
+static NEXT: Mutex<Option<Box<dyn Fn(bool, Give) + Send>>> = Mutex::new(None);
+const TYPING: &str = "somebody to type a line";
+
+/// Main, for `swarm repl`. It keeps what belongs to an actor, like open files, until something crashes.
+pub fn talk(next: Box<dyn Fn(bool, Give) + Send>) -> Entry {
+    extern "C" fn lines(c: *mut Ctx, _: *const i64) -> i64 {
+        let mut is_done = false;
+        loop {
+            flush();
+            let Some(line) = handed_in(TYPING, |give| open(&NEXT).as_ref().unwrap()(is_done, give)) else { exit(0) };
+            (line.run)(c, std::ptr::null());
+            for (before, at, t, behind) in line.shows {
+                let mut out = before;
+                values::inspect(global(at), t, out.chars().count(), 0, &mut out);
+                print(&match out.char_indices().nth(MOST_SHOWN) {
+                    Some((end, _)) => format!("{}... and {} more characters{behind}", &out[..end], out[end..].chars().count()),
+                    None => out + &behind,
+                });
+            }
+            is_done = true;
+        }
+    }
+    TALKS.store(true, Ordering::Relaxed);
+    *open(&NEXT) = Some(next);
+    lines
+}
+
+/// In characters.
+const MOST_SHOWN: usize = 2000;
+
+/// Stops what main is at, if it is at something.
+fn interrupt() -> bool {
+    if !talks() { return false }
+    let is_busy = locked(|w| {
+        let Some(a) = actor(0).filter(|a| a.waits.is_none_or(|w| w.0 != TYPING)) else { return false };
+        w.ends.push_back(End { id: 0, life: a.lives, reason: "interrupted".into(), failed: true, place: String::new(), trace: None });
+        ENDS.store(true, Ordering::SeqCst);
+        true
+    });
+    ring();
+    is_busy
+}
+
 // ---- the program as a whole
 
 /// Runs main, or a test, and gives the exit code and what went wrong.
 pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     static COUNT: AtomicI64 = AtomicI64::new(0);
     let p = program();
-    *globals() = p.globals.iter().map(|_| AtomicI64::new(0)).collect();
+    set_globals(p.globals.iter().map(|_| 0));
     let mut held = lock();
     unsafe {
         DESKS = (0..threads.max(1)).map(|_| Desk::new()).collect();
@@ -3881,7 +3955,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
             Job::Main(main) => {
                 // There is only one, so it may have the room at once.
                 in_large(|| {
-                    (program().constants)(c, std::ptr::null());
+                    if !talks() { (program().constants)(c, std::ptr::null()); }
                     main(c, std::ptr::null())
                 });
             }
@@ -4054,6 +4128,10 @@ impl World {
     fn is_stuck(&mut self) -> bool {
         // A main that sleeps for ever is a service, until somebody stops it.
         if DUE.load(Ordering::SeqCst) != u64::MAX || self.fetching > 0 || CONNECTIONS.load(Ordering::SeqCst) > 0 || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
+        if talks() {
+            self.ended(End { id: 0, life: 0, reason: "this waits for something, and nothing can ever come".into(), failed: true, place: String::new(), trace: None });
+            return true;
+        }
         let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
         for a in self.actors.iter() {
             if let Some((what, whom)) = a.waits.filter(|w| w.0 != WORK) { write!(report, "\n  {} waits for {what}{whom}", a.name).unwrap() }
@@ -4067,7 +4145,7 @@ impl World {
     /// Whether this end is also that of others.
     fn takes_others_along(&self, id: usize, failed: bool) -> bool {
         let a = actor(id).unwrap();
-        if matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task) { return false } // the program is over
+        if !talks() && (matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task)) { return false } // the program is over
         if !a.links.is_empty() || a.has_tasks() { return true }
         let Some(b) = a.parent.and_then(actor).filter(|_| starts_again(a.restart, failed)) else { return false };
         let sup = supervises(b);
@@ -4107,7 +4185,14 @@ impl World {
                 errand_ended(id, Err(if failed { format!("a task crashed: {reason}") } else { STOPPED.into() }));
             }
             Job::Main(_) if !failed => return self.is_over_with(0, String::new()),
-            Job::Main(_) | Job::Task if failed => {
+            // Only what somebody typed is over, and the next line needs somebody who runs it.
+            Job::Main(_) if talks() => {
+                let place = if place.is_empty() { place } else { format!("\n  at {place}") };
+                self.say(format!("crashed: {reason}{place}"), trace);
+                self.finish(vec![(id, reason, true)], &[]);
+                return self.start(id);
+            }
+            Job::Main(_) | Job::Task if failed && !talks() => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
                 return self.is_over_with(1, format!("{} crashed: {reason}{place}", a.name));
             }
@@ -4289,7 +4374,7 @@ impl Actor {
         }
         mine.ctx.state = mine.state.as_mut_ptr();
         // What main does may be the whole program, and nobody else suffers if it crashes.
-        if !matches!(mine.job, Job::Main(_)) { mine.heap.most = usual_memory() }
+        if !matches!(mine.job, Job::Main(_)) || talks() { mine.heap.most = usual_memory() }
         mine.deadline = None;
         (mine.ending, mine.crash, mine.has_begun, mine.is_done) = (None, None, false, false);
         self.lives += 1;

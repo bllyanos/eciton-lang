@@ -10,6 +10,7 @@ mod names;
 mod new;
 mod packages;
 mod release;
+mod repl;
 mod rt;
 mod syntax;
 mod top;
@@ -27,6 +28,7 @@ const USAGE: &str = "usage:
   swarm build [file.swr | folder] [to]   makes it a file of its own, which runs without swarm.
                                        --for aarch64-linux or x86_64-linux makes it for that system
   swarm test [folder]                  runs the tests of a project
+  swarm repl [folder]                  runs what you type, line by line. It can import the files of a project
   swarm check [file.swr | folder]      only looks for mistakes
   swarm format [--check] [file | folder] ...   writes files in the style of swarm
   swarm parse [--json] file.swr ...    shows what is in a file
@@ -133,7 +135,7 @@ fn run() -> i32 {
     if system.as_deref() == Some("") { return usage() }
     let (flags, args): (Vec<String>, Vec<String>) = all.into_iter().partition(|a| a.starts_with("--"));
     let Some((command, args)) = args.split_first() else { return usage() };
-    let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test"));
+    let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test" | "repl"));
     let threads = match threads.last().map(|t| t["--threads=".len()..].parse()) {
         None => cores(),
         Some(Ok(n @ 1..=1024)) => n,
@@ -155,6 +157,15 @@ fn run() -> i32 {
             return 0;
         }
         "lsp" if args.is_empty() => return lsp::serve(),
+        "repl" if args.len() < 2 => {
+            let path = args.first().map_or(".", |a| a);
+            let here = Path::new(path).canonicalize().ok().filter(|p| p.is_dir()).unwrap_or_else(|| fail(format!("there is no folder {path}")));
+            let root = here.ancestors().find(|p| p.join("swarm.toml").is_file()).unwrap_or(&here);
+            release::hand_over(root);
+            packages::ensure(root).unwrap_or_else(|e| fail(e));
+            let project = Project { root: root.into(), name: name_of(root), calls_c: packages::may_call_c(root), ..Project::default() };
+            return repl::run(project, threads);
+        }
         "add" | "remove" if args.len() == 1 => return packages(command, args, has("--local")),
         "fetch" if args.is_empty() => return packages(command, args, has("--local")),
         "update" => return packages(command, args, has("--local")),

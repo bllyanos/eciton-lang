@@ -7,7 +7,9 @@ use crate::rt::rules::Rule;
 use crate::rt::{bytes, list, map, table, text};
 use std::cmp::Ordering;
 use std::fmt::Write;
+use std::sync::atomic::{self, AtomicPtr, AtomicUsize};
 
+#[derive(Clone)]
 pub enum Form {
     Unit,
     Int,
@@ -33,6 +35,7 @@ pub enum Form {
     Pointer(String),
 }
 
+#[derive(Clone)]
 pub struct Shape {
     pub name: String,
     pub fields: Vec<(String, usize)>,
@@ -44,6 +47,7 @@ pub struct Shape {
     pub defaults: Vec<(usize, usize)>,
 }
 
+#[derive(Clone)]
 pub struct Names {
     pub own: String,
     pub fields: Vec<String>,
@@ -71,10 +75,13 @@ pub struct Type {
     pub rules: Option<usize>,
 }
 
-static mut TYPES: Vec<Type> = Vec::new();
+/// Where they are, and how many. `swarm repl` puts more in their place while others look, and never fewer. So
+/// whoever reads the number first is right with either place.
+static TYPES: (AtomicPtr<Type>, AtomicUsize) = (AtomicPtr::new(std::ptr::null_mut()), AtomicUsize::new(0));
 
 pub fn types() -> &'static [Type] {
-    unsafe { &*(&raw const TYPES) }
+    let count = TYPES.1.load(atomic::Ordering::Acquire);
+    unsafe { std::slice::from_raw_parts(TYPES.0.load(atomic::Ordering::Acquire), count) }
 }
 
 pub fn ty(i: usize) -> &'static Type {
@@ -96,7 +103,9 @@ pub fn set_types(forms: Vec<Form>, rules: &[(usize, usize)]) {
     }).collect();
     let mut types: Vec<Type> = forms.into_iter().zip(counted).map(|(form, counted)| Type { form, counted, rules: None }).collect();
     for (t, constant) in rules { types[*t].rules = Some(*constant) }
-    unsafe { TYPES = types }
+    let count = types.len();
+    TYPES.0.store(types.leak().as_mut_ptr(), atomic::Ordering::Release);
+    TYPES.1.store(count, atomic::Ordering::Release);
 }
 
 pub fn shapes(t: usize) -> &'static [Shape] {

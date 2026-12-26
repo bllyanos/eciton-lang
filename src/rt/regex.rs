@@ -43,6 +43,7 @@ enum Node {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Look { Start, End, LineStart, LineEnd, Edge, NoEdge }
 
+#[derive(Clone)]
 enum Step {
     One(char),
     Folded(char),
@@ -55,6 +56,7 @@ enum Step {
     Done,
 }
 
+#[derive(Clone)]
 pub struct Regex {
     steps: Vec<Step>,
     /// The groups, the whole first, with their names.

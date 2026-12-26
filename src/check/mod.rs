@@ -11,6 +11,7 @@ mod marks;
 mod module;
 mod notes;
 mod pattern;
+mod talk;
 #[cfg(test)]
 mod tests;
 mod traits;
@@ -22,6 +23,7 @@ pub use builtins::{builtin, is_library, names as builtin_names, NEWS};
 pub use marks::{signature, Mark, Thing, HERE};
 pub use module::{library_file, Problem};
 pub use notes::{is_written_out, FORMATS};
+pub use talk::{Before, Gift, Heard, Step, Talk};
 pub use tree::*;
 pub use types::*;
 
@@ -122,6 +124,9 @@ struct Checker<'a> {
     warnings: Vec<Problem>,
     unused: Vec<(Ref<Module>, Problem)>, // names nobody uses
     modules: Vec<Ref<Module>>,
+    work: Vec<(Ref<Module>, &'static [N])>, // what is looked at: all of it, or what `swarm repl` has just read
+    line: Option<Ref<Func>>, // what stands alone in there
+    before: usize, // so many constants have their values already
     registries: Vec<Ref<Registry>>,
     constants: Vec<Constant>,
     tests: Vec<Ref<Func>>,
@@ -193,14 +198,7 @@ fn look_at(project: &Project) -> Result<(Checker<'_>, Option<Ref<Func>>), Proble
     for file in &project.also { l.load(file.trim_end_matches(".swr"), "", nowhere)?; }
     for file in &project.tests { l.load(file.trim_end_matches(".swr"), "", nowhere)?.is_test.set(true) }
     l.order.extend(l.library.iter());
-    let first = l.order[0];
-    let mut c = Checker {
-        project, assets: Assets::new(),
-        errors: vec![], warnings: vec![], unused: vec![], modules: l.order.clone(), registries: vec![], constants: vec![], tests: vec![],
-        builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
-    };
-    c.builtins = c.read_builtins();
-    c.marks.borrow_mut().clear(); // these stand in no file
+    let mut c = Checker::new(project, l.order.clone());
     let main = c.run(main, project.is_part);
     c.report_missing();
     c.report_unused();
@@ -255,12 +253,25 @@ fn quoted(name: &str) -> String {
     format!("`{name}`")
 }
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
     /// Adds a mistake and gives an expression that fits everywhere, so nothing else is
     /// said about it.
     fn report(&mut self, loc: Loc, message: impl Into<String>) -> Expr {
         self.errors.push(Problem { file: self.m.file, error: Error { loc, message: message.into() } });
         self.nothing(loc)
+    }
+
+    /// Knows these modules, and looks at all of them.
+    fn new(project: &'a Project, modules: Vec<Ref<Module>>) -> Checker<'a> {
+        let first = modules[0];
+        let mut c = Checker {
+            project, assets: Assets::new(),
+            errors: vec![], warnings: vec![], unused: vec![], work: modules.iter().map(|m| (*m, &m.get().program.body[..])).collect(), line: None, before: 0, modules, registries: vec![], constants: vec![], tests: vec![],
+            builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
+        };
+        c.builtins = c.read_builtins();
+        c.marks.borrow_mut().clear(); // these stand in no file
+        c
     }
 
     fn nothing(&self, loc: Loc) -> Expr {
@@ -284,10 +295,9 @@ impl Checker<'_> {
     }
 
     fn each(&mut self, mut f: impl FnMut(&mut Self, N)) {
-        for m in self.modules.clone() {
+        for (m, nodes) in self.work.clone() {
             self.m = m;
-            // The tree stays until the end, as everything does.
-            for n in &m.program.body { f(self, n) }
+            for n in nodes { f(self, n) }
         }
     }
 
@@ -301,12 +311,13 @@ impl Checker<'_> {
         self.check_registries();
         self.each(Self::defaults);
         self.each(|c, n| if let Syntax::Let(l) = &n.kind { c.constant(l, n.loc) });
-        for m in self.modules.clone() {
+        let is_new = |f: &Ref<Func>| f.in_rust.is_none() && f.in_c.is_none() && f.body.get().is_none();
+        for (m, _) in self.work.clone() {
             self.m = m;
             let funcs = m.all_funcs.borrow().clone();
-            for f in funcs.into_iter().filter(|f| f.in_rust.is_none() && f.in_c.is_none()) { self.function(f, None, &f.node.unwrap().body) }
+            for f in funcs.into_iter().filter(is_new) { self.function(f, None, &f.node.unwrap().body) }
             for i in m.impls.borrow().clone() {
-                for f in i.funcs.all() { self.function(*f, None, &f.node.unwrap().body) }
+                for f in i.funcs.all().iter().filter(|f| is_new(f)) { self.function(*f, None, &f.node.unwrap().body) }
             }
         }
         self.each(|c, n| match &n.kind {
@@ -563,7 +574,7 @@ impl Checker<'_> {
                 }
             },
             Syntax::Registry(name, ann) => {
-                if self.registry(name).is_some() {
+                if self.registry(name).is_some() && !m.is_talk() {
                     self.report(loc, format!("the registry `{name}` is declared twice"));
                     return;
                 }
@@ -606,7 +617,8 @@ impl Checker<'_> {
     /// Those of this project or this package. Whoever uses a package does not have to know what it names inside.
     fn own_registries(&self) -> impl Iterator<Item = Ref<Registry>> + '_ {
         let package = module::package_of(self.m.file);
-        self.registries.iter().copied().filter(move |r| module::package_of(r.module.file) == package)
+        // The last one first, as `swarm repl` can have several with a name.
+        self.registries.iter().rev().copied().filter(move |r| module::package_of(r.module.file) == package)
     }
 
     fn messages(&mut self, a: Ref<Actor>, s: &'static syntax::Server) {
@@ -920,7 +932,7 @@ impl Checker<'_> {
             v.used.set(true);
             let Some(g) = self.m.globals.borrow().get(name).copied().filter(|g| g.loc == loc) else { continue };
             g.ty.set(v.ty);
-            g.order.set(self.constants.len());
+            g.order.set(self.before + self.constants.len());
             globals.push((g, *v));
         }
         globals.sort_by_key(|(g, _)| g.name);
@@ -931,7 +943,7 @@ impl Checker<'_> {
     /// Finds constants that need another one before it has its value.
     fn order_of_constants(&mut self) {
         let mut problems = vec![];
-        for (i, k) in self.constants.iter().enumerate() {
+        for (i, k) in self.constants.iter().enumerate().map(|(i, k)| (self.before + i, k)) {
             let mut seen = std::collections::HashSet::from([k.uses]);
             let mut left = vec![k.uses];
             while let Some(f) = left.pop() {

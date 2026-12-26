@@ -9,6 +9,7 @@ use crate::rt::{bytes, heap, library, text};
 use crate::syntax::{Runs, Str};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_void, CStr, CString};
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
@@ -61,6 +62,7 @@ pub struct Function {
 /// Calls the function at an address with words that stand in memory.
 pub type Thunk = extern "C" fn(*const i64, usize) -> i64;
 
+#[derive(Clone, Copy)]
 struct Loaded {
     of: &'static Function,
     address: usize,
@@ -68,14 +70,19 @@ struct Loaded {
     lane: Option<&'static Lane>,
 }
 
-static mut LOADED: Vec<Loaded> = Vec::new();
+static LOADED: AtomicPtr<Vec<Loaded>> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Finds what a program uses of C, before anything of it runs.
+fn loaded() -> &'static [Loaded] {
+    unsafe { LOADED.load(Ordering::Acquire).as_ref() }.map_or(&[], |all| all)
+}
+
+/// Finds what a program uses of C, before anything of it runs. Those from before are the first of them.
 pub fn load(all: &[&'static Function]) -> Result<(), String> {
     let mut libraries: HashMap<Str, *mut c_void> = HashMap::new();
     let mut alone: HashMap<Str, &'static Lane> = HashMap::new();
-    let mut out = vec![];
-    for &of in all {
+    let mut out = loaded().to_vec();
+    alone.extend(out.iter().filter(|l| matches!(l.of.runs, Runs::One)).filter_map(|l| Some((l.of.library, l.lane?))));
+    for &of in &all[out.len()..] {
         let place = format!("{}:{}", of.file, of.line);
         let library = match libraries.get(of.library) {
             Some(l) => *l,
@@ -97,7 +104,7 @@ pub fn load(all: &[&'static Function]) -> Result<(), String> {
         };
         out.push(Loaded { of, address, thunk: None, lane });
     }
-    unsafe { LOADED = out }
+    LOADED.store(Box::leak(Box::new(out)), Ordering::Release);
     Ok(())
 }
 
@@ -108,7 +115,8 @@ fn why() -> String {
 
 /// The code that calls them, in the same order.
 pub fn set_thunks(all: Vec<Thunk>) {
-    for (l, t) in unsafe { &mut *(&raw mut LOADED) }.iter_mut().zip(all) { l.thunk = Some(t) }
+    let more: Vec<_> = loaded().iter().zip(all).map(|(l, t)| Loaded { thunk: Some(t), ..*l }).collect();
+    LOADED.store(Box::leak(Box::new(more)), Ordering::Release);
 }
 
 // ---- threads
@@ -199,7 +207,7 @@ fn done(call: Call, thunk: Thunk, address: usize, ret: What) -> Back {
 
 /// Calls a function of C with the values of its parameters that take one, and gives what comes back.
 pub extern "C" fn call(i: i64, given: i64, t: i64) -> i64 {
-    let c = unsafe { &(&*(&raw const LOADED))[i as usize] };
+    let c = &loaded()[i as usize];
     // Nothing that has to be given back is held where it crashes.
     match run(c, given as *const i64, t) {
         Ok(w) => w,

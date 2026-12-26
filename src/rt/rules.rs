@@ -7,6 +7,7 @@ use crate::rt::values::{base, shapes, tag, ty, Form, Shape};
 use crate::rt::{actors::with_room, bytes, list, map, regex::Regex, text};
 use std::cmp::Ordering;
 
+#[derive(Clone)]
 pub enum Rule {
     Min(Limit),
     Max(Limit),
@@ -15,6 +16,7 @@ pub enum Rule {
     Pattern(Regex, String),
 }
 
+#[derive(Clone)]
 pub enum Limit {
     Fixed(i64),
     Config(String),

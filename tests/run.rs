@@ -1961,6 +1961,51 @@ fn makes_projects() {
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
+/// What it answers and says on the way, in one piece.
+fn typed(text: &str, args: &[&str]) -> (i32, String) {
+    use std::io::{Read, Write};
+    let (mut from, to) = std::io::pipe().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stdin(std::process::Stdio::piped()).stdout(to.try_clone().unwrap()).stderr(to).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    let mut out = String::new();
+    from.read_to_string(&mut out).unwrap();
+    (child.wait().unwrap().code().unwrap(), out)
+}
+
+#[test]
+fn answers_line_by_line() {
+    let read = |file: &str| std::fs::read_to_string(format!("{}/tests/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    for threads in ["--threads=1", "--threads=4"] {
+        assert_eq!(typed(&read("repl.txt"), &[threads, "programs/project"]), (0, read("expected/repl.txt")), "{threads}");
+    }
+    assert_eq!(typed("system.exit(3)\n1\n", &[]), (3, String::new()));
+}
+
+#[test]
+fn edits_lines_in_a_terminal() {
+    use std::io::{Read, Write};
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let (mut ours, mut theirs) = (0, 0);
+    assert_eq!(unsafe { libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
+    let (mut ours, theirs) = unsafe { (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
+    let (mut seen, mut is_asked) = (String::new(), false);
+    let mut some = [0; 1000];
+    // Reading fails when nobody has the other side any more.
+    while let Ok(n @ 1..) = ours.read(&mut some) {
+        seen += &String::from_utf8_lossy(&some[..n]);
+        if !is_asked && seen.contains("1> ") {
+            is_asked = true;
+            // Three times something else than what was typed at first: an older line that is changed, one
+            // that is taken back, and one with letters taken out.
+            ours.write_all(b"40 + 1\r\x1b[A\x7f2\rfn f(\x03\"\xc3\xa9xy\x7f\x1b[D\x7f\x05\"\r\x04").unwrap();
+        }
+    }
+    let shown: Vec<_> = seen.lines().filter(|l| l.contains(" : ")).collect();
+    assert_eq!((child.wait().unwrap().code(), shown), (Some(0), vec!["41 : Int", "42 : Int", "\"x\" : String"]), "{seen}");
+}
+
 #[test]
 fn starts_again_when_a_file_changes() {
     use std::process::{Child, Stdio};

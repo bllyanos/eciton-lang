@@ -28,6 +28,7 @@ enum Key {
 }
 
 /// The function that is being written.
+#[derive(Clone)]
 struct Context {
     at: usize,
     name: Str,
@@ -46,6 +47,7 @@ struct Context {
     gathers: Option<usize>,     // the function this one gathers for. What it has is in name 0
 }
 
+#[derive(Clone)]
 enum Job {
     Function(Ref<Func>),
     /// The same with one more argument: what stands before the result.
@@ -55,6 +57,7 @@ enum Job {
 }
 
 /// A message with type parameters, and what they stand for.
+#[derive(Clone)]
 struct Instance {
     of: usize, // the handler
     types: Vec<Ty>,
@@ -62,11 +65,14 @@ struct Instance {
     made: Handler,
 }
 
-struct Lowerer {
+/// What is known so far. `swarm repl` adds to it, so everything keeps its number.
+#[derive(Clone)]
+pub struct Lowerer {
     forms: Vec<Form>,
     form_at: HashMap<(Head, Vec<usize>), usize>,
     closure_at: HashMap<Vec<usize>, usize>,
-    functions: Vec<Option<Function>>,
+    functions: Vec<Option<Function>>, // those that did not go out yet, behind so many others
+    done: usize,
     function_at: HashMap<(Ref<Func>, Vec<usize>), usize>,
     gathering_at: HashMap<usize, usize>, // by the function it is for
     default_at: HashMap<(Ref<check::Field>, usize), usize>,
@@ -83,6 +89,7 @@ struct Lowerer {
     first: Vec<Expr>, // gives those constants their values
     actors: HashMap<Ref<check::Actor>, usize>,
     all_actors: Vec<Ref<check::Actor>>,
+    made: Vec<Option<Actor>>,
     instances: Vec<Vec<Instance>>, // by actor
     needed: Vec<bool>, // which of them something starts or writes to
     stack: Vec<Context>,
@@ -99,107 +106,145 @@ fn unused(name: Str) -> Actor {
 }
 
 pub fn lower(p: check::Program) -> Result<Program, String> {
-    let mut l = Lowerer {
-        forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], instances: vec![], needed: vec![], stack: vec![], endless: None,
-    };
-    // The runtime makes values of these types by itself. Unit has to be the first.
-    let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
-    let all: Vec<Ref<check::Actor>> = p.modules.iter().flat_map(|m| m.all_actors.borrow().clone()).collect();
-    l.actors = all.iter().enumerate().map(|(i, a)| (*a, i)).collect();
-    l.rules = p.modules.iter().find(|m| m.is_library && m.name == "validations").map(|m| m.traits.borrow()["Rules"]);
-    // What stands in the library is only made if somebody uses it.
-    l.needed = all.iter().map(|a| !a.module.is_library).collect();
-    l.instances = all.iter().map(|_| vec![]).collect();
-    l.all_actors = all.clone();
-    let mut keeps: Vec<Option<Vec<usize>>> = all.iter().map(|_| None).collect();
-    let mut keeps_of = |i: usize| keeps[i].get_or_insert_with(|| {
-        let is_kept = |p: &check::Actor| p.is_protocol() && !all[i].is_supervisor();
-        (0..all.len()).filter(|k| *k != i && is_kept(&all[*k]) && check::lacks(all[i], all[*k]).is_none()).collect()
-    }).clone();
-    let mut actors: Vec<Option<Actor>> = all.iter().map(|_| None).collect();
+    Lowerer::new().add(p)
+}
 
-    let mut c = l.new_function("a constant", "", 0);
-    let constants = c.at;
-    c.is_inner = false;
-    l.stack.push(c);
-    let mut body = vec![];
-    for k in &p.constants {
-        l.top().file = k.module.file;
-        body.push(l.expr(&k.made));
-        for (g, v) in &k.globals {
-            let ty = l.ty(v.ty);
-            let at = l.global_types.len();
-            l.globals.insert(*g, at);
-            let value = l.read(Key::Var(*v), v.ty, 0);
-            body.push(stmt(0, Op::SetGlobal(at, Box::new(value))));
-            l.global_types.push(ty);
-        }
+impl Lowerer {
+    pub fn new() -> Lowerer {
+        let mut l = Lowerer {
+            forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
+            gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], made: vec![], done: 0, instances: vec![], needed: vec![], stack: vec![], endless: None,
+        };
+        // The runtime makes values of these types by itself. Unit has to be the first.
+        for h in OWN { l.ty(basic(h)); }
+        l
     }
-    l.finish(basic(Head::Unit), stmt(0, Op::Block(body)));
-    let main = p.main.map(|f| l.instance(f, vec![]));
-    let tests = p.tests.iter().map(|t| (t.name, t.module.file, l.instance(*t, vec![]))).collect();
-    loop {
-        let next = (0..all.len()).find(|i| l.needed[*i] && actors[*i].is_none());
-        if let Some(i) = next {
-            actors[i] = Some(l.actor(all[i]));
-            continue;
+
+    /// Everything in there that is not known yet, and what it needs.
+    pub fn add(&mut self, p: check::Program) -> Result<Program, String> {
+        let l = self;
+        let [_, _, address, down, _] = OWN.map(|h| l.ty(basic(h)));
+        for a in p.modules.iter().flat_map(|m| m.all_actors.borrow().clone()) {
+            if l.actors.contains_key(&a) { continue }
+            l.actors.insert(a, l.all_actors.len());
+            l.all_actors.push(a);
+            // What stands in the library is only made if somebody uses it.
+            l.needed.push(!a.module.is_library);
+            l.instances.push(vec![]);
+            l.made.push(None);
         }
-        let Some((c, job)) = l.queue.pop() else {
-            // What is sent to a protocol can arrive at everybody who keeps it.
-            for i in (0..all.len()).filter(|i| l.needed[*i] && !all[*i].is_protocol()).collect::<Vec<_>>() {
-                for p in keeps_of(i) {
-                    for n in 0..l.instances[p].len() {
-                        let (of, types) = (l.instances[p][n].of, l.instances[p][n].types.clone());
-                        let sent = all[p].handlers.all()[of].func;
-                        let own = all[i].handlers.all().iter().position(|h| h.func.is_same_message(&sent)).unwrap();
-                        l.handler_at(i, own, types);
+        let all = l.all_actors.clone();
+        l.rules = p.modules.iter().find(|m| m.is_library && m.name == "validations").map(|m| m.traits.borrow()["Rules"]);
+        let mut keeps: Vec<Option<Vec<usize>>> = all.iter().map(|_| None).collect();
+        let mut keeps_of = |i: usize| keeps[i].get_or_insert_with(|| {
+            let is_kept = |p: &check::Actor| p.is_protocol() && !all[i].is_supervisor();
+            (0..all.len()).filter(|k| *k != i && is_kept(&all[*k]) && check::lacks(all[i], all[*k]).is_none()).collect()
+        }).clone();
+
+        let mut c = l.new_function("a constant", "", 0);
+        let constants = c.at;
+        c.is_inner = false;
+        l.stack.push(c);
+        let mut body = vec![];
+        for k in &p.constants {
+            l.top().file = k.module.file;
+            body.push(l.expr(&k.made));
+            for (g, v) in &k.globals {
+                let ty = l.ty(v.ty);
+                let at = l.global_types.len();
+                l.globals.insert(*g, at);
+                let value = l.read(Key::Var(*v), v.ty, 0);
+                body.push(stmt(0, Op::SetGlobal(at, Box::new(value))));
+                l.global_types.push(ty);
+            }
+        }
+        l.finish(basic(Head::Unit), stmt(0, Op::Block(body)));
+        let main = p.main.map(|f| l.instance(f, vec![]));
+        let tests = p.tests.iter().map(|t| (t.name, t.module.file, l.instance(*t, vec![]))).collect();
+        loop {
+            let next = (0..all.len()).find(|i| l.needed[*i] && l.made[*i].is_none());
+            if let Some(i) = next {
+                l.made[i] = Some(l.actor(all[i]));
+                continue;
+            }
+            let Some((c, job)) = l.queue.pop() else {
+                // What is sent to a protocol can arrive at everybody who keeps it.
+                for i in (0..all.len()).filter(|i| l.needed[*i] && !all[*i].is_protocol()).collect::<Vec<_>>() {
+                    for p in keeps_of(i) {
+                        for n in 0..l.instances[p].len() {
+                            let (of, types) = (l.instances[p][n].of, l.instances[p][n].types.clone());
+                            let sent = all[p].handlers.all()[of].func;
+                            let own = all[i].handlers.all().iter().position(|h| h.func.is_same_message(&sent)).unwrap();
+                            l.handler_at(i, own, types);
+                        }
                     }
                 }
+                if l.queue.is_empty() { break }
+                continue;
+            };
+            l.stack.push(c);
+            match job {
+                Job::Function(f) => l.function(f),
+                Job::Gathering(f) => {
+                    let list = l.ty(f.ret);
+                    let c = l.top();
+                    c.kinds.push(list);
+                    c.params = 1;
+                    l.function(f);
+                }
+                Job::Default(f) => {
+                    let body = l.expr(f.default.get().unwrap());
+                    l.finish(f.ty, body);
+                }
+                Job::Handler(f) => l.handler(f),
             }
-            if l.queue.is_empty() { break }
-            continue;
-        };
-        l.stack.push(c);
-        match job {
-            Job::Function(f) => l.function(f),
-            Job::Gathering(f) => {
-                let list = l.ty(f.ret);
-                let c = l.top();
-                c.kinds.push(list);
-                c.params = 1;
-                l.function(f);
-            }
-            Job::Default(f) => {
-                let body = l.expr(f.default.get().unwrap());
-                l.finish(f.ty, body);
-            }
-            Job::Handler(f) => l.handler(f),
+            if l.endless.is_some() { break }
         }
-        if l.endless.is_some() { break }
+        if let Some(name) = l.endless.take() { return Err(format!("`{name}` needs itself with ever new types, so there is no end to it")) }
+        // A constant can read data too, so the defaults for that come first.
+        let first = std::mem::take(&mut l.first);
+        let prepare = (!first.is_empty()).then(|| l.calls(first));
+        let start = l.calls(prepare.into_iter().chain([constants]).map(|f| stmt(0, Op::Call(f, vec![]))).collect());
+        let mut forms = l.forms.clone();
+        for ((form, shape, field), constant) in &l.kept_defaults {
+            if let Form::Shapes { shapes, .. } = &mut forms[*form] { shapes[*shape].defaults.push((*field, *constant)) }
+        }
+        Ok(Program {
+            shown: p.shown,
+            forms, functions: l.new_functions(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]))).collect(),
+            actors: all.iter().enumerate().map(|(i, a)| {
+                let mut made = l.made[i].clone().unwrap_or_else(|| unused(a.name));
+                made.handlers.extend(l.instances[i].iter().map(|n| n.made.clone()));
+                Actor { keeps: keeps_of(i), ..made }
+            }).collect(), globals: l.global_types.clone(), constants: start, prepare, notes: l.notes.clone(), rules: l.rules_at.clone(), c: l.c.clone(), main, tests, address, down,
+        })
     }
-    if let Some(name) = l.endless { return Err(format!("`{name}` needs itself with ever new types, so there is no end to it")) }
-    // A constant can read data too, so the defaults for that come first.
-    let c = l.new_function("a constant", "", 0);
-    let start = c.at;
-    l.stack.push(c);
-    let mut first = std::mem::take(&mut l.first);
-    first.push(stmt(0, Op::Call(constants, vec![])));
-    l.finish(basic(Head::Unit), stmt(0, Op::Block(first)));
-    for ((form, shape, field), constant) in &l.kept_defaults {
-        if let Form::Shapes { shapes, .. } = &mut l.forms[*form] { shapes[*shape].defaults.push((*field, *constant)) }
+
+    /// The number of a constant, and that of its type.
+    pub fn constant(&self, g: Ref<check::Global>) -> (usize, usize) {
+        let at = self.globals[&g];
+        (at, self.global_types[at])
     }
-    Ok(Program {
-        shown: p.shown,
-        forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]))).collect(),
-        actors: all.iter().zip(actors).map(|(a, made)| {
-            let i = l.actors[a];
-            let mut made = made.unwrap_or_else(|| unused(a.name));
-            made.handlers.extend(l.instances[i].drain(..).map(|n| n.made));
-            Actor { keeps: keeps_of(i), ..made }
-        }).collect(), globals: l.global_types, constants: start, notes: l.notes, rules: l.rules_at, c: l.c, main, tests, address, down,
-    })
+
+    /// A function for the runtime.
+    fn calls(&mut self, body: Vec<Expr>) -> usize {
+        let c = self.new_function("a constant", "", 0);
+        let at = c.at;
+        self.stack.push(c);
+        self.finish(basic(Head::Unit), stmt(0, Op::Block(body)));
+        at
+    }
+
+    /// The program crashed before all of `Program::prepare` was there, so the next one begins with it.
+    pub fn prepare_again(&mut self, f: usize) { self.first.push(stmt(0, Op::Call(f, vec![]))) }
+
+    fn new_functions(&mut self) -> Vec<Function> {
+        self.done += self.functions.len();
+        self.functions.drain(..).flatten().collect()
+    }
 }
+
+const OWN: [Head; 5] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal];
 
 impl Expr {
     /// Puts something behind a list or a text.
@@ -310,7 +355,7 @@ impl Lowerer {
     // ---- functions
 
     fn new_function(&mut self, name: Str, file: Str, line: u32) -> Context {
-        let at = self.functions.len();
+        let at = self.done + self.functions.len();
         if at > MOST { self.endless = Some(name) }
         self.functions.push(None);
         Context {
@@ -329,7 +374,7 @@ impl Lowerer {
             name: c.name, file: c.file, line: c.line, params: c.params, captures: std::mem::take(&mut c.taken), closure, vars: std::mem::take(&mut c.kinds), ret, body,
         };
         tree::find_last_uses(&mut f, c.state.len());
-        self.functions[c.at] = Some(f);
+        self.functions[c.at - self.done] = Some(f);
         c
     }
 

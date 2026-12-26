@@ -20,9 +20,9 @@ use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
-use cranelift_jit::{JITBuilder, JITModule};
+use cranelift_jit::{ArenaMemoryProvider, JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 // Offsets in actors::Ctx.
 const STACK_LIMIT: i32 = 0;
@@ -45,13 +45,17 @@ fn trusted() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
-struct Compiler {
+/// Every program that comes later is added to the ones before, see `swarm repl`.
+pub struct Compiler {
     module: JITModule,
     runtime: HashMap<&'static str, FuncId>,
     funcs: Vec<Function>,
     ids: Vec<FuncId>,
     wraps: HashMap<usize, (i64, FuncId)>, // functions as values, and how those are called
     thunks: HashMap<usize, FuncId>, // by how many arguments
+    entries: HashMap<Option<usize>, FuncId>,
+    to_c: Vec<FuncId>,
+    made: HashSet<FuncId>, // of the wraps and thunks
     files: Vec<String>,
     supervisors: HashMap<usize, usize>, // which function plans them
     dump: bool,
@@ -60,25 +64,26 @@ struct Compiler {
 pub struct Compiled {
     pub main: Option<Entry>,
     pub tests: Vec<(Str, Str, Entry)>, // with their files
+    pub constants: Entry,
 }
 
 /// Compiles a program, and gets the runtime ready for it. It ends here if a C library is missing.
-pub fn compile(mut program: Program, dump: bool) -> Compiled {
-    values::set_types(std::mem::take(&mut program.forms), &program.rules);
-    let find = |f: fn(&Form) -> bool| values::types().iter().position(|t| f(&t.form)).unwrap();
-    text::set_type(find(|f| matches!(f, Form::Text)));
-    c::load(&program.c).unwrap_or_else(|why| crate::fail(why));
-    decimal::set_type(find(|f| matches!(f, Form::Decimal)));
-    Compiler::new(dump).compile(program)
+pub fn compile(program: Program, dump: bool) -> Compiled {
+    let mut c = Compiler::new(dump, false);
+    let out = c.add(program).unwrap_or_else(|why| crate::fail(why));
+    std::mem::forget(c); // the code has to stay
+    out
 }
 
 impl Compiler {
-    fn new(dump: bool) -> Self {
+    pub fn new(dump: bool, grows: bool) -> Self {
         let mut flags = settings::builder();
         flags.set("opt_level", "speed").unwrap();
         flags.set("preserve_frame_pointers", "true").unwrap(); // real tail calls need them
         let isa = cranelift_native::builder().unwrap().finish(settings::Flags::new(flags)).unwrap();
         let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+        // What comes later has to be near what is there, as calls only reach 2 GB. Only addresses are taken.
+        if grows { builder.memory_provider(Box::new(ArenaMemoryProvider::new_with_size(1 << 30).unwrap_or_else(|e| crate::fail(format!("there is no memory for programs: {e}"))))); }
         let functions = library::functions();
         for (name, address, _) in &functions { builder.symbol(*name, *address); }
         let mut module = JITModule::new(builder);
@@ -88,7 +93,7 @@ impl Compiler {
             sig.returns = vec![AbiParam::new(I64)];
             (name, module.declare_function(name, Linkage::Import, &sig).unwrap())
         }).collect();
-        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), files: vec![], supervisors: HashMap::new(), dump }
+        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump }
     }
 
     /// Of a compiled function with n arguments. A context goes in front.
@@ -107,52 +112,60 @@ impl Compiler {
         })
     }
 
-    fn compile(mut self, p: Program) -> Compiled {
+    /// Fails if a C library is missing.
+    pub fn add(&mut self, mut p: Program) -> Result<Compiled, String> {
+        c::load(&p.c)?;
+        values::set_types(std::mem::take(&mut p.forms), &p.rules);
+        let find = |f: fn(&Form) -> bool| values::types().iter().position(|t| f(&t.form)).unwrap();
+        text::set_type(find(|f| matches!(f, Form::Text)));
+        decimal::set_type(find(|f| matches!(f, Form::Decimal)));
         self.supervisors = p.actors.iter().enumerate().filter(|(_, a)| a.sup.is_some()).map(|(i, a)| (i, a.init.unwrap())).collect();
-        self.funcs = p.functions;
-        self.ids = (0..self.funcs.len()).map(|i| {
+        let old = self.funcs.len();
+        self.funcs.extend(p.functions);
+        for i in old..self.funcs.len() {
             let f = &self.funcs[i];
             let sig = self.signature(f.params + (f.closure > 0) as usize);
-            self.module.declare_function(&format!("{i} {}", f.name), Linkage::Local, &sig).unwrap()
-        }).collect();
-        self.file("");
+            self.ids.push(self.module.declare_function(&format!("{i} {}", f.name), Linkage::Local, &sig).unwrap());
+        }
         let mut again = FunctionBuilderContext::new();
-        for i in 0..self.funcs.len() { self.function(i, &mut again) }
-        for (n, id) in self.thunks.clone() { self.define_thunk(n, id, &mut again) }
-        for (i, (_, id)) in self.wraps.clone() { self.wrapper(i, id, &mut again) }
+        for i in old..self.funcs.len() { self.function(i, &mut again) }
+        for (n, id) in self.thunks.clone() { if self.made.insert(id) { self.define_thunk(n, id, &mut again) } }
+        let wraps: Vec<_> = self.wraps.iter().map(|(i, (w, id))| (*i, *w, *id)).filter(|w| self.made.insert(w.2)).collect();
+        for (i, _, id) in &wraps { self.wrapper(*i, *id, &mut again) }
 
         // The runtime calls these.
         let mut entry = |c: &mut Self, i: usize| c.entry(Some(i), &mut again);
-        let constants = entry(&mut self, p.constants);
-        let main = p.main.map(|i| entry(&mut self, i));
-        let tests: Vec<_> = p.tests.into_iter().map(|(name, file, i)| (name, file, entry(&mut self, i))).collect();
+        let constants = entry(self, p.constants);
+        let main = p.main.map(|i| entry(self, i));
+        let tests: Vec<_> = p.tests.into_iter().map(|(name, file, i)| (name, file, entry(self, i))).collect();
         let actors: Vec<_> = p.actors.iter().map(|a| {
             // A supervisor plans what to start, and compiled code calls that itself. Nothing
             // ever runs in a protocol.
-            let init = a.init.filter(|_| a.sup.is_none()).map_or(constants, |i| entry(&mut self, i));
-            (init, a.handlers.iter().map(|h| h.func.map_or(constants, |i| entry(&mut self, i))).collect::<Vec<_>>())
+            let init = a.init.filter(|_| a.sup.is_none()).map_or(constants, |i| entry(self, i));
+            (init, a.handlers.iter().map(|h| h.func.map_or(constants, |i| entry(self, i))).collect::<Vec<_>>())
         }).collect();
         let invoke = self.entry(None, &mut again);
-        let to_c: Vec<_> = p.c.iter().enumerate().map(|(i, f)| self.to_c(i, f, &mut again)).collect();
+        for (i, f) in p.c.iter().enumerate().skip(self.to_c.len()) {
+            let id = self.to_c(i, f, &mut again);
+            self.to_c.push(id);
+        }
         self.module.finalize_definitions().unwrap();
 
         let get = |id: FuncId| unsafe { std::mem::transmute::<*const u8, Entry>(self.module.get_finalized_function(id)) };
-        for (w, id) in self.wraps.values() { heap::set(*w, 0, self.module.get_finalized_function(*id) as i64) }
+        for (_, w, id) in wraps { heap::set(w, 0, self.module.get_finalized_function(id) as i64) }
         let specs = p.actors.into_iter().zip(actors).map(|(a, (init, handlers))| Spec {
             name: a.name.into(), is_quiet: a.is_quiet, params: a.params, state: a.state, init: get(init),
             handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { name: h.name, params: h.params, ret: h.ret, run: get(id) }).collect(),
             keeps: a.keeps,
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
         }).collect();
-        c::set_thunks(to_c.into_iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(id)) }).collect());
+        c::set_thunks(self.to_c.iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(*id)) }).collect());
         library::set_notes(p.notes);
         actors::set_program(actors::Program {
             specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.iter().map(|f| p.shown.get(f.as_str()).unwrap_or(f).clone()).collect(),
             globals: p.globals, constants: get(constants), invoke: get(invoke), address: p.address, down: p.down,
         });
-        let out = Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect() };
-        std::mem::forget(self.module); // the code has to stay
-        out
+        Ok(Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect(), constants: get(constants) })
     }
 
     /// Lets the runtime call any function with so many arguments, which stand in memory.
@@ -185,12 +198,14 @@ impl Compiler {
     /// Lets the runtime call a function with its arguments in memory, or without
     /// one, a function value that stands there.
     fn entry(&mut self, i: Option<usize>, again: &mut FunctionBuilderContext) -> FuncId {
+        if let Some(id) = self.entries.get(&i) { return *id }
         let mut context = Context::new();
         context.func.signature.call_conv = self.module.isa().default_call_conv();
         context.func.signature.params = vec![AbiParam::new(I64); 2];
         context.func.signature.returns = vec![AbiParam::new(I64)];
         let name = i.map_or("invoke".into(), |i| format!("entry {i}"));
         let id = self.module.declare_function(&name, Linkage::Local, &context.func.signature).unwrap();
+        self.entries.insert(i, id);
         let mut b = FunctionBuilder::new(&mut context.func, again);
         let start = b.create_block();
         b.append_block_params_for_function_params(start);

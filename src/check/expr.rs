@@ -217,6 +217,7 @@ impl Checker<'_> {
     }
 
     fn leaves(&mut self, value: Option<N>, loc: Loc) -> Expr {
+        if self.is_line() { return self.report(loc, "there is nothing around this line that `return` could leave") }
         let (ret, what) = self.returns();
         let mut out = None;
         if let Some(value) = value {
@@ -398,6 +399,10 @@ impl Checker<'_> {
         if t.is_silent() { return e }
         let is_result = t.head == Head::Result;
         if !is_result && t.head != Head::Option { return self.report(loc, format!("`?` needs a Result or Option, got {t}")) }
+        if self.is_line() {
+            let way = if is_result { "results" } else { "options" };
+            return self.report(loc, format!("there is nothing around this line that `?` could leave. `{way}.unwrap` gives the value, or crashes"));
+        }
         let (ret, name) = self.returns();
         if ret.is_unknown() {
             let inner = self.fresh();

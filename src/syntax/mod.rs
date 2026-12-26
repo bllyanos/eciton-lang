@@ -19,7 +19,7 @@ pub use dump::json;
 pub use format::format;
 pub use lexer::{ignored_lines, is_upper, pieces, Kind as TokenKind, IGNORE, KEYWORDS};
 pub use outline::outline;
-pub use parser::parse;
+pub use parser::{parse, parse_from};
 pub use tree::*;
 
 /// Text that stays until the end.

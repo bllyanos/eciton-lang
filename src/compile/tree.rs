@@ -13,6 +13,7 @@ pub struct Program {
     pub actors: Vec<Actor>,
     pub globals: Vec<usize>,
     pub constants: usize, // the function that gives them their values
+    pub prepare: Option<usize>, // the part of it for those that the compiler has added
     /// What stands at a place of a type, under an annotation, and the constant with that.
     pub notes: Vec<(i64, i64, usize)>,
     pub rules: Vec<(usize, usize)>, // types with an `impl Rules`, and the constants for that
@@ -24,6 +25,7 @@ pub struct Program {
     pub down: usize,
 }
 
+#[derive(Clone)]
 pub struct Actor {
     pub name: Str,
     pub is_quiet: bool, // it works for others, who should not hear of it
@@ -35,6 +37,7 @@ pub struct Actor {
     pub keeps: Vec<usize>, // these protocols
 }
 
+#[derive(Clone)]
 pub struct Handler {
     pub name: Str,
     pub params: Vec<usize>,
@@ -42,12 +45,14 @@ pub struct Handler {
     pub func: Option<usize>, // not for protocols
 }
 
+#[derive(Clone)]
 pub struct Super {
     pub strategy: Str,
     pub count: usize,
     pub per: u64,
 }
 
+#[derive(Clone)]
 pub struct Message {
     pub to: Part,
     pub actor: usize,
@@ -56,6 +61,7 @@ pub struct Message {
     pub time: Maybe,
 }
 
+#[derive(Clone)]
 pub struct Expr {
     pub op: Op,
     pub ty: usize,
@@ -65,6 +71,7 @@ pub struct Expr {
 pub type Part = Box<Expr>;
 pub type Maybe = Option<Box<Expr>>;
 
+#[derive(Clone)]
 pub enum Op {
     Int(i64),
     Text(Str),
@@ -120,12 +127,14 @@ pub enum Op {
     Each { index: Option<usize>, item: Option<usize>, over: Part, body: Part },
 }
 
+#[derive(Clone)]
 pub struct Arm {
     pub patterns: Vec<Pattern>,
     pub when: Option<Expr>,
     pub body: Expr,
 }
 
+#[derive(Clone)]
 pub struct Child {
     pub line: u32,
     pub actor: usize,
@@ -134,6 +143,7 @@ pub struct Child {
     pub restart: i64,
 }
 
+#[derive(Clone)]
 pub enum Pattern {
     Any,
     Bind(usize),
@@ -145,6 +155,7 @@ pub enum Pattern {
     Packed(Vec<(Pattern, usize, Stored)>, Option<Box<Pattern>>), // with the type of each part
 }
 
+#[derive(Clone)]
 pub struct Function {
     pub name: Str,
     pub file: Str, // none for the library

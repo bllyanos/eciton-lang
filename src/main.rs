@@ -7,6 +7,7 @@ mod compile;
 mod docs;
 mod lsp;
 mod names;
+mod new;
 mod packages;
 mod release;
 mod rt;
@@ -21,6 +22,7 @@ use std::time::Instant;
 use watch::{Look, Seen};
 
 const USAGE: &str = "usage:
+  swarm new [--web] <name>             makes a folder with a small project that runs, or with an HTTP server
   swarm run [file.swr | folder] ...    runs a program. What follows is for the program
   swarm build [file.swr | folder] [to]   makes it a file of its own, which runs without swarm.
                                        --for aarch64-linux or x86_64-linux makes it for that system
@@ -138,11 +140,15 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
         "format" | "fmt" => return format(args, has("--check")),
+        "new" if args.len() == 1 => {
+            new::run(&args[0], has("--web")).unwrap_or_else(|e| fail(e));
+            return 0;
+        }
         "docs" if args.len() < 3 => return docs::run(args, has("--check"), has("--serve")),
         "top" if args.len() < 2 => {
             top::run(args.first(), has("--once"), has("--json")).unwrap_or_else(|e| fail(e));

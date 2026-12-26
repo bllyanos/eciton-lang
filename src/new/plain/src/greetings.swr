@@ -1,0 +1,2 @@
+## What to say to somebody.
+pub fn hello(name: String) String, do: "Hello, #{name}!"

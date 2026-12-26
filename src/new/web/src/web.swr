@@ -1,0 +1,6 @@
+import http
+
+## Answers every request. Another path gets another line.
+pub fn route(request: Request) Response
+pub fn route(Request(method: "GET", path: [], ..)), do: http.text("Hello!")
+pub fn route(_), do: http.status(404)

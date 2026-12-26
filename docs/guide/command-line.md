@@ -1,5 +1,15 @@
 # Files and the command line
 
+## A new project
+
+```sh
+swarm new hello            # a program and its test
+swarm new --web shop       # an HTTP server with one route, and its tests
+```
+
+Both make a folder with a `swarm.toml`, a `Dockerfile` as in [In Docker](production.md#in-docker), and what
+Git and Docker should leave out. The folder has to be new, so nothing gets written over.
+
 ## While you work on it
 
 ```sh

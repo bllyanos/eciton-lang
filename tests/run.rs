@@ -1931,6 +1931,37 @@ impl Lines {
 }
 
 #[test]
+fn makes_projects() {
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-new", std::process::id())) };
+    y.put("app/there/own.txt", "mine");
+    for (flags, name, tests) in [(&[][..], "hello", 1), (&["--web"], "deep/shop", 2)] {
+        let made = y.swarm(&[&["new"], flags, &[name]].concat());
+        assert!(made.code == 0 && made.err.is_empty() && made.out.contains(&format!("  cd {name}\n")), "{}{}", made.out, made.err);
+        let ran = y.swarm(&["test", name]);
+        assert!(ran.code == 0 && ran.out.ends_with(&format!("{tests} passed, 0 failed\n")), "{}{}", ran.out, ran.err);
+        assert_eq!(y.swarm(&["check", name]).err, "");
+        assert_eq!(y.swarm(&["format", "--check", name]).code, 0);
+        for file in ["Dockerfile", ".dockerignore", ".gitignore", "swarm.toml"] {
+            let text = y.read(&format!("app/{name}/{file}"));
+            assert!(!text.contains("app_name") && !text.contains("0.0"), "{text}");
+        }
+    }
+    assert_eq!(y.swarm(&["run", "hello"]).out, "Hello, world!\n");
+    assert_eq!(y.swarm(&["run", "hello", "Ada"]).out, "Hello, Ada!\n");
+    // Nothing gets written over, and an import has to be able to say the name.
+    for (name, why) in [
+        ("there", "there is there already, and swarm writes over nothing. Give another name\n"),
+        ("My-Shop", "a project cannot be called `My-Shop`, as imports start with its name: it has small letters, digits and _, and starts with a letter. `my_shop` would do\n"),
+        ("http", "`http` is a module of swarm itself, so a project needs another name\n"),
+    ] {
+        let ran = y.swarm(&["new", name]);
+        assert_eq!((ran.code, ran.err.as_str()), (1, why));
+    }
+    assert_eq!(std::fs::read_dir(y.root.join("app/there")).unwrap().count(), 1);
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
+#[test]
 fn starts_again_when_a_file_changes() {
     use std::process::{Child, Stdio};
     /// It would go on for ever after a mistake in here.

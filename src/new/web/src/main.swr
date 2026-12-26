@@ -1,0 +1,8 @@
+import app_name.web
+import http
+import log
+
+fn main() do
+  log.info("listening", {"url": "http://localhost:8080"})
+  http.serve(8080, web.route)
+end

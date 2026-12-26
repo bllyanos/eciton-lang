@@ -33,6 +33,7 @@ A program starts in `main`. `io` is a module of the library, and has to be impor
 
 | Command | What it does |
 | --- | --- |
+| `swarm new hello` | makes a [small project](command-line.md#a-new-project) that runs. `--web` makes a web server |
 | `swarm run hello.swr` | runs a file, or the project in a folder. What follows is for the program |
 | `swarm check` | only looks for mistakes |
 | `swarm test` | runs the tests of a project |

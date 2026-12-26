@@ -1,0 +1,21 @@
+import app_name.web
+import assert
+import http
+import results
+import strings
+
+fn get(path: String) Response do
+  running = spawn HttpServer(0, web.route)
+  port = call Port on running
+  http.get("http://localhost:#{port}#{path}") |> results.unwrap
+end
+
+test "says hello" do
+  response = get("/")
+  assert.equal(response.status, 200)
+  assert.equal(strings.from_bytes(response.body), Ok("Hello!"))
+end
+
+test "knows no other page" do
+  assert.equal(get("/nothing").status, 404)
+end

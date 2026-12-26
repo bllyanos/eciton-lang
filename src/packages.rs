@@ -224,7 +224,7 @@ fn quoted(rest: &mut &str) -> Res<String> {
 }
 
 /// What a file of swarm can be called, and so what an import can say.
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 

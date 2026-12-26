@@ -35,7 +35,7 @@ pub enum Kind {
     Map,
     Decimal,
     Address,
-    Table, // leads to one, see table.rs
+    Door, // leads to a table or to somebody who waits, see table.rs
 }
 
 pub const HEAD: usize = 16;

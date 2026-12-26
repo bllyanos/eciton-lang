@@ -85,13 +85,24 @@ impl Checker {
         self.b.actor = server;
         let what = if server.is_some() { format!("the reply to {}", f.name) } else { quoted(f.name) };
         let has_value = !f.ret.is(Head::Unit);
+        let mut caller = None;
+        let mut body;
+        if let (Some((name, loc)), Some(actors), true) = (f.from(), self.library("actors"), server.is_some()) {
+            let def = actors.types.borrow()["Caller"];
+            let v = new_var(name, of(Head::Def(def), vec![f.ret]), loc, false);
+            self.mark(loc, name, Thing::Var(v));
+            self.b.scopes[0].insert(name, v);
+            caller = Some(Expr { loc, ty: basic(Head::Unit), kind: Kind::Let(Some(v), Box::new(Expr { loc, ty: v.ty, kind: Kind::Builtin("caller", vec![]) })) });
+        }
         if let [syntax::Node { kind: Syntax::Versions(_, arms), loc }] = nodes {
-            f.body.set(self.versions(f, arms, *loc, has_value, &what));
+            body = self.versions(f, arms, *loc, has_value, &what);
         } else {
             for p in f.params.iter().filter(|p| p.name != "_") { self.b.scopes[0].insert(p.name, *p); }
-            f.body.set(self.block(nodes, has_value, Some(f.ret), &what));
+            body = self.block(nodes, has_value, Some(f.ret), &what);
             if has_value && nodes.is_empty() { self.report(f.loc, format!("{what} promises {} but gives nothing", f.ret)); }
         }
+        body.body.splice(0..0, caller);
+        f.body.set(body);
         self.leave(around);
     }
 

@@ -1,0 +1,166 @@
+# `from caller`: a server keeps who waits, and replies later.
+
+import actors
+import io
+import lists
+import results
+import tasks
+import time
+
+struct Item do
+  id: Int
+end
+
+# Lends its items to one at a time each. Whoever comes when there are none waits in a row.
+server Pool(items: List[Item]) do
+  state free: List[Item] = items
+  state waiting: List[Caller[Item]] = []
+  state gone: Int = 0
+
+  on Take Item from caller do
+    match free do
+      [item | rest] -> reply item with (free: rest)
+      [] -> next with (waiting: waiting + [caller])
+    end
+  end
+
+  on Give(item: Item) do
+    match hand_over(item, waiting) do
+      Some(rest) -> next with (waiting: rest)
+      None -> next with (waiting: [], free: free + [item])
+    end
+  end
+
+  on State() (Int, Int), do: (lists.length(free), lists.length(waiting))
+end
+
+# To the first who still waits.
+fn hand_over(item: Item, waiting: List[Caller[Item]]) Option[List[Caller[Item]]]
+fn hand_over(_, []), do: None
+fn hand_over(item, [first | rest]), do: if actors.reply(first, item) do Some(rest) else hand_over(item, rest) end
+
+# Several versions, and messages without a value to reply with.
+server Gate do
+  state open: Bool = false
+  state waiting: List[Caller[Void]] = []
+
+  on Pass from caller do
+    if open do
+      actors.reply(caller)
+    else
+      next with (waiting: waiting + [caller])
+    end
+  end
+
+  on Open do
+    io.print("lets in", waiting |> lists.map(w -> actors.reply(w)) |> lists.length)
+    next with (open: true, waiting: [])
+  end
+
+  on Waiting Int, do: lists.length(waiting)
+
+  on Price(n: Int) Float from caller
+  on Price(0), do: 0.5
+  on Price(n) when n > 100 do
+    spawn later(caller, n)
+    next
+  end
+  on Price(n) do
+    actors.reply(caller, n)
+    next
+  end
+end
+
+# Any actor that has it can reply.
+fn later(caller: Caller[Float], n: Int) do
+  first = actors.reply(caller, n * 2)
+  second = actors.reply(caller, 0)
+  time.sleep(5)
+  io.print("first", first, "second", second)
+end
+
+server Careless do
+  state kept: List[Caller[Int]] = []
+
+  on Lose Int from caller do
+    io.print("loses", caller)
+    next
+  end
+
+  on Keep Int from caller, do: next with (kept: [caller])
+  on Kept Int, do: lists.length(kept)
+  on Drop, do: next with (kept: [])
+  on Answer Bool, do: lists.all(kept, k -> actors.reply(k, 1))
+  on Alive Bool, do: lists.all(kept, k -> actors.alive(actors.address(k)))
+  on Crash, do: panic("no more")
+
+  on Fail Int from caller do
+    io.print(caller == caller)
+    panic("in the middle")
+  end
+end
+
+supervisor Room do
+  limit 9 per 1000
+  child Careless() as careless("one")
+end
+
+registry careless: Careless
+
+fn main() do
+  pool = spawn Pool([Item(id: 1), Item(id: 2)])
+  work = n -> do
+    item = call Take on pool
+    time.sleep(5)
+    cast Give(item) on pool
+    n * 10
+  end
+  io.print([1, 2, 3, 4, 5, 6] |> lists.map(n -> tasks.async(() -> work(n))) |> lists.map(t -> tasks.await(t)))
+  io.print(call State on pool)
+
+  # One who waits no longer gets nothing, so nothing is lost.
+  first = call Take on pool
+  second = call Take on pool
+  io.print(tasks.await(tasks.async(() -> call Take on pool within 5)))
+  cast Give(second) on pool
+  cast Give(first) on pool
+  io.print(call State on pool)
+
+  gate = spawn Gate()
+  passing = lists.map([1, 2, 3], _ -> tasks.async(() -> call Pass on gate))
+  while call Waiting on gate < 3 do
+    time.sleep(1)
+  end
+  cast Open on gate
+  for p in passing do
+    io.print(tasks.await(p))
+  end
+  call Pass on gate
+  io.print(call Price(0) on gate, call Price(3) on gate, call Price(200) on gate)
+  time.sleep(50)
+
+  spawn Room()
+  one = careless("one")
+  io.print(tasks.await(tasks.async(() -> call Lose on one)))
+  # After a cast nobody waits.
+  cast Keep on one
+  io.print(call Answer on one)
+  cast Drop on one
+  for (after, what) in [(1, "drop"), (2, "crash"), (3, "answer")] do
+    spawn do_later(one, what)
+    io.print(tasks.await(tasks.async(() -> call Keep on one)))
+    io.print(after, what)
+  end
+  io.print(tasks.await(tasks.async(() -> call Fail on one)))
+end
+
+fn do_later(one: Address[Careless], what: String) do
+  while call Kept on one == 0 do
+    time.sleep(1)
+  end
+  match what do
+    "drop" -> cast Drop on one
+    "crash" -> cast Crash on one
+    _ -> io.print("alive", call Alive on one, call Answer on one)
+  end
+end

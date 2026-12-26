@@ -42,6 +42,7 @@ end
 | `next with (count: 1)` | changes the state, for a message without a reply |
 | `delegate work(n)` | lets a process of its own work out the reply, while the server goes on |
 | `delegate work(n) with (count: 1)` | the same, and changes the state at once |
+| `next` | replies later, in a handler with [`from`](#replying-later) |
 | `stop` | ends the server |
 
 The reply and all changes are worked out with the old state, and only then does it change. A crash or a
@@ -50,6 +51,70 @@ The reply and all changes are worked out with the old state, and only then does 
 They only stand in the handler itself: not in another function, not in a function without a name, and
 not after `defer`. A reply with a struct that changes needs parentheses:
 `reply (user with (age: 3)) with (count: 1)`.
+
+## Replying later
+
+`from caller`, after the reply, names whoever waits for it. The handler can keep that and end with
+`next`, and `actors.reply` replies when the time has come:
+
+```swarm
+server Door do
+  state waiting: List[Caller[String]] = []
+
+  on Enter String from caller, do: next with (waiting: waiting + [caller])
+
+  on Open(word: String) do
+    for who in waiting do
+      actors.reply(who, word)
+    end
+    next with (waiting: [])
+  end
+end
+
+fn main() do
+  door = spawn Door()
+  guest = tasks.async(() -> call Enter on door)
+  cast Open("come in") on door after 20
+  io.print(tasks.await(guest))      # => Ok("come in")
+end
+```
+
+- The name is free: `from borrower` is as good. The word `from` only means this here, and is a name like
+  any other elsewhere.
+- For a reply of type `Item` it is a `Caller[Item]`. For a message without a reply it is a
+  `Caller[Void]`, and `actors.reply(caller)` takes no value.
+- A handler with `from` ends in one of two ways. A value and `reply` reply at once, as always. `next`,
+  with or without changes, leaves the reply for later. So does the end of a handler whose message has no
+  reply.
+- `actors.reply` gives `true` if somebody still waited. It is `false` after another reply, when the time
+  of the `call` was over, when whoever waited is gone, and after a `cast`. The first reply counts.
+- `actors.address(caller)` is the address of whoever waits, to `monitor` it.
+- A `Caller` is a value: it can go to another actor, which then replies.
+- Nobody waits in vain. If the server ends, or nobody has the `Caller` any more, whoever waits hears it
+  at once, as with every `call` that fails.
+- A `call` still gives up after 5 seconds. For a longer wait, whoever asks says so: `within 60_000`.
+- It does not go with `delegate`, which hands over whoever waits, and not with a message that leaves
+  types open.
+
+With several versions, `from` stands in the line with the types:
+
+```swarm
+#| server Prices do
+on Price(id: Int) Float from caller
+on Price(0), do: 0.0
+on Price(id) do
+  spawn look_up(id, caller)
+  next
+end
+#| end
+#| fn look_up(id: Int, caller: Caller[Float]) do
+#|   actors.reply(caller, id * 1.5)
+#| end
+#| fn main() do
+#|   prices = spawn Prices()
+#|   io.print(call Price(0) on prices, call Price(2) on prices)      # => 0.0 3.0
+#| end
+```
 
 ## Sending
 

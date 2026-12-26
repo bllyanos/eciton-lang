@@ -275,6 +275,7 @@ impl Lowerer {
                 let parts = [Head::Address(None), Head::Text].map(|h| self.full(basic(h)));
                 shapes("Down", vec![shape("Down", &parts)])
             }
+            Head::Def(def) if def.is_caller() => Form::Caller(self.full(t.args[0])),
             Head::Def(def) if def.is_table() => Form::Table(self.full(of(Head::Map, t.args.clone()))),
             Head::Def(def) => {
                 let mut fields = |s: &check::Shape| s.fields.iter().map(|f| (f.name.to_string(), self.full(f.ty.fill(&def.params, &t.args)))).collect();

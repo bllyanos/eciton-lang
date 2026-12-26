@@ -23,7 +23,7 @@ use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
-use crate::rt::{client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world};
+use crate::rt::{client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world, table};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -35,7 +35,7 @@ use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::ptr::null_mut;
 use std::sync::atomic::{fence, AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
@@ -274,6 +274,7 @@ struct Mine {
     answers: Rare<Vec<(i64, client::Coming)>>, // that it is reading
     receipt: bool, // for the next message it sends
     serving: Option<(usize, u64)>,
+    asked: Option<Arc<Waiting>>, // the same, if the handler wants to know
     ending: Option<Box<(String, bool)>>,
     crash: Option<Box<(String, String)>>,
     large: Option<Box<Own>>, // where it goes on when its own stack is full
@@ -1396,7 +1397,7 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
 fn next_news(until: Option<Instant>, what: &'static str, answer: Option<Answer>) -> Option<News> {
     let id = me().id;
     shared(|| {
-        if let Some((caller, reply)) = answer { self::answer(caller, reply) }
+        if let Some((caller, reply)) = answer { self::answer(caller, reply); }
         let mut a = grip_me();
         let Some(news) = a.mailbox.pop_front() else {
             will_wait_it(id, &mut a, until, (what, ""));
@@ -1463,6 +1464,11 @@ fn serve(own: usize) {
         me().serving = caller;
         me().given = args;
         let value = (h.run)(c, me().given.as_ptr());
+        if me().asked.is_some() {
+            // A handler without a type for its reply has no way to say that it replies now.
+            if matches!(ty(h.ret).form, values::Form::Unit) { answers_later() }
+            me().asked = None;
+        }
         let a = me();
         a.given = [].into();
         a.deadline = None;
@@ -1577,10 +1583,90 @@ fn answer_with(t: usize, value: i64) -> Option<Answer> {
     answer
 }
 
+/// Somebody whose reply comes after the handler that got the message.
+pub struct Waiting {
+    caller: (usize, u64),
+    ret: usize,
+    name: &'static str, // of the server
+    is_open: AtomicBool, // until then the handler itself is the one who replies
+}
+
+/// Those who will never get their reply, and why. They hear it in the next round of the thread: whoever
+/// lets go of a value may be in the middle of something.
+static FORSAKEN: Mutex<Vec<((usize, u64), String)>> = Mutex::new(vec![]);
+static ANY_FORSAKEN: AtomicBool = AtomicBool::new(false);
+
+impl Waiting {
+    fn give_up(&self, why: &str) {
+        if !self.is_open.swap(false, Ordering::AcqRel) { return }
+        open(&FORSAKEN).push((self.caller, format!("{} {why}", self.name)));
+        ANY_FORSAKEN.store(true, Ordering::Release);
+    }
+
+    /// One who had it does not need it any more, and lives on.
+    pub fn forget(this: Arc<Waiting>) {
+        if let Some(w) = Arc::into_inner(this) { w.give_up("let go of its caller before it answered") }
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.give_up("stopped before it answered");
+    }
+}
+
+fn tell_the_forsaken() {
+    if !ANY_FORSAKEN.load(Ordering::Acquire) { return }
+    ANY_FORSAKEN.store(false, Ordering::Release);
+    let all = std::mem::take(&mut *open(&FORSAKEN));
+    for (caller, why) in all { answer(caller, Reply::Failed(why)); }
+}
+
+/// Whoever sent the message that this server has now, as a value of this type.
+pub fn caller(t: usize) -> i64 {
+    let a = me();
+    let values::Form::Caller(ret) = ty(t).form else { unreachable!() };
+    let name = unsafe { (*a.whole).name };
+    let who = Arc::new(Waiting { caller: a.serving.unwrap_or((a.id, NOBODY)), ret, name, is_open: AtomicBool::new(false) });
+    a.asked = Some(who.clone());
+    table::new_caller(t, who)
+}
+
+/// The handler ends without a reply, and whoever has the caller gives it.
+pub fn answers_later() {
+    let a = me();
+    let Some(who) = a.asked.take() else { return };
+    // A connection that sends only wants to know that the server is done with this message.
+    if a.serving.is_some_and(|c| c.1 < ENDING) {
+        a.serving = None;
+        who.is_open.store(true, Ordering::Release);
+    }
+    Waiting::forget(who);
+}
+
+/// Gives whether somebody still waited.
+pub fn reply(to: i64, value: i64) -> bool {
+    let to = table::waiting(to);
+    if to.caller.1 >= ENDING { return false }
+    let reply = Reply::Value(pack(&[to.ret], &[value]));
+    to.is_open.store(false, Ordering::Release);
+    shared(|| answer(to.caller, reply))
+}
+
+pub fn address_of_caller(to: i64) -> i64 {
+    let id = table::waiting(to).caller.0;
+    let (who, kind) = shared(|| match grip(id) {
+        Some(a) => a.mine.place.clone().map_or((Who::Id(id), kind_of(a.mine.job)), |p| (Who::Name(p), NO_KIND)),
+        None => (Who::Id(id), NO_KIND),
+    });
+    address_of(&who, kind)
+}
+
 /// Lets a new actor work out the reply to the message that this server has now. Whoever
 /// waits for it hears how that one ends. Takes the function.
 pub fn delegate(f: i64, name: &'static str, t: usize) {
     let caller = me().serving.take();
+    me().asked = None;
     let theirs = pack(&[head(f).ty as usize], &[f]);
     release(f);
     let mut a = Actor::new(name, None, Job::Deputy(t), theirs, None, Restart::Never);
@@ -2809,16 +2895,20 @@ fn tell(id: usize, name: &str, call: u64) -> bool {
     true
 }
 
-fn answer((id, call): (usize, u64), reply: Reply) {
-    if call == ENDING { return one_less() }
-    let Some(mut a) = grip(id) else { return };
+/// Gives whether somebody still waited for it.
+fn answer((id, call): (usize, u64), reply: Reply) -> bool {
+    if call == ENDING { one_less(); return true }
+    let Some(mut a) = grip(id) else { return false };
     if call == RECEIPT {
         a.mailbox.push_back(News::Ready);
-        return tell_it(id, &mut a);
+        tell_it(id, &mut a);
+        return true;
     }
-    if a.calls != call { return }
+    if a.calls != call { return false }
+    a.calls += 1; // only the first answer counts
     a.reply = Some(reply);
     wake_it(id, &mut a);
+    true
 }
 
 /// What is begun gets done first: news waits until nothing else is ready, and then one after
@@ -2972,6 +3062,7 @@ fn work(number: usize) {
                 continue;
             }
         }
+        if ANY_FORSAKEN.load(Ordering::Relaxed) { shared(tell_the_forsaken) }
         let now = Instant::now();
         let ns = time_of(now);
         if let Some((began, sort)) = began.take() {
@@ -3215,7 +3306,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
                 if let Some(heap) = mine.args._heap.take() { mine.take_heap(*heap) }
                 let f = mine.args.words[0];
                 let value = (program().invoke)(c, &f);
-                if let Some((caller, reply)) = answer_with(t, value) { shared(|| answer(caller, reply)) }
+                if let Some((caller, reply)) = answer_with(t, value) { shared(|| answer(caller, reply)); }
             }
             Job::Server(spec) => {
                 serve(spec);
@@ -3238,6 +3329,7 @@ fn cut_off(a: &mut Actor) {
     }
     let_go(&mut a.mine);
     (a.waits, a.asleep) = (None, false);
+    a.calls += 1; // nobody waits for an answer any more
 }
 
 /// Everything that an actor had for itself, but for its connections.
@@ -3248,6 +3340,7 @@ fn let_go(mine: &mut Mine) {
     mine.answers.take();
     mine.databases.take().into_iter().for_each(database::forget);
     mine.receipt = false;
+    mine.asked = None;
     mine.later.clear();
     mine.heap = Heap::new();
 }
@@ -3266,7 +3359,7 @@ fn go(id: usize, reason: &str) -> bool {
     // Whoever hears of it does not find it any more.
     seen().actors.remove(id);
     let how = ending_of(name, reason, false);
-    if let Some(c) = caller { answer(c, Reply::Failed(how.clone())) }
+    if let Some(c) = caller { answer(c, Reply::Failed(how.clone())); }
     refuse(mailbox, senders, &how);
     for (watcher, who) in watchers { put(watcher, News::Down { who, kind, reason: reason.into() }) }
     true
@@ -3286,7 +3379,7 @@ fn ending_of(name: &str, reason: &str, failed: bool) -> String {
 /// Tells those whose messages nobody reads any more, and those who wait to send one.
 fn refuse(mailbox: VecDeque<News>, senders: VecDeque<usize>, how: &str) {
     for m in mailbox {
-        if let News::Message(Message { caller: Some(c), .. }) = m { answer(c, Reply::Failed(how.into())) }
+        if let News::Message(Message { caller: Some(c), .. }) = m { answer(c, Reply::Failed(how.into())); }
     }
     senders.into_iter().for_each(|s| { wake(s); });
 }
@@ -3523,7 +3616,7 @@ impl World {
             let (name, kind) = (a.name, kind_of(a.mine.job));
             let how = ending_of(name, reason, *failed);
             let (caller, watchers, links) = (a.mine.serving.take(), a.watchers.take(), a.links.take());
-            if let Some(c) = caller { answer(c, Reply::Failed(how.clone())) }
+            if let Some(c) = caller { answer(c, Reply::Failed(how.clone())); }
             if gone.contains(id) || matches!(a.mine.job, Job::Errand) { self.gone(*id, &how, true) }
             for (watcher, who) in watchers {
                 if actor(watcher).is_some() { put(watcher, News::Down { who, kind, reason: reason.clone() }) }
@@ -3577,7 +3670,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), answers: Rare::default(), receipt: false, serving: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), answers: Rare::default(), receipt: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
@@ -3602,6 +3695,7 @@ impl Actor {
         mine.deadline = None;
         (mine.ending, mine.crash, mine.has_begun, mine.is_done) = (None, None, false, false);
         self.lives += 1;
+        self.calls += 1;
         tally(desk().unwrap_or(&desks()[0]), sort_of(self.mine.job), |t| &t.started, 1);
         self.life = Some(Life::Rests);
     }

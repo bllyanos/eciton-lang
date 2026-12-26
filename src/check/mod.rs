@@ -579,6 +579,11 @@ impl Checker {
                 }
                 self.signature(&h.f)
             };
+            if let Some((name, loc)) = h.f.from {
+                if is_news || h.f.name == "Shutdown" { self.report(loc, format!("nobody waits for a reply to {}", h.f.name)); }
+                if !h.f.type_params.is_empty() { self.report(loc, format!("{} leaves types open, so its server cannot keep who waits: a state has one type", h.f.name)); }
+                if func.params.iter().any(|p| p.name == name) { self.report(loc, format!("`{name}` is a value of the message already")); }
+            }
             if handlers.iter().any(|o| o.func.is_same_message(&func)) {
                 self.report(h.f.loc, format!("{} handles {} twice", a.name, func.name));
                 continue;

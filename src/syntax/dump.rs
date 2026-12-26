@@ -144,6 +144,7 @@ fn node(n: N) -> Value {
             ("handlers", all(&s.handlers, |h| {
                 let mut fields = function("Handler", &h.f);
                 fields.push(("kind", "on".into()));
+                if let Some((name, _)) = h.f.from { fields.push(("from", name.into())) }
                 object(fields)
             })),
         ]),

@@ -110,6 +110,7 @@ pub struct Fn {
     pub type_params: Vec<TypeParam>,
     pub params: Vec<Param>,
     pub ret: Option<Type>,
+    pub from: Option<(Str, Loc)>, // what a handler calls whoever waits for its reply
     pub when: Option<N>, // only before versions are joined
     pub body: Body,
     pub no_body: bool, // a line that only holds types

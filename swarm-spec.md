@@ -114,6 +114,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Kinds of messages | One kind: on | A server only says what it does on a message. Whoever sends it decides whether to wait. Akka. |
 | Changing the state | At the end, with the reply | reply left with (count: left). One place says how a message ends, and all of the change happens at once. Akka, gen\_server in Erlang. |
 | Replies that take long | delegate work(n) | A process of its own works out the reply and gives it to whoever waits, while the server goes on with the next message. If it crashes, the server does not. GenServer.reply from a Task, in one word. |
+| Replies that wait for something | on Take Item from caller | The handler names whoever waits, the server keeps that in its state, and \`actors.reply(caller, item)\` replies when the time has come. It says whether somebody still waited. The \`from\` of handle\_call and GenServer.reply, with types. |
 | How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
@@ -387,6 +388,8 @@ Files end in `.swr`. Generated with PL Studio.
 | `actors.registered(registry) -> List[Address[A]]` | The addresses in a registry |
 | `actors.limit_memory(Int)` | How much memory the running actor may have, in bytes. With more it crashes |
 | `actors.limit_time(Int)` | How long the running actor may take from now on, in milliseconds. After that it crashes. For a server it counts for the message it is at |
+| `actors.reply(Caller[A], A) -> Bool` | Gives a reply to somebody who waits, and says whether anybody still did |
+| `actors.address(Caller[A]) -> Address[A]` | The address of whoever waits, to monitor it |
 
 ### tasks
 
@@ -510,6 +513,10 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.
 - A message can leave types open, like a generic function. What it carries, or what its reply is used as, settles them. A server cannot keep a value of an open type in its state.
 - `delegate work(n)` ends a handler: a process of its own works out the reply, and the server goes on with the next message. It sees the state as it was, and `with` changes that at once, as in `delegate work(n) with (started: started + 1)`.
+- A handler with `from caller` after its reply has whoever waits as a value, a `Caller` of the type of that reply. It can end with `next`, with or without changes, and then the reply comes later: `actors.reply(caller, value)` gives it, from any actor that has the `Caller`. A value or `reply` still replies at once.
+- `actors.reply` says whether somebody still waited: not after another reply, not when the time of the call was over, not when whoever waited is gone, and not after a cast. The first reply counts.
+- A message without a reply has a `Caller` without a value, and whoever called waits until `actors.reply(caller)`, also when the handler just ends.
+- If the server ends, or nobody has the `Caller` any more, whoever waits hears that no reply comes. `from` does not go with `delegate`, nor with a message that leaves types open. With versions, it stands in the line with the types.
 - If what was delegated crashes, whoever waits hears that, and the server goes on. Replies that were delegated come in the order in which they are done.
 - Whoever sends a message decides whether to wait for its reply. If nobody does, the reply is dropped, also one that says what went wrong. Waiting for a message without a reply takes until it was handled.
 - A message that carries nothing is only its name: `Total` is `Total()`, where it is declared and where it is sent.
@@ -1050,7 +1057,7 @@ state         = "state" , typed_name , "=" , expression , terminator ;
 handler       = accepts , body
                 | [ accepts , terminator ] , answer , { answer }   (* one message *) ;
 accepts       = "on" , type_name , [ type_params ] , [ "(" , [ params ] , ")" ] , [ type
-                ] ;
+                ] , [ "from" , identifier ] ;
 answer        = "on" , type_name , [ "(" , [ patterns ] , ")" ] , [ condition ] , body ;
 protocol      = [ visibility ] , "protocol" , type_name , "do" , { promised } , "end" ;
 promised      = ( "on" , type_name , [ type_params ] , [ "(" , [ params ] , ")" ] , [
@@ -1088,7 +1095,7 @@ while         = "while" , expression , block ;
 leave         = ( "break" | "continue" ) ;
 send          = expression , "!" , expression , [ "after" , sum ]
                 | "cast" , postfix , "on" , postfix , [ "after" , sum ] ;
-next          = "next" , state_changes ;
+next          = "next" , [ state_changes ] ;
 reply         = "reply" , expression , state_changes ;
 delegate      = "delegate" , expression , [ state_changes ] ;
 state_changes = "with" , "(" , identifier , ":" , expression , { "," , identifier , ":" ,

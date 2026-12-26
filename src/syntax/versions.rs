@@ -66,6 +66,9 @@ fn join(mut group: Vec<Fn>) -> Res<Option<Fn>> {
                 format!("`{name}` has a pattern, so its types go in a line of their own above")
             });
         }
+        if v.from.is_some() && (first.no_body || v.loc != first.loc) {
+            return fail(v.loc, format!("`from` stands once, in the line with the types of `{name}` above its versions"));
+        }
         if v.is_pub != first.is_pub && !(first.no_body && !v.is_pub) {
             return fail(v.loc, format!("every version of `{name}` has to start the same way"));
         }

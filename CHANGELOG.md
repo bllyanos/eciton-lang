@@ -5,6 +5,12 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- A server can reply later: `on Take Item from caller do` names whoever waits, the server keeps it, and
+  `actors.reply(caller, item)` replies when the time has come. It says whether somebody still waited.
+  The guide shows it under "Replies that wait for something".
+
 ## 0.1.1 - 2026-12-26
 
 ### New

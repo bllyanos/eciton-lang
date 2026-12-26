@@ -29,3 +29,18 @@ pub extern fn limit_time(milliseconds: Int)
 
 ## The addresses in a registry.
 pub extern fn registered(names: fn(String) Address) List[Address]
+
+## Somebody who waits for a reply of type `R`. `on Take() R from caller do` gives it, and the server
+## keeps it to reply later. Any actor that has it can reply, and the first reply counts. When nobody
+## has it any more, whoever waits hears that no reply comes.
+pub struct Caller[R] do
+end
+
+## Gives a reply to somebody who waits, and says whether anybody still did: not after another reply,
+## not when its time was over, not when it is gone, and not after a `cast`. For a message without a
+## reply there is no value.
+pub extern fn reply[R](to: Caller[R], value: R) Bool
+pub extern fn reply(to: Caller[Void]) Bool
+
+## The address of whoever waits, to `monitor` it.
+pub extern fn address[R](caller: Caller[R]) Address

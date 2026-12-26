@@ -198,6 +198,16 @@ impl TypeDef {
         self.module.is_library && self.module.name == "tables"
     }
 
+    /// Whether this is somebody who waits for a reply, which only `from` gives.
+    pub fn is_caller(&self) -> bool {
+        self.module.is_library && self.module.name == "actors"
+    }
+
+    /// Whether it leads to something outside of the heap, so nobody can write it down.
+    pub fn is_door(&self) -> bool {
+        self.is_table() || self.is_caller()
+    }
+
     pub fn is_struct(&self) -> bool {
         self.form == crate::syntax::TypeForm::Struct
     }
@@ -468,7 +478,7 @@ pub fn fits(want: Ty, got: Ty) -> bool {
             (w, _) => w.is_none(),
         };
     }
-    if let (Head::Def(w), Head::Def(g)) = (want.head, got.head) && w.is_table() && g.is_table() {
+    if let (Head::Def(w), Head::Def(g)) = (want.head, got.head) && w.is_door() && g.is_door() {
         // Who only looks may look at a value as something wider. Who writes may not.
         let mut args = want.args.iter().zip(&got.args);
         return if w.name == "View" { args.all(|(w, g)| fits(w, g)) } else { w == g && args.all(|(w, g)| fits(w, g) && fits(g, w)) };

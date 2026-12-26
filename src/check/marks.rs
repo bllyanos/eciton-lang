@@ -98,7 +98,7 @@ impl Thing {
                 if a.is_protocol() { return format!("protocol {}{lines}", a.name) }
                 format!("{} {}{}{lines}", if a.is_supervisor() { "supervisor" } else { "server" }, a.name, in_parens(a.params.all()))
             }
-            Thing::Handler(h) => format!("on {}", signature(&h.func)),
+            Thing::Handler(h) => format!("on {}{}", signature(&h.func), h.func.from().map_or(String::new(), |f| format!(" from {}", f.0))),
             Thing::Registry(r) => format!("registry {}: {}", r.name, r.holds.map_or("?", |a| a.name)),
             Thing::Annotation(a) => format!("annotation {}{}", a.name, if a.params.all().is_empty() { String::new() } else { in_parens(a.params.all()) }),
             Thing::Module(m) => format!("module {}", m.name),

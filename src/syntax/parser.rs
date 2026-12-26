@@ -297,7 +297,9 @@ impl Parser {
                     if self.tok().is_name() && self.peek(1).is("=") {
                         return self.fail(format!("the next state is said at the end of a handler: write `next with ({}: ...)`, or `reply ... with ({0}: ...)` in a call", self.tok().value));
                     }
-                    let changes = self.changes("next")?;
+                    // Without changes it only says that the reply comes later.
+                    let is_all = matches!(self.tok().kind, Tok::NewLine | Tok::End) || self.at(";") || self.at_word("end") || self.at_word("else") || self.at_word("elsif");
+                    let changes = if is_all { vec![] } else { self.changes("next")? };
                     return made(Kind::Reply(None, changes));
                 }
                 "reply" => {
@@ -898,7 +900,8 @@ impl Parser {
             let type_params = self.type_params()?;
             let params = if self.at("(") { self.params(true)? } else { vec![] };
             let ret = self.return_type()?;
-            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params, params, ret, when: None, body: vec![], no_body: false };
+            let from = self.from()?;
+            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params, params, ret, from, when: None, body: vec![], no_body: false };
             let f = self.body(f)?;
             self.terminate(self.unclosed != Some(at.loc))?;
             handlers.push(Handler { f });
@@ -930,8 +933,9 @@ impl Parser {
             let type_params = self.type_params()?;
             let params = if self.at("(") { self.params(false)? } else { vec![] };
             let ret = self.return_type()?;
+            if self.at_from() { return self.fail("a protocol only names its messages. Who answers later says so in the server") }
             if self.at_word("do") || self.at(",") { return self.fail("a protocol only names its messages. What happens stands in the server") }
-            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params, params, ret, when: None, body: vec![], no_body: true };
+            let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params, params, ret, from: None, when: None, body: vec![], no_body: true };
             self.terminate(false)?;
             messages.push(Handler { f });
         }
@@ -1047,7 +1051,7 @@ impl Parser {
         let type_params = self.type_params()?;
         let params = self.params(!signature)?;
         let ret = self.return_type()?;
-        let f = Fn { loc: at.loc, name, is_pub, type_params, params, ret, when: None, body: vec![], no_body: false };
+        let f = Fn { loc: at.loc, name, is_pub, type_params, params, ret, from: None, when: None, body: vec![], no_body: false };
         if signature { Ok(f) } else { self.body(f) }
     }
 
@@ -1153,6 +1157,21 @@ impl Parser {
     /// Whether `users.` stands here, in front of a type.
     fn at_module(&self) -> bool {
         self.tok().is_name() && !self.tok().is_upper() && self.peek(1).is(".") && self.peek(2).is_name()
+    }
+
+    /// `from` is a word only here, so it stays free as a name.
+    fn at_from(&self) -> bool {
+        self.tok().is_name() && self.tok().is("from") && self.peek(1).kind != Tok::NewLine
+    }
+
+    /// `from caller`, after the reply of a message.
+    fn from(&mut self) -> Res<Option<(Str, Loc)>> {
+        if !self.at_from() { return Ok(None) }
+        self.next();
+        let name = self.tok();
+        if !name.is_name() || name.is_upper() { return fail(name.loc, format!("`from` names whoever waits for the reply, as in `from caller`, found {}", name.describe())) }
+        self.next();
+        Ok(Some((name.value, name.loc)))
     }
 
     fn return_type(&mut self) -> Res<Option<Type>> {

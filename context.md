@@ -99,10 +99,10 @@ It uses all cores.
 - [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
 
 - [x] `tcp.open`: a connection that is read by asking (`pull` in `src/rt/actors.rs`), and TLS for it. The client for Postgres stands on it, `bllyanos/swarm-pg`, which is written in swarm alone
-- [ ] A server cannot keep a `call` and reply to it later, when something else has happened. A pool of connections wants that: now whoever waits stands behind one connection, and not behind the first that is free
+- [x] `on Take Item from caller`: a server keeps who waits and replies later with `actors.reply`. A `Caller` is an object that leads outside of the heap, like a table (`Door` in `src/rt/table.rs`): when the last one goes, whoever waits hears it in the next round of the thread (`FORSAKEN` in `src/rt/actors.rs`). Every `call` takes only the first answer
 - [x] `swarm top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
 
-192 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+194 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

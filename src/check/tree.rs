@@ -78,6 +78,11 @@ impl Func {
         self.of.map_or(self.name.into(), |(t, _)| format!("{}.{}", t.name, self.name))
     }
 
+    /// What a handler calls whoever waits for its reply, if it wants to know.
+    pub fn from(&self) -> Option<(Str, Loc)> {
+        self.node.and_then(|n| n.from)
+    }
+
     /// Whether two handlers take the same message: one with this name and so many values.
     pub fn is_same_message(&self, other: &Func) -> bool {
         self.name == other.name && self.params.len() == other.params.len()

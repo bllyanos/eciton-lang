@@ -20,6 +20,8 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("actors", "as") => "address_as",
         ("assert", "is_true") => "assert",
         ("assert", "equal") => "assert_equal",
+        ("actors", "reply") if takes == 1 => "reply_nothing",
+        ("actors", "reply" | "address") => syntax::keep(format!("{name}_caller")),
         ("tables", _) => syntax::keep(format!("tables_{name}")),
         ("bytes", _) => syntax::keep(format!("bytes_{name}")),
         ("files", _) => syntax::keep(format!("files_{name}")),
@@ -437,7 +439,7 @@ pub fn no_data(t: Ty, has_bytes: bool, seen: &mut Vec<Ref<TypeDef>>) -> Option<T
         Head::Bytes if has_bytes => {}
         Head::Bytes | Head::Function | Head::Address(_) | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
-        Head::Def(def) if def.is_table() => return Some(t),
+        Head::Def(def) if def.is_door() => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {
             seen.push(def);
             let fields = def.shapes.all().iter().flat_map(|s| &s.fields);

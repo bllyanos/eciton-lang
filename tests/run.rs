@@ -94,6 +94,7 @@ programs! {
     open_files "programs/open_files.swr" 0
     delegate "programs/delegate.swr" 1
     replies "programs/replies.swr" 0
+    caller "programs/caller.swr" 0
     said "programs/said.swr" 0
     limits "programs/limits.swr" 0
 }
@@ -1245,4 +1246,73 @@ fn docs_find_mistakes() {
     assert!(module.contains("href=\"../library/builtins.html#Int\"") && module.contains("href=\"#total\"") && !module.contains("fn hidden") && !module.contains("#| "), "{module}");
     assert_eq!(again.err, ran.err);
     assert!(other.err.contains("something else is in there"), "{}", other.err);
+}
+
+/// Half of those who wait give up while the reply is on its way. None may get lost, or be there twice.
+#[test]
+fn replies_only_to_those_who_still_wait() {
+    let code = r#"import actors
+import io
+import lists
+import random
+import tasks
+import time
+
+server Pool(n: Int) do
+  state free: Int = n
+  state waiting: List[Caller[Int]] = []
+
+  on Take Int from caller do
+    if free > 0 do
+      reply free with (free: free - 1)
+    else
+      next with (waiting: waiting + [caller])
+    end
+  end
+
+  on Give do
+    match hand_over(waiting) do
+      Some(rest) -> next with (waiting: rest)
+      None -> next with (waiting: [], free: free + 1)
+    end
+  end
+
+  on Free Int, do: free
+end
+
+fn hand_over(waiting: List[Caller[Int]]) Option[List[Caller[Int]]]
+fn hand_over([]), do: None
+fn hand_over([first | rest]), do: if actors.reply(first, 1) do Some(rest) else hand_over(rest) end
+
+fn work(pool: Address[Pool]) Int do
+  for i in 1..1000 do
+    call Take on pool within time.infinity
+    if i % 50 == 0 do
+      time.sleep(1)
+    end
+    cast Give on pool
+  end
+  1000
+end
+
+fn hurry(pool: Address[Pool]) Int do
+  time.sleep(random.int(0, 100))
+  n = call Take on pool within random.int(1, 3)
+  cast Give on pool
+  n
+end
+
+fn main() do
+  pool = spawn Pool(3)
+  patient = lists.map(1..20, _ -> tasks.async(() -> work(pool)))
+  hasty = lists.map(1..1000, _ -> tasks.async(() -> hurry(pool)))
+  io.print(patient |> lists.map(t -> tasks.await(t, time.infinity)) |> lists.all(r -> r == Ok(1000)))
+  for t in hasty do
+    _ = tasks.await(t, time.infinity)
+  end
+  io.print(call Free on pool)
+end
+"#;
+    let ran = run_code("race", code);
+    assert_eq!((ran.out.as_str(), ran.code), ("true\n3\n", 0), "{}", ran.err);
 }

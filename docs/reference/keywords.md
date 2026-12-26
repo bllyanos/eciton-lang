@@ -57,6 +57,7 @@ These mean something only at their place, and can be names anywhere else:
 | `newtype` | a [type of its own](types.md#newtype) around another one |
 | `annotation` | [notes](modules.md#annotations) about types and fields |
 | `on` | which [message](actors.md#servers) a server handles, and where one goes |
+| `from` | names whoever waits, for a [later reply](actors.md#replying-later) |
 | `call` | sends a message and [waits](actors.md#sending) |
 | `cast` | sends a message and goes on |
 | `within` | how long a `call` waits |

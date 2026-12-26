@@ -847,6 +847,11 @@ library! {
     "address_as" (who, spec, _, r, t) { option(actors::is_kind(who, spec as usize).then(|| kept(who, t as usize)), r) }
     "limit_memory" (bytes, _, _, _, _) { actors::limit_memory(bytes); 0 }
     "limit_time" (ms, _, _, _, _) { actors::limit_time(ms); 0 }
+    "caller" (_, _, _, r, _) { actors::caller(r as usize) }
+    "answers_later" (_, _, _, _, _) { actors::answers_later(); 0 }
+    "reply_caller" (to, value, _, _, _) { actors::reply(to, value) as i64 }
+    "reply_nothing" (to, _, _, _, _) { actors::reply(to, 0) as i64 }
+    "address_caller" (to, _, _, _, _) { actors::address_of_caller(to) }
     "alive" (who, _, _, _, _) { actors::alive(who) as i64 }
     "name" (who, _, _, _, _) { keep(word(who, 2)) }
 

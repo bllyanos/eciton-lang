@@ -293,6 +293,21 @@ fn checks_how_handlers_end() {
         ("on Add(), do: delegate io.print(count) with (count: 1)", ""),
         ("on Add() Int, do: delegate \"a\"", "`Add` expects Int, got String"),
         ("on Add() Int, do: delegate if count > 0 do reply 1 with (count: 1) else 2 end", "`reply` only works inside a message handler"),
+        ("on Later() Int from who do\n io.print(actors.reply(who, 1), actors.address(who))\n next with (count: 1)\n end", ""),
+        ("on Later() Int from who do\n io.print(who)\n next\n end", ""),
+        ("on Later() Int from who do\n if count > 0 do\n return 1\n end\n io.print(who)\n reply 1 with (count: 1)\n end", ""),
+        ("on Later(n: Int) Float from who\n on Later(0), do: 0.5\n on Later(n) do\n actors.reply(who, n)\n next\n end", ""),
+        ("on Later from who, do: actors.reply(who)", ""),
+        ("on Later from from, do: actors.reply(from)", ""),
+        ("on Later() Int from who, do: 1", "`who` is never used"),
+        ("on Later() Int from who do\n actors.reply(who, \"a\")\n next\n end", "`value` in `reply` expects Int, got String"),
+        ("on Later() Int from who do\n actors.reply(who)\n next\n end", "`to` in `reply` expects Caller[Void], got Caller[Int]"),
+        ("on Later() Int from who do\n io.print(json.write(who))\n next\n end", "Caller[Int] cannot be written as data"),
+        ("on Later() Int, do: next", "`next` also says how the state changes"),
+        ("on Later() Int from who, do: delegate lists.length([who])", "`delegate` hands over whoever waits"),
+        ("on Later[A](a: A) A from who do\n io.print(who)\n a\n end", "Later leaves types open"),
+        ("on Later(who: Int) Int from who, do: who", "`who` is a value of the message already"),
+        ("on Later() Int do\n who: Caller[Int] = actors.Caller()\n actors.reply(who, 1)\n 1\n end", "nobody writes a Caller"),
         ("on Same[A](a: A) A, do: a", ""),
         ("on Most[A: Ord](a: A, b: A) Bool, do: a > b", ""),
         ("on Most[A](a: A, b: A) Bool, do: a > b", "`A` can be any type"),
@@ -301,7 +316,7 @@ fn checks_how_handlers_end() {
     ];
     let mut wrong = vec![];
     for (i, (code, want)) in cases.iter().enumerate() {
-        let found = mistakes_in(&format!("ends-{i}"), &format!("import io\nimport lists\nstruct Pair do\n a: Int\nend\npub server Sum() do\n state count: Int = 0\n state name: String = \"\"\n {code}\n on Both() (Int, String) do\n io.print(lists.length([Pair(a: 1)]))\n (count, name)\n end\nend\nfn main() do\n spawn Sum()\nend\n"));
+        let found = mistakes_in(&format!("ends-{i}"), &format!("import actors\nimport io\nimport json\nimport lists\nstruct Pair do\n a: Int\nend\npub server Sum() do\n state count: Int = 0\n state name: String = \"\"\n {code}\n on Both() (Int, String) do\n io.print(lists.length([Pair(a: 1)]))\n (count, name)\n end\nend\nfn main() do\n spawn Sum()\nend\n"));
         let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
         if !good { wrong.push(format!("{code}\n  gives: {found:?}\n  wants: {want:?}")) }
     }

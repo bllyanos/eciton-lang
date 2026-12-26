@@ -179,6 +179,7 @@ fn read_at(w: i64, t: usize, format: usize, depth: usize) -> Result<Data<'static
         Form::Function => return Err(no_form("a function")),
         Form::Address => return Err(no_form("an address")),
         Form::Table(_) => return Err(no_form("a table")),
+        Form::Caller(_) => return Err(no_form("somebody who waits")),
         Form::Bytes if format == SQLITE => Data::Bytes(bytes::data(w).to_vec()),
         Form::Bytes => return Err(no_form("bytes")),
     })

@@ -129,6 +129,58 @@ end
 
 If that process crashes, whoever waits hears it, and the server goes on.
 
+## Replies that wait for something
+
+Sometimes a server cannot reply yet, as something else has to happen first. Here three rooms are lent
+to many guests, and whoever comes when all are taken waits in a row. `from caller` names whoever waits
+for the reply. The server keeps that in its state, and `actors.reply` replies later:
+
+```swarm
+server Hotel(rooms: List[Int]) do
+  state free: List[Int] = rooms
+  state waiting: List[Caller[Int]] = []
+
+  on Take Int from caller do
+    match free do
+      [room | rest] -> reply room with (free: rest)
+      [] -> next with (waiting: waiting + [caller])      # no reply yet
+    end
+  end
+
+  on Give(room: Int) do
+    match hand_over(room, waiting) do
+      Some(rest) -> next with (waiting: rest)
+      None -> next with (waiting: [], free: free + [room])
+    end
+  end
+end
+
+# To the first who still waits. Somebody whose time was over gets nothing, so the next one does.
+fn hand_over(room: Int, waiting: List[Caller[Int]]) Option[List[Caller[Int]]]
+fn hand_over(_, []), do: None
+fn hand_over(room, [first | rest]), do: if actors.reply(first, room) do Some(rest) else hand_over(room, rest) end
+
+fn stay(hotel: Address[Hotel], guest: String) String do
+  room = call Take on hotel
+  time.sleep(5)
+  cast Give(room) on hotel
+  "#{guest} slept"
+end
+
+fn main() do
+  hotel = spawn Hotel([101, 102, 103])
+  guests = ["ada", "bob", "eve", "joe", "kim"]
+  io.print(tasks.map(guests, g -> stay(hotel, g)))
+  # => Ok(["ada slept", "bob slept", "eve slept", "joe slept", "kim slept"])
+end
+```
+
+A guest notices nothing of all this: it is a plain `call Take on hotel`. If the hotel crashes, everybody
+in the row hears that at once.
+
+Use `delegate` when the work itself takes long, and `from` when the reply depends on somebody else. The
+[reference](../reference/actors.md#replying-later) has all the rules.
+
 ## Finding a server by its name
 
 A `registry` gives servers names, so nobody has to hand their addresses around:

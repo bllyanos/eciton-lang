@@ -4,7 +4,11 @@
 //!
 //! What an actor holds is an object that leads there. A heap goes without looking at what is
 //! in it, so it knows these objects, and lets go of their tables.
+//!
+//! Whoever waits for a reply is behind such an object too: once nobody has it any more, nobody
+//! can answer, and then it hears that.
 
+use crate::rt::actors::Waiting;
 use crate::rt::heap::*;
 use crate::rt::map;
 use crate::rt::values::{copy, ty, Form};
@@ -27,10 +31,17 @@ pub struct Table {
     parts: [Part; PARTS],
 }
 
-/// What stands in an object that leads to a table.
+/// What an object leads to, with a share of it.
+#[derive(Clone)]
+enum Door {
+    Table(Arc<Table>),
+    Caller(Arc<Waiting>),
+}
+
+/// What stands in such an object.
 #[repr(C)]
 pub struct Link {
-    table: *const Table,
+    to: Door,
     prev: *mut Link,
     next: *mut Link,
 }
@@ -42,15 +53,19 @@ fn link(w: i64) -> *mut Link {
 }
 
 fn table(w: i64) -> &'static Table {
-    unsafe { &*(*link(w)).table }
+    match unsafe { &(*link(w)).to } { Door::Table(t) => t, Door::Caller(_) => unreachable!() }
 }
 
-/// Puts an object in the row of the heap in use. It takes a share of the table.
-fn hold(w: i64, table: *const Table) {
+pub fn waiting(w: i64) -> &'static Waiting {
+    match unsafe { &(*link(w)).to } { Door::Caller(c) => c, Door::Table(_) => unreachable!() }
+}
+
+/// Puts an object in the row of the heap in use.
+fn hold(w: i64, to: Door) {
     let first = tables();
     let l = link(w);
     unsafe {
-        l.write(Link { table, prev: null_mut(), next: *first });
+        l.write(Link { to, prev: null_mut(), next: *first });
         if !(*first).is_null() { (**first).prev = l }
         *first = l;
     }
@@ -60,25 +75,34 @@ fn hold(w: i64, table: *const Table) {
 pub fn new_table(t: usize) -> i64 {
     let Form::Table(of) = ty(t).form else { unreachable!() };
     let parts = std::array::from_fn(|_| Part(RwLock::new(Inside { heap: Heap::new(), map: 0 })));
-    let w = new(Kind::Table, t, 0, LINK);
-    hold(w, Arc::into_raw(Arc::new(Table { of, parts })));
+    let w = new(Kind::Door, t, 0, LINK);
+    hold(w, Door::Table(Arc::new(Table { of, parts })));
+    w
+}
+
+/// The type is that of the object.
+pub fn new_caller(t: usize, who: Arc<Waiting>) -> i64 {
+    let w = new(Kind::Door, t, 0, LINK);
+    hold(w, Door::Caller(who));
     w
 }
 
 /// After the words of an object were copied to a new one.
 pub fn copied(w: i64) {
-    let table = unsafe { (*link(w)).table };
-    unsafe { Arc::increment_strong_count(table) }
-    hold(w, table);
+    let to = unsafe { (*link(w)).to.clone() };
+    hold(w, to);
 }
 
 /// Before an object goes.
 pub fn leave(w: i64) {
     unsafe {
-        let Link { table, prev, next } = link(w).read();
+        let Link { to, prev, next } = link(w).read();
         if prev.is_null() { *tables() = next } else { (*prev).next = next }
         if !next.is_null() { (*next).prev = prev }
-        drop(Arc::from_raw(table));
+        match to {
+            Door::Table(t) => drop(t),
+            Door::Caller(c) => Waiting::forget(c),
+        }
     }
 }
 
@@ -86,15 +110,15 @@ pub fn leave(w: i64) {
 pub fn leave_all(mut l: *mut Link) {
     while !l.is_null() {
         unsafe {
-            let Link { table, next, .. } = l.read();
-            drop(Arc::from_raw(table));
+            let Link { to, next, .. } = l.read();
+            drop(to);
             l = next;
         }
     }
 }
 
 pub fn place(w: i64) -> i64 {
-    unsafe { (*link(w)).table as i64 }
+    match unsafe { &(*link(w)).to } { Door::Table(t) => Arc::as_ptr(t) as i64, Door::Caller(c) => Arc::as_ptr(c) as i64 }
 }
 
 fn kinds(of: usize) -> (usize, usize) {

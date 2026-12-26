@@ -28,7 +28,8 @@ fn whole(f: &Fn) -> String {
         Some(Kind::Versions(_, arms)) => format!("  ({} versions)", arms.len()),
         _ => String::new(),
     };
-    signature(f.name, &f.params, &f.ret) + &versions
+    let from = f.from.map_or(String::new(), |f| format!(" from {}", f.0));
+    signature(f.name, &f.params, &f.ret) + &from + &versions
 }
 
 /// One line for everything a file declares.

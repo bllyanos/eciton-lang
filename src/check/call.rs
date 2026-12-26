@@ -231,6 +231,7 @@ impl Checker {
     }
 
     fn with_defaults(&mut self, shape: Ref<Shape>, mut parts: Vec<(usize, Option<Expr>)>, ty: Ty, loc: Loc) -> Expr {
+        if shape.def.is_caller() { return self.report(loc, "nobody writes a Caller: it comes from `from`, as in `on Take() Int from caller do`") }
         if shape.def.is_table() { return self.report(loc, format!("nobody writes a {0}: it comes from `tables.{1}`", shape.name, if shape.name == "View" { "view" } else { "new" })) }
         let left: Vec<usize> = (0..shape.fields.len()).filter(|i| parts.iter().all(|p| p.0 != *i)).collect();
         let missing: Vec<String> = left.iter().map(|i| shape.fields[*i]).filter(|f| f.node.is_none()).map(|f| quoted(f.name)).collect();
@@ -497,6 +498,11 @@ impl Checker {
         };
         let (ret, what) = self.returns();
         let name = self.b.f.name;
+        if let (true, Some((from, _))) = (delegates, self.b.f.from()) {
+            self.report(loc, format!("`delegate` hands over whoever waits, so nothing is left for `{from}`. Take the `from` out, or start a process with `spawn` and give it `{from}`"));
+        }
+        let mut first_of_all = vec![];
+        if value.is_none() && self.b.f.from().is_some() { first_of_all.push(Expr { loc, ty: basic(Head::Unit), kind: Kind::Builtin("answers_later", vec![]) }) }
         let (mut first, mut then) = (vec![], vec![]);
         let made = |loc, kind| Expr { loc, ty: basic(Head::Unit), kind };
         let mut keep = |value: Expr| {
@@ -517,7 +523,9 @@ impl Checker {
                 self.report(loc, format!("{name} says no type for its reply. Write one after its name, or `next with (...)`"));
             }
             Some(value) => answer = Some(keep(self.fitting(value, ret, &what))),
-            None if !fits(ret, basic(Head::Unit)) => { self.report(loc, format!("{name} has to reply with {ret}: write `reply ... with (...)`")); }
+            None if self.b.f.from().is_some() => {}
+            None if changes.is_empty() => { self.report(loc, "`next` also says how the state changes, as in `next with (count: 1)`. Only a handler with `from` can leave that out"); }
+            None if !fits(ret, basic(Head::Unit)) => { self.report(loc, format!("{name} has to reply with {ret}: write `reply ... with (...)`. To reply later, keep who waits: `on {name}(...) {ret} from caller`")); }
             None => {}
         }
         let mut seen: Vec<Str> = vec![];
@@ -535,6 +543,7 @@ impl Checker {
             let value = self.fitting(c.value, s.ty, &quoted(name));
             then.push(made(c.loc, Kind::Next(s, keep(value))));
         }
+        then.append(&mut first_of_all);
         then.push(Expr { loc, ty: basic(Head::Never), kind: Kind::Return(answer) });
         first.extend(work.map(|e| made(loc, Kind::Delegate(ret, Box::new(e)))));
         first.append(&mut then);

@@ -48,8 +48,10 @@ end
 fn main() do
   one = spawn Counter()
   run("one server, 32 ask     ", 32, 400000, n -> ask(one, n))
+  run("one server, 1000 ask   ", 1000, 400000, n -> ask(one, n))
   run("one server, 1 asks     ", 1, 200000, n -> ask(one, n))
   run("one server, 8 cast     ", 8, 400000, n -> told(one, n))
+  run("one server, 5 us of work", 32, 200000, n -> worked(one, n))
   run("32 pairs               ", 32, 800000, n -> ask(spawn Counter(), n))
   run("32 pairs, 5 us of work ", 32, 200000, n -> worked(spawn Counter(), n))
 end

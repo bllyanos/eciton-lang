@@ -132,7 +132,7 @@ end
   crashed in the meantime. `within time.infinity` waits as long as it takes.
 - Messages from one actor to another arrive in the order they were sent. Between different senders there
   is no order.
-- A mailbox holds 16 messages. Whoever sends to a full one waits. What a server sends to itself always
+- A mailbox holds 16 messages, and 1,024 if they are calls. Whoever sends to a full one waits. What a server sends to itself always
   fits, as it could never make room meanwhile.
 - A message to an actor that is gone disappears.
 - A message is no value: it is written where it is sent. `actors.cast` and `actors.call` do the same as

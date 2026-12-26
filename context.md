@@ -135,7 +135,7 @@ To choose from:
 
 - Packages: only versions that are tags, no branches or commits. No versions like `1.0.0-beta`. A package cannot say that it does not work with a newer version of another.
 
-- One server that very many others ask at once gets slower with many threads: with 32 of them that do nothing else, 1 to 4 threads do about 2 million calls a second, and 8 threads 0.9 million. It goes to where its messages come from, and so moves between cores.
+- One server that very many others ask at once is its own limit: 32 actors that do nothing else ask it 2.0 million times a second with 1 thread, 3.6 million with 4 and 1.8 million with 8, where the threads mostly wait for its mailbox. If each does 1 µs of its own work between, more threads help up to 8.
 - A start with a name or under a supervisor, a link and a crash still need the world for themselves for a moment. A program that mostly does those gains little from more cores.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
@@ -205,6 +205,7 @@ To choose from:
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.
 - **C stands in a block with the name of its library, and nothing of it is `pub`.** So whoever looks for what can break a program only looks into files with an `extern`, and a project has to trust each package that does it. Functions with `...` are refused where we know them, as they are called in another way on some computers.
 - **A body that goes out is made like one of `http.stream`.** `Stream` is a protocol, with one server for responses and one for requests. The function can run twice, as a redirect may need the body again.
+- **A server takes all of its mailbox at once.** It needs the lock for that, and all who send want the same one. So up to 16 more can be on their way than `MAILBOX` says. A `call` finds room up to 1,024, as whoever calls waits anyway. Tried and given up: servers that stay at one thread (no difference), and threads that leave each other alone while many wait for a lock (good if actors only ask, but it halved those that also work).
 - **The system looks up names, in a thread that can be left behind.** A resolver of our own would not know `nsswitch.conf`.
 
 ## Numbers

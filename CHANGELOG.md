@@ -21,6 +21,8 @@ to do about it stands under **Changed**.
 
 - `Stream` is a protocol and no server any more. Programs that name `Address[Stream]` stay as they are.
 - The HTTP client sets the header `expect` by itself, so requests cannot.
+- A server that very many actors ask at once answers two to five times as many with 8 threads, as it takes all
+  of its messages together. A `call` finds room in a mailbox up to 1,024 messages.
 
 ### Fixed
 

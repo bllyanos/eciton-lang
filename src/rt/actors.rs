@@ -42,6 +42,9 @@ use std::time::{Duration, Instant};
 /// How many calls and loop turns an actor gets before the next one runs.
 const FUEL: i64 = 20_000;
 const MAILBOX: usize = 16;
+/// Whoever calls waits for the answer anyway, so a full mailbox need not hold it back. There is still an
+/// end to it, as some give up and ask again.
+const CALLS: usize = 1024;
 /// How long a call waits, unless it says otherwise.
 pub const PATIENCE: i64 = 5000;
 pub const FOR_EVER: i64 = i64::MAX;
@@ -261,6 +264,8 @@ struct Mine {
     job: Job,
     place: Option<Place>,
     args: Parcel,
+    taken: Rare<VecDeque<News>>, // out of the mailbox, and comes before what is still there
+    unread: AtomicUsize, // how many those are, for `swarm top`
     given: Box<[i64]>, // with the message, and not on the stack, which nobody clears after a `stop`
     ctx: Ctx,
     heap: Heap,
@@ -561,18 +566,25 @@ struct World {
     over: Option<(i32, String)>,
 }
 
+/// What a thread writes all the time and others rarely read. So it has a place of its own in the cache, where
+/// nobody takes it away by looking at the rest.
+#[repr(align(128))]
+struct Apart {
+    shares: AtomicU64, // odd while the thread is in `shared`
+    turns: AtomicU64,
+    calm: AtomicU64, // when it had nothing else to do, or looked for news
+}
+
 /// What a thread works on. Others only look, or take some of it.
 #[repr(align(128))]
 struct Desk {
-    shares: AtomicU64,      // odd while the thread is in `shared`
+    own: Apart,
     is_running: AtomicBool, // an actor
     is_away: AtomicBool,    // it sleeps, or waits for news
     is_called: AtomicBool,  // and should get up
     thread: Mutex<Option<Thread>>,
     begun: AtomicU64, // when its last turn began
     usual: AtomicU64, // how long its turns take
-    turns: AtomicU64,
-    calm: AtomicU64, // when it had nothing else to do, or looked for news
     ready: Mutex<VecDeque<usize>>,
     queued: AtomicUsize, // so many of them
     news: Mutex<VecDeque<net::News>>, // about connections, and nobody heard it yet
@@ -649,7 +661,7 @@ pub fn look() -> Look {
                         let k = &mut all[sort_of(a.mine.job)];
                         // It may be running, and then this is only about right.
                         let size = a.mine.heap.size() as u64;
-                        let waiting = a.mailbox.len() as u64;
+                        let waiting = (a.mailbox.len() + a.mine.unread.load(Ordering::Relaxed)) as u64;
                         k.alive += 1;
                         k.waiting += waiting;
                         k.longest = k.longest.max(waiting);
@@ -685,8 +697,8 @@ impl Desk {
     fn new() -> Desk {
         Desk {
             tallies: (0..program().specs.len() + OTHERS.len()).map(|_| Tally::default()).collect(),
-            shares: AtomicU64::new(0), is_running: AtomicBool::new(false), is_away: AtomicBool::new(false), is_called: AtomicBool::new(false), thread: Mutex::new(None),
-            begun: AtomicU64::new(0), usual: AtomicU64::new(1000), turns: AtomicU64::new(0), calm: AtomicU64::new(0), ready: Mutex::default(), queued: AtomicUsize::new(0), news: Mutex::default(), heard: AtomicUsize::new(0), graves: Mutex::default(),
+            own: Apart { shares: AtomicU64::new(0), turns: AtomicU64::new(0), calm: AtomicU64::new(0) }, is_running: AtomicBool::new(false), is_away: AtomicBool::new(false), is_called: AtomicBool::new(false), thread: Mutex::new(None),
+            begun: AtomicU64::new(0), usual: AtomicU64::new(1000), ready: Mutex::default(), queued: AtomicUsize::new(0), news: Mutex::default(), heard: AtomicUsize::new(0), graves: Mutex::default(),
         }
     }
 
@@ -727,9 +739,9 @@ impl Desk {
                 g.waiting = std::mem::take(&mut g.fresh);
                 // What was taken away has to be out of sight before this looks who is there.
                 fence(Ordering::SeqCst);
-                g.seen = desks().iter().map(|d| d.shares.load(Ordering::SeqCst)).collect();
+                g.seen = desks().iter().map(|d| d.own.shares.load(Ordering::SeqCst)).collect();
             }
-            let is_past = || g.seen.iter().zip(desks()).all(|(seen, d)| seen % 2 == 0 || d.shares.load(Ordering::SeqCst) != *seen);
+            let is_past = || g.seen.iter().zip(desks()).all(|(seen, d)| seen % 2 == 0 || d.own.shares.load(Ordering::SeqCst) != *seen);
             if has_time { spin_until(is_past) } else if !is_past() { return }
             g.waiting.clear();
         }
@@ -830,7 +842,7 @@ fn lock() -> Held {
 impl Held {
     fn take_all(&mut self) {
         ALL_MINE.store(true, Ordering::SeqCst);
-        for d in desks() { spin_until(|| d.shares.load(Ordering::SeqCst) % 2 == 0) }
+        for d in desks() { spin_until(|| d.own.shares.load(Ordering::SeqCst) % 2 == 0) }
     }
 
     fn wait_for(&mut self, bell: &Condvar) {
@@ -874,17 +886,17 @@ struct Share(&'static Desk);
 fn share() -> Share {
     let d = desk().expect("only threads that run actors share the world");
     loop {
-        let n = d.shares.load(Ordering::Relaxed);
-        d.shares.store(n + 1, Ordering::SeqCst);
+        let n = d.own.shares.load(Ordering::Relaxed);
+        d.own.shares.store(n + 1, Ordering::SeqCst);
         if !ALL_MINE.load(Ordering::SeqCst) { return Share(d) }
-        d.shares.store(n + 2, Ordering::SeqCst);
+        d.own.shares.store(n + 2, Ordering::SeqCst);
         wait_until(|| !ALL_MINE.load(Ordering::Relaxed));
     }
 }
 
 impl Drop for Share {
     fn drop(&mut self) {
-        self.0.shares.store(self.0.shares.load(Ordering::Relaxed) + 1, Ordering::Release);
+        self.0.own.shares.store(self.0.own.shares.load(Ordering::Relaxed) + 1, Ordering::Release);
     }
 }
 
@@ -893,8 +905,9 @@ struct Grip<T: 'static>(&'static mut T, *const AtomicBool);
 
 impl<T> Grip<T> {
     fn new(it: *mut T, grip: *const AtomicBool) -> Grip<T> {
-        let is_free = || !unsafe { &*grip }.swap(true, Ordering::Acquire);
-        if !is_free() { wait_until(is_free) }
+        let grip_it = || !unsafe { &*grip }.swap(true, Ordering::Acquire);
+        // Only looking does not take it away from whoever has it.
+        if !grip_it() { wait_until(|| !unsafe { &*grip }.load(Ordering::Relaxed) && grip_it()) }
         Grip(unsafe { &mut *it }, grip)
     }
 }
@@ -1290,19 +1303,22 @@ enum Delivered {
 
 /// Puts a message into a mailbox, and waits while that is full.
 fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
+    let ends = until.into_iter().chain(me().deadline.map(|d| d.0)).min();
     let (me, mut message, mut waited) = (me().id, Some(message), false);
+    let most = if message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 < ENDING)) { CALLS } else { MAILBOX };
     loop {
         let sent = shared(|| {
             let Some(id) = find(to) else { return Some(Delivered::Nobody) };
             let Some(mut a) = grip(id) else { return Some(Delivered::Nobody) };
             // The registry of a protocol can hold another kind of server by now.
             if !is_one_of(kind_of(a.mine.job), message.as_ref().unwrap().spec as usize) { return Some(Delivered::Nobody) }
-            if waited { a.senders.retain(|s| *s != me) }
+            // Whoever made room has taken it out of there, so it only stands there still if it had enough.
+            if waited && is_over(ends) { a.senders.retain(|s| *s != me) }
             // There is only one with a receipt at a time. Its sender has to stay free, as
             // the receiver may be waiting for it.
             let has_receipt = message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 == RECEIPT));
             // Whoever waited for room in its own mailbox would wait for ever.
-            if a.mailbox.len() >= MAILBOX && !has_receipt && id != me {
+            if a.mailbox.len() >= most && !has_receipt && id != me {
                 if is_over(until) { return Some(Delivered::TooLate) }
                 let name = a.name;
                 drop(a);
@@ -1310,7 +1326,7 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
                 will_wait(until, ("room in the mailbox of ", name));
                 let Some(again) = grip(id) else { return Some(Delivered::Nobody) };
                 a = again;
-                if a.mailbox.len() >= MAILBOX {
+                if a.mailbox.len() >= most {
                     a.senders.push_back(me);
                     return None;
                 }
@@ -1370,7 +1386,7 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
         will_wait_it(now, &mut a, until, ("an answer from ", name));
         drop(a);
         // Mostly it can go there at once, without looking again.
-        if let Some(mut to) = grip(id) && limit > 0 && to.mailbox.len() < MAILBOX && is_one_of(kind_of(to.mine.job), spec) {
+        if let Some(mut to) = grip(id) && limit > 0 && to.mailbox.len() < CALLS && is_one_of(kind_of(to.mine.job), spec) {
             to.mailbox.push_back(News::Message(message.take().unwrap()));
             tell_it(id, &mut to);
         }
@@ -1408,6 +1424,12 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
 /// `until`. The reply to the last one goes out first.
 fn next_news(until: Option<Instant>, what: &'static str, answer: Option<Answer>) -> Option<News> {
     let id = me().id;
+    if !me().taken.is_empty() {
+        if let Some((caller, reply)) = answer { shared(|| self::answer(caller, reply)); }
+        let news = me().taken.pop_front();
+        me().unread.store(me().taken.len(), Ordering::Relaxed);
+        return news;
+    }
     shared(|| {
         if let Some((caller, reply)) = answer { self::answer(caller, reply); }
         let mut a = grip_me();
@@ -1415,11 +1437,17 @@ fn next_news(until: Option<Instant>, what: &'static str, answer: Option<Answer>)
             will_wait_it(id, &mut a, until, (what, ""));
             return None;
         };
-        // There is room for one more now.
-        while !a.senders.is_empty() {
+        // All at once, as it needs the mailbox for itself each time, and many may be sending.
+        if !a.mailbox.is_empty() {
+            me().unread.store(a.mailbox.len(), Ordering::Relaxed);
+            *me().taken = std::mem::take(&mut a.mailbox);
+        }
+        // There is room again.
+        let mut room = MAILBOX;
+        while room > 0 && !a.senders.is_empty() {
             let sender = a.senders.pop_front().unwrap();
             drop(a);
-            if wake(sender) { break }
+            if wake(sender) { room -= 1 }
             a = grip_me();
         }
         Some(news)
@@ -2966,7 +2994,7 @@ fn is_wanted() -> bool {
     if d.queued.load(Ordering::Relaxed) + d.heard.load(Ordering::Relaxed) > 0 || ENDS.load(Ordering::Relaxed) || IS_OVER.load(Ordering::Relaxed) { return true }
     let now = time_of(Instant::now());
     let has_more = HAS_OUT.load(Ordering::Relaxed) || CONNECTIONS.load(Ordering::Relaxed) > 0 && !WATCHED.load(Ordering::Relaxed);
-    DUE.load(Ordering::Relaxed) <= now || has_more && now.saturating_sub(d.calm.load(Ordering::Relaxed)) > SLICE
+    DUE.load(Ordering::Relaxed) <= now || has_more && now.saturating_sub(d.own.calm.load(Ordering::Relaxed)) > SLICE
 }
 
 fn queue_up(id: usize, a: &mut Actor) {
@@ -3068,8 +3096,8 @@ fn answer((id, call): (usize, u64), reply: Reply) -> bool {
 /// is at hand. But nobody who computes for long keeps news away.
 fn look_at_news(d: &Desk, now: u64) {
     let is_calm = d.queued.load(Ordering::Relaxed) == 0;
-    if !is_calm && now.saturating_sub(d.calm.load(Ordering::Relaxed)) <= SLICE { return }
-    d.calm.store(now, Ordering::Relaxed);
+    if !is_calm && now.saturating_sub(d.own.calm.load(Ordering::Relaxed)) <= SLICE { return }
+    d.own.calm.store(now, Ordering::Relaxed);
     // What was printed should not wait for long either.
     if !is_calm { flush() }
     if !is_calm { ask_for_news(d) }
@@ -3241,7 +3269,7 @@ fn work(number: usize) {
             has_waited = false;
             began = Some((ns, sort_of(unsafe { (*mine).job })));
             d.begun.store(ns, Ordering::Relaxed);
-            d.turns.store(d.turns.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
+            d.own.turns.store(d.own.turns.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
             let is_unwatched = !WATCHED.load(Ordering::Relaxed);
             // One after the other gets up, and only if there is more to do.
             if (is_unwatched || d.too_much(ns) != (0, 0)) && ASLEEP.load(Ordering::Relaxed) + WATCHED.load(Ordering::Relaxed) as usize > 0 { ring() }
@@ -3304,7 +3332,7 @@ fn work(number: usize) {
                 let start = Instant::now();
                 let mut found = false;
                 while !found && start.elapsed() < NAP {
-                    for _ in 0..20 { std::hint::spin_loop() }
+                    for _ in 0..60 { std::hint::spin_loop() }
                     found = d.queued.load(Ordering::Relaxed) > 0 || d.help(number);
                 }
                 NAPPING.fetch_sub(1, Ordering::SeqCst);
@@ -3504,7 +3532,7 @@ fn go(id: usize, reason: &str) -> bool {
     if a.parent.is_some() || a.mine.place.is_some() || !a.links.is_empty() || a.has_tasks() || matches!(a.mine.job, Job::Main(_)) { return false }
     a.is_gone = true;
     let (name, kind) = (a.name, kind_of(a.mine.job));
-    let (caller, mailbox, senders, watchers) = (a.mine.serving.take(), std::mem::take(&mut a.mailbox), a.senders.take(), a.watchers.take());
+    let (caller, mailbox, senders, watchers) = (a.mine.serving.take(), a.unread(), a.senders.take(), a.watchers.take());
     let is_errand = matches!(a.mine.job, Job::Errand);
     drop(a);
     if is_errand { errand_ended(id, Err(STOPPED.into())) }
@@ -3593,7 +3621,7 @@ impl World {
     /// clear yet, it also says when to look again.
     fn is_quiet(&mut self) -> (bool, Option<Duration>) {
         const WHILE: Duration = Duration::from_secs(1);
-        let all: u64 = desks().iter().map(|d| d.turns.load(Ordering::Relaxed)).sum();
+        let all: u64 = desks().iter().map(|d| d.own.turns.load(Ordering::Relaxed)).sum();
         if all - self.given_back < QUIET { return (false, None) }
         let (at, turns) = self.looked;
         let time = at.elapsed();
@@ -3801,7 +3829,7 @@ impl World {
         // What follows could come back to it.
         a.is_gone = true;
         if let Some((reg, name)) = &a.mine.place && !a.dormant { self.names[*reg].remove(name); }
-        refuse(std::mem::take(&mut a.mailbox), a.senders.take(), how);
+        refuse(a.unread(), a.senders.take(), how);
         if may_return && a.parent.is_some() && !a.joined {
             (a.is_gone, a.dormant) = (false, true);
         } else {
@@ -3819,10 +3847,18 @@ impl Mine {
 }
 
 impl Actor {
+    /// What nobody has read yet.
+    fn unread(&mut self) -> VecDeque<News> {
+        self.mine.unread.store(0, Ordering::Relaxed);
+        let mut all = self.mine.taken.take();
+        all.append(&mut self.mailbox);
+        all
+    }
+
     /// It has no number yet, and does nothing before it begins.
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
-            id: 0, whole: null_mut(), job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
+            id: 0, whole: null_mut(), job, place, args, taken: Rare::default(), unread: AtomicUsize::new(0), given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
             next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), receipt: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {

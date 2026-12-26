@@ -98,6 +98,7 @@ programs! {
     delegate "programs/delegate.swr" 1
     replies "programs/replies.swr" 0
     caller "programs/caller.swr" 0
+    crowd "programs/crowd.swr" 0
     queue "programs/queue.swr" 0
     said "programs/said.swr" 0
     limits "programs/limits.swr" 0
@@ -307,15 +308,15 @@ fn looks_into_a_program() {
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap())
     };
     let pid = program.id().to_string();
-    let (code, out) = top(&[&pid, "--json"]);
+    let ((code, out), (_, once)) = (top(&[&pid, "--json"]), top(&[&pid, "--once"]));
+    // First of all, or it stays if something is wrong.
+    program.kill().unwrap();
+    program.wait().unwrap();
     assert_eq!(code, 0, "{out}");
     let seen: serde_json::Value = serde_json::from_str(&out).unwrap();
     let idle = seen["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "Idle").unwrap();
     assert_eq!(["alive", "started", "handled", "waiting", "longest", "crashed"].map(|n| idle[n].as_u64().unwrap()), [20_001, 20_001, 20_000, 7, 7, 0]);
-    let (_, out) = top(&[&pid, "--once"]);
-    assert!(out.starts_with(&format!("many  {pid}  up ")) && out.contains("\nIdle                            20001         -"), "{out}");
-    program.kill().unwrap();
-    program.wait().unwrap();
+    assert!(once.starts_with(&format!("many  {pid}  up ")) && once.contains("\nIdle                            20001         -"), "{once}");
 
     let mut other = Command::new("sleep").arg("60").spawn().unwrap();
     let (code, out) = top(&[&other.id().to_string()]);

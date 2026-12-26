@@ -1,0 +1,55 @@
+# Very many want something of the same server at once.
+
+import io
+import lists
+import results
+import tasks
+import time
+
+server Till do
+  state sum: Int = 0
+  state seen: Int = 0
+
+  on Open(after: Int) do
+    time.sleep(after)
+  end
+
+  on Pay(n: Int) Int, do: reply n with (sum: sum + n, seen: seen + 1)
+  on Note(n: Int), do: next with (sum: sum + n, seen: seen + 1)
+  on Seen() Int, do: seen
+  on Sum() Int, do: sum
+  on Break(), do: panic("no more")
+end
+
+fn note(till: Address[Till], left: Int) Void do
+  if left > 0 do
+    cast Note(1) on till
+    note(till, left - 1)
+  end
+end
+
+fn main() do
+  # Far more than a mailbox holds, and nobody gets lost: calls and casts, also while it is busy.
+  till = spawn Till()
+  cast Open(50) on till
+  payers = 1..3_000 |> lists.map(n -> tasks.async(() -> call Pay(n) on till within 60_000))
+  notes = 1..20 |> lists.map(_ -> tasks.async(() -> note(till, 100)))
+  paid = payers |> lists.map(t -> tasks.await(t, 60_000)) |> lists.filter(r -> results.is_ok(r))
+  for t in notes do
+    _ = tasks.await(t, 60_000)
+  end
+  io.print(lists.length(paid), call Sum on till, call Seen on till)
+
+  # Those who gave up are not in the way of others.
+  cast Open(600) on till
+  late = 1..200 |> lists.map(_ -> tasks.async(() -> call Pay(0) on till within 5))
+  io.print(late |> lists.map(t -> tasks.await(t, 60_000)) |> lists.filter(r -> results.is_err(r)) |> lists.length())
+  io.print(call Seen on till within 60_000)
+
+  # And whoever still waits when it is over hears that, wherever the question was by then.
+  broken = spawn Till()
+  cast Open(600) on broken
+  cast Break on broken
+  waiting = 1..200 |> lists.map(_ -> tasks.async(() -> call Pay(1) on broken within 60_000))
+  io.print(waiting |> lists.map(t -> tasks.await(t, 60_000)) |> lists.filter(r -> results.is_err(r)) |> lists.length())
+end

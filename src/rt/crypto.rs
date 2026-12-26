@@ -1,16 +1,25 @@
-//! Hashes, codes, passwords and secrets, with the crate `ring`. Nothing here is written by
-//! ourselves but what goes around it: which numbers are used, and how the results look.
+//! Hashes, codes, passwords, signatures and secrets, with the crates `ring` and `argon2`. Nothing here
+//! is written by ourselves but what goes around it: which numbers are used, and how the results look.
 
 use crate::rt::{bytes, system};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use argon2::{Algorithm, Argon2, Block, Params, Version};
+use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use ring::{digest, hmac, pbkdf2};
 use std::num::NonZeroU32;
+use std::sync::{Condvar, Mutex};
 
-/// What OWASP asks for with this kind of hash. A hash says its own number, so this can grow.
-const ROUNDS: u32 = 600_000;
+/// How Argon2id works on a password: with so many KiB of memory, so many times, in so many lanes.
+/// It is what OWASP asks for. A hash says its own numbers, so these can grow.
+const COST: (u32, u32, u32) = (19 * 1024, 2, 1);
+/// A hash from elsewhere could ask for so much that nothing else goes on: 1 GiB, and 16 GiB of work.
+const MOST_MEMORY: u32 = 1 << 20;
+const MOST_WORK: u64 = 1 << 24;
+const KIND: &str = "argon2id";
 /// A hash from elsewhere could ask for so many that a thread never ends.
 const MOST_ROUNDS: u32 = 20_000_000;
-const KIND: &str = "pbkdf2-sha256";
+/// The kind of hash that `hash_password` made at first.
+const OLD_KIND: &str = "pbkdf2-sha256";
 
 pub fn sha256(data: &[u8]) -> Vec<u8> { digest::digest(&digest::SHA256, data).as_ref().into() }
 pub fn sha512(data: &[u8]) -> Vec<u8> { digest::digest(&digest::SHA512, data).as_ref().into() }
@@ -48,19 +57,118 @@ pub fn derived(password: &str, salt: &[u8], rounds: NonZeroU32) -> [u8; 32] {
     out
 }
 
-/// A hash with its kind, its rounds and its salt, in the format that others use too.
+/// Lets only as many hashes of passwords go on at the same time as there are cores. More would not be
+/// faster, and each holds its memory.
+struct Turn;
+
+static HASHING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+impl Turn {
+    fn take() -> Turn {
+        let most = std::thread::available_parallelism().map_or(1, |n| n.get());
+        *HASHING.1.wait_while(HASHING.0.lock().unwrap(), |n| *n >= most).unwrap() += 1;
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *HASHING.0.lock().unwrap() -= 1;
+        HASHING.1.notify_one();
+    }
+}
+
+/// Memory for one hash, right from the system and right back to it. `malloc` would keep some of it for
+/// each thread, which is hundreds of MB after many hashes.
+struct Room(*mut libc::c_void, usize);
+
+impl Room {
+    fn new(blocks: usize) -> Room {
+        let size = blocks * size_of::<Block>();
+        let at = unsafe { libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+        assert!(at != libc::MAP_FAILED, "no memory for the hash of a password");
+        Room(at, size)
+    }
+
+    /// Blocks are numbers alone, so zeros are fine. They begin at a page, which is more than they need.
+    fn blocks(&mut self) -> &mut [Block] {
+        unsafe { std::slice::from_raw_parts_mut(self.0 as *mut Block, self.1 / size_of::<Block>()) }
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        unsafe { libc::munmap(self.0, self.1) };
+    }
+}
+
+/// None if these numbers make no sense, or are far too large.
+fn argon2id(password: &str, salt: &[u8], (memory, rounds, lanes): (u32, u32, u32), size: usize) -> Option<Vec<u8>> {
+    if memory > MOST_MEMORY || memory as u64 * rounds as u64 > MOST_WORK { return None }
+    let params = Params::new(memory, rounds, lanes, Some(size)).ok()?;
+    let _turn = Turn::take();
+    let mut room = Room::new(params.block_count());
+    let mut out = vec![0; size];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password_into_with_memory(password.as_bytes(), salt, &mut out, room.blocks()).ok()?;
+    Some(out)
+}
+
+/// A hash with its kind, its numbers and its salt, in the format that others use too.
 pub fn hash_password(password: &str) -> String {
     let salt = system::random_bytes(16);
-    format!("${KIND}$i={ROUNDS}${}${}", plain64(&salt), plain64(&derived(password, &salt, NonZeroU32::new(ROUNDS).unwrap())))
+    let hash = argon2id(password, &salt, COST, 32).unwrap();
+    let (memory, rounds, lanes) = COST;
+    format!("${KIND}$v=19$m={memory},t={rounds},p={lanes}${}${}", plain64(&salt), plain64(&hash))
+}
+
+/// The memory, the rounds and the lanes from `m=19456,t=2,p=1`.
+fn cost(s: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = s.split(',');
+    let mut next = |name: &str| parts.next()?.strip_prefix(name)?.strip_prefix('=')?.parse().ok();
+    let all = (next("m")?, next("t")?, next("p")?);
+    parts.next().is_none().then_some(all)
 }
 
 pub fn is_password(password: &str, hash: &str) -> bool {
     let parts: Vec<&str> = hash.split('$').collect();
-    let ["", KIND, rounds, salt, hash] = parts[..] else { return false };
-    let Some(rounds) = rounds.strip_prefix("i=").and_then(|r| r.parse().ok()).filter(|r: &NonZeroU32| r.get() <= MOST_ROUNDS) else { return false };
-    let (Some(salt), Some(hash)) = (from_plain64(salt), from_plain64(hash)) else { return false };
-    // An empty hash would fit every password.
-    hash.len() == 32 && pbkdf2::verify(pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, password.as_bytes(), &hash).is_ok()
+    // A very short hash would fit many passwords, and an empty one all of them.
+    let read = |salt: &str, hash: &str| Some((from_plain64(salt)?, from_plain64(hash).filter(|h| (16..=64).contains(&h.len()))?));
+    match parts[..] {
+        ["", KIND, "v=19", numbers, salt, hash] => (|| {
+            let (salt, hash) = read(salt, hash)?;
+            Some(is_same(&argon2id(password, &salt, cost(numbers)?, hash.len())?, &hash))
+        })().unwrap_or(false),
+        ["", OLD_KIND, rounds, salt, hash] => (|| {
+            let rounds = rounds.strip_prefix("i=")?.parse().ok().filter(|r: &NonZeroU32| r.get() <= MOST_ROUNDS)?;
+            let (salt, hash) = read(salt, hash)?;
+            Some(hash.len() == 32 && pbkdf2::verify(pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, password.as_bytes(), &hash).is_ok())
+        })().unwrap_or(false),
+        _ => false,
+    }
+}
+
+/// Whether `hash_password` would make a stronger hash today.
+pub fn is_outdated(hash: &str) -> bool {
+    let parts: Vec<&str> = hash.split('$').collect();
+    let ["", KIND, "v=19", numbers, _, _] = parts[..] else { return true };
+    cost(numbers).is_none_or(|(memory, rounds, _)| memory < COST.0 || rounds < COST.1)
+}
+
+fn signer(secret: &[u8]) -> Result<Ed25519KeyPair, String> {
+    Ed25519KeyPair::from_seed_unchecked(secret).map_err(|_| format!("a secret key has 32 bytes, and this one has {}", secret.len()))
+}
+
+/// The key that others may have, for one that nobody else may.
+pub fn public_key(secret: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(signer(secret)?.public_key().as_ref().into())
+}
+
+pub fn sign(secret: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(signer(secret)?.sign(data).as_ref().into())
+}
+
+pub fn is_signed(public: &[u8], data: &[u8], signature: &[u8]) -> bool {
+    UnparsedPublicKey::new(&ED25519, public).verify(data, signature).is_ok()
 }
 
 /// 256 bits by chance, with letters that can stand in an address.
@@ -114,8 +222,34 @@ mod tests {
         let known = known.replace("KNOWN", include_str!("../../tests/pbkdf2.txt").trim());
         assert!(is_password("héllo", &known) && !is_password("hello", &known) && !is_password("", &known));
         let hash = hash_password("a");
-        assert!(hash.starts_with("$pbkdf2-sha256$i=600000$") && hash != hash_password("a") && is_password("a", &hash) && !is_password("b", &hash));
-        for bad in ["", "a", "$pbkdf2-sha256$i=1000$c2FsdA$", "$pbkdf2-sha256$i=0$c2FsdA$c2FsdA", "$pbkdf2-sha256$i=4000000000$c2FsdA$c2FsdA", "$argon2id$v=19$m=1$a$b", "$pbkdf2-sha256$i=1$!$!"] { assert!(!is_password("a", bad) && !is_password("", bad), "{bad}") }
+        assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$") && hash != hash_password("a") && is_password("a", &hash) && !is_password("b", &hash));
+        for bad in ["", "a", "$pbkdf2-sha256$i=1000$c2FsdA$", "$pbkdf2-sha256$i=0$c2FsdA$c2FsdA", "$pbkdf2-sha256$i=4000000000$c2FsdA$c2FsdA", "$argon2id$v=19$m=1$a$b", "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$", "$argon2id$v=19$m=4294967295,t=4294967295,p=1$c2FsdHNhbHQ$c2FsdHNhbHRzYWx0c2FsdA", "$argon2id$v=19$m=0,t=0,p=0$c2FsdHNhbHQ$c2FsdHNhbHRzYWx0c2FsdA", "$pbkdf2-sha256$i=1$!$!"] { assert!(!is_password("a", bad) && !is_password("", bad), "{bad}") }
+    }
+
+    #[test]
+    fn knows_which_passwords_need_a_new_hash() {
+        assert!(!is_outdated(&hash_password("a")) && !is_outdated("$argon2id$v=19$m=65536,t=3,p=4$a$b"));
+        for old in ["$pbkdf2-sha256$i=600000$a$b", "$argon2id$v=19$m=4096,t=3,p=1$a$b", "$argon2id$v=19$m=19456,t=1,p=1$a$b", "$argon2id$v=19$m=19456$a$b", ""] { assert!(is_outdated(old), "{old}") }
+        // Many at once wait for each other, and all get through.
+        let all: Vec<_> = (0..40).map(|i| std::thread::spawn(move || argon2id(&i.to_string(), b"saltsalt", (64, 1, 1), 32).unwrap())).collect();
+        let all: std::collections::HashSet<_> = all.into_iter().map(|t| t.join().unwrap()).collect();
+        assert_eq!((all.len(), *HASHING.0.lock().unwrap()), (40, 0));
+    }
+
+    #[test]
+    fn signs_like_everybody() {
+        let of = |s: &str| bytes::from_hex(s).unwrap();
+        // The first two tests of RFC 8032.
+        for (secret, public, data, signature) in [
+            ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "", "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+            ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72", "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
+        ] {
+            assert_eq!(public_key(&of(secret)), Ok(of(public)));
+            assert_eq!(sign(&of(secret), &of(data)), Ok(of(signature)));
+            assert!(is_signed(&of(public), &of(data), &of(signature)));
+            assert!(!is_signed(&of(public), b"r!", &of(signature)) && !is_signed(&[7; 32], &of(data), &of(signature)) && !is_signed(b"", &of(data), &of(signature)) && !is_signed(&of(public), &of(data), b""));
+        }
+        assert!(sign(b"short", b"").is_err() && public_key(&[0; 64]).is_err());
     }
 
     #[test]

@@ -71,7 +71,7 @@ It uses all cores.
 - [x] `for (a, b) in pairs`, tuples with an order, `Void` instead of `Unit` with `Ok()`, and `pub` constants. A constant without `pub` is private now
 - [x] An HTTP client of our own: `http.get`, `http.post_json` and `http.send`, which give a `Result`, with TLS from the crate `rustls`. No `curl` any more (`src/rt/client.rs`)
 - [x] Module `log`: messages with values, as text or JSON, and to a collector of OpenTelemetry (OTLP over HTTP, as JSON) from a thread of its own (`src/rt/log.rs`)
-- [x] Module `crypto`, with the crate `ring`: hashes, HMAC, passwords, tokens, and `seal` with `open` (`src/rt/crypto.rs`)
+- [x] Module `crypto`, with the crate `ring`: hashes, HMAC, passwords (Argon2id, with the crate `argon2`), signatures (Ed25519), tokens, and `seal` with `open` (`src/rt/crypto.rs`)
 - [x] Module `kv`: typed values under ordered keys, on top of `sqlite`. Written in swarm, only the keys as bytes are in `src/rt/key.rs`
 - [x] Module `jobs`: work that does not get lost, with retries and jobs that repeat. Written in swarm on top of `sqlite`
 - [x] Module `clib`: programs for the command line with several commands, on top of `args`
@@ -102,7 +102,7 @@ It uses all cores.
 - [x] `on Take Item from caller`: a server keeps who waits and replies later with `actors.reply`. A `Caller` is an object that leads outside of the heap, like a table (`Door` in `src/rt/table.rs`): when the last one goes, whoever waits hears it in the next round of the thread (`FORSAKEN` in `src/rt/actors.rs`). Every `call` takes only the first answer
 - [x] `swarm top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
 
-195 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+198 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
@@ -117,7 +117,6 @@ To choose from:
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] Rules of a program's own for `validations`, and between fields.
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
-- [ ] More for `crypto`: signatures with two keys, like Ed25519, and Argon2 for passwords, which `ring` does not have
 - [ ] `kv.watch`: changes of keys as messages to an actor
 - [ ] The simulator of PL Studio wants every type and every shape of a project to have a name of its own
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio

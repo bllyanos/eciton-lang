@@ -4,6 +4,11 @@ ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 true false
 true false
 true false
+true true false
+true false
+64 true false
+false true
+Err("a secret key has 32 bytes, and this one has 5")
 43 false
 true false
 Ok(b"meet me at noon") Err("this was not sealed with this key, or somebody changed it")

@@ -757,6 +757,10 @@ library! {
         let (password, hash) = (text::str(password).to_string(), text::str(hash).to_string());
         actors::elsewhere("a hash", move || crypto::is_password(&password, &hash)) as i64
     }
+    "crypto_is_outdated" (hash, _, _, _, _) { crypto::is_outdated(text::str(hash)) as i64 }
+    "crypto_public_key" (secret, _, _, r, _) { result(crypto::public_key(bytes::data(secret)).map(|b| bytes::make(&b)), r) }
+    "crypto_sign" (secret, data, _, r, _) { result(crypto::sign(bytes::data(secret), bytes::data(data)).map(|b| bytes::make(&b)), r) }
+    "crypto_is_signed" (public, data, signature, _, _) { crypto::is_signed(bytes::data(public), bytes::data(data), bytes::data(signature)) as i64 }
     "crypto_token" (_, _, _, _, _) { text::make(&crypto::token()) }
     "crypto_seal" (key, data, _, r, _) { result(crypto::seal(bytes::data(key), bytes::data(data)).map(|b| bytes::make(&b)), r) }
     "crypto_open" (key, data, _, r, _) { result(crypto::open(bytes::data(key), bytes::data(data)).map(|b| bytes::make(&b)), r) }

@@ -5,6 +5,13 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `crypto.sign` and `crypto.is_signed` with two keys from `crypto.new_keys`: Ed25519.
+- `crypto.hash_password` uses Argon2id. Texts that it made before still work with `is_password`, and
+  `crypto.is_outdated` finds them. Hashes with Argon2id from other programs work too.
+- `Bytes` can be in what `json`, `yaml`, `log`, `kv`, `jobs` and `args` write and read: as a text in base64.
+
 ### Fixed
 
 - What was taken from the front of a list with `[first | rest]` is gone as soon as only `rest` is left.

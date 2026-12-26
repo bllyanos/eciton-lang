@@ -150,10 +150,43 @@ crypto.is_password("correct horse", stored)      # => true
 crypto.is_password("wrong", stored)              # => false
 ```
 
-- `crypto.hash_password` gives another text every time, and is slow on purpose.
+- `crypto.hash_password` gives another text every time, and takes time and memory on purpose: about
+  20 ms and 19 MB.
+- `crypto.is_outdated(stored)` says whether it was made with less than what is used today. Then store a
+  new one when its owner logs in, as only then the password is there:
+
+```swarm
+struct User do
+  id: Int
+  password: String
+end
+
+fn login(user: User, password: String, db: Address[Database]) Result[Bool, String] do
+  if not crypto.is_password(password, user.password) do
+    return Ok(false)
+  end
+  if crypto.is_outdated(user.password) do
+    call Run("update users set password = ? where id = ?", (crypto.hash_password(password), user.id)) on db?
+  end
+  Ok(true)
+end
+```
+
 - `crypto.token()` is for sessions: nobody can guess it.
 - `crypto.is_hmac(key, body, signature)` says whether a webhook really comes from them.
 - `crypto.seal(key, data)` makes something that only those with the key can read.
 
-All of it comes from the crate `ring`: passwords use PBKDF2 with SHA-256 and 600,000 rounds, and `seal`
-AES-256-GCM.
+With `hmac`, whoever can check a code can also make one. **A signature has two keys**: the secret one
+signs, and with the public one anybody can check it, like an app that looks whether an update is ours.
+
+```swarm
+keys = crypto.new_keys()                                # once, and `keys.secret` stays with us
+signature = results.unwrap(crypto.sign(keys.secret, b"version 2"))
+crypto.is_signed(keys.public, b"version 2", signature)  # => true
+crypto.is_signed(keys.public, b"version 3", signature)  # => false
+```
+
+Both keys are `Bytes`. In a file or a variable they stand as `bytes.to_base64(keys.secret)`.
+
+Nothing of this is made by swarm itself. Passwords use Argon2id with the numbers of OWASP, from the
+crate `argon2`. The rest is the crate `ring`: signatures are Ed25519, and `seal` is AES-256-GCM.

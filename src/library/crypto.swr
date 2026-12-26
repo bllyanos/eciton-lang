@@ -25,12 +25,17 @@ pub extern fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool
 ## difference is, so nobody can guess it bit by bit.
 pub extern fn is_same(one: Bytes, other: Bytes) Bool
 
-## What to store instead of a password. It is another text every time, and slow on purpose:
-## about a tenth of a second, in which the other actors go on.
+## What to store instead of a password. It is another text every time, and takes time and memory on
+## purpose: about 20 ms and 19 MB, with Argon2id. The other actors go on meanwhile.
 pub extern fn hash_password(password: String) String
 
-## Whether a password is the one that `hash_password` made this text of.
+## Whether a password is the one that `hash_password` made this text of. Those that other programs
+## made with Argon2id work too.
 pub extern fn is_password(password: String, hash: String) Bool
+
+## Whether `hash_password` makes something stronger today than this. Then make a new hash when its
+## owner logs in, as only then the password is there.
+pub extern fn is_outdated(hash: String) Bool
 
 ## A key made of a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and
 ## rounds. Other systems ask for it in their protocols. To store passwords there is
@@ -42,6 +47,31 @@ pub extern fn token() String
 
 ## A key by chance for `seal` and `hmac`, with 32 bytes.
 pub fn new_key() Bytes, do: random.bytes(32)
+
+## Two keys that belong together. What `secret` signs, everybody who has `public` can check, and
+## nobody who has only that can sign.
+pub struct Keys do
+  secret: Bytes
+  public: Bytes
+end
+
+## Two keys by chance for `sign` and `is_signed`, with 32 bytes each.
+pub fn new_keys() Keys do
+  secret = random.bytes(32)
+  match public_key(secret) do
+    Ok(public) -> Keys(secret:, public:)
+    Err(why) -> panic(why)
+  end
+end
+
+## The public key that belongs to a secret one, so only the secret one has to be kept.
+pub extern fn public_key(secret: Bytes) Result[Bytes, String]
+
+## Signs data with Ed25519, in 64 bytes. Unlike a code of `hmac`, those who check it need no secret.
+pub extern fn sign(secret: Bytes, data: Bytes) Result[Bytes, String]
+
+## Whether the one with the secret key signed exactly this data.
+pub extern fn is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool
 
 ## Encrypts data, so only those can read it who have the key. The key has 32 bytes.
 pub extern fn seal(key: Bytes, data: Bytes) Result[Bytes, String]

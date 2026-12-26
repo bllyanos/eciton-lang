@@ -17,8 +17,22 @@ fn main() do
   io.print(crypto.is_hmac(key, b"order 7", code), crypto.is_hmac(key, b"order 8", code))
 
   stored = crypto.hash_password("correct horse")
-  io.print(strings.starts_with(stored, "$pbkdf2-sha256$"), stored == crypto.hash_password("correct horse"))
+  io.print(strings.starts_with(stored, "$argon2id$v=19$m=19456,t=2,p=1$"), stored == crypto.hash_password("correct horse"))
   io.print(crypto.is_password("correct horse", stored), crypto.is_password("battery staple", stored))
+
+  # One that was made before Argon2id still works, and says that it is old.
+  old = "$pbkdf2-sha256$i=1000$c2FsdHNhbHRzYWx0c2FsdA$NPmhCGistN5yfG+yx3w/KS3NVas3bay/USElb3JDEnc"
+  io.print(crypto.is_password("héllo", old), crypto.is_outdated(old), crypto.is_outdated(stored))
+  # Made by OpenSSL, with other numbers in the same format.
+  other = "$argon2id$v=19$m=8192,t=3,p=4$c29tZXNhbHQ$lfoHNAuoADUB4tR0jNWtcWZuL8AgceO+mBjafsYqcXw"
+  io.print(crypto.is_password("password", other), crypto.is_password("passwort", other))
+
+  # What one signs, everybody can check.
+  keys = crypto.new_keys()
+  signature = results.unwrap(crypto.sign(keys.secret, b"version 2"))
+  io.print(bytes.length(signature), crypto.is_signed(keys.public, b"version 2", signature), crypto.is_signed(keys.public, b"version 3", signature))
+  io.print(crypto.is_signed(crypto.new_keys().public, b"version 2", signature), crypto.public_key(keys.secret) == Ok(keys.public))
+  io.print(crypto.sign(b"short", b""))
 
   io.print(strings.length(crypto.token()), crypto.token() == crypto.token())
   io.print(crypto.is_same(b"one", b"one"), crypto.is_same(b"one", b"two"))

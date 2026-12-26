@@ -2,6 +2,7 @@
 
 mod code;
 mod lower;
+mod schema;
 mod tree;
 
 pub use code::{compile, Compiled, Compiler};

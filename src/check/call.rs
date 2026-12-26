@@ -130,6 +130,7 @@ impl Checker<'_> {
                     _ => {}
                 }
             }
+            if within.is_library && within.name == "openapi" && let Some(i) = names.iter().position(|n| *n == "example") { self.can_be_read(loc, args[i].ty) }
             if matches!(name, "json" | "form") && within.is_library && within.name == "validations" { self.needs_a_type(loc, ty.now().args[0]) }
             let Some(name) = f.in_rust else { return Expr { loc, ty, kind: Kind::Call(f, types, args) } };
             if args.iter().any(|a| a.ty.is(Head::Invalid)) { return self.nothing(loc) }

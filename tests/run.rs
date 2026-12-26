@@ -97,6 +97,7 @@ programs! {
     around "programs/around.swr" 1
     pages "programs/pages.swr" 0
     mail "programs/mail.swr" 0
+    openapi "programs/openapi.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0

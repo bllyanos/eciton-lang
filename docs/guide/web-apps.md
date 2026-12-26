@@ -139,3 +139,69 @@ end
   program: two machines let through twice as much. After a restart it starts anew.
 
 The example *reminders* has all of this.
+
+## A description for others
+
+The module `openapi` describes what a program answers in a format that many tools know: they show it to people, or
+make a client in another language out of it. Each operation is a value with examples, and the types of these say the
+rest: the fields, the [rules](data.md) of `validations`, the names of `@json.Name`, and the `##` texts above
+them.
+
+```swarm
+#| import openapi
+struct NewUser do
+  ## What others call them.
+  @validations.Max(Fixed(50))
+  name: String
+end
+
+struct User do
+  id: Int
+  name: String
+end
+
+API = openapi.Api(name: "Users", version: "1", operations: [
+  openapi.Operation(
+    method: "POST",
+    path: "/users",
+    does: "Adds a user",
+    takes: openapi.takes_json(NewUser(name: "Ada")),
+    answers: [openapi.gives_json(201, "the new user", User(id: 1, name: "Ada")), openapi.gives_text(422, "what is wrong")],
+  ),
+  openapi.Operation(
+    method: "GET",
+    path: "/users/{id}",
+    does: "One user",
+    parameters: [openapi.in_path("id", 1, "the number of the user")],
+    answers: [openapi.gives_json(200, "the user", User(id: 1, name: "Ada")), openapi.gives_nothing(404, "there is none")],
+  ),
+])
+
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: ["openapi.json"], ..)), do: http.json(openapi.document(API))
+fn route(Request(method: "POST", path: ["users"], ..)), do: http.json(User(id: 1, name: "Ada")) with (status: 201)
+fn route(Request(method: "GET", path: ["users", _], ..)), do: http.json(User(id: 1, name: "Ada"))
+fn route(_), do: http.status(404)
+
+test "the description is true" do
+  assert.equal(openapi.check(API, route), [])
+end
+#| fn main(), do: io.print(openapi.check(API, route))
+```
+
+- **`openapi.check`** asks the route for each operation with its examples, one after the other. The first of the
+  answers has to come: its status, its kind, and in JSON exactly the fields of the type. What is different comes
+  as a text.
+- It cannot find what the route answers and nobody described, and it does not try the other answers.
+- **`login: Some(openapi.Bearer)`** says how others log in, and `is_open: true` which operations need none of it. In the
+  test, a function around the route adds what a log in would.
+- **To look at it**, give the address to any program for OpenAPI. This shows the one of a program that runs here:
+
+```sh
+docker run --rm --network host -e PORT=8081 -e SWAGGER_JSON_URL=http://localhost:8080/openapi.json swaggerapi/swagger-ui
+```
+
+The browser gets it from another port, so that route needs
+[`http.cors`](#pages-of-other-sites) with the origin `http://localhost:8081`.
+
+The example *users_api* has one.

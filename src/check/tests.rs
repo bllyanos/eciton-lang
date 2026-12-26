@@ -819,3 +819,14 @@ fn values_only_stand_in_a_page_where_they_are_text() {
     let found = mistakes_in("html-text", "import http\nfn main(), do: io.print(http.html(\"<b>\").status)\n");
     assert!(found.len() == 1 && found[0].error.message == "`page` in `html` expects Html, got String. Write a page as `html\"...\"`", "{found:?}");
 }
+
+#[test]
+fn examples_of_a_description_can_be_read() {
+    let look = |i: usize, code: &str| mistakes_in(&format!("openapi-{i}"), &format!("import openapi\nstruct A do\n f: fn(Int) Int\nend\nfn main(), do: io.print({code}.means)\n"));
+    for (i, ok) in ["openapi.gives_json(200, \"a\", 7)", "openapi.gives_json(200, \"a\", [Some(1.5)])", "openapi.in_path(\"a\", \"b\", \"c\")"].iter().enumerate() {
+        let found = look(i, ok);
+        assert!(found.is_empty(), "{ok}: {found:?}");
+    }
+    let found = look(9, "openapi.gives_json(200, \"a\", A(f: n -> n))");
+    assert!(found.len() == 1 && found[0].error.message == "fn(Int) Int, which is in A, cannot be read from data", "{found:?}");
+}

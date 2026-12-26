@@ -3,6 +3,7 @@
 #   swarm run examples/users_api
 #   curl localhost:8080/users -d '{"name": "Ada", "email": "ada@example.com", "birth_year": 1990}'
 #   curl localhost:8080/users
+#   curl localhost:8080/openapi.json
 
 import http
 import log
@@ -31,4 +32,5 @@ end
 # Another part of the program gets another line here.
 fn route(request: Request, db: Address[Database]) Response
 fn route(Request(path: ["users" | _], ..) as request, db), do: users_http.route(request, db)
+fn route(Request(path: ["openapi.json"], ..) as request, db), do: users_http.route(request, db)
 fn route(_, _), do: http.status(404)

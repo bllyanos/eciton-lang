@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "crypto" "files" "html" "http" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "options" "random" "reflection" "regex" "results" "sessions" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "traces" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "crypto" "files" "html" "http" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "random" "reflection" "regex" "results" "sessions" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "traces" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -36,7 +36,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
-        ("assets" | "crypto" | "kv" | "random" | "reflection" | "regex" | "system" | "args" | "metrics" | "traces", _) => syntax::keep(format!("{module}_{name}")),
+        ("assets" | "crypto" | "kv" | "random" | "reflection" | "regex" | "system" | "args" | "metrics" | "openapi" | "traces", _) => syntax::keep(format!("{module}_{name}")),
         ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
         ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",

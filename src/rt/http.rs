@@ -71,6 +71,7 @@ pub struct Reader {
     is_head: bool, // the answer has no body
     stays: bool,
     is_old: bool, // it speaks HTTP/1.0, which knows no chunks
+    has_chunks: bool, // the answer that is made now
     key: Option<String>, // it wants to go on as a WebSocket
     has_news: bool,
     checks: u32, // how often somebody looked since this request began
@@ -189,7 +190,7 @@ impl Reader {
     /// Bodies with more than so many bytes are given in pieces.
     pub fn new(small: usize) -> Self {
         Reader {
-            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, key: None,
+            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, has_chunks: false, key: None,
             has_news: true, checks: 0, is_other: false, is_over: false, is_last: false, peer: String::new(), asked: None,
         }
     }
@@ -425,10 +426,14 @@ impl Reader {
     }
 
     /// The beginning of an answer whose body is made piece by piece, and whether there will be one.
-    pub fn begin_pieces(&mut self, status: u16, headers: &[(&str, &str)]) -> (Vec<u8>, bool) {
+    pub fn begin_pieces(&mut self, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> (Vec<u8>, bool) {
         // Otherwise only the end of the connection says where the body ends.
-        self.stays &= !self.is_old;
-        let how = if self.is_old { "" } else { "transfer-encoding: chunked\r\n" };
+        self.stays &= !self.is_old || size.is_some();
+        self.has_chunks = !self.is_old && size.is_none();
+        let how = match size {
+            Some(size) => &format!("content-length: {size}\r\n"),
+            None => if self.is_old { "" } else { "transfer-encoding: chunked\r\n" },
+        };
         let has_body = can_have_body(status) && status != 205 && !self.is_head;
         (self.head(status, headers, "application/octet-stream", how, 0), has_body)
     }
@@ -436,7 +441,7 @@ impl Reader {
     /// The next piece, as it goes out.
     pub fn piece(&self, data: &[u8]) -> Vec<u8> {
         // One without anything in it would be the end.
-        if self.is_old || data.is_empty() { return data.into() }
+        if !self.has_chunks || data.is_empty() { return data.into() }
         [format!("{:x}\r\n", data.len()).as_bytes(), data, b"\r\n"].concat()
     }
 
@@ -444,7 +449,7 @@ impl Reader {
     pub fn end_pieces(&mut self) -> &'static [u8] {
         self.is_over |= self.is_last;
         self.has_news = true;
-        if self.is_old { b"" } else { b"0\r\n\r\n" }
+        if self.has_chunks { b"0\r\n\r\n" } else { b"" }
     }
 
     /// Whether more of the next requests can wait here.
@@ -523,13 +528,14 @@ pub fn can_have_body(status: u16) -> bool {
 /// What is shorter goes out as it is: it fits into one packet anyway.
 const WORTH_PACKING: usize = 1024;
 
-/// Whether an answer gets smaller if it is packed, and nobody says that it should stay as it is. Without a
-/// body it is made piece by piece.
-pub fn can_be_packed(status: u16, headers: &[(&str, &str)], body: Option<&[u8]>) -> bool {
-    if body.is_some_and(|b| b.len() < WORTH_PACKING) || !can_have_body(status) || matches!(status, 205 | 206) { return false }
+/// Whether an answer gets smaller if it is packed, and nobody says that it should stay as it is. A
+/// body that is made piece by piece has only a size, if that is known.
+pub fn can_be_packed(status: u16, headers: &[(&str, &str)], body: Result<&[u8], Option<u64>>) -> bool {
+    let size = body.map_or_else(|size| size, |b| Some(b.len() as u64));
+    if size.is_some_and(|n| n < WORTH_PACKING as u64) || !can_have_body(status) || matches!(status, 205 | 206) { return false }
     let mut all = headers.iter().map(|(name, value)| (name.to_ascii_lowercase(), value.to_ascii_lowercase()));
     if all.clone().any(|(name, value)| name == "content-encoding" || name == "content-range" || name == "cache-control" && value.contains("no-transform")) { return false }
-    let Some((_, kind)) = all.find(|h| h.0 == "content-type") else { return body.is_some_and(|b| std::str::from_utf8(b).is_ok()) };
+    let Some((_, kind)) = all.find(|h| h.0 == "content-type") else { return body.is_ok_and(|b| std::str::from_utf8(b).is_ok()) };
     let kind = kind.split(';').next().unwrap().trim();
     let small = ["javascript", "json", "ndjson", "x-ndjson", "xml", "yaml", "wasm", "x-www-form-urlencoded", "rtf"];
     kind.starts_with("text/") || kind.ends_with("+json") || kind.ends_with("+xml") || kind == "font/ttf" || kind == "image/x-icon"
@@ -808,13 +814,13 @@ mod tests {
     #[test]
     fn knows_what_gets_smaller() {
         let long = "a".repeat(WORTH_PACKING);
-        let packs = |kind: &str, body: &str| can_be_packed(200, &[("Content-Type", kind)], Some(body.as_bytes()));
+        let packs = |kind: &str, body: &str| can_be_packed(200, &[("Content-Type", kind)], Ok(body.as_bytes()));
         for kind in ["text/html; charset=utf-8", "TEXT/plain", "application/json", "application/problem+json", "image/svg+xml", "application/wasm"] { assert!(packs(kind, &long) && !packs(kind, &long[1..])) }
         for kind in ["image/png", "video/mp4", "application/zip", "application/octet-stream", "font/woff2", ""] { assert!(!packs(kind, &long)) }
-        assert!(can_be_packed(200, &[], Some(long.as_bytes())) && !can_be_packed(200, &[], Some(&[0xff; WORTH_PACKING])));
-        assert!(can_be_packed(200, &[("content-type", "text/event-stream")], None) && !can_be_packed(200, &[], None));
-        for other in [("content-encoding", "br"), ("Content-Encoding", "identity"), ("cache-control", "private, No-Transform")] { assert!(!can_be_packed(200, &[("content-type", "text/html"), other], Some(long.as_bytes()))) }
-        assert!(!can_be_packed(206, &[("content-type", "text/html")], None));
+        assert!(can_be_packed(200, &[], Ok(long.as_bytes())) && !can_be_packed(200, &[], Ok(&[0xff; WORTH_PACKING])));
+        assert!(can_be_packed(200, &[("content-type", "text/event-stream")], Err(None)) && !can_be_packed(200, &[], Err(None)) && !can_be_packed(200, &[("content-type", "text/html")], Err(Some(1000))));
+        for other in [("content-encoding", "br"), ("Content-Encoding", "identity"), ("cache-control", "private, No-Transform")] { assert!(!can_be_packed(200, &[("content-type", "text/html"), other], Ok(long.as_bytes()))) }
+        assert!(!can_be_packed(206, &[("content-type", "text/html")], Err(None)));
         for all in ["gzip", "br, GZIP;q=0.5, *;q=0", "*", "deflate , gzip ; q=1.000"] { assert!(accepts_gzip(all), "{all}") }
         for all in ["", "br", "gzip;q=0", "gzip;q=0.000, *", "x-gzip", "identity", "gzip;q=x"] { assert!(!accepts_gzip(all), "{all}") }
     }

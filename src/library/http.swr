@@ -2,7 +2,8 @@
 # `http.serve(8080, route)` is all that a small server needs.
 
 ## What somebody asks for. `path` has the parts of the address, so `/users/7` is
-## `["users", "7"]` and `/` is `[]`. The names of the headers are in small letters. If a
+## `["users", "7"]` and `/` is `[]`. Somebody who only wants the headers, with `HEAD`, is asked for as a
+## `GET`, and the body of the answer stays here. The names of the headers are in small letters. If a
 ## name is in the query twice, the last one counts. `http.body` gives the body as it was sent,
 ## and `http.body_text` as a text. `target` is the address as it was sent.
 pub struct Request do
@@ -37,7 +38,7 @@ protocol Uploading do
 end
 
 ## The answer. `url` is where a page was found in the end, and only an answer from elsewhere has it.
-## `socket` is what `http.websocket` sets, and `make` is what `http.stream` and `http.events` set.
+## `socket` is what `http.websocket` sets, and `make` and `size` are what `http.stream` and `http.events` set.
 pub struct Response do
   status: Int = 200
   headers: List[(String, String)] = []
@@ -45,6 +46,7 @@ pub struct Response do
   url: String = ""
   socket: Option[fn(Address[WebSocket]) Address[Receiver]] = None
   make: Option[fn(Address[Stream]) Void] = None
+  size: Option[Int] = None
 end
 
 ## A program has a server for each WebSocket, and it accepts what comes in. Every text
@@ -381,28 +383,190 @@ pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("conte
 
 ## A file from a folder in `assets`, or a 404 if there is none. `path` is what stands behind the address
 ## of the folder, and a folder in there stands for its `index.html`. Its ending says what kind of file it
-## is. Nothing outside of `files` can be reached.
+## is. Nothing outside of `files` can be reached. Whoever has the file already only hears that it is still
+## the same.
 ##
 ## ```swarm
 ## PUBLIC = assets.folder("public")
 ##
 ## fn route(request: Request) Response
-## fn route(Request(method: "GET", path: ["static" | rest], ..)), do: http.asset(PUBLIC, rest)
+## fn route(Request(method: "GET", path: ["static" | rest], ..) as request), do: http.asset(request, PUBLIC, rest)
 ## fn route(_), do: http.status(404)
-## #| fn main(), do: io.print(http.asset(PUBLIC, ["app.css"]).headers, http.asset(PUBLIC, ["x"]).status)
+## #| fn main(), do: io.print(http.asset(REQUEST, PUBLIC, ["app.css"]).status, http.asset(REQUEST, PUBLIC, ["x"]).status)
+## #| REQUEST = http.Request(method: "GET", path: [], query: {}, headers: {}, peer: "")
 ## ```
 ##
 ## ```output
-## [("content-type", "text/css; charset=utf-8")] 404
+## 200 404
 ## ```
-pub fn asset(files: Map[String, Bytes], path: List[String]) Response do
+pub fn asset(request: Request, files: Map[String, Bytes], path: List[String]) Response do
   name = lists.join(path, "/")
   index = lists.join(path + ["index.html"], "/")
   match (maps.get(files, name), maps.get(files, index)) do
-    (Some(data), _) -> bytes(data, kind_of(name))
-    (None, Some(data)) -> bytes(data, kind_of(index))
+    (Some(data), _) -> asset_of(request, data, kind_of(name))
+    (None, Some(data)) -> asset_of(request, data, kind_of(index))
     _ -> status(404)
   end
+end
+
+fn asset_of(request: Request, data: Bytes, kind: String) Response do
+  size = length_of(data)
+  match wanted(request, tag_of(data), size) do
+    Part(from, to) -> bytes(cut_out(data, from, to), kind)
+    _ -> bytes(data, kind)
+  end
+    |> with_part(request, tag_of(data), size)
+end
+
+## A file from the disk, of any size, or a 404 if there is none. Its ending says what kind of file it is.
+## It goes out in pieces, so it does not have to fit into the memory, and the other side can ask for a part
+## of it: players jump to any place in a film that way, and downloads go on where they broke off. Whoever
+## has the file already only hears that it is still the same.
+##
+## The path is used as it is, so what comes from outside has to be checked first. Parts of `request.path`
+## never lead out of a folder:
+##
+## ```swarm
+## #| import http
+## fn route(request: Request) Response
+## fn route(Request(method: "GET", path: ["films", name], ..) as request), do: http.file(request, "films/#{name}")
+## fn route(_), do: http.status(404)
+## ```
+##
+## If the file changes on its way, the connection breaks, so nobody takes a mixture for one of them.
+pub fn file(request: Request, path: String) Response do
+  match look_at(path) do
+    Ok(Some((size, tag))) -> do
+      kind = kind_of(path)
+      match wanted(request, tag, size) do
+        Part(from, to) -> stream(kind, to - from, out -> send_part(out, path, tag, from, to - from))
+        Whole -> match small(path, size) do
+          Some(data) -> bytes(data, kind)
+          None -> stream(kind, size, out -> send_part(out, path, tag, 0, size))
+        end
+        _ -> bytes(b"", kind)
+      end
+        |> with_part(request, tag, size)
+    end
+    Ok(None) -> status(404)
+    Err(why) -> panic(why)
+  end
+end
+
+# Most files are no work for actors of their own.
+fn small(path: String, size: Int) Option[Bytes] do
+  match if size <= COPIED do files.read_bytes(path) else Err("") end do
+    Ok(data) when length_of(data) == size -> Some(data)
+    _ -> None
+  end
+end
+
+fn send_part(out: Address[Stream], path: String, tag: String, from: Int, size: Int) Void do
+  opened = open_same(path, tag) |> results.unwrap
+  results.unwrap(call Seek(from) on opened)
+  results.unwrap(copy(opened, path, out, size))
+end
+
+fn open_same(path: String, tag: String) Result[Address[OpenFile], String] do
+  opened = files.open(path, Reading)?
+  match look_at(path)? do
+    Some((_, now)) when now == tag -> Ok(opened)
+    _ -> Err("#{path} changed on its way")
+  end
+end
+
+## The same response with an `ETag`, which stands for exactly this body. Whoever has it already says so the
+## next time, and then the answer is only a 304, which means that nothing changed. The page is still made,
+## but it does not go over the line:
+## `http.json(users) |> http.with_etag(request)`. If the response has the header `etag` already, it is that one.
+pub fn with_etag(response: Response, request: Request) Response do
+  if response.status != 200 or options.is_some(response.make) or options.is_some(response.socket) do
+    return response
+  end
+  tag = match lists.find(response.headers, header -> strings.lower(header[0]) == "etag") do
+    Some((_, tag)) -> tag
+    None -> tag_of(response.body)
+  end
+  if is_known(request, tag) do
+    unchanged(response, tag)
+  else
+    response with (headers: with_header(response.headers, "etag", tag))
+  end
+end
+
+# What is wanted of something with a tag and a size. The end of a part does not belong to it.
+type Wanted =
+  | Whole
+  | Part(from: Int, to: Int)
+  | Nothing
+  | Outside
+
+fn wanted(request: Request, tag: String, size: Int) Wanted do
+  if is_known(request, tag) do
+    return Nothing
+  end
+  match (maps.get(request.headers, "range"), maps.get(request.headers, "if-range")) do
+    # It has a part of something else.
+    (Some(_), Some(other)) when other != tag -> Whole
+    (Some("bytes=" + range), _) when request.method == "GET" -> part_in(strings.split(range, "-"), size)
+    _ -> Whole
+  end
+end
+
+# What makes no sense, or names several parts, counts as if nobody had said it.
+fn part_in(range: List[String], size: Int) Wanted
+fn part_in(["", last], size) do
+  match strings.parse_int(last) do
+    Some(0) -> Outside
+    Some(n) -> if size == 0 do Outside else Part(math.max(size - n, 0), size) end
+    None -> Whole
+  end
+end
+
+fn part_in([first, last], size) do
+  match (strings.parse_int(first), if last == "" do Some(size) else strings.parse_int(last) end) do
+    (Some(from), Some(to)) when last != "" and from > to -> Whole
+    (Some(from), Some(_)) when from >= size -> Outside
+    (Some(from), Some(to)) -> Part(from, math.min(size, if last == "" do size else to + 1 end))
+    _ -> Whole
+  end
+end
+
+fn part_in(_, _), do: Whole
+
+fn with_part(response: Response, request: Request, tag: String, size: Int) Response do
+  headers = response.headers + [("etag", tag), ("accept-ranges", "bytes")]
+  match wanted(request, tag, size) do
+    Whole -> response with (headers:)
+    Part(from, to) -> response with (status: 206, headers: lists.append(headers, ("content-range", "bytes #{from}-#{to - 1}/#{size}")))
+    Nothing -> unchanged(response with (headers:), tag)
+    Outside -> status(416) with (headers: [("content-range", "bytes */#{size}")])
+  end
+end
+
+# Whether the other side has this already.
+fn is_known(request: Request, tag: String) Bool do
+  match maps.get(request.headers, "if-none-match") do
+    Some("*") -> true
+    Some(known) -> strings.split(known, ",") |> lists.map(one -> strip(strings.trim(one))) |> lists.contains(strip(tag))
+    None -> false
+  end
+end
+
+# A `W/` says that it is the same page in other bytes, like one that is packed.
+fn strip(tag: String) String
+fn strip("W/" + tag), do: tag
+fn strip(tag), do: tag
+
+fn unchanged(response: Response, tag: String) Response do
+  about_body = ["content-type", "content-language", "content-disposition"]
+  headers = lists.filter(response.headers, header -> not lists.contains(about_body, strings.lower(header[0])))
+  # The answer with a body says so too, if it can be packed.
+  Response(status: 304, headers: with_header(headers, "etag", tag) |> lists.append(("vary", "accept-encoding")))
+end
+
+fn with_header(headers: List[(String, String)], name: String, value: String) List[(String, String)] do
+  lists.filter(headers, header -> strings.lower(header[0]) != name) |> lists.append((name, value))
 end
 
 fn kind_of(name: String) String do
@@ -521,6 +685,12 @@ end
 ## ```
 pub fn stream(kind: String, make: fn(Address[Stream]) Void) Response do
   Response(headers: [("content-type", kind)], make: Some(make))
+end
+
+## The same for a body whose size is known, in bytes, so the other side can tell how much is still to come.
+## If `make` sends more or less than that, the connection breaks.
+pub fn stream(kind: String, size: Int, make: fn(Address[Stream]) Void) Response do
+  Response(headers: [("content-type", kind)], make: Some(make), size: Some(size))
 end
 
 ## Sends events to a browser, whenever something happens (server-sent events). There they come
@@ -675,6 +845,10 @@ extern fn check(response: Response)
 extern fn write(handle: Int, response: Response)
 extern fn pack(accepts: String, response: Response) (Response, Bool)
 extern fn pack_more(known: Bytes, pieces: List[Bytes], is_last: Bool) (Bytes, Bytes)
+extern fn tag_of(data: Bytes) String
+extern fn cut_out(data: Bytes, from: Int, to: Int) Bytes
+extern fn look_at(path: String) Result[Option[(Int, String)], String]
+extern fn cut(who: Address)
 extern fn is_stale(handle: Int) Bool
 extern fn look_again(handle: Int)
 extern fn let_go(handle: Int)
@@ -825,8 +999,8 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
         end
       end
       (_, Some(make)) -> do
-        if begin_pieces(line.number, response) do
-          spawn HttpStream(line, route, make, has_events(response), is_packed)
+        if begin_pieces(line.number, as_sent(response, is_packed)) do
+          spawn HttpStream(line, route, make, how_to(response, is_packed))
           stop
         end
       end
@@ -879,15 +1053,22 @@ pub protocol Stream do
   on Close()
 end
 
-server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool, is_packed: Bool) do
+server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, how: How) do
   state maker: Address = start_maker(line.number, make, self)
   state packing: Packing = Packing()
+  state sent: Int = 0
 
   on Send(data: Bytes) do
-    if is_packed do
-      next with (packing: gather(packing, data, self))
+    now = sent + length_of(data)
+    if is_too_much(how, now) do
+      cut(maker)
+      panic(not_the_size(how, now))
+    end
+    if how.is_packed do
+      next with (packing: gather(packing, data, self), sent: now)
     end
     write_piece(line.number, data, maker)
+    next with (sent: now)
   end
 
   on Flush() do
@@ -899,8 +1080,12 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
   end
 
   on Close() do
-    if is_packed do
+    if how.is_packed do
       write_piece(line.number, pack_more(packing.known, packing.pieces, true)[1], maker)
+    end
+    if is_too_little(how, sent) do
+      cut(maker)
+      panic(not_the_size(how, sent))
     end
     end_pieces(line.number, maker)
     spawn HttpConnection(line, route, false)
@@ -923,7 +1108,7 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
 
   # Proxies cut off who is silent.
   on Look() do
-    if is_events do
+    if how.is_events do
       cast Send(b":\n\n") on self
       self |> actors.cast(Look(), 30_000)
     end
@@ -932,10 +1117,33 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
   # A browser connects again, and finds the next program. Any other body goes on to its end.
   on Drain() do
     _ = is_last(line.number)
-    if is_events do
+    if how.is_events do
       cast Close on self
     end
   end
+end
+
+# How a stream goes out.
+struct How do
+  is_events: Bool
+  is_packed: Bool
+  size: Option[Int]
+end
+
+fn how_to(response: Response, is_packed: Bool) How do
+  How(is_events: has_events(response), is_packed:, size: response.size)
+end
+
+# A body that is packed on its way has another size, which nobody knows.
+fn as_sent(response: Response, is_packed: Bool) Response do
+  if is_packed do response with (size: None) else response end
+end
+
+fn is_too_much(how: How, sent: Int) Bool, do: sent > options.unwrap_or(how.size, sent)
+fn is_too_little(how: How, sent: Int) Bool, do: sent < options.unwrap_or(how.size, sent)
+
+fn not_the_size(how: How, sent: Int) String do
+  "the body has #{sent} bytes and not #{options.unwrap_or(how.size, 0)}, as was said"
 end
 
 # What a stream keeps to pack its pieces: what is known of those before, and those that wait, the last one
@@ -997,8 +1205,8 @@ server Http2Connection(line: Line, route: fn(Request) Response) do
     match (response.socket, response.make) do
       (Some(_), _) -> write_one(line.number, number, text("a WebSocket needs HTTP/1.1") with (status: 426))
       (_, Some(make)) -> do
-        if begin_one(line.number, number, response) do
-          out = spawn Http2Stream(self, number, make, has_events(response), is_packed)
+        if begin_one(line.number, number, as_sent(response, is_packed)) do
+          out = spawn Http2Stream(self, number, make, how_to(response, is_packed))
           hands_on(line.number, number, out)
           monitor out
           cast Work on out
@@ -1113,24 +1321,30 @@ server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], n
   end
 end
 
-server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, is_events: Bool, is_packed: Bool) do
+server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, how: How) do
   state packing: Packing = Packing()
+  state sent: Int = 0
 
   on Work() do
     maker = begin_maker(make, self)
     cast Made(number, maker) on to
-    if is_events do
+    if how.is_events do
       self |> actors.cast(Look(), 30_000)
     end
   end
 
   on Send(data: Bytes) do
-    if is_packed do
-      next with (packing: gather(packing, data, self))
+    now = sent + length_of(data)
+    if is_too_much(how, now) do
+      panic(not_the_size(how, now))
+    end
+    if how.is_packed do
+      next with (packing: gather(packing, data, self), sent: now)
     end
     if not (call Part(number, data) on to within time.infinity) do
       stop
     end
+    next with (sent: now)
   end
 
   on Flush() do
@@ -1144,8 +1358,11 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
   end
 
   on Close() do
-    if is_packed do
+    if how.is_packed do
       _ = call Part(number, pack_more(packing.known, packing.pieces, true)[1]) on to within time.infinity
+    end
+    if is_too_little(how, sent) do
+      panic(not_the_size(how, sent))
     end
     cast End(number) on to
     stop
@@ -1165,7 +1382,7 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
   end
 
   on Drain() do
-    if is_events do
+    if how.is_events do
       cast Close on self
     end
   end

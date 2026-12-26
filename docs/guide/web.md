@@ -25,6 +25,7 @@ end
 fn main(), do: http.serve(8080, route)
 ```
 
+- `GET` is also for those who ask with `HEAD`: they get the same headers, and the body stays here.
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with`
   changes it.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not
@@ -156,9 +157,12 @@ PUBLIC = assets.folder("public")
 
 fn route(request: Request) Response
 fn route(Request(method: "GET", path: ["api" | rest], ..)), do: http.json(rest)
-fn route(Request(method: "GET", path:, ..)), do: http.asset(PUBLIC, path)
+fn route(Request(method: "GET", path:, ..) as request), do: http.asset(request, PUBLIC, path)
 fn route(_), do: http.status(404)
-#| fn main(), do: io.print(http.asset(PUBLIC, []).status, http.asset(PUBLIC, ["docs"]).status, http.asset(PUBLIC, ["no"]).status)
+#| fn status(path: List[String]) Int do
+#|   route(http.Request(method: "GET", path:, query: {}, headers: {}, peer: "")).status
+#| end
+#| fn main(), do: io.print(status([]), status(["docs"]), status(["no"]))
 ```
 
 ```output
@@ -168,8 +172,31 @@ fn route(_), do: http.status(404)
 - The ending of the name says what the browser is told: `text/css` for `app.css`. A folder stands for the
   `index.html` in it.
 - Only what is in `PUBLIC` can come out, whatever somebody asks for.
-- Browsers ask for them every time, unless you say how long they may keep them, with the header
-  `cache-control`.
+- Browsers ask for them every time, and whoever has the newest one already only gets a 304, which is a few
+  bytes. The header `cache-control` says how long they need not ask.
+
+## Files from the disk
+
+`http.file` answers with a file of any size, or with a 404:
+
+```swarm
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: ["films", name], ..) as request), do: http.file(request, "films/#{name}")
+fn route(Request(method: "GET", path: ["users"], ..) as request), do: http.json(all_users()) |> http.with_etag(request)
+fn route(_), do: http.status(404)
+#| fn all_users() List[String], do: []
+```
+
+- **It goes out in pieces**, so a film does not have to fit into the memory, and the size is known at the
+  start.
+- **Others can ask for a part of it**, with the header `range`: players jump to any place, and a download goes
+  on where it broke off. `http.asset` can do that too.
+- **Whoever has it already gets a 304.** The `ETag` is made of the size and the time of the last change. If
+  the file changes on its way, the connection breaks, so nobody gets half of the old one and half of the new.
+- **`http.with_etag(request)`** does the same for any answer, with an `ETag` made of its body. It is still
+  made each time, but it does not go over the line again.
+- The path is used as it is. A part of `request.path` never leads out of a folder, and neither does it name a
+  file elsewhere if a folder stands in front of it. Everything else that comes from outside has to be checked.
 
 ## Large bodies
 
@@ -200,6 +227,8 @@ end
 - **`http.fold_body(request, first, f)`** does anything else with it, piece by piece.
 - **`http.stream(kind, make)`** answers with a body that is made meanwhile. `make` runs in an actor of its
   own, and waits whenever the other side does not read as fast. Files that it opens are closed at its end.
+- **`http.stream(kind, size, make)`** also says how large the body will be, so a browser shows how much is
+  still to come. If `make` sends more or less than that, the connection breaks.
 - **Whoever goes away stops it**, and its `defer` still runs. If `make` crashes, the connection breaks, so
   nobody takes half of a body for all of it.
 - Waiting for a body does not count for the limit of 60 seconds, and a stream has none.

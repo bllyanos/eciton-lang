@@ -93,6 +93,7 @@ programs! {
     secure "programs/secure.swr" 0
     after_stream "programs/after_stream.swr" 0
     packing "programs/packing.swr" 0
+    parts "programs/parts.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0

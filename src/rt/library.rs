@@ -312,13 +312,14 @@ fn result(v: Result<i64, String>, t: i64) -> i64 {
 
 /// An answer from another server.
 fn response(page: &client::Page, t: usize) -> i64 {
-    let w = make(6, t as i64, 0);
+    let w = make(7, t as i64, 0);
     set(w, 0, page.status);
     set(w, 1, pairs(&page.headers, shapes(t)[0].fields[1].1));
     set(w, 2, bytes::make(&page.body));
     set(w, 3, text::make(&page.url));
     set(w, 4, option(None, 0));
     set(w, 5, option(None, 0));
+    set(w, 6, option(None, 0));
     w
 }
 
@@ -417,7 +418,7 @@ fn request(fd: i32, q: &http::Request, number: i64, t: usize) -> i64 {
     let body = make(1, field(4) as i64, 0);
     set(body, 0, bytes::make(&q.body));
     let w = make(8, t as i64, 0);
-    set(w, 0, text::make(&q.method));
+    set(w, 0, text::make(if q.method == "HEAD" { "GET" } else { &q.method }));
     set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
     set(w, 2, map_of(&q.query, field(2)));
     set(w, 3, map_of(&q.headers, field(3)));
@@ -442,11 +443,11 @@ fn packed(response: i64, headers: &[(&str, &str)], packs: bool, is_made: bool) -
         if !is_made { body = bytes::make(&packed_body(body)) } else { keep(body); }
     } else { keep(body); }
     let t = head(response).ty as usize;
-    let w = make(6, t as i64, 0);
+    let w = make(7, t as i64, 0);
     set(w, 0, word(response, 0));
     set(w, 1, pairs(&headers, shapes(t)[0].fields[1].1));
     set(w, 2, body);
-    for i in 3..6 { set(w, i, keep(word(response, i))) }
+    for i in 3..7 { set(w, i, keep(word(response, i))) }
     w
 }
 
@@ -466,6 +467,23 @@ fn with_large<T: Send + 'static>(data: &[u8], large: i64, f: impl FnOnce(&[u8]) 
     if data.len() < large as usize { return f(data) }
     let data = data.to_vec();
     actors::elsewhere("a lot of data to be packed", move || f(&data))
+}
+
+/// How many bytes the body has that is made piece by piece, if that is known.
+fn size_of(response: i64) -> Option<u64> {
+    let size = word(response, 6);
+    is_object(size).then(|| word(size, 0) as u64)
+}
+
+/// A tag for exactly these bytes. For files of the program itself it is only made once.
+fn tag_of(body: i64) -> String {
+    static TAGS: Mutex<std::collections::BTreeMap<i64, String>> = Mutex::new(std::collections::BTreeMap::new());
+    let make = || format!("\"{}\"", bytes::hex(&with_large(bytes::data(body), 16 * LARGE, crypto::sha256)[..16]));
+    if !lasts(body) { return make() }
+    if let Some(found) = TAGS.lock().unwrap().get(&body) { return found.clone() }
+    let made = make();
+    TAGS.lock().unwrap().insert(body, made.clone());
+    made
 }
 
 fn headers_of(response: i64) -> Vec<(&'static str, &'static str)> {
@@ -1063,7 +1081,7 @@ library! {
     "http_hands_on" (fd, number, who, _, _) { actors::works_on(fd as i32, number, who, true); 0 }
     "http_ended_one" (fd, who, _, _, _) { actors::ended_one(fd as i32, who); 0 }
     "http_write_one" (fd, number, response, _, _) { actors::write_one(fd as i32, number, word(response, 0) as u16, &headers_of(response), bytes::data(word(response, 2))); 0 }
-    "http_begin_one" (fd, number, response, _, _) { actors::begin_one(fd as i32, number, word(response, 0) as u16, &headers_of(response)) as i64 }
+    "http_begin_one" (fd, number, response, _, _) { actors::begin_one(fd as i32, number, word(response, 0) as u16, &headers_of(response), size_of(response)) as i64 }
     "http_has_maker" (fd, number, maker, _, _) { actors::has_maker(fd as i32, number, maker); 0 }
     "http_write_part" (fd, number, data, _, _) { actors::write_part(fd as i32, number, bytes::data(data)); 0 }
     "http_end_one" (fd, number, _, _, _) { actors::end_one(fd as i32, number); 0 }
@@ -1079,13 +1097,28 @@ library! {
     "http_look_at_many" (fd, _, _, _, _) { actors::look_at_many(fd as i32); 0 }
     "http_check" (response, _, _, _, _) {
         if let Some(why) = http::mistake(word(response, 0), &headers_of(response)) { crash(why) }
+        if size_of(response).is_some_and(|n| n > i64::MAX as u64) { crash("a body cannot have less than no bytes") }
         0
     }
+    "http_tag_of" (data, _, _, _, _) { text::make(&tag_of(data)) }
+    "http_cut_out" (data, from, to, _, _) { bytes::slice(data, from, to) }
+    "http_look_at" (path, _, _, r, _) {
+        let path = text::str(path);
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        result(world::look_at(path).map(|found| option(found.map(|(size, tag)| {
+            let w = make(2, shapes(t as usize)[0].fields[0].1 as i64, 0);
+            set(w, 0, size as i64);
+            set(w, 1, text::make(&tag));
+            w
+        }), t)), r)
+    }
+    "http_cut" (who, _, _, _, _) { actors::cut(who); 0 }
     "http_pack" (accepts, response, _, r, _) {
         let headers = headers_of(response);
         let is_made = word(response, 5) != 2;
         let body = word(response, 2);
-        let is_text = word(response, 4) == 2 && http::can_be_packed(word(response, 0) as u16, &headers, (!is_made).then(|| bytes::data(body)));
+        let body = if is_made { Err(size_of(response)) } else { Ok(bytes::data(body)) };
+        let is_text = word(response, 4) == 2 && http::can_be_packed(word(response, 0) as u16, &headers, body);
         let packs = is_text && http::accepts_gzip(text::str(accepts));
         let w = make(2, r, 0);
         set(w, 0, if is_text { packed(response, &headers, packs, is_made) } else { keep(response) });
@@ -1113,7 +1146,7 @@ library! {
     "http_is_idle" (fd, _, _, _, _) { actors::is_idle(fd as i32) as i64 }
     "http_is_stale" (fd, _, _, _, _) { actors::is_stale(fd as i32) as i64 }
     "http_upgrade" (fd, response, _, _, _) { actors::upgrade(fd as i32, &headers_of(response)) as i64 }
-    "http_begin_pieces" (fd, response, _, _, _) { actors::begin_pieces(fd as i32, word(response, 0) as u16, &headers_of(response)) as i64 }
+    "http_begin_pieces" (fd, response, _, _, _) { actors::begin_pieces(fd as i32, word(response, 0) as u16, &headers_of(response), size_of(response)) as i64 }
     "http_next_piece" (fd, request, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1 as i64;
         result(actors::next_piece(fd as i32, request).map(|p| option(p.map(|p| bytes::make(&p)), t)), r)

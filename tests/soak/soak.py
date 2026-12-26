@@ -114,10 +114,16 @@ def freeze_db(): docker('pause', DB); time.sleep(20); docker('unpause', DB)
 def cut_db(): docker('network', 'disconnect', NET, DB); time.sleep(20); docker('network', 'connect', '--alias', 'db', NET, DB)
 def cut_bank(): docker('network', 'disconnect', NET, BANK); time.sleep(20); docker('network', 'connect', '--alias', 'bank', NET, BANK)
 def fill_disk(): docker('exec', HOLD, 'sh', '-c', 'dd if=/dev/zero of=/data/full bs=1M 2>/dev/null; true'); time.sleep(30); docker('exec', HOLD, 'rm', '-f', '/data/full')
+def start_on_full_disk():
+    docker('kill', '-s', 'KILL', BANK)
+    docker('exec', HOLD, 'sh', '-c', 'dd if=/dev/zero of=/data/full bs=1M 2>/dev/null; true')
+    docker('start', BANK)
+    time.sleep(30)
+    docker('exec', HOLD, 'rm', '-f', '/data/full')
 def crash_both(): docker('kill', '-s', 'KILL', BANK, DB); time.sleep(3); docker('start', BANK, DB)
 
 
-FAULTS = [fill_disk, crash_both, crash_bank, end_bank, freeze_bank, crash_db, end_db, freeze_db, cut_db, cut_bank]
+FAULTS = [fill_disk, start_on_full_disk, crash_both, crash_bank, end_bank, freeze_bank, crash_db, end_db, freeze_db, cut_db, cut_bank]
 
 
 def works():
@@ -162,10 +168,13 @@ def part(after, before):
     print(f'requests            {total("done"):>12,}  ({total("done") / len(ms) / 60:.0f}/s), and {total("failed"):,} failed')
     print(f'half within         {statistics.median(m["p50"] for m in ms):>12} ms, 99 of 100 within {statistics.median(m["p99"] for m in ms)} ms, slowest {max(m["slowest"] for m in ms)} ms')
     print(f'longest silence     {max(m["longest_gap"] for m in ms) / 1000:>12.1f} s')
-    # These count from the start of the customers.
-    print(f'deals promised      {last["promised"]:>12,}, found again {last["kept"]:,}, still to look at {last["unchecked"]:,}')
-    for k in ['lost', 'wrong_total', 'wrong_answers', 'failed_jobs']: print(f'{k:<20}{last[k]:>12}{"" if not last[k] else "   <-- this has to be 0"}')
-    for p in last['problems']: print('   ', p)
+    # These count from the start of the customers, who begin anew if the computer does.
+    def whole(k):
+        ends = [m[k] for m, n in zip(ms, ms[1:]) if n['promised'] < m['promised']] + [last[k]]
+        return sum(ends)
+    print(f'deals promised      {whole("promised"):>12,}, found again {whole("kept"):,}, still to look at {last["unchecked"]:,}')
+    for k in ['lost', 'wrong_total', 'wrong_answers', 'failed_jobs']: print(f'{k:<20}{whole(k):>12}{"" if not whole(k) else "   <-- this has to be 0"}')
+    for p in dict.fromkeys(p for m in ms for p in m['problems']): print('   ', p)
     reasons = {}
     for m in ms:
         for r, n in m['reasons'].items(): reasons[r] = reasons.get(r, 0) + n

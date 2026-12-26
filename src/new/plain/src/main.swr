@@ -1,0 +1,10 @@
+import app_name.greetings
+import io
+import lists
+import options
+import system
+
+fn main() do
+  name = lists.first(system.args()) |> options.unwrap_or("world")
+  greetings.hello(name) |> io.print
+end

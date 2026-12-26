@@ -224,7 +224,7 @@ fn quoted(rest: &mut &str) -> Res<String> {
 }
 
 /// What a file of swarm can be called, and so what an import can say.
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
@@ -321,6 +321,23 @@ pub fn places(root: &Path) -> BTreeMap<String, PathBuf> {
         Ok::<_, String>(out)
     };
     read().unwrap_or_default()
+}
+
+/// The files that say which packages a project has, there or not.
+pub fn manifests(root: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = [FILE, LOCAL, LOCK, LOCAL_LOCK].iter().map(|f| root.join(f)).collect();
+    let mut waiting: Vec<(PathBuf, Manifest)> = [Manifest::of(root).ok().flatten(), Manifest::local(root).ok()].into_iter().flatten().map(|m| (root.into(), m)).collect();
+    while let Some((from, m)) = waiting.pop() {
+        for n in &m.needs {
+            let Source::Folder(path) = &n.source else { continue };
+            let dir = from.join(path);
+            let dir = dir.canonicalize().unwrap_or(dir);
+            if out.contains(&dir.join(FILE)) { continue }
+            out.push(dir.join(FILE));
+            if let Ok(Some(m)) = Manifest::of(&dir) { waiting.push((dir, m)) }
+        }
+    }
+    out
 }
 
 /// The folders that only this computer has in place of packages, with their names.

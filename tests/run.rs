@@ -1910,6 +1910,338 @@ fn ends_well() {
     assert_eq!(child.wait().unwrap().code(), None);
 }
 
+/// What a program that goes on writes, line by line.
+struct Lines(std::sync::mpsc::Receiver<String>);
+
+impl Lines {
+    fn of(from: impl std::io::Read + Send + 'static) -> Lines {
+        let (to, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || std::io::BufRead::lines(std::io::BufReader::new(from)).map_while(Result::ok).all(|l| to.send(l).is_ok()));
+        Lines(lines)
+    }
+
+    /// The lines up to this one.
+    fn until(&self, end: &str) -> Vec<String> {
+        let mut all = vec![];
+        while all.last().is_none_or(|l| l != end) {
+            all.push(self.0.recv_timeout(std::time::Duration::from_secs(120)).unwrap_or_else(|_| panic!("no `{end}` after {all:#?}")));
+        }
+        all
+    }
+}
+
+#[test]
+fn makes_projects() {
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-new", std::process::id())) };
+    y.put("app/there/own.txt", "mine");
+    for (flags, name, tests) in [(&[][..], "hello", 1), (&["--web"], "deep/shop", 2)] {
+        let made = y.swarm(&[&["new"], flags, &[name]].concat());
+        assert!(made.code == 0 && made.err.is_empty() && made.out.contains(&format!("  cd {name}\n")), "{}{}", made.out, made.err);
+        let ran = y.swarm(&["test", name]);
+        assert!(ran.code == 0 && ran.out.ends_with(&format!("{tests} passed, 0 failed\n")), "{}{}", ran.out, ran.err);
+        assert_eq!(y.swarm(&["check", name]).err, "");
+        assert_eq!(y.swarm(&["format", "--check", name]).code, 0);
+        for file in ["Dockerfile", ".dockerignore", ".gitignore", "swarm.toml"] {
+            let text = y.read(&format!("app/{name}/{file}"));
+            assert!(!text.contains("app_name") && !text.contains("0.0"), "{text}");
+        }
+    }
+    assert_eq!(y.swarm(&["run", "hello"]).out, "Hello, world!\n");
+    assert_eq!(y.swarm(&["run", "hello", "Ada"]).out, "Hello, Ada!\n");
+    // Nothing gets written over, and an import has to be able to say the name.
+    for (name, why) in [
+        ("there", "there is there already, and swarm writes over nothing. Give another name\n"),
+        ("My-Shop", "a project cannot be called `My-Shop`, as imports start with its name: it has small letters, digits and _, and starts with a letter. `my_shop` would do\n"),
+        ("http", "`http` is a module of swarm itself, so a project needs another name\n"),
+    ] {
+        let ran = y.swarm(&["new", name]);
+        assert_eq!((ran.code, ran.err.as_str()), (1, why));
+    }
+    assert_eq!(std::fs::read_dir(y.root.join("app/there")).unwrap().count(), 1);
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
+/// What it answers and says on the way, in one piece.
+fn typed(text: &str, args: &[&str]) -> (i32, String) {
+    use std::io::{Read, Write};
+    let (mut from, to) = std::io::pipe().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stdin(std::process::Stdio::piped()).stdout(to.try_clone().unwrap()).stderr(to).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    let mut out = String::new();
+    from.read_to_string(&mut out).unwrap();
+    (child.wait().unwrap().code().unwrap(), out)
+}
+
+#[test]
+fn answers_line_by_line() {
+    let read = |file: &str| std::fs::read_to_string(format!("{}/tests/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    for threads in ["--threads=1", "--threads=4"] {
+        assert_eq!(typed(&read("repl.txt"), &[threads, "programs/project"]), (0, read("expected/repl.txt")), "{threads}");
+    }
+    assert_eq!(typed("system.exit(3)\n1\n", &[]), (3, String::new()));
+}
+
+#[test]
+fn edits_lines_in_a_terminal() {
+    use std::io::{Read, Write};
+    use std::os::fd::{FromRawFd, OwnedFd};
+    let (mut ours, mut theirs) = (0, 0);
+    assert_eq!(unsafe { libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
+    let (mut ours, theirs) = unsafe { (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
+    let (mut seen, mut is_asked) = (String::new(), false);
+    let mut some = [0; 1000];
+    // Reading fails when nobody has the other side any more.
+    while let Ok(n @ 1..) = ours.read(&mut some) {
+        seen += &String::from_utf8_lossy(&some[..n]);
+        if !is_asked && seen.contains("1> ") {
+            is_asked = true;
+            // Three times something else than what was typed at first: an older line that is changed, one
+            // that is taken back, and one with letters taken out.
+            ours.write_all(b"40 + 1\r\x1b[A\x7f2\rfn f(\x03\"\xc3\xa9xy\x7f\x1b[D\x7f\x05\"\r\x04").unwrap();
+        }
+    }
+    let shown: Vec<_> = seen.lines().filter(|l| l.contains(" : ")).collect();
+    assert_eq!((child.wait().unwrap().code(), shown), (Some(0), vec!["41 : Int", "42 : Int", "\"x\" : String"]), "{seen}");
+}
+
+#[test]
+fn says_what_the_tests_came_to() {
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-coverage", std::process::id())) };
+    y.put("app/swarm.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("greet/swarm.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.swr", "pub fn name() String, do: \"dear\"\n\npub fn other() Int, do: 1\n");
+    y.put("app/src/main.swr", "import app.sizes\nimport io\n\nfn main() do\n  io.print(sizes.of(3))\nend\n");
+    y.put("app/src/sizes.swr", r#"import greet
+import lists
+
+LIMIT = lists.length([1, 2])
+
+pub fn of(n: Int) String
+pub fn of(0), do: "nothing"
+pub fn of(n) when n > LIMIT do
+  early = if n > 100 do "huge" else "large" end
+  early
+end
+pub fn of(_), do: greet.name()
+
+# With several types it is still one function.
+pub fn first[A](list: List[A]) Option[A] do
+  match list do
+    [one | _] -> Some(one)
+    [] -> None
+  end
+end
+
+pub fn all_of(list: List[Int]) List[Int], do: lists.map(list, n -> n / 0)
+
+fn nobody() Int do
+
+  1
+end
+
+pub fn sums(pairs: List[(Int, Int)]) List[Int], do: pairs |> lists.map((a, b) ->
+  a + b)
+
+pub server Counter do
+  state count: Int = 0
+  on Start, do: next with (count: 1)
+  on Add(n: Int) Int do
+    if n < 0 do
+      panic("é #{nobody()}")
+    end
+    reply count + n with (count: count + n)
+  end
+end
+"#);
+    y.put("app/tests/sizes_test.swr", r#"import app.sizes
+import assert
+
+test "sizes" do
+  assert.equal(sizes.of(0), "nothing")
+  assert.equal(sizes.of(5), "large")
+  assert.equal(sizes.first([1]), Some(1))
+  assert.equal(sizes.first(["a"]), Some("a"))
+  assert.equal(sizes.sums([]), [])
+end
+
+test "ends early" do
+  assert.equal(call Add(2) on (spawn sizes.Counter()), 3)
+  sizes.all_of([1])
+end
+"#);
+    let ran = y.swarm(&["test", "--coverage=src/sizes.swr", "--coverage=lcov.info"]);
+    let shown = ran.out.split_once("1 failed\n").unwrap_or_else(|| panic!("{}{}", ran.out, ran.err)).1;
+    assert_eq!((ran.code, shown), (1, r#"
+src/sizes.swr: no test came to
+   9 |   early = if n > 100 do "huge" else "large" end
+     |                         ^
+     |
+  12 | pub fn of(_), do: greet.name()
+     |
+  18 |     [] -> None
+     |
+  26 |   1
+     |
+  30 |   a + b)
+     |
+  37 |       panic("é #{nobody()}")
+
+what the tests came to
+  src/main.swr     0 %  0 of 1 lines, and no test imports it
+  src/sizes.swr   60 %  9 of 15 lines, 4 of 8 branches
+  together        56 %  9 of 16 lines, 4 of 8 branches
+"#), "{}", ran.err);
+    let lcov = std::fs::read_to_string(y.root.join("app/lcov.info")).unwrap();
+    assert!(lcov.contains("app/src/sizes.swr\nDA:7,1\nDA:9,0\nDA:10,1\n") && lcov.ends_with("BRF:8\nBRH:4\nLF:15\nLH:9\nend_of_record\n"), "{lcov}");
+    let ran = y.swarm(&["test", "--coverage=src/size.swr"]);
+    assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), "there is no src/size.swr in this project. `--coverage=src` shows the lines of all files\n".into()));
+}
+
+#[test]
+fn says_where_the_time_goes() {
+    use std::io::Read;
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-profile", std::process::id())) };
+    y.put("busy.swr", r#"import io
+import lists
+import time
+
+fn fib(n: Int) Int
+fn fib(n) when n < 2, do: n
+fn fib(n), do: fib(n - 1) + fib(n - 2)
+
+fn below(n: Int) Int do
+  found = lists.map([n], one -> 1 + fib(one))
+  lists.length(found)
+end
+
+server Worker do
+  on Work(n: Int) Int, do: 1 + below(n)
+end
+
+fn main() do
+  io.print(call Work(36) on (spawn Worker()) within 100000)
+  time.sleep(time.infinity)
+end
+"#);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "--profile=busy.folded", "busy.swr"]).current_dir(&y.root)
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    Lines::of(child.stdout.take().unwrap()).until("2");
+    assert!(Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap().success());
+    let mut err = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    child.wait().unwrap();
+    // What it says about shares is only sure where nearly everything is.
+    let row = |name: &str| {
+        let line = err.lines().find(|l| l.ends_with(name)).unwrap_or_else(|| panic!("no {name} in {err}"));
+        let shares: Vec<f64> = line.split_whitespace().collect::<Vec<_>>().windows(2).filter(|w| w[1] == "%").map(|w| w[0].parse().unwrap()).collect();
+        (shares[0], shares[1])
+    };
+    let (fib, below, handler) = (row("  fib  busy.swr:5"), row("  below  busy.swr:9"), row("  Worker.Work  busy.swr:15"));
+    assert!(fib.0 > 50.0 && fib.1 >= fib.0 && below.0 < 10.0 && below.1 > 50.0 && handler.0 < 10.0 && handler.1 >= below.1, "{err}");
+    let stacks = std::fs::read_to_string(y.root.join("busy.folded")).unwrap();
+    // Through the library, and a function value that is called from there.
+    assert!(stacks.lines().any(|l| l.starts_with("Worker;Worker.Work busy.swr:15;below busy.swr:9;lists.map") && l.contains(";below -> busy.swr:10;fib busy.swr:5;fib busy.swr:5")), "{stacks}");
+}
+
+#[test]
+fn starts_again_when_a_file_changes() {
+    use std::process::{Child, Stdio};
+    /// It would go on for ever after a mistake in here.
+    struct Watching(Child);
+    impl Drop for Watching {
+        fn drop(&mut self) { let _ = Command::new("kill").arg(self.0.id().to_string()).stderr(Stdio::null()).status(); }
+    }
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-watch", std::process::id())) };
+    let start = |command: &str| -> (Watching, Lines, Lines) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let (out, err) = (Lines::of(child.stdout.take().unwrap()), Lines::of(child.stderr.take().unwrap()));
+        (Watching(child), out, err)
+    };
+    let end = |mut child: Watching| {
+        assert!(Command::new("kill").arg(child.0.id().to_string()).status().unwrap().success());
+        assert_eq!(child.0.wait().unwrap().code(), Some(0));
+    };
+    // The port shows that the one before is gone. It takes its time.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    y.put("app/swarm.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("app/src/main.swr", &format!(r#"import app.words
+import assets
+import files
+import greet
+import http
+import io
+import time
+
+fn route(_: Request) Response, do: http.status(204)
+
+server Last do
+  on Shutdown() do
+    time.sleep(200)
+    io.print("bye")
+  end
+end
+
+fn main() do
+  spawn Last()
+  spawn HttpServer({port}, route)
+  io.print(words.hello(), greet.name(), assets.text("name.txt"), maps.keys(assets.folder("pages")))
+  results.unwrap(files.write("app/own.txt", "a file of its own does not count"))
+  time.sleep(time.infinity)
+end
+"#).replace("import time\n", "import maps\nimport results\nimport time\n"));
+    y.put("app/src/words.swr", "pub fn hello() String, do: \"hello\"\n");
+    y.put("app/src/nobody.swr", "");
+    y.put("app/name.txt", "you");
+    y.put("app/pages/a.html", "");
+    y.put("greet/swarm.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.swr", "pub fn name() String, do: \"dear\"\n");
+    let (child, out, err) = start("run");
+    out.until("hello dear you [\"a.html\"]");
+    y.put("app/src/nobody.swr", "no");
+    // Many editors write another file and give it the name.
+    y.put("app/src/.words.new", "pub fn hello() String, do: \"hi\"\n");
+    std::fs::rename(y.root.join("app/src/.words.new"), y.root.join("app/src/words.swr")).unwrap();
+    assert_eq!(out.until("hi dear you [\"a.html\"]").len(), 2);
+    assert_eq!(err.until("watch: src/words.swr has changed, so the program starts again").len(), 1);
+    // With mistakes the old one goes on, whether they are in a file or because it is gone.
+    y.put("app/src/words.swr", "pub fn hello() String, do: 1\n");
+    err.until("watch: src/words.swr has changed, but there are mistakes. The program from before goes on");
+    std::fs::remove_file(y.root.join("app/src/words.swr")).unwrap();
+    err.until("watch: src/words.swr has changed, but there are mistakes. The program from before goes on");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok());
+    y.put("app/src/words.swr", "pub fn hello() String, do: \"hey\"\n");
+    assert_eq!(out.until("hey dear you [\"a.html\"]"), ["bye", "hey dear you [\"a.html\"]"]);
+    // Packages in folders, and files that are a part of the program.
+    y.put("greet/src/greet.swr", "pub fn name() String, do: \"old\"\n");
+    out.until("hey old you [\"a.html\"]");
+    y.put("app/name.txt", "friend");
+    out.until("hey old friend [\"a.html\"]");
+    y.put("app/pages/deep/b.html", "");
+    out.until("hey old friend [\"a.html\", \"deep/b.html\"]");
+    err.0.try_iter().for_each(drop);
+    end(child);
+    out.until("bye");
+
+    // Tests run again, also for a new one. A program can end, and one can begin with mistakes.
+    y.put("app/tests/words_test.swr", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n");
+    let (child, out, err) = start("test");
+    out.until("1 passed, 0 failed");
+    err.until("watch: the tests run again when a file changes");
+    y.put("app/tests/more/new_test.swr", "test \"nothing\" do\nend\n");
+    out.until("2 passed, 0 failed");
+    end(child);
+    y.put("app/src/main.swr", "fn main(), do: missing()\n");
+    let (child, out, err) = start("run");
+    err.until("watch: this has mistakes, and starts when a file changes");
+    y.put("app/src/main.swr", "import io\n\nfn main(), do: io.print(1)\n");
+    out.until("1");
+    err.until("watch: the program ended with 0, and starts again when a file changes");
+    end(child);
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 /// Every piece of code in docs/ and in the comments of the library is right, and no link is dead.
 #[test]
 fn docs_are_right() {

@@ -15,8 +15,12 @@ pub fn node(loc: Loc, kind: Kind) -> N {
 
 /// Turns the text of one file into its tree.
 pub fn parse(code: Str) -> Res<Program> {
-    let code = code.strip_prefix('\u{feff}').unwrap_or(code);
-    let mut p = Parser::new(layout(&tokenize(code, Loc { line: 1, col: 1 })?), 0);
+    parse_from(code.strip_prefix('\u{feff}').unwrap_or(code), 1)
+}
+
+/// The same for what begins at a later line.
+pub fn parse_from(code: Str, line: u32) -> Res<Program> {
+    let mut p = Parser::new(layout(&tokenize(code, Loc { line, col: 1 })?), 0);
     let body = p.statements()?;
     if p.tok().kind != Tok::End { return p.unexpected() }
     Ok(Program { body })

@@ -116,6 +116,7 @@ It uses all cores.
 - [x] The simulator and the spec of PL Studio have the whole library, from its own sources
 - [x] `on Start` (`News::Start` in `serve`, `src/rt/actors.rs`), names that take tuples apart in lambdas and loops, and what was missing in `strings`, `lists`, `maps`, `options` and `results`
 - [x] Fields as values (`field_itself` in `src/check/expr.rs`), `kv.watch`, `jobs` on Postgres, and structs in tuples from one row
+- [x] `--watch` (`src/watch.rs`), `swarm new` (`src/new/`), `swarm repl` (`src/repl.rs`, `src/check/talk.rs`), `--coverage` (`src/coverage.rs`) and `--profile` (`src/profile.rs`)
 
 ## Next
 
@@ -147,6 +148,8 @@ To choose from:
 - One certificate for each server, and none asked of clients. No compression, no priorities of HTTP/2, and no end to how many connections there can be. The client only speaks HTTP/1.1.
 - ARM is only tested in emulation, which does not show mistakes in the order of memory. `tests/stress.py` with a scatter build belongs on a real one first.
 - A static build with musl works, but starts of actors are five times slower, so there is none. Programs do not run on Alpine.
+- `--profile` cannot see functions that ended with a tail call, helper threads and waiting, and `swarm top` cannot start it.
+- Values in `swarm repl` stay in memory until it ends.
 
 ## Decisions
 

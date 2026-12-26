@@ -38,6 +38,7 @@ impl Checker<'_> {
             return std::str::from_utf8(data).map(Kind::Text).map_err(|_| format!("{path} is no text in UTF-8. `assets.bytes` takes any file"));
         }
         let mut names = vec![];
+        if self.project.assets.is_none() { self.project.sees(&self.project.place(&full), Watched::Folder) }
         self.names_in(&full, path, &mut names)?;
         names.sort();
         if names.is_empty() { return Err(format!("there are no files in the folder {path}")) }
@@ -82,6 +83,7 @@ impl Checker<'_> {
         } else if let Some(text) = self.project.open.get(full) {
             keep(text.clone()).as_bytes()
         } else {
+            self.project.sees(&self.project.place(full), Watched::File);
             let there = self.place_of(full, path)?;
             if there.is_dir() { return Err(format!("{path} is a folder. `assets.folder` takes all that is in there")) }
             // Reading a pipe could take forever.

@@ -1,0 +1,6 @@
+import app_name.greetings
+import assert
+
+test "says hello" do
+  assert.equal(greetings.hello("Ada"), "Hello, Ada!")
+end

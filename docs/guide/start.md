@@ -33,15 +33,19 @@ A program starts in `main`. `io` is a module of the library, and has to be impor
 
 | Command | What it does |
 | --- | --- |
+| `swarm new hello` | makes a [small project](command-line.md#a-new-project) that runs. `--web` makes a web server |
 | `swarm run hello.swr` | runs a file, or the project in a folder. What follows is for the program |
 | `swarm check` | only looks for mistakes |
+| `swarm repl` | runs [what you type](command-line.md#trying-things-out), line by line |
 | `swarm test` | runs the tests of a project |
 | `swarm format` | writes files in the one style of swarm |
 | `swarm build` | makes [one file](production.md#a-program-as-one-file) of a program, which runs without swarm |
 | `swarm docs --serve` | shows these pages, and those of your project, at `http://localhost:4400` |
 | `swarm lsp` | answers an editor |
 
-`swarm run --time hello.swr` also says how long it took, and how much memory it needed.
+`swarm run --watch` starts a program again [when its files change](command-line.md#while-you-work-on-it), and
+`swarm run --time hello.swr` also says how long it took, and how much memory it needed. With
+`--profile` it says [which functions the time went to](production.md#where-the-time-goes).
 
 ## Your editor
 

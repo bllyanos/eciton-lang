@@ -2,6 +2,7 @@ use super::tree::Module;
 use super::types::Ref;
 use super::{builtins::LIBRARY, Project};
 use crate::syntax::{self, keep, Kind, Loc, Str};
+use crate::watch::Look;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -96,7 +97,7 @@ fn made(base: &str, file: Str, code: Str, is_library: bool) -> Result<Module, Pr
     Ok(new(keep(last_part(base).into()), file, code, program, is_library))
 }
 
-fn new(name: Str, file: Str, code: Str, program: syntax::Program, is_library: bool) -> Module {
+pub fn new(name: Str, file: Str, code: Str, program: syntax::Program, is_library: bool) -> Module {
     Module {
         name, file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
         all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(), annotations: Default::default(),
@@ -125,7 +126,11 @@ impl<'a> Loader<'a> {
         let path = format!("{base}.swr");
         let bytes = match self.project.open.get(&path) {
             Some(text) => Ok(text.clone().into_bytes()),
-            None => std::fs::read(self.project.place(&path)),
+            None => {
+                let there = self.project.place(&path);
+                self.project.sees(&there, Look::File);
+                std::fs::read(there)
+            }
         };
         let code = match bytes {
             Ok(bytes) => match String::from_utf8(bytes) {
@@ -142,15 +147,7 @@ impl<'a> Loader<'a> {
         self.path.push(base.into());
         for n in &m.program.body {
             let Kind::Import(name) = n.kind else { continue };
-            if let Some(l) = self.library.iter().find(|l| l.name == name) {
-                m.imports.borrow_mut().insert(l.name, *l);
-                continue;
-            }
-            let target = self.find(name, base, m.file, n.loc)?;
-            let other = self.load(&target, m.file, n.loc)?;
-            if LIBRARY.iter().any(|l| l.0 == other.name) {
-                return fail(m.file, n.loc, format!("`{}` is a module of swarm itself, so this file needs another name", other.name));
-            }
+            let other = self.imported(name, base, m.file, n.loc)?;
             if m.imports.borrow_mut().insert(other.name, other).is_some_and(|o| o != other) {
                 return fail(m.file, n.loc, format!("two imports are called `{}`", other.name));
             }
@@ -159,6 +156,21 @@ impl<'a> Loader<'a> {
         self.modules.insert(base.into(), m);
         self.order.push(m);
         Ok(m)
+    }
+
+    /// What an import stands for, in a file with this name.
+    pub fn imported(&mut self, name: Str, base: &str, file: Str, loc: Loc) -> Result<Ref<Module>, Problem> {
+        if let Some(l) = self.library.iter().find(|l| l.name == name) { return Ok(*l) }
+        let target = self.find(name, base, file, loc)?;
+        let other = self.load(&target, file, loc)?;
+        if LIBRARY.iter().any(|l| l.0 == other.name) { return fail(file, loc, format!("`{}` is a module of swarm itself, so this file needs another name", other.name)) }
+        Ok(other)
+    }
+
+    /// Forgets what came after so many modules.
+    pub fn back_to(&mut self, count: usize) {
+        for m in self.order.drain(count..) { self.modules.retain(|_, o| *o != m) }
+        self.path.clear();
     }
 
     fn exists(&self, path: &str) -> bool {
@@ -221,6 +233,7 @@ impl<'a> Loader<'a> {
             }
         };
         if self.exists(&format!("{target}.swr")) { return Ok(target) }
+        self.project.sees(&self.project.place(&format!("{target}.swr")), Look::File);
         let hint = if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.swr"))) {
             format!(". Files of this project are imported as `{own}.{path}`")
         } else {

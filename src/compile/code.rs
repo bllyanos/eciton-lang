@@ -5,6 +5,7 @@
 
 use super::tree::{self, Arm, Expr, Function, Message, Op, Pattern, Program};
 use super::lower::how_stored;
+use crate::profile::{self, Label};
 use crate::check::{Length, Stored};
 use crate::rt::actors::{self, Entry, Handler, Spec, Super};
 use crate::rt::bytes::Around;
@@ -15,20 +16,21 @@ use crate::rt::{bytes, decimal, library, list, text};
 use crate::syntax::Str;
 use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F32, F64, I16, I32, I64, I8};
-use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
+use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
-use cranelift_jit::{JITBuilder, JITModule};
+use cranelift_jit::{ArenaMemoryProvider, JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 // Offsets in actors::Ctx.
 const STACK_LIMIT: i32 = 0;
 const FUEL: i32 = 8;
 const STATE: i32 = 16;
 const PLACE: i32 = 24;
+const TOP: i32 = 32; // two words, and then the link
 // Offsets in heap::Head.
 const COUNT: i32 = 0;
 const TAG: i32 = 12;
@@ -45,40 +47,48 @@ fn trusted() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
-struct Compiler {
+/// Every program that comes later is added to the ones before, see `swarm repl`.
+pub struct Compiler {
     module: JITModule,
     runtime: HashMap<&'static str, FuncId>,
     funcs: Vec<Function>,
     ids: Vec<FuncId>,
     wraps: HashMap<usize, (i64, FuncId)>, // functions as values, and how those are called
     thunks: HashMap<usize, FuncId>, // by how many arguments
+    entries: HashMap<Option<usize>, FuncId>,
+    to_c: Vec<FuncId>,
+    made: HashSet<FuncId>, // of the wraps and thunks
     files: Vec<String>,
     supervisors: HashMap<usize, usize>, // which function plans them
     dump: bool,
+    code: Vec<(FuncId, usize, u32)>, // for a profile: how long each is, and its label
+    labels: Vec<Label>,
+    label_at: HashMap<Label, u32>,
 }
 
 pub struct Compiled {
     pub main: Option<Entry>,
     pub tests: Vec<(Str, Str, Entry)>, // with their files
+    pub constants: Entry,
 }
 
 /// Compiles a program, and gets the runtime ready for it. It ends here if a C library is missing.
-pub fn compile(mut program: Program, dump: bool) -> Compiled {
-    values::set_types(std::mem::take(&mut program.forms), &program.rules);
-    let find = |f: fn(&Form) -> bool| values::types().iter().position(|t| f(&t.form)).unwrap();
-    text::set_type(find(|f| matches!(f, Form::Text)));
-    c::load(&program.c).unwrap_or_else(|why| crate::fail(why));
-    decimal::set_type(find(|f| matches!(f, Form::Decimal)));
-    Compiler::new(dump).compile(program)
+pub fn compile(program: Program, dump: bool) -> Compiled {
+    let mut c = Compiler::new(dump, false);
+    let out = c.add(program).unwrap_or_else(|why| crate::fail(why));
+    std::mem::forget(c); // the code has to stay
+    out
 }
 
 impl Compiler {
-    fn new(dump: bool) -> Self {
+    pub fn new(dump: bool, grows: bool) -> Self {
         let mut flags = settings::builder();
         flags.set("opt_level", "speed").unwrap();
         flags.set("preserve_frame_pointers", "true").unwrap(); // real tail calls need them
         let isa = cranelift_native::builder().unwrap().finish(settings::Flags::new(flags)).unwrap();
         let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
+        // What comes later has to be near what is there, as calls only reach 2 GB. Only addresses are taken.
+        if grows { builder.memory_provider(Box::new(ArenaMemoryProvider::new_with_size(1 << 30).unwrap_or_else(|e| crate::fail(format!("there is no memory for programs: {e}"))))); }
         let functions = library::functions();
         for (name, address, _) in &functions { builder.symbol(*name, *address); }
         let mut module = JITModule::new(builder);
@@ -88,7 +98,30 @@ impl Compiler {
             sig.returns = vec![AbiParam::new(I64)];
             (name, module.declare_function(name, Linkage::Import, &sig).unwrap())
         }).collect();
-        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), files: vec![], supervisors: HashMap::new(), dump }
+        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new() }
+    }
+
+    fn label(&mut self, label: Label) -> u32 {
+        *self.label_at.entry(label).or_insert_with_key(|l| {
+            self.labels.push(l.clone());
+            self.labels.len() as u32 - 1
+        })
+    }
+
+    fn define(&mut self, id: FuncId, mut context: Context, label: u32) {
+        let name = |c: &mut Self| c.module.declarations().get_function_decl(id).linkage_name(id).into_owned();
+        self.module.define_function(id, &mut context).unwrap_or_else(|e| panic!("{}: {e:?}", name(self)));
+        if profile::is_on() { self.code.push((id, context.compiled_code().unwrap().code_info().total_size as usize, label)) }
+    }
+
+    /// Says where everything went.
+    fn hand_over(&mut self) {
+        let mut places: Vec<_> = self.code.iter().map(|(id, size, label)| {
+            let start = self.module.get_finalized_function(*id) as usize;
+            (start, start + size, *label)
+        }).collect();
+        places.sort();
+        profile::set_code(profile::Code { places, labels: std::mem::take(&mut self.labels) });
     }
 
     /// Of a compiled function with n arguments. A context goes in front.
@@ -107,52 +140,61 @@ impl Compiler {
         })
     }
 
-    fn compile(mut self, p: Program) -> Compiled {
+    /// Fails if a C library is missing.
+    pub fn add(&mut self, mut p: Program) -> Result<Compiled, String> {
+        c::load(&p.c)?;
+        values::set_types(std::mem::take(&mut p.forms), &p.rules);
+        let find = |f: fn(&Form) -> bool| values::types().iter().position(|t| f(&t.form)).unwrap();
+        text::set_type(find(|f| matches!(f, Form::Text)));
+        decimal::set_type(find(|f| matches!(f, Form::Decimal)));
         self.supervisors = p.actors.iter().enumerate().filter(|(_, a)| a.sup.is_some()).map(|(i, a)| (i, a.init.unwrap())).collect();
-        self.funcs = p.functions;
-        self.ids = (0..self.funcs.len()).map(|i| {
+        let old = self.funcs.len();
+        self.funcs.extend(p.functions);
+        for i in old..self.funcs.len() {
             let f = &self.funcs[i];
             let sig = self.signature(f.params + (f.closure > 0) as usize);
-            self.module.declare_function(&format!("{i} {}", f.name), Linkage::Local, &sig).unwrap()
-        }).collect();
-        self.file("");
+            self.ids.push(self.module.declare_function(&format!("{i} {}", f.name), Linkage::Local, &sig).unwrap());
+        }
         let mut again = FunctionBuilderContext::new();
-        for i in 0..self.funcs.len() { self.function(i, &mut again) }
-        for (n, id) in self.thunks.clone() { self.define_thunk(n, id, &mut again) }
-        for (i, (_, id)) in self.wraps.clone() { self.wrapper(i, id, &mut again) }
+        for i in old..self.funcs.len() { self.function(i, &p.shown, &mut again) }
+        for (n, id) in self.thunks.clone() { if self.made.insert(id) { self.define_thunk(n, id, &mut again) } }
+        let wraps: Vec<_> = self.wraps.iter().map(|(i, (w, id))| (*i, *w, *id)).filter(|w| self.made.insert(w.2)).collect();
+        for (i, _, id) in &wraps { self.wrapper(*i, *id, &mut again) }
 
         // The runtime calls these.
         let mut entry = |c: &mut Self, i: usize| c.entry(Some(i), &mut again);
-        let constants = entry(&mut self, p.constants);
-        let main = p.main.map(|i| entry(&mut self, i));
-        let tests: Vec<_> = p.tests.into_iter().map(|(name, file, i)| (name, file, entry(&mut self, i))).collect();
+        let constants = entry(self, p.constants);
+        let main = p.main.map(|i| entry(self, i));
+        let tests: Vec<_> = p.tests.into_iter().map(|(name, file, i)| (name, file, entry(self, i))).collect();
         let actors: Vec<_> = p.actors.iter().map(|a| {
             // A supervisor plans what to start, and compiled code calls that itself. Nothing
             // ever runs in a protocol.
-            let init = a.init.filter(|_| a.sup.is_none()).map_or(constants, |i| entry(&mut self, i));
-            (init, a.handlers.iter().map(|h| h.func.map_or(constants, |i| entry(&mut self, i))).collect::<Vec<_>>())
+            let init = a.init.filter(|_| a.sup.is_none()).map_or(constants, |i| entry(self, i));
+            (init, a.handlers.iter().map(|h| h.func.map_or(constants, |i| entry(self, i))).collect::<Vec<_>>())
         }).collect();
         let invoke = self.entry(None, &mut again);
-        let to_c: Vec<_> = p.c.iter().enumerate().map(|(i, f)| self.to_c(i, f, &mut again)).collect();
+        for (i, f) in p.c.iter().enumerate().skip(self.to_c.len()) {
+            let id = self.to_c(i, f, &mut again);
+            self.to_c.push(id);
+        }
         self.module.finalize_definitions().unwrap();
+        if profile::is_on() { self.hand_over() }
 
         let get = |id: FuncId| unsafe { std::mem::transmute::<*const u8, Entry>(self.module.get_finalized_function(id)) };
-        for (w, id) in self.wraps.values() { heap::set(*w, 0, self.module.get_finalized_function(*id) as i64) }
+        for (_, w, id) in wraps { heap::set(w, 0, self.module.get_finalized_function(id) as i64) }
         let specs = p.actors.into_iter().zip(actors).map(|(a, (init, handlers))| Spec {
             name: a.name.into(), is_quiet: a.is_quiet, params: a.params, state: a.state, init: get(init),
             handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { name: h.name, params: h.params, ret: h.ret, run: get(id) }).collect(),
             keeps: a.keeps,
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
         }).collect();
-        c::set_thunks(to_c.into_iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(id)) }).collect());
+        c::set_thunks(self.to_c.iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(*id)) }).collect());
         library::set_notes(p.notes);
         actors::set_program(actors::Program {
             specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.iter().map(|f| p.shown.get(f.as_str()).unwrap_or(f).clone()).collect(),
             globals: p.globals, constants: get(constants), invoke: get(invoke), address: p.address, down: p.down,
         });
-        let out = Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect() };
-        std::mem::forget(self.module); // the code has to stay
-        out
+        Ok(Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect(), constants: get(constants) })
     }
 
     /// Lets the runtime call any function with so many arguments, which stand in memory.
@@ -174,29 +216,34 @@ impl Compiler {
         let mut args = vec![ctx];
         for i in 0..n { args.push(b.ins().load(I64, trusted(), at, i as i32 * 8)) }
         let sig = b.import_signature(self.signature(n));
+        let link = begin_link(&mut b, ctx);
         let call = b.ins().call_indirect(sig, code, &args);
         let out = b.inst_results(call)[0];
+        end_link(&mut b, ctx, link);
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.module.define_function(id, &mut context).unwrap();
+        self.define(id, context, 0);
     }
 
     /// Lets the runtime call a function with its arguments in memory, or without
     /// one, a function value that stands there.
     fn entry(&mut self, i: Option<usize>, again: &mut FunctionBuilderContext) -> FuncId {
+        if let Some(id) = self.entries.get(&i) { return *id }
         let mut context = Context::new();
         context.func.signature.call_conv = self.module.isa().default_call_conv();
         context.func.signature.params = vec![AbiParam::new(I64); 2];
         context.func.signature.returns = vec![AbiParam::new(I64)];
         let name = i.map_or("invoke".into(), |i| format!("entry {i}"));
         let id = self.module.declare_function(&name, Linkage::Local, &context.func.signature).unwrap();
+        self.entries.insert(i, id);
         let mut b = FunctionBuilder::new(&mut context.func, again);
         let start = b.create_block();
         b.append_block_params_for_function_params(start);
         b.switch_to_block(start);
         let [ctx, at] = b.block_params(start) else { unreachable!() };
         let (ctx, at) = (*ctx, *at);
+        let link = begin_link(&mut b, ctx);
         let call = if let Some(i) = i {
             let mut args = vec![ctx];
             for p in 0..self.funcs[i].params { args.push(b.ins().load(I64, trusted(), at, p as i32 * 8)) }
@@ -209,10 +256,11 @@ impl Compiler {
             b.ins().call_indirect(sig, code, &[ctx, f])
         };
         let out = b.inst_results(call)[0];
+        end_link(&mut b, ctx, link);
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.module.define_function(id, &mut context).unwrap();
+        self.define(id, context, 0);
         id
     }
 
@@ -268,11 +316,11 @@ impl Compiler {
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.module.define_function(id, &mut context).unwrap();
+        self.define(id, context, 0);
         id
     }
 
-    fn function(&mut self, i: usize, again: &mut FunctionBuilderContext) {
+    fn function(&mut self, i: usize, shown: &HashMap<Str, String>, again: &mut FunctionBuilderContext) {
         // What others want to know about it stays.
         let Function { params, closure, ret, .. } = self.funcs[i];
         let f = std::mem::replace(&mut self.funcs[i], Function {
@@ -280,6 +328,12 @@ impl Compiler {
         });
         let file = self.file(f.file);
         let is_closure = f.closure > 0;
+        let label = if profile::is_on() {
+            // One without a name is called like the one around it.
+            let name = f.name.to_string() + if is_closure { " ->" } else { "" };
+            let file = shown.get(f.file).map_or(f.file, |f| f);
+            self.label((name, if file.is_empty() { String::new() } else { format!("{file}:{}", f.line) }))
+        } else { 0 };
         let mut context = Context::new();
         context.func.signature = self.signature(f.params + is_closure as usize);
         let mut b = FunctionBuilder::new(&mut context.func, again);
@@ -290,7 +344,7 @@ impl Compiler {
         let vars: Vec<Variable> = f.vars.iter().map(|_| b.declare_var(I64)).collect();
         let puts_off = puts_off(&f.body);
         let mut g = Builder {
-            b, c: self, ctx: args[0], f: &f, vars, refs: HashMap::new(), scopes: vec![vec![]], temps: vec![], loops: vec![], mark: None, file,
+            b, c: self, label, ctx: args[0], f: &f, vars, refs: HashMap::new(), scopes: vec![vec![]], temps: vec![], loops: vec![], mark: None, file,
         };
         let given = &args[1 + is_closure as usize..];
         for (v, a) in given.iter().enumerate() { g.define(v, *a) }
@@ -315,7 +369,7 @@ impl Compiler {
         let config = g.c.module.target_config();
         g.b.finalize(config);
         if self.dump { eprintln!("; {}\n{}", f.name, context.func.display()) }
-        self.module.define_function(self.ids[i], &mut context).unwrap_or_else(|e| panic!("{}: {e:?}", f.name));
+        self.define(self.ids[i], context, label);
     }
 
     /// A function that takes nothing along, as a value that never goes.
@@ -342,7 +396,28 @@ impl Compiler {
         b.ins().return_call(f, &args);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.module.define_function(id, &mut context).unwrap();
+        self.define(id, context, profile::HIDDEN);
+    }
+}
+
+/// The runtime is going to call compiled code, so a profile has to find the way from there: see `profile::Link`.
+fn begin_link(b: &mut FunctionBuilder, ctx: Value) -> Option<StackSlot> {
+    if !profile::is_on() { return None }
+    let link = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 24, 3));
+    for i in 0..3 {
+        let w = b.ins().load(I64, trusted(), ctx, TOP + i * 8);
+        b.ins().stack_store(I64, w, link, i * 8);
+    }
+    let at = b.ins().stack_addr(I64, link, 0);
+    b.ins().store(trusted(), at, ctx, TOP + 16);
+    Some(link)
+}
+
+fn end_link(b: &mut FunctionBuilder, ctx: Value, link: Option<StackSlot>) {
+    let Some(link) = link else { return };
+    for i in 0..3 {
+        let w = b.ins().stack_load(I64, I64, link, i * 8);
+        b.ins().store(trusted(), w, ctx, TOP + i * 8);
     }
 }
 
@@ -418,6 +493,7 @@ struct Loop {
 struct Builder<'a, 'c, 'f> {
     b: FunctionBuilder<'a>,
     c: &'c mut Compiler,
+    label: u32, // for a profile
     ctx: Value,
     f: &'f Function,
     vars: Vec<Variable>,
@@ -447,8 +523,19 @@ impl Builder<'_, '_, '_> {
     fn rt(&mut self, name: &str, args: &[Value]) -> Value {
         let id = *self.c.runtime.get(name).unwrap_or_else(|| panic!("the runtime has no {name}"));
         let f = self.func(id);
+        self.leads_to(name);
         let call = self.b.ins().call(f, args);
         self.b.inst_results(call)[0]
+    }
+
+    /// Has to come before every call that leaves compiled code, as a profile finds the way back with it.
+    fn leads_to(&mut self, name: &str) {
+        if !profile::is_on() { return }
+        let to = self.c.label((format!("({})", name.replace("::", ".")), String::new()));
+        let frame = self.b.ins().get_frame_pointer(I64);
+        let calls = self.int((self.label as i64) << 32 | to as i64);
+        self.b.ins().store(trusted(), frame, self.ctx, TOP);
+        self.b.ins().store(trusted(), calls, self.ctx, TOP + 8);
     }
 
     fn func(&mut self, id: FuncId) -> FuncRef {
@@ -1063,6 +1150,11 @@ impl Builder<'_, '_, '_> {
                 let v = self.expr(f, false);
                 let v = self.own(v, f.ty);
                 self.rt("put_off", &[v]);
+                self.nothing()
+            }
+            Op::Note(at) => {
+                let (one, at) = (self.b.ins().iconst(I8, 1), self.int(*at));
+                self.b.ins().store(trusted(), one, at, 0);
                 self.nothing()
             }
             Op::Stop => {
@@ -1797,6 +1889,7 @@ impl Builder<'_, '_, '_> {
             sig.returns = vec![AbiParam::new(I64)];
             let sig = g.b.import_signature(sig);
             let code = g.int(code);
+            g.leads_to(name);
             let call = g.b.ins().call_indirect(sig, code, &all);
             g.b.inst_results(call)[0]
         });

@@ -4,25 +4,33 @@
 mod bundle;
 mod check;
 mod compile;
+mod coverage;
 mod docs;
 mod lsp;
 mod names;
+mod new;
 mod packages;
+mod profile;
 mod release;
+mod repl;
 mod rt;
 mod syntax;
 mod top;
+mod watch;
 
 use check::{Problem, Project};
 use std::path::Path;
 use std::process::exit;
 use std::time::Instant;
+use watch::{Look, Seen};
 
 const USAGE: &str = "usage:
+  swarm new [--web] <name>             makes a folder with a small project that runs, or with an HTTP server
   swarm run [file.swr | folder] ...    runs a program. What follows is for the program
   swarm build [file.swr | folder] [to]   makes it a file of its own, which runs without swarm.
                                        --for aarch64-linux or x86_64-linux makes it for that system
   swarm test [folder]                  runs the tests of a project
+  swarm repl [folder]                  runs what you type, line by line. It can import the files of a project
   swarm check [file.swr | folder]      only looks for mistakes
   swarm format [--check] [file | folder] ...   writes files in the style of swarm
   swarm parse [--json] file.swr ...    shows what is in a file
@@ -37,9 +45,13 @@ const USAGE: &str = "usage:
   swarm version                        says which swarm this is
   swarm lsp                            answers an editor over stdin and stdout
 
-run and test also take --time and --ir, to see how long it took and what Cranelift
-is given, and --threads=1 or more. Without it, all cores are used. For run they stand
-before the file.";
+run and test also take --watch, which starts them again when a file of the program changes,
+--time and --ir, to see how long it took and what Cranelift is given, and --threads=1 or more.
+Without that one, all cores are used. For run they stand before the file.
+run --profile says which functions the time went to, and writes profile.folded for https://speedscope.app.
+--profile=other.folded names that file.
+test --coverage says how much of each file the tests came to. --coverage=src/users.swr or a folder shows the
+lines that they missed, and --coverage=lcov.info writes that file for other tools.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
 pub const STACK: usize = 512 << 20;
@@ -87,6 +99,7 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
     rt::metrics::start();
     let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
     if !problem.is_empty() { rt::log::crash(&problem, None) }
+    profile::report();
     // What is left has a few seconds to go out.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     rt::traces::close(until);
@@ -129,24 +142,40 @@ fn run() -> i32 {
     if system.as_deref() == Some("") { return usage() }
     let (flags, args): (Vec<String>, Vec<String>) = all.into_iter().partition(|a| a.starts_with("--"));
     let Some((command, args)) = args.split_first() else { return usage() };
-    let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test"));
+    let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test" | "repl"));
     let threads = match threads.last().map(|t| t["--threads=".len()..].parse()) {
         None => cores(),
         Some(Ok(n @ 1..=1024)) => n,
         Some(_) => return usage(),
     };
+    let (coverage, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--coverage" || f.starts_with("--coverage=")) && command == "test");
+    let (profile, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--profile" || f.starts_with("--profile=")) && command == "run");
+    if let Some(f) = profile.last() { profile::begin(f.strip_prefix("--profile=").unwrap_or("profile.folded").into()) }
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
         "format" | "fmt" => return format(args, has("--check")),
+        "new" if args.len() == 1 => {
+            new::run(&args[0], has("--web")).unwrap_or_else(|e| fail(e));
+            return 0;
+        }
         "docs" if args.len() < 3 => return docs::run(args, has("--check"), has("--serve")),
         "top" if args.len() < 2 => {
             top::run(args.first(), has("--once"), has("--json")).unwrap_or_else(|e| fail(e));
             return 0;
         }
         "lsp" if args.is_empty() => return lsp::serve(),
+        "repl" if args.len() < 2 => {
+            let path = args.first().map_or(".", |a| a);
+            let here = Path::new(path).canonicalize().ok().filter(|p| p.is_dir()).unwrap_or_else(|| fail(format!("there is no folder {path}")));
+            let root = here.ancestors().find(|p| p.join("swarm.toml").is_file()).unwrap_or(&here);
+            release::hand_over(root);
+            packages::ensure(root).unwrap_or_else(|e| fail(e));
+            let project = Project { root: root.into(), name: name_of(root), calls_c: packages::may_call_c(root), ..Project::default() };
+            return repl::run(project, threads);
+        }
         "add" | "remove" if args.len() == 1 => return packages(command, args, has("--local")),
         "fetch" if args.is_empty() => return packages(command, args, has("--local")),
         "update" => return packages(command, args, has("--local")),
@@ -154,11 +183,25 @@ fn run() -> i32 {
         "build" if args.len() < 3 => {}
         _ => return usage(),
     }
+    let path = args.first().map_or(".", |a| a);
+    let mut gate = None;
+    if has("--watch") {
+        let project = find(path, command).unwrap_or_else(|e| fail(e));
+        release::hand_over(&project.root);
+        let mut g = watch::begin(&project.root, command == "test");
+        for file in packages::manifests(&project.root) { g.send(Seen::now(file, Look::File)) }
+        g.send(Seen::now(project.place(project.main.as_deref().unwrap_or("tests")), if command == "test" { Look::Tests } else { Look::File }));
+        gate = Some(g);
+    }
     let begin = Instant::now();
-    let project = find(args.first().map_or(".", |a| a), command).unwrap_or_else(|e| fail(e));
+    let mut project = find(path, command).unwrap_or_else(|e| fail(e));
+    if gate.is_some() { project.seen = Some(Default::default()) }
+    project.measures = !coverage.is_empty();
     release::hand_over(&project.root);
     packages::ensure(&project.root).unwrap_or_else(|e| fail(e));
-    let program = match check::check(&project) {
+    let program = check::check(&project);
+    if let Some(gate) = &mut gate { gate.saw(&project) }
+    let program = match program {
         Ok(program) => program,
         Err(problems) => {
             show(&project, &problems, "");
@@ -172,10 +215,15 @@ fn run() -> i32 {
         return 1;
     }
     if command == "build" { return build(&project, program, args.get(1), system.as_deref()) }
+    let points = program.points.clone();
+    let wanted: Vec<String> = coverage.iter().filter_map(|f| f.strip_prefix("--coverage=")).map(str::to_string).collect();
+    if project.measures { coverage::begin(&project, points.len(), &wanted).unwrap_or_else(|e| fail(e)) }
     let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
     let compiled = begin.elapsed();
+    if let Some(gate) = gate { gate.wait() }
     let begin = Instant::now();
     let code = if command == "test" { test(program.tests, threads) } else { start(&project, program, threads) };
+    if project.measures { coverage::report(&project, points, &wanted).unwrap_or_else(|e| fail(e)) }
     if has("--time") {
         eprintln!("compiled in {compiled:.2?}, ran in {:.2?}, used at most {} MB", begin.elapsed(), most_memory() / 1024);
     }

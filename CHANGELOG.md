@@ -19,6 +19,7 @@ to do about it stands under **Changed**.
 
 - An actor that is gone is shown with its kind, `Room#7` instead of `an actor#7`, if its address knows it.
 - Nodes with the same name have a piece of their id behind it in the metrics, so Prometheus takes them.
+- The pages of `swarm docs` are easier to read and to find one's way in: the parts of the site stand at the top, the menu only has the current one in groups, a module begins with a table of all it has, and code has a button to copy it. `### Name` in `docs/contents.md` begins a group.
 
 ## 0.3.0 - 2026-12-26
 

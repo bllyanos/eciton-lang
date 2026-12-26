@@ -26,8 +26,8 @@ What stands after `##` is Markdown. Editors show it, `reflection` can read that 
 
 - Every module gets a page with all that is `pub`.
 - `README.md` is the first page. With a `docs/contents.md`, the pages listed there come instead.
-- `docs/contents.md` starts with `# Name`. Each `## Title` begins a part of the menu, and
-  `- [Title](guide/start.md)` is a page in `docs/`.
+- `docs/contents.md` starts with `# Name`. Each `## Title` begins a part of the site with a menu of its own,
+  `### Title` a group in there, and `- [Title](guide/start.md)` is a page in `docs/`.
 - Projects in `examples/` are shown with all of their code.
 - A name in `` `backticks` `` leads to its description, like `lists.map` does here.
 

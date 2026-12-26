@@ -32,10 +32,10 @@ swarm is an experiment, and still changes. What works today can be written in an
 
 ## Where to go
 
-- New here? Begin with [Getting started](guide/start.md), and read on from there.
-- Looking for a function? Every module is in [the library](library/index.md).
-- What exactly does it do? The [language reference](reference/lexical.md) has every rule.
-- Whole programs, with tests, are in the menu under *Examples*.
+- **[Getting started](guide/start.md)** New here? Install it, write a first program, and read on from there.
+- **[The library](library/index.md)** Looking for a function? Every module, by what you want to do.
+- **[The reference](reference/lexical.md)** What exactly does it do? Every rule of the language.
+- **[Examples](examples/users_api.md)** Whole programs with tests, to read from top to bottom.
 
 The imports of the library are left out in most pieces of code here. If one is missing, the compiler
 says which, and editors add it.

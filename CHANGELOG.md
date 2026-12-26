@@ -22,6 +22,11 @@ to do about it stands under **Changed**.
 - `kv.watch` tells an actor what changes in a store, below a prefix or at one key.
 - `jobs` works with a Postgres that several machines share, with the pool of `swarm-pg`.
 - `sqlite` reads several structs from one row into a tuple, from columns called `0.id` and `1?.id`.
+- `swarm run --watch` and `swarm test --watch` start again when a file of the program changes.
+- `swarm new hello` makes a small project that runs, and `--web` one with an HTTP server.
+- `swarm repl` runs what you type, line by line, and shows each value with its type.
+- `swarm test --coverage` says what the tests came to, shows the lines they missed, and writes LCOV.
+- `swarm run --profile` says which functions the time goes to, and writes a file for speedscope and flamegraph.pl.
 
 ### Changed
 

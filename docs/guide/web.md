@@ -292,17 +292,18 @@ end
 fn sign_up(request: Request) Response do
   form: Result[SignUp, List[Problem]] = http.body_text(request) |> results.unwrap_or("") |> validations.form
   match form do
-    Ok(_) -> http.redirect("/") |> http.with_cookie(http.Cookie(name: "session", value: crypto.token(), lifetime: Some(86_400_000)))
+    Ok(_) -> http.redirect("/") |> http.with_cookie(http.Cookie(name: "color", value: "green", lifetime: Some(86_400_000)))
     Err(problems) -> http.json(problems) with (status: 422)
   end
 end
 
-fn session_of(request: Request) Option[String], do: http.cookies(request) |> maps.get("session")
+fn color_of(request: Request) Option[String], do: http.cookies(request) |> maps.get("color")
 ```
 
 - Rules between fields, like a password that is typed twice, are an
   [`impl Rules`](data.md#rules-of-your-own).
 - An empty field is `None` in an `Option`, a box is a `Bool`, and a `List` has all fields with its name.
+- Who is logged in is for the [module `sessions`](web-apps.md#who-is-logged-in).
 - A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` unless it says otherwise, so other sites cannot
   send forms in the name of a user. Browsers also take it from `http://localhost`.
 - `http.encode` makes a text fit for an address, and `http.escape` for a page. Whatever people write
@@ -328,8 +329,8 @@ fn route(_), do: http.status(404)
 - `Received` always has a whole text, of up to 10 MB. Binary messages are refused.
 - A connection takes about 9 KB, half of it in Linux. One core and 1 GB held 110,000 of them.
 - A `ping` every 30 seconds keeps proxies from closing it.
-- Every page in the world may connect. If cookies matter, compare `origin` in the headers before the
-  answer.
+- Every page in the world may connect. If cookies matter,
+  [`http.same_origin`](web-apps.md#only-our-own-pages) around the route refuses the others.
 
 ### The other side
 

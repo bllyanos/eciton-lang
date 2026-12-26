@@ -1,4 +1,4 @@
-# Has a `Failed`, like `sessions`.
+# Has a `Failed`, like `visits`.
 
 pub type SignUpError =
   | Taken

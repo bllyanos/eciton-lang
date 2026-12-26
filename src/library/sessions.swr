@@ -1,0 +1,114 @@
+# Who is logged in. The browser keeps a token in a cookie, and a database what belongs to it: who it is, a
+# cart, anything that can be written as JSON.
+#
+# ```swarm
+# #| import http
+# #| import results
+# #| import sessions
+# #| import sqlite
+# fn log_in(request: Request, all: Sessions[Int], user: Int) Result[Response, String] do
+#   Ok(http.redirect("/") |> http.with_cookie(sessions.start(all, request, user)?))
+# end
+#
+# fn home(request: Request, all: Sessions[Int]) Result[Response, String] do
+#   match sessions.find(all, request)? do
+#     Some(user) -> Ok(http.text("Hello #{user}"))
+#     None -> Ok(http.redirect("/login"))
+#   end
+# end
+#
+# fn log_out(request: Request, all: Sessions[Int]) Result[Response, String] do
+#   Ok(http.redirect("/login") |> http.with_cookie(sessions.finish(all, request)?))
+# end
+# #| fn main() do
+# #|   all: Sessions[Int] = results.unwrap(sessions.open(results.unwrap(sqlite.open(":memory:")), "sessions"))
+# #|   request = http.Request(method: "GET", path: [], query: {}, headers: {}, peer: "")
+# #|   io.print(home(request, all) |> results.unwrap |> show, log_in(request, all, 7) |> results.unwrap |> show)
+# #| end
+# #| fn show(response: Response) Int, do: response.status
+# ```
+#
+# - Nobody can guess a token, and every log in gets a new one, so nobody can hand somebody a session that they
+#   know already.
+# - The database has only a hash of it: whoever reads the database cannot log in with what stands there.
+# - The cookie only goes over TLS, no script can read it, and other sites cannot send forms with it. For the rest
+#   there is `http.same_origin`.
+# - A session that is over is over, also if somebody kept the cookie.
+
+import bytes
+import crypto
+import http
+import kv
+import lists
+import maps
+import options
+import strings
+
+## All sessions of one kind, each with an `A`. `lifetime` is in milliseconds and counts from the log in, and
+## `cookie` is the name of the cookie. With `__Host-` in front of it, no other host of the same domain can set
+## it, but then some browsers do not take it from `http://localhost`.
+pub struct Sessions[A] do
+  store: Store[String, A]
+  lifetime: Int = 2_592_000_000
+  cookie: String = "session"
+end
+
+## The sessions with this name in a database. They last 30 days, and `with` changes that:
+## `sessions.open(db, "sessions")? with (lifetime: 3_600_000)`.
+pub fn open[A](db: Address[Database], name: String) Result[Sessions[A], String] do
+  Ok(Sessions(store: kv.store(db, name)?))
+end
+
+## What belongs to whoever asks, if they have a session.
+pub fn find[A](all: Sessions[A], request: Request) Result[Option[A], String] do
+  match maps.get(http.cookies(request), all.cookie) do
+    Some(token) -> kv.get(all.store, hashed(token))
+    None -> Ok(None)
+  end
+end
+
+## Begins a session, and gives the cookie for `http.with_cookie`. One that the browser had before is over.
+pub fn start[A](all: Sessions[A], request: Request, value: A) Result[Cookie, String] do
+  end_of(all, request)?
+  token = crypto.token()
+  kv.put_for(all.store, hashed(token), value, all.lifetime)?
+  Ok(http.Cookie(name: all.cookie, value: token, lifetime: Some(all.lifetime)))
+end
+
+## Changes what belongs to a session, if there is one, and gives the new value. How long it lasts stays the same.
+pub fn update[A](all: Sessions[A], request: Request, change: fn(A) A) Result[Option[A], String] do
+  match find(all, request)? do
+    Some(value) -> do
+      token = maps.get(http.cookies(request), all.cookie) |> options.unwrap_or("")
+      new = kv.update_for(all.store, hashed(token), 0, now -> change(options.unwrap_or(now, value)))?
+      Ok(Some(new))
+    end
+    None -> Ok(None)
+  end
+end
+
+## Ends the session of whoever asks, and gives the cookie that makes the browser forget it.
+pub fn finish[A](all: Sessions[A], request: Request) Result[Cookie, String] do
+  end_of(all, request)?
+  Ok(http.Cookie(name: all.cookie, value: "", lifetime: Some(0)))
+end
+
+## Ends all sessions that are meant, like those of somebody with a new password: `sessions.finish_all(all, user -> user == 7)`.
+## It looks at each one.
+pub fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String] do
+  for (key, value) in kv.list(all.store)? do
+    if is_meant(value) do
+      kv.remove(all.store, key)?
+    end
+  end
+  Ok()
+end
+
+fn end_of[A](all: Sessions[A], request: Request) Result[Void, String] do
+  match maps.get(http.cookies(request), all.cookie) do
+    Some(token) -> kv.remove(all.store, hashed(token))
+    None -> Ok()
+  end
+end
+
+fn hashed(token: String) String, do: strings.bytes(token) |> crypto.sha256 |> bytes.to_hex

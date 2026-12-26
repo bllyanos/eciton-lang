@@ -1,0 +1,128 @@
+# What goes around a route: pages of other sites, our own pages, limits and sessions.
+
+import http
+import io
+import kv
+import lists
+import maps
+import options
+import results
+import sessions
+import sqlite
+import strings
+import time
+
+registry limiters: Limiter
+
+fn asked(method: String, path: List[String], headers: Map[String, String]) Request do
+  http.Request(method:, path:, query: {}, headers:, peer: "10.0.0.1:4000")
+end
+
+fn text(response: Response) String, do: strings.from_bytes(response.body) |> results.unwrap_or("bytes")
+fn show(what: String, response: Response), do: io.print("#{what}: #{response.status} #{text(response)} #{response.headers}")
+
+fn route(request: Request) Response, do: http.text(request.method)
+
+fn cross_sites() do
+  rules = http.Cors(origins: ["https://app.example.com"], headers: ["x-key"], readable: ["x-total"], with_cookies: true)
+  some = route |> http.cors(rules)
+  preflight = {"origin": "https://app.example.com", "access-control-request-method": "PUT"}
+  show("no page", some(asked("GET", [], {})))
+  show("a page", some(asked("PUT", [], {"origin": "https://app.example.com"})))
+  show("may it", some(asked("OPTIONS", [], preflight)))
+  show("another page", some(asked("PUT", [], {"origin": "https://example.com"})))
+  show("may that", some(asked("OPTIONS", [], maps.put(preflight, "origin", "https://app.example.com.evil.org"))))
+  show("not asked", some(asked("OPTIONS", [], {"origin": "https://app.example.com"})))
+  all = route |> http.cors(http.Cors(origins: ["*"], methods: ["GET"], lifetime: 5000))
+  show("all of them", all(asked("OPTIONS", [], preflight)))
+end
+
+fn own_pages() do
+  route = http.same_origin(_ -> http.text("done"), ["https://admin.example.com"])
+  for (method, headers) in [
+    ("GET", {"sec-fetch-site": "cross-site"}),
+    ("POST", {"sec-fetch-site": "same-origin", "origin": "https://example.com"}),
+    ("POST", {"sec-fetch-site": "none"}),
+    ("POST", {"sec-fetch-site": "cross-site", "origin": "https://evil.org"}),
+    ("POST", {"sec-fetch-site": "same-site", "origin": "https://other.example.com"}),
+    ("POST", {"sec-fetch-site": "same-site", "origin": "https://admin.example.com"}),
+    ("DELETE", {"origin": "https://example.com:8443", "host": "example.com:8443"}),
+    ("DELETE", {"origin": "https://example.com.evil.org", "host": "example.com"}),
+    ("DELETE", {"origin": "null", "host": "example.com"}),
+    ("DELETE", {"host": "example.com"}),
+    ("GET", {"upgrade": "WebSocket", "origin": "https://evil.org", "host": "example.com"}),
+    ("GET", {"upgrade": "WebSocket", "origin": "https://example.com", "host": "example.com"}),
+  ] do
+    io.print(method, headers, route(asked(method, [], headers)).status)
+  end
+end
+
+fn limited() do
+  spawn Limiter(3, 60_000) as limiters("slow")
+  route = (request -> http.text(http.visitor(request))) |> http.limit(limiters("slow"), http.visitor) |> http.behind_proxy()
+  from = who -> route(asked("GET", [], {"x-forwarded-for": who}))
+  io.print(lists.map(1..5, _ -> from("6.6.6.6, 1.2.3.4").status), text(from("2.2.2.2")))
+  # The next one comes after a third of the time.
+  wait = maps.get(maps.from(from("1.2.3.4").headers), "retry-after") |> options.unwrap |> strings.parse_int |> options.unwrap
+  io.print(wait > 10 and wait <= 20)
+  io.print(lists.map(1..4, n -> from("2001:db8::#{n}").status), from("2001:db8:0:1::1").status)
+
+  quick = spawn Limiter(5, 100)
+  # It never lets more through than it says, and no fewer once they waited.
+  since = time.ticks()
+  taken = lists.length(lists.filter(1..100_000, _ -> call Take("one") on quick == Ok()))
+  took = time.ticks() - since
+  io.print(taken >= 5 and taken <= 5 + took * 5 / 100 + 1)
+  time.sleep(100)
+  io.print(lists.map(1..5, _ -> call Take("one") on quick))
+  # As many keys as somebody likes.
+  for n in 1..120_000 do
+    _ = call Take("key #{n}") on quick
+  end
+  io.print(call Take(lists.map(1..1000, _ -> "long") |> lists.join("")) on quick)
+end
+
+struct Person do
+  name: String
+  visits: Int = 0
+end
+
+# As a browser sends it back.
+fn with_cookie(cookie: Cookie) Request, do: asked("GET", [], {"cookie": "a=b; #{cookie.name}=#{cookie.value}"})
+
+fn logged_in() Result[Void, String] do
+  db = sqlite.open(":memory:")?
+  people: Sessions[Person] = sessions.open(db, "sessions")?
+  stranger = asked("GET", [], {})
+  io.print(sessions.find(people, stranger), sessions.find(people, asked("GET", [], {"cookie": "session=made-up"})))
+  first = sessions.start(people, stranger, Person(name: "Ada"))?
+  io.print(first.name, strings.length(first.value) > 30, first.lifetime, first.is_secure, first.is_readable)
+  io.print(sessions.find(people, with_cookie(first)))
+  io.print(sessions.update(people, with_cookie(first), one -> one with (visits: one.visits + 1)), sessions.find(people, with_cookie(first)))
+  io.print(sessions.update(people, stranger, one -> one))
+  # A log in is a new session, and the one before is over.
+  second = sessions.start(people, with_cookie(first), Person(name: "Ada"))?
+  io.print(first.value == second.value, sessions.find(people, with_cookie(first)), sessions.find(people, with_cookie(second)))
+  gone = sessions.finish(people, with_cookie(second))?
+  io.print(gone.value, gone.lifetime, sessions.find(people, with_cookie(second)))
+  # Nobody can use what stands in the database.
+  third = sessions.start(people, stranger, Person(name: "Bob"))?
+  keys = kv.list(people.store)? |> lists.map(entry -> entry[0])
+  io.print(lists.length(keys), lists.contains(keys, third.value), sessions.find(people, with_cookie(third with (value: keys[0]))))
+  other = sessions.start(people, stranger, Person(name: "Cleo"))?
+  sessions.finish_all(people, one -> one.name == "Bob")?
+  io.print(sessions.find(people, with_cookie(third)), sessions.find(people, with_cookie(other)))
+  short = people with (lifetime: 50, cookie: "short")
+  last = sessions.start(short, stranger, Person(name: "Dan"))?
+  time.sleep(60)
+  io.print(sessions.find(short, with_cookie(last)))
+  Ok()
+end
+
+fn main() do
+  cross_sites()
+  own_pages()
+  limited()
+  io.print(logged_in())
+  http.cors(_ -> http.status(200), http.Cors(origins: ["*"], with_cookies: true))
+end

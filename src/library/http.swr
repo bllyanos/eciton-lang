@@ -751,6 +751,210 @@ pub fn uncompressed(response: Response) Response do
   response with (headers: lists.append(response.headers, ("cache-control", "no-transform")))
 end
 
+## Which pages of other sites may use a route, see `http.cors`. An origin is the start of an address, like
+## `https://app.example.com`, and `*` means all of them. Without `headers` a page can only send those that
+## every form could, and `content-type`. Of an answer it reads the usual headers, and those in `readable`.
+## Cookies only come along `with_cookies`. A browser remembers for `lifetime` milliseconds what it may do.
+pub struct Cors do
+  origins: List[String]
+  methods: List[String] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+  headers: List[String] = []
+  readable: List[String] = []
+  with_cookies: Bool = false
+  lifetime: Int = 600_000
+end
+
+## The same route, which pages of other sites can use too. A browser asks first whether it may, with
+## `OPTIONS`, and hears the answer from here:
+##
+## ```swarm
+## #| import http
+## #| fn route(_: Request) Response, do: http.status(404)
+## fn main(), do: http.serve(8080, route |> http.cors(http.Cors(origins: ["https://app.example.com"])))
+## ```
+##
+## This is only about what browsers let a page do. Everybody else can send any request, as always.
+pub fn cors(route: fn(Request) Response, rules: Cors) fn(Request) Response do
+  if rules.with_cookies and lists.contains(rules.origins, "*") do
+    panic("with cookies, `http.Cors` has to name its origins: a `*` would let every page act as whoever looks at it")
+  end
+  request -> match (maps.get(request.headers, "origin"), maps.get(request.headers, "access-control-request-method")) do
+    (None, _) -> with_vary(route(request))
+    (Some(origin), Some(_)) when request.method == "OPTIONS" -> with_origin(status(204), origin, rules) |> with_rules(origin, rules)
+    (Some(origin), _) -> with_origin(route(request), origin, rules)
+  end
+end
+
+fn is_welcome(origin: String, rules: Cors) Bool do
+  lists.contains(rules.origins, origin) or lists.contains(rules.origins, "*")
+end
+
+fn with_origin(response: Response, origin: String, rules: Cors) Response do
+  if is_welcome(origin, rules) do
+    cookies = if rules.with_cookies do [("access-control-allow-credentials", "true")] else [] end
+    readable = if rules.readable == [] do [] else [("access-control-expose-headers", lists.join(rules.readable, ", "))] end
+    with_vary(response with (headers: response.headers + [("access-control-allow-origin", origin)] + cookies + readable))
+  else
+    with_vary(response)
+  end
+end
+
+fn with_rules(response: Response, origin: String, rules: Cors) Response do
+  if is_welcome(origin, rules) do
+    more = [
+      ("access-control-allow-methods", lists.join(rules.methods, ", ")),
+      ("access-control-allow-headers", lists.join(["content-type"] + rules.headers, ", ")),
+      ("access-control-max-age", "#{rules.lifetime / 1000}"),
+    ]
+    response with (headers: response.headers + more)
+  else
+    response
+  end
+end
+
+# A cache must not give the answer for one origin to another.
+fn with_vary(response: Response) Response, do: response with (headers: lists.append(response.headers, ("vary", "origin")))
+
+## The same route, and only our own pages can change something. A browser sends the cookies of a user along,
+## whatever page made it ask, so another site could act in their name (CSRF). What such a page sends is
+## answered with a 403. `GET` and `OPTIONS` always go through, so they must not change anything, but a
+## WebSocket does not. Nothing has to stand in forms for this, as browsers say themselves where a request
+## comes from. Programs that are no browsers do not, and go through.
+##
+## ```swarm
+## #| import http
+## #| fn route(_: Request) Response, do: http.status(404)
+## fn main(), do: http.serve(8080, http.same_origin(route))
+## ```
+pub fn same_origin(route: fn(Request) Response) fn(Request) Response, do: same_origin(route, [])
+
+## The same, and pages of these origins can do it too: `["https://admin.example.com"]`.
+pub fn same_origin(route: fn(Request) Response, trusted: List[String]) fn(Request) Response do
+  request -> if is_ours(request, trusted) do route(request) else status(403) end
+end
+
+fn is_ours(request: Request, trusted: List[String]) Bool do
+  header = name -> maps.get(request.headers, name)
+  is_socket = options.unwrap_or(header("upgrade"), "") |> strings.lower |> strings.contains("websocket")
+  is_harmless = lists.contains(["GET", "HEAD", "OPTIONS"], request.method) and not is_socket
+  match (header("sec-fetch-site"), header("origin")) do
+    _ when is_harmless -> true
+    (_, Some(origin)) when lists.contains(trusted, origin) -> true
+    (Some(site), _) -> site == "same-origin" or site == "none"
+    # An older browser. The name of the host has to do.
+    (None, Some(origin)) -> lists.last(strings.split(origin, "://")) == header("host")
+    (None, None) -> true
+  end
+end
+
+## Who asks, for counting: the address without its port. With IPv6 it is the first half, as every home has
+## all addresses that begin so. Behind a proxy that is the proxy, so `http.behind_proxy` comes first.
+pub fn visitor(request: Request) String, do: visitor_of(request.peer)
+
+## The same route behind a proxy, like Caddy or nginx: `peer` is whoever asked that, as it says in the last
+## part of `x-forwarded-for`. Only for programs that nobody can reach without the proxy, as everybody else can
+## write anything there.
+pub fn behind_proxy(route: fn(Request) Response) fn(Request) Response do
+  request -> match maps.get(request.headers, "x-forwarded-for") do
+    Some(all) -> route(request with (peer: strings.split(all, ",") |> lists.last |> options.unwrap_or("") |> strings.trim))
+    None -> route(request)
+  end
+end
+
+## Counts who does something too often. `most` times are fine at once, and after that one more whenever its
+## share of `each` milliseconds is over: with `Limiter(10, 60_000)` every six seconds. So nobody gets more than
+## twice `most` in any such time.
+##
+## ```swarm
+## registry limiters: Limiter
+##
+## supervisor App do
+##   restart one
+##   child Limiter(10, 60_000) as limiters("log in")
+## end
+##
+## fn log_in(request: Request) Response do
+##   match call Take(http.visitor(request)) on limiters("log in") do
+##     Ok(_) -> http.text("welcome")
+##     Err(wait) -> http.too_many(wait)
+##   end
+## end
+## ```
+##
+## A key is any text: an address, a user, a token. It remembers 100,000 of them, about 20 MB. If more come within
+## that time, those that were here first are forgotten.
+pub server Limiter(most: Int, each: Int) do
+  # When each key is even again, for those of this while and those of the one before. Whoever is in neither was
+  # not here for so long that nothing of it counts any more. They are no struct, as a map in one is copied.
+  state now: Map[String, Int] = {}
+  state before: Map[String, Int] = {}
+  state since: Int = time.ticks()
+
+  on Start() do
+    if most < 1 or each < 1 do
+      panic("a `Limiter` allows something at least once, in at least a millisecond, and not #{most} times in #{each}")
+    end
+  end
+
+  ## Whether one more is fine for this key, which counts then. The `Err` says in how many milliseconds it is.
+  on Take(key: String) Result[Void, Int] do
+    ticks = time.ticks()
+    key = short(key)
+    is_over = ticks - since >= each or maps.length(now) >= MOST_SEEN
+    # In parts of a millisecond, `most` of them, so nothing is rounded.
+    moment = ticks * most
+    found = match maps.get(now, key) do
+      None -> maps.get(before, key)
+      found -> found
+    end
+    debt = math.max(options.unwrap_or(found, moment), moment) + each
+    too_much = debt - moment - each * most
+    if too_much > 0 and is_over do
+      reply Err(waits(too_much, most)) with (before: now, now: {}, since: ticks)
+    elsif too_much > 0 do
+      return Err(waits(too_much, most))
+    elsif is_over do
+      reply Ok() with (before: now, now: {key: debt}, since: ticks)
+    else
+      reply Ok() with (now: maps.put(now, key, debt))
+    end
+  end
+end
+
+MOST_SEEN = 50_000
+
+fn waits(parts: Int, most: Int) Int, do: (parts + most - 1) / most
+
+# Nobody fills the memory with keys that never end.
+fn short(key: String) String do
+  if strings.length(key) > 64 do crypto_sum(strings.bytes(key)) else key end
+end
+
+## The same route, for so many requests as the limiter allows for each key. Whoever asks more often gets a 429,
+## which says when to come back:
+##
+## ```swarm
+## #| import http
+## #| fn route(_: Request) Response, do: http.status(404)
+## #| registry limiters: Limiter
+## supervisor App do
+##   restart one
+##   child Limiter(300, 60_000) as limiters("all")
+##   child HttpServer(8080, route |> http.limit(limiters("all"), http.visitor))
+## end
+## ```
+pub fn limit(route: fn(Request) Response, limiter: Address[Limiter], key: fn(Request) String) fn(Request) Response do
+  request -> match call Take(key(request)) on limiter do
+    Ok(_) -> route(request)
+    Err(wait) -> too_many(wait)
+  end
+end
+
+## The answer for whoever asks too often, and can come back in so many milliseconds.
+pub fn too_many(milliseconds: Int) Response do
+  status(429) with (headers: [("retry-after", "#{(milliseconds + 999) / 1000}")])
+end
+
 ## Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the
 ## server that gets them. A browser lets every page in the world connect, cookies
 ## included: where that matters, look at `origin` in the headers of the request first.
@@ -846,6 +1050,8 @@ extern fn write(handle: Int, response: Response)
 extern fn pack(accepts: String, response: Response) (Response, Bool)
 extern fn pack_more(known: Bytes, pieces: List[Bytes], is_last: Bool) (Bytes, Bytes)
 extern fn tag_of(data: Bytes) String
+extern fn visitor_of(peer: String) String
+extern fn crypto_sum(data: Bytes) String
 extern fn cut_out(data: Bytes, from: Int, to: Int) Bytes
 extern fn look_at(path: String) Result[Option[(Int, String)], String]
 extern fn cut(who: Address)

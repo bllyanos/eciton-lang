@@ -528,6 +528,17 @@ pub fn can_have_body(status: u16) -> bool {
 /// What is shorter goes out as it is: it fits into one packet anyway.
 const WORTH_PACKING: usize = 1024;
 
+/// Who is on the other side, without a port. Of an IPv6 address only what belongs to one place.
+pub fn visitor_of(peer: &str) -> String {
+    use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+    let ip = peer.parse::<SocketAddr>().map(|a| a.ip()).or_else(|_| peer.trim_matches(['[', ']']).parse::<IpAddr>());
+    match ip.map(|ip| ip.to_canonical()) {
+        Ok(IpAddr::V6(ip)) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).to_string(),
+        Ok(ip) => ip.to_string(),
+        Err(_) => peer.into(),
+    }
+}
+
 /// Whether an answer gets smaller if it is packed, and nobody says that it should stay as it is. A
 /// body that is made piece by piece has only a size, if that is known.
 pub fn can_be_packed(status: u16, headers: &[(&str, &str)], body: Result<&[u8], Option<u64>>) -> bool {
@@ -823,6 +834,14 @@ mod tests {
         assert!(!can_be_packed(206, &[("content-type", "text/html")], Err(None)));
         for all in ["gzip", "br, GZIP;q=0.5, *;q=0", "*", "deflate , gzip ; q=1.000"] { assert!(accepts_gzip(all), "{all}") }
         for all in ["", "br", "gzip;q=0", "gzip;q=0.000, *", "x-gzip", "identity", "gzip;q=x"] { assert!(!accepts_gzip(all), "{all}") }
+    }
+
+    #[test]
+    fn knows_who_is_the_same() {
+        for (peer, who) in [
+            ("1.2.3.4:50", "1.2.3.4"), ("1.2.3.4", "1.2.3.4"), ("[2001:db8:1:2:3:4:5:6]:80", "2001:db8:1:2::"), ("2001:db8:1:2:ffff::", "2001:db8:1:2::"),
+            ("[::1]", "::"), ("::ffff:1.2.3.4", "1.2.3.4"), ("unknown", "unknown"), ("", ""),
+        ] { assert_eq!(visitor_of(peer), who) }
     }
 
     #[test]

@@ -1101,6 +1101,8 @@ library! {
         0
     }
     "http_tag_of" (data, _, _, _, _) { text::make(&tag_of(data)) }
+    "http_visitor_of" (peer, _, _, _, _) { text::make(&http::visitor_of(text::str(peer))) }
+    "http_crypto_sum" (data, _, _, _, _) { text::make(&bytes::hex(&crypto::sha256(bytes::data(data)))) }
     "http_cut_out" (data, from, to, _, _) { bytes::slice(data, from, to) }
     "http_look_at" (path, _, _, r, _) {
         let path = text::str(path);

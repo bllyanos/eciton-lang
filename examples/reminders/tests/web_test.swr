@@ -14,7 +14,8 @@ import strings
 import time
 
 fn ask(site: Site, method: String, path: List[String], cookie: String, body: String) Response do
-  web.route(http.Request(method:, path:, query: {}, headers: {"cookie": cookie}, body: http.Here(strings.bytes(body)), peer: "test"), site)
+  route = web.routes(site)
+  route(http.Request(method:, path:, query: {}, headers: {"cookie": cookie}, body: http.Here(strings.bytes(body)), peer: "test"))
 end
 
 fn look(site: Site, cookie: String) String, do: results.unwrap(strings.from_bytes(ask(site, "GET", [], cookie, "").body))
@@ -61,6 +62,14 @@ test "nobody can try passwords for long" do
     assert.equal(ask(site, "POST", ["login"], "", "email=ada%40example.com&password=x").status, 401)
   end
   assert.equal(ask(site, "POST", ["login"], "", "email=ada%40example.com&password=x").status, 429)
+end
+
+test "no other site can act for a user" do
+  site = new_site()
+  headers = {"cookie": sign_up(site, "ada"), "sec-fetch-site": "cross-site"}
+  route = web.routes(site)
+  request = http.Request(method: "POST", path: ["logout"], query: {}, headers:, peer: "test")
+  assert.equal(route(request).status, 403)
 end
 
 test "everybody only has their own reminders" do

@@ -16,6 +16,7 @@
 - [Projects and tests](guide/projects.md)
 - [Files and the command line](guide/command-line.md)
 - [Web servers](guide/web.md)
+- [Web applications](guide/web-apps.md)
 - [Other servers and TCP](guide/network.md)
 - [JSON, YAML and rules](guide/data.md)
 - [Databases and jobs](guide/storage.md)

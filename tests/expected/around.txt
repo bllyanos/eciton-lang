@@ -1,0 +1,39 @@
+no page: 200 GET [("vary", "origin")]
+a page: 200 PUT [("access-control-allow-origin", "https://app.example.com"), ("access-control-allow-credentials", "true"), ("access-control-expose-headers", "x-total"), ("vary", "origin")]
+may it: 204 No Content [("access-control-allow-origin", "https://app.example.com"), ("access-control-allow-credentials", "true"), ("access-control-expose-headers", "x-total"), ("vary", "origin"), ("access-control-allow-methods", "GET, HEAD, POST, PUT, PATCH, DELETE"), ("access-control-allow-headers", "content-type, x-key"), ("access-control-max-age", "600")]
+another page: 200 PUT [("vary", "origin")]
+may that: 204 No Content [("vary", "origin")]
+not asked: 200 OPTIONS [("access-control-allow-origin", "https://app.example.com"), ("access-control-allow-credentials", "true"), ("access-control-expose-headers", "x-total"), ("vary", "origin")]
+all of them: 204 No Content [("access-control-allow-origin", "https://app.example.com"), ("vary", "origin"), ("access-control-allow-methods", "GET"), ("access-control-allow-headers", "content-type"), ("access-control-max-age", "5")]
+GET {"sec-fetch-site": "cross-site"} 200
+POST {"sec-fetch-site": "same-origin", "origin": "https://example.com"} 200
+POST {"sec-fetch-site": "none"} 200
+POST {"sec-fetch-site": "cross-site", "origin": "https://evil.org"} 403
+POST {"sec-fetch-site": "same-site", "origin": "https://other.example.com"} 403
+POST {"sec-fetch-site": "same-site", "origin": "https://admin.example.com"} 200
+DELETE {"origin": "https://example.com:8443", "host": "example.com:8443"} 200
+DELETE {"origin": "https://example.com.evil.org", "host": "example.com"} 403
+DELETE {"origin": "null", "host": "example.com"} 403
+DELETE {"host": "example.com"} 200
+GET {"upgrade": "WebSocket", "origin": "https://evil.org", "host": "example.com"} 403
+GET {"upgrade": "WebSocket", "origin": "https://example.com", "host": "example.com"} 200
+[200, 200, 200, 429, 429] 2.2.2.2
+true
+[200, 200, 200, 429] 200
+true
+[Ok(), Ok(), Ok(), Ok(), Ok()]
+Ok()
+Ok(None) Ok(None)
+session true Some(2592000000) true false
+Ok(Some(Person { name: "Ada", visits: 0 }))
+Ok(Some(Person { name: "Ada", visits: 1 })) Ok(Some(Person { name: "Ada", visits: 1 }))
+Ok(None)
+false Ok(None) Ok(Some(Person { name: "Ada", visits: 0 }))
+ Some(0) Ok(None)
+1 false Ok(None)
+Ok(None) Ok(Some(Person { name: "Cleo", visits: 0 }))
+Ok(None)
+Ok()
+--- errors
+main crashed: with cookies, `http.Cors` has to name its origins: a `*` would let every page act as whoever looks at it
+  at around.swr:127

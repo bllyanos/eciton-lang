@@ -39,6 +39,24 @@ end
 It works for an `Option` too, where it leaves with `None`. After a step of `|>` it is about the whole
 step: `x |> f(y)?` is `f(x, y)?`.
 
+## Working on what is inside
+
+`map` applies a function to the value if there is one, and `then` one that can fail itself. Both are in
+`options` and in `results`:
+
+```swarm
+fn half(n: Int) Option[Int], do: if n % 2 == 0 do Some(n / 2) else None end
+
+fn main() do
+  io.print(strings.parse_int("8") |> options.map(n -> n + 1))      # => Some(9)
+  io.print(strings.parse_int("8") |> options.then(half))           # => Some(4)
+  io.print(strings.parse_int("x") |> options.then(half))           # => None
+end
+```
+
+`options.all` and `results.all` turn a list of them into one with a list. `options.ok_or` makes a `Result` of an
+`Option`, and `results.ok` the other way round.
+
 ## Your own errors
 
 An error that is a type says exactly what can go wrong. `results.map_err` and `options.ok_or` turn

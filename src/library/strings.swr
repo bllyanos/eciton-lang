@@ -153,6 +153,14 @@ pub extern fn parse_int(text: String) Option[Int]
 ## ```
 pub extern fn parse_float(text: String) Option[Float]
 
+## The exact number a text spells, like `3` or `-0.50`, if it does. `Decimal(text)` is for texts of the
+## program itself, and crashes if they are none.
+##
+## ```swarm
+## strings.parse_decimal("0.10")  # => Some(0.10)
+## ```
+pub extern fn parse_decimal(text: String) Option[Decimal]
+
 ## The characters of a text as a list.
 ##
 ## ```swarm

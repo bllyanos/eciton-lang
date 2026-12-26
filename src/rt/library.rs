@@ -649,6 +649,7 @@ library! {
         let is_like_one = s.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-')) && s.split(['e', 'E', '.']).all(|part| part.ends_with(|c: char| c.is_ascii_digit()));
         option(s.parse().ok().filter(|x: &f64| is_like_one && x.is_finite()).map(of_float), r)
     }
+    "parse_decimal" (s, _, _, r, _) { option(Decimal::parse(text::str(s).trim_matches(blank)).map(|d| d.write()), r) }
     "abs" (v, _, _, _, t) {
         let t = t as usize;
         match ty(t).form {

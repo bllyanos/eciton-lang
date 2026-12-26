@@ -3,6 +3,8 @@
 import io
 import lists
 import maps
+import options
+import results
 import strings
 import time
 
@@ -23,7 +25,16 @@ fn texts() do
   io.inspect([strings.lines("a\r\n\nb"), strings.lines("a\n"), strings.lines("")])
   io.inspect(["3", " -0.5 ", "+1e3", "2.5E-1", "0"] |> lists.map(strings.parse_float))
   io.inspect(["", ".5", "5.", "1e", "e5", "inf", "nan", "-", "1,5", "0x1", "1_000", "1e999", "- 1"] |> lists.filter_map(strings.parse_float))
+  io.inspect(["0.10", " -7 ", "1e3", "x", "", "123456789012345678901234567890.5"] |> lists.map(strings.parse_decimal))
   io.inspect(["9223372036854775807", "9223372036854775808", "-9223372036854775808", "+7", "1.0", "", "+"] |> lists.map(strings.parse_int))
+end
+
+fn maybe() do
+  half = n -> if n % 2 == 0 do Some(n / 2) else None end
+  io.inspect([Some(8), Some(7), None] |> lists.map(o -> (options.map(o, n -> n + 1), options.then(o, half))))
+  io.inspect((options.all([Some(1), Some(2)]), options.all([Some(1), None])))
+  positive = n -> if n > 0 do Ok(n) else Err("not positive") end
+  io.inspect([Ok(1), Ok(-1), Err("no")] |> lists.map(r -> (results.map(r, n -> n * 2), results.then(r, positive), results.ok(r))))
 end
 
 fn in_lists() do
@@ -101,6 +112,7 @@ end
 
 fn main() do
   texts()
+  maybe()
   in_lists()
   in_maps()
   apart()

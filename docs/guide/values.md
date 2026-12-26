@@ -41,6 +41,7 @@ strings.slice("teapot", 0, 3)      # => "tea"
 strings.find("teapot", "pot")      # => Some(3)
 strings.pad_start("7", 3, "0")     # => "007"
 strings.parse_float("2.5")         # => Some(2.5)
+strings.parse_decimal("0.10")      # => Some(0.10)
 ```
 
 Positions count characters from 0, and a character is a code point of Unicode. What people see as one can

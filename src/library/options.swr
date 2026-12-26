@@ -36,3 +36,35 @@ pub fn unwrap_or(None, other), do: other
 pub fn ok_or[A, B](option: Option[A], error: B) Result[A, B]
 pub fn ok_or(Some(value), _), do: Ok(value)
 pub fn ok_or(None, error), do: Err(error)
+
+## Applies a function to the value, if there is one.
+##
+## ```swarm
+## Some(3) |> options.map(n -> n * 2)  # => Some(6)
+## ```
+pub fn map[A, B](option: Option[A], f: fn(A) B) Option[B]
+pub fn map(Some(value), f), do: Some(f(value))
+pub fn map(None, _), do: None
+
+## The same with a function that may find nothing itself.
+##
+## ```swarm
+## Some("3") |> options.then(strings.parse_int)  # => Some(3)
+## ```
+pub fn then[A, B](option: Option[A], f: fn(A) Option[B]) Option[B]
+pub fn then(Some(value), f), do: f(value)
+pub fn then(None, _), do: None
+
+## All values if none is missing, or else `None`.
+##
+## ```swarm
+## ["1", "2"] |> lists.map(strings.parse_int) |> options.all  # => Some([1, 2])
+## ```
+pub fn all[A](list: List[Option[A]]) Option[List[A]], do: gather(list, 0, [])
+
+fn gather[A](list: List[Option[A]], at: Int, found: List[A]) Option[List[A]] do
+  match lists.get(list, at) do
+    Some(one) -> gather(list, at + 1, lists.append(found, one?))
+    None -> Some(found)
+  end
+end

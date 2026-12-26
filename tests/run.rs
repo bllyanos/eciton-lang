@@ -1177,9 +1177,10 @@ end
     let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    // Without the file of swarm itself, which the system can drop whenever it likes.
     let held = || {
         let all = std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
-        let kb = all.lines().find_map(|l| l.strip_prefix("VmRSS:")).unwrap();
+        let kb = all.lines().find_map(|l| l.strip_prefix("RssAnon:")).unwrap();
         kb.trim().trim_end_matches(" kB").parse::<usize>().unwrap() / 1024
     };
     let most = held();
@@ -1188,7 +1189,7 @@ end
     child.kill().unwrap();
     child.wait().unwrap();
     std::fs::remove_file(file).unwrap();
-    assert!(!line.is_empty() && most > 30 && left < 20, "{line} {most} MB, and then {left} MB");
+    assert!(!line.is_empty() && most > 30 && left < 15, "{line} {most} MB, and then {left} MB");
 }
 
 /// Asked to end, a program answers what it has begun, finishes the job it is at, and says goodbye.

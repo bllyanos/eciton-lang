@@ -22,6 +22,9 @@ const MARK: &str = ".swarm-docs";
 const STYLE: &str = include_str!("style.css");
 const SCRIPT: &str = include_str!("script.js");
 
+/// The page in front of all others. It has the whole width, and `home.css` and `home.js` beside it.
+const FRONT: &str = "docs/home.md";
+
 struct Page {
     path: String, // without its ending, from the root of the site
     title: String,
@@ -190,6 +193,10 @@ impl Site {
             return;
         };
         self.menu.push(Section { title: String::new(), pages: vec![] });
+        if let Ok(text) = std::fs::read_to_string(self.root.join(FRONT)) {
+            self.menu[0].pages.push(("Home".into(), "index".into()));
+            self.pages.push(Page { path: "index".into(), title: self.name.clone(), text, file: Some(FRONT.into()) });
+        }
         for line in list.lines() {
             if let Some(name) = line.strip_prefix("# ") { self.name = name.trim().into() }
             if let Some(title) = line.strip_prefix("## ") { self.menu.push(Section { title: title.trim().into(), pages: vec![] }) }
@@ -206,9 +213,11 @@ impl Site {
                 Err(why) => self.problems.push(format!("docs/contents.md: cannot read {file}: {why}")),
             }
         }
+        // The name stands in the list that was read after the front page.
+        if let Some(front) = self.pages.iter_mut().find(|p| p.file.as_deref() == Some(FRONT)) { front.title = self.name.clone() }
         let mut forgotten = vec![];
         all_files(&self.root.join("docs"), "docs", ".md", &mut forgotten);
-        for file in forgotten.iter().filter(|f| *f != "docs/contents.md" && !self.pages.iter().any(|p| p.file.as_ref() == Some(f))) {
+        for file in forgotten.iter().filter(|f| *f != "docs/contents.md" && *f != FRONT && !self.pages.iter().any(|p| p.file.as_ref() == Some(f))) {
             self.problems.push(format!("docs/contents.md: {file} is not in there, so nobody finds it"));
         }
     }
@@ -387,6 +396,9 @@ impl Site {
         }
         out.insert("style.css".into(), STYLE.into());
         out.insert("script.js".into(), SCRIPT.into());
+        for file in ["home.css", "home.js"] {
+            if let Ok(text) = std::fs::read_to_string(self.root.join("docs").join(file)) { out.insert(file.into(), text); }
+        }
         out.insert("search.js".into(), format!("window.PAGES = {};\n", Value::from(std::mem::take(&mut self.index))));
         out
     }
@@ -573,7 +585,7 @@ impl Site {
         let menu = format!("<ul>{menu}</ul>");
         let crumb = if crumb.is_empty() { crumb } else { format!("<p class=\"crumb\">{crumb}</p>") };
         let kind = match at {
-            "index" if page.file.as_ref().is_some_and(|f| f.starts_with("docs/")) => "home",
+            _ if page.file.as_deref() == Some(FRONT) => "front",
             _ if at.starts_with("library/") || at.starts_with("modules/") => "names",
             _ if at.starts_with("examples/") => "code",
             _ => "text",
@@ -585,7 +597,9 @@ impl Site {
         let steps = format!("{}{}", step(here.and_then(|h| h.checked_sub(1)), "before"), step(here.map(|h| h + 1), "after"));
         let source = if at.starts_with("examples/") { String::new() } else { format!("<a href=\"{}\">Markdown</a>", to(&format!("{at}.md"))) };
         let title = if page.title == self.name { escape(&self.name) } else { format!("{} · {}", escape(&page.title), escape(&self.name)) };
+        let beside = |file: &str, tag: &str| if kind == "front" && self.root.join("docs").join(file).is_file() { tag.to_string() } else { String::new() };
         include_str!("page.html")
+            .replace("{look}", &beside("home.css", "<link rel=\"stylesheet\" href=\"home.css\">")).replace("{moves}", &beside("home.js", "<script src=\"home.js\" defer></script>"))
             .replace("{title}", &title).replace("{name}", &escape(&self.name)).replace("{root}", &"../".repeat(at.matches('/').count()))
             .replace("{tabs}", &tabs).replace("{crumb}", &crumb).replace("{kind}", kind).replace("{alone}", if own.is_empty() { " alone" } else { "" }).replace("{menu}", &menu).replace("{side}", &side).replace("{steps}", &steps).replace("{source}", &source)
             .replace("{version}", env!("CARGO_PKG_VERSION")).replace("{body}", body)

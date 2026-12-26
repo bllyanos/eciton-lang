@@ -1,11 +1,10 @@
 # swarm
 
-- [Introduction](index.md)
-
 ## Guide
 
 ### First steps
 
+- [Introduction](guide/index.md)
 - [Getting started](guide/start.md)
 - [Values](guide/values.md)
 - [Functions](guide/functions.md)

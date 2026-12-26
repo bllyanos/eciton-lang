@@ -7,7 +7,7 @@
   --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --paper: #151816; --raised: #1c211e; --line: #2c342e; --ink: #e4e9e4; --soft: #a8b3aa; --faint: #87928a; --accent: #9cc7a4; --brand: #64906c; --wash: #243028; --wrong: #ee9a88; --keyword: #cfa6dd; --type: #8accd9; --text: #e0ba7e; --number: #eba794; --function: #a6c5f0; } }
-:root[data-theme="dark"] { color-scheme: dark; --paper: #151816; --raised: #1c211e; --line: #2c342e; --ink: #e4e9e4; --soft: #a8b3aa; --faint: #87928a; --accent: #9cc7a4; --brand: #64906c; --wash: #243028; --wrong: #ee9a88; --keyword: #cfa6dd; --type: #8accd9; --text: #e0ba7e; --number: #eba794; --function: #a6c5f0; }
+:root[data-theme="dark"], .night { color-scheme: dark; --paper: #151816; --raised: #1c211e; --line: #2c342e; --ink: #e4e9e4; --soft: #a8b3aa; --faint: #87928a; --accent: #9cc7a4; --brand: #64906c; --wash: #243028; --wrong: #ee9a88; --keyword: #cfa6dd; --type: #8accd9; --text: #e0ba7e; --number: #eba794; --function: #a6c5f0; }
 
 * { box-sizing: border-box; }
 html { scroll-padding-top: 5rem; -webkit-text-size-adjust: 100%; }
@@ -17,6 +17,8 @@ a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
 .skip { position: absolute; left: -99rem; }
 .skip:focus { left: 1rem; top: 1rem; z-index: 9; background: var(--paper); padding: .5rem; }
+
+.night { background: var(--paper); color: var(--ink); }
 
 /* ---- the top */
 header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.5rem; height: 4rem; padding: 0 max(1.5rem, (100vw - 84rem) / 2 + 1.5rem); background: var(--paper); border-bottom: 1px solid var(--line); }
@@ -116,21 +118,12 @@ pre.signature { margin: .7rem 0 .9rem; padding: .7rem 1rem; background: var(--wa
 .names td:first-child a:hover { text-decoration: underline; }
 :target { scroll-margin-top: 5rem; color: var(--accent); }
 
-/* ---- the first page */
+/* ---- without a menu */
 .alone .columns { grid-template-columns: minmax(0, 46rem); justify-content: center; }
-.alone .menu, .home .parts { display: none; }
-.home .columns { grid-template-columns: minmax(0, 60rem); }
-.home main { padding-top: 4rem; }
-.home h1 { font-size: 3.4rem; letter-spacing: -.035em; margin-bottom: .8rem; }
-.home article > h1 + p { font-size: 1.35rem; line-height: 1.6; max-width: 44rem; margin-bottom: 2rem; }
-.home article > ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem 2.5rem; margin: 2.5rem 0; }
-.home article > ul li { margin: 0; color: var(--soft); }
-.home article > ul strong { display: block; color: var(--ink); font-size: 1.1rem; }
-.home article > h2 + ul { gap: 1rem; margin-top: 1.4rem; }
-.home article > h2 + ul li { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 1.2rem 1.4rem; }
-.home article > h2 + ul li:hover { border-color: var(--brand); background: var(--raised); }
-.home article > h2 + ul strong a { color: var(--accent); text-decoration: none; }
-.home article > h2 + ul strong a::after { content: ""; position: absolute; inset: 0; }
+.alone .menu { display: none; }
+.front .columns { display: block; max-width: none; padding: 0; }
+.front main { padding: 0; }
+.front .parts, .front .steps { display: none; }
 
 footer { margin-top: 5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--faint); font-size: .9rem; }
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; font-size: 1.02rem; }
@@ -148,7 +141,8 @@ footer { margin-top: 5rem; padding-top: 1.5rem; border-top: 1px solid var(--line
   .search { width: auto; flex: 1; margin-left: .5rem; }
   .search kbd { display: none; }
   #open-menu { display: block; font-size: 1.4rem; line-height: 1; }
-  .columns, .home .columns, .alone .columns { display: block; padding: 0 1.1rem; }
+  .columns, .alone .columns { display: block; padding: 0 1.1rem; }
+  .front .columns { padding: 0; }
   .menu, .alone .menu { display: none; position: fixed; inset: 4rem 0 0; z-index: 4; max-height: none; background: var(--paper); padding: 1rem 1.1rem 3rem; }
   .menu .tabs { display: flex; flex-wrap: wrap; gap: .4rem; padding-bottom: 1.2rem; }
   .menu .tabs a { border: 1px solid var(--line); }
@@ -156,10 +150,6 @@ footer { margin-top: 5rem; padding-top: 1.5rem; border-top: 1px solid var(--line
   .menu.open { display: block; }
   h1 { font-size: 1.95rem; }
   h2 { font-size: 1.4rem; margin-top: 2.6rem; }
-  .home h1 { font-size: 2.6rem; }
-  .home main { padding-top: 2rem; }
-  .home article > h1 + p { font-size: 1.15rem; }
-  .home article > ul { grid-template-columns: 1fr; }
   main { padding-top: 1.5rem; }
   pre { padding: .9rem 1rem; }
   .copy { display: none; }

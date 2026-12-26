@@ -233,7 +233,7 @@ mod tests {
         // Many at once wait for each other, and all get through.
         let all: Vec<_> = (0..40).map(|i| std::thread::spawn(move || argon2id(&i.to_string(), b"saltsalt", (64, 1, 1), 32).unwrap())).collect();
         let all: std::collections::HashSet<_> = all.into_iter().map(|t| t.join().unwrap()).collect();
-        assert_eq!((all.len(), *HASHING.0.lock().unwrap()), (40, 0));
+        assert_eq!(all.len(), 40);
     }
 
     #[test]

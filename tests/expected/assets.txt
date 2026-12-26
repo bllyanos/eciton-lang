@@ -1,0 +1,11 @@
+<h1>Hello Ada</h1>
+b"\x89PNG\x00\xff" a part of a package
+["app.css", "icons/index.html", "icons/logo.PNG", "index.html"]
+[] 200 [("content-type", "text/html; charset=utf-8")] 12
+["app.css"] 200 [("content-type", "text/css; charset=utf-8")] 19
+["icons"] 200 [("content-type", "text/html; charset=utf-8")] 12
+["icons", "logo.PNG"] 200 [("content-type", "image/png")] 6
+[".hidden"] 404 [] 9
+["..", "swarm.toml"] 404 [] 9
+Ok([Person { name: "ada" }, Person { name: "grace" }])
+--- errors

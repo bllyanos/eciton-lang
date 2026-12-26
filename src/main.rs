@@ -97,10 +97,11 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
 fn build(project: &Project, program: check::Program, to: Option<&String>) -> i32 {
     let to = to.cloned().unwrap_or_else(|| own_name(project));
     let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).map(|m| (m.file, m.code)).collect();
+    let assets = program.assets.clone();
     // Some mistakes only show up here, and must not wait for the first start.
     compile::lower(program).unwrap_or_else(|e| fail(e));
     for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as swarm.local.toml says") }
-    let size = bundle::write(project, &files, Path::new(&to)).unwrap_or_else(|e| fail(e));
+    let size = bundle::write(project, &files, &assets, Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0
 }

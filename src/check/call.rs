@@ -16,7 +16,7 @@ fn is_lambda(n: N) -> bool {
     matches!(n.kind, Syntax::Lambda(..))
 }
 
-impl Checker {
+impl Checker<'_> {
     pub fn arg(&mut self, a: Arg, want: Option<Ty>) -> Expr {
         match a { Arg::Node(n) => self.value(n, want), Arg::Done(e) => e }
     }
@@ -112,6 +112,7 @@ impl Checker {
                 args.push(Expr { loc, ty: basic(Head::Text), kind: Kind::Text(self.m.name) });
             }
             let ty = f.ret.fill(&f.type_params, &types);
+            if within.is_library && within.name == "assets" { return self.asset(name, &args[0], ty, loc) }
             if matches!(name, "read" | "parse") && within.is_library && within.name == "args" {
                 self.needs_a_type(loc, ty.now().args[0]);
                 self.has_fields(loc, ty.now().args[0]);

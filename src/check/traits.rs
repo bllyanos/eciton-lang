@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl Checker {
+impl Checker<'_> {
     /// A trait that can be used here goes by its own name, like a type.
     pub fn trait_here(&self, name: &str) -> Option<Ref<Trait>> {
         let own = self.m.traits.borrow().get(name).copied();

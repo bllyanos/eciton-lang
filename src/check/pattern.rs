@@ -3,7 +3,7 @@
 use super::*;
 use crate::syntax::{Number, PatternKind, Unit};
 
-impl Checker {
+impl Checker<'_> {
     /// Checks a pattern against the type of the value, and introduces its names.
     pub fn pattern(&mut self, p: &syntax::Pattern, t: Ty) -> Pattern {
         let loc = p.loc;

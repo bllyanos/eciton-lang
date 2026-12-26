@@ -8,7 +8,7 @@ use super::lower::how_stored;
 use crate::check::{Length, Stored};
 use crate::rt::actors::{self, Entry, Handler, Spec, Super};
 use crate::rt::bytes::Around;
-use crate::rt::heap::{self, Kind, FOREVER};
+use crate::rt::heap::{self, Kind};
 use crate::rt::values::{self, base, shapes, ty, Form};
 use crate::rt::c::{self, What, Way};
 use crate::rt::{bytes, decimal, library, list, text};
@@ -700,7 +700,7 @@ impl Builder<'_, '_, '_> {
                 Val { v: self.int(w), owned: false }
             }
             Op::Bytes(b) => {
-                let w = forever(|| bytes::copy(bytes::make(b), FOREVER));
+                let w = forever(|| bytes::forever(b));
                 Val { v: self.int(w), owned: false }
             }
             Op::Decimal(s) => {

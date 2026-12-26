@@ -444,6 +444,46 @@ fn supervises_servers_of_other_files() {
 }
 
 #[test]
+fn looks_after_assets() {
+    let root = std::env::temp_dir().join(format!("swarm-assets-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["app/src", "app/public/deep", "app/empty", "app/packages/hats/public", "outside"] { std::fs::create_dir_all(root.join(dir)).unwrap() }
+    let put = |file: &str, data: &[u8]| std::fs::write(root.join(file), data).unwrap();
+    put("app/public/a.txt", b"a");
+    put("app/public/deep/b.bin", b"\xff");
+    put("app/public/.hidden", b"x");
+    put("app/empty/.keep", b"");
+    put("outside/secret", b"x");
+    let link = |to: &str, from: &str| std::os::unix::fs::symlink(root.join(to), root.join(from)).unwrap();
+    link("outside/secret", "app/secret");
+    link("app/public/a.txt", "app/same.txt");
+    std::fs::create_dir(root.join("app/loop")).unwrap();
+    link("app/loop", "app/loop/again");
+    let found = |call: &str| {
+        put("app/src/main.swr", format!("import assets\nimport io\nimport lists\nfn main() do\n  _ = [1] |> lists.first\n  io.print({call})\nend\n").as_bytes());
+        let out = check(&Project { root: root.join("app"), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        out.map(|p| p.assets.into_keys().collect::<Vec<_>>()).map_err(|all| all[0].error.message.clone())
+    };
+    // What is used is what a built program gets.
+    assert_eq!(found("assets.folder(\"public\")").unwrap(), ["public/a.txt", "public/deep/b.bin"]);
+    assert_eq!(found("assets.text(\"same.txt\"), assets.bytes(\"public/deep/b.bin\")").unwrap(), ["public/deep/b.bin", "same.txt"]);
+    for (call, why) in [
+        ("text(\"public/c.txt\")", "there is no public/c.txt"), ("text(\"public\")", "public is a folder. `assets.folder` takes all"), ("folder(\"public/a.txt\")", "public/a.txt is a file"),
+        ("text(\"public/deep/b.bin\")", "is no text in UTF-8. `assets.bytes` takes any"), ("text(\"../outside/secret\")", "is no path for `assets`"), ("text(\"/etc/passwd\")", "is no path for `assets`"),
+        ("folder(\".\")", "is no path for `assets`"), ("text(\"\")", "is no path for `assets`"), ("text(\"secret\")", "secret is a link that leads out of the project"), ("folder(\"loop\")", "loop/again is a link to a folder"),
+        ("folder(\"empty\")", "there are no files in the folder empty"), ("text(\"a\" + \"b\")", "needs a path that is written out"),
+    ] {
+        let got = found(&format!("assets.{call}")).unwrap_err();
+        assert!(got.contains(why), "{call}: {got}");
+    }
+    assert!(found("[\"public/a.txt\"] |> lists.map(assets.text)").unwrap_err().contains("needs a path that is written out"));
+    // More than belongs into a program. The file has no blocks, so this takes no room.
+    std::fs::File::create(root.join("app/public/large")).unwrap().set_len(65 << 20).unwrap();
+    assert!(found("assets.folder(\"public\")").unwrap_err().contains("have more than 64 MB"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn asks_for_imports() {
     let root = std::env::temp_dir().join(format!("swarm-imports-{}", std::process::id()));
     std::fs::create_dir_all(root.join("src")).unwrap();

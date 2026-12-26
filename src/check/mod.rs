@@ -1,6 +1,7 @@
 //! Finds out what every name and every expression in a program means, and reports
 //! what cannot be right before the program runs.
 
+mod assets;
 mod body;
 mod builtins;
 mod c;
@@ -16,6 +17,7 @@ mod traits;
 mod tree;
 mod types;
 
+pub use assets::Assets;
 pub use builtins::{builtin, is_library, names as builtin_names};
 pub use marks::{signature, Mark, Thing, HERE};
 pub use module::{library_file, Problem};
@@ -43,6 +45,7 @@ pub struct Project {
     pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
     pub is_part: bool, // main need not have a function `main`
     pub calls_c: Option<Vec<String>>, // the packages that may, if anybody asks
+    pub assets: Option<Assets>, // all there are, instead of those on the disk
     pub folders: OnceCell<BTreeMap<String, PathBuf>>, // see `places`
 }
 
@@ -99,12 +102,15 @@ pub struct Program {
     pub registries: Vec<Ref<Registry>>,
     pub warnings: Vec<Problem>,
     pub shown: HashMap<Str, String>, // files with another name for people
+    pub assets: Assets,
 }
 
 const MOST_ERRORS: usize = 20;
 
 /// Looks at a whole program. What belongs to one function is in b.
-struct Checker {
+struct Checker<'a> {
+    project: &'a Project,
+    assets: Assets, // those that are used
     errors: Vec<Problem>,
     warnings: Vec<Problem>,
     unused: Vec<(Ref<Module>, Problem)>, // names nobody uses
@@ -149,7 +155,7 @@ pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
         return Err(c.errors);
     }
     let shown = c.modules.iter().filter(|m| m.file.starts_with("packages/")).map(|m| (m.file, project.shown(m.file))).collect();
-    Ok(Program { shown, modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings })
+    Ok(Program { shown, assets: c.assets, modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings })
 }
 
 /// Reads and checks a program for an editor.
@@ -168,7 +174,7 @@ pub fn library_modules() -> Vec<Ref<Module>> {
     all
 }
 
-fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
+fn look_at(project: &Project) -> Result<(Checker<'_>, Option<Ref<Func>>), Problem> {
     let mut library = module::library();
     let is_library = module::own_library(project, &mut library)?;
     let mut l = Loader::new(project, library);
@@ -182,6 +188,7 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
     l.order.extend(l.library.iter());
     let first = l.order[0];
     let mut c = Checker {
+        project, assets: Assets::new(),
         errors: vec![], warnings: vec![], unused: vec![], modules: l.order.clone(), registries: vec![], constants: vec![], tests: vec![],
         builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
     };
@@ -241,7 +248,7 @@ fn quoted(name: &str) -> String {
     format!("`{name}`")
 }
 
-impl Checker {
+impl Checker<'_> {
     /// Adds a mistake and gives an expression that fits everywhere, so nothing else is
     /// said about it.
     fn report(&mut self, loc: Loc, message: impl Into<String>) -> Expr {

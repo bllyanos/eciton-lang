@@ -6,7 +6,7 @@ use super::*;
 
 pub const NO_POSITIONS: &str = "a String has no positions in swarm. strings.chars(text) makes a list of its characters";
 
-impl Checker {
+impl Checker<'_> {
     /// Checks an expression or a statement. want is only a hint: it says what a function
     /// without a name gets, and what an empty list holds.
     pub fn expr(&mut self, n: N, want: Option<Ty>) -> Expr {

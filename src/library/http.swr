@@ -379,6 +379,68 @@ end
 ## A response with any bytes, like a picture. `kind` says what they are: `image/png`.
 pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("content-type", kind)], body:)
 
+## A file from a folder in `assets`, or a 404 if there is none. `path` is what stands behind the address
+## of the folder, and a folder in there stands for its `index.html`. Its ending says what kind of file it
+## is. Nothing outside of `files` can be reached.
+##
+## ```swarm
+## PUBLIC = assets.folder("public")
+##
+## fn route(request: Request) Response
+## fn route(Request(method: "GET", path: ["static" | rest], ..)), do: http.asset(PUBLIC, rest)
+## fn route(_), do: http.status(404)
+## #| fn main(), do: io.print(http.asset(PUBLIC, ["app.css"]).headers, http.asset(PUBLIC, ["x"]).status)
+## ```
+##
+## ```output
+## [("content-type", "text/css; charset=utf-8")] 404
+## ```
+pub fn asset(files: Map[String, Bytes], path: List[String]) Response do
+  name = lists.join(path, "/")
+  index = lists.join(path + ["index.html"], "/")
+  match (maps.get(files, name), maps.get(files, index)) do
+    (Some(data), _) -> bytes(data, kind_of(name))
+    (None, Some(data)) -> bytes(data, kind_of(index))
+    _ -> status(404)
+  end
+end
+
+fn kind_of(name: String) String do
+  ending = strings.split(name, ".") |> lists.last |> options.unwrap_or("") |> strings.lower
+  match ending do
+    "avif" -> "image/avif"
+    "css" -> "text/css; charset=utf-8"
+    "csv" -> "text/csv; charset=utf-8"
+    "gif" -> "image/gif"
+    "htm" -> "text/html; charset=utf-8"
+    "html" -> "text/html; charset=utf-8"
+    "ico" -> "image/x-icon"
+    "jpeg" -> "image/jpeg"
+    "jpg" -> "image/jpeg"
+    "js" -> "text/javascript; charset=utf-8"
+    "json" -> "application/json"
+    "map" -> "application/json"
+    "md" -> "text/markdown; charset=utf-8"
+    "mjs" -> "text/javascript; charset=utf-8"
+    "mp3" -> "audio/mpeg"
+    "mp4" -> "video/mp4"
+    "pdf" -> "application/pdf"
+    "png" -> "image/png"
+    "svg" -> "image/svg+xml"
+    "ttf" -> "font/ttf"
+    "txt" -> "text/plain; charset=utf-8"
+    "wasm" -> "application/wasm"
+    "webm" -> "video/webm"
+    "webmanifest" -> "application/manifest+json"
+    "webp" -> "image/webp"
+    "woff" -> "font/woff"
+    "woff2" -> "font/woff2"
+    "xml" -> "application/xml"
+    "zip" -> "application/zip"
+    _ -> "application/octet-stream"
+  end
+end
+
 ## A response with a page for a browser. It goes out as it is, so what people typed has to
 ## go through `http.escape` first.
 pub fn html(body: String) Response do

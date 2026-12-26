@@ -1,0 +1,4 @@
+import assets
+
+# A path starts at the package, and not at whoever uses it.
+pub fn note() String, do: assets.text("note.txt")

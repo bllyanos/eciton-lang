@@ -189,7 +189,7 @@ impl Module {
     }
 }
 
-impl Checker {
+impl Checker<'_> {
     pub fn mark(&self, loc: Loc, name: Str, thing: Thing) {
         if !self.m.file.is_empty() && name != "_" { self.marks.borrow_mut().push(Mark { module: self.m, loc, name, thing }) }
     }

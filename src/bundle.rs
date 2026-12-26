@@ -1,13 +1,13 @@
 //! `swarm build`: a program as a file of its own. It is this program again, with the sources of
-//! the other one behind it, which it compiles when it starts.
+//! the other one behind it, which it compiles when it starts, and the files it has in `assets`.
 
-use crate::check::Project;
+use crate::check::{Assets, Project};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-/// What the file ends with, after the length of the sources.
-const MARK: &[u8; 16] = b"swarm program 1\n";
+/// What the file ends with, after the length of what is behind the program.
+const MARK: &[u8; 16] = b"swarm program 2\n";
 const END: usize = 8 + MARK.len();
 
 /// Where this program itself is. On Linux that also works if somebody has replaced the file.
@@ -22,7 +22,8 @@ fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
     let mut end = [0; END];
     file.seek(SeekFrom::End(-(END as i64)))?;
     file.read_exact(&mut end)?;
-    if &end[8..] != MARK { return Ok(None) }
+    // Those of an older swarm start with the same words, and can be written over.
+    if end[8..22] != MARK[..14] { return Ok(None) }
     let length = u64::from_le_bytes(end[..8].try_into().unwrap());
     let Some(start) = (size - END as u64).checked_sub(length) else { return Ok(None) };
     file.seek(SeekFrom::Start(start))?;
@@ -33,23 +34,25 @@ fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
 
 /// The program that is in this file, if it was made by `swarm build`.
 pub fn inside() -> Option<Project> {
-    let data = behind(&mut own_file().ok()?).ok()??;
-    let mut rest = &data[..];
+    let mut rest: &'static [u8] = behind(&mut own_file().ok()?).ok()??.leak();
     let mut next = || {
         let (length, after) = rest.split_at_checked(8)?;
-        let (text, after) = after.split_at_checked(u64::from_le_bytes(length.try_into().ok()?) as usize)?;
+        let (data, after) = after.split_at_checked(u64::from_le_bytes(length.try_into().ok()?) as usize)?;
         rest = after;
-        String::from_utf8(text.into()).ok()
+        Some(data)
     };
-    let (name, main) = (next()?, next()?);
-    let mut open = std::collections::HashMap::new();
-    while let (Some(file), Some(code)) = (next(), next()) { open.insert(file, code); }
+    let text = |data: &[u8]| String::from_utf8(data.into()).ok();
+    let (name, main) = (text(next()?)?, text(next()?)?);
+    let (mut open, mut assets) = (std::collections::HashMap::new(), Assets::new());
+    // Two lists, with nothing between them.
+    while let Some(file) = next().filter(|f| !f.is_empty()) { open.insert(text(file)?, text(next()?)?); }
+    while let Some(file) = next() { assets.insert(text(file)?, next()?); }
     // Nothing can be in this folder, so no file from outside gets into the program.
-    Some(Project { root: "/dev/null/swarm".into(), name, main: Some(main), open, ..Project::default() })
+    Some(Project { root: "/dev/null/swarm".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() })
 }
 
 /// Writes a program into a file that needs nothing else to run.
-pub fn write(project: &Project, files: &[(&str, &str)], to: &Path) -> Result<u64, String> {
+pub fn write(project: &Project, files: &[(&str, &str)], assets: &Assets, to: &Path) -> Result<u64, String> {
     if let Ok(mut old) = File::open(to) {
         let is_ours = to.is_file() && behind(&mut old).is_ok_and(|b| b.is_some());
         if !is_ours { return Err(format!("{} is there already, and not from `swarm build`. Give another name: swarm build <program> <file>", to.display())) }
@@ -58,10 +61,12 @@ pub fn write(project: &Project, files: &[(&str, &str)], to: &Path) -> Result<u64
     own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read swarm itself: {e}"))?;
     strip(&mut data);
     let start = data.len();
-    let mut put = |text: &str| { data.extend((text.len() as u64).to_le_bytes()); data.extend(text.as_bytes()) };
-    put(&project.name);
-    put(project.main.as_deref().unwrap_or(""));
-    for (file, code) in files { put(file); put(code) }
+    let mut put = |part: &[u8]| { data.extend((part.len() as u64).to_le_bytes()); data.extend(part) };
+    put(project.name.as_bytes());
+    put(project.main.as_deref().unwrap_or("").as_bytes());
+    for (file, code) in files { put(file.as_bytes()); put(code.as_bytes()) }
+    put(b"");
+    for (file, data) in assets { put(file.as_bytes()); put(data) }
     let length = (data.len() - start) as u64;
     data.extend(length.to_le_bytes());
     data.extend(MARK);

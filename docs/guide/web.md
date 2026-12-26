@@ -114,6 +114,31 @@ the same. Without TLS it is for whoever knows that it is there, like a proxy, or
   nothing, or headers that never end, is cut off. An answer that nobody takes for a minute is given up, and
   while 16 MB of answers wait, no other request of that connection begins.
 
+## Files for a browser
+
+`http.asset` answers with a file from a folder that is [part of the
+program](command-line.md#files-inside-of-the-program):
+
+```swarm
+PUBLIC = assets.folder("public")
+
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: ["api" | rest], ..)), do: http.json(rest)
+fn route(Request(method: "GET", path:, ..)), do: http.asset(PUBLIC, path)
+fn route(_), do: http.status(404)
+#| fn main(), do: io.print(http.asset(PUBLIC, []).status, http.asset(PUBLIC, ["docs"]).status, http.asset(PUBLIC, ["no"]).status)
+```
+
+```output
+200 200 404
+```
+
+- The ending of the name says what the browser is told: `text/css` for `app.css`. A folder stands for the
+  `index.html` in it.
+- Only what is in `PUBLIC` can come out, whatever somebody asks for.
+- Browsers ask for them every time, unless you say how long they may keep them, with the header
+  `cache-control`.
+
 ## Large bodies
 
 A body with more than 1 MB is still on its way when the route begins, so the route decides what happens

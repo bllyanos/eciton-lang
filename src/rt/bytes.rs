@@ -30,9 +30,13 @@ pub fn make(data: &[u8]) -> i64 {
     view(text::make_raw(data, data.len()), 0, data.len())
 }
 
+/// Bytes that belong to the program.
+pub fn forever(data: &[u8]) -> i64 { counted(make(data), FOREVER) }
+
 /// A copy that keeps nothing but what it shows. The count is for all its objects.
-pub fn copy(w: i64, count: i64) -> i64 {
-    let new = make(data(w));
+pub fn copy(w: i64, count: i64) -> i64 { counted(make(data(w)), count) }
+
+fn counted(new: i64, count: i64) -> i64 {
     head(new).count = count;
     let holder = word(new, HOLDER);
     if holder != 0 { head(holder).count = count }

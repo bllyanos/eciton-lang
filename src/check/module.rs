@@ -104,6 +104,13 @@ fn new(name: Str, file: Str, code: Str, program: syntax::Program, is_library: bo
     }
 }
 
+/// The folder of the package that a file belongs to. Empty for the project itself.
+pub fn package_of(base: &str) -> String {
+    let parts: Vec<&str> = base.split('/').collect();
+    let deep = (0..).step_by(2).take_while(|i| parts.len() > i + 2 && parts[*i] == "packages").count();
+    parts[..deep * 2].join("/")
+}
+
 impl<'a> Loader<'a> {
     pub fn new(project: &'a Project, library: Vec<Ref<Module>>) -> Self {
         Loader { project, modules: HashMap::new(), path: vec![], library, order: vec![] }
@@ -160,13 +167,6 @@ impl<'a> Loader<'a> {
         self.project.open.keys().any(is_open) || self.project.place(path).exists()
     }
 
-    /// The folder of the package that a file belongs to. Empty for the project itself.
-    pub fn package_of(base: &str) -> String {
-        let parts: Vec<&str> = base.split('/').collect();
-        let deep = (0..).step_by(2).take_while(|i| parts.len() > i + 2 && parts[*i] == "packages").count();
-        parts[..deep * 2].join("/")
-    }
-
     /// Where the modules of a package are: in its `src`, like those of a project, or right in there.
     fn code_in(&self, package: &str) -> String {
         let src = format!("{package}/src");
@@ -175,7 +175,7 @@ impl<'a> Loader<'a> {
 
     /// The package a file belongs to, and where its modules are.
     fn owner(&self, base: &str) -> (String, String) {
-        let package = Self::package_of(base);
+        let package = package_of(base);
         if !package.is_empty() { return (self.code_in(&package), last_part(&package).into()) }
         let in_src = self.project.main.as_ref().is_some_and(|m| m.starts_with("src/")) || base.starts_with("tests/") || self.exists("src");
         (if in_src { "src" } else { "" }.into(), self.project.name.clone())
@@ -192,7 +192,7 @@ impl<'a> Loader<'a> {
 
     /// Finds a package that a file can import: beside its own, or further out.
     fn package(&self, file: &str, name: &str) -> Option<String> {
-        let own = Self::package_of(file);
+        let own = package_of(file);
         let mut at = own.as_str();
         loop {
             let dir = if at.is_empty() { format!("packages/{name}") } else { format!("{at}/packages/{name}") };

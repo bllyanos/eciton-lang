@@ -507,7 +507,9 @@ impl Site {
 
     fn snippet(&mut self, page: &str, code: &str, output: Option<&str>, place: &dyn Fn(usize) -> String, line: usize) -> String {
         let mut s = Snippet::new(code);
-        let (look, wrong) = s.look(&self.home);
+        // The library is the same everywhere, whoever's pages these are.
+        let home = if page.starts_with("library/") { Home::default() } else { self.home.clone() };
+        let (look, wrong) = s.look(&home);
         // Hidden lines count too, when somebody looks for a mistake.
         let lines: Vec<usize> = code.lines().enumerate().filter(|(_, l)| !l.starts_with("#| ") && *l != "#|").map(|(i, _)| i).collect();
         let mut bad = vec![];
@@ -517,7 +519,7 @@ impl Site {
             self.problems.push(format!("{}: {why}", place(at)));
         }
         let print = s.print(output);
-        if wrong.is_empty() && !self.known.contains(&print) && let Some(why) = s.compare(&self.home, output) {
+        if wrong.is_empty() && !self.known.contains(&print) && let Some(why) = s.compare(&home, output) {
             self.problems.push(format!("{}: {why}", place(line)));
             bad.push(why);
         }

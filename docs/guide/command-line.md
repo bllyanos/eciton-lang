@@ -30,6 +30,36 @@ call WriteLine("ready") on log?
 - The file is closed when the actor that opened it ends. `defer cast Close on log` closes it when a
   function ends.
 
+## Files inside of the program
+
+Templates, migrations and pictures belong to a program like its code. The module `assets` takes them in
+when the program is compiled:
+
+```swarm
+PAGE = assets.text("templates/page.html")
+LOGO = assets.bytes("public/logo.png")
+MIGRATIONS = assets.folder("migrations")
+
+fn main() do
+  io.print(PAGE)                   # => <h1>Hello {name}</h1>
+  io.print(bytes.length(LOGO))     # => 4
+  io.print(maps.keys(MIGRATIONS))  # => ["1_users.sql", "2_notes.sql"]
+end
+```
+
+- **It is the same with `swarm run` and in a file from `swarm build`**, which has them inside. Nothing is
+  read from the disk while the program runs, so a change there needs a new start.
+- **A path is written out**, and starts at the folder with the `swarm.toml`. A file that is not there is a
+  mistake before the program runs. In a package it starts at the folder of the package.
+- **Nothing outside of the project gets in**, also not over a link. Files that start with a dot stay out
+  of `assets.folder`.
+- `assets.folder` gives a `Map` from the paths in there to `Bytes`, in the order of their names.
+- Together they can have 64 MB, in up to 10,000 files for each folder. They stay in the memory all the
+  time, so large ones are better read with `files`.
+- Whoever has the program can read them. Passwords and keys belong into the environment.
+
+[`http.asset`](web.md#files-for-a-browser) sends them to a browser.
+
 ## Around a program
 
 ```swarm

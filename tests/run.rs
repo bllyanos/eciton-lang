@@ -53,6 +53,7 @@ programs! {
     user_service "programs/user_service.swr" 0
     crashes "programs/crashes.swr" 0
     project "programs/project" 0
+    assets "programs/assets" 0
     shapes "programs/shapes" 0
     lists "programs/lists.swr" 0
     websocket_client "programs/websocket_client.swr" 0
@@ -603,7 +604,7 @@ fn takes_packages_from_folders() {
     let ran = y.swarm(&["build", ".", "../program"]);
     assert!(ran.code == 0 && ran.err.contains("`loud` in there is the folder ../work/loud"), "{}", ran.err);
     std::fs::rename(y.root.join("work"), y.root.join("away")).unwrap();
-    let out = Command::new(y.root.join("program")).output().unwrap();
+    let out = start_built(&y.root.join("program"), &[], &y.root);
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "greet with loud with extra, greet 0.4 and loud with extra, greet 0.4\n");
     let ran = y.swarm(&["run"]);
     assert!(ran.err.contains("there is no folder ../work/loud, where the package `loud` should be"), "{}", ran.err);
@@ -674,6 +675,17 @@ fn goes_on_when_nobody_reads() {
 }
 
 /// A built program needs neither swarm nor its sources, and takes nothing from where it starts.
+/// Runs a program that was just built. Another test that starts one at the same moment holds the new
+/// file open for a while.
+fn start_built(file: &std::path::Path, args: &[&str], folder: &std::path::Path) -> std::process::Output {
+    loop {
+        match Command::new(file).args(args).current_dir(folder).output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => std::thread::sleep(std::time::Duration::from_millis(5)),
+            out => return out.unwrap(),
+        }
+    }
+}
+
 #[test]
 fn builds_programs() {
     let swarm = || Command::new(env!("CARGO_BIN_EXE_swarm"));
@@ -682,18 +694,15 @@ fn builds_programs() {
     std::fs::create_dir_all(elsewhere.join("src")).unwrap();
     let file = folder.join("project");
     let build = |from: &str| swarm().args(["build", from]).arg(&file).output().unwrap();
-    // Another test that starts a program at the same moment holds the new file open for a while.
-    let run = |args: &[&str]| loop {
-        match Command::new(&file).args(args).current_dir(&elsewhere).output() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => std::thread::sleep(std::time::Duration::from_millis(5)),
-            out => break out.unwrap(),
-        }
-    };
-    let out = build("programs/project");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let wanted = swarm().args(["run", "programs/project"]).output().unwrap();
-    let own = run(&[]);
-    assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
+    let run = |args: &[&str]| start_built(&file, args, &elsewhere);
+    // The second one has files that are no code, and nobody has them where it runs.
+    for from in ["programs/project", "programs/assets"] {
+        let out = build(from);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let wanted = swarm().args(["run", from]).output().unwrap();
+        let own = run(&[]);
+        assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
+    }
 
     // Over an older one, with words that swarm itself would take, and a crash with its place.
     let code = "import io\nimport system\n\nfn main() do\n  io.print(system.args())\n  panic(\"no\")\nend\n";

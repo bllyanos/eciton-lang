@@ -13,9 +13,9 @@ const VARIADIC: &[&str] = &[
 
 const TYPES: &str = "What does is a whole number, Float, F32, Bool, String, Bytes, and a `type` from an `extern`";
 
-impl Checker {
+impl Checker<'_> {
     pub fn declare_c(&mut self, c: &'static syntax::C, loc: Loc) {
-        let package = Loader::package_of(self.m.file);
+        let package = super::module::package_of(self.m.file);
         let package = package.rsplit('/').next().unwrap();
         if let Some(allowed) = &self.calls_c && !package.is_empty() && !allowed.iter().any(|a| a == package) {
             let all: Vec<String> = allowed.iter().map(|a| a.as_str()).chain([package]).map(|a| format!("\"{a}\"")).collect();

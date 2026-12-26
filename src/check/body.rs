@@ -38,7 +38,7 @@ pub enum OfActor {
     State(Ref<State>),
 }
 
-impl Checker {
+impl Checker<'_> {
     pub fn enter(&mut self, f: Ref<Func>) -> Body {
         std::mem::replace(&mut self.b, Body::new(f))
     }

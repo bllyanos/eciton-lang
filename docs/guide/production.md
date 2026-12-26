@@ -9,7 +9,8 @@ the sources. `swarm build <program> <file>` gives it another name.
   0.1 s. So anybody who has the file can also read the sources.
 - It runs on the same system and processor as the swarm that built it.
 - All arguments are for the program. `SWARM_THREADS=2` limits its threads.
-- Other files of a project, like settings, are not in it.
+- Pages, migrations and other files that the program takes with [`assets`](command-line.md#files-inside-of-the-program)
+  are in it too. What it reads with `files`, like settings, is not.
 
 ## When it has to end
 

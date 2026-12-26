@@ -13,7 +13,7 @@ const SECONDS: u32 = 10;
 
 /// How the program ends, and what it prints, also to the error output if that is wanted.
 pub fn apart(project: &Project, with_errors: bool) -> (i32, String) {
-    let data = json!({ "root": project.root, "name": project.name, "main": project.main, "tests": project.tests, "open": project.open });
+    let data = json!({ "root": project.root, "name": project.name, "main": project.main, "tests": project.tests, "open": project.open, "is_nowhere": project.assets.is_some() });
     let done = (|| {
         let mut child = Command::new(std::env::current_exe()?).arg(PIECE).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
         child.stdin.take().unwrap().write_all(data.to_string().as_bytes())?;
@@ -41,6 +41,7 @@ pub fn piece() -> i32 {
         main: data["main"].as_str().map(str::to_string),
         tests: data["tests"].as_array().into_iter().flatten().map(text).collect(),
         open: data["open"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), text(v))).collect(),
+        assets: data["is_nowhere"].as_bool().unwrap_or(false).then(super::snippets::samples),
         ..Project::default()
     };
     let program = match check::check(&project).map_err(|all| all[0].error.message.clone()).and_then(compile::lower) {

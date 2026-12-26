@@ -6,7 +6,7 @@
 //!   So does a block called `output` after it, with all that is printed.
 //! - `# error: message` says that the line does not compile, and why.
 
-use crate::check::{self, Look, Project, UNUSED};
+use crate::check::{self, Assets, Look, Project, UNUSED};
 use crate::syntax::{is_upper, Loc};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -36,6 +36,15 @@ pub struct Snippet {
     gives: Vec<String>,
     fails: Vec<(usize, String)>,
     has_tests: bool,
+}
+
+/// The files that code can have in `assets` if it belongs to no project.
+pub fn samples() -> Assets {
+    let all: [(&str, &[u8]); 7] = [
+        ("templates/page.html", b"<h1>Hello {name}</h1>"), ("migrations/1_users.sql", b"create table users (name text) strict"), ("migrations/2_notes.sql", b"create table notes (body text) strict"),
+        ("public/index.html", b"<h1>Hello</h1>"), ("public/app.css", b"h1 { color: green }"), ("public/logo.png", b"\x89PNG"), ("public/docs/index.html", b"<h1>Docs</h1>"),
+    ];
+    all.into_iter().map(|(name, data)| (name.into(), data)).collect()
 }
 
 /// Where the project is whose names the code can use.
@@ -147,7 +156,7 @@ impl Snippet {
         let file = if self.has_tests { TEST } else { FILE }.to_string();
         let open = HashMap::from([(file.clone(), self.code())]);
         let (main, tests) = if self.has_tests { (None, vec![file]) } else { (Some(file), vec![]) };
-        Project { root, name: home.name.clone(), main, tests, open, ..Project::default() }
+        Project { root, name: home.name.clone(), main, tests, open, assets: nowhere.then(samples), ..Project::default() }
     }
 
     /// Checks the code, adds the imports it needs, and says what is wrong with it.

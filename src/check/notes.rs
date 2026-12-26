@@ -8,7 +8,7 @@ pub const FORMATS: [&str; 3] = ["json", "yaml", "sqlite"];
 
 const NEEDS_NOTE: &str = "`note` needs the name of an annotation, as in `reflection.note(field, json.Name)`";
 
-impl Checker {
+impl Checker<'_> {
     pub fn declare_annotation(&mut self, a: &'static syntax::Annotation, loc: Loc) {
         let m = self.m;
         if m.annotations.borrow().contains_key(a.name) {

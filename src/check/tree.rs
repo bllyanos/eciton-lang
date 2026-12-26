@@ -216,6 +216,7 @@ pub struct Block {
     pub loc: Loc,
     pub ty: Ty,
     pub body: Vec<Expr>, // the last one is the value, if there is one
+    pub points: Vec<Option<usize>>, // their numbers, if `swarm test --coverage` asks for them
 }
 
 pub struct Arm {

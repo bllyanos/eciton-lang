@@ -61,7 +61,7 @@ pub fn whole(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     p
 }
 
-fn find(root: &Path, dir: &str, out: &mut Vec<String>) {
+pub fn find(root: &Path, dir: &str, out: &mut Vec<String>) {
     let mut names: Vec<_> = root.join(dir).read_dir().into_iter().flatten().flatten().collect();
     names.sort_by_key(|e| e.file_name());
     for entry in names {

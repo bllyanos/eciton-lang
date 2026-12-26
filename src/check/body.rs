@@ -119,7 +119,7 @@ impl Checker<'_> {
             self.report(f.loc, format!("`{}` is not exhaustive: {} not covered", f.name, left.join(", ")));
         }
         let ty = if arms.iter().all(|a| a.body.ty.is(Head::Never)) { basic(Head::Never) } else { f.ret };
-        Block { loc, ty, body: vec![Expr { loc, ty: f.ret, kind: Kind::Match(subjects, arms) }] }
+        Block { loc, ty, body: vec![Expr { loc, ty: f.ret, kind: Kind::Match(subjects, arms) }], points: vec![] }
     }
 
     /// Checks one branch in a scope of its own.
@@ -134,6 +134,7 @@ impl Checker<'_> {
         }).collect();
         let when = when.map(|w| self.condition(w));
         let body = self.block(nodes, has_value, want, what);
+        self.is_branch(&body);
         self.close_scope();
         Arm { loc, patterns, when, body }
     }
@@ -149,8 +150,9 @@ impl Checker<'_> {
     /// Checks statements. If it has a value, that is the last one. It has to fit want if
     /// what says whose value it is; else want is a hint.
     pub fn block(&mut self, nodes: &'static [N], has_value: bool, want: Option<Ty>, what: &str) -> Block {
-        let mut b = Block { loc: nodes.first().map_or(Loc::default(), |n| n.loc), ty: basic(Head::Unit), body: vec![] };
+        let mut b = Block { loc: nodes.first().map_or(Loc::default(), |n| n.loc), ty: basic(Head::Unit), body: vec![], points: vec![] };
         for (i, n) in nodes.iter().enumerate() {
+            if self.is_measured() { b.points.push((!is_hidden(n)).then(|| self.point(n.loc))) }
             let mut e;
             if has_value && i == nodes.len() - 1 {
                 e = self.value(n, want);
@@ -171,6 +173,24 @@ impl Checker<'_> {
             }
         }
         b
+    }
+
+    /// Only what belongs to the project itself, and no tests.
+    fn is_measured(&self) -> bool {
+        self.project.measures && !self.m.is_library && !self.m.is_test.get() && !self.m.file.starts_with("packages/")
+    }
+
+    /// The number of what begins here. Some code is looked at more than once.
+    fn point(&mut self, loc: Loc) -> usize {
+        let (file, all) = (self.m.file, &mut self.points);
+        *self.point_at.entry((file, loc)).or_insert_with(|| {
+            all.push(Point { file, loc, is_branch: false });
+            all.len() - 1
+        })
+    }
+
+    fn is_branch(&mut self, b: &Block) {
+        if let Some(p) = b.points.iter().flatten().next() { self.points[*p].is_branch = true }
     }
 
     /// A statement, or an expression nobody uses.
@@ -250,10 +270,13 @@ impl Checker<'_> {
         let cond = Box::new(self.condition(cond));
         let Some(other) = other else {
             let then = self.scoped(then, false, None);
+            self.is_branch(&then);
             return Expr { loc: n.loc, ty: basic(Head::Unit), kind: Kind::If(cond, then, None) };
         };
         let mut then = self.scoped(then, has_value, want);
         let mut other = self.scoped(other, has_value, want);
+        self.is_branch(&then);
+        self.is_branch(&other);
         let ty = self.meet(vec![&mut then, &mut other], has_value, want, n.loc);
         Expr { loc: n.loc, ty, kind: Kind::If(cond, then, Some(other)) }
     }
@@ -338,7 +361,7 @@ impl Checker<'_> {
             let before = self.errors.len();
             let q = self.pattern(p, value.ty);
             if self.errors.len() == before {
-                let arm = Arm { loc, patterns: vec![q.clone()], when: None, body: Block { loc, ty: value.ty, body: vec![] } };
+                let arm = Arm { loc, patterns: vec![q.clone()], when: None, body: Block { loc, ty: value.ty, body: vec![], points: vec![] } };
                 if let Some(row) = self.left_out(&[arm], &[value.ty]).first() {
                     self.report(p.loc, format!("this may not fit, because it could be `{}`. A binding has no other branch", pattern::shown(&row[0])));
                 }
@@ -426,4 +449,9 @@ pub fn widen(e: &mut Expr, want: Ty) {
         let inner = std::mem::replace(e, Expr { loc: e.loc, ty: want, kind: Kind::Nothing });
         *e = widened(inner, want);
     }
+}
+
+/// Whether the parser has put this in, to take a tuple apart. No program can write such a name.
+fn is_hidden(n: N) -> bool {
+    matches!(&n.kind, Syntax::Let(l) if matches!(l.value.kind, Syntax::Name(name) if name.starts_with('(')))
 }

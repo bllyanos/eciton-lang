@@ -1080,6 +1080,11 @@ impl Builder<'_, '_, '_> {
                 self.rt("put_off", &[v]);
                 self.nothing()
             }
+            Op::Note(at) => {
+                let (one, at) = (self.b.ins().iconst(I8, 1), self.int(*at));
+                self.b.ins().store(trusted(), one, at, 0);
+                self.nothing()
+            }
             Op::Stop => {
                 self.rt("stop", &[]);
                 self.b.ins().trap(TrapCode::unwrap_user(1));

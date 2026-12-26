@@ -669,7 +669,7 @@ impl Checker<'_> {
         let e = call(self, args);
         let ret = e.ty;
         let types = params.iter().map(|v| v.ty).chain([ret]).collect();
-        Expr { loc, ty: of(Head::Function, types), kind: Kind::Lambda(params, ret, Block { loc, ty: ret, body: vec![e] }) }
+        Expr { loc, ty: of(Head::Function, types), kind: Kind::Lambda(params, ret, Block { loc, ty: ret, body: vec![e], points: vec![] }) }
     }
 
     /// Finds a shape for a pattern: here, or public in an imported module.

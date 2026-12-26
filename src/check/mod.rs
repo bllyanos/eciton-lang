@@ -27,6 +27,7 @@ pub use talk::{Before, Gift, Heard, Step, Talk};
 pub use tree::*;
 pub use types::*;
 
+use crate::coverage::Point;
 use crate::syntax::{self, Error, Kind as Syntax, Loc, Str, N};
 use crate::watch::{Look as Watched, Seen};
 pub use body::UNUSED;
@@ -51,6 +52,7 @@ pub struct Project {
     pub assets: Option<Assets>, // all there are, instead of those on the disk
     pub folders: OnceCell<BTreeMap<String, PathBuf>>, // see `places`
     pub seen: Option<RefCell<Vec<Seen>>>, // what the compiler looked at, for `--watch`
+    pub measures: bool, // the program notes where it comes by, for `--coverage`
 }
 
 impl Project {
@@ -112,6 +114,7 @@ pub struct Program {
     pub warnings: Vec<Problem>,
     pub shown: HashMap<Str, String>, // files with another name for people
     pub assets: Assets,
+    pub points: Vec<Point>,
 }
 
 const MOST_ERRORS: usize = 20;
@@ -139,6 +142,8 @@ struct Checker<'a> {
     is_note: bool, // inside of an annotation
     missing: RefCell<Vec<Missing>>,
     calls_c: Option<Vec<String>>,
+    points: Vec<Point>,
+    point_at: HashMap<(Str, Loc), usize>,
     m: Ref<Module>, // whose names are in reach
     b: Body,
 }
@@ -167,7 +172,7 @@ pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
         return Err(c.errors);
     }
     let shown = c.modules.iter().filter(|m| m.file.starts_with("packages/")).map(|m| (m.file, project.shown(m.file))).collect();
-    Ok(Program { shown, assets: c.assets, modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings })
+    Ok(Program { shown, assets: c.assets, modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings, points: c.points })
 }
 
 /// Reads and checks a program for an editor.
@@ -267,7 +272,7 @@ impl<'a> Checker<'a> {
         let mut c = Checker {
             project, assets: Assets::new(),
             errors: vec![], warnings: vec![], unused: vec![], work: modules.iter().map(|m| (*m, &m.get().program.body[..])).collect(), line: None, before: 0, modules, registries: vec![], constants: vec![], tests: vec![],
-            builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
+            builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), points: vec![], point_at: HashMap::new(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
         };
         c.builtins = c.read_builtins();
         c.marks.borrow_mut().clear(); // these stand in no file

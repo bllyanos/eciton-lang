@@ -4,6 +4,7 @@
 mod bundle;
 mod check;
 mod compile;
+mod coverage;
 mod docs;
 mod lsp;
 mod names;
@@ -45,7 +46,9 @@ const USAGE: &str = "usage:
 
 run and test also take --watch, which starts them again when a file of the program changes,
 --time and --ir, to see how long it took and what Cranelift is given, and --threads=1 or more.
-Without that one, all cores are used. For run they stand before the file.";
+Without that one, all cores are used. For run they stand before the file.
+test --coverage says how much of each file the tests came to. --coverage=src/users.swr or a folder shows the
+lines that they missed, and --coverage=lcov.info writes that file for other tools.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
 pub const STACK: usize = 512 << 20;
@@ -141,6 +144,7 @@ fn run() -> i32 {
         Some(Ok(n @ 1..=1024)) => n,
         Some(_) => return usage(),
     };
+    let (coverage, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--coverage" || f.starts_with("--coverage=")) && command == "test");
     let has = |flag: &str| flags.iter().any(|f| f == flag);
     let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
@@ -186,6 +190,7 @@ fn run() -> i32 {
     let begin = Instant::now();
     let mut project = find(path, command).unwrap_or_else(|e| fail(e));
     if gate.is_some() { project.seen = Some(Default::default()) }
+    project.measures = !coverage.is_empty();
     release::hand_over(&project.root);
     packages::ensure(&project.root).unwrap_or_else(|e| fail(e));
     let program = check::check(&project);
@@ -204,11 +209,15 @@ fn run() -> i32 {
         return 1;
     }
     if command == "build" { return build(&project, program, args.get(1), system.as_deref()) }
+    let points = program.points.clone();
+    let wanted: Vec<String> = coverage.iter().filter_map(|f| f.strip_prefix("--coverage=")).map(str::to_string).collect();
+    if project.measures { coverage::begin(&project, points.len(), &wanted).unwrap_or_else(|e| fail(e)) }
     let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
     let compiled = begin.elapsed();
     if let Some(gate) = gate { gate.wait() }
     let begin = Instant::now();
     let code = if command == "test" { test(program.tests, threads) } else { start(&project, program, threads) };
+    if project.measures { coverage::report(&project, points, &wanted).unwrap_or_else(|e| fail(e)) }
     if has("--time") {
         eprintln!("compiled in {compiled:.2?}, ran in {:.2?}, used at most {} MB", begin.elapsed(), most_memory() / 1024);
     }

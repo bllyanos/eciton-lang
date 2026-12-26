@@ -120,6 +120,8 @@ pub enum Op {
     SetState(usize, Part),
     SetGlobal(usize, Part),
     Stop,
+    /// Writes a 1 to this place, see `coverage.rs`.
+    Note(i64),
     Break,
     Continue,
     While(Maybe, Part),
@@ -363,7 +365,7 @@ fn each_part(op: &mut Op, f: &mut dyn FnMut(&mut Expr)) {
     });
     match op {
         Op::Int(_) | Op::Text(_) | Op::Bytes(_) | Op::Decimal(_) | Op::Var(..) | Op::State(..) | Op::Global(_) | Op::Own | Op::Function(_)
-        | Op::Registered(_) | Op::Stop | Op::Break | Op::Continue => {}
+        | Op::Registered(_) | Op::Stop | Op::Note(_) | Op::Break | Op::Continue => {}
         Op::Lambda(_, all) | Op::Call(_, all) | Op::Runtime(_, all) | Op::C(_, all) | Op::Block(all) => all.iter_mut().for_each(f),
         Op::CallValue(a, all) | Op::With(a, _, all) => {
             f(a);

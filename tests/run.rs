@@ -2007,6 +2007,99 @@ fn edits_lines_in_a_terminal() {
 }
 
 #[test]
+fn says_what_the_tests_came_to() {
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-coverage", std::process::id())) };
+    y.put("app/swarm.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("greet/swarm.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.swr", "pub fn name() String, do: \"dear\"\n\npub fn other() Int, do: 1\n");
+    y.put("app/src/main.swr", "import app.sizes\nimport io\n\nfn main() do\n  io.print(sizes.of(3))\nend\n");
+    y.put("app/src/sizes.swr", r#"import greet
+import lists
+
+LIMIT = lists.length([1, 2])
+
+pub fn of(n: Int) String
+pub fn of(0), do: "nothing"
+pub fn of(n) when n > LIMIT do
+  early = if n > 100 do "huge" else "large" end
+  early
+end
+pub fn of(_), do: greet.name()
+
+# With several types it is still one function.
+pub fn first[A](list: List[A]) Option[A] do
+  match list do
+    [one | _] -> Some(one)
+    [] -> None
+  end
+end
+
+pub fn all_of(list: List[Int]) List[Int], do: lists.map(list, n -> n / 0)
+
+fn nobody() Int do
+
+  1
+end
+
+pub fn sums(pairs: List[(Int, Int)]) List[Int], do: pairs |> lists.map((a, b) ->
+  a + b)
+
+pub server Counter do
+  state count: Int = 0
+  on Start, do: next with (count: 1)
+  on Add(n: Int) Int do
+    if n < 0 do
+      panic("é #{nobody()}")
+    end
+    reply count + n with (count: count + n)
+  end
+end
+"#);
+    y.put("app/tests/sizes_test.swr", r#"import app.sizes
+import assert
+
+test "sizes" do
+  assert.equal(sizes.of(0), "nothing")
+  assert.equal(sizes.of(5), "large")
+  assert.equal(sizes.first([1]), Some(1))
+  assert.equal(sizes.first(["a"]), Some("a"))
+  assert.equal(sizes.sums([]), [])
+end
+
+test "ends early" do
+  assert.equal(call Add(2) on (spawn sizes.Counter()), 3)
+  sizes.all_of([1])
+end
+"#);
+    let ran = y.swarm(&["test", "--coverage=src/sizes.swr", "--coverage=lcov.info"]);
+    let shown = ran.out.split_once("1 failed\n").unwrap_or_else(|| panic!("{}{}", ran.out, ran.err)).1;
+    assert_eq!((ran.code, shown), (1, r#"
+src/sizes.swr: no test came to
+   9 |   early = if n > 100 do "huge" else "large" end
+     |                         ^
+     |
+  12 | pub fn of(_), do: greet.name()
+     |
+  18 |     [] -> None
+     |
+  26 |   1
+     |
+  30 |   a + b)
+     |
+  37 |       panic("é #{nobody()}")
+
+what the tests came to
+  src/main.swr     0 %  0 of 1 lines, and no test imports it
+  src/sizes.swr   60 %  9 of 15 lines, 4 of 8 branches
+  together        56 %  9 of 16 lines, 4 of 8 branches
+"#), "{}", ran.err);
+    let lcov = std::fs::read_to_string(y.root.join("app/lcov.info")).unwrap();
+    assert!(lcov.contains("app/src/sizes.swr\nDA:7,1\nDA:9,0\nDA:10,1\n") && lcov.ends_with("BRF:8\nBRH:4\nLF:15\nLH:9\nend_of_record\n"), "{lcov}");
+    let ran = y.swarm(&["test", "--coverage=src/size.swr"]);
+    assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), "there is no src/size.swr in this project. `--coverage=src` shows the lines of all files\n".into()));
+}
+
+#[test]
 fn starts_again_when_a_file_changes() {
     use std::process::{Child, Stdio};
     /// It would go on for ever after a mistake in here.

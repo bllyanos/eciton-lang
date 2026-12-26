@@ -62,6 +62,33 @@ end
 Each test runs in a program of its own, and fails if it crashes. Servers can be started in there like
 anywhere else.
 
+### What they miss
+
+`swarm test --coverage` says how much of each file the tests came to, and `--coverage=src/users.swr`, or a
+folder, shows what they missed:
+
+```
+src/users.swr: no test came to
+  14 |     Err(why) -> log.error("cannot load", {"why": why})
+     |
+  21 |   if age > 17 do "adult" else "child" end
+     |                                ^
+
+what the tests came to
+  src/main.swr     0 %  0 of 4 lines, 0 of 2 branches, and no test imports it
+  src/users.swr   86 %  12 of 14 lines, 5 of 7 branches
+  together        66 %  12 of 18 lines, 5 of 9 branches
+```
+
+- A line counts where a statement begins, and only if the tests came to everything that begins there. The marks
+  show what is missing in one that they came to in part.
+- A branch is one version of a function, one arm of a `match`, or one side of an `if`. An `if` without `else` has
+  only one, so nothing says that its condition was always true. The sides of `and` and `or`, and what leaves
+  at a `?`, do not count for themselves.
+- Files in `src/` that no test imports count too. The tests themselves and packages do not.
+- `--coverage=lcov.info` writes a file that editors and services read. It says whether the tests came to a line,
+  and not how often.
+
 ## Packages
 
 A package is somebody else's project, in a repository of Git:

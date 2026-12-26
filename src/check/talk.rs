@@ -219,7 +219,7 @@ impl Talk {
         c.before += c.constants.len();
         Program {
             shown: c.modules.iter().filter(|m| m.file.starts_with("packages/")).map(|m| (m.file, c.project.shown(m.file))).collect(), assets: Assets::new(),
-            modules: c.modules.clone(), main: None, tests: vec![], constants: std::mem::take(&mut c.constants), registries: c.registries.clone(), warnings: std::mem::take(&mut c.warnings),
+            modules: c.modules.clone(), main: None, tests: vec![], constants: std::mem::take(&mut c.constants), registries: c.registries.clone(), warnings: std::mem::take(&mut c.warnings), points: vec![],
         }
     }
 

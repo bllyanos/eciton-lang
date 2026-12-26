@@ -490,7 +490,8 @@ impl Lowerer {
 
     fn tail_block(&mut self, b: &Block) -> Expr {
         let Some((last, first)) = b.body.split_last() else { return self.block(b) };
-        let mut body = self.all(first);
+        let mut body = self.statements(b, first);
+        body.extend(self.note(b, first.len()));
         body.push(self.tail(last));
         Expr { ty: self.ty(b.ty), line: b.loc.line, op: Op::Block(body) }
     }
@@ -821,7 +822,17 @@ impl Lowerer {
     }
 
     fn block(&mut self, b: &Block) -> Expr {
-        Expr { ty: self.ty(b.ty), line: b.loc.line, op: Op::Block(self.all(&b.body)) }
+        Expr { ty: self.ty(b.ty), line: b.loc.line, op: Op::Block(self.statements(b, &b.body)) }
+    }
+
+    fn statements(&mut self, b: &Block, some: &[check::Expr]) -> Vec<Expr> {
+        if b.points.is_empty() { return self.all(some) }
+        some.iter().enumerate().flat_map(|(i, e)| [self.note(b, i), Some(self.expr(e))]).flatten().collect()
+    }
+
+    /// That the program comes to this statement.
+    fn note(&self, b: &Block, i: usize) -> Option<Expr> {
+        Some(stmt(b.loc.line, Op::Note(crate::coverage::place((*b.points.get(i)?)?))))
     }
 
     fn start(&mut self, s: &Start) -> (usize, Vec<Expr>, Option<Box<Expr>>) {

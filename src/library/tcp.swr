@@ -24,6 +24,12 @@ extern fn write(handle: Int, data: Bytes, owner: Address)
 extern fn with_receipt()
 extern fn tell_end(owner: Address)
 extern fn leave(owner: Address)
+extern fn opener() Address
+extern fn pull_forever(handle: Int) Result[Option[Bytes], String]
+extern fn pull(handle: Int, limit: Int) Result[Option[Bytes], String]
+extern fn push(handle: Int, data: Bytes) Result[Void, String]
+extern fn is_quiet(handle: Int) Bool
+extern fn secure(handle: Int, host: String, certificates: String) Result[Void, String]
 
 ## Takes connections at a port. Each one gets a Socket and a server of the program,
 ## which `start` gives for it. Port 0 is any free one, and `Port()` says which.
@@ -90,6 +96,63 @@ pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Conne
   # It answers as soon as the server of the program is there.
   _ = call Peer on socket
   Ok(socket)
+end
+
+## A connection that is read by asking, like an open file: for protocols where one side asks and
+## the other answers. It closes along with the actor that opened it.
+##
+## ```swarm
+## #| import tcp
+## #| fn work() Result[Void, String] do
+## connection = tcp.open("example.com", 7)?
+## call Write(b"hello") on connection?
+## answer = call Read on connection?      # Some(b"hello"), and None at the end
+## #|   io.print(answer)
+## #|   Ok()
+## #| end
+## ```
+pub server OpenConnection(handle: Handle, owner: Address) do
+  state number: Int = hold(handle.number, owner)
+
+  ## What comes next, in pieces of any size. It waits as long as it takes, so whoever asks says
+  ## how long that may be. `None` is the end.
+  on Read() Result[Option[Bytes], String], do: pull_forever(number)
+
+  ## What comes next, or an `Err` if that is nothing for so many milliseconds.
+  on Read(limit: Int) Result[Option[Bytes], String], do: pull(number, limit)
+
+  ## Sends some bytes. When the reply comes, they are on their way.
+  on Write(data: Bytes) Result[Void, String], do: push(number, data)
+
+  ## Goes on with TLS, for protocols that start without. The other side has to prove with a
+  ## certificate that it is `host`. After an `Err` nothing goes over this connection any more.
+  on Secure(host: String) Result[Void, String], do: secure(number, host, "")
+
+  ## The same, and trusts only the certificates in a file.
+  on Secure(host: String, certificates: String) Result[Void, String], do: secure(number, host, certificates)
+
+  ## Whether the other side is still there, and said nothing that nobody read. So a connection
+  ## can be used again after a while.
+  on IsQuiet() Bool, do: is_quiet(number)
+
+  ## The other side, like `127.0.0.1:50312`.
+  on Peer() String, do: peer(number)
+
+  ## Closes the connection, after everything that was sent before.
+  on Close(), do: stop
+  on Down(_, _), do: stop
+end
+
+## Connects to a port of another machine, or of this one, to read by asking.
+pub fn open(host: String, port: Int) Result[Address[OpenConnection], String] do
+  number = dial(host, port)?
+  Ok(spawn OpenConnection(Handle(number:), opener()))
+end
+
+fn hold(number: Int, owner: Address) Int do
+  own(number)
+  monitor owner
+  number
 end
 
 fn listen(port: Int) Handle do

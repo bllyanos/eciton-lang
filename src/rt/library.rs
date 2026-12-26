@@ -748,6 +748,11 @@ library! {
         let password = text::str(password).to_string();
         text::make(&actors::elsewhere("a hash", move || crypto::hash_password(&password)))
     }
+    "crypto_derive_key" (password, salt, rounds, _, _) {
+        let rounds = or_crash(crypto::rounds(rounds));
+        let (password, salt) = (text::str(password).to_string(), bytes::data(salt).to_vec());
+        bytes::make(&actors::elsewhere("a key", move || crypto::derived(&password, &salt, rounds)))
+    }
     "crypto_is_password" (password, hash, _, _, _) {
         let (password, hash) = (text::str(password).to_string(), text::str(hash).to_string());
         actors::elsewhere("a hash", move || crypto::is_password(&password, &hash)) as i64
@@ -930,6 +935,18 @@ library! {
     "tcp_peer" (fd, _, _, _, _) { text::make(&net::peer(fd as i32)) }
     "tcp_read" (fd, owner, _, r, _) { option(actors::read(fd as i32, owner).map(|s| bytes::make(&s)), r) }
     "tcp_write" (fd, data, owner, _, _) { actors::write(fd as i32, bytes::data(data), owner); 0 }
+    "tcp_opener" (_, _, _, _, _) { own_address() }
+    "tcp_pull_forever" (fd, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        result(actors::pull(fd as i32, actors::FOR_EVER).map(|p| option(p.map(|p| bytes::make(&p)), t)), r)
+    }
+    "tcp_pull" (fd, limit, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        result(actors::pull(fd as i32, limit).map(|p| option(p.map(|p| bytes::make(&p)), t)), r)
+    }
+    "tcp_push" (fd, data, _, r, _) { result(actors::push(fd as i32, bytes::data(data)).map(|()| 0), r) }
+    "tcp_is_quiet" (fd, _, _, _, _) { actors::is_quiet(fd as i32) as i64 }
+    "tcp_secure" (fd, host, file, r, _) { result(actors::secure(fd as i32, text::str(host), text::str(file)).map(|()| 0), r) }
     "tcp_with_receipt" (_, _, _, _, _) { actors::with_receipt(); 0 }
     "tcp_tell_end" (owner, _, _, _, _) { actors::tell_end(owner); 0 }
     "tcp_leave" (owner, _, _, _, _) { actors::leave(owner, "normal".into()) }

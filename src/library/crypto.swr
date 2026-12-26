@@ -32,6 +32,11 @@ pub extern fn hash_password(password: String) String
 ## Whether a password is the one that `hash_password` made this text of.
 pub extern fn is_password(password: String, hash: String) Bool
 
+## A key made of a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and
+## rounds. Other systems ask for it in their protocols. To store passwords there is
+## `hash_password`.
+pub extern fn derive_key(password: String, salt: Bytes, rounds: Int) Bytes
+
 ## A text that nobody can guess, for sessions, links and API keys. It can stand in an address.
 pub extern fn token() String
 

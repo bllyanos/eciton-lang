@@ -1,0 +1,76 @@
+# A connection that is read by asking, to a server that answers each line.
+
+import bytes
+import io
+import lists
+import results
+import strings
+import tcp
+import time
+
+registry listeners: Listener
+
+server Shop(socket: Address[Socket]) do
+  on Received(data: Bytes)
+  on Received(b"slow") do
+    cast Send(b"one ") on socket
+    cast Later on self after 50
+  end
+  on Received(b"much"), do: cast Send(strings.bytes(lists.join(lists.map(1..200_000, _ -> "x"), ""))) on socket
+  on Received(b"bye") do
+    cast Send(b"see you") on socket
+    cast Close on socket
+  end
+  on Received(b"twice") do
+    cast Send(b"now ") on socket
+    cast Later on self after 30
+  end
+  on Received(data), do: cast Send(b"got " + data) on socket
+
+  on Later(), do: cast Send(b"later") on socket
+end
+
+fn ask(shop: Address[OpenConnection], what: Bytes) Result[Option[Bytes], String] do
+  call Write(what) on shop?
+  call Read(2_000) on shop
+end
+
+fn read_all(shop: Address[OpenConnection], left: Int) Result[Int, String] do
+  if left <= 0 do
+    return Ok(left)
+  end
+  match call Read on shop? do
+    Some(data) -> read_all(shop, left - bytes.length(data))
+    None -> Err("the end came early")
+  end
+end
+
+fn work(port: Int) Result[Void, String] do
+  shop = tcp.open("localhost", port)?
+  io.inspect(ask(shop, b"tea")?)
+  io.inspect((ask(shop, b"slow")?, call Read on shop?))
+  io.print(call Read(20) on shop, call IsQuiet on shop)
+  call Write(b"much") on shop?
+  io.print(read_all(shop, 200_000)?)
+
+  # What comes unasked is not lost.
+  io.inspect(ask(shop, b"twice")?)
+  time.sleep(60)
+  io.print(call IsQuiet on shop)
+  io.inspect((call Read on shop?, call IsQuiet on shop))
+
+  io.inspect((ask(shop, b"bye")?, call Read on shop?, call Read on shop?))
+  io.print(call IsQuiet on shop)
+
+  other = tcp.open("localhost", port)?
+  io.print(call Secure("localhost") on other within 15_000)
+  io.print(results.is_ok(call Write(b"secret") on other))
+  cast Close on other
+  tcp.open("localhost", 1)?
+  Ok()
+end
+
+fn main() do
+  spawn Listener(0, socket -> spawn Shop(socket)) as listeners("shop")
+  io.print(work(call Port on listeners("shop")))
+end

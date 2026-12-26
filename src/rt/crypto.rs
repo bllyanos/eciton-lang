@@ -37,7 +37,12 @@ fn from_plain64(s: &str) -> Option<Vec<u8>> {
     bytes::from_base64(&format!("{s}{}", "=".repeat((4 - s.len() % 4) % 4)))
 }
 
-fn derived(password: &str, salt: &[u8], rounds: NonZeroU32) -> [u8; 32] {
+/// How often a password goes through the hash, if that is a number that makes sense.
+pub fn rounds(n: i64) -> Result<NonZeroU32, String> {
+    u32::try_from(n).ok().and_then(NonZeroU32::new).filter(|r| r.get() <= MOST_ROUNDS).ok_or(format!("a key takes 1 to {MOST_ROUNDS} rounds, and not {n}"))
+}
+
+pub fn derived(password: &str, salt: &[u8], rounds: NonZeroU32) -> [u8; 32] {
     let mut out = [0; 32];
     pbkdf2::derive(pbkdf2::PBKDF2_HMAC_SHA256, rounds, salt, password.as_bytes(), &mut out);
     out

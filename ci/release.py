@@ -48,7 +48,9 @@ change('CHANGELOG.md', r'^## Unreleased\n', f'## Unreleased\n\n## {version} - {d
 if is_try: sys.exit()
 
 git('add', '--', *FILES)
-git('commit', '-m', f'swarm {version}')
+# What else the message has to say, if anything.
+note = os.environ.get('RELEASE_NOTE', '')
+git('commit', '-m', f'swarm {version}', *(['-m', note] if note else []))
 git('tag', '-a', tag, '-m', f'swarm {version}')
 
 # From the commit alone, so whoever has the number knows what is in it.

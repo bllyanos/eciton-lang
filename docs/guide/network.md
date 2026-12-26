@@ -64,6 +64,26 @@ end
 - Data comes in pieces of any size: a line can come in two of them, or two lines in one.
   [Bytes in parts](../reference/packed.md) shows how to take them apart.
 - `tcp.connect(host, port, socket -> spawn Client(socket))` goes the other way.
-- There is no TLS here yet, and a `Listener` listens at all addresses of the machine.
+- A `Listener` has no TLS yet, and listens at all addresses of the machine.
 
 A longer example is in `programs/tcp.swr`.
+
+### Asking and waiting for the answer
+
+Many protocols go in turns: one side asks, the other answers. For those, `tcp.open` gives a connection
+that is read like a file, when somebody asks for the next piece:
+
+```swarm
+#| host = "example.com"
+connection = tcp.open(host, 7)?
+call Write(b"hello") on connection?
+answer = call Read(2_000) on connection?      # None is the end
+io.print(answer)
+```
+
+- `call Read(2_000)` gives an `Err` if nothing comes for so many milliseconds. `call Read` waits as long
+  as it takes, so it needs a `within`.
+- `call Secure(host) on connection` goes on with TLS, for protocols that start without. The other side
+  has to prove with a certificate that it is `host`.
+- `call IsQuiet on connection` says whether it can be used again after a while.
+- It closes along with the actor that opened it.

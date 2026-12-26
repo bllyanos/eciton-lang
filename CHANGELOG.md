@@ -5,6 +5,12 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `tcp.open`: a connection that is read by asking, for protocols where one side asks and the other
+  answers. `Secure` goes on with TLS.
+- `crypto.derive_key`: PBKDF2, which other systems ask for in their logins.
+
 ## 0.1.0 - 2026-12-26
 
 The first version with a number. Everything that the guide in `docs/` describes is in it: the language,

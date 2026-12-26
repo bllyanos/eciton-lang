@@ -277,6 +277,14 @@ fn config(file: &str) -> Result<Arc<ClientConfig>, String> {
     Ok(Arc::new(config))
 }
 
+/// The side of the client of TLS with this host. An empty file means the certificates that are trusted anyway.
+pub fn secrets(host: &str, file: &str) -> Result<ClientConnection, String> {
+    let mut config = (*if file.is_empty() { trusted() } else { config(file) }?).clone();
+    config.alpn_protocols.clear(); // it is no HTTP
+    let name = ServerName::try_from(host.to_string()).map_err(|_| format!("`{}` cannot have a certificate", host.escape_debug()))?;
+    ClientConnection::new(Arc::new(config), name).map_err(|e| e.to_string())
+}
+
 fn connect(url: &Url, until: Instant, trust: Trust) -> Result<Line, String> {
     let places: Vec<_> = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| "there is no such host".to_string())?.collect();
     let mut why = "there is no such host".to_string();

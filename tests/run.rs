@@ -43,6 +43,7 @@ programs! {
     data_types "programs/data_types.swr" 0
     tuples "programs/tuples.swr" 0
     crypto "programs/crypto.swr" 0
+    asking "programs/asking.swr" 0
     clib "programs/clib.swr" 0
     packed "programs/packed.swr" 1
     kv "programs/kv.swr" 0
@@ -813,6 +814,94 @@ fn websocket() {
     let mut rest = String::new();
     out.read_to_string(&mut rest).unwrap();
     assert_eq!(rest, "the socket is gone: normal\n".repeat(2));
+}
+
+/// A connection that starts in the open, and goes on with TLS.
+#[test]
+fn goes_on_in_secret() {
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+    use std::io::{Read, Write};
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
+    #[allow(deprecated)]
+    let config = std::sync::Arc::new(rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from_pem_file(format!("{folder}/server.pem")).unwrap()], PrivateKeyDer::from_pem_file(format!("{folder}/server.key")).unwrap()).unwrap());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || for stream in listener.incoming() { let config = config.clone(); std::thread::spawn(move || {
+        let mut stream = stream.unwrap();
+        let mut asked = [0; 4];
+        stream.read_exact(&mut asked).unwrap();
+        // "open" says more than it should before the secret part begins.
+        stream.write_all(if &asked == b"open" { b"S and more" } else { b"S" }).unwrap();
+        let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config).unwrap(), stream);
+        let mut piece = vec![0; 200_000];
+        if tls.write_all(b"hello").is_err() { return }
+        while let Ok(n @ 1..) = tls.read(&mut piece) { tls.write_all(&piece[..n]).unwrap() }
+    }); });
+    let code = r#"
+import bytes
+import io
+import strings
+import tcp
+import time
+
+fn begin(how: Bytes, host: String, file: String) Result[Address[OpenConnection], String] do
+  c = tcp.open("localhost", PORT)?
+  call Write(how) on c?
+  if how == b"good" do
+    _ = call Read on c?
+  end
+  if how == b"open" do
+    time.sleep(100)
+  end
+  call Secure(host, file) on c within 15_000?
+  Ok(c)
+end
+
+fn long(text: String, times: Int) String
+fn long(text, 0), do: text
+fn long(text, times), do: long(text + text, times - 1)
+
+fn count(c: Address[OpenConnection], n: Int) Result[Int, String] do
+  match call Read(300) on c do
+    Ok(Some(data)) -> count(c, n + bytes.length(data))
+    _ -> Ok(n)
+  end
+end
+
+fn talk() Result[Void, String] do
+  c = begin(b"good", "localhost", "FOLDER/ca.pem")?
+  io.inspect(call Read on c)
+  call Write(b"secret") on c?
+  io.inspect((call Read on c?, call IsQuiet on c))
+  call Write(strings.bytes(long("0123456789", 14))) on c?
+  io.print(count(c, 0)?)
+  io.print(call Secure("localhost") on c)
+  Ok()
+end
+
+fn main() do
+  io.print(talk())
+  for (how, host, file) in [(b"good", "example.com", "ca"), (b"good", "localhost", "other"), (b"good", "localhost", "none"), (b"open", "localhost", "ca")] do
+    match begin(how, host, "FOLDER/#{file}.pem") do
+      Ok(_) -> io.print("it trusts anybody")
+      Err(why) -> io.print(strings.replace(why, "FOLDER/", ""))
+    end
+  end
+end
+"#;
+    let ran = run_code("secret", &code.replace("PORT", &port.to_string()).replace("FOLDER", folder));
+    let wanted = r#"Ok(Some(b"hello"))
+(Some(b"secret"), true)
+163840
+Err("no secure connection to localhost: it is one already")
+Ok()
+no secure connection to example.com: invalid peer certificate: certificate not valid for name "example.com"; certificate is only valid for dnsname("localhost")
+no secure connection to localhost: invalid peer certificate: unknownissuer
+no secure connection to localhost: cannot read the certificates in none.pem: I/O error: No such file or directory (os error 2)
+no secure connection to localhost: the other side did not wait for it, or is gone
+"#;
+    assert_eq!(ran.out, wanted, "{}", ran.err);
 }
 
 /// A server with TLS in front of the one in `programs/websocket.swr`.

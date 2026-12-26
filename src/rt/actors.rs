@@ -369,6 +369,7 @@ struct Connection {
     http: Option<Box<http::Reader>>,
     socket: Option<Box<websocket::Reader>>,
     tls: Option<Box<rustls::ClientConnection>>, // what goes over it is secret
+    early: Vec<u8>, // it came while nobody asked for it, see `pull`
 }
 
 /// The actors by their numbers, which are never used twice. A page goes away with the last
@@ -1921,7 +1922,7 @@ pub fn own_connection(fd: RawFd) {
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None };
+    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None, early: vec![] };
     let c = Box::into_raw(Box::new(c));
     let at = fd as usize;
     if at >= seen().connections.room.load(Ordering::Relaxed) {
@@ -1978,6 +1979,87 @@ pub fn accept(fd: RawFd) -> Option<RawFd> {
         None
     })
 }
+
+/// Waits until something may have come, and says whether it was in time.
+fn wait_for_more(fd: RawFd, until: Option<Instant>) -> bool {
+    if is_over(until) { return false }
+    let waits = shared(|| {
+        will_wait(until, ("the other side of a connection to send more", ""));
+        let mut c = grip_line(fd);
+        if c.came { return false }
+        c.pulls = true;
+        c.watch(fd);
+        true
+    });
+    if waits { pause(Pause::Wait) }
+    true
+}
+
+fn early(fd: RawFd) -> &'static mut Vec<u8> {
+    let c = shared(|| line(fd));
+    unsafe { &mut (*c).early }
+}
+
+/// Waits for what comes next over a connection, if that is read by asking. None is the end of it.
+pub fn pull(fd: RawFd, limit: i64) -> Result<Option<Vec<u8>>, String> {
+    let until = moment(limit);
+    loop {
+        let before = std::mem::take(early(fd));
+        if !before.is_empty() { return Ok(Some(before)) }
+        match read_piece(fd).map_err(|e| net::reason(&e))? {
+            net::Read::Some(data) if data.is_empty() => {}
+            net::Read::Some(data) => return Ok(Some(data)),
+            net::Read::End => {
+                // Whoever asks again hears it again.
+                may_be_more(fd);
+                return Ok(None);
+            }
+            net::Read::Later => if !wait_for_more(fd, until) { return Err(format!("nothing came for {limit} ms")) },
+        }
+    }
+}
+
+/// Whether the other side is there and said nothing that nobody read.
+pub fn is_quiet(fd: RawFd) -> bool {
+    loop {
+        if !early(fd).is_empty() { return false }
+        match read_piece(fd) {
+            Ok(net::Read::Some(data)) => *early(fd) = data,
+            Ok(net::Read::Later) => return true,
+            Ok(net::Read::End) | Err(_) => {
+                may_be_more(fd);
+                return false;
+            }
+        }
+    }
+}
+
+pub fn push(fd: RawFd, data: &[u8]) -> Result<(), String> {
+    write_all(fd, data).map_err(|e| net::reason(&e))
+}
+
+/// From here on everything is secret, if the other side proves who it is.
+pub fn secure(fd: RawFd, host: &str, file: &str) -> Result<(), String> {
+    let failed = |why: String| format!("no secure connection to {host}: {why}");
+    if with_tls(fd, |_| ()).is_some() { return Err(failed("it is one already".into())) }
+    // What came before could be from anybody.
+    if !is_quiet(fd) { return Err(failed("the other side did not wait for it, or is gone".into())) }
+    let tls = client::secrets(host, file).map_err(failed)?;
+    shared(|| grip_line(fd).tls = Some(Box::new(tls)));
+    let until = moment(HANDSHAKE);
+    write_sealed(fd).map_err(|e| failed(net::reason(&e)))?;
+    while with_tls(fd, |tls| tls.is_handshaking()).unwrap() {
+        match read_piece(fd).map_err(|e| failed(net::reason(&e)))? {
+            net::Read::Some(data) => early(fd).extend(data),
+            net::Read::End => return Err(failed("the other side went away".into())),
+            net::Read::Later => if !wait_for_more(fd, until) { return Err(failed("it took too long".into())) },
+        }
+    }
+    Ok(())
+}
+
+/// So many ms may pass until a connection is secure.
+const HANDSHAKE: i64 = 10_000;
 
 fn read_piece(fd: RawFd) -> std::io::Result<net::Read> {
     if !may_come(fd) { return Ok(net::Read::Later) }

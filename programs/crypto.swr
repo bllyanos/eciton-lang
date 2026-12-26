@@ -27,4 +27,7 @@ fn main() do
   sealed = results.unwrap(crypto.seal(secret, b"meet me at noon"))
   io.print(crypto.open(secret, sealed), crypto.open(crypto.new_key(), sealed))
   io.print(crypto.seal(b"short", b""))
+
+  # The first test of RFC 7914 for it, up to 32 bytes.
+  io.print(bytes.to_hex(crypto.derive_key("passwd", b"salt", 1)))
 end

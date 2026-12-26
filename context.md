@@ -98,15 +98,17 @@ It uses all cores.
 - [x] Versions: `CHANGELOG.md`, `swarm = "0.1"` in `swarm.toml`, and `ci/release.py`
 - [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
 
+- [x] `tcp.open`: a connection that is read by asking (`pull` in `src/rt/actors.rs`), and TLS for it. The client for Postgres stands on it, `bllyanos/swarm-pg`, which is written in swarm alone
+- [ ] A server cannot keep a `call` and reply to it later, when something else has happened. A pool of connections wants that: now whoever waits stands behind one connection, and not behind the first that is free
 - [x] `swarm top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
 
-190 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+192 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 
 To choose from:
 
-- [ ] TLS for the HTTP server and `tcp`, with the crate `rustls` that the client already uses
+- [ ] TLS for the HTTP server and `Listener`, with the crate `rustls` that the client already uses
 - [ ] HTTP/2 (RFC 9113)
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet

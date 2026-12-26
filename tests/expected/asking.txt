@@ -1,0 +1,13 @@
+Some(b"got tea")
+(Some(b"one "), Some(b"later"))
+Err("nothing came for 20 ms") true
+0
+Some(b"now ")
+false
+(Some(b"later"), true)
+(Some(b"see you"), None, None)
+false
+Err("no secure connection to localhost: received corrupt message of type invalidcontenttype")
+false
+Err("cannot connect to localhost:1: connection refused")
+--- errors

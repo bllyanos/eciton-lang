@@ -107,13 +107,13 @@ It uses all cores.
 - [x] Functions of C libraries: `extern "libz.so.1" do ... end`, and `calls_c` in `swarm.toml` for packages that do that
 - [x] The HTTP client sends bodies in pieces: `http.upload` and `http.with_pieces`. 1 GB takes 20 MB of memory
 - [x] Looking up a name is part of every timeout, and the addresses of a host are tried 0.25 s apart (`src/rt/dial.rs`)
+- [x] TLS for `HttpServer` and `Listener` as `HttpsServer` and `TlsListener`, with certificates that change while the program runs
+- [x] HTTP/2 (RFC 9113) in the server, without a new crate: h2spec passes 147 of 147 over TLS, and 146 on a plain port, which also has to take HTTP/1.1
 
 ## Next
 
 To choose from:
 
-- [ ] TLS for the HTTP server and `Listener`, with the crate `rustls` that the client already uses
-- [ ] HTTP/2 (RFC 9113)
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
@@ -143,6 +143,7 @@ To choose from:
 - The script that made `tests/oracle.json` is not in this repository, so the file cannot be made again without writing it anew.
 - A name whose search hangs leaves a thread behind until the system gives up, at most 256 of them.
 - A server that does not know `expect: 100-continue` costs a second for each large body.
+- One certificate for each server, and none asked of clients. No compression, no priorities of HTTP/2, and no end to how many connections there can be. The client only speaks HTTP/1.1.
 
 ## Decisions
 

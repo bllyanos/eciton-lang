@@ -389,6 +389,24 @@ fn pairs(all: &[(String, String)], t: usize) -> i64 {
 }
 
 /// The headers of a response that a program made.
+/// What a route gets. `number` is not 0 if its body is still to come.
+fn request(fd: i32, q: &http::Request, number: i64, t: usize) -> i64 {
+    let field = |i: usize| shapes(t)[0].fields[i].1;
+    let peer = actors::http_peer(fd);
+    let body = make(1, field(4) as i64, 0);
+    set(body, 0, bytes::make(&q.body));
+    let w = make(8, t as i64, 0);
+    set(w, 0, text::make(&q.method));
+    set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
+    set(w, 2, map_of(&q.query, field(2)));
+    set(w, 3, map_of(&q.headers, field(3)));
+    set(w, 4, body);
+    set(w, 5, text::make(&peer));
+    set(w, 6, text::make(&q.target));
+    set(w, 7, number);
+    w
+}
+
 fn headers_of(response: i64) -> Vec<(&'static str, &'static str)> {
     headers_in(word(response, 1))
 }
@@ -936,23 +954,39 @@ library! {
     "http_begin" (fd, _, _, _, _) { actors::begin_http(fd as i32); 0 }
     "http_read" (fd, _, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1;
-        option(actors::read_request(fd as i32).map(|q| {
-            let field = |i: usize| shapes(t)[0].fields[i].1;
-            let peer = actors::http_peer(fd as i32);
-            let body = make(1, field(4) as i64, 0);
-            set(body, 0, bytes::make(&q.body));
-            let w = make(8, t as i64, 0);
-            set(w, 0, text::make(&q.method));
-            set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
-            set(w, 2, map_of(&q.query, field(2)));
-            set(w, 3, map_of(&q.headers, field(3)));
-            set(w, 4, body);
-            set(w, 5, text::make(&peer));
-            set(w, 6, text::make(&q.target));
-            set(w, 7, actors::upload_of(fd as i32, &q));
+        option(actors::read_request(fd as i32).map(|q| request(fd as i32, &q, actors::upload_of(fd as i32, &q), t)), r)
+    }
+    "http_is_many" (fd, _, _, _, _) { actors::is_many(fd as i32) as i64 }
+    "http_begin_many" (fd, _, _, _, _) { actors::begin_many(fd as i32); 0 }
+    "http_hear_many" (fd, _, _, _, _) { actors::hear_many(fd as i32); 0 }
+    "http_await_many" (fd, _, _, _, _) { actors::await_many(fd as i32); 0 }
+    "http_next_of_many" (fd, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        option(actors::next_of_many(fd as i32).map(|(number, q)| {
+            let w = make(2, t as i64, 0);
+            set(w, 0, number);
+            set(w, 1, request(fd as i32, &q, if q.has_more { number } else { 0 }, shapes(t)[0].fields[1].1));
             w
         }), r)
     }
+    "http_works_on" (fd, number, who, _, _) { actors::works_on(fd as i32, number, who, false); 0 }
+    "http_hands_on" (fd, number, who, _, _) { actors::works_on(fd as i32, number, who, true); 0 }
+    "http_ended_one" (fd, who, _, _, _) { actors::ended_one(fd as i32, who); 0 }
+    "http_write_one" (fd, number, response, _, _) { actors::write_one(fd as i32, number, word(response, 0) as u16, &headers_of(response), bytes::data(word(response, 2))); 0 }
+    "http_begin_one" (fd, number, response, _, _) { actors::begin_one(fd as i32, number, word(response, 0) as u16, &headers_of(response)) as i64 }
+    "http_has_maker" (fd, number, maker, _, _) { actors::has_maker(fd as i32, number, maker); 0 }
+    "http_write_part" (fd, number, data, _, _) { actors::write_part(fd as i32, number, bytes::data(data)); 0 }
+    "http_end_one" (fd, number, _, _, _) { actors::end_one(fd as i32, number); 0 }
+    "http_has_room" (fd, number, _, r, _) { option(actors::has_room(fd as i32, number).map(i64::from), r) }
+    "http_part_of" (fd, number, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        let piece = shapes(t as usize)[0].fields[0].1 as i64;
+        option(actors::part_of(fd as i32, number).map(|p| result(p.map(|p| option(p.map(|p| bytes::make(&p)), piece)), t)), r)
+    }
+    "http_flush_many" (fd, _, _, _, _) { actors::flush_many(fd as i32); 0 }
+    "http_rest_of_many" (fd, _, _, _, _) { actors::rest_of_many(fd as i32); 0 }
+    "http_drain_many" (fd, _, _, _, _) { actors::drain_many(fd as i32); 0 }
+    "http_look_at_many" (fd, _, _, _, _) { actors::look_at_many(fd as i32); 0 }
     "http_check" (response, _, _, _, _) {
         if let Some(why) = http::mistake(word(response, 0), &headers_of(response)) { crash(why) }
         0
@@ -963,7 +997,7 @@ library! {
         0
     }
     "http_first_look" (fd, _, _, _, _) { actors::first_look(fd as i32) }
-    "http_show" (fd, certificate, key, _, _) { or_crash(actors::show_papers(fd as i32, text::str(certificate), text::str(key), &[b"http/1.1"])); 0 }
+    "http_show" (fd, certificate, key, _, _) { or_crash(actors::show_papers(fd as i32, text::str(certificate), text::str(key), &[b"h2", b"http/1.1"])); 0 }
     "http_drain" (_, _, _, _, _) { actors::drain() }
     "http_is_last" (fd, _, _, _, _) { actors::is_last(fd as i32) as i64 }
     "http_is_idle" (fd, _, _, _, _) { actors::is_idle(fd as i32) as i64 }

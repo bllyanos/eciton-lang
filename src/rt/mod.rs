@@ -12,6 +12,8 @@ pub mod heap;
 mod client;
 pub mod crypto;
 mod http;
+mod http2;
+mod hpack;
 mod json;
 mod key;
 pub mod log;

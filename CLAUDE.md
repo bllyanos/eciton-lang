@@ -102,6 +102,9 @@ Always use `--release`, for tests too.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - Threads of the scheduler have 8 MB of stack, because functions of C run on it (`on_thread_stack`). Rust's handler of SIGSEGV resets itself and returns, so `raise(SIGSEGV)` does not end a program, but a real bad access does.
 - A request whose body is still made stands in `SENDING` (`rt/actors.rs`), as the caller waits while `RequestStream` passes the pieces on. It goes when the caller ends. `client::Going` never waits in `add`, and `go_on` needs a thread.
+- `src/rt/tls.rs` has the certificates of servers and their renewal. The handshake is in `rt/actors.rs` (`shake_hands`, `Secret`).
+- HTTP/2: `Session` in `rt/http2.rs` turns bytes into requests and back, and knows no actors, with `rt/hpack.rs` for headers. `Http2Connection` in `http.swr` drives it with the `*_many` functions of `rt/actors.rs`. After every message `settle` sends what can go out and replies to those who wait. It never waits for the network.
+- An `extern fn` of the library has three parameters at most: the fourth place in `library.rs` is the type of the result.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
 - The shapes of `Json` in `src/library/json.swr` have numbers in `rt/data.rs`: keep them in the same order.

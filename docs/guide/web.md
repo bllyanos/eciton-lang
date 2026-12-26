@@ -35,8 +35,8 @@ fn main(), do: http.serve(8080, route)
   if nothing else is said. What is larger is for [`http.save_body`](#large-bodies).
   `http.bytes(picture, "image/png")` answers with any.
 - Headers can have 64 KB. Whoever is silent for a minute is cut off.
-- It speaks HTTP/1.1, also [over TLS](#https). Compression and HTTP/2 are for a proxy in front, like Caddy or
-  nginx.
+- It speaks HTTP/1.1 and [HTTP/2](#http-2), also [over TLS](#https). Compression is for a proxy in front, like
+  Caddy or nginx.
 
 `child HttpServer(8080, route)` puts it under a [supervisor](supervision.md):
 
@@ -97,6 +97,22 @@ end
   without TLS.
 - Ports below 1024 need a permission on Linux: `AmbientCapabilities=CAP_NET_BIND_SERVICE` in systemd, and in
   a container they are mostly free.
+
+## HTTP/2
+
+There is nothing to switch on: browsers pick HTTP/2 by themselves when they come over TLS, and the route is
+the same. Without TLS it is for whoever knows that it is there, like a proxy, or
+`curl --http2-prior-knowledge`.
+
+- Many requests share a connection, up to 100 at once, and each still runs in an actor of its own. A slow one
+  does not hold up the others.
+- `http.stream` and `http.events` only make as much as the other side takes, each by itself, and bodies in
+  pieces work too. A WebSocket needs HTTP/1.1, and browsers know that.
+- When the program has to end, the other side is told to ask somebody else, and what it has begun is
+  answered.
+- **Nobody can wear it down for free.** Whoever begins requests only to give them up, sends frames that bring
+  nothing, or headers that never end, is cut off. An answer that nobody takes for a minute is given up, and
+  while 16 MB of answers wait, no other request of that connection begins.
 
 ## Large bodies
 

@@ -1335,6 +1335,263 @@ fn renews_certificates() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// One side of HTTP/2, only as much as the tests need. Headers go out as they are, without a table.
+struct Http2 {
+    line: Box<dyn ReadWrite>,
+    came: Vec<u8>,
+    room: usize, // so much data can be sent, by the window of the connection
+}
+
+trait ReadWrite: std::io::Read + std::io::Write {}
+impl<T: std::io::Read + std::io::Write> ReadWrite for T {}
+
+impl Http2 {
+    fn new(mut line: Box<dyn ReadWrite>) -> Http2 {
+        line.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").unwrap();
+        let mut s = Http2 { line, came: vec![], room: 65_535 };
+        s.send(4, 0, 0, &[]);
+        s
+    }
+
+    fn send(&mut self, kind: u8, flags: u8, stream: u32, data: &[u8]) {
+        let head = [&(data.len() as u32).to_be_bytes()[1..], &[kind, flags], &stream.to_be_bytes()].concat();
+        self.line.write_all(&[&head, data].concat()).unwrap();
+    }
+
+    fn ask(&mut self, stream: u32, method: &str, path: &str, ends: bool) {
+        let mut block = vec![];
+        for (name, value) in [(":method", method), (":scheme", "http"), (":path", path), (":authority", "h")] {
+            block.extend([&[0, name.len() as u8], name.as_bytes(), &[value.len() as u8], value.as_bytes()].concat());
+        }
+        self.send(1, 4 | ends as u8, stream, &block);
+    }
+
+    /// The next frame: its kind, its flags, its stream and what is in it. None at the end.
+    fn next(&mut self) -> Option<(u8, u8, u32, Vec<u8>)> {
+        let mut some = vec![0; 100_000];
+        loop {
+            if let Some((head, rest)) = self.came.split_at_checked(9) {
+                let size = u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize;
+                if rest.len() >= size {
+                    let frame = (head[3], head[4], u32::from_be_bytes(head[5..].try_into().unwrap()), rest[..size].to_vec());
+                    self.came.drain(..9 + size);
+                    if frame.0 == 8 && frame.2 == 0 { self.room += u32::from_be_bytes(frame.3[..].try_into().unwrap()) as usize }
+                    return Some(frame);
+                }
+            }
+            match self.line.read(&mut some).unwrap() {
+                0 => return None,
+                n => self.came.extend(&some[..n]),
+            }
+        }
+    }
+
+    /// The headers and the body of an answer, and whether it came to its end. What else comes meanwhile is lost.
+    fn answer(&mut self, stream: u32) -> (String, Vec<u8>, bool) {
+        let (mut head, mut body) = (String::new(), vec![]);
+        loop {
+            let (kind, flags, of, data) = self.next().unwrap();
+            if of != stream { continue }
+            match kind {
+                0 => body.extend(&data),
+                1 => head = data.escape_ascii().to_string(),
+                3 => return (head, body, false),
+                _ => continue,
+            }
+            if flags & 1 != 0 { return (head, body, true) }
+        }
+    }
+}
+
+/// Everything a route can do, with HTTP/2: over TLS, where both sides agree on it, and without.
+#[test]
+fn speaks_http2() {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    use std::io::{BufRead, BufReader, Read, Write};
+    let code = r##"
+import actors
+import bytes
+import http
+import io
+import time
+
+registry door: Door
+
+# Whoever knocks waits until somebody opens.
+server Door() do
+  state who: List[Caller[String]] = []
+  state made: Int = 0
+
+  on Knock() String from caller, do: next with (who: [caller | who])
+  on Open(word: String) do
+    for w in who do
+      actors.reply(w, word)
+    end
+    next with (who: [])
+  end
+  on Tick(), do: next with (made: made + 1)
+  on Made() Int, do: made
+end
+
+fn double(data: Bytes, times: Int) Bytes
+fn double(data, 0), do: data
+fn double(data, times), do: double(data + data, times - 1)
+
+fn for_ever(out: Address[Stream]) Void do
+  cast Send(double(b"x", 13)) on out
+  cast Tick on door("main")
+  for_ever(out)
+end
+
+fn route(request: Request) Response
+fn route(Request(path: ["knock"], ..)), do: http.text(call Knock on door("main") within time.infinity)
+fn route(Request(path: ["open"], ..)) do
+  cast Open("come in") on door("main")
+  http.status(204)
+end
+fn route(Request(path: ["made"], ..)), do: http.status(204) with (headers: [("x-made", "<#{call Made on door("main")}>")])
+fn route(Request(path: ["crash"], ..)), do: panic("asked to")
+fn route(Request(path: ["half"], ..)), do: http.stream("text/plain", out -> do
+  cast Send(b"half") on out
+  panic("in the middle")
+end)
+fn route(Request(path: ["news"], ..)), do: http.events(out -> do
+  cast Send(http.event("fresh")) on out
+  call Knock on door("main") within time.infinity
+end)
+fn route(Request(path: ["for_ever"], ..)), do: http.stream("text/plain", for_ever)
+fn route(Request(path: ["socket"], ..)), do: http.websocket(_ -> panic("nobody comes"))
+fn route(Request(path: ["size"], ..) as request) do
+  size = http.fold_body(request, 0, (size, piece) -> Ok(size + bytes.length(piece)))
+  http.text("#{size}")
+end
+fn route(Request(method:, target:, ..)), do: http.text("#{method} #{target}")
+
+fn main() do
+  spawn Door() as door("main")
+  papers = http.Certificate(chain: "tests/tls/server.pem", key: "tests/tls/server.key")
+  plain = spawn HttpServer(0, route)
+  secret = spawn HttpsServer(0, route, papers)
+  io.print(call Port on plain)
+  io.print(call Port on secret)
+  time.sleep(time.infinity)
+end
+"##;
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-http2.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).current_dir(env!("CARGO_MANIFEST_DIR")).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap()).lines().map(|l| l.unwrap().parse::<u16>());
+    let (plain, secret) = (out.next().unwrap().unwrap(), out.next().unwrap().unwrap());
+    let open = |port: u16| {
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(std::time::Duration::from_secs(60))).unwrap();
+        tcp
+    };
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(CertificateDer::from_pem_file(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls/ca.pem")).unwrap()).unwrap();
+    #[allow(deprecated)]
+    let mut config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(roots).with_no_client_auth();
+    let mut secure = |protocols: &[&[u8]]| {
+        config.alpn_protocols = protocols.iter().map(|p| p.to_vec()).collect();
+        let mut tls = rustls::StreamOwned::new(rustls::ClientConnection::new(config.clone().into(), "localhost".try_into().unwrap()).unwrap(), open(secret));
+        while tls.conn.is_handshaking() { tls.conn.complete_io(&mut tls.sock).unwrap(); }
+        tls
+    };
+    let both = secure(&[b"h2", b"http/1.1"]);
+    assert_eq!(both.conn.alpn_protocol(), Some(&b"h2"[..]));
+    let mut old = secure(&[b"http/1.1"]);
+    old.write_all(b"GET /old HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n").unwrap();
+    let mut got = String::new();
+    old.read_to_string(&mut got).unwrap();
+    assert!(got.starts_with("HTTP/1.1 200") && got.ends_with("GET /old"), "{got}");
+
+    for line in [Box::new(open(plain)) as Box<dyn ReadWrite>, Box::new(both)] {
+        let mut s = Http2::new(line);
+        // The later one is answered first, and lets the other one go on.
+        s.ask(1, "GET", "/knock", true);
+        s.ask(3, "GET", "/a?b", true);
+        let (head, body, _) = s.answer(3);
+        assert!(head.starts_with("\\x88") && body == b"GET /a?b", "{head}");
+        s.ask(5, "GET", "/open", true);
+        // It may have been faster than the first one.
+        let mut stream = 5;
+        let first = loop {
+            let (kind, flags, of, data) = s.next().unwrap();
+            if of == 1 && kind == 0 && flags & 1 != 0 { break data }
+            if of == stream && kind == 1 {
+                stream += 2;
+                s.ask(stream, "GET", "/open", true);
+            }
+        };
+        assert_eq!(first, b"come in");
+
+        s.ask(100_001, "GET", "/crash", true);
+        assert_eq!(s.answer(100_001).1, b"Internal Server Error");
+        s.ask(100_003, "GET", "/half", true);
+        let (_, body, is_whole) = s.answer(100_003);
+        assert!(b"half".starts_with(&body) && !is_whole);
+        s.ask(100_005, "GET", "/socket", true);
+        let (head, body, _) = s.answer(100_005);
+        assert!(head.contains("426") && body == b"a WebSocket needs HTTP/1.1", "{head}");
+        s.ask(100_007, "HEAD", "/a", true);
+        let (head, body, _) = s.answer(100_007);
+        assert!(head.starts_with("\\x88") && body.is_empty());
+
+        // A large body in as many pieces as there is room for.
+        s.ask(100_009, "POST", "/size", false);
+        let (mut room, mut left) = (1 << 20, 5_000_000);
+        while left > 0 {
+            let n = left.min(16_000);
+            if room.min(s.room) >= n {
+                (room, left, s.room) = (room - n, left - n, s.room - n);
+                s.send(0, (left == 0) as u8, 100_009, &vec![1; n]);
+                continue;
+            }
+            let (kind, _, of, data) = s.next().unwrap();
+            if kind == 8 && of > 0 { room += u32::from_be_bytes(data.try_into().unwrap()) as usize }
+        }
+        assert_eq!(s.answer(100_009).1, b"Ok(5000000)");
+
+        // Nobody makes more of a body than somebody reads.
+        s.ask(100_011, "GET", "/for_ever", true);
+        let mut got = 0;
+        while got < 60_000 {
+            let (kind, _, of, data) = s.next().unwrap();
+            if kind == 0 && of == 100_011 { got += data.len() }
+        }
+        for i in 0..20 {
+            s.ask(100_013 + i * 2, "GET", "/made", true);
+            let head = s.answer(100_013 + i * 2).0;
+            // Both connections count. A number that was there already is not spelled out again.
+            let made = head.split(['<', '>']).nth(1).map(|n| n.parse::<usize>().unwrap());
+            assert!(made.map_or(i > 0, |n| n < 100), "{head}");
+        }
+        s.send(3, 0, 100_011, &[0, 0, 0, 8]);
+    }
+
+    // At the end what has begun is answered, and events end so that a browser comes back.
+    let mut s = Http2::new(Box::new(open(plain)));
+    s.ask(1, "GET", "/news", true);
+    s.ask(3, "POST", "/size", false);
+    while !matches!(s.next().unwrap(), (0, _, 1, data) if data == b"data: fresh\n\n") {}
+    let mut other = Http2::new(Box::new(open(plain)));
+    assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+    let (mut news_end, mut goodbyes) = (false, 0);
+    while !news_end || goodbyes < 2 {
+        let (kind, flags, of, _) = s.next().unwrap();
+        news_end |= kind == 0 && of == 1 && flags & 1 != 0;
+        goodbyes += (kind == 7) as u32;
+    }
+    // This one had nothing to wait for.
+    while other.next().is_some() {}
+    s.send(0, 1, 3, b"last");
+    assert_eq!(s.answer(3).1, b"Ok(4)");
+    while s.next().is_some() {}
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    std::fs::remove_file(file).unwrap();
+}
+
 /// The allocator would keep what a rush needed for as long as the program runs.
 #[test]
 fn gives_memory_back_when_it_is_quiet() {

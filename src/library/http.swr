@@ -28,8 +28,12 @@ pub type Body =
 
 ## Where the body of one request comes from.
 pub struct Upload do
-  connection: Address[HttpConnection]
+  connection: Address[Uploading]
   number: Int
+end
+
+protocol Uploading do
+  on Pull(request: Int) Result[Option[Bytes], String]
 end
 
 ## The answer. `url` is where a page was found in the end, and only an answer from elsewhere has it.
@@ -637,6 +641,26 @@ extern fn with_receipt()
 extern fn tell_end(owner: Address)
 extern fn leave(owner: Address)
 
+extern fn is_many(handle: Int) Bool
+extern fn begin_many(handle: Int)
+extern fn hear_many(handle: Int)
+extern fn await_many(handle: Int)
+extern fn next_of_many(handle: Int) Option[(Int, Request)]
+extern fn works_on(handle: Int, request: Int, who: Address)
+extern fn hands_on(handle: Int, request: Int, who: Address)
+extern fn ended_one(handle: Int, who: Address)
+extern fn write_one(handle: Int, request: Int, response: Response)
+extern fn begin_one(handle: Int, request: Int, response: Response) Bool
+extern fn has_maker(handle: Int, request: Int, maker: Address)
+extern fn write_part(handle: Int, request: Int, data: Bytes)
+extern fn end_one(handle: Int, request: Int)
+extern fn has_room(handle: Int, request: Int) Option[Bool]
+extern fn part_of(handle: Int, request: Int) Option[Result[Option[Bytes], String]]
+extern fn flush_many(handle: Int)
+extern fn rest_of_many(handle: Int)
+extern fn drain_many(handle: Int)
+extern fn look_at_many(handle: Int)
+
 # Nobody else can make one, so only this module starts a connection.
 struct Line do
   number: Int
@@ -708,7 +732,12 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   state worker: Option[Address] = greet(line.number, self, is_new)
 
   on Ready() do
-    next with (worker: go_on(line.number, route, self))
+    now = go_on(line.number, route, self)
+    if now == None and is_many(line.number) do
+      spawn Http2Connection(line, route)
+      stop
+    end
+    next with (worker: now)
   end
 
   on Answer(response: Response) do
@@ -721,7 +750,7 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
       end
       (_, Some(make)) -> do
         if begin_pieces(line.number, response) do
-          spawn ResponseStream(line, route, make, lists.contains(response.headers, ("content-type", "text/event-stream")))
+          spawn HttpStream(line, route, make, has_events(response))
           stop
         end
       end
@@ -746,6 +775,10 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
     # A client that is about to send something hears with that answer that it was the last.
     was_last = is_last(line.number)
     now = if worker == None do again(line.number, route, self) else worker end
+    if now == None and is_many(line.number) do
+      spawn Http2Connection(line, route)
+      stop
+    end
     if was_last and now == None and is_idle(line.number) do
       stop
     end
@@ -770,7 +803,7 @@ pub protocol Stream do
   on Close()
 end
 
-server ResponseStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool) do
+server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool) do
   state maker: Address = start_maker(line.number, make, self)
 
   on Send(data: Bytes), do: write_piece(line.number, data, maker)
@@ -819,14 +852,195 @@ server StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
   end
 end
 
-fn start_maker(number: Int, make: fn(Address[Stream]) Void, me: Address[ResponseStream]) Address do
+fn start_maker(number: Int, make: fn(Address[Stream]) Void, me: Address[HttpStream]) Address do
   take_over(number)
-  maker = spawn StreamMaker(make, me)
-  monitor maker
-  cast Work on maker
+  maker = begin_maker(make, me)
   me |> actors.cast(Ready())
   me |> actors.cast(Look(), 30_000)
   maker
+end
+
+fn begin_maker(make: fn(Address[Stream]) Void, out: Address[Stream]) Address do
+  maker = spawn StreamMaker(make, out)
+  # First this, as it can be done before anybody looks.
+  monitor maker
+  cast Work on maker
+  maker
+end
+
+fn has_events(response: Response) Bool, do: lists.contains(response.headers, ("content-type", "text/event-stream"))
+
+# A connection with HTTP/2, where many requests share it, each with a number. It reads and writes for all
+# of them, and stays until nobody works on one any more, also when the other side is gone. So whoever
+# asks it always gets a reply.
+server Http2Connection(line: Line, route: fn(Request) Response) do
+  state waiting: Waiting = greet_many(line.number, self)
+
+  on Ready() do
+    hear_many(line.number)
+    begin_requests(line.number, route, self)
+    next with (waiting: settle(line.number, waiting))
+  end
+
+  on Answer(number: Int, response: Response) do
+    match (response.socket, response.make) do
+      (Some(_), _) -> write_one(line.number, number, text("a WebSocket needs HTTP/1.1") with (status: 426))
+      (_, Some(make)) -> do
+        if begin_one(line.number, number, response) do
+          out = spawn Http2Stream(self, number, make, has_events(response))
+          hands_on(line.number, number, out)
+          monitor out
+          cast Work on out
+        end
+      end
+      _ -> write_one(line.number, number, response)
+    end
+    next with (waiting: settle(line.number, waiting))
+  end
+
+  on Made(number: Int, maker: Address) do
+    has_maker(line.number, number, maker)
+    next with (waiting: settle(line.number, waiting))
+  end
+
+  # The next piece of an answer, and whether another one is welcome.
+  on Part(number: Int, data: Bytes) Bool from caller do
+    write_part(line.number, number, data)
+    next with (waiting: settle(line.number, waiting with (room: waiting.room + [(number, caller)])))
+  end
+
+  on End(number: Int) do
+    end_one(line.number, number)
+    next with (waiting: settle(line.number, waiting))
+  end
+
+  on Pull(request: Int) Result[Option[Bytes], String] from caller do
+    next with (waiting: settle(line.number, waiting with (pieces: waiting.pieces + [(request, caller)])))
+  end
+
+  on Down(who, _) do
+    ended_one(line.number, who)
+    next with (waiting: settle(line.number, waiting))
+  end
+
+  # What has begun gets its answer, and what is on its way too.
+  on Drain() do
+    look_again(line.number)
+    hear_many(line.number)
+    begin_requests(line.number, route, self)
+    drain_many(line.number)
+    cast Drain on self after 100
+    next with (waiting: settle(line.number, waiting))
+  end
+
+  on Look() do
+    look_at_many(line.number)
+    self |> actors.cast(Look(), 30_000)
+    next with (waiting: settle(line.number, waiting))
+  end
+end
+
+# Those who wait for the next piece of a request, and for room for the next one of an answer.
+struct Waiting do
+  pieces: List[(Int, Caller[Result[Option[Bytes], String]])] = []
+  room: List[(Int, Caller[Bool])] = []
+end
+
+fn greet_many(number: Int, me: Address[Http2Connection]) Waiting do
+  begin_many(number)
+  me |> actors.cast(Ready())
+  me |> actors.cast(Look(), 30_000)
+  Waiting()
+end
+
+fn begin_requests(number: Int, route: fn(Request) Response, me: Address[Http2Connection]) Void do
+  match next_of_many(number) do
+    Some((stream, request)) -> do
+      worker = spawn Http2Request(route, me, stream)
+      works_on(number, stream, worker)
+      monitor worker
+      cast Work(with_upload(request, me)) on worker
+      begin_requests(number, route, me)
+    end
+    None -> await_many(number)
+  end
+end
+
+# After everything that happens: sends what can go out, and gives those who are still waiting.
+fn settle(number: Int, waiting: Waiting) Waiting do
+  pieces = lists.filter(waiting.pieces, one -> do
+    stream, caller = one
+    match part_of(number, stream) do
+      Some(piece) -> do
+        actors.reply(caller, piece)
+        false
+      end
+      None -> true
+    end
+  end)
+  flush_many(number)
+  room = lists.filter(waiting.room, one -> do
+    stream, caller = one
+    match has_room(number, stream) do
+      Some(is_welcome) -> do
+        actors.reply(caller, is_welcome)
+        false
+      end
+      None -> true
+    end
+  end)
+  rest_of_many(number)
+  Waiting(pieces:, room:)
+end
+
+server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
+  on Work(request: Request) do
+    actors.limit_time(60_000)
+    response = route(request)
+    check(response)
+    cast Answer(number, response) on to
+    stop
+  end
+end
+
+server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, is_events: Bool) do
+  on Work() do
+    maker = begin_maker(make, self)
+    cast Made(number, maker) on to
+    if is_events do
+      self |> actors.cast(Look(), 30_000)
+    end
+  end
+
+  on Send(data: Bytes) do
+    if not (call Part(number, data) on to within time.infinity) do
+      stop
+    end
+  end
+
+  on Close() do
+    cast End(number) on to
+    stop
+  end
+
+  on Down(_, reason) do
+    # Without the end of the body, the other side hears that something is missing.
+    if reason == "normal" do
+      cast End(number) on to
+    end
+    stop
+  end
+
+  on Look() do
+    cast Send(b":\n\n") on self
+    self |> actors.cast(Look(), 30_000)
+  end
+
+  on Drain() do
+    if is_events do
+      cast Close on self
+    end
+  end
 end
 
 ## A connection where both sides send texts whenever they like. It ends when the other
@@ -941,7 +1155,7 @@ fn greet(number: Int, me: Address[HttpConnection], is_new: Bool) Option[Address]
     begin(number)
     await(number)
   else
-    # It comes from a ResponseStream, and the next request may be here already.
+    # It comes from a HttpStream, and the next request may be here already.
     take_over(number)
     me |> actors.cast(Ready())
   end
@@ -965,7 +1179,7 @@ fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   end
 end
 
-fn with_upload(request: Request, from: Address[HttpConnection]) Request do
+fn with_upload(request: Request, from: Address[Uploading]) Request do
   if request.number == 0 do
     request
   else

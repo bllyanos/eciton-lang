@@ -16,6 +16,9 @@ to do about it stands under **Changed**.
 - Packages that call C have to be listed in `calls_c` in `swarm.toml`. `swarm add` says which do.
 - `http.upload` sends a file of any size, and `http.with_pieces` a body that a function makes meanwhile, with
   the same `Address[Stream]` as `http.stream`. A server that does not want the body stops it.
+- `http.serve(443, route, http.Certificate(chain:, key:))`, `HttpsServer` and `TlsListener`: TLS 1.2 and 1.3
+  without a proxy in front. New certificates count without a restart.
+- Web servers speak HTTP/2, over TLS and with prior knowledge. Routes stay the same.
 
 ### Changed
 

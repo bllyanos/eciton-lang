@@ -181,8 +181,8 @@ makes it 25% slower, and one of a hundred 10%.
 
 ## A web server for others
 
-- An `HttpsServer` can stand in the open [with a certificate](web.md#https). For compression and HTTP/2, put a
-  proxy like Caddy or nginx in front.
+- An `HttpsServer` can stand in the open [with a certificate](web.md#https). For compression, put a proxy
+  like Caddy or nginx in front.
 - Put everything under a [supervisor](supervision.md), so a crash is only a line in the log.
 - Keep what must not get lost in a [database](storage.md). Whatever is in the state of a server or in a
   table is gone after a restart.

@@ -23,7 +23,7 @@ use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
-use crate::rt::{c, client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world, table, tls};
+use crate::rt::{c, client, data::Data, database, http, http2, log, metrics, net, otlp, system, text, websocket, world, table, tls};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -366,6 +366,7 @@ struct Connection {
     is_watched: bool, // the system tells what happens to it
     reads: bool,      // `Ready`, when something comes in
     writes: bool,     // to be woken, when there is room to write
+    sends: bool,      // `Ready`, when there is room to write
     pulls: bool,      // to be woken, when something comes in
     came: bool,       // there may be something to read
     ended: bool,      // and nothing more after that
@@ -374,6 +375,9 @@ struct Connection {
     was_told: bool,   // that this server is closing
     http: Option<Box<http::Reader>>,
     socket: Option<Box<websocket::Reader>>,
+    many: Option<Box<http2::Session>>,
+    unsent: Vec<u8>, // nobody waits until it is out, see `flush_many`
+    moves: bool,     // some of it went out since the last look
     tls: Option<Box<Secret>>, // what goes over it is secret
     papers: Option<Box<tls::Papers>>, // connections that come in at this port are, and this is their certificate
     early: Vec<u8>, // it came while nobody asked for it, see `pull`
@@ -2202,7 +2206,7 @@ pub fn own_connection(fd: RawFd) {
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None, papers: None, early: vec![] };
+    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, sends: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, many: None, unsent: vec![], moves: false, tls: None, papers: None, early: vec![] };
     let c = Box::into_raw(Box::new(c));
     let at = fd as usize;
     if at >= seen().connections.room.load(Ordering::Relaxed) {
@@ -2431,7 +2435,11 @@ fn opened(s: &mut Secret, mut data: &[u8]) -> std::io::Result<Vec<u8>> {
 fn write_sealed(fd: RawFd) -> std::io::Result<()> {
     let mut out = vec![];
     with_tls(fd, |s| while s.tls.wants_write() && s.tls.write_tls(&mut out).is_ok() {});
-    if out.is_empty() { Ok(()) } else { write_plain(fd, &out) }
+    if out.is_empty() { return Ok(()) }
+    let c = shared(|| line(fd));
+    if unsafe { (*c).many.is_none() } { return write_plain(fd, &out) }
+    unsafe { (*c).unsent.extend(out) }
+    Ok(())
 }
 
 /// What came in. None if there is nothing yet, and at the end the actor ends too.
@@ -2502,7 +2510,8 @@ fn with_http<T>(fd: RawFd, f: impl FnOnce(&mut http::Reader) -> T) -> T {
 
 /// Who sends the requests of a connection.
 pub fn http_peer(fd: RawFd) -> String {
-    with_http(fd, |r| r.peer.clone())
+    let c = shared(|| line(fd));
+    unsafe { (*c).many.as_ref() }.map_or_else(|| with_http(fd, |r| r.peer.clone()), |s| s.peer.clone())
 }
 
 /// The next look at a port or a connection really asks the system, and does not wait for news.
@@ -2566,12 +2575,7 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
         });
         match next {
             Ok(Some(request)) => {
-                let path = request.target.split('?').next().unwrap();
-                let step = traces::begin_request(&request.headers, &request.method, path);
-                if let Some(step) = step {
-                    me().trace = Some(Box::new(Following { context: step.context.clone(), open: None, before: None }));
-                    with_http(fd, |r| if let Some(a) = &mut r.asked { a.2 = Some(Box::new(step)) });
-                }
+                if let Some(step) = first_step(&request) { with_http(fd, |r| if let Some(a) = &mut r.asked { a.2 = Some(step) }) }
                 return Some(request);
             }
             Ok(None) => {}
@@ -2582,7 +2586,13 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
             Ok(net::Read::Later) => return None,
             // Something about the secrets, or a part of what cannot be read yet.
             Ok(net::Read::Some(data)) if data.is_empty() => {}
-            Ok(net::Read::Some(data)) => with_http(fd, |r| r.add(&data)),
+            Ok(net::Read::Some(data)) => {
+                let is_other = with_tls(fd, |s| s.tls.alpn_protocol() == Some(b"h2")) == Some(true);
+                with_http(fd, |r| {
+                    r.is_other |= is_other;
+                    r.add(&data);
+                })
+            }
             Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
                 is_last(fd);
                 let answer = with_http(fd, |r| r.answer(400, &[], b"this port speaks TLS, so the address begins with https://"));
@@ -2594,6 +2604,14 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
     }
 }
 
+/// What the running actor sends from here on belongs to a request, if somebody follows that.
+fn first_step(request: &http::Request) -> Option<Box<Open>> {
+    let path = request.target.split('?').next().unwrap();
+    let step = traces::begin_request(&request.headers, &request.method, path)?;
+    me().trace = Some(Box::new(Following { context: step.context.clone(), open: None, before: None }));
+    Some(Box::new(step))
+}
+
 /// Whether the body of the last request is still to come: then this is the number of that request.
 pub fn upload_of(fd: RawFd, request: &http::Request) -> i64 {
     if request.has_more { with_http(fd, |r| r.count) } else { 0 }
@@ -2601,7 +2619,7 @@ pub fn upload_of(fd: RawFd, request: &http::Request) -> i64 {
 
 /// Waits for the next piece of the body of a request. None is the end of it.
 pub fn next_piece(fd: RawFd, request: i64) -> Result<Option<Vec<u8>>, String> {
-    if with_http(fd, |r| r.count != request || r.is_over) { return Err(TOO_LATE.into()) }
+    if with_http(fd, |r| r.count != request || r.is_over) { return Err(http::TOO_LATE.into()) }
     let until = Instant::now() + SILENCE;
     loop {
         match with_http(fd, |r| r.pull()).map_err(|r| r.1.to_string())? {
@@ -2634,7 +2652,6 @@ pub fn next_piece(fd: RawFd, request: i64) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-pub const TOO_LATE: &str = "this request has its answer, so nobody reads its body any more";
 /// So long a body may stop on its way.
 const SILENCE: Duration = Duration::from_secs(60);
 
@@ -2725,9 +2742,200 @@ fn cut(who: i64) {
 
 fn cut_it(id: usize) {
     locked(|w| {
+        if !awake(id) { return }
         w.ends.push_back(End { id, life: CUT, reason: String::new(), failed: false, place: String::new(), trace: None });
         ENDS.store(true, Ordering::SeqCst);
     })
+}
+
+// ---- HTTP/2, where many requests share a connection. Its actor never waits for the other side: what that
+// does not take yet stays in `unsent`.
+
+/// Whether a connection goes on with HTTP/2. Then the next actor has to `begin_many`.
+pub fn is_many(fd: RawFd) -> bool {
+    let is_other = with_http(fd, |r| r.is_other);
+    if is_other { hand_on(fd) }
+    is_other
+}
+
+/// The running actor takes over a connection that does.
+pub fn begin_many(fd: RawFd) {
+    let (came, peer) = with_http(fd, |r| (r.take_rest(), std::mem::take(&mut r.peer)));
+    let mut session = Box::new(http2::Session::new(http::SMALL_BODY, peer));
+    session.add(&came);
+    take_over(fd);
+    shared(|| {
+        let mut c = grip_line(fd);
+        (c.http, c.many) = (None, Some(session));
+    });
+}
+
+fn with_many<T>(fd: RawFd, f: impl FnOnce(&mut http2::Session) -> T) -> T {
+    let c = shared(|| line(fd));
+    f(unsafe { (*c).many.as_mut() }.unwrap())
+}
+
+fn unsent(fd: RawFd) -> &'static mut Vec<u8> {
+    let c = shared(|| line(fd));
+    unsafe { &mut (*c).unsent }
+}
+
+/// Takes what came in, but only once, so nobody can keep this actor from everything else.
+pub fn hear_many(fd: RawFd) {
+    // Whoever does not read the answers cannot ask for more of them.
+    if unsent(fd).len() > http2::OUT { return }
+    match read_piece(fd) {
+        Ok(net::Read::Later) => {}
+        Ok(net::Read::Some(data)) => with_many(fd, |s| s.add(&data)),
+        Ok(net::Read::End) | Err(_) => with_many(fd, |s| s.hang_up()),
+    }
+}
+
+/// `Ready` comes when there is more. If it has to wait for room, it comes with that.
+pub fn await_many(fd: RawFd) {
+    if unsent(fd).len() <= http2::OUT && !with_many(fd, |s| s.is_gone) { await_connection(fd) }
+}
+
+/// The next request, and the number of its stream.
+pub fn next_of_many(fd: RawFd) -> Option<(i64, http::Request)> {
+    for status in with_many(fd, |s| std::mem::take(&mut s.refused)) { answered(None, status) }
+    let (stream, request) = with_many(fd, |s| s.next())?;
+    me().trace = None;
+    let asked = (metrics::method(&request.method), Instant::now(), first_step(&request));
+    with_many(fd, |s| s.asks(stream, asked));
+    Some((stream as i64, request))
+}
+
+/// An actor works on a request. `makes` is said of a stream that hands on a body in pieces.
+pub fn works_on(fd: RawFd, stream: i64, actor: i64, makes: bool) {
+    if let Who::Id(id) = who(actor) { with_many(fd, |s| s.works_on(stream as u32, id, makes)) }
+}
+
+/// And now it is gone. If that was before the answer, there is one now.
+pub fn ended_one(fd: RawFd, actor: i64) {
+    let Who::Id(id) = who(actor) else { return };
+    if let Some(stream) = with_many(fd, |s| s.ended(id)) { write_one(fd, stream.into(), 500, &[], http::phrase(500).as_bytes()) }
+}
+
+pub fn write_one(fd: RawFd, stream: i64, status: u16, headers: &[(&str, &str)], body: &[u8]) {
+    let asked = with_many(fd, |s| {
+        s.answer(stream as u32, status, headers, body);
+        s.asked(stream as u32)
+    });
+    answered(asked, status);
+}
+
+/// Begins an answer whose body comes in pieces, and says whether it has one.
+pub fn begin_one(fd: RawFd, stream: i64, status: u16, headers: &[(&str, &str)]) -> bool {
+    let (has_body, asked) = with_many(fd, |s| {
+        let asked = s.asked(stream as u32);
+        (s.begin_pieces(stream as u32, status, headers), asked)
+    });
+    answered(asked, status);
+    has_body
+}
+
+/// `maker` makes that body, and has to stop when nobody wants it any more.
+pub fn has_maker(fd: RawFd, stream: i64, maker: i64) {
+    if let Who::Id(id) = who(maker) { with_many(fd, |s| s.has_maker(stream as u32, id)) }
+}
+
+pub fn write_part(fd: RawFd, stream: i64, data: &[u8]) {
+    with_many(fd, |s| s.piece(stream as u32, data));
+}
+
+pub fn end_one(fd: RawFd, stream: i64) {
+    with_many(fd, |s| s.end_pieces(stream as u32));
+}
+
+/// Whether more of a body can come. None is later, and false is never.
+pub fn has_room(fd: RawFd, stream: i64) -> Option<bool> {
+    with_many(fd, |s| s.has_room(stream as u32))
+}
+
+/// The next piece of the body of a request, if it is here. The end of it is an empty one inside.
+pub fn part_of(fd: RawFd, stream: i64) -> Option<Result<Option<Vec<u8>>, String>> {
+    match with_many(fd, |s| s.pull(stream as u32)) {
+        Ok(http::Pulled::Later) => None,
+        Ok(http::Pulled::Some(data)) => Some(Ok(Some(data))),
+        Ok(http::Pulled::End) => Some(Ok(None)),
+        Err(why) => Some(Err(why.into())),
+    }
+}
+
+/// Sends as much as the other side takes now.
+pub fn flush_many(fd: RawFd) {
+    // Whatever comes next has something to add, and ends here too.
+    if !grip_me().mailbox.is_empty() || with_many(fd, |s| s.is_gone) { return }
+    let unsent = unsent(fd);
+    let was_full = unsent.len() > http2::OUT;
+    loop {
+        if unsent.is_empty() {
+            *unsent = sealed(fd, with_many(fd, |s| s.take_out()));
+            if unsent.is_empty() { break }
+        }
+        match net::write(fd, unsent) {
+            Ok(0) => {}
+            Ok(n) => {
+                unsent.drain(..n);
+                let c = shared(|| line(fd));
+                unsafe { (*c).moves = true };
+            }
+            Err(_) => return with_many(fd, |s| s.hang_up()),
+        }
+        let waits = !unsent.is_empty() && shared(|| {
+            let mut c = grip_line(fd);
+            if std::mem::take(&mut c.room) { return false }
+            c.sends = true;
+            c.watch(fd);
+            true
+        });
+        if waits { return }
+    }
+    if with_many(fd, |s| s.is_over && !std::mem::replace(&mut s.is_closed, true)) {
+        with_tls(fd, |s| s.tls.send_close_notify());
+        let _ = write_sealed(fd);
+        let _ = net::write(fd, &std::mem::take(unsent));
+        net::say_end(fd);
+    }
+    // Nothing was read, or no request began, while too much was waiting here.
+    if was_full { await_many(fd) }
+    if with_many(fd, |s| s.has_next()) { put(me().id, News::Ready) }
+}
+
+/// What goes over the line for this.
+fn sealed(fd: RawFd, data: Vec<u8>) -> Vec<u8> {
+    let secret = with_tls(fd, |s| {
+        let (mut out, mut rest) = (Vec::with_capacity(data.len() + 512), &data[..]);
+        while let Ok(n @ 1..) = s.tls.writer().write(rest) {
+            rest = &rest[n..];
+            while s.tls.wants_write() && s.tls.write_tls(&mut out).is_ok() {}
+        }
+        out
+    });
+    secret.unwrap_or(data)
+}
+
+/// The last thing after every message: what nobody wants any more ends, and so does this actor, once the
+/// other side is gone and nobody works for it.
+pub fn rest_of_many(fd: RawFd) {
+    for id in with_many(fd, |s| std::mem::take(&mut s.unwanted)) { cut_it(id) }
+    if with_many(fd, |s| s.is_gone && !s.is_busy()) { hang_up() }
+}
+
+pub fn drain_many(fd: RawFd) {
+    let makers = with_many(fd, |s| {
+        s.drain();
+        s.makers()
+    });
+    shared(|| makers.iter().for_each(|id| { tell(*id, "Drain/0", NOBODY); }));
+}
+
+pub fn look_at_many(fd: RawFd) {
+    let c = shared(|| line(fd));
+    let moves = unsafe { std::mem::take(&mut (*c).moves) };
+    let is_stuck = !moves && !unsent(fd).is_empty();
+    with_many(fd, |s| s.look(is_stuck));
 }
 
 pub fn is_stale(fd: RawFd) -> bool {
@@ -3191,12 +3399,13 @@ fn look_at_news(d: &Desk, now: u64) {
         c.came |= n.came;
         c.ended |= n.ended;
         c.room |= n.room;
-        let (reads, writes, pulls, id) = (c.reads && c.came, c.writes && c.room, c.pulls && c.came, c.actor);
+        let (reads, writes, sends, pulls, id) = (c.reads && c.came, c.writes && c.room, c.sends && c.room, c.pulls && c.came, c.actor);
         c.reads &= !reads;
         c.writes &= !writes;
+        c.sends &= !sends;
         c.pulls &= !pulls;
         drop(c);
-        if reads { put(id, News::Ready) }
+        if reads || sends { put(id, News::Ready) }
         if writes || pulls { wake(id); }
     }
 }

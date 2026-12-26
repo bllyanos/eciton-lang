@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 use std::fmt::Write;
-use crate::rt::websocket;
+use crate::rt::{http2, websocket};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What is larger is not waited for. The program gets it in pieces.
@@ -52,6 +52,8 @@ enum Stage {
     Trailer,
 }
 
+pub const TOO_LATE: &str = "this request has its answer, so nobody reads its body any more";
+
 /// The number of the method, since when, and the step in a trace.
 pub type Asked = (usize, std::time::Instant, Option<Box<crate::rt::traces::Open>>);
 
@@ -72,6 +74,8 @@ pub struct Reader {
     key: Option<String>, // it wants to go on as a WebSocket
     has_news: bool,
     checks: u32, // how often somebody looked since this request began
+    /// It goes on with HTTP/2, which `http2.rs` knows.
+    pub is_other: bool,
     pub is_over: bool,
     pub is_last: bool, // no request after this one, as the program is about to end
     pub peer: String, // who is on the other side
@@ -173,12 +177,20 @@ fn query_of(s: &str) -> Res<Vec<(String, String)>> {
     }).collect()
 }
 
+/// The path and the query of an address without a host.
+pub fn parts_of(target: &str, method: &str) -> Res<(Vec<String>, Vec<(String, String)>)> {
+    if !target.starts_with(['/', '?']) && !(target == "*" && method == "OPTIONS") { return bad("the address has to begin with a `/`") }
+    if target.contains('#') || !is_plain(target) { return bad("the address has a character that cannot be there") }
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    Ok((if path == "*" { vec![] } else { path_of(path)? }, query_of(query)?))
+}
+
 impl Reader {
     /// Bodies with more than so many bytes are given in pieces.
     pub fn new(small: usize) -> Self {
         Reader {
             came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, key: None,
-            has_news: true, checks: 0, is_over: false, is_last: false, peer: String::new(), asked: None,
+            has_news: true, checks: 0, is_other: false, is_over: false, is_last: false, peer: String::new(), asked: None,
         }
     }
 
@@ -189,7 +201,7 @@ impl Reader {
 
     /// The next request, if all of it is there.
     pub fn next(&mut self) -> Res<Option<Request>> {
-        if self.is_over || self.is_pulled { return Ok(None) }
+        if self.is_over || self.is_pulled || self.is_other { return Ok(None) }
         let found = self.step();
         if found.is_err() { self.stays = false }
         found
@@ -214,6 +226,10 @@ impl Reader {
                         self.seen = self.came.len().saturating_sub(3);
                         return Ok(None);
                     };
+                    if self.count == 0 && http2::PREFACE.starts_with(&self.came[..end + 4]) {
+                        self.is_other = true;
+                        return Ok(None);
+                    }
                     let head: Vec<u8> = self.came.drain(..end + 4).collect();
                     self.seen = 0;
                     self.begin(&head[..end])?;
@@ -376,10 +392,7 @@ impl Reader {
             }
             _ => target,
         };
-        if !target.starts_with(['/', '?']) && !(target == "*" && method == "OPTIONS") { return bad("the address has to begin with a `/`") }
-        if target.contains('#') || !is_plain(target) { return bad("the address has a character that cannot be there") }
-        let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        let (path, query) = (if path == "*" { vec![] } else { path_of(path)? }, query_of(query)?);
+        let (path, query) = parts_of(target, method)?;
 
         let wants_socket = !is_old && method == "GET" && says("upgrade", "websocket") && says("connection", "upgrade");
         let is_ours = header("sec-websocket-version") == Some("13");
@@ -406,12 +419,7 @@ impl Reader {
     /// connection has to be closed.
     pub fn answer(&mut self, status: u16, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
         let body = if status == 205 { &[] } else { body };
-        let kind = match body {
-            [] => "",
-            b if std::str::from_utf8(b).is_ok() => "text/plain; charset=utf-8",
-            _ => "application/octet-stream",
-        };
-        let mut out = self.head(status, headers, kind, &format!("content-length: {}\r\n", body.len()), body.len());
+        let mut out = self.head(status, headers, kind_of(body), &format!("content-length: {}\r\n", body.len()), body.len());
         if can_have_body(status) && !self.is_head { out.extend(body) }
         out
     }
@@ -459,7 +467,7 @@ impl Reader {
             if !kind.is_empty() && !has("content-type") { write!(out, "content-type: {kind}\r\n").unwrap() }
             out += length;
         }
-        if !has("date") { write_date(&mut out) }
+        if !has("date") { with_date(|date| write!(out, "date: {date}\r\n").unwrap()) }
         // The old version closes unless somebody says so.
         let also = if has("upgrade") { ", upgrade" } else { "" };
         write!(out, "connection: {}{also}\r\n\r\n", if self.is_over { "close" } else { "keep-alive" }).unwrap();
@@ -479,6 +487,11 @@ impl Reader {
         Some((out.into_bytes(), std::mem::take(&mut self.came)))
     }
 
+    /// What came, for whoever goes on with it.
+    pub fn take_rest(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.came)
+    }
+
     /// Whether nothing of a request is here.
     pub fn is_idle(&self) -> bool {
         self.is_over || self.head.is_none() && self.came.is_empty()
@@ -494,12 +507,21 @@ impl Reader {
     }
 }
 
-fn can_have_body(status: u16) -> bool {
+/// What a body is, if nobody says so.
+pub fn kind_of(body: &[u8]) -> &'static str {
+    match body {
+        [] => "",
+        b if std::str::from_utf8(b).is_ok() => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+pub fn can_have_body(status: u16) -> bool {
     !matches!(status, 204 | 304)
 }
 
 /// Headers that only the server can know. What a program says about them is left out.
-fn is_own(name: &str) -> bool {
+pub fn is_own(name: &str) -> bool {
     ["content-length", "transfer-encoding", "connection"].iter().any(|n| name.eq_ignore_ascii_case(n))
 }
 
@@ -531,19 +553,19 @@ pub fn phrase(status: u16) -> &'static str {
     }
 }
 
-/// Like `Sun, 06 Nov 1994 08:49:37 GMT`.
-/// The header with the time. It is the same for a second, so each thread keeps it. Not inlined, for
+/// The time as headers have it. It is the same for a second, so each thread keeps it. Not inlined, for
 /// the reason that stands at `heap::heap`.
 #[inline(never)]
-fn write_date(out: &mut String) {
+pub fn with_date(f: impl FnOnce(&str)) {
     thread_local! { static LAST: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) } }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     LAST.with_borrow_mut(|(at, text)| {
-        if *at != now || text.is_empty() { (*at, *text) = (now, format!("date: {}\r\n", date(now))) }
-        out.push_str(text);
+        if *at != now || text.is_empty() { (*at, *text) = (now, date(now)) }
+        f(text);
     });
 }
 
+/// Like `Sun, 06 Nov 1994 08:49:37 GMT`.
 fn date(seconds: u64) -> String {
     let (days, rest) = (seconds / 86400, seconds % 86400);
     // Years that begin in March have the odd day at their end.

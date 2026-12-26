@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-26
+
 ### New
 
 - `on Start` in a server runs once before its first message, and again after every restart.

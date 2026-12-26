@@ -55,6 +55,7 @@ const CLAIM: u8 = 10;
 const KIND: u8 = 11;
 const READY: u8 = 12;
 const BYE: u8 = 13;
+const PONG: u8 = 14;
 
 // What a reply is.
 const FAILED: u8 = 0;
@@ -307,6 +308,7 @@ pub(super) struct Link {
     tls: Mutex<rustls::Connection>,
     sent: AtomicU64,
     received: AtomicU64,
+    latency: AtomicU64, // how long the last PING took there and back in ns, and 0 before the first
     out: Mutex<Outgoing>,
     bell: Condvar,
     windows: Mutex<HashMap<u64, Window>>,
@@ -351,17 +353,30 @@ fn frame(data: &mut Vec<u8>, kind: u8, body: &[u8]) {
     data.extend_from_slice(body);
 }
 
-/// Sends what there is, and a word now and then if there is nothing.
+/// What stands in a PING. The other side sends it back, so only this clock counts.
+fn clock() -> u64 {
+    static BEGAN: LazyLock<Instant> = LazyLock::new(Instant::now);
+    BEGAN.elapsed().as_nanos() as u64
+}
+
+/// Sends what there is, and a PING now and then. It says that this node lives, and finds out how far the other one is.
 fn write_all(link: Arc<Link>) {
     use std::io::Write;
     let mut sealed = vec![];
     let mut data = vec![];
+    let mut next = Instant::now();
     loop {
         let mut out = open(&link.out);
-        let since = Instant::now();
-        while out.data.is_empty() && out.credits.is_empty() && !out.is_over && !out.is_last {
-            let left = BEAT.saturating_sub(since.elapsed());
-            if left.is_zero() { frame(&mut out.data, PING, &[]) } else { out = link.bell.wait_timeout(out, left).unwrap_or_else(|e| e.into_inner()).0 }
+        while !out.is_over && !out.is_last {
+            let left = next.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let mut now = vec![];
+                put_number(clock(), &mut now);
+                frame(&mut out.data, PING, &now);
+                next = Instant::now() + BEAT;
+            }
+            if !out.data.is_empty() || !out.credits.is_empty() { break }
+            out = link.bell.wait_timeout(out, left).unwrap_or_else(|e| e.into_inner()).0;
         }
         if out.is_over { return }
         data.clear();
@@ -446,10 +461,28 @@ fn read_all(link: &Arc<Link>) -> String {
     }
 }
 
-/// For `metrics`: each node that this one is connected with, and the bytes sent, received and waiting.
-pub fn traffic() -> Vec<(String, [u64; 3])> {
-    links().iter().map(|l| (l.node.name.clone(), [l.sent.load(Ordering::Relaxed), l.received.load(Ordering::Relaxed), open(&l.out).data.len() as u64])).collect()
+/// How it goes between this node and another one.
+pub struct Traffic {
+    pub node: String,
+    pub sent: u64,
+    pub received: u64,
+    pub unsent: u64,
+    pub latency: u64, // there and back in ns, with what stood in front, and 0 if nobody knows yet
 }
+
+/// One for each other node. Those with the same name have a piece of their id behind it, so nobody mixes them up.
+pub fn traffic() -> Vec<Traffic> {
+    let all = links();
+    all.iter().map(|l| {
+        let is_only = l.node.name != HERE.get().unwrap().name && all.iter().filter(|o| o.node.name == l.node.name).count() == 1;
+        let node = if is_only { l.node.name.clone() } else { format!("{}-{:06x}", l.node.name, l.node.uid >> 104) };
+        let of = |n: &AtomicU64| n.load(Ordering::Relaxed);
+        Traffic { node, sent: of(&l.sent), received: of(&l.received), unsent: open(&l.out).data.len() as u64, latency: of(&l.latency) }
+    }).collect()
+}
+
+/// What this node is called, if it belongs to a cluster.
+pub fn name() -> Option<&'static str> { HERE.get().map(|h| &*h.name) }
 
 // ---- meeting others
 
@@ -604,7 +637,7 @@ fn live_with(m: Meeting, hello: Hello, fits: Fits, address: String) {
     let _ = m.socket.set_write_timeout(Some(LOST));
     for (message, own, there) in &fits.differs { say(log::Level::Error, "a message differs between nodes", vec![("message", message), ("node", &node.name), ("here", own), ("there", there)]) }
     let link = Arc::new(Link {
-        node, socket: m.socket, fits, tls: Mutex::new(m.tls), sent: AtomicU64::new(0), received: AtomicU64::new(0), out: Mutex::default(), bell: Condvar::new(), windows: Mutex::default(), pending: Mutex::default(), watched: Mutex::default(), told: Mutex::default(), is_ready: AtomicBool::new(false),
+        node, socket: m.socket, fits, tls: Mutex::new(m.tls), sent: AtomicU64::new(0), received: AtomicU64::new(0), latency: AtomicU64::new(0), out: Mutex::default(), bell: Condvar::new(), windows: Mutex::default(), pending: Mutex::default(), watched: Mutex::default(), told: Mutex::default(), is_ready: AtomicBool::new(false),
     });
     *open(&node.link) = Some(link.clone());
     {
@@ -1145,7 +1178,8 @@ fn take(link: &Arc<Link>, data: &[u8]) -> Res<bool> {
     let node = link.node;
     let own = |n: u64| there_of(n as usize) as usize;
     match r.byte()? {
-        PING => {}
+        PING => { link.push(PONG, &data[1..]); }
+        PONG => link.latency.store(clock().saturating_sub(r.number()?).max(1), Ordering::Relaxed),
         CAST => {
             let (target, sender) = (there_of(r.number()? as usize), far(node, r.number()?));
             // Whoever sent it hears when it is done, so it knows how much is still to do here.

@@ -48,7 +48,8 @@ end
 
 A registry `across nodes` is the same on every node: `rooms("lobby")` leads to one actor, wherever that is.
 
-- An actor runs on the node that started it, and stays there.
+- An actor runs on the node that started it, and stays there. The others know its name a moment later, usually within
+  a millisecond.
 - `spawn Room(name) as rooms(name) unless taken` starts a room, unless some node has it already, and gives the
   address either way. If two nodes try at the same moment, one of them gets the name. Without `unless taken` the other
   one crashes, as always when a name is in use.
@@ -121,12 +122,43 @@ end
 ```
 
 - `cluster.nodes()` lists all nodes, this one first, and `cluster.node()` is this one.
-- `io.inspect` shows `Room#12@web-3` for an actor on the node `web-3`, and every line of the log says which node
-  wrote it.
-- **[Metrics](production.md#numbers)** count the nodes, and the bytes that went to and came from each. A
-  [trace](production.md#traces) goes on in the other node.
 - To run something on a certain node, start a server on each, `spawn Worker() as workers(cluster.node().name)`, and send
   it a message.
+
+## Watching it
+
+`swarm top` on any of the machines shows its node, and how it goes between that and the others:
+
+```
+NODE  (this is web-1)         LATENCY      SENT/S  RECEIVED/S   UNSENT
+web-2                          0.4 ms      182 KB       96 KB        -
+web-3                         38.0 ms       12 KB      9120 B     2 MB
+```
+
+The same is in the [metrics](production.md#numbers), with the other node as `node`:
+
+| | |
+| --- | --- |
+| `swarm.cluster.nodes` | how many nodes this one sees, with itself |
+| `swarm.cluster.latency` | seconds to a node and back, looked at every 5 seconds. It counts what waits in front as well |
+| `swarm.cluster.sent`, `swarm.cluster.received` | bytes, before they are encrypted |
+| `swarm.cluster.unsent` | bytes that wait to go there |
+
+Two alarms are worth having: `nodes` is lower than it should be for a minute, and `unsent` grows. Ask every node: if one
+sees three and another one two, the net between them is broken, and no node is gone.
+
+A [trace](production.md#traces) goes on in the other node, so a slow request shows on which one it waited. Every line of
+the log says which node wrote it, as in `[main@web-1]`.
+
+## When something is wrong
+
+| What happens | Where to look |
+| --- | --- |
+| A node does not join | The log says `cannot reach a node` with the reason, which is an address or a firewall, or `a node has another secret` |
+| A message does not arrive | `a message differs between nodes`: they run [different versions](#new-versions). `a message cannot go to another node` says why |
+| A call takes 5 seconds and fails | Its node may be silent, which counts as gone after 15 seconds. `swarm top` there shows whether the actor has too much to do |
+| An actor ends by itself | `two nodes had the same name`: the net was torn apart, and the older one stayed |
+| Where is this actor? | `io.inspect(address)` shows `Room#12@web-3`, and `cluster.node_of(address)` gives the node |
 
 ## New versions
 

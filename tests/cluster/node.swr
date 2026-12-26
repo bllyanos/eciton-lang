@@ -12,6 +12,7 @@ import strings
 import system
 import tasks
 import time
+import traces
 
 registry rooms: Room across nodes
 registry own: Echo
@@ -169,6 +170,13 @@ fn run(line: String, slot: Int) String do
       deep = all with (tree: deep(20_000, all.tree))
       "#{back == all} #{call Name on back.who} #{(call Give(deep) on echoes(name)) == deep}"
     end
+    ["at_slow"] -> at(slow("s"))
+    ["at_counter", name] -> at(counters("#{name} 32"))
+    ["at_echo", name] -> at(echoes(name))
+    ["traced", name] -> traces.span("ask there", () -> do
+      cast Tell("traced") on echoes(name)
+      call Name on echoes(name)
+    end)
     ["later", name] -> "#{call Later(20) on echoes(name)} #{call Work(20) on echoes(name)}"
     ["asker", name] -> do
       me = spawn Echo()

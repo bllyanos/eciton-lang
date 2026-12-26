@@ -13,10 +13,12 @@ to do about it stands under **Changed**.
 - `spawn Room(name) as rooms(name) unless taken` starts an actor if its name is free, and gives the address of whoever
   has it either way. It also works without a cluster.
 - Metrics about a cluster: `swarm.cluster.nodes`, `.sent`, `.received` and `.unsent`.
+- `swarm top` shows the other nodes of a cluster: how far they are, and what goes there, comes from there and waits. The metric `swarm.cluster.latency` has the first of these.
 
 ### Changed
 
 - An actor that is gone is shown with its kind, `Room#7` instead of `an actor#7`, if its address knows it.
+- Nodes with the same name have a piece of their id behind it in the metrics, so Prometheus takes them.
 
 ## 0.3.0 - 2026-12-26
 

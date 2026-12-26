@@ -55,6 +55,8 @@ to do about it stands under **Changed**.
 - A request that crashed right after an `http.stream` on the same connection sometimes got no answer at all, where it
   should have been a 500.
 - `http.fold_answer` gives each piece at once, and does not wait for the next one.
+- A limit of time that nobody needs any more is forgotten at once. Programs with many short transactions or other
+  short-lived actors kept each of them for up to a minute, which was megabytes under load.
 
 ## 0.2.1 - 2026-12-26
 

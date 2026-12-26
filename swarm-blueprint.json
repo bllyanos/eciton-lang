@@ -164,8 +164,9 @@
     "stdlib": "large",
     "stdlibNames": "modules",
     "stdlibImport": "import",
+    "services": "built",
     "libraryCalls": "function",
-    "ffi": "extern",
+    "ffi": "library",
     "metaprogramming": "none",
     "evolution": "stable"
   },
@@ -746,13 +747,17 @@
       "label": "Using one of these modules",
       "value": "They are imported"
     },
+    "services": {
+      "label": "Programs that run as a service",
+      "value": "All of it comes along"
+    },
     "libraryCalls": {
       "label": "Calling them on a value",
       "value": "Only as functions"
     },
     "ffi": {
       "label": "Calling C",
-      "value": "Declared with extern"
+      "value": "Blocks for each library"
     },
     "metaprogramming": {
       "label": "Code that writes code",
@@ -768,7 +773,7 @@
     "safety": 100,
     "ergonomics": 100,
     "beginner": 60,
-    "complexity": 91
+    "complexity": 93
   },
   "cousins": [
     {
@@ -994,6 +999,32 @@
         "An example says what it gives behind `# =>`. The tests run it with the names of its module, and compare what comes out.",
         "The manual has only what is public, module by module, in the order of the file."
       ]
+    },
+    {
+      "title": "Calling C",
+      "rules": [
+        "A block names a C library, as the system finds it (`\"libz.so.1\"`) or as a whole path that begins with `/`. It stands at the top level of a file, any number of times, and has at least one function. What the program can reach has to be there when it starts, or it ends before anything runs.",
+        "Its functions belong to their file and are never public. There they work like any other, also as values and after `|>`. They have no type parameters, defaults or bodies. `as \"name\"` says what a function is called in C, if that is something else.",
+        "A `type` in a block is a pointer that only C can make. It can be compared with `==`, be a key, be sent and be stored. It has no order, and is no data that can be written. A public one can be named by other modules.",
+        "These go over: I8 to I64 and U8 to U64, `Int` as 64 bits, `Float` as double, `F32` as float, `Bool` as bool, `String` as text with a 0 at its end, `Bytes` as a pointer to them, a `type` of a block, and new types around any of these. Nothing else does. `F32` only has this name in a block, and is a Float everywhere else.",
+        "A pointer that can be NULL is written `Option[Stream]`. NULL from a function that does not say so is a crash. So is a text with a `\\0` in it, or one from C that is no UTF-8. A text that comes back is a copy, and what C has stays as it was.",
+        "`Out[I32]` is a parameter that C writes to. Nothing is given for it, and what is there afterwards comes back. `InOut[I32]` is also given. For `Out[Bytes]` a call says how many bytes there is room for, and all of them come back. The result comes first and these follow in their order, as a tuple if it is more than one value. A pointer in there says that it can be NULL, and a text cannot stand in there, because nobody could say who frees it.",
+        "A call runs at once and is not interrupted. With `on other threads` one of up to 256 other threads does it, and with `on one thread` always the same one for this library, one call after the other. Only the task that calls waits then.",
+        "Functions that take any number of values at their end, like `printf`, are refused. Nobody can check whether the rest of a declaration is true, and a wrong one can take the whole program along.",
+        "A package can only have such blocks if the project lists its name in `calls_c`."
+      ]
+    },
+    {
+      "title": "The library for services",
+      "rules": [
+        "The modules are written in the language itself, as anybody could write them, on top of a few `extern` functions that ask the system. So their servers and types follow every rule here, and what they give away is in their signatures.",
+        "A call that is the last thing a function does takes no more room, so a function can go on for ever by calling itself or another one like this. That does not hold while the function has something put off with `defer`.",
+        "What comes from outside is never trusted. It can be wrong, and is an Err then, but it cannot crash the program, and it cannot make it take more than a fixed amount of memory for each connection.",
+        "A web server takes 64 KB of headers and 100 of them. A body with more than 1 MB is given in pieces, and a route may take 60 seconds, without the time it waits for the body. A text over a WebSocket has at most 10 MB, and an answer from another server at most 100 MB.",
+        "JSON and YAML can have 128 levels inside each other. More is an Err.",
+        "A connection belongs to one server, and is closed when that server ends, however it ends.",
+        "A message about a connection is only sent when the last one was dealt with, so whoever is slow makes the other side wait, and not the memory full."
+      ]
     }
   ],
   "standardLibrary": [
@@ -1016,645 +1047,1661 @@
       ]
     },
     {
-      "title": "io",
-      "pack": null,
-      "rows": [
-        {
-          "text": "io.print(A)",
-          "about": "Writes its arguments on one line, with spaces between them"
-        },
-        {
-          "text": "io.inspect(A) -> A",
-          "about": "Writes a value as it is made, maybe after a label, and gives it back"
-        },
-        {
-          "text": "io.write(String)",
-          "about": "Writes a text without ending the line"
-        },
-        {
-          "text": "io.read_line() -> Option[String]",
-          "about": "The next line somebody types, if there is one"
-        }
-      ]
-    },
-    {
-      "title": "lists",
-      "pack": null,
-      "rows": [
-        {
-          "text": "lists.length(List[A]) -> Int",
-          "about": "How many items there are"
-        },
-        {
-          "text": "lists.is_empty(List[A]) -> Bool",
-          "about": "Whether there are no items"
-        },
-        {
-          "text": "lists.get(List[A], Int) -> Option[A]",
-          "about": "The item at a position, if there is one"
-        },
-        {
-          "text": "lists.contains(List[A], A) -> Bool",
-          "about": "Whether an item is in a list"
-        },
-        {
-          "text": "lists.append(List[A], A) -> List[A]",
-          "about": "A new list with one more item"
-        },
-        {
-          "text": "lists.reverse(List[A]) -> List[A]",
-          "about": "The other way round"
-        },
-        {
-          "text": "lists.join(List[A], String) -> String",
-          "about": "One text from a list, with a separator"
-        },
-        {
-          "text": "lists.sum(List[A]) -> A",
-          "about": "All items added up"
-        },
-        {
-          "text": "lists.sort(List[A]) -> List[A]",
-          "about": "From small to large. Equal items keep their order"
-        },
-        {
-          "text": "lists.sort_by(List[A], fn(A) B) -> List[A]",
-          "about": "Sorts by what the function returns for each item"
-        },
-        {
-          "text": "lists.map(List[A], fn(A) B) -> List[B]",
-          "about": "Applies a function to every item"
-        },
-        {
-          "text": "lists.filter(List[A], fn(A) Bool) -> List[A]",
-          "about": "Keeps the items for which the function is true"
-        },
-        {
-          "text": "lists.reduce(List[A], B, fn(B, A) B) -> B",
-          "about": "Combines all items into one value, starting with the second argument"
-        },
-        {
-          "text": "lists.for_each(List[A], fn(A))",
-          "about": "Calls a function for every item"
-        },
-        {
-          "text": "lists.enumerate(List[A]) -> List[(Int, A)]",
-          "about": "Pairs of a position and an item"
-        },
-        {
-          "text": "lists.first(List[A]) -> Option[A]",
-          "about": "The first item, if there is one"
-        },
-        {
-          "text": "lists.last(List[A]) -> Option[A]",
-          "about": "The last item, if there is one"
-        },
-        {
-          "text": "lists.find(List[A], fn(A) Bool) -> Option[A]",
-          "about": "The first item for which the function is true, if there is one"
-        },
-        {
-          "text": "lists.any(List[A], fn(A) Bool) -> Bool",
-          "about": "Whether the function is true for at least one item"
-        },
-        {
-          "text": "lists.all(List[A], fn(A) Bool) -> Bool",
-          "about": "Whether the function is true for every item, which it is if there are none"
-        },
-        {
-          "text": "lists.take(List[A], Int) -> List[A]",
-          "about": "The first items, at most so many"
-        },
-        {
-          "text": "lists.drop(List[A], Int) -> List[A]",
-          "about": "What is left without the first items"
-        }
-      ]
-    },
-    {
-      "title": "maps",
-      "pack": null,
-      "rows": [
-        {
-          "text": "maps.from(List[(K, V)]) -> Map[K, V]",
-          "about": "A map made from a list of pairs"
-        },
-        {
-          "text": "maps.length(Map[K, V]) -> Int",
-          "about": "How many entries there are"
-        },
-        {
-          "text": "maps.is_empty(Map[K, V]) -> Bool",
-          "about": "Whether there are no entries"
-        },
-        {
-          "text": "maps.get(Map[K, V], K) -> Option[V]",
-          "about": "The value at a key, if there is one"
-        },
-        {
-          "text": "maps.remove(Map[K, V], K) -> Map[K, V]",
-          "about": "A new map without this key"
-        },
-        {
-          "text": "maps.put(Map[K, V], K, V) -> Map[K, V]",
-          "about": "A new map with one entry added or replaced"
-        },
-        {
-          "text": "maps.has_key(Map[K, V], K) -> Bool",
-          "about": "Whether the key is there"
-        },
-        {
-          "text": "maps.keys(Map[K, V]) -> List[K]",
-          "about": "All keys, in the order they were added"
-        },
-        {
-          "text": "maps.values(Map[K, V]) -> List[V]",
-          "about": "All values, in the same order"
-        }
-      ]
-    },
-    {
-      "title": "strings",
-      "pack": null,
-      "rows": [
-        {
-          "text": "strings.from(A) -> String",
-          "about": "Any value as text"
-        },
-        {
-          "text": "strings.length(String) -> Int",
-          "about": "How many characters there are"
-        },
-        {
-          "text": "strings.is_empty(String) -> Bool",
-          "about": "Whether there are no characters"
-        },
-        {
-          "text": "strings.contains(String, String) -> Bool",
-          "about": "Whether a text is part of another"
-        },
-        {
-          "text": "strings.starts_with(String, String) -> Bool",
-          "about": "Whether a text begins with another"
-        },
-        {
-          "text": "strings.split(String, String) -> List[String]",
-          "about": "Cuts a text at every separator"
-        },
-        {
-          "text": "strings.trim(String) -> String",
-          "about": "Without spaces at both ends"
-        },
-        {
-          "text": "strings.replace(String, String, String) -> String",
-          "about": "Replaces every occurrence"
-        },
-        {
-          "text": "strings.upper(String) -> String",
-          "about": "In capital letters"
-        },
-        {
-          "text": "strings.lower(String) -> String",
-          "about": "In small letters"
-        },
-        {
-          "text": "strings.parse_int(String) -> Option[Int]",
-          "about": "The number a text spells, if it does"
-        },
-        {
-          "text": "strings.chars(String) -> List[String]",
-          "about": "The characters of a text as a list"
-        },
-        {
-          "text": "strings.bytes(String) -> Bytes",
-          "about": "The bytes of a text in UTF-8"
-        },
-        {
-          "text": "strings.from_bytes(Bytes) -> Result[String, String]",
-          "about": "The text in some bytes. Fails if they are no text"
-        }
-      ]
-    },
-    {
-      "title": "bytes",
-      "pack": null,
-      "rows": [
-        {
-          "text": "bytes.at(Bytes, Int) -> Option[Int]",
-          "about": "The byte at a position, from 0 to 255, if there is one"
-        },
-        {
-          "text": "bytes.slice(Bytes, Int, Int) -> Bytes",
-          "about": "The bytes from one position up to, but without, another. Positions outside count as the ends"
-        },
-        {
-          "text": "bytes.find(Bytes, Bytes) -> Option[Int]",
-          "about": "Where some bytes are in others for the first time"
-        },
-        {
-          "text": "bytes.starts_with(Bytes, Bytes) -> Bool",
-          "about": "Whether bytes begin with others"
-        },
-        {
-          "text": "bytes.join(List[Bytes]) -> Bytes",
-          "about": "All of them in a row"
-        },
-        {
-          "text": "bytes.from_list(List[U8]) -> Bytes",
-          "about": "Bytes from numbers"
-        },
-        {
-          "text": "bytes.to_list(Bytes) -> List[U8]",
-          "about": "Bytes as numbers"
-        },
-        {
-          "text": "bytes.to_base64(Bytes) -> String",
-          "about": "Bytes as letters and digits, four for three bytes"
-        },
-        {
-          "text": "bytes.from_base64(String) -> Result[Bytes, String]",
-          "about": "The bytes in such a text"
-        },
-        {
-          "text": "bytes.to_hex(Bytes) -> String",
-          "about": "Bytes as two digits each, from 0 to f"
-        },
-        {
-          "text": "bytes.from_hex(String) -> Result[Bytes, String]",
-          "about": "The bytes of such digits"
-        },
-        {
-          "text": "bytes.length(Bytes) -> Int",
-          "about": "How many bytes there are"
-        },
-        {
-          "text": "bytes.is_empty(Bytes) -> Bool",
-          "about": "Whether there are no bytes"
-        }
-      ]
-    },
-    {
-      "title": "math",
-      "pack": null,
-      "rows": [
-        {
-          "text": "math.to_float(Int) -> Float",
-          "about": "The same number with a decimal point"
-        },
-        {
-          "text": "math.to_int(Float) -> Int",
-          "about": "Drops everything after the decimal point"
-        },
-        {
-          "text": "math.round(Float) -> Int",
-          "about": "The nearest whole number"
-        },
-        {
-          "text": "math.sqrt(Float) -> Float",
-          "about": "The square root"
-        },
-        {
-          "text": "math.abs(A) -> A",
-          "about": "A number without its sign"
-        },
-        {
-          "text": "math.min(A, A) -> A",
-          "about": "The smaller of two values"
-        },
-        {
-          "text": "math.max(A, A) -> A",
-          "about": "The larger of two values"
-        }
-      ]
-    },
-    {
-      "title": "options",
-      "pack": null,
-      "rows": [
-        {
-          "text": "options.is_some(Option[A]) -> Bool",
-          "about": "Whether there is a value"
-        },
-        {
-          "text": "options.is_none(Option[A]) -> Bool",
-          "about": "Whether there is no value"
-        },
-        {
-          "text": "options.unwrap(Option[A]) -> A",
-          "about": "The value inside. Crashes if there is none"
-        },
-        {
-          "text": "options.unwrap_or(Option[A], A) -> A",
-          "about": "The value inside, or another one"
-        },
-        {
-          "text": "options.ok_or(Option[A], B) -> Result[A, B]",
-          "about": "The value as Ok, or this error if it is None"
-        }
-      ]
-    },
-    {
-      "title": "results",
-      "pack": null,
-      "rows": [
-        {
-          "text": "results.is_ok(Result[A, B]) -> Bool",
-          "about": "Whether it worked"
-        },
-        {
-          "text": "results.is_err(Result[A, B]) -> Bool",
-          "about": "Whether it failed"
-        },
-        {
-          "text": "results.unwrap(Result[A, B]) -> A",
-          "about": "The value inside. Crashes if there is none"
-        },
-        {
-          "text": "results.unwrap_or(Result[A, B], A) -> A",
-          "about": "The value inside, or another one"
-        },
-        {
-          "text": "results.unwrap_err(Result[A, B]) -> B",
-          "about": "The error inside. Crashes if there is none"
-        },
-        {
-          "text": "results.map_err(Result[A, B], fn(B) V) -> Result[A, V]",
-          "about": "Turns the error into another kind of error"
-        }
-      ]
-    },
-    {
-      "title": "files",
-      "pack": null,
-      "rows": [
-        {
-          "text": "files.read(String) -> Result[String, String]",
-          "about": "Everything in a file, by its path"
-        },
-        {
-          "text": "files.read_bytes(String) -> Result[Bytes, String]",
-          "about": "Everything in a file, also if it is no text"
-        },
-        {
-          "text": "files.lines(String) -> Result[List[String], String]",
-          "about": "The lines of a file, by its path"
-        },
-        {
-          "text": "files.write(String, String) -> Result[Void, String]",
-          "about": "Makes a file with this text, or puts it in the place of what was there"
-        },
-        {
-          "text": "files.append(String, String) -> Result[Void, String]",
-          "about": "Adds a text at the end of a file, and makes the file if there is none"
-        },
-        {
-          "text": "files.exists(String) -> Bool",
-          "about": "Whether there is such a file"
-        },
-        {
-          "text": "files.delete(String) -> Result[Void, String]",
-          "about": "Deletes a file"
-        }
-      ]
-    },
-    {
-      "title": "http",
-      "pack": null,
-      "rows": [
-        {
-          "text": "http.get(String) -> Result[Response, String]",
-          "about": "Fetches a page"
-        }
-      ]
-    },
-    {
-      "title": "json",
-      "pack": null,
-      "rows": [
-        {
-          "text": "json.read(String) -> Result[A, String]",
-          "about": "Reads JSON right into the type that is expected here. The error says where something does not fit"
-        },
-        {
-          "text": "json.write(A) -> String",
-          "about": "Any value as text in JSON, on one line"
-        }
-      ]
-    },
-    {
-      "title": "time",
-      "pack": null,
-      "rows": [
-        {
-          "text": "time.sleep(Int)",
-          "about": "Waits this many milliseconds, or forever with infinity"
-        },
-        {
-          "text": "time.infinity",
-          "about": "A time that never ends, wherever a number of milliseconds goes"
-        },
-        {
-          "text": "time.now() -> Int",
-          "about": "This moment, in milliseconds since 1970"
-        },
-        {
-          "text": "time.ticks() -> Int",
-          "about": "Milliseconds that only go up, to see how long something takes"
-        },
-        {
-          "text": "time.weekday(Int) -> Int",
-          "about": "The day of the week of a moment, from 1 for Monday to 7 for Sunday, in UTC"
-        },
-        {
-          "text": "time.to_iso(Int) -> String",
-          "about": "A moment as other programs write it, like 2026-12-24T07:27:35.599Z"
-        },
-        {
-          "text": "time.parse_iso(String) -> Option[Int]",
-          "about": "The moment a text like 2026-12-24 or 2026-12-24T07:27:35+07:00 stands for, if it is one"
-        }
-      ]
-    },
-    {
-      "title": "random",
-      "pack": null,
-      "rows": [
-        {
-          "text": "random.int(Int, Int) -> Int",
-          "about": "Any whole number between these two, which can come up themselves"
-        },
-        {
-          "text": "random.float() -> Float",
-          "about": "A number from 0.0 up to 1.0, but never 1.0 itself"
-        },
-        {
-          "text": "random.bytes(Int) -> Bytes",
-          "about": "So many bytes that nobody can guess"
-        },
-        {
-          "text": "random.pick(List[A]) -> Option[A]",
-          "about": "One of a list, if there is any"
-        },
-        {
-          "text": "random.shuffle(List[A]) -> List[A]",
-          "about": "The same list in any order"
-        }
-      ]
-    },
-    {
-      "title": "system",
-      "pack": null,
-      "rows": [
-        {
-          "text": "system.args() -> List[String]",
-          "about": "What stands behind the program on the command line"
-        },
-        {
-          "text": "system.env(String) -> Option[String]",
-          "about": "What a name stands for in the environment, if it is there"
-        },
-        {
-          "text": "system.exit(Int)",
-          "about": "Ends the whole program at once. 0 says that all went well"
-        }
-      ]
-    },
-    {
-      "title": "log",
-      "pack": null,
-      "rows": [
-        {
-          "text": "log.debug(String, A)",
-          "about": "Says what only helps to find a mistake. Usually nobody sees it"
-        },
-        {
-          "text": "log.info(String, A)",
-          "about": "Says what happened, with values that have names: a map or a struct"
-        },
-        {
-          "text": "log.warn(String, A)",
-          "about": "Says what is odd, while the program can go on"
-        },
-        {
-          "text": "log.error(String, A)",
-          "about": "Says what did not work, and somebody should look at"
-        }
-      ]
-    },
-    {
       "title": "actors",
       "pack": null,
+      "about": "Messages between actors, and what is known about them. `call`, `cast`, `!` and\n`!?` need no import.",
+      "types": [
+        {
+          "text": "pub struct Caller[R] do\n\nend",
+          "about": "Somebody who waits for a reply of type `R`. `on Take() R from caller do` gives it, and the server\nkeeps it to reply later. Any actor that has it can reply, and the first reply counts. When nobody\nhas it any more, whoever waits hears that no reply comes."
+        }
+      ],
       "rows": [
         {
-          "text": "actors.cast(Address[A], message) -> Address[A]",
-          "about": "Sends a message, maybe after some milliseconds, and gives the address back"
+          "text": "fn cast[M](to: Address, message: M) Address\nfn cast[M](to: Address, message: M, delay: Int) Address",
+          "about": "Sends a message, and gives the address back, for the next step. `to ! Message()` is short\nfor it. With a delay, it goes off so many milliseconds later."
         },
         {
-          "text": "actors.call(Address[A], message) -> reply",
-          "about": "Sends a message and waits for the reply, maybe only for some milliseconds"
+          "text": "fn call[M, R](to: Address, message: M) R\nfn call[M, R](to: Address, message: M, limit: Int) R",
+          "about": "Sends a message and waits for the reply. `to !? Message()` is short for it. Without a\nlimit, it gives up after 5 seconds."
         },
         {
-          "text": "actors.alive(Address[A]) -> Bool",
-          "about": "Whether an actor still runs"
+          "text": "fn alive(actor: Address) Bool",
+          "about": "Whether an actor still runs."
         },
         {
-          "text": "actors.as(Address[A], kind) -> Option[Address[B]]",
-          "about": "The same address with its kind, if it leads to this kind of server, or to one that keeps this protocol"
+          "text": "fn as(address: Address, kind: Address) Option[Address]",
+          "about": "The same address, if it leads to this kind of server, or to one that keeps this protocol. It\nalso knows for an actor that is gone, so `Down` can ask: `actors.as(who, Guest)`."
         },
         {
-          "text": "actors.registered(registry) -> List[Address[A]]",
-          "about": "The addresses in a registry"
+          "text": "fn limit_memory(bytes: Int)",
+          "about": "Sets how much memory the running actor may have, in bytes. With more it crashes, and the others go\non. Without this it is a quarter of what the program may have. Only `main` has no limit."
         },
         {
-          "text": "actors.limit_memory(Int)",
-          "about": "How much memory the running actor may have, in bytes. With more it crashes"
+          "text": "fn limit_time(milliseconds: Int)",
+          "about": "Sets how long the running actor may take from now on, in milliseconds. After that it crashes. A\nserver has this limit for the message it is at, and not for the next one. A request to an\n`HttpServer` starts with 60 seconds, and its route can set another limit."
         },
         {
-          "text": "actors.limit_time(Int)",
-          "about": "How long the running actor may take from now on, in milliseconds. After that it crashes. For a server it counts for the message it is at"
+          "text": "fn registered(names: fn(String) Address) List[Address]",
+          "about": "The addresses in a registry."
         },
         {
-          "text": "actors.reply(Caller[A], A) -> Bool",
-          "about": "Gives a reply to somebody who waits, and says whether anybody still did"
+          "text": "fn reply[R](to: Caller[R], value: R) Bool\nfn reply(to: Caller[Void]) Bool",
+          "about": "Gives a reply to somebody who waits, and says whether anybody still did: not after another reply,\nnot when its time was over, not when it is gone, and not after a `cast`. For a message without a\nreply there is no value."
         },
         {
-          "text": "actors.address(Caller[A]) -> Address[A]",
-          "about": "The address of whoever waits, to monitor it"
+          "text": "fn address[R](caller: Caller[R]) Address",
+          "about": "The address of whoever waits, to `monitor` it."
         }
       ]
     },
     {
-      "title": "tasks",
+      "title": "args",
       "pack": null,
-      "rows": [
+      "about": "Reads the command line into a struct: each field is an option, and its type says what fits.\n\n```swarm\n## Counts words.\nstruct Options do\n  ## What to read.\n  @args.Positional\n  file: String\n  ## How many to show.\n  @args.Short(\"n\")\n  top: Int = 10\n  verbose: Bool\nend\n\noptions: Options = args.read(Options) |> args.or_exit\n```\n\ntakes `notes.txt -n 5 --verbose`. A field `dry_run` is `--dry-run`. A Bool needs no value, and\n`--no-verbose` turns it off. A List can be given several times. `--help` shows all of them\nwith the `##` comments, and rules of `validations` are looked at too, if they need no `look`.",
+      "types": [
         {
-          "text": "tasks.async(fn() A) -> Task[A]",
-          "about": "Runs a function in an actor of its own, and goes on at once"
+          "text": "pub annotation Short(letter: String)",
+          "about": "One letter for a field, as in `-p 8080`."
         },
         {
-          "text": "tasks.await(Task[A]) -> Result[A, String]",
-          "about": "Waits for what comes out of a task, maybe only for some milliseconds. A crash in there is an error here, which says why"
+          "text": "pub annotation Positional",
+          "about": "The field is given by its place, without its name. A List takes everything that is left."
         },
         {
-          "text": "tasks.map(List[A], fn(A) B) -> Result[List[B], String]",
-          "about": "Applies a function to every item, all at the same time, and gives the results in the order of the items, or the first error"
+          "text": "pub type Stop =\n  | Help(text: String)\n  | Wrong(problem: String)",
+          "about": "Why there are no options: somebody asked for help, or something does not fit."
         }
-      ]
-    },
-    {
-      "title": "tables",
-      "pack": null,
+      ],
       "rows": [
         {
-          "text": "tables.new() -> Table[K, V]",
-          "about": "A new table without entries. All who have it see the same"
+          "text": "fn read[A](of: Type[A]) Result[A, Stop]",
+          "about": "The options that this program was started with."
         },
         {
-          "text": "tables.view(Table[K, V]) -> View[K, V]",
-          "about": "The same table, for somebody who only looks"
+          "text": "fn parse[A](of: Type[A], words: List[String]) Result[A, Stop]",
+          "about": "The same for words from anywhere, for example in a test."
         },
         {
-          "text": "tables.get(View[K, V], K) -> Option[V]",
-          "about": "The value at a key, if there is one"
+          "text": "fn or_exit[A](read: Result[A, Stop]) A",
+          "about": "The options, or the end of the program: with the help and 0, or with what is wrong and 2."
         },
         {
-          "text": "tables.has_key(View[K, V], K) -> Bool",
-          "about": "Whether the key is there"
-        },
-        {
-          "text": "tables.length(View[K, V]) -> Int",
-          "about": "How many entries there are"
-        },
-        {
-          "text": "tables.put(Table[K, V], K, V)",
-          "about": "Adds an entry, or replaces its value"
-        },
-        {
-          "text": "tables.remove(Table[K, V], K)",
-          "about": "Takes an entry out, if it is there"
-        },
-        {
-          "text": "tables.add(Table[K, V], K, V) -> V",
-          "about": "Adds to a number and gives the sum, in one step. A key that is not there counts as 0"
+          "text": "fn help[A](of: Type[A]) String",
+          "about": "What `--help` shows."
         }
       ]
     },
     {
       "title": "assert",
       "pack": null,
+      "about": "What a test expects. A test that crashes has failed.",
+      "types": [],
       "rows": [
         {
-          "text": "assert.is_true(Bool)",
-          "about": "Crashes if it is false"
+          "text": "fn is_true(ok: Bool)",
+          "about": "Crashes if it is false."
         },
         {
-          "text": "assert.equal(A, A)",
-          "about": "Crashes if the values differ"
+          "text": "fn equal[A](got: A, want: A)",
+          "about": "Crashes if the values differ."
+        }
+      ]
+    },
+    {
+      "title": "assets",
+      "pack": null,
+      "about": "Files that become a part of the program: pages, templates, migrations, pictures. They are read when\nthe program is compiled, so `swarm run` and a file from `swarm build` find the same ones, and nobody\nhas to bring them along.\n\n```swarm\nPAGE = assets.text(\"templates/page.html\")\n\nfn main(), do: io.print(strings.replace(PAGE, \"{name}\", \"Ada\"))  # => <h1>Hello Ada</h1>\n```\n\nA path starts at the folder with the `swarm.toml`, or at that of the package it is written in. It is\nwritten out, and a file that is not there is a mistake before the program runs. What changes on the\ndisk later changes nothing in a program that runs.\n\nAll of them together can have 64 MB, and they stay in the memory. A constant holds them once for all\nactors. What is larger, or only known while the program runs, is for the module `files`.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn text(path: String) String",
+          "about": "The text in a file. It has to be UTF-8."
+        },
+        {
+          "text": "fn bytes(path: String) Bytes",
+          "about": "Everything in a file, also if it is no text."
+        },
+        {
+          "text": "fn folder(path: String) Map[String, Bytes]",
+          "about": "All files in a folder and in the folders inside of it, by their paths from there, in the order of\ntheir names. Those that start with a dot stay out.\n\n```swarm\nMIGRATIONS = assets.folder(\"migrations\")\n\nfn main(), do: io.print(maps.keys(MIGRATIONS))  # => [\"1_users.sql\", \"2_notes.sql\"]\n```"
+        }
+      ]
+    },
+    {
+      "title": "bytes",
+      "pack": null,
+      "about": "Bytes, as they are in files and on the wire. They never change: every function gives new\nones. `strings.bytes` and `strings.from_bytes` turn a text into them and back.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn length(data: Bytes) Int",
+          "about": "How many bytes there are."
+        },
+        {
+          "text": "fn is_empty(data: Bytes) Bool",
+          "about": "Whether there are no bytes."
+        },
+        {
+          "text": "fn at(data: Bytes, position: Int) Option[Int]",
+          "about": "The byte at a position, from 0 to 255. The first one is at 0.\n\n```swarm\nbytes.at(b\"abc\", 0)  # => Some(97)\n```"
+        },
+        {
+          "text": "fn slice(data: Bytes, from: Int, to: Int) Bytes",
+          "about": "The bytes from one position up to another, which is not part of it. Positions outside\ncount as the ends. Nothing is copied.\n\n```swarm\nbytes.slice(b\"abcd\", 1, 3)  # => b\"bc\"\n```"
+        },
+        {
+          "text": "fn find(data: Bytes, part: Bytes) Option[Int]",
+          "about": "Where some bytes are in others for the first time.\n\n```swarm\nbytes.find(b\"abc\", b\"c\")  # => Some(2)\n```"
+        },
+        {
+          "text": "fn starts_with(data: Bytes, start: Bytes) Bool",
+          "about": "Whether bytes begin with others."
+        },
+        {
+          "text": "fn join(parts: List[Bytes]) Bytes",
+          "about": "All of them in a row.\n\n```swarm\nbytes.join([b\"a\", b\"b\"])  # => b\"ab\"\n```"
+        },
+        {
+          "text": "fn from_list(numbers: List[U8]) Bytes",
+          "about": "Bytes from numbers."
+        },
+        {
+          "text": "fn to_list(data: Bytes) List[U8]",
+          "about": "Bytes as numbers."
+        },
+        {
+          "text": "fn to_base64(data: Bytes) String",
+          "about": "Bytes as letters and digits, four for three bytes. JSON has no other way to hold them.\n\n```swarm\nbytes.to_base64(b\"swarm\")  # => \"c3dhcm0=\"\n```"
+        },
+        {
+          "text": "fn from_base64(text: String) Result[Bytes, String]",
+          "about": "The bytes that `to_base64` wrote."
+        },
+        {
+          "text": "fn to_hex(data: Bytes) String",
+          "about": "Two digits for each byte, like `ff00`.\n\n```swarm\nbytes.to_hex(b\"az\")  # => \"617a\"\n```"
+        },
+        {
+          "text": "fn from_hex(text: String) Result[Bytes, String]",
+          "about": "The bytes that such digits stand for."
+        }
+      ]
+    },
+    {
+      "title": "clib",
+      "pack": null,
+      "about": "Programs for the command line that have several commands, like `git add` and `git log`.\n\n```swarm\n## Writes a note down.\nstruct Add do\n  ## What to write.\n  @args.Positional\n  text: String\n  @args.Short(\"t\")\n  tags: List[String]\nend\n\nfn main() do\n  clib.run(\"notes\", \"Keeps notes in a file.\", [\n    clib.command(\"add\", Add, add),\n    clib.simple(\"list\", \"Shows all notes.\", list),\n  ])\nend\n\nfn add(options: Add) Result[Void, String], do: files.append(\"notes.txt\", options.text)\n```\n\nEach command has a struct for its options, as in `args`. `notes --help` shows the commands, and\n`notes add --help` what one of them takes.",
+      "types": [
+        {
+          "text": "pub struct Command do\n  name: String\n  about: String\n  start: fn(String, List[String]) Result[Void, End]\nend",
+          "about": "One command, made by `clib.command` or `clib.simple`."
+        },
+        {
+          "text": "pub type End =\n  | Asked(help: String)\n  | Misused(problem: String)\n  | Failed(reason: String)",
+          "about": "Why a program ends early: somebody asked for help, the words make no sense, or the command\ndid not work."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn command[A](name: String, of: Type[A], run: fn(A) Result[Void, String]) Command",
+          "about": "A command with options, which are a struct. The comment of the struct says what it does."
+        },
+        {
+          "text": "fn simple(name: String, about: String, run: fn() Result[Void, String]) Command",
+          "about": "A command that takes no options."
+        },
+        {
+          "text": "fn run(program: String, about: String, commands: List[Command])",
+          "about": "Does what the command line says. The program ends with 0 if that worked, with 1 if not, and\nwith 2 if the words make no sense."
+        },
+        {
+          "text": "fn start(program: String, about: String, commands: List[Command], words: List[String]) Result[Void, End]",
+          "about": "The same for words from anywhere, for example in a test."
+        },
+        {
+          "text": "fn help(program: String, about: String, commands: List[Command]) String",
+          "about": "What `--help` shows."
+        }
+      ]
+    },
+    {
+      "title": "crypto",
+      "pack": null,
+      "about": "Hashes, passwords, tokens and secrets. What goes in and comes out are `Bytes`, and\n`bytes.to_hex` or `bytes.to_base64` make a text of them.\n\n```swarm\nstored = crypto.hash_password(\"correct horse\")\ncrypto.is_password(\"correct horse\", stored)     # => true\n```\n\nPasswords only ever go through `hash_password`: a plain hash of one is found out in no time.",
+      "types": [
+        {
+          "text": "pub struct Keys do\n  secret: Bytes\n  public: Bytes\nend",
+          "about": "Two keys that belong together. What `secret` signs, everybody who has `public` can check, and\nnobody who has only that can sign."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn sha256(data: Bytes) Bytes",
+          "about": "The SHA-256 of some data: 32 bytes that are always the same for the same data."
+        },
+        {
+          "text": "fn sha512(data: Bytes) Bytes",
+          "about": "The SHA-512 of some data, which has 64 bytes."
+        },
+        {
+          "text": "fn hmac(key: Bytes, data: Bytes) Bytes",
+          "about": "A code that only those can make who have the key: HMAC with SHA-256. It proves that data\ncomes from one of them, as with webhooks and signed cookies."
+        },
+        {
+          "text": "fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool",
+          "about": "Whether a code is the right one for this key and data."
+        },
+        {
+          "text": "fn is_same(one: Bytes, other: Bytes) Bool",
+          "about": "Whether two secrets are the same. It takes as long for a wrong one, wherever the first\ndifference is, so nobody can guess it bit by bit."
+        },
+        {
+          "text": "fn hash_password(password: String) String",
+          "about": "What to store instead of a password. It is another text every time, and takes time and memory on\npurpose: about 20 ms and 19 MB, with Argon2id. The other actors go on meanwhile."
+        },
+        {
+          "text": "fn is_password(password: String, hash: String) Bool",
+          "about": "Whether a password is the one that `hash_password` made this text of. Those that other programs\nmade with Argon2id work too."
+        },
+        {
+          "text": "fn is_outdated(hash: String) Bool",
+          "about": "Whether `hash_password` makes something stronger today than this. Then make a new hash when its\nowner logs in, as only then the password is there."
+        },
+        {
+          "text": "fn derive_key(password: String, salt: Bytes, rounds: Int) Bytes",
+          "about": "A key made of a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and\nrounds. Other systems ask for it in their protocols. To store passwords there is\n`hash_password`."
+        },
+        {
+          "text": "fn token() String",
+          "about": "A text that nobody can guess, for sessions, links and API keys. It can stand in an address."
+        },
+        {
+          "text": "fn new_key() Bytes",
+          "about": "A key by chance for `seal` and `hmac`, with 32 bytes."
+        },
+        {
+          "text": "fn new_keys() Keys",
+          "about": "Two keys by chance for `sign` and `is_signed`, with 32 bytes each."
+        },
+        {
+          "text": "fn public_key(secret: Bytes) Result[Bytes, String]",
+          "about": "The public key that belongs to a secret one, so only the secret one has to be kept."
+        },
+        {
+          "text": "fn sign(secret: Bytes, data: Bytes) Result[Bytes, String]",
+          "about": "Signs data with Ed25519, in 64 bytes. Unlike a code of `hmac`, those who check it need no secret."
+        },
+        {
+          "text": "fn is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool",
+          "about": "Whether the one with the secret key signed exactly this data."
+        },
+        {
+          "text": "fn seal(key: Bytes, data: Bytes) Result[Bytes, String]",
+          "about": "Encrypts data, so only those can read it who have the key. The key has 32 bytes."
+        },
+        {
+          "text": "fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]",
+          "about": "Decrypts what `seal` made. An `Err` if the key is another one, or anybody changed the data."
+        }
+      ]
+    },
+    {
+      "title": "files",
+      "pack": null,
+      "about": "Files and folders. `files.read` and `files.write` take a path and are all it takes for a whole\nfile. An open file is for going through it step by step, and for writing. It is an actor, so\nmany can use it, one message after the other, and it is closed when whoever opened it ends:\n\n```swarm\nlog = files.open(\"app.log\", Adding)?\ncall WriteLine(\"ready\") on log?\n```",
+      "types": [
+        {
+          "text": "pub type Access = Reading | Writing | Adding | Changing",
+          "about": "What an actor with a file is there for.\n- `Reading`: Only reads, from the start. The file has to be there.\n- `Writing`: Starts with an empty file, also if there was something in it.\n- `Adding`: Keeps what is there and writes at the end, wherever it reads.\n- `Changing`: Keeps what is there, and reads and writes at one position."
+        },
+        {
+          "text": "pub server OpenFile(handle: Handle, owner: Address)\n  on ReadLine Result[Option[String], String]\n  on Read(most: Int) Result[Option[Bytes], String]\n  on Write(data: Bytes) Result[Void, String]\n  on WriteLine(line: String) Result[Void, String]\n  on Seek(position: Int) Result[Void, String]\n  on Size Result[Int, String]\n  on Close",
+          "about": "An open file. It does one thing after the other, so lines of several actors never mix. It ends,\nand closes the file, along with the actor that started it.\n- `ReadLine`: The next line, without what ends it. `None` is the end of the file.\n- `Read`: The next bytes, at most so many. `None` is the end of the file.\n- `Write`: Writes bytes. When the reply comes, the system has them.\n- `WriteLine`: Writes a text and ends the line.\n- `Seek`: Goes on at another position, in bytes from the start.\n- `Size`: How many bytes the file has.\n- `Close`: Closes the file, after everything that was sent before."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn read(path: String) Result[String, String]",
+          "about": "Everything in a file. An `Err` says why it cannot be read."
+        },
+        {
+          "text": "fn read_bytes(path: String) Result[Bytes, String]",
+          "about": "Everything in a file, also if it is no text. An `Err` says why it cannot be read."
+        },
+        {
+          "text": "fn lines(path: String) Result[List[String], String]",
+          "about": "The lines of a file, without what ends them. An `Err` says why it cannot be read."
+        },
+        {
+          "text": "fn write(path: String, text: String) Result[Void, String]",
+          "about": "Makes a file with this text, or puts it in the place of what was there. An `Err` says why it\ncannot be written."
+        },
+        {
+          "text": "fn write_bytes(path: String, data: Bytes) Result[Void, String]",
+          "about": "The same with bytes."
+        },
+        {
+          "text": "fn append(path: String, text: String) Result[Void, String]",
+          "about": "Adds a text at the end of a file, and makes the file if there is none."
+        },
+        {
+          "text": "fn exists(path: String) Bool",
+          "about": "Whether there is a file or a folder."
+        },
+        {
+          "text": "fn delete(path: String) Result[Void, String]",
+          "about": "Deletes a file, or a folder with nothing in it."
+        },
+        {
+          "text": "fn list(folder: String) Result[List[String], String]",
+          "about": "The names of what is in a folder, sorted."
+        },
+        {
+          "text": "fn make_folder(path: String) Result[Void, String]",
+          "about": "Makes a folder, and those around it. It is fine if it is there already."
+        },
+        {
+          "text": "fn open(path: String, access: Access) Result[Address[OpenFile], String]",
+          "about": "Opens a file as an actor of its own. An `Err` says why it cannot be opened."
+        }
+      ]
+    },
+    {
+      "title": "http",
+      "pack": null,
+      "about": "Web pages: a server that answers requests, and requests to other servers.\n`http.serve(8080, route)` is all that a small server needs.",
+      "types": [
+        {
+          "text": "pub struct Request do\n  method: String\n  path: List[String]\n  query: Map[String, String]\n  headers: Map[String, String]\n  body: Body = Here(b\"\")\n  peer: String\n  target: String = \"\"\n  number: Int = 0\nend",
+          "about": "What somebody asks for. `path` has the parts of the address, so `/users/7` is\n`[\"users\", \"7\"]` and `/` is `[]`. The names of the headers are in small letters. If a\nname is in the query twice, the last one counts. `http.body` gives the body as it was sent,\nand `http.body_text` as a text. `target` is the address as it was sent."
+        },
+        {
+          "text": "pub type Body =\n  | Here(data: Bytes)\n  | Coming(from: Upload)",
+          "about": "The body of a request. One with more than 1 MB is still on its way when the route begins, so the\nroute decides what happens to it: `http.body` waits for all of it, `http.save_body` writes it to a\nfile, and `http.fold_body` does anything else with it, piece by piece. In a test it is\n`http.Here(b\"...\")`.\n- `Here`: All of it.\n- `Coming`: It can be read once, and before the request has its answer."
+        },
+        {
+          "text": "pub struct Upload do\n  connection: Address[Uploading]\n  number: Int\nend",
+          "about": "Where the body of one request comes from."
+        },
+        {
+          "text": "pub struct Response do\n  status: Int = 200\n  headers: List[(String, String)] = []\n  body: Bytes = b\"\"\n  url: String = \"\"\n  socket: Option[fn(Address[WebSocket]) Address[Receiver]] = None\n  make: Option[fn(Address[Stream])] = None\nend",
+          "about": "The answer. `url` is where a page was found in the end, and only an answer from elsewhere has it.\n`socket` is what `http.websocket` sets, and `make` is what `http.stream` and `http.events` set."
+        },
+        {
+          "text": "pub protocol Receiver do\n  on Received(text: String)\nend",
+          "about": "A program has a server for each WebSocket, and it accepts what comes in. Every text\narrives as a whole."
+        },
+        {
+          "text": "pub struct Outgoing do\n  method: String = \"GET\"\n  url: String\n  headers: List[(String, String)] = []\n  body: Bytes = b\"\"\n  timeout: Int = 30000\n  follow: Bool = true\n  make: Option[fn(Address[Stream]) Result[Void, String]] = None\n  size: Option[Int] = None\nend",
+          "about": "A request to another server. `http.get` is enough to look at a page, and this is for\neverything else. `timeout` is in milliseconds, for all of it together. With `follow` an\nanswer that leads to another address is followed there, up to 10 times. `make` and `size` are what\n`http.with_pieces` sets."
+        },
+        {
+          "text": "pub struct Cookie do\n  name: String\n  value: String\n  lifetime: Option[Int] = None\n  path: String = \"/\"\n  is_secure: Bool = true\n  is_readable: Bool = false\nend",
+          "about": "What a browser keeps, and sends along with every request. Without a `lifetime`, in milliseconds,\nit is gone when the browser closes. It is only sent over TLS, or to the same computer, and no\nscript can read it, unless this says otherwise. Other sites cannot send it with a form."
+        },
+        {
+          "text": "pub struct Certificate do\n  chain: String\n  key: String\nend",
+          "about": "What proves to browsers that this is the right server: two files in the format PEM. `chain` is the\ncertificate, and behind it those that lead from there to an authority that everybody knows. `key` is\nthe secret that belongs to it. When new files take their place, new connections get those, so\nnothing has to start again."
+        },
+        {
+          "text": "pub server HttpServer(port: Int, route: fn(Request) Response)\n  on Port Int\n  on Close",
+          "about": "Answers requests at a port. Every request runs in an actor of its own, so one that is\nslow or crashes does not hurt the others. Port 0 is any free one, and `Port()` says\nwhich. A request that takes longer than 60 seconds crashes, unless its\nroute sets another limit with `actors.limit_time`.\n\nWhen the program is asked to end, it takes no more connections, answers what it has begun, and\ncloses WebSockets.\n- `Port`: The port it listens at.\n- `Close`: Takes no more connections. Those that are there go on."
+        },
+        {
+          "text": "pub server HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate)\n  on Port Int\n  on Close",
+          "about": "The same over TLS 1.2 and 1.3. If a file of the certificate is missing or wrong, it crashes and says\nwhy. Later the old one stays until the new files are right, and a warning in the log says what is wrong\nwith them. A connection has to be secure within 10 seconds.\n- `Port`: The port it listens at.\n- `Close`: Takes no more connections. Those that are there go on."
+        },
+        {
+          "text": "pub protocol Stream do\n  on Send(data: Bytes)\n  on Close\nend",
+          "about": "A body while it is made, see `http.stream`, `http.events` and `http.with_pieces`.\n- `Send`: Sends the next piece. Whoever sends faster than the other side reads has to wait.\n- `Close`: Ends the body, after everything that was sent before."
+        },
+        {
+          "text": "pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver])\n  on Send(text: String)\n  on Close\n  on Peer String",
+          "about": "A connection where both sides send texts whenever they like. It ends when the other\nside closes it, and when the server of the program ends. That server ends along with\nit, unless it has `on Down(who, reason)`: then it hears about it, and has to `stop`\nby itself. The reason is \"normal\" if nothing went wrong.\n- `Send`: Sends a text. Whoever sends faster than the other side reads has to wait.\n- `Close`: Closes the connection, after everything that was sent before.\n- `Peer`: The other side, like `127.0.0.1:50312`."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn get(url: String) Result[Response, String]",
+          "about": "Fetches a page. An `Err` says why there was no answer. A status like 404 is an answer."
+        },
+        {
+          "text": "fn send(request: Outgoing) Result[Response, String]",
+          "about": "Sends any request: `http.send(http.Outgoing(method: \"DELETE\", url:))`."
+        },
+        {
+          "text": "fn post_json[A](url: String, value: A) Result[Response, String]",
+          "about": "Sends a value as JSON with a `POST`."
+        },
+        {
+          "text": "fn fold_answer[A](request: Outgoing, first: A, f: fn(A, Bytes) Result[A, String]) Result[(Response, A), String]",
+          "about": "Sends a request and goes through the answer piece by piece, as it comes, so it can be larger\nthan the memory, or never end. `f` gets what it made of the pieces before and the next one. With\nan `Err` it ends at once. Any status but one from 200 to 299 is no answer to go through: then the\nresponse has its body, and `f` gets nothing. `timeout` counts for each piece.\n\n```swarm\nfn size_of(url: String) Result[Int, String] do\n  response, size = http.fold_answer(http.Outgoing(url:), 0, (size, piece) -> Ok(size + bytes.length(piece)))?\n  if response.status == 200 do Ok(size) else Err(\"status #{response.status}\") end\nend\n```"
+        },
+        {
+          "text": "fn download(url: String, path: String) Result[Int, String]",
+          "about": "Writes a page of any size into a file, and gives its size. What was in there before is gone. If\nsomething goes wrong, the file is deleted."
+        },
+        {
+          "text": "fn with_pieces(request: Outgoing, make: fn(Address[Stream]) Result[Void, String]) Outgoing",
+          "about": "The same request with a body that is made piece by piece, so it can be larger than the memory.\n`make` looks like that of `http.stream`: it runs in an actor of its own, and waits whenever the\nother side does not read as fast. With an `Err` or a crash the request breaks off, so nobody takes\nhalf of a body for all of it, and that is the `Err` of `http.send`.\n\n```swarm\nfn count(out: Address[Stream], n: Int) Result[Void, String] do\n  if n <= 1_000_000 do\n    cast Send(strings.bytes(\"#{n}\\n\")) on out\n    count(out, n + 1)\n  else\n    Ok()\n  end\nend\n\nfn send_numbers(url: String) Result[Response, String] do\n  http.Outgoing(method: \"PUT\", url:) |> http.with_pieces(out -> count(out, 1)) |> http.send()\nend\n```\n\n`timeout` counts for each piece, and then for the answer. If the server refuses the body, or\nanswers before it has all of it, `make` is stopped, and its `defer` still runs. If the server\nsends the request on to another address that wants the body too, `make` runs once more."
+        },
+        {
+          "text": "fn with_pieces(request: Outgoing, size: Int, make: fn(Address[Stream]) Result[Void, String]) Outgoing",
+          "about": "The same for a body whose size is known, in bytes. Some servers want to know it. If `make` sends\nmore or less than that, the request breaks off."
+        },
+        {
+          "text": "fn upload(request: Outgoing, path: String) Result[Response, String]",
+          "about": "Sends a file of any size as the body of a request:\n`http.Outgoing(method: \"PUT\", url:) |> http.upload(\"film.mp4\")`. `timeout` is as with\n`http.with_pieces`."
+        },
+        {
+          "text": "fn text(body: String) Response",
+          "about": "A response with text in it."
+        },
+        {
+          "text": "fn body(request: Request) Result[Bytes, String]",
+          "about": "The whole body of a request. An `Err` says why it did not come, or that it has more than 10 MB."
+        },
+        {
+          "text": "fn body(request: Request, most: Int) Result[Bytes, String]",
+          "about": "The same with another limit, in bytes. All of it is in the memory at once."
+        },
+        {
+          "text": "fn body_text(request: Request) Result[String, String]",
+          "about": "The body of a request as a text, with at most 10 MB. An `Err` says where it is none in UTF-8."
+        },
+        {
+          "text": "fn fold_body[A](request: Request, first: A, f: fn(A, Bytes) Result[A, String]) Result[A, String]",
+          "about": "Goes through a body piece by piece, so it can be larger than the memory. `f` gets what it made\nof the pieces before and the next one. With an `Err` it ends at once. The pieces are as they\ncome, so a line can be in two of them. There is no limit for the size of all of them. Waiting\nfor them does not count for `actors.limit_time`, but if nothing comes for a minute, it is over.\n\n```swarm\nfn size_of(request: Request) Result[Int, String] do\n  http.fold_body(request, 0, (size, piece) -> Ok(size + bytes.length(piece)))\nend\n```"
+        },
+        {
+          "text": "fn save_body(request: Request, path: String, most: Int) Result[Int, String]",
+          "about": "Writes the body of a request into a file, and gives its size. What was in there before is gone.\nIf something goes wrong, or there are more than `most` bytes, the file is deleted."
+        },
+        {
+          "text": "fn bytes(body: Bytes, kind: String) Response",
+          "about": "A response with any bytes, like a picture. `kind` says what they are: `image/png`."
+        },
+        {
+          "text": "fn asset(files: Map[String, Bytes], path: List[String]) Response",
+          "about": "A file from a folder in `assets`, or a 404 if there is none. `path` is what stands behind the address\nof the folder, and a folder in there stands for its `index.html`. Its ending says what kind of file it\nis. Nothing outside of `files` can be reached.\n\n```swarm\nPUBLIC = assets.folder(\"public\")\n\nfn route(request: Request) Response\nfn route(Request(method: \"GET\", path: [\"static\" | rest], ..)), do: http.asset(PUBLIC, rest)\nfn route(_), do: http.status(404)\n```\n\n```output\n[(\"content-type\", \"text/css; charset=utf-8\")] 404\n```"
+        },
+        {
+          "text": "fn html(body: String) Response",
+          "about": "A response with a page for a browser. It goes out as it is, so what people typed has to\ngo through `http.escape` first."
+        },
+        {
+          "text": "fn json[A](value: A) Response",
+          "about": "A response with any value, written as JSON."
+        },
+        {
+          "text": "fn status(code: Int) Response",
+          "about": "A response with only a status and what it means, like `Not Found`."
+        },
+        {
+          "text": "fn redirect(to: String) Response",
+          "about": "Sends the browser to another address."
+        },
+        {
+          "text": "fn encode(text: String) String",
+          "about": "Text as it can stand in any part of an address: `\"/search?q=\" + http.encode(words)`."
+        },
+        {
+          "text": "fn cookies(request: Request) Map[String, String]",
+          "about": "The cookies that came with a request."
+        },
+        {
+          "text": "fn with_cookie(response: Response, cookie: Cookie) Response",
+          "about": "The same response with a cookie to keep: `http.redirect(\"/\") |> http.with_cookie(cookie)`."
+        },
+        {
+          "text": "fn without_cookie(response: Response, name: String) Response",
+          "about": "The same response, and the browser forgets a cookie."
+        },
+        {
+          "text": "fn stream(kind: String, make: fn(Address[Stream])) Response",
+          "about": "A response whose body is made piece by piece, so it can be larger than the memory, and its\nfirst part is there before the last one is known. `make` runs in an actor of its own, without\na limit of time, and the body ends when it is done. What it opens, like a file, is closed then.\nIf the other side goes away, it is stopped, and what it said with `defer` still runs. If it\ncrashes, the connection breaks, so nobody takes half of a body for all of it.\n\n```swarm\nfn count(out: Address[Stream], n: Int) Void do\n  if n <= 1_000_000 do\n    cast Send(strings.bytes(\"#{n}\\n\")) on out\n    count(out, n + 1)\n  end\nend\n\nfn numbers() Response, do: http.stream(\"text/plain\", out -> count(out, 1))\n```"
+        },
+        {
+          "text": "fn events(make: fn(Address[Stream])) Response",
+          "about": "Sends events to a browser, whenever something happens (server-sent events). There they come\nfrom `new EventSource(\"/news\")`, which connects again if the connection breaks. Every event is\nmade with `http.event`. If others send them, `make` tells them where to, and waits:\n\n```swarm\nfn news(from: Address[News]) Response do\n  http.events(out -> do\n    cast Subscribe(out) on from\n    time.sleep(time.infinity)\n  end)\nend\n```\n\nWhoever has a list of them can `monitor` them, and hears when a browser goes away."
+        },
+        {
+          "text": "fn event(data: String) Bytes",
+          "about": "An event with a text, for a `Stream` of `http.events`: `cast Send(http.event(\"hello\")) on out`."
+        },
+        {
+          "text": "fn event(data: String, name: String) Bytes",
+          "about": "The same with a name, for `addEventListener(name, ...)` in the browser."
+        },
+        {
+          "text": "fn event(data: String, name: String, id: String) Bytes",
+          "about": "The same with an `id`. A browser that connects again sends the last one it got in the header\n`last-event-id`. Without a name, that is `\"\"`."
+        },
+        {
+          "text": "fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response",
+          "about": "Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the\nserver that gets them. A browser lets every page in the world connect, cookies\nincluded: where that matters, look at `origin` in the headers of the request first."
+        },
+        {
+          "text": "fn connect(url: String, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]",
+          "about": "Connects to a WebSocket of another server, at an address like `wss://example.com/chat`.\n`start` gives the server of the program that hears what comes, and it is there when this\nis done:\n\n```swarm\nserver Listener(socket: Address[WebSocket]) do\n  on Received(text: String), do: io.print(text)\nend\n\nfn main() do\n  match http.connect(\"ws://localhost:1/chat\", socket -> spawn Listener(socket)) do\n    Ok(socket) -> cast Send(\"hello\") on socket\n    Err(why) -> io.print(why)  # => cannot connect to ws://localhost:1/chat: connection refused\n  end\nend\n```"
+        },
+        {
+          "text": "fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]",
+          "about": "The same with headers or another `timeout`, which is for the time until it is connected.\nNothing else in the request counts: `http.Outgoing(url:, headers: [(\"authorization\", token)])`."
+        },
+        {
+          "text": "fn escape(text: String) String",
+          "about": "Text as it can stand in HTML."
+        },
+        {
+          "text": "fn serve(port: Int, route: fn(Request) Response)",
+          "about": "Answers requests at a port, for as long as the program runs."
+        },
+        {
+          "text": "fn serve(port: Int, route: fn(Request) Response, certificate: Certificate)",
+          "about": "The same over TLS, for addresses with `https://` and `wss://`:\n\n```swarm\nfolder = \"/etc/letsencrypt/live/example.com\"\nhttp.serve(443, route, http.Certificate(chain: folder + \"/fullchain.pem\", key: folder + \"/privkey.pem\"))\n```"
+        }
+      ]
+    },
+    {
+      "title": "io",
+      "pack": null,
+      "about": "Writing to the terminal, and reading from it.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn print[A](values: A)",
+          "about": "Writes its arguments on one line, with spaces between them."
+        },
+        {
+          "text": "fn write(text: String)",
+          "about": "Writes a text as it is, without ending the line: for a question."
+        },
+        {
+          "text": "fn read_line() Option[String]",
+          "about": "The next line somebody types, or that another program sends. `None` if nothing more comes."
+        },
+        {
+          "text": "fn read_all() String",
+          "about": "Everything until nothing more comes: `swarm run count.swr < words.txt`."
+        },
+        {
+          "text": "fn inspect[A](value: A) A\nfn inspect[A](value: A, label: String) A",
+          "about": "Writes a value as it is made in a program, with the names of its fields, and gives it\nback. So it can stand in the middle of a chain. The label goes in front."
+        }
+      ]
+    },
+    {
+      "title": "jobs",
+      "pack": null,
+      "about": "Work for later that does not get lost: jobs stand in a database of `sqlite` until they are\ndone, also if the program ends in between.\n\n```swarm\nemails: Queue[Email] = jobs.queue(db, \"emails\")?\njobs.add(emails, Email(to: \"ada@example.com\", text: \"Welcome\"))?\n```\n\nA `Worker` does them, and stands in a supervisor:\n\n```swarm\nsupervisor App(work: Work) do\n  restart one\n  child jobs.Worker(work, 4)\nend\n```\n\nA job that gives an `Err` or crashes is tried again: after a second, two, four and so on, at\nmost an hour. After 10 times it is left alone, and `jobs.failed` shows it. If the whole\nprogram ends in the middle of a job, it is done again half a minute later. So a job can\nhappen twice, and has to be made for that.",
+      "types": [
+        {
+          "text": "pub struct Queue[A] do\n  db: Address[Database]\n  name: String\nend",
+          "about": "Jobs of one kind, each an `A`."
+        },
+        {
+          "text": "pub struct Failed[A] do\n  id: Int\n  job: A\n  error: String\nend",
+          "about": "A job that was tried too often, and why it did not work the last time."
+        },
+        {
+          "text": "pub struct Work do\n  db: Address[Database]\n  name: String\n  run: fn(String) Result[Void, String]\nend",
+          "about": "Which jobs a `Worker` does, and how. `jobs.work` makes it."
+        },
+        {
+          "text": "pub server Worker(work: Work, at_once: Int)\n  on Running Int",
+          "about": "Does the jobs of a queue, at most so many at once and each in an actor of its own. Several\nworkers, also in other programs, can share a queue. When the program is asked to end, it begins\nno more jobs and finishes those it is at.\n- `Running`: How many jobs it is at."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn queue[A](db: Address[Database], name: String) Result[Queue[A], String]",
+          "about": "The queue with this name in a database, which is made if there is none."
+        },
+        {
+          "text": "fn within[A](queue: Queue[A], tx: Address[Database]) Queue[A]",
+          "about": "The same queue as a part of a transaction: `jobs.within(emails, tx)`. A job that is added to\nit only exists if everything else in the transaction does."
+        },
+        {
+          "text": "fn add[A](queue: Queue[A], job: A) Result[Void, String]",
+          "about": "Adds a job to do as soon as possible."
+        },
+        {
+          "text": "fn add_in[A](queue: Queue[A], job: A, milliseconds: Int) Result[Void, String]",
+          "about": "Adds a job to do after so many milliseconds."
+        },
+        {
+          "text": "fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String]",
+          "about": "Adds a job to do at a moment, as `time.now()` and `time.moment` give it."
+        },
+        {
+          "text": "fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void, String]",
+          "about": "Does a job again and again, with so many milliseconds between. It has a name, so it is there\nonly once however often the program starts. What was missed in the meantime is done once."
+        },
+        {
+          "text": "fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String]",
+          "about": "Takes away a job that `repeat` added."
+        },
+        {
+          "text": "fn length[A](queue: Queue[A]) Result[Int, String]",
+          "about": "How many jobs wait or are being done."
+        },
+        {
+          "text": "fn failed[A](queue: Queue[A]) Result[List[Failed[A]], String]",
+          "about": "The jobs that were tried too often, the latest first, and at most 1,000."
+        },
+        {
+          "text": "fn retry[A](queue: Queue[A], id: Int) Result[Void, String]",
+          "about": "Tries a job again that failed, as if it were new."
+        },
+        {
+          "text": "fn drop[A](queue: Queue[A], id: Int) Result[Void, String]",
+          "about": "Forgets a job that failed."
+        },
+        {
+          "text": "fn work[A](queue: Queue[A], run: fn(A) Result[Void, String]) Work",
+          "about": "What a `Worker` needs: the queue, and a function that does a job."
+        }
+      ]
+    },
+    {
+      "title": "json",
+      "pack": null,
+      "about": "Data as text in JSON. Reading gives a `Json`, and any value can be written. `Bytes` are a text in\nbase64 there.",
+      "types": [
+        {
+          "text": "pub type Json =\n  | Null\n  | Flag(value: Bool)\n  | Whole(value: Int)\n  | Number(value: Float)\n  | Text(value: String)\n  | Array(items: List[Json])\n  | Object(fields: Map[String, Json])",
+          "about": "What a text in JSON or YAML can hold."
+        },
+        {
+          "text": "pub annotation Name(value: String)",
+          "about": "What a field or a shape is called in JSON, if it has another name there."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn read[A](text: String) Result[A, String]",
+          "about": "Reads a text in JSON right into a type, which has to be known:\n`user: Result[User, String] = json.read(text)`. Fields of the text that the type does not\nhave are left out. A missing one is its default value, or None if it is an Option. The\nerror says where something does not fit."
+        },
+        {
+          "text": "fn parse(text: String) Result[Json, String]",
+          "about": "Reads a text in JSON. The error says where the mistake is."
+        },
+        {
+          "text": "fn from[A](value: A) Json",
+          "about": "Any value as Json: a struct becomes an Object, a list an Array, and None is Null."
+        },
+        {
+          "text": "fn write[A](value: A) String",
+          "about": "Any value as a text in JSON, on one line."
+        },
+        {
+          "text": "fn pretty[A](value: A) String",
+          "about": "Any value as a text in JSON, on many lines for people to read."
+        },
+        {
+          "text": "fn get(value: Json, key: String) Option[Json]",
+          "about": "What an Object has at a key, if there is something."
+        },
+        {
+          "text": "fn at(value: Json, position: Int) Option[Json]",
+          "about": "What an Array has at a position, if there is something."
+        },
+        {
+          "text": "fn is_null(value: Json) Bool",
+          "about": "Whether this is Null."
+        },
+        {
+          "text": "fn as_string(value: Json) Option[String]",
+          "about": "The text, if this is one."
+        },
+        {
+          "text": "fn as_int(value: Json) Option[Int]",
+          "about": "The whole number, if this is one."
+        },
+        {
+          "text": "fn as_float(value: Json) Option[Float]",
+          "about": "The number, if this is one. Whole numbers count too."
+        },
+        {
+          "text": "fn as_bool(value: Json) Option[Bool]",
+          "about": "The truth value, if this is one."
+        },
+        {
+          "text": "fn as_list(value: Json) Option[List[Json]]",
+          "about": "The items, if this is an Array."
+        },
+        {
+          "text": "fn as_map(value: Json) Option[Map[String, Json]]",
+          "about": "The fields, if this is an Object."
+        }
+      ]
+    },
+    {
+      "title": "kv",
+      "pack": null,
+      "about": "Values that stay on the disk under a key, for what needs no tables of its own: settings,\nsessions, carts, counters. They stand in a database of `sqlite`, next to its other tables.\n\n```swarm\ndb = sqlite.open(\"app.db\")?\ncarts: Store[(String, Int), Cart] = kv.store(db, \"carts\")?\nkv.put(carts, (\"ada\", 1), cart)?\nkv.get(carts, (\"ada\", 1))?          # Some(...)\nkv.list(carts, \"ada\")?              # all carts of ada, in the order of their keys\n```\n\nA key is a text, a whole number, a Bool, Bytes, or a tuple of them, and has an order: part by\npart, as with `<`. A value is anything that can be written as JSON. If its type gets another\nfield later, the old values can still be read, as long as that field has a default value or is\nan Option.",
+      "types": [
+        {
+          "text": "pub struct Store[K, V] do\n  db: Address[Database]\n  name: String\nend",
+          "about": "All values of one kind, each as a `V` under a `K`."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn store[K, V](db: Address[Database], name: String) Result[Store[K, V], String]",
+          "about": "The store with this name in a database. Programs that use the same name see the same values."
+        },
+        {
+          "text": "fn within[K, V](store: Store[K, V], tx: Address[Database]) Store[K, V]",
+          "about": "The same store as a part of a transaction: `kv.within(carts, tx)`. What is done with it only\ncounts if everything in the transaction does."
+        },
+        {
+          "text": "fn get[K, V](store: Store[K, V], key: K) Result[Option[V], String]",
+          "about": "The value under a key, if there is one."
+        },
+        {
+          "text": "fn has_key[K, V](store: Store[K, V], key: K) Result[Bool, String]",
+          "about": "Whether there is a value under a key."
+        },
+        {
+          "text": "fn put[K, V](store: Store[K, V], key: K, value: V) Result[Void, String]",
+          "about": "Puts a value under a key, in the place of what was there. It stays until it is removed."
+        },
+        {
+          "text": "fn put_for[K, V](store: Store[K, V], key: K, value: V, milliseconds: Int) Result[Void, String]",
+          "about": "The same for a value that is gone after so many milliseconds, like a session."
+        },
+        {
+          "text": "fn remove[K, V](store: Store[K, V], key: K) Result[Void, String]",
+          "about": "Removes what is under a key, if there is something."
+        },
+        {
+          "text": "fn update[K, V](store: Store[K, V], key: K, change: fn(Option[V]) V) Result[V, String]",
+          "about": "Changes the value under a key in one step, and gives the new one. Nobody else can change it\nbetween reading and writing: `kv.update(visits, page, n -> options.unwrap_or(n, 0) + 1)`. How\nlong it stays there does not change."
+        },
+        {
+          "text": "fn update_for[K, V](store: Store[K, V], key: K, milliseconds: Int, change: fn(Option[V]) V) Result[V, String]",
+          "about": "The same, and a value that was not there yet is gone after so many milliseconds. So this counts\nhow often something happened in a while: `kv.update_for(tries, name, 60_000, n -> options.unwrap_or(n, 0) + 1)`."
+        },
+        {
+          "text": "fn list[K, V](store: Store[K, V]) Result[List[(K, V)], String]",
+          "about": "All keys with their values, in the order of the keys."
+        },
+        {
+          "text": "fn list[K, V, P](store: Store[K, V], prefix: P) Result[List[(K, V)], String]",
+          "about": "Those whose keys begin with these parts: `kv.list(carts, \"ada\")` for keys like `(\"ada\", 1)`."
+        },
+        {
+          "text": "fn page[K, V](store: Store[K, V], after: Option[K], limit: Int) Result[List[(K, V)], String]",
+          "about": "The next entries after a key, or the first ones after `None`, and at most so many. For what\nis too much for one list."
+        },
+        {
+          "text": "fn length[K, V](store: Store[K, V]) Result[Int, String]",
+          "about": "How many values there are."
+        }
+      ]
+    },
+    {
+      "title": "lists",
+      "pack": null,
+      "about": "Values in a row. A list never changes: every function gives a new one.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn length[A](list: List[A]) Int",
+          "about": "How many items there are.\n\n```swarm\nlists.length([\"a\", \"b\"])  # => 2\n```"
+        },
+        {
+          "text": "fn is_empty[A](list: List[A]) Bool",
+          "about": "Whether there are no items."
+        },
+        {
+          "text": "fn get[A](list: List[A], position: Int) Option[A]",
+          "about": "The item at a position, if there is one.\n\n```swarm\nlists.get([\"a\", \"b\"], 1)  # => Some(\"b\")\n```"
+        },
+        {
+          "text": "fn first[A](list: List[A]) Option[A]",
+          "about": "The first item, if there is one.\n\n```swarm\nlists.first([3, 1, 2])  # => Some(3)\n```"
+        },
+        {
+          "text": "fn last[A](list: List[A]) Option[A]",
+          "about": "The last item, if there is one."
+        },
+        {
+          "text": "fn contains[A](list: List[A], item: A) Bool",
+          "about": "Whether an item is in the list.\n\n```swarm\nlists.contains([1, 2], 2)  # => true\n```"
+        },
+        {
+          "text": "fn append[A](list: List[A], item: A) List[A]",
+          "about": "A new list with one more item.\n\n```swarm\n[1, 2] |> lists.append(3)  # => [1, 2, 3]\n```"
+        },
+        {
+          "text": "fn reverse[A](list: List[A]) List[A]",
+          "about": "The other way round.\n\n```swarm\nlists.reverse([1, 2, 3])  # => [3, 2, 1]\n```"
+        },
+        {
+          "text": "fn join[A](list: List[A], separator: String) String",
+          "about": "One text from a list, with a separator.\n\n```swarm\n[\"a\", \"b\"] |> lists.join(\", \")  # => \"a, b\"\n```"
+        },
+        {
+          "text": "fn sum[A: Num](list: List[A]) A",
+          "about": "All items added up.\n\n```swarm\nlists.sum([1, 2, 3])  # => 6\n```"
+        },
+        {
+          "text": "fn sort[A: Ord](list: List[A]) List[A]",
+          "about": "From small to large. Equal items keep their order.\n\n```swarm\nlists.sort([3, 1, 2])  # => [1, 2, 3]\n```"
+        },
+        {
+          "text": "fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A]",
+          "about": "Sorts by what the function returns for each item.\n\n```swarm\n[\"ccc\", \"a\", \"bb\"] |> lists.sort_by(strings.length)  # => [\"a\", \"bb\", \"ccc\"]\n```"
+        },
+        {
+          "text": "fn map[A, B](list: List[A], f: fn(A) B) List[B]",
+          "about": "Applies a function to every item.\n\n```swarm\n[1, 2] |> lists.map(n -> n * 10)  # => [10, 20]\n```"
+        },
+        {
+          "text": "fn filter[A](list: List[A], f: fn(A) Bool) List[A]",
+          "about": "Keeps the items for which the function is true.\n\n```swarm\n[1, 2, 3] |> lists.filter(n -> n > 1)  # => [2, 3]\n```"
+        },
+        {
+          "text": "fn find[A](list: List[A], f: fn(A) Bool) Option[A]",
+          "about": "The first item for which the function is true, if there is one.\n\n```swarm\n[1, 2, 3] |> lists.find(n -> n > 1)  # => Some(2)\n```"
+        },
+        {
+          "text": "fn any[A](list: List[A], f: fn(A) Bool) Bool",
+          "about": "Whether the function is true for at least one item. It stops at the first one.\n\n```swarm\n[1, 2] |> lists.any(n -> n > 1)  # => true\n```"
+        },
+        {
+          "text": "fn all[A](list: List[A], f: fn(A) Bool) Bool",
+          "about": "Whether the function is true for every item, which it is if there are none.\n\n```swarm\n[1, 2] |> lists.all(n -> n > 1)  # => false\n```"
+        },
+        {
+          "text": "fn take[A](list: List[A], count: Int) List[A]",
+          "about": "The first items, at most so many.\n\n```swarm\nlists.take([1, 2, 3], 2)  # => [1, 2]\n```"
+        },
+        {
+          "text": "fn drop[A](list: List[A], count: Int) List[A]",
+          "about": "What is left without the first items.\n\n```swarm\nlists.drop([1, 2, 3], 2)  # => [3]\n```"
+        },
+        {
+          "text": "fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B",
+          "about": "Combines all items into one value, starting with the second argument.\n\n```swarm\n[1, 2, 3] |> lists.reduce(10, (sum, n) -> sum + n)  # => 16\n```"
+        },
+        {
+          "text": "fn for_each[A](list: List[A], f: fn(A))",
+          "about": "Calls a function for every item."
+        },
+        {
+          "text": "fn enumerate[A](list: List[A]) List[(Int, A)]",
+          "about": "Pairs of a position and an item.\n\n```swarm\nlists.enumerate([\"a\", \"b\"])  # => [(0, \"a\"), (1, \"b\")]\n```"
+        }
+      ]
+    },
+    {
+      "title": "log",
+      "pack": null,
+      "about": "What a program says about its work while it runs, for people and for other programs.\n\n```swarm\nlog.info(\"link added\", {\"code\": code})\nlog.warn(\"slow answer\", SlowAnswer(url:, took: 1_200))\n```\n\nIt goes to the error output, as text or, with `LOG_FORMAT=json`, as one line of JSON for each\nmessage. `LOG_LEVEL` says from where on it counts: `debug`, `info` (the usual), `warn` or\n`error`. With `OTEL_EXPORTER_OTLP_ENDPOINT` everything also goes to a collector of\nOpenTelemetry at that address.\n\nThe message is always the same text, and what differs from time to time goes into the values.\nSo a program can count and search them. They are a map, or a struct where they have different\ntypes.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn debug(message: String)\nfn debug[A](message: String, values: A)",
+          "about": "What only helps to find a mistake. Nobody sees it without `LOG_LEVEL=debug`."
+        },
+        {
+          "text": "fn info(message: String)\nfn info[A](message: String, values: A)",
+          "about": "What happened, as planned."
+        },
+        {
+          "text": "fn warn(message: String)\nfn warn[A](message: String, values: A)",
+          "about": "What is odd, while the program can go on."
+        },
+        {
+          "text": "fn error(message: String)\nfn error[A](message: String, values: A)",
+          "about": "What did not work, and somebody should look at."
+        }
+      ]
+    },
+    {
+      "title": "maps",
+      "pack": null,
+      "about": "Values that are found by a key. A map never changes: `put` gives a new one.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn from[K, V](pairs: List[(K, V)]) Map[K, V]",
+          "about": "A map made from a list of pairs.\n\n```swarm\nmaps.from([(\"a\", 1), (\"b\", 2)])  # => {\"a\": 1, \"b\": 2}\n```"
+        },
+        {
+          "text": "fn length[K, V](map: Map[K, V]) Int",
+          "about": "How many entries there are."
+        },
+        {
+          "text": "fn is_empty[K, V](map: Map[K, V]) Bool",
+          "about": "Whether there are no entries."
+        },
+        {
+          "text": "fn get[K, V](map: Map[K, V], key: K) Option[V]",
+          "about": "The value at a key, if there is one.\n\n```swarm\nmaps.get({\"a\": 1}, \"b\")  # => None\n```"
+        },
+        {
+          "text": "fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]",
+          "about": "A new map with one entry added or replaced.\n\n```swarm\nmaps.put({\"a\": 1}, \"b\", 2)  # => {\"a\": 1, \"b\": 2}\n```"
+        },
+        {
+          "text": "fn remove[K, V](map: Map[K, V], key: K) Map[K, V]",
+          "about": "A new map without this key.\n\n```swarm\nmaps.remove({\"a\": 1, \"b\": 2}, \"a\")  # => {\"b\": 2}\n```"
+        },
+        {
+          "text": "fn has_key[K, V](map: Map[K, V], key: K) Bool",
+          "about": "Whether the key is there.\n\n```swarm\nmaps.has_key({\"a\": 1}, \"a\")  # => true\n```"
+        },
+        {
+          "text": "fn keys[K, V](map: Map[K, V]) List[K]",
+          "about": "All keys, in the order they were added.\n\n```swarm\nmaps.keys({\"a\": 1, \"b\": 2})  # => [\"a\", \"b\"]\n```"
+        },
+        {
+          "text": "fn values[K, V](map: Map[K, V]) List[V]",
+          "about": "All values, in the same order.\n\n```swarm\nmaps.values({\"a\": 1, \"b\": 2})  # => [1, 2]\n```"
+        }
+      ]
+    },
+    {
+      "title": "math",
+      "pack": null,
+      "about": "Numbers: converting, rounding and comparing them.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn to_float[A: Num](number: A) Float",
+          "about": "The same number with a decimal point.\n\n```swarm\nmath.to_float(3)  # => 3.0\n```"
+        },
+        {
+          "text": "fn to_int[A: Num](number: A) Int",
+          "about": "Drops everything after the decimal point.\n\n```swarm\nmath.to_int(2.7)  # => 2\n```"
+        },
+        {
+          "text": "fn round[A: Num](number: A) Int",
+          "about": "The nearest whole number.\n\n```swarm\nmath.round(2.7)  # => 3\n```"
+        },
+        {
+          "text": "fn sqrt(number: Float) Float",
+          "about": "The square root.\n\n```swarm\nmath.sqrt(9.0)  # => 3.0\n```"
+        },
+        {
+          "text": "fn abs[A: Num](number: A) A",
+          "about": "A number without its sign.\n\n```swarm\nmath.abs(-3)  # => 3\n```"
+        },
+        {
+          "text": "fn min[A: Ord](a: A, b: A) A",
+          "about": "The smaller of two values.\n\n```swarm\nmath.min(3, 5)  # => 3\n```"
+        },
+        {
+          "text": "fn max[A: Ord](a: A, b: A) A",
+          "about": "The larger of two values.\n\n```swarm\nmath.max(3, 5)  # => 5\n```"
+        }
+      ]
+    },
+    {
+      "title": "metrics",
+      "pack": null,
+      "about": "Numbers about a program while it runs: how often something happened, how much there is, and how\nlong it takes.\n\n```swarm\nmetrics.count(\"orders\")\nmetrics.count(\"orders.items\", 3, {\"shop\": \"berlin\"})\nmetrics.gauge(\"temperature\", 21.5)\nmetrics.record(\"order.price\", 12.5)\n```\n\nswarm itself counts actors, messages, crashes, memory, and requests to and from other servers.\nWith `OTEL_EXPORTER_OTLP_ENDPOINT` all of it goes to a collector of OpenTelemetry once a\nminute, and `metrics.text` gives it to Prometheus.\n\nThe last argument, a map or a struct, sorts a number into groups. Each group takes memory, so\nthere should be few: the kind of an order, and never its number. After 2,000 of them, the others\nare counted together.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn count(name: String)",
+          "about": "Counts that something happened."
+        },
+        {
+          "text": "fn count(name: String, amount: Int)",
+          "about": "Counts several at once. The sum only ever goes up."
+        },
+        {
+          "text": "fn count[A](name: String, amount: Int, labels: A)",
+          "about": "Counts in a group, like `{\"kind\": \"new\"}`."
+        },
+        {
+          "text": "fn gauge(name: String, value: Float)",
+          "about": "Says how much there is now, which can go up and down."
+        },
+        {
+          "text": "fn gauge[A](name: String, value: Float, labels: A)",
+          "about": "Says how much there is now in a group."
+        },
+        {
+          "text": "fn record(name: String, value: Float)",
+          "about": "Keeps how large something was, so it shows what is usual and what is rare: how many of them were\nbelow 0.1, 0.2, 0.5, 1 and so on, from 0.001 to 10,000."
+        },
+        {
+          "text": "fn record[A](name: String, value: Float, labels: A)",
+          "about": "Keeps how large something was in a group."
+        },
+        {
+          "text": "fn time[A](name: String, work: fn() A) A",
+          "about": "Runs a function, and records how many seconds it took."
+        },
+        {
+          "text": "fn time[A, B](name: String, labels: B, work: fn() A) A",
+          "about": "Runs a function, and records in a group how many seconds it took."
+        },
+        {
+          "text": "fn text() String",
+          "about": "All numbers as Prometheus reads them. A program decides itself where they are, and who may\nsee them: `fn route(Request(path: [\"metrics\"], ..)), do: http.text(metrics.text())`."
+        }
+      ]
+    },
+    {
+      "title": "options",
+      "pack": null,
+      "about": "Values that may be missing: `Some(value)` or `None`. `?` leaves a function with `None`.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn is_some[A](option: Option[A]) Bool",
+          "about": "Whether there is a value.\n\n```swarm\noptions.is_some(Some(1))  # => true\n```"
+        },
+        {
+          "text": "fn is_none[A](option: Option[A]) Bool",
+          "about": "Whether there is no value."
+        },
+        {
+          "text": "fn unwrap[A](option: Option[A]) A",
+          "about": "The value inside. Crashes if there is none."
+        },
+        {
+          "text": "fn unwrap_or[A](option: Option[A], other: A) A",
+          "about": "The value inside, or another one.\n\n```swarm\noptions.unwrap_or(None, 3)  # => 3\n```"
+        },
+        {
+          "text": "fn ok_or[A, B](option: Option[A], error: B) Result[A, B]",
+          "about": "The value as Ok, or this error if it is None.\n\n```swarm\nstrings.parse_int(\"x\") |> options.ok_or(\"no number\")  # => Err(\"no number\")\n```"
+        }
+      ]
+    },
+    {
+      "title": "random",
+      "pack": null,
+      "about": "Chance. It all comes from the system and nobody can guess it, so it is good for passwords\nand tokens too.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn int(from: Int, to: Int) Int",
+          "about": "Any whole number between these two, which can come up themselves: `random.int(1, 6)`."
+        },
+        {
+          "text": "fn float() Float",
+          "about": "A number from 0.0 up to 1.0, but never 1.0 itself."
+        },
+        {
+          "text": "fn bytes(length: Int) Bytes",
+          "about": "So many bytes: `random.bytes(16) |> bytes.to_hex` makes a token."
+        },
+        {
+          "text": "fn pick[A](list: List[A]) Option[A]",
+          "about": "One of a list, if there is any."
+        },
+        {
+          "text": "fn shuffle[A](list: List[A]) List[A]",
+          "about": "The same list in any order."
+        }
+      ]
+    },
+    {
+      "title": "reflection",
+      "pack": null,
+      "about": "Looks at the types of a program while it runs: their fields, what is noted about them, and\nthe comments above them. For libraries that work with any type.\n\n```swarm\nfor field in reflection.fields(User) do\n  io.print(field.name, field.kind, reflection.note(field, Column))\nend\n```\n\nA type goes in by its name. A function that passes one on takes a `Type[A]`.",
+      "types": [
+        {
+          "text": "pub struct Field do\n  place: Place\n  name: String\n  kind: String\n  default: Option[String]\n  docs: String\nend",
+          "about": "A field of a type. `kind` is its type as it would be written, like `Option[Int]`. `default`\nis the value it has if nobody gives one, as a text, unless that is worked out each time."
+        },
+        {
+          "text": "pub struct Shape do\n  place: Place\n  name: String\n  docs: String\n  fields: List[Field]\nend",
+          "about": "One of the shapes of a type. A struct has one."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn name[A](of: Type[A]) String",
+          "about": "The name of a type, as it would be written."
+        },
+        {
+          "text": "fn docs[A](of: Type[A]) String",
+          "about": "The comment with `##` above a type."
+        },
+        {
+          "text": "fn fields[A](of: Type[A]) List[Field]",
+          "about": "The fields of a struct, in their order. A type with several shapes has them in `shapes`."
+        },
+        {
+          "text": "fn shapes[A](of: Type[A]) List[Shape]",
+          "about": "The shapes of a type, in their order."
+        },
+        {
+          "text": "fn note[A, B](of: A, annotation: B) Option[Void]",
+          "about": "What an annotation says about a field, a shape or a type: `reflection.note(field, Column)`.\nWith one parameter it is that value, and with several a tuple of them, so this one is an\n`Option[(String, Int)]` for `annotation Column(name: String, width: Int)`. It is `None` if\nthe annotation does not stand there."
+        },
+        {
+          "text": "fn build[A](of: Type[A], fields: Map[String, Json]) Result[A, String]",
+          "about": "Makes a value from its fields by name, and checks each of them, as `json.read` does. The\nnames are those in the program, and not those of `@json.Name`."
+        }
+      ]
+    },
+    {
+      "title": "regex",
+      "pack": null,
+      "about": "Patterns for texts, also known as regular expressions. A pattern stands in `r\"...\"`, where a\nbackslash needs no other one. One that is written out is checked before the program runs.\n\n```swarm\nregex.contains(\"order 66\", r\"\\d+\")                  # => true\nregex.replace(\"2026-12-24\", r\"(\\d+)-(\\d+)-(\\d+)\", \"$3.$2.$1\")  # => \"24.12.2026\"\n```\n\n| Pattern | fits |\n| --- | --- |\n| `abc` | these letters |\n| `.` | any character but the end of a line |\n| `[a-z_]`, `[^a-z]` | one of these, and one that is none of them |\n| `\\d` `\\w` `\\s` | a digit, a letter of English with digits and `_`, a space. `\\D` `\\W` `\\S` are all others |\n| `\\p{L}` `\\p{Lu}` `\\p{Ll}` `\\p{N}` | letters, capitals, small letters and numbers of any language |\n| `a*` `a+` `a?` `a{2,5}` | any number of them, at least one, one or none, from 2 to 5 |\n| `a*?` | as few as possible, and so for the others |\n| `a\\|b` | one or the other |\n| `(a)`, `(?<name>a)`, `(?:a)` | a group, one with a name, and one that nobody asks for |\n| `^` `$` `\\b` | the start and the end of the text, and the edge of a word |\n| `(?i)` `(?m)` `(?s)` | from here on capitals do not matter, `^` and `$` are those of a line, `.` fits everything |\n\nThe time is in proportion to the text, whatever the pattern and whoever wrote it. So there is\nnothing that would need more, like `\\1` or `(?=...)`. A function crashes with a pattern that\nmakes no sense, so one from outside goes through `regex.check` first.",
+      "types": [
+        {
+          "text": "pub struct Match do\n  text: String\n  groups: List[Option[String]] = []\n  names: Map[String, String] = {}\nend",
+          "about": "Where a pattern fits. `groups` are its parts in `(...)`, in the order of their `(`, and `None` if\na part was not needed. Those with a name that were needed are in `names` too."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn matches(text: String, pattern: String) Bool",
+          "about": "Whether a pattern fits all of a text.\n\n```swarm\nregex.matches(\"ada_1\", r\"\\w+\")  # => true\nregex.matches(\"ada 1\", r\"\\w+\")  # => false\n```"
+        },
+        {
+          "text": "fn contains(text: String, pattern: String) Bool",
+          "about": "Whether a pattern fits somewhere in a text."
+        },
+        {
+          "text": "fn find(text: String, pattern: String) Option[Match]",
+          "about": "The first place where a pattern fits.\n\n```swarm\nmonth = match regex.find(\"on 2026-12-24\", r\"(\\d+)-(\\d+)\") do\n  Some(regex.Match(groups: [Some(year), Some(month)], ..)) -> \"#{month}/#{year}\"\n  _ -> \"no date\"\nend\nmonth  # => \"12/2026\"\n```"
+        },
+        {
+          "text": "fn find_all(text: String, pattern: String) List[Match]",
+          "about": "All places where a pattern fits, one after the other.\n\n```swarm\nregex.find_all(\"1 and 22\", r\"\\d+\") |> lists.map(m -> m.text)  # => [\"1\", \"22\"]\n```"
+        },
+        {
+          "text": "fn replace(text: String, pattern: String, by: String) String",
+          "about": "Puts something else wherever a pattern fits. In there `$1` is what its first group found,\n`${name}` a group with a name, `$0` all of it, and `$$` the sign itself."
+        },
+        {
+          "text": "fn replace_with(text: String, pattern: String, f: fn(Match) String) String",
+          "about": "The same, with a function that says what comes there.\n\n```swarm\nregex.replace_with(\"ada and bob\", r\"\\b[a-z]\", m -> strings.upper(m.text))  # => \"Ada And Bob\"\n```"
+        },
+        {
+          "text": "fn split(text: String, pattern: String) List[String]",
+          "about": "The parts of a text between the places where a pattern fits.\n\n```swarm\nregex.split(\"a, b;c\", r\"[,;]\\s*\")  # => [\"a\", \"b\", \"c\"]\n```"
+        },
+        {
+          "text": "fn escape(text: String) String",
+          "about": "A pattern that fits only this text, to put it into another one: `\"^\" + regex.escape(name)`."
+        },
+        {
+          "text": "fn check(text: String) Result[Void, String]",
+          "about": "Whether a text is a pattern. An `Err` says what is wrong with it, and where.\n\n```swarm\nregex.check(\"a(b\")  # => Err(\"`a(b` is no pattern, at character 2: this group has no `)`\")\n```"
+        }
+      ]
+    },
+    {
+      "title": "results",
+      "pack": null,
+      "about": "What can fail: `Ok(value)` or `Err(error)`. `?` leaves a function with the error.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn is_ok[A, B](result: Result[A, B]) Bool",
+          "about": "Whether it worked.\n\n```swarm\njson.parse(\"[1]\") |> results.is_ok  # => true\n```"
+        },
+        {
+          "text": "fn is_err[A, B](result: Result[A, B]) Bool",
+          "about": "Whether it failed."
+        },
+        {
+          "text": "fn unwrap[A, B](result: Result[A, B]) A",
+          "about": "The value inside. Crashes if there is an error."
+        },
+        {
+          "text": "fn unwrap_or[A, B](result: Result[A, B], other: A) A",
+          "about": "The value inside, or another one.\n\n```swarm\nfiles.read(\"not there\") |> results.unwrap_or(\"\")  # => \"\"\n```"
+        },
+        {
+          "text": "fn unwrap_err[A, B](result: Result[A, B]) B",
+          "about": "The error inside. Crashes if there is none."
+        },
+        {
+          "text": "fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]",
+          "about": "Turns the error into another kind of error.\n\n```swarm\nfiles.read(\"not there\") |> results.map_err(why -> strings.length(why) > 0)  # => Err(true)\n```"
+        },
+        {
+          "text": "fn all[A, B](list: List[Result[A, B]]) Result[List[A], B]",
+          "about": "All values if every one is an `Ok`, or else the first `Err`."
+        }
+      ]
+    },
+    {
+      "title": "sqlite",
+      "pack": null,
+      "about": "Databases of SQLite: a whole database in one file, and nothing to install.\n\n```swarm\ndb = sqlite.open(\"app.db\")?\ncall Run(\"create table if not exists users (id integer primary key, name text)\") on db?\ncall Run(\"insert into users (name) values (?)\", \"ada\") on db?\nusers: List[User] = call Query(\"select id, name from users\") on db?\n```\n\nValues never stand in the text of a statement: they go in its places, so nobody can break out\nof them. A tuple or a list fills every `?` in its order, one value fills the only one, and a\nstruct or a map fills places with names, like `:name`.\n\nA row becomes a struct by the names of its columns, a tuple by their order, and where there is\none column, that value. NULL is `None`, a Bool is 0 or 1, and a Decimal is kept as a text.\n\nA database is an actor that does nothing itself. A process of its own does every statement,\nwith one of its connections: one writes, and a few read at the same time. What one actor sends\nis done in its order, so it always sees what it has written.",
+      "types": [
+        {
+          "text": "pub annotation Name(value: String)",
+          "about": "What a field is called in tables, or a shape, if it has another name there:\n`@sqlite.Name(\"created_at\")` stands before it."
+        },
+        {
+          "text": "pub server Database(door: Door, owner: Address)\n  on Run(sql: String) Result[Int, String]\n  on Run[A](sql: String, values: A) Result[Int, String]\n  on Query[A](sql: String) Result[List[A], String]\n  on Query[A, B](sql: String, values: B) Result[List[A], String]\n  on First[A](sql: String) Result[Option[A], String]\n  on First[A, B](sql: String, values: B) Result[Option[A], String]\n  on Close",
+          "about": "A database that is open, for every actor that has its address. It closes along with the actor\nthat opened it.\n- `Run`: Runs statements that give no rows, one or several with `;` between them, and says how many\nrows they changed.\n- `Run`: Runs a statement with values for its places, and says how many rows it changed.\n- `Query`: All rows of a query, each as an `A`. Statements with `returning` give rows too.\n- `Query`: All rows of a query with values for its places, each as an `A`.\n- `First`: The first row of a query, if there is any.\n- `First`: The first row of a query with values for its places, if there is any.\n- `Close`: Closes the database, after everything that was sent before. Afterwards every statement is\nan `Err`."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn open(path: String) Result[Address[Database], String]",
+          "about": "Opens a database, and makes the file if there is none. `:memory:` is one without a file."
+        },
+        {
+          "text": "fn transaction[A](db: Address[Database], work: fn(Address[Database]) Result[A, String]) Result[A, String]",
+          "about": "Runs a function whose changes count all together or not at all. They count if it gives an\n`Ok`. If it gives an `Err` or crashes, nothing has happened. What belongs to the transaction is\nwhat is sent to the address that the function gets. Others can read meanwhile, and wait with\nwhat they write. A transaction in another one can fail on its own."
+        }
+      ]
+    },
+    {
+      "title": "strings",
+      "pack": null,
+      "about": "Text. It never changes: every function gives a new one.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn from[A](value: A) String",
+          "about": "Any value as text.\n\n```swarm\nstrings.from(3) + \"!\"  # => \"3!\"\n```"
+        },
+        {
+          "text": "fn length(text: String) Int",
+          "about": "How many characters there are.\n\n```swarm\nstrings.length(\"Zoë\")  # => 3\n```"
+        },
+        {
+          "text": "fn is_empty(text: String) Bool",
+          "about": "Whether there are no characters."
+        },
+        {
+          "text": "fn contains(text: String, part: String) Bool",
+          "about": "Whether a text is part of another.\n\n```swarm\nstrings.contains(\"teapot\", \"pot\")  # => true\n```"
+        },
+        {
+          "text": "fn starts_with(text: String, start: String) Bool",
+          "about": "Whether a text begins with another.\n\n```swarm\nstrings.starts_with(\"teapot\", \"tea\")  # => true\n```"
+        },
+        {
+          "text": "fn split(text: String, separator: String) List[String]",
+          "about": "Cuts a text at every separator.\n\n```swarm\nstrings.split(\"a,b\", \",\")  # => [\"a\", \"b\"]\n```"
+        },
+        {
+          "text": "fn trim(text: String) String",
+          "about": "Without spaces at both ends.\n\n```swarm\nstrings.trim(\"  tea \")  # => \"tea\"\n```"
+        },
+        {
+          "text": "fn replace(text: String, old: String, by: String) String",
+          "about": "Replaces every occurrence.\n\n```swarm\nstrings.replace(\"a-b-c\", \"-\", \"+\")  # => \"a+b+c\"\n```"
+        },
+        {
+          "text": "fn upper(text: String) String",
+          "about": "In capital letters.\n\n```swarm\nstrings.upper(\"tea\")  # => \"TEA\"\n```"
+        },
+        {
+          "text": "fn lower(text: String) String",
+          "about": "In small letters."
+        },
+        {
+          "text": "fn parse_int(text: String) Option[Int]",
+          "about": "The number a text spells, if it does.\n\n```swarm\nstrings.parse_int(\"42\")  # => Some(42)\n```"
+        },
+        {
+          "text": "fn chars(text: String) List[String]",
+          "about": "The characters of a text as a list.\n\n```swarm\nstrings.chars(\"Zoë\")  # => [\"Z\", \"o\", \"ë\"]\n```"
+        },
+        {
+          "text": "fn bytes(text: String) Bytes",
+          "about": "The bytes of a text in UTF-8.\n\n```swarm\nstrings.bytes(\"ë\") |> bytes.length  # => 2\n```"
+        },
+        {
+          "text": "fn from_bytes(data: Bytes) Result[String, String]",
+          "about": "The text in some bytes. An `Err` says where they are no text in UTF-8."
+        }
+      ]
+    },
+    {
+      "title": "system",
+      "pack": null,
+      "about": "What a program finds around it, and how it ends.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn args() List[String]",
+          "about": "What stands behind the program on the command line: `[\"add\", \"milk\"]` for\n`swarm run notes.swr add milk`."
+        },
+        {
+          "text": "fn env(name: String) Option[String]",
+          "about": "What a name stands for in the environment, like `PORT`, if it is there."
+        },
+        {
+          "text": "fn exit(code: Int)",
+          "about": "Ends the whole program at once, whatever its actors are at. 0 says that all went well, and\nanything up to 255 that something did not. What was put off with `defer` does not run."
+        }
+      ]
+    },
+    {
+      "title": "tables",
+      "pack": null,
+      "about": "Values that many actors look up without asking anybody. A map belongs to one actor, and the\nothers send it a message. A table is there for all who have it, at the same time.\n\n```swarm\nrates: Table[String, Float] = tables.new()\ntables.put(rates, \"USD\", 16_500.0)\ntables.get(rates, \"USD\")               # => Some(16500.0)\n```\n\nWhoever gets a `View` can only look, so it is clear who writes: mostly one server. A table is\nthere as long as anybody has it, also if the actor that made it is gone. It is only in memory:\nwhat has to stay belongs in a database.\n\nEvery call does one thing as a whole. Between two calls others can change the table, so a value\nthat depends on the one before is a matter for one server, or for `tables.add`.",
+      "types": [
+        {
+          "text": "pub struct Table[K, V] do\n\nend",
+          "about": "Values that are found by a key, for many actors at once. `tables.new` makes one, and all\nwho have it see the same."
+        },
+        {
+          "text": "pub struct View[K, V] do\n\nend",
+          "about": "A table for those who only look. A `Table` can go wherever a `View` is wanted."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn new[K, V]() Table[K, V]",
+          "about": "A new table without entries."
+        },
+        {
+          "text": "fn view[K, V](table: Table[K, V]) View[K, V]",
+          "about": "The same table, for somebody who only looks."
+        },
+        {
+          "text": "fn get[K, V](table: View[K, V], key: K) Option[V]",
+          "about": "The value at a key, if there is one. It is a copy, so a large value takes its time."
+        },
+        {
+          "text": "fn has_key[K, V](table: View[K, V], key: K) Bool",
+          "about": "Whether the key is there."
+        },
+        {
+          "text": "fn length[K, V](table: View[K, V]) Int",
+          "about": "How many entries there are."
+        },
+        {
+          "text": "fn put[K, V](table: Table[K, V], key: K, value: V)",
+          "about": "Adds an entry, or replaces its value."
+        },
+        {
+          "text": "fn remove[K, V](table: Table[K, V], key: K)",
+          "about": "Takes an entry out, if it is there."
+        },
+        {
+          "text": "fn add[K, V: Num](table: Table[K, V], key: K, amount: V) V",
+          "about": "Adds to a number and gives the sum, in one step, so nobody comes between. A key that is not\nthere counts as 0."
+        }
+      ]
+    },
+    {
+      "title": "tasks",
+      "pack": null,
+      "about": "Work that is done at the same time, in an actor of its own, and gives a value back.\n`tasks.async` starts it, and `tasks.await` waits for what comes out.",
+      "types": [
+        {
+          "text": "pub struct Task[A] do\n  started: Number\nend",
+          "about": "Something that is being worked out, and gives an `A`. Only the actor that started it can\nwait for it, and once. When that actor ends, the task ends too."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn async[A](work: fn() A) Task[A]",
+          "about": "Runs a function in an actor of its own, and goes on at once."
+        },
+        {
+          "text": "fn await[A](task: Task[A]) Result[A, String]\nfn await[A](task: Task[A], limit: Int) Result[A, String]",
+          "about": "Waits for a task. If it crashed, or takes longer than the limit, this is an `Err` that says\nwhy. Without a limit, it gives up after 5 seconds. A task that is not done yet can be asked\nagain."
+        },
+        {
+          "text": "fn map[A, B](list: List[A], f: fn(A) B) Result[List[B], String]",
+          "about": "Applies a function to every item, all at the same time, and gives the results in the\norder of the items, or the `Err` of the first one that crashed. It waits as long as it\ntakes."
+        }
+      ]
+    },
+    {
+      "title": "tcp",
+      "pack": null,
+      "about": "Connections to other programs, with bytes going both ways.",
+      "types": [
+        {
+          "text": "pub protocol Connection do\n  on Received(data: Bytes)\nend",
+          "about": "A program has a server for each connection, and it accepts what comes in.\nBytes arrive in pieces of any size, so a line can come in two of them, and so can a letter."
+        },
+        {
+          "text": "pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection])\n  on Port Int\n  on Close",
+          "about": "Takes connections at a port. Each one gets a Socket and a server of the program,\nwhich `start` gives for it. Port 0 is any free one, and `Port()` says which.\n- `Port`: The port it listens at.\n- `Close`: Takes no more connections. Those that are there go on."
+        },
+        {
+          "text": "pub server TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate)\n  on Port Int\n  on Close",
+          "about": "The same over TLS 1.2 and 1.3. `start` is only asked once a connection is secure, and that has to\nhappen within 10 seconds. If a file of the certificate is missing or wrong, it crashes and says why.\n- `Port`: The port it listens at.\n- `Close`: Takes no more connections. Those that are there go on."
+        },
+        {
+          "text": "pub struct Certificate do\n  chain: String\n  key: String\nend",
+          "about": "What proves who this server is: two files in the format PEM. `chain` is the certificate, and behind it\nthose that lead from there to an authority that others know. `key` is the secret that belongs to it.\nWhen new files take their place, new connections get those, so nothing has to start again."
+        },
+        {
+          "text": "pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection])\n  on Send(data: Bytes)\n  on Close\n  on Peer String",
+          "about": "One connection. It ends when the other side closes it, and when the server of the\nprogram ends. That server ends along with it, unless it has `on Down(who, reason)`:\nthen it hears about it, and has to `stop` by itself. The reason is \"normal\" if\nnothing went wrong.\n- `Send`: Sends some bytes. Whoever sends faster than the other side reads has to wait.\n- `Close`: Closes the connection, after everything that was sent before.\n- `Peer`: The other side, like `127.0.0.1:50312`."
+        },
+        {
+          "text": "pub server OpenConnection(handle: Handle, owner: Address)\n  on Read Result[Option[Bytes], String]\n  on Read(limit: Int) Result[Option[Bytes], String]\n  on Write(data: Bytes) Result[Void, String]\n  on Secure(host: String) Result[Void, String]\n  on Secure(host: String, certificates: String) Result[Void, String]\n  on IsQuiet Bool\n  on Peer String\n  on Close",
+          "about": "A connection that is read by asking, like an open file: for protocols where one side asks and\nthe other answers. It closes along with the actor that opened it.\n\n```swarm\nconnection = tcp.open(\"example.com\", 7)?\ncall Write(b\"hello\") on connection?\nanswer = call Read on connection?      # Some(b\"hello\"), and None at the end\n```\n- `Read`: What comes next, in pieces of any size. It waits as long as it takes, so whoever asks says\nhow long that may be. `None` is the end.\n- `Read`: What comes next, or an `Err` if that is nothing for so many milliseconds.\n- `Write`: Sends some bytes. When the reply comes, they are on their way.\n- `Secure`: Goes on with TLS, for protocols that start without. The other side has to prove with a\ncertificate that it is `host`. After an `Err` nothing goes over this connection any more.\n- `Secure`: The same, and trusts only the certificates in a file.\n- `IsQuiet`: Whether the other side is still there, and said nothing that nobody read. So a connection\ncan be used again after a while.\n- `Peer`: The other side, like `127.0.0.1:50312`.\n- `Close`: Closes the connection, after everything that was sent before."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String]",
+          "about": "Connects to a port of another machine, or of this one. When this is done, the server\nthat `start` gives is there. After 10 seconds without a connection it is an `Err`."
+        },
+        {
+          "text": "fn open(host: String, port: Int) Result[Address[OpenConnection], String]",
+          "about": "Connects to a port of another machine, or of this one, to read by asking. After 10 seconds\nwithout a connection it is an `Err`."
+        }
+      ]
+    },
+    {
+      "title": "time",
+      "pack": null,
+      "about": "Clocks, dates and waiting. All times are in milliseconds, and a moment is how many of them\nhave passed since 1970. It is the same everywhere, and only a date depends on the place. Without\na `Zone` dates are in UTC.",
+      "types": [
+        {
+          "text": "pub struct Date do\n  year: Int\n  month: Int = 1\n  day: Int = 1\n  hour: Int = 0\n  minute: Int = 0\n  second: Int = 0\n  millisecond: Int = 0\nend",
+          "about": "A day and a time. Months and days begin at 1."
+        },
+        {
+          "text": "pub struct Zone do\n  name: String\nend",
+          "about": "How the clocks of a place go, and went. `time.zone` gives one."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn sleep(ms: Int)",
+          "about": "Waits this many milliseconds, or forever with `time.infinity`."
+        },
+        {
+          "text": "fn now() Int",
+          "about": "This moment. The clock can be set, so use `time.ticks` to see how long something takes."
+        },
+        {
+          "text": "fn ticks() Int",
+          "about": "Milliseconds that only go up. One alone says nothing, but the difference of two does."
+        },
+        {
+          "text": "fn date(moment: Int) Date",
+          "about": "The date of a moment."
+        },
+        {
+          "text": "fn moment(date: Date) Int",
+          "about": "The moment of a date. What is too much goes on, so the 32nd of January is the first of\nFebruary: `date with (day: date.day + 30)` is 30 days later.\n\n```swarm\ntime.moment(time.Date(year: 1970, day: 2))  # => 86400000\n```"
+        },
+        {
+          "text": "fn weekday(moment: Int) Int",
+          "about": "The day of the week, from 1 for Monday to 7 for Sunday.\n\n```swarm\ntime.weekday(0)  # => 4\n```"
+        },
+        {
+          "text": "fn to_iso(moment: Int) String",
+          "about": "A moment as other programs write it: `2026-12-24T07:27:35.599Z`.\n\n```swarm\ntime.to_iso(0)  # => \"1970-01-01T00:00:00.000Z\"\n```"
+        },
+        {
+          "text": "fn parse_iso(text: String) Option[Int]",
+          "about": "The moment a text like `2026-12-24` or `2026-12-24T07:27:35+07:00` stands for, if it is\none. Without a zone it is UTC.\n\n```swarm\ntime.parse_iso(\"1970-01-02\")  # => Some(86400000)\n```"
+        },
+        {
+          "text": "fn zone(name: String) Result[Zone, String]",
+          "about": "The zone with a name like `Asia/Jakarta` or `UTC`. An `Err` says that there is none. The system\nknows them, and in a small container the package `tzdata` may be missing.\n\n```swarm\ntime.zone(\"Asia/Jakarta\")  # => Ok(Zone(name: \"Asia/Jakarta\"))\ntime.zone(\"WIB\")           # => Err(\"there is no time zone `WIB`. They are called like `Asia/Jakarta`\")\n```"
+        },
+        {
+          "text": "fn local_zone() Zone",
+          "about": "The zone that this computer is set to, or the variable `TZ`. If that says nothing, it is UTC."
+        },
+        {
+          "text": "fn offset(moment: Int, zone: Zone) Int",
+          "about": "How far the clocks of a zone are ahead of UTC at a moment, in milliseconds.\n\n```swarm\ntime.offset(0, results.unwrap(time.zone(\"Asia/Tokyo\"))) / 3_600_000  # => 9\n```"
+        },
+        {
+          "text": "fn date(moment: Int, zone: Zone) Date",
+          "about": "What clocks and calendars in a zone show at a moment."
+        },
+        {
+          "text": "fn moment(date: Date, zone: Zone) Int",
+          "about": "The moment when they show this in a zone. If clocks are set back, they show some times twice, and\nthe first one counts. If they are set forward, they skip some, and then it is as much later.\n\n```swarm\nberlin = results.unwrap(time.zone(\"Europe/Berlin\"))\ntime.moment(time.Date(year: 2026, month: 7, day: 1, hour: 12), berlin) |> time.to_iso  # => \"2026-07-01T10:00:00.000Z\"\n```"
+        },
+        {
+          "text": "fn weekday(moment: Int, zone: Zone) Int",
+          "about": "The day of the week in a zone, from 1 for Monday to 7 for Sunday."
+        },
+        {
+          "text": "fn to_iso(moment: Int, zone: Zone) String",
+          "about": "A moment as other programs write it, by the clocks of a zone.\n\n```swarm\ntime.to_iso(0, results.unwrap(time.zone(\"Asia/Tokyo\")))  # => \"1970-01-01T09:00:00.000+09:00\"\n```"
+        }
+      ]
+    },
+    {
+      "title": "traces",
+      "pack": null,
+      "about": "Follows one request through all actors that have a part in it, and into other servers.\n\n```swarm\nreceipt = traces.span(\"charge card\", {\"order\": order}, () -> charge(order))\n```\n\nIt needs a collector of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`.\nWithout one, these functions do nothing and cost next to nothing.\n\nMost of it comes by itself: a span for each request to an `HttpServer`, for each request to\nanother server, for each `call` and `cast` that follows from them, and for each task. What the\nprogram writes to its log belongs to the span it is in.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn span[A](name: String, work: fn() A) A",
+          "about": "Runs a function as a step of its own, with a name that says what it does. Outside of any request\na new trace begins with it."
+        },
+        {
+          "text": "fn span[A, B](name: String, values: B, work: fn() A) A",
+          "about": "The same, with values that say more about it: a map, or a struct where they have different\ntypes."
+        },
+        {
+          "text": "fn note[A](values: A)",
+          "about": "Adds values to the step that runs now. In a route, that is the request."
+        },
+        {
+          "text": "fn rename(name: String)",
+          "about": "Gives the step that runs now another name. In a route, that is the request, which is only\ncalled `GET` without this: `traces.rename(\"GET /users/:id\")`."
+        },
+        {
+          "text": "fn id() Option[String]",
+          "about": "The number of the trace, to show it to whoever reports a problem."
+        }
+      ]
+    },
+    {
+      "title": "validations",
+      "pack": null,
+      "about": "Rules for the values of a type, noted where the type is declared.\n\n```swarm\nstruct SignUp do\n  @validations.Min(Fixed(3))\n  @validations.Max(Config(\"MAX_NAME_LENGTH\"))\n  name: String\n  @validations.Email\n  email: String\nend\n```\n\nBy themselves they are only notes. `validations.json`, `validations.form` and `validations.check` look at them,\nand find everything that is wrong, not only the first thing. A rule stands before a field or\nbefore a `newtype`, and then it holds wherever that type does. In an `Option` it only counts\nif there is something.\n\nWhat no annotation can say, a type says with the trait `Rules`, and all of these functions find that too:\n\n```swarm\nstruct Trip do\n  from: Int\n  to: Int\nend\n\nimpl Rules for Trip do\n  fn of(trip), do: [At(\"to\", trip.from <= trip.to, \"is before the start\")]\nend\n```",
+      "types": [
+        {
+          "text": "pub type Limit =\n  | Fixed(value: Int)\n  | Config(key: String)",
+          "about": "Where the number of a rule comes from. What has no number of its own here is asked for by its\nkey each time something is checked."
+        },
+        {
+          "text": "pub annotation Min(limit: Limit)",
+          "about": "The least a number can be, or how many characters, bytes, items or entries there have to be."
+        },
+        {
+          "text": "pub annotation Max(limit: Limit)",
+          "about": "The most a number can be, or how many characters, bytes, items or entries there can be."
+        },
+        {
+          "text": "pub annotation Email",
+          "about": "A text that looks like the address of a mailbox. Only a mail tells whether it is one."
+        },
+        {
+          "text": "pub annotation Url",
+          "about": "A text that is the address of a page, with `http://` or `https://`."
+        },
+        {
+          "text": "pub annotation Pattern(pattern: String, message: String)",
+          "about": "A text that all of a pattern of the module `regex` fits, and what to say if it does not:\n`@validations.Pattern(r\"[a-z0-9-]+\", \"only has small letters, digits and `-`\")`."
+        },
+        {
+          "text": "pub type Rule =\n  | Holds(is_true: Bool, message: String)\n  | At(field: String, is_true: Bool, message: String)",
+          "about": "Something that has to be true, and what to say if it is not. The problem of `Holds` stands at the\nwhole value, and that of `At` at a field of it, or at something in there, like `lines[2]`."
+        },
+        {
+          "text": "pub trait Rules do\n  fn of(value: Self) List[Rule]\nend",
+          "about": "Rules of a type in the program itself, for a value or between its fields. They hold wherever the\ntype does. All are asked for each time, also if others are broken already."
+        },
+        {
+          "text": "pub struct Problem do\n  path: String\n  message: String\nend",
+          "about": "One thing that is wrong, and where: `address.lines[2]`. The path of the whole value is empty."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn json[A](text: String) Result[A, List[Problem]]",
+          "about": "Reads a text in JSON right into a type, and checks its rules. The rules are looked at once\neverything has the right type."
+        },
+        {
+          "text": "fn json[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]]",
+          "about": "The same for rules with a `Config`: `look` gives the number for a key, for example by asking\nan actor. It is asked once for every key. Without a number the rule counts as broken."
+        },
+        {
+          "text": "fn form[A](text: String) Result[A, List[Problem]]",
+          "about": "The same for the body of an HTML form. A field that was left empty is `None` in an `Option`, a\nbox is a `Bool`, and a `List` has all fields with its name."
+        },
+        {
+          "text": "fn form[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]]",
+          "about": "The same for rules with a `Config`."
+        },
+        {
+          "text": "fn check[A](value: A) Result[A, List[Problem]]",
+          "about": "Checks the rules of a value that is there already, and gives it back."
+        },
+        {
+          "text": "fn check[A](value: A, look: fn(String) Option[Int]) Result[A, List[Problem]]",
+          "about": "The same for rules with a `Config`."
+        }
+      ]
+    },
+    {
+      "title": "yaml",
+      "pack": null,
+      "about": "Data as text in YAML 1.2. It gives the same `Json` as the module `json`.",
+      "types": [
+        {
+          "text": "pub annotation Name(value: String)",
+          "about": "What a field or a shape is called in YAML, if it has another name there."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn read[A](text: String) Result[A, String]",
+          "about": "Reads a text in YAML 1.2 right into a type, as `json.read` does."
+        },
+        {
+          "text": "fn parse(text: String) Result[Json, String]",
+          "about": "Reads a text in YAML 1.2. The error says where the mistake is."
+        },
+        {
+          "text": "fn parse_all(text: String) Result[List[Json], String]",
+          "about": "Reads a text with several documents, which `---` keeps apart."
+        },
+        {
+          "text": "fn write[A](value: A) String",
+          "about": "Any value as a text in YAML."
         }
       ]
     }
   ],
-  "grammar": "(* swarm grammar, ISO-style EBNF *)\n\n(* Structure *)\nprogram       = { import | declaration | test | binding , terminator } ;\nimport        = \"import\" , source , terminator ;\nsource        = string | identifier , { \".\" , identifier } ;\ntest          = \"test\" , string , block ;\nblock         = \"do\" , { statement } , \"end\"   (* value: last expression *) ;\nstatement     = simple , terminator | compound ;\nterminator    = \";\" | NEWLINE ;\nsimple        = defer | binding | return | leave | send | next | reply | delegate | watch\n                | \"stop\" | expression ;\ncompound      = if | match | loop | receive ;\n\n(* Declarations *)\ndeclaration   = function | extern | struct | variants | alias | newtype | annotation |\n                trait | impl | server | protocol | supervisor | registry ;\nvisibility    = \"pub\" ;\nsignature     = [ visibility ] , \"fn\" , identifier , [ type_params ] , \"(\" , [ params ] ,\n                \")\" , [ type ] ;\nfunction      = signature , body\n                | [ signature , terminator ] , version , { version }   (* one name, one\n                number of parameters *) ;\nversion       = [ visibility ] , \"fn\" , identifier , \"(\" , [ patterns ] , \")\" , [\n                condition ] , body ;\npatterns      = pattern , { \",\" , pattern } ;\nbody          = block | \",\" , \"do\" , \":\" , statement ;\nextern        = \"extern\" , signature , terminator ;\ntype_params   = \"[\" , type_param , { \",\" , type_param } , \"]\" ;\ntype_param    = type_name , [ \":\" , type_name , { \"+\" , type_name } ] ;\nparams        = param , { \",\" , param } ;\nparam         = typed_name | \"self\" ;\ntyped_name    = identifier , [ \":\" , type ] ;\nstruct        = { note } , [ visibility ] , \"struct\" , type_name , [ type_params ] , \"do\" ,\n                { field_decl , ( \",\" | \";\" | NEWLINE ) } , \"end\" ;\nvariants      = { note } , [ visibility ] , \"type\" , type_name , [ type_params ] , \"=\" ,\n                [ \"|\" ] , variant , { \"|\" , variant } , terminator ;\nvariant       = { note } , type_name , [ fields ] ;\nfields        = \"(\" , [ field_decl , { \",\" , field_decl } ] , \")\" ;\nfield_decl    = { note } , typed_name , [ \"=\" , expression ] ;\nannotation    = [ visibility ] , \"annotation\" , type_name , [ \"(\" , params , \")\" ] ,\n                terminator ;\nnote          = \"@\" , [ identifier , \".\" ] , type_name , [ \"(\" , [ literal , { \",\" ,\n                literal } ] , \")\" ] , [ NEWLINE ]   (* `literal` is any value that is\n                written out *) ;\nalias         = [ visibility ] , \"alias\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* the same type *) ;\nnewtype       = { note } , [ visibility ] , \"newtype\" , type_name , [ type_params ] , \"=\" ,\n                type , terminator   (* a type of its own *) ;\ntrait         = [ visibility ] , \"trait\" , type_name , \"do\" , { signature , ( \",\" | \";\" |\n                NEWLINE ) } , \"end\" ;\nimpl          = \"impl\" , type_name , \"for\" , type_name , [ type_params ] , \"do\" , {\n                function } , \"end\" ;\nserver        = [ visibility ] , \"server\" , type_name , [ \"(\" , [ params ] , \")\" ] , \"do\" ,\n                { state } , { handler } , \"end\" ;\nstate         = \"state\" , typed_name , \"=\" , expression , terminator ;\nhandler       = accepts , body\n                | [ accepts , terminator ] , answer , { answer }   (* one message *) ;\naccepts       = \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [ type\n                ] , [ \"from\" , identifier ] ;\nanswer        = \"on\" , type_name , [ \"(\" , [ patterns ] , \")\" ] , [ condition ] , body ;\nprotocol      = [ visibility ] , \"protocol\" , type_name , \"do\" , { promised } , \"end\" ;\npromised      = ( \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [\n                type ] ) , terminator ;\nsupervisor    = [ visibility ] , \"supervisor\" , type_name , [ \"(\" , [ params ] , \")\" ] ,\n                \"do\" , { ( strategy | limit | child ) , terminator } , \"end\" ;\nstrategy      = \"restart\" , ( \"one\" | \"all\" | \"rest\" ) ;\nlimit         = \"limit\" , number , \"per\" , number   (* milliseconds *) ;\nchild         = \"child\" , postfix , [ \"as\" , address ] , [ \"always\" | \"on_crash\" |\n                \"never\" ] ;\nregistry      = \"registry\" , typed_name , terminator ;\naddress       = or   (* registry(name), or anything else that gives an address *) ;\ntype          = type_name , [ \"[\" , type , { \",\" , type } , \"]\" ]\n                | \"(\" , type , { \",\" , type } , \")\"\n                | \"fn\" , \"(\" , [ type , { \",\" , type } ] , \")\" , [ type ]   (* a function\n                *) ;\n\n(* Statements *)\nbinding       = typed_name , { \",\" , identifier } , \"=\" , expression\n                | pattern , \"=\" , expression   (* a value with one shape, taken apart *) ;\nreturn        = \"return\" , [ expression , { \",\" , expression } ] ;\ndefer         = \"defer\" , expression ;\nif            = \"if\" , expression , \"do\" , { statement } ,\n                { \"elsif\" , expression , \"do\" , { statement } } ,\n                [ \"else\" , { statement } ] , \"end\" ;\nmatch         = \"match\" , expression , \"do\" , arm , { arm } , \"end\" ;\narm           = pattern , [ condition ] , \"->\" , ( block | simple ) , ( \",\" | \";\" |\n                NEWLINE ) ;\nloop          = ( for | while | \"loop\" , block ) ;\nloop_variable = identifier | \"(\" , identifier , \",\" , identifier , { \",\" , identifier } ,\n                \")\" ;\nfor           = \"for\" , loop_variable , [ \",\" , loop_variable ] , \"in\" , expression ,\n                block ;\nwhile         = \"while\" , expression , block ;\nleave         = ( \"break\" | \"continue\" ) ;\nsend          = expression , \"!\" , expression , [ \"after\" , sum ]\n                | \"cast\" , postfix , \"on\" , postfix , [ \"after\" , sum ] ;\nnext          = \"next\" , [ state_changes ] ;\nreply         = \"reply\" , expression , state_changes ;\ndelegate      = \"delegate\" , expression , [ state_changes ] ;\nstate_changes = \"with\" , \"(\" , identifier , \":\" , expression , { \",\" , identifier , \":\" ,\n                expression } , \")\" ;\nwatch         = ( \"monitor\" | \"link\" ) , expression ;\nreceive       = \"receive\" , \"do\" , arm , { arm } , [ \"after\" , expression , \"->\" , simple\n                ] , \"end\" ;\nfield_pattern = identifier , \":\" , [ pattern ] ;\npattern       = plain_pattern , [ \"as\" , identifier ] ;\nplain_pattern = \"_\" | literal | identifier\n                | type_name , [ \"(\" , pattern , { \",\" , pattern } , \")\" ]\n                | type_name , \"(\" , [ field_pattern , { \",\" , field_pattern } ] , [ [ \",\"\n                ] , \"..\" ] , \")\"\n                | \"(\" , pattern , { \",\" , pattern } , \")\"\n                | \"[\" , [ pattern , { \",\" , pattern } , [ \"|\" , pattern ] ] , \"]\"\n                | joined\n                | packed ;\njoined        = known , \"+\" , part , [ \"+\" , known ]\n                | part , \"+\" , known ;\nknown         = string | bytes ;\npart          = \"_\" | identifier ;\npacked        = \"<<\" , stored , { \",\" , stored } , [ \"|\" , sum ] , \">>\"   (* parts are\n                sums where bytes are made, and names, \"_\" or numbers in a pattern *) ;\nstored        = bytes | sum , \":\" , unit ;\nunit          = number_type | \"Little\" , \"(\" , number_type , \")\" | \"Bits\" , \"(\" , number ,\n                \")\" | \"Bytes\" , [ \"(\" , sum , \")\" ] ;\nnumber_type   = ( \"U\" | \"I\" ) , ( \"8\" | \"16\" | \"32\" | \"64\" ) ;\ncondition     = \"when\" , or ;\n\n(* Expressions, loosest binding first *)\nexpression    = lambda | request , { \"|>\" , ( or | sent ) } ;\nrequest       = or , [ \"!?\" , or , [ \"within\" , sum ] ] ;\nlambda        = ( identifier | \"(\" , [ identifier , { \",\" , identifier } ] , \")\" ) , \"->\" ,\n                ( expression | block ) ;\nor            = and , { ( \"||\" | \"or\" ) , and } ;\nand           = equality , { ( \"&&\" | \"and\" ) , equality } ;\nequality      = comparison , { ( \"==\" | \"!=\" ) , comparison } ;\ncomparison    = range , { ( \"<\" | \">\" | \"<=\" | \">=\" ) , range } ;\nrange         = sum , [ \"..\" , sum ] ;\nsum           = product , { ( \"+\" | \"-\" ) , product } ;\nproduct       = unary , { ( \"*\" | \"/\" | \"%\" ) , unary } ;\nunary         = ( \"-\" | \"!\" | \"not\" ) , unary | postfix | said | \"spawn\" , unary , [ \"as\" ,\n                address ] , [ \"under\" , unary ] ;\nsent          = \"cast\" , postfix , [ \"after\" , sum ] | \"call\" , postfix , [ \"within\" ,\n                postfix ] ;\nsaid          = \"call\" , postfix , \"on\" , postfix , [ \"within\" , postfix ] ;\npostfix       = primary , { arguments | update |  \"[\" , expression , \"]\" | \".\" ,\n                identifier | \"?\" } ;\narguments     = \"(\" , [ argument , { \",\" , argument } ] , \")\" ;\nargument      = expression ;\nupdate        = \"with\" , \"(\" , change , { \",\" , change } , \")\" ;\nprimary       = literal | identifier | type_name , \".\" , identifier | \"self\" | construct\n                | packed | list | map | \"(\" , expression , { \",\" , expression } , \")\" |\n                if | match ;\nconstruct     = type_name , [ \"(\" , [ field , { \",\" , field } ] , \")\" ] ;\nfield         = identifier , \":\" , [ expression ] ;\nchange        = identifier , \":\" , expression ;\nlist          = \"[\" , [ expression , { \",\" , expression } , [ \"|\" , expression ] ] , \"]\" ;\nmap           = \"{\" , [ entry , { \",\" , entry } ] , \"}\" ;\nentry         = expression , \":\" , expression ;\nliteral       = number | string | raw_string | bytes | boolean | \"None\" ;\n\n(* Lexical *)\nidentifier    = ( letter | \"_\" ) , { letter | digit | \"_\" } ;\ntype_name     = uppercase , { letter | digit } ;\nnumber        = digits , [ \".\" , digits ] , [ ( \"e\" | \"E\" ) , [ \"+\" | \"-\" ] , digits ]\n                | \"0x\" , hex , { hex | \"_\" } | \"0b\" , bit , { bit | \"_\" } ;\ndigits        = digit , { digit | \"_\" } ;\nstring        = '\"' , { character | hole } , '\"' | \"'\" , { character } , \"'\"\n                | '\"\"\"' , { character | newline | hole } , '\"\"\"'   (* loses its\n                indentation *) ;\nraw_string    = 'r\"' , { any , except '\"' } , '\"' | 'r\"\"\"' , { any | newline } , '\"\"\"'  \n                (* a backslash stands for itself *) ;\nhole          = \"#{\" , expression , \"}\" ;\nbytes         = 'b\"' , { character | \"\\x\" , hex , hex } , '\"' ;\ncharacter     = any , except quotes and \"\\\" | \"\\\" , ( \"n\" | \"t\" | \"r\" | \"0\" | \"u{\" , hex ,\n                { hex } , \"}\" | any , except letter and digit ) ;\nboolean       = \"true\" | \"false\" ;\ncomment       = \"#\" , { any } , newline ;\ndoc_comment   = \"##\" , { any } , newline   (* describes what follows *) ;",
+  "grammar": "(* swarm grammar, ISO-style EBNF *)\n\n(* Structure *)\nprogram       = { import | declaration | test | binding , terminator } ;\nimport        = \"import\" , source , terminator ;\nsource        = string | identifier , { \".\" , identifier } ;\ntest          = \"test\" , string , block ;\nblock         = \"do\" , { statement } , \"end\"   (* value: last expression *) ;\nstatement     = simple , terminator | compound ;\nterminator    = \";\" | NEWLINE ;\nsimple        = defer | binding | return | leave | send | next | reply | delegate | watch\n                | \"stop\" | expression ;\ncompound      = if | match | loop | receive ;\n\n(* Declarations *)\ndeclaration   = function | extern | struct | variants | alias | newtype | annotation |\n                trait | impl | server | protocol | supervisor | registry ;\nvisibility    = \"pub\" ;\nsignature     = [ visibility ] , \"fn\" , identifier , [ type_params ] , \"(\" , [ params ] ,\n                \")\" , [ type ] ;\nfunction      = signature , body\n                | [ signature , terminator ] , version , { version }   (* one name, one\n                number of parameters *) ;\nversion       = [ visibility ] , \"fn\" , identifier , \"(\" , [ patterns ] , \")\" , [\n                condition ] , body ;\npatterns      = pattern , { \",\" , pattern } ;\nbody          = block | \",\" , \"do\" , \":\" , statement ;\nextern        = \"extern\" , string , [ \"on\" , ( \"one\" , \"thread\" | \"other\" , \"threads\" ) ] ,\n                \"do\" , { c_type } , { c_function } , \"end\"   (* types and functions in\n                any order *) ;\nc_type        = [ visibility ] , \"type\" , type_name , terminator ;\nc_function    = \"fn\" , identifier , \"(\" , [ params ] , \")\" , [ type ] , [ \"as\" , string ] ,\n                terminator   (* its name in C *) ;\ntype_params   = \"[\" , type_param , { \",\" , type_param } , \"]\" ;\ntype_param    = type_name , [ \":\" , type_name , { \"+\" , type_name } ] ;\nparams        = param , { \",\" , param } ;\nparam         = typed_name | \"self\" ;\ntyped_name    = identifier , [ \":\" , type ] ;\nstruct        = { note } , [ visibility ] , \"struct\" , type_name , [ type_params ] , \"do\" ,\n                { field_decl , ( \",\" | \";\" | NEWLINE ) } , \"end\" ;\nvariants      = { note } , [ visibility ] , \"type\" , type_name , [ type_params ] , \"=\" ,\n                [ \"|\" ] , variant , { \"|\" , variant } , terminator ;\nvariant       = { note } , type_name , [ fields ] ;\nfields        = \"(\" , [ field_decl , { \",\" , field_decl } ] , \")\" ;\nfield_decl    = { note } , typed_name , [ \"=\" , expression ] ;\nannotation    = [ visibility ] , \"annotation\" , type_name , [ \"(\" , params , \")\" ] ,\n                terminator ;\nnote          = \"@\" , [ identifier , \".\" ] , type_name , [ \"(\" , [ literal , { \",\" ,\n                literal } ] , \")\" ] , [ NEWLINE ]   (* `literal` is any value that is\n                written out *) ;\nalias         = [ visibility ] , \"alias\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* the same type *) ;\nnewtype       = { note } , [ visibility ] , \"newtype\" , type_name , [ type_params ] , \"=\" ,\n                type , terminator   (* a type of its own *) ;\ntrait         = [ visibility ] , \"trait\" , type_name , \"do\" , { signature , ( \",\" | \";\" |\n                NEWLINE ) } , \"end\" ;\nimpl          = \"impl\" , type_name , \"for\" , type_name , [ type_params ] , \"do\" , {\n                function } , \"end\" ;\nserver        = [ visibility ] , \"server\" , type_name , [ \"(\" , [ params ] , \")\" ] , \"do\" ,\n                { state } , { handler } , \"end\" ;\nstate         = \"state\" , typed_name , \"=\" , expression , terminator ;\nhandler       = accepts , body\n                | [ accepts , terminator ] , answer , { answer }   (* one message *) ;\naccepts       = \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [ type\n                ] , [ \"from\" , identifier ] ;\nanswer        = \"on\" , type_name , [ \"(\" , [ patterns ] , \")\" ] , [ condition ] , body ;\nprotocol      = [ visibility ] , \"protocol\" , type_name , \"do\" , { promised } , \"end\" ;\npromised      = ( \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [\n                type ] ) , terminator ;\nsupervisor    = [ visibility ] , \"supervisor\" , type_name , [ \"(\" , [ params ] , \")\" ] ,\n                \"do\" , { ( strategy | limit | child ) , terminator } , \"end\" ;\nstrategy      = \"restart\" , ( \"one\" | \"all\" | \"rest\" ) ;\nlimit         = \"limit\" , number , \"per\" , number   (* milliseconds *) ;\nchild         = \"child\" , postfix , [ \"as\" , address ] , [ \"always\" | \"on_crash\" |\n                \"never\" ] ;\nregistry      = \"registry\" , typed_name , terminator ;\naddress       = or   (* registry(name), or anything else that gives an address *) ;\ntype          = type_name , [ \"[\" , type , { \",\" , type } , \"]\" ]\n                | \"(\" , type , { \",\" , type } , \")\"\n                | \"fn\" , \"(\" , [ type , { \",\" , type } ] , \")\" , [ type ]   (* a function\n                *) ;\n\n(* Statements *)\nbinding       = typed_name , { \",\" , identifier } , \"=\" , expression\n                | pattern , \"=\" , expression   (* a value with one shape, taken apart *) ;\nreturn        = \"return\" , [ expression , { \",\" , expression } ] ;\ndefer         = \"defer\" , expression ;\nif            = \"if\" , expression , \"do\" , { statement } ,\n                { \"elsif\" , expression , \"do\" , { statement } } ,\n                [ \"else\" , { statement } ] , \"end\" ;\nmatch         = \"match\" , expression , \"do\" , arm , { arm } , \"end\" ;\narm           = pattern , [ condition ] , \"->\" , ( block | simple ) , ( \",\" | \";\" |\n                NEWLINE ) ;\nloop          = ( for | while | \"loop\" , block ) ;\nloop_variable = identifier | \"(\" , identifier , \",\" , identifier , { \",\" , identifier } ,\n                \")\" ;\nfor           = \"for\" , loop_variable , [ \",\" , loop_variable ] , \"in\" , expression ,\n                block ;\nwhile         = \"while\" , expression , block ;\nleave         = ( \"break\" | \"continue\" ) ;\nsend          = expression , \"!\" , expression , [ \"after\" , sum ]\n                | \"cast\" , postfix , \"on\" , postfix , [ \"after\" , sum ] ;\nnext          = \"next\" , [ state_changes ] ;\nreply         = \"reply\" , expression , state_changes ;\ndelegate      = \"delegate\" , expression , [ state_changes ] ;\nstate_changes = \"with\" , \"(\" , identifier , \":\" , expression , { \",\" , identifier , \":\" ,\n                expression } , \")\" ;\nwatch         = ( \"monitor\" | \"link\" ) , expression ;\nreceive       = \"receive\" , \"do\" , arm , { arm } , [ \"after\" , expression , \"->\" , simple\n                ] , \"end\" ;\nfield_pattern = identifier , \":\" , [ pattern ] ;\npattern       = plain_pattern , [ \"as\" , identifier ] ;\nplain_pattern = \"_\" | literal | identifier\n                | type_name , [ \"(\" , pattern , { \",\" , pattern } , \")\" ]\n                | type_name , \"(\" , [ field_pattern , { \",\" , field_pattern } ] , [ [ \",\"\n                ] , \"..\" ] , \")\"\n                | \"(\" , pattern , { \",\" , pattern } , \")\"\n                | \"[\" , [ pattern , { \",\" , pattern } , [ \"|\" , pattern ] ] , \"]\"\n                | joined\n                | packed ;\njoined        = known , \"+\" , part , [ \"+\" , known ]\n                | part , \"+\" , known ;\nknown         = string | bytes ;\npart          = \"_\" | identifier ;\npacked        = \"<<\" , stored , { \",\" , stored } , [ \"|\" , sum ] , \">>\"   (* parts are\n                sums where bytes are made, and names, \"_\" or numbers in a pattern *) ;\nstored        = bytes | sum , \":\" , unit ;\nunit          = number_type | \"Little\" , \"(\" , number_type , \")\" | \"Bits\" , \"(\" , number ,\n                \")\" | \"Bytes\" , [ \"(\" , sum , \")\" ] ;\nnumber_type   = ( \"U\" | \"I\" ) , ( \"8\" | \"16\" | \"32\" | \"64\" ) ;\ncondition     = \"when\" , or ;\n\n(* Expressions, loosest binding first *)\nexpression    = lambda | request , { \"|>\" , ( or | sent ) } ;\nrequest       = or , [ \"!?\" , or , [ \"within\" , sum ] ] ;\nlambda        = ( identifier | \"(\" , [ identifier , { \",\" , identifier } ] , \")\" ) , \"->\" ,\n                ( expression | block ) ;\nor            = and , { ( \"||\" | \"or\" ) , and } ;\nand           = equality , { ( \"&&\" | \"and\" ) , equality } ;\nequality      = comparison , { ( \"==\" | \"!=\" ) , comparison } ;\ncomparison    = range , { ( \"<\" | \">\" | \"<=\" | \">=\" ) , range } ;\nrange         = sum , [ \"..\" , sum ] ;\nsum           = product , { ( \"+\" | \"-\" ) , product } ;\nproduct       = unary , { ( \"*\" | \"/\" | \"%\" ) , unary } ;\nunary         = ( \"-\" | \"!\" | \"not\" ) , unary | postfix | said | \"spawn\" , unary , [ \"as\" ,\n                address ] , [ \"under\" , unary ] ;\nsent          = \"cast\" , postfix , [ \"after\" , sum ] | \"call\" , postfix , [ \"within\" ,\n                postfix ] ;\nsaid          = \"call\" , postfix , \"on\" , postfix , [ \"within\" , postfix ] ;\npostfix       = primary , { arguments | update |  \"[\" , expression , \"]\" | \".\" ,\n                identifier | \"?\" } ;\narguments     = \"(\" , [ argument , { \",\" , argument } ] , \")\" ;\nargument      = expression ;\nupdate        = \"with\" , \"(\" , change , { \",\" , change } , \")\" ;\nprimary       = literal | identifier | type_name , \".\" , identifier | \"self\" | construct\n                | packed | list | map | \"(\" , expression , { \",\" , expression } , \")\" |\n                if | match ;\nconstruct     = type_name , [ \"(\" , [ field , { \",\" , field } ] , \")\" ] ;\nfield         = identifier , \":\" , [ expression ] ;\nchange        = identifier , \":\" , expression ;\nlist          = \"[\" , [ expression , { \",\" , expression } , [ \"|\" , expression ] ] , \"]\" ;\nmap           = \"{\" , [ entry , { \",\" , entry } ] , \"}\" ;\nentry         = expression , \":\" , expression ;\nliteral       = number | string | raw_string | bytes | boolean | \"None\" ;\n\n(* Lexical *)\nidentifier    = ( letter | \"_\" ) , { letter | digit | \"_\" } ;\ntype_name     = uppercase , { letter | digit } ;\nnumber        = digits , [ \".\" , digits ] , [ ( \"e\" | \"E\" ) , [ \"+\" | \"-\" ] , digits ]\n                | \"0x\" , hex , { hex | \"_\" } | \"0b\" , bit , { bit | \"_\" } ;\ndigits        = digit , { digit | \"_\" } ;\nstring        = '\"' , { character | hole } , '\"' | \"'\" , { character } , \"'\"\n                | '\"\"\"' , { character | newline | hole } , '\"\"\"'   (* loses its\n                indentation *) ;\nraw_string    = 'r\"' , { any , except '\"' } , '\"' | 'r\"\"\"' , { any | newline } , '\"\"\"'  \n                (* a backslash stands for itself *) ;\nhole          = \"#{\" , expression , \"}\" ;\nbytes         = 'b\"' , { character | \"\\x\" , hex , hex } , '\"' ;\ncharacter     = any , except quotes and \"\\\" | \"\\\" , ( \"n\" | \"t\" | \"r\" | \"0\" | \"u{\" , hex ,\n                { hex } , \"}\" | any , except letter and digit ) ;\nboolean       = \"true\" | \"false\" ;\ncomment       = \"#\" , { any } , newline ;\ndoc_comment   = \"##\" , { any } , newline   (* describes what follows *) ;",
   "samples": {
     "user_service.swr": "import io\n\npub type User =\n  | Admin(name: String, email: Option[String])\n  | Member(name: String, email: Option[String])\n\n# An absent email is None, never null\nfn contact_line(user: User) String do\n  match user.email do\n    Some(email) -> email\n    None -> \"no email\"\n  end\nend\n\nfn find_user(id: Int) Result[User, String] do\n  match id do\n    1 -> Ok(Admin(name: \"Ada\", email: Some(\"ada@example.dev\")))\n    2 -> Ok(Member(name: \"Linus\", email: None))\n    _ -> Err(\"user not found\")\n  end\nend\n\n# Errors are values, ? hands them to the caller\npub fn greet_user(id: Int, greeting: String) Result[String, String] do\n  user = find_user(id)?\n  contact = contact_line(user)\n  message = \"#{greeting}, #{user.name} <#{contact}>\"\n  Ok(message)\nend\n\nfn report(id: Int) do\n  greeting = \"Hello\"\n  match greet_user(id, greeting) do\n    Ok(message) -> io.print(message)\n    Err(reason) -> io.print(\"Error:\", reason)\n  end\nend\n\nfn main() do\n  for id in 1..3 do\n    report(id)\n  end\nend\n",
     "recursion.swr": "import io\n\npub fn fibonacci(n: Int) Int\nfn fibonacci(0), do: 0\nfn fibonacci(1), do: 1\nfn fibonacci(n), do: fibonacci(n - 1) + fibonacci(n - 2)\n\n## Looks at the first item, and calls itself with the rest\nfn largest(items: List[Int], best: Int) Int\nfn largest([], best), do: best\nfn largest([first | rest], best) when first > best, do: largest(rest, first)\nfn largest([_ | rest], best), do: largest(rest, best)\n\nfn main() do\n  result = fibonacci(10)\n  io.print(\"fibonacci(10) =\", result)\n  io.print(\"largest =\", largest([3, 9, 4], 0))\nend\n",

@@ -52,7 +52,6 @@ the tests, so it stays right.
 - `docs/`: the guide and the reference
 - `src/lsp.rs`, `editors/`: help in editors, see `editors/README.md`
 - `tests/`: whole programs and what they have to print
-- `experiments/cranelift/`: the first try, kept for reference
 
 ## What is missing
 

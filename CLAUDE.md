@@ -76,7 +76,6 @@ Always use `--release`, for tests too.
 | `bench/cores/run.py` | what more cores bring, also for several versions at once: `old=path new=path` |
 | `bench/languages/run.py` | swarm, Go, Rust and Elixir as servers with 2 cores and 1 GB. `--hold` counts WebSockets instead of answers |
 | `bench/report.py` | makes `report.html` of those results and of `context.md`. Run it whenever one of them changes |
-| `experiments/cranelift/` | the first try. Not part of the build |
 
 ## Good to know
 

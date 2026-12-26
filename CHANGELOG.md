@@ -19,6 +19,11 @@ to do about it stands under **Changed**.
 - `http.serve(443, route, http.Certificate(chain:, key:))`, `HttpsServer` and `TlsListener`: TLS 1.2 and 1.3
   without a proxy in front. New certificates count without a restart.
 - Web servers speak HTTP/2, over TLS and with prior knowledge. Routes stay the same.
+- Packages from a folder: `swarm add ../folder` writes `{ path = "../folder" }` into `swarm.toml`, for everybody.
+  With `--local` it only counts on this computer, in `swarm.local.toml`.
+- Module `assets`: pages, migrations and pictures become a part of the program, also in a built file.
+  `http.asset` sends them to a browser.
+- `swarm build --for aarch64-linux` (or `x86_64-linux`) makes a program for another system.
 
 ### Changed
 
@@ -27,12 +32,15 @@ to do about it stands under **Changed**.
 - A server that very many actors ask at once answers two to five times as many with 8 threads, as it takes all
   of its messages together. A `call` finds room in a mailbox up to 1,024 messages.
 - An actor that waits in the middle of a function takes 2.8 KB instead of 5.5 KB after a second or two.
+- No file of a program can be called `assets`, as that is a module of swarm now.
+- Names of a package can only be changed inside of that package.
 
 ### Fixed
 
 - `timeout` of the HTTP and WebSocket client, and the 10 seconds of `tcp.connect` and `tcp.open`, include
   looking up the name. The error says when that took too long.
 - If the first address of a host does not answer, the next one is tried 0.25 seconds later.
+- `--time` no longer counts the memory of whoever started the program.
 
 ## 0.1.3 - 2026-12-26
 

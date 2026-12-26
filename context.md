@@ -110,6 +110,10 @@ It uses all cores.
 - [x] TLS for `HttpServer` and `Listener` as `HttpsServer` and `TlsListener`, with certificates that change while the program runs
 - [x] HTTP/2 (RFC 9113) in the server, without a new crate: h2spec passes 147 of 147 over TLS, and 146 on a plain port, which also has to take HTTP/1.1
 - [x] Actors that sleep in the middle of a function only keep what is used of their stack: 2.8 KB instead of 5.5 KB, as much as in Erlang
+- [x] Packages from a folder, for everybody or only here (`folders` and `places` in `src/packages.rs`, `Project::place`)
+- [x] `assets` (`src/check/assets.rs`): files that are a part of the program. In a built one they stand behind the sources (`src/bundle.rs`, format 2)
+- [x] `swarm build --for`, and `ci/dist.py`, which makes swarm for `x86_64-linux` and `aarch64-linux` on an old glibc (2.25)
+- [x] The simulator and the spec of PL Studio have the whole library, from its own sources
 
 ## Next
 
@@ -119,12 +123,8 @@ To choose from:
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
-- [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
 - [ ] `kv.watch`: changes of keys as messages to an actor
-- [ ] The simulator of PL Studio wants every type and every shape of a project to have a name of its own
-- [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
-- [ ] `swarm build` for another system, and with files that are no code in it
 - [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
 
 ## Later
@@ -144,6 +144,8 @@ To choose from:
 - A name whose search hangs leaves a thread behind until the system gives up, at most 256 of them.
 - A server that does not know `expect: 100-continue` costs a second for each large body.
 - One certificate for each server, and none asked of clients. No compression, no priorities of HTTP/2, and no end to how many connections there can be. The client only speaks HTTP/1.1.
+- ARM is only tested in emulation, which does not show mistakes in the order of memory. `tests/stress.py` with a scatter build belongs on a real one first.
+- A static build with musl works, but starts of actors are five times slower, so there is none. Programs do not run on Alpine.
 
 ## Decisions
 
@@ -209,6 +211,8 @@ To choose from:
 - **A server takes all of its mailbox at once.** It needs the lock for that, and all who send want the same one. So up to 16 more can be on their way than `MAILBOX` says. A `call` finds room up to 1,024, as whoever calls waits anyway. Tried and given up: servers that stay at one thread (no difference), and threads that leave each other alone while many wait for a lock (good if actors only ask, but it halved those that also work).
 - **The system looks up names, in a thread that can be left behind.** A resolver of our own would not know `nsswitch.conf`.
 - **Only who sleeps for long gives its stack back.** `Sweep` goes through all actors, a page of them each millisecond, and packs those that slept since it came by the last time. It comes less often while it finds nothing, down to every 32 seconds, and not at all while nothing happens. What was on the stack goes back to the same addresses, so pointers in there stay right. With `--features scatter` every pause does it.
+- **A package from a folder is no link in `packages/`.** Only what opens a file or shows its name knows about it, so editors go to the real one. `swarm.local.toml` never changes `swarm.lock`, so nobody commits what only works on one computer.
+- **Files of a program are named by a literal path**, and not in `swarm.toml`, so the compiler checks them and there is no second list to forget.
 
 ## Numbers
 

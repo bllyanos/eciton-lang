@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-26
+
 ### New
 
 - `ci/image.py` makes the image `swarm:0.2` for Docker, and the guide shows how a program gets into a small one.

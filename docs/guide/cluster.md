@@ -174,6 +174,35 @@ what a server keeps does not count.
 
 Registries and servers are known by their module and name, so both programs need the same modules for what they share.
 
+## Topics on all nodes
+
+What an actor tells whoever wants to hear it is a [topic](tasks.md#topics), and one of `topics.across_nodes` reaches
+the listeners of all nodes:
+
+```swarm
+struct Price do
+  item: Int
+  price: Decimal
+end
+
+PRICES: Topic[Price] = topics.across_nodes("prices")
+
+fn forget_old_prices(cache: Table[Int, Decimal]) do
+  topics.watch(PRICES, new -> tables.remove(cache, new.item))
+end
+
+fn change(item: Int, price: Decimal) do
+  topics.publish(PRICES, Price(item:, price:))
+end
+```
+
+- A value goes to each node once, and only to nodes where somebody listens.
+- What one actor publishes comes in that order everywhere.
+- A value can get lost: with the connection to a node, or if more than 16 MB wait for one. A node that joins hears
+  what comes from then on. Whoever cannot live with that looks at the database when `NodeUp` comes, or now and then.
+- If two versions of the program have different types for a topic, neither gets values of the other, and the log
+  says so once.
+
 ## Limits
 
 - Every node is connected with every other one. That is right for dozens in one data center, and not for hundreds or
@@ -181,4 +210,5 @@ Registries and servers are known by their module and name, so both programs need
 - `link` and `under` are only for actors of the same node. Use `monitor` for others.
 - A supervisor that is the same on all nodes cannot start a child with a name `across nodes`, as only the first
   node gets the name.
-- In a test there is no cluster, and a registry `across nodes` works as any other.
+- A [trace](production.md) does not go on in those who listen to a topic.
+- In a test there is no cluster, and a registry `across nodes` or a topic of `topics.across_nodes` works as any other.

@@ -200,6 +200,9 @@ impl TypeDef {
         self.form == crate::syntax::TypeForm::New
     }
 
+    /// Whether this is the Topic of the module `topics`, whose type is only looked at there.
+    pub fn is_topic(&self) -> bool { self.module.is_library && self.module.name == "topics" && self.name == "Topic" }
+
     /// Whether this is a Table or a View, which only the module `tables` makes.
     pub fn is_table(&self) -> bool {
         self.module.is_library && self.module.name == "tables"

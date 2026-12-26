@@ -15,7 +15,7 @@
 
 - [Servers and messages](guide/servers.md)
 - [When something crashes](guide/supervision.md)
-- [Tasks and tables](guide/tasks.md)
+- [Tasks, tables and topics](guide/tasks.md)
 - [Protocols and traits](guide/protocols-and-traits.md)
 
 ### Programs

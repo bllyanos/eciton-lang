@@ -123,6 +123,7 @@ impl Checker<'_> {
                 self.has_fields(loc, ty.now().args[0]);
             }
             if within.is_library && within.name == "jobs" && name == "queue" { self.needs_a_type(loc, ty.now().args[0].now().args[0]) }
+            if within.is_library && within.name == "topics" && matches!(name, "topic" | "across_nodes") { self.needs_a_topic(loc, ty) }
             if within.is_library && within.name == "kv" {
                 match (name, &args[..]) {
                     ("store", _) => self.needs_a_store(loc, ty.now().args[0]),
@@ -239,6 +240,7 @@ impl Checker<'_> {
 
     fn with_defaults(&mut self, shape: Ref<Shape>, mut parts: Vec<(usize, Option<Expr>)>, ty: Ty, loc: Loc) -> Expr {
         if shape.def.is_caller() { return self.report(loc, "nobody writes a Caller: it comes from `from`, as in `on Take() Int from caller do`") }
+        if shape.def.is_topic() && !self.m.is_library { return self.report(loc, "nobody writes a Topic: it comes from `topics.topic` or `topics.across_nodes`") }
         if shape.def.is_table() { return self.report(loc, format!("nobody writes a {0}: it comes from `tables.{1}`", shape.name, if shape.name == "View" { "view" } else { "new" })) }
         let left: Vec<usize> = (0..shape.fields.len()).filter(|i| parts.iter().all(|p| p.0 != *i)).collect();
         let missing: Vec<String> = left.iter().map(|i| shape.fields[*i]).filter(|f| f.node.is_none()).map(|f| quoted(f.name)).collect();

@@ -121,6 +121,7 @@ It uses all cores.
 - Cluster: nodes meet over TLS 1.3 with a key made of the secret (`src/rt/nodes.rs`), values go over by their type
   (`src/rt/wire.rs`), and the rest is in `src/rt/actors/far.rs`. `tests/cluster.rs` runs several processes and cuts the
   net between them, and `tests/cluster_stress.py` kills, freezes and splits five nodes under load.
+- `topics`: publish and subscribe with types, on one node or all of them (`src/library/topics.swr`, `src/rt/actors/topics.rs`)
 
 ## Next
 
@@ -158,6 +159,8 @@ To choose from:
 - `openapi.check` cannot find routes that nobody described.
 - A cluster is a full mesh, for dozens of nodes. `link` and `under` do not reach other nodes, and a supervisor that is the
   same on all nodes cannot have a child with a name `across nodes`.
+- A trace does not go on in those who listen to a topic
+- A topic across nodes loses values when a connection breaks, and nobody is told
 
 ## Decisions
 
@@ -242,6 +245,8 @@ To choose from:
   net was torn apart: the stress test found that.
 - Casts to another node have a window of 256 for each actor, and its node gives room back as they are handled. So
   mailboxes stay small on both sides, and nobody asks for each message.
+- **Topics are a module and no syntax**, like `cluster`: few programs need them, and a type for the topic is all that the checker has to know. `watch` takes a function and no address, so each actor gets a message of the kind that it likes, and there is no message that all have to share.
+- **Whoever publishes never waits.** With the mailboxes of servers one page that hangs would hold back all others. So each listener has a row of its own, and loses the oldest when it is full: the newest says more about how things are.
 
 ## Numbers
 

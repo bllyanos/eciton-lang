@@ -1323,6 +1323,13 @@ library! {
     }
     "cluster_all_nodes" (_, _, _, r, _) { list::make(r as usize, &actors::far::nodes().iter().map(|n| node(n, list::item_type(r as usize))).collect::<Vec<_>>()) }
     "cluster_home" (w, _, _, r, _) { option(actors::far::home_of(w).map(|n| node(&n, shapes(r as usize)[0].fields[0].1)), r) }
+    "topics_opener" (_, _, _, _, _) { own_address() }
+    "topics_begin" (topic, _, _, r, _) {
+        let none = shapes(r as usize)[0].fields[0].1;
+        result(actors::topics::listen(text::str(word(topic, 0)), word(topic, 1) != 0, shapes(none)[0].fields[0].1).map(|()| option(None, none as i64)), r)
+    }
+    "topics_take" (_, _, _, r, _) { option(actors::topics::next(shapes(r as usize)[0].fields[0].1), r) }
+    "topics_send" (value, topic, _, _, t) { actors::topics::publish(text::str(word(topic, 0)), word(topic, 1) != 0, value, t as usize); 0 }
     "random_int" (from, to, _, _, _) {
         if from > to { crash(format!("there is no number from {from} to {to}")) }
         system::random_int(from, to)

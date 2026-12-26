@@ -184,9 +184,9 @@ fn share_names_and_values() {
 #[test]
 fn only_one_gets_a_name() {
     let mut all = cluster(["a", "b", "c", "d"]);
-    for n in &mut all { n.tell("race 200") }
+    for n in &mut all { n.tell("race 1000") }
     for n in &mut all { n.hears("= raced"); }
-    let found: Vec<String> = all.iter_mut().map(|n| n.asks("raced 200")).collect();
+    let found: Vec<String> = all.iter_mut().map(|n| n.asks("raced 1000")).collect();
     assert!(found.iter().all(|f| *f == found[0]), "{found:#?}");
     assert!(!found[0].contains("nowhere") && found[0].split(' ').collect::<std::collections::HashSet<_>>().len() > 2, "{}", found[0]);
     for n in &mut all { assert!(!n.says("same name"), "{:#?}", n.seen) }
@@ -385,4 +385,79 @@ fn goes_on_alone() {
     a.hears("warn  cannot reach a node");
     assert_eq!(a.asks("open lobby"), "= a");
     assert_eq!(a.asks("nodes"), "= a");
+}
+
+#[test]
+fn publish_to_all_nodes() {
+    let [mut a, mut b, mut c] = cluster(["a", "b", "c"]);
+    assert_eq!([a.asks("listen"), b.asks("listen")], ["= 0 true"; 2]);
+    // What another node listens to is known a moment later.
+    let all_hear = |c: &mut Node, a: &mut Node, b: &mut Node, text: &str| {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !(a.says(&format!("heard {text}")) && b.says(&format!("heard {text}"))) {
+            assert!(Instant::now() < until, "{:#?} {:#?}", a.seen, b.seen);
+            c.asks(&format!("publish {text}"));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    all_hear(&mut c, &mut a, &mut b, "one");
+    for n in [&mut a, &mut b] { n.hears("heard one from c true"); }
+    // All of it, in this order, and those of a node that listens itself too.
+    c.asks("count 0 400");
+    for n in [&mut a, &mut b] { n.waits_for("heard", "= 400 true") }
+    b.asks("count 400 500");
+    for n in [&mut a, &mut b] { n.waits_for("heard", "= 500 true") }
+    // One that hangs keeps nobody waiting.
+    b.signal("-STOP");
+    let since = Instant::now();
+    c.asks("count 500 1000");
+    a.waits_for("heard", "= 1000 true");
+    assert!(since.elapsed() < Duration::from_secs(5), "{:?}", since.elapsed());
+    b.signal("-CONT");
+    b.waits_for("heard", "= 1000 true");
+    // Whoever has gone hears nothing, and can come back.
+    b.asks("deaf");
+    std::thread::sleep(Duration::from_millis(200));
+    a.asks("publish two");
+    a.hears("heard two from a true");
+    assert!(!b.says("heard two"), "{:#?}", b.seen);
+    assert_eq!(b.asks("listen"), "= 0 true");
+    all_hear(&mut c, &mut a, &mut b, "three");
+}
+
+#[test]
+fn topics_come_back_with_a_connection() {
+    let (pa, pb) = (free_port(), free_port());
+    let way = Way::to(pa);
+    let mut a = Node::start("a", pa, &[]);
+    let mut b = Node::start("b", pb, &[way.port]);
+    b.waits_for("nodes", "= b a");
+    a.asks("listen");
+    way.cut();
+    a.hears("down b");
+    b.asks("count 0 10");
+    way.mend();
+    a.hears("up b");
+    b.waits_for("nodes", "= b a");
+    // What this node listens to came along with its names, before anybody says that it is there.
+    b.asks("count 10 20");
+    a.waits_for("heard", "= 10 true");
+}
+
+#[test]
+fn a_topic_with_two_types_says_so() {
+    let (pa, pb) = (free_port(), free_port());
+    let mut a = Node::start("a", pa, &[pb]);
+    let other = program().replace("struct Told do\n", "struct Told do\n  more: Int = 0\n");
+    let mut b = Node::start_with("b", pb, &[pa], &other, &[]);
+    b.waits_for("nodes", "= b a");
+    a.asks("listen");
+    std::thread::sleep(Duration::from_millis(300));
+    b.asks("publish one");
+    b.hears("a topic has values of another type on another node topic=told node=a");
+    b.asks("publish two");
+    // Others are as they were.
+    b.asks("count 0 10");
+    a.waits_for("heard", "= 10 true");
+    assert!(!a.says("heard one") && !b.says("another type"), "{:#?} {:#?}", a.seen, b.seen);
 }

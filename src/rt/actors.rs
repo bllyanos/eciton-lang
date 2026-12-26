@@ -41,6 +41,7 @@ use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 pub mod far;
+pub mod topics;
 
 /// How many calls and loop turns an actor gets before the next one runs.
 const FUEL: i64 = 20_000;
@@ -315,6 +316,7 @@ struct Mine {
     connections: Rare<Vec<RawFd>>,
     exchanges: Rare<Vec<(i64, Exchange)>>, // with other servers, that go on
     receipt: bool, // for the next message it sends
+    listens: bool, // to a topic
     serving: Option<(usize, u64)>,
     asked: Option<Arc<Waiting>>, // the same, if the handler wants to know
     ending: Option<Box<(String, bool)>>,
@@ -3451,6 +3453,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     }
     *open(&TIMERS) = Timers { all: BTreeMap::new(), count: 0 };
     far::forget_names();
+    topics::forget();
     DUE.store(u64::MAX, Ordering::SeqCst);
     open(&SLEEPERS).clear();
     for n in [&NAPPING, &ASLEEP, &CONNECTIONS] { n.store(0, Ordering::SeqCst) }
@@ -4147,6 +4150,7 @@ fn let_go(mine: &mut Mine) {
     mine.exchanges.take();
     mine.databases.take().into_iter().for_each(database::forget);
     mine.receipt = false;
+    if std::mem::take(&mut mine.listens) { topics::leave(mine.id) }
     mine.asked = None;
     mine.later.clear();
     mine.heap = Heap::new();
@@ -4504,7 +4508,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, taken: Rare::default(), unread: AtomicUsize::new(0), given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0, top: NO_TOP, link: null() }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), receipt: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), receipt: false, listens: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, is_drowsy: false, dormant: false, waits: None, asleep: false,

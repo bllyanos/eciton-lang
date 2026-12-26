@@ -63,6 +63,7 @@ Always use `--release`, for tests too.
 | `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, pages), `net.rs` (connections), `table.rs` (what many actors look at), `data.rs` with `json.rs` and `yaml.rs` |
 | `src/rt/client.rs`, `src/rt/dial.rs` | the HTTP client, and how it finds and reaches another machine |
 | `src/rt/nodes.rs`, `src/rt/wire.rs`, `src/rt/actors/far.rs` | a cluster: how nodes meet, how values go over, and everything about actors on other nodes |
+| `src/rt/actors/topics.rs` | topics: who listens, and the values that wait for them |
 | `src/check/c.rs`, `src/rt/c.rs` | functions of C libraries: what may go over, and how a call gets there. `to_c` in `code.rs` makes the code for each |
 | `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
 | `src/docs/`, `docs/` | `swarm docs`: every page is Markdown first, written by hand or made from comments. `snippets.rs` makes programs of the code in there |

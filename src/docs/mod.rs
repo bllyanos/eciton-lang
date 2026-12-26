@@ -41,7 +41,7 @@ struct Section {
 /// The library by what somebody wants to do.
 const GROUPS: &[(&str, &[&str])] = &[
     ("Values", &["strings", "lists", "maps", "options", "results", "math", "random", "bytes", "time", "regex", "reflection"]),
-    ("Actors", &["actors", "tasks", "tables", "cluster"]),
+    ("Actors", &["actors", "tasks", "tables", "topics", "cluster"]),
     ("Data", &["json", "yaml", "validations", "files", "assets", "sqlite", "kv", "jobs"]),
     ("The web", &["http", "html", "sessions", "openapi", "mail", "tcp", "crypto"]),
     ("Programs", &["io", "args", "system", "log", "metrics", "traces", "assert", "clib"]),

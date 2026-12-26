@@ -186,6 +186,12 @@ fn everything() -> Vec<Series> {
     add("swarm.ready", "{actor}", "Actors that could run, and wait for a thread", one(look.ready as f64));
     add("swarm.threads", "{thread}", "Threads that run actors", one(look.threads as f64));
     add("swarm.connections", "{connection}", "Connections and ports that are open", one(look.connections as f64));
+    let (listeners, published, lost) = actors::topics::numbers();
+    if listeners > 0 || published > 0 {
+        add("swarm.topics.listeners", "{listener}", "Who listens to topics now", one(listeners as f64));
+        add("swarm.topics.published", "{value}", "Values that somebody published here", vec![(vec![], Value::Count(published as f64))]);
+        add("swarm.topics.lost", "{value}", "Values that a listener or another node was too slow for", vec![(vec![], Value::Count(lost as f64))]);
+    }
     if actors::far::is_joined() {
         let nodes = actors::far::traffic();
         let to = |f: &dyn Fn(&actors::far::Traffic) -> Value| nodes.iter().map(|n| (vec![("node".into(), n.node.clone())], f(n))).collect::<Vec<_>>();

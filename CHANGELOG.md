@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-26
+
 ### New
 
 - `crypto.sign` and `crypto.is_signed` with two keys from `crypto.new_keys`: Ed25519.

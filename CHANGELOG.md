@@ -25,6 +25,11 @@ to do about it stands under **Changed**.
 - A name for a part of a tuple that nobody uses is a mistake, as everywhere else.
 - `lists.take` and `lists.drop` no longer copy.
 
+### Fixed
+
+- A request that crashed right after an `http.stream` on the same connection sometimes got no answer at all, where it
+  should have been a 500.
+
 ## 0.2.1 - 2026-12-26
 
 ### New

@@ -1,0 +1,51 @@
+# What comes after a stream on the same connection is a request like any other. Here more arrives
+# while it is worked on, and then it crashes: whoever asked still hears about it.
+
+import http
+import io
+import results
+import strings
+import tcp
+import time
+
+registry servers: HttpServer
+
+fn route(request: Request) Response
+fn route(Request(path: ["stream"], ..)), do: http.stream("text/plain", out -> do
+  cast Send(b"first") on out
+  time.sleep(200)
+  cast Send(b"last") on out
+end)
+fn route(Request(path: ["crash"], ..)) do
+  time.sleep(300)
+  panic("asked to")
+end
+
+fn route(_), do: http.text("the next one")
+
+fn read_until(line: Address[OpenConnection], part: String, so_far: String) String do
+  if strings.contains(so_far, part) do
+    so_far
+  else
+    match call Read(10_000) on line do
+      Ok(None) -> "#{so_far} and then nothing more"
+      Ok(Some(data)) -> read_until(line, part, so_far + results.unwrap(strings.from_bytes(data)))
+      Err(why) -> "#{so_far} and then: #{why}"
+    end
+  end
+end
+
+fn main() do
+  spawn HttpServer(0, route) as servers("web")
+  line = tcp.open("localhost", call Port on servers("web")) |> results.unwrap
+  _ = call Write(b"GET /stream HTTP/1.1\r\nhost: a\r\n\r\n") on line
+  io.print(strings.contains(read_until(line, "first", ""), "200 OK"))
+  _ = call Write(b"GET /crash HTTP/1.1\r\nhost: a\r\n\r\n") on line
+  _ = read_until(line, "last", "")
+  time.sleep(100)
+  # Half of the next request, while the one before is worked on.
+  _ = call Write(b"GET / HTTP/1.1\r\n") on line
+  io.print(strings.contains(read_until(line, "500 ", ""), "500 Internal Server Error"))
+  _ = call Write(b"host: a\r\n\r\n") on line
+  io.print(strings.contains(read_until(line, "the next one", ""), "200 OK"))
+end

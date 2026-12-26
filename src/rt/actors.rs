@@ -2983,8 +2983,8 @@ pub fn take_over(fd: RawFd) {
     mine.connections.push(fd);
     shared(|| {
         let mut c = grip_line(fd);
-        // The one before may not have heard it any more.
-        (c.actor, c.was_told) = (mine.id, false);
+        // The one before may not have heard it any more. And what it wanted to hear is not for this one.
+        (c.actor, c.was_told, c.reads, c.sends) = (mine.id, false, false, false);
     });
 }
 

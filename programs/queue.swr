@@ -1,0 +1,68 @@
+# A list as a queue: items go in behind and come out in front, and other lists look at the same ones.
+
+import io
+import lists
+import maps
+import options
+import random
+import strings
+
+# What the list has to be: the same texts, by number, from one number to another.
+struct Model do
+  texts: Map[Int, String] = {}
+  from: Int = 0
+  to: Int = 0
+end
+
+fn is_same(list: List[String], m: Model) Bool do
+  lists.length(list) == m.to - m.from and lists.all(lists.enumerate(list), one -> do
+    i, text = one
+    maps.get(m.texts, m.from + i) == Some(text)
+  end)
+end
+
+fn play(q: List[String], m: Model, kept: List[(List[String], Model)], turns: Int) Bool do
+  if turns == 0 do
+    return is_same(q, m) and lists.all(kept, one -> do
+      list, model = one
+      is_same(list, model)
+    end)
+  end
+  text = "item number #{turns}"
+  match random.int(0, 9) do
+    # Somebody else looks at the same items for a while.
+    0 -> play(q, m, [(q, m) | lists.take(kept, 3)], turns - 1)
+    1 -> match kept do
+      [(old, model) | rest] when is_same(old, model) -> play(old, model, rest, turns - 1)
+      [] -> play(q, m, kept, turns - 1)
+      _ -> false
+    end
+    2 -> play([text | q], m with (texts: maps.put(m.texts, m.from - 1, text), from: m.from - 1), kept, turns - 1)
+    n when n < 6 -> play(q + [text], m with (texts: maps.put(m.texts, m.to, text), to: m.to + 1), kept, turns - 1)
+    n -> match q do
+      [a, b | rest] when n == 9 -> do
+        fits = maps.get(m.texts, m.from) == Some(a) and maps.get(m.texts, m.from + 1) == Some(b)
+        fits and play(rest, m with (from: m.from + 2), kept, turns - 1)
+      end
+      [first | rest] -> maps.get(m.texts, m.from) == Some(first) and play(rest, m with (from: m.from + 1), kept, turns - 1)
+      [] -> play(q, m, kept, turns - 1)
+    end
+  end
+end
+
+fn main() do
+  io.print(lists.map(1..300, _ -> play([], Model(), [], 300)) |> lists.all(good -> good))
+
+  # Large texts go through a queue that is never empty, with little memory.
+  q = lists.map(1..3, n -> long("#{n}", 17))
+  io.print(pass(q, 20_000) |> lists.map(text -> strings.length(text)))
+end
+
+fn pass(q: List[String], turns: Int) List[String]
+fn pass(q, 0), do: q
+fn pass([_ | rest], turns), do: pass(rest + [long("#{turns % 10}", 17)], turns - 1)
+fn pass([], _), do: []
+
+fn long(text: String, times: Int) String
+fn long(text, 0), do: text
+fn long(text, times), do: long(text + text, times - 1)

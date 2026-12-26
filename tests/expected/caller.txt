@@ -18,13 +18,16 @@ Err("a task crashed: Careless stopped before it answered")
 alive true true
 Ok(1)
 3 answer
+Err("a task crashed: Careless let go of its caller before it answered")
+4 skip
 true
 Err("a task crashed: Careless crashed while answering: in the middle")
 --- errors
-[a task crashed: Pool did not answer within 5 ms. Stopped] caller.swr:124
-[a task crashed: Careless let go of its caller before it answered. Stopped] caller.swr:144
-[a task crashed: Careless let go of its caller before it answered. Stopped] caller.swr:151
-[Careless crashed: no more. Room restarted it] caller.swr:95
-[a task crashed: Careless stopped before it answered. Stopped] caller.swr:151
-[Careless crashed: in the middle. Room restarted it] caller.swr:99
-[a task crashed: Careless crashed while answering: in the middle. Stopped] caller.swr:154
+[a task crashed: Pool did not answer within 5 ms. Stopped] caller.swr:132
+[a task crashed: Careless let go of its caller before it answered. Stopped] caller.swr:152
+[a task crashed: Careless let go of its caller before it answered. Stopped] caller.swr:159
+[Careless crashed: no more. Room restarted it] caller.swr:103
+[a task crashed: Careless stopped before it answered. Stopped] caller.swr:159
+[a task crashed: Careless let go of its caller before it answered. Stopped] caller.swr:159
+[Careless crashed: in the middle. Room restarted it] caller.swr:107
+[a task crashed: Careless crashed while answering: in the middle. Stopped] caller.swr:162

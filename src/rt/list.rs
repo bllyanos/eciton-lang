@@ -1,7 +1,8 @@
 //! Lists. A list is a view: some items, where it begins in them, and how long it is.
 //! Several lists can share the same items, so the rest of a list costs nothing.
 //! A list also grows in place if its end is where the items end: whoever else
-//! looks at them does not look that far.
+//! looks at them does not look that far. Once a single list is left that looks at some items,
+//! those that it does not show are let go, so what was taken from a queue is gone at once.
 
 use crate::rt::heap::*;
 use crate::rt::values::{self, keep_parts, release, Form};
@@ -10,11 +11,13 @@ use crate::rt::values::{self, keep_parts, release, Form};
 pub const ITEMS: usize = 0;
 pub const START: usize = 1;
 pub const LEN: usize = 2;
-// The words of the items: the first one in use, the end of those, the room, and then the items.
-const FROM: usize = 0;
-const TO: usize = 1;
+// The words of the items: the first one in use, the end of those, the room, the view that was made
+// last or 0 if that is gone, and then the items.
+pub const FROM: usize = 0;
+pub const TO: usize = 1;
 const ROOM: usize = 2;
-pub const FIRST: usize = 3;
+const NEWEST: usize = 3;
+pub const FIRST: usize = 4;
 
 pub fn items(w: i64) -> &'static [i64] {
     let len = word(w, LEN) as usize;
@@ -31,6 +34,7 @@ fn view(t: usize, items: i64, start: usize, len: usize) -> i64 {
     set(w, ITEMS, items);
     set(w, START, start as i64);
     set(w, LEN, len as i64);
+    if items != 0 && !lasts(items) { set(items, NEWEST, w) }
     w
 }
 
@@ -39,6 +43,7 @@ fn room_for(t: usize, room: usize) -> i64 {
     set(b, FROM, 0);
     set(b, TO, 0);
     set(b, ROOM, room as i64);
+    set(b, NEWEST, 0);
     b
 }
 
@@ -84,6 +89,7 @@ fn prepare(w: i64, front: usize, back: usize) -> i64 {
         drop_shell(b); // its items just moved
         set(w, ITEMS, new);
         set(w, START, front as i64);
+        set(new, NEWEST, w);
         return w;
     }
     keep_parts(new);
@@ -129,10 +135,34 @@ pub extern "C" fn concat(a: i64, b: i64) -> i64 {
     w
 }
 
+/// Before a view goes. If one other is left that shows these items, `f` gets all that it does not show.
+pub fn leave(w: i64, f: impl FnMut(i64)) {
+    let b = word(w, ITEMS);
+    if b == 0 || lasts(b) { return }
+    let newest = word(b, NEWEST);
+    if newest == w { return set(b, NEWEST, 0) }
+    // This one and the newest hold them, and nobody else.
+    if newest != 0 && head(b).count == 2 { trim(newest, f) }
+}
+
+/// Takes out what this view does not show, as nobody else looks.
+fn trim(w: i64, mut f: impl FnMut(i64)) {
+    let b = word(w, ITEMS);
+    let (from, to) = (word(b, FROM), word(b, TO));
+    let (start, end) = (word(w, START), word(w, START) + word(w, LEN));
+    if (from, to) == (start, end) { return }
+    set(b, FROM, start);
+    set(b, TO, end);
+    if values::ty(item_type(head(b).ty as usize)).counted { (from..start).chain(end..to).for_each(|i| f(word(b, FIRST + i as usize))) }
+}
+
 /// The list without its first n items. Leaves w.
 pub extern "C" fn rest(w: i64, n: i64) -> i64 {
     let b = word(w, ITEMS);
-    if b != 0 { keep(b); }
+    if b != 0 && !lasts(b) {
+        if head(b).count == 1 { trim(w, release) }
+        keep(b);
+    }
     view(head(w).ty as usize, b, (word(w, START) + n) as usize, (word(w, LEN) - n) as usize)
 }
 

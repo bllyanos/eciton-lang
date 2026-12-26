@@ -117,7 +117,7 @@ fn each_part(w: i64, mut f: impl FnMut(*mut i64)) {
         Kind::Items => {
             let Form::List(item) = ty(h.ty as usize).form else { unreachable!() };
             if ty(item).counted {
-                (word(w, 0)..word(w, 1)).for_each(|i| f(slot(w, 3 + i as usize)));
+                (word(w, list::FROM)..word(w, list::TO)).for_each(|i| f(slot(w, list::FIRST + i as usize)));
             }
         }
         Kind::Map => map::each_part(w, f),
@@ -143,8 +143,7 @@ pub extern "C" fn destroy(first: i64) {
         let w = rest;
         rest = head(w).count;
         if head(w).kind == Kind::Door { table::leave(w) }
-        each_part(w, |p| {
-            let part = unsafe { *p };
+        let mut let_go = |part: i64| {
             if is_object(part) && !lasts(part) {
                 let h = head(part);
                 h.count -= 1;
@@ -154,7 +153,9 @@ pub extern "C" fn destroy(first: i64) {
                     rest = part;
                 }
             }
-        });
+        };
+        if head(w).kind == Kind::List { list::leave(w, &mut let_go) }
+        each_part(w, |p| let_go(unsafe { *p }));
         drop_shell(w);
     }
 }
@@ -198,12 +199,11 @@ fn copy_with(root: *mut i64, count: i64) {
                 let bytes = match kind {
                     Kind::Parts => shapes(t)[h.tag as usize].fields.len() * 8,
                     Kind::Text => text::SPACE + text::str(old).len(),
-                    Kind::Items => (3 + word(old, 2) as usize) * 8,
                     Kind::Map => map::bytes(old),
                     Kind::Decimal => Decimal::bytes(old),
                     Kind::Address => 24,
                     Kind::Door => table::LINK,
-                    Kind::List | Kind::Bytes => unreachable!(),
+                    Kind::List | Kind::Items | Kind::Bytes => unreachable!(),
                 };
                 let new = new(kind, t, h.tag as usize, bytes);
                 unsafe { std::ptr::copy_nonoverlapping(slot(old, 0) as *const u8, slot(new, 0) as *mut u8, bytes) }

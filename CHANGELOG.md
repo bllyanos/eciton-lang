@@ -5,6 +5,12 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### Fixed
+
+- What was taken from the front of a list with `[first | rest]` is gone as soon as only `rest` is left.
+  Before, the list still held it for a while. A `Caller` that went that way without an answer was not
+  told, and waited until its time was up.
+
 ## 0.1.2 - 2026-12-26
 
 ### New

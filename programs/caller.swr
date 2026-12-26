@@ -87,8 +87,16 @@ server Careless do
     next
   end
 
-  on Keep Int from caller, do: next with (kept: [caller])
+  on Keep Int from caller, do: next with (kept: kept + [caller])
   on Kept Int, do: lists.length(kept)
+  # The first of a list is gone at once, also while the rest of it stays.
+  on Skip do
+    match kept do
+      [_ | rest] -> next with (kept: rest)
+      [] -> next with (kept: [])
+    end
+  end
+
   on Drop, do: next with (kept: [])
   on Answer Bool, do: lists.all(kept, k -> actors.reply(k, 1))
   on Alive Bool, do: lists.all(kept, k -> actors.alive(actors.address(k)))
@@ -146,7 +154,7 @@ fn main() do
   cast Keep on one
   io.print(call Answer on one)
   cast Drop on one
-  for (after, what) in [(1, "drop"), (2, "crash"), (3, "answer")] do
+  for (after, what) in [(1, "drop"), (2, "crash"), (3, "answer"), (4, "skip")] do
     spawn do_later(one, what)
     io.print(tasks.await(tasks.async(() -> call Keep on one)))
     io.print(after, what)
@@ -161,6 +169,13 @@ fn do_later(one: Address[Careless], what: String) do
   match what do
     "drop" -> cast Drop on one
     "crash" -> cast Crash on one
-    _ -> io.print("alive", call Alive on one, call Answer on one)
+    "skip" -> do
+      cast Keep on one
+      cast Skip on one
+    end
+    _ -> do
+      io.print("alive", call Alive on one, call Answer on one)
+      cast Drop on one
+    end
   end
 end

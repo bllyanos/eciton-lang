@@ -95,6 +95,7 @@ programs! {
     delegate "programs/delegate.swr" 1
     replies "programs/replies.swr" 0
     caller "programs/caller.swr" 0
+    queue "programs/queue.swr" 0
     said "programs/said.swr" 0
     limits "programs/limits.swr" 0
 }

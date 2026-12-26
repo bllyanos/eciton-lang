@@ -102,7 +102,7 @@ It uses all cores.
 - [x] `on Take Item from caller`: a server keeps who waits and replies later with `actors.reply`. A `Caller` is an object that leads outside of the heap, like a table (`Door` in `src/rt/table.rs`): when the last one goes, whoever waits hears it in the next round of the thread (`FORSAKEN` in `src/rt/actors.rs`). Every `call` takes only the first answer
 - [x] `swarm top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
 
-194 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+195 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 
 ## Next
 

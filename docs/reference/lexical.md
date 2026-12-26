@@ -72,6 +72,13 @@ r"\d+ #{x}"             # => "\\d+ #{x}"
 r"""say "hi"\n"""       # => "say \"hi\"\\n"
 ```
 
+`html"..."` and `html"""..."""` are a piece of a [page](../guide/web.md#pages), of the type `Html` in the module
+`html`. Everything that `#{...}` puts in there is text and never a tag, unless it is an `Html` itself:
+
+```swarm
+html"<b>#{"1 < 2"}</b>"  # => Html("<b>1 &lt; 2</b>")
+```
+
 A text over several lines stands between `"""`. It loses the indentation that all of its lines have:
 
 ```swarm

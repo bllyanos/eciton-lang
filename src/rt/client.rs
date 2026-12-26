@@ -3,7 +3,7 @@
 //! same place goes over it. All of it waits, so it runs on a thread that no actor needs.
 
 use crate::rt::http::{is_host, is_plain, is_token, phrase, readable};
-use crate::rt::{bytes, dial, system, websocket};
+use crate::rt::{bytes, dial, gzip, system, websocket};
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -340,8 +340,15 @@ fn head_of(url: &Url, asked: &Asked, hopes: bool) -> String {
         Body::Pieces(None) => out.push_str("transfer-encoding: chunked\r\n"),
     }
     if hopes { out.push_str("expect: 100-continue\r\n") }
+    if unpacks(asked) { out.push_str("accept-encoding: gzip\r\n") }
     for (name, value) in headers { out.push_str(&format!("{name}: {value}\r\n")) }
     out + "\r\n"
+}
+
+/// Whether an answer may be packed, and nobody has to know. Who asks for that, or for a part of
+/// something, gets what the server says.
+fn unpacks(asked: &Asked) -> bool {
+    asked.method != "HEAD" && !asked.headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("accept-encoding") || n.eq_ignore_ascii_case("range"))
 }
 
 fn told(e: io::Error) -> String {
@@ -510,6 +517,8 @@ pub struct Coming {
     line: Option<BufReader<Line>>, // until the end
     stays: bool,
     at: Url,
+    /// If the body is packed.
+    packed: Option<Box<gzip::Unpacker>>,
     /// For each piece, if they are read one by one.
     patience: Duration,
 }
@@ -522,12 +531,23 @@ const GATHERING: Duration = Duration::from_millis(10);
 impl Coming {
     fn new(url: &Url, asked: &Asked, line: BufReader<Line>, head: Head) -> Result<Coming, String> {
         let rest = Rest::of(&asked.method, &head)?;
-        let page = Page { status: head.status, headers: head.headers, body: vec![], url: url.shown() };
-        Ok(Coming { page, rest, line: Some(line), stays: head.stays, at: url.clone(), patience: asked.timeout })
+        let is_packed = unpacks(asked) && rest != Rest::Bytes(0) && head.all("content-encoding") == ["gzip"];
+        let mut page = Page { status: head.status, headers: head.headers, body: vec![], url: url.shown() };
+        // They are about what nobody sees.
+        if is_packed { page.headers.retain(|(n, _)| n != "content-encoding" && n != "content-length") }
+        let packed = is_packed.then(|| Box::new(gzip::Unpacker::new()));
+        Ok(Coming { page, rest, line: Some(line), stays: head.stays, at: url.clone(), packed, patience: asked.timeout })
     }
 
     fn all(mut self) -> Result<Page, String> {
-        if let Some(line) = &mut self.line { self.page.body = self.rest.all(line)? }
+        if self.packed.is_some() {
+            let mut body = vec![];
+            while let Some(piece) = self.piece()? {
+                if body.len() + piece.len() > MOST_BODY as usize { return Err(too_much()) }
+                body.extend(piece);
+            }
+            self.page.body = body;
+        } else if let Some(line) = &mut self.line { self.page.body = self.rest.all(line)? }
         self.end();
         Ok(self.page)
     }
@@ -540,16 +560,40 @@ impl Coming {
 
     /// The next piece of the body: what is there, but at least something. None is the end.
     pub fn next(&mut self) -> Result<Option<Vec<u8>>, String> {
+        if let Some(line) = &mut self.line { line.get_mut().timed().until = Instant::now() + self.patience }
+        self.piece()
+    }
+
+    fn piece(&mut self) -> Result<Option<Vec<u8>>, String> {
+        loop {
+            // A small piece can become a very large one, so it comes out in several.
+            if let Some(packed) = &mut self.packed {
+                let more = packed.next(PIECE)?;
+                if !more.is_empty() { return Ok(Some(more)) }
+            }
+            let came = self.piece_as_it_is()?;
+            let Some(packed) = &mut self.packed else { return Ok(came) };
+            match came {
+                Some(came) => packed.add(&came),
+                // Some say it also about a body with nothing in it.
+                None if packed.is_done() || packed.is_new() => return Ok(None),
+                None => return Err(gzip::SHORT.into()),
+            }
+        }
+    }
+
+    fn piece_as_it_is(&mut self) -> Result<Option<Vec<u8>>, String> {
         let Some(line) = &mut self.line else { return Ok(None) };
         let start = Instant::now();
-        line.get_mut().timed().until = start + self.patience;
         let mut out = vec![];
         loop {
             if !self.rest.next(line, &mut out)? {
                 self.end();
                 return Ok(Some(out).filter(|o| !o.is_empty()));
             }
-            if out.len() >= PIECE || start.elapsed() > GATHERING || line.buffer().is_empty() && !line.get_mut().has_more() { return Ok(Some(out)) }
+            // The end of a line belongs to the piece before it, and nothing may follow for long.
+            let is_used_up = matches!(line.buffer(), b"" | b"\r" | b"\r\n");
+            if out.len() >= PIECE || start.elapsed() > GATHERING || is_used_up && !line.get_mut().has_more() { return Ok(Some(out)) }
         }
     }
 }
@@ -1047,7 +1091,7 @@ mod tests {
         assert_eq!((page.status, &page.body[..], page.url), (200, &b"here"[..], format!("{other}/d")));
         let sent = run.join().unwrap();
         let host = at.strip_prefix("http://").unwrap();
-        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nuser-agent: swarm\r\naccept: */*\r\ncontent-length: 3\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-one: 1\r\n\r\nn=1"));
+        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nuser-agent: swarm\r\naccept: */*\r\ncontent-length: 3\r\naccept-encoding: gzip\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-one: 1\r\n\r\nn=1"));
         assert!(sent[1].starts_with("GET /b?c HTTP/1.1\r\n") && sent[1].contains("secret") && !sent[1].contains("content-"));
         let last = &there.join().unwrap()[0];
         assert!(last.starts_with("GET /d HTTP/1.1\r\n") && last.contains("x-one") && !last.contains("secret"));

@@ -1,5 +1,6 @@
-# The pages. Whatever people typed goes through `http.escape`.
+# The pages. Whatever people typed is only text in an `html"..."`.
 
+import html
 import http
 import lists
 import reminders.accounts
@@ -7,7 +8,7 @@ import reminders.reminders
 import validations
 
 pub fn log_in(problems: List[Problem]) Response do
-  whole("Log in", """
+  whole("Log in", html"""
     #{shown(problems)}
     <form method="post" action="/login">
       <label>Email <input name="email" type="email" autocomplete="username" required autofocus></label>
@@ -19,7 +20,7 @@ pub fn log_in(problems: List[Problem]) Response do
 end
 
 pub fn sign_up(problems: List[Problem]) Response do
-  whole("Sign up", """
+  whole("Sign up", html"""
     #{shown(problems)}
     <form method="post" action="/signup">
       <label>Email <input name="email" type="email" autocomplete="username" required autofocus></label>
@@ -31,8 +32,8 @@ pub fn sign_up(problems: List[Problem]) Response do
 end
 
 pub fn home(account: Account, all: List[Reminder], now: Int, problems: List[Problem]) Response do
-  rows = lists.map(all, reminder -> row(reminder, now)) |> lists.join("\n")
-  whole("Reminders", """
+  rows = lists.map(all, reminder -> row(reminder, now))
+  whole("Reminders", html"""
     #{shown(problems)}
     <form method="post" action="/reminders" class="line">
       <label>Remind me of <input name="text" maxlength="200" required autofocus></label>
@@ -40,29 +41,30 @@ pub fn home(account: Account, all: List[Reminder], now: Int, problems: List[Prob
       <button>Add</button>
     </form>
     <ul>#{rows}</ul>
-    <form method="post" action="/logout"><p>#{http.escape(account.email)} <button class="quiet">Log out</button></p></form>
+    <form method="post" action="/logout"><p>#{account.email} <button class="quiet">Log out</button></p></form>
     """)
 end
 
-fn row(reminder: Reminder, now: Int) String do
-  """
-  <li><span>#{http.escape(reminder.text)}</span> <small>#{reminders.when(reminder, now)}</small>
+fn row(reminder: Reminder, now: Int) Html do
+  html"""
+  <li><span>#{reminder.text}</span> <small>#{reminders.when(reminder, now)}</small>
     <form method="post" action="/reminders/#{reminder.id}/remove"><button class="quiet">Remove</button></form></li>
   """
 end
 
-fn shown(problems: List[Problem]) String
-fn shown([]), do: ""
+fn shown(problems: List[Problem]) Html
+fn shown([]), do: html""
 fn shown(problems) do
-  lines = lists.map(problems, one -> "<li>#{http.escape(said(one))}</li>") |> lists.join("")
-  "<ul class=\"wrong\" role=\"alert\">#{lines}</ul>"
+  lines = lists.map(problems, one -> html"<li>#{said(one)}</li>")
+  html"<ul class=\"wrong\" role=\"alert\">#{lines}</ul>"
 end
 
 fn said(problem: Problem) String
 fn said(Problem(path: "", message:)), do: message
 fn said(Problem(path:, message:)), do: "#{path}: #{message}"
 
-STYLE = """
+STYLE = html.Html("""
+  <style>
   body { font: 1.05rem/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; color: #23291f; background: #f7f8f4 }
   h1 { font-size: 1.5rem }
   label { display: block; margin: .8rem 0 }
@@ -74,13 +76,14 @@ STYLE = """
   li span { flex: 1; overflow-wrap: anywhere }
   small { color: #5b6657 }
   .wrong li { color: #a02c1c; border: 0; padding: .2rem 0 }
-  """
+  </style>
+  """)
 
-fn whole(title: String, body: String) Response do
-  http.html("""
+fn whole(title: String, body: Html) Response do
+  http.html(html"""
     <!doctype html>
     <html lang="en">
-    <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>#{title}</title><style>#{STYLE}</style></head>
+    <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>#{title}</title>#{STYLE}</head>
     <body><h1>#{title}</h1>
     #{body}
     </body>

@@ -1,0 +1,143 @@
+== simple: Ok()
+EHLO localhost
+AUTH PLAIN AHNob3AAc2VjcmV0
+MAIL FROM:<shop@example.com>
+RCPT TO:<ada@example.com>
+DATA
+From: "Shop" <shop@example.com>
+To: <ada@example.com>
+Subject: Tea
+Date: today
+Message-ID: <id@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+SGVsbG8KLgpCeWU=
+== everything: Ok()
+EHLO localhost
+AUTH LOGIN
+c2hvcA==
+c2VjcmV0
+MAIL FROM:<shop@example.com>
+RCPT TO:<ada@example.com>
+RCPT TO:<bob@example.com>
+RCPT TO:<joerg@example.com>
+RCPT TO:<eve@example.com>
+DATA
+From: "Shop" <shop@example.com>
+To: "Ada Lovelace" <ada@example.com>,
+ "\"Bob\" B." <bob@example.com>
+Cc: =?UTF-8?B?SsO2cmcgTcO8bGxlcg==?=
+ <joerg@example.com>
+Reply-To: <help@example.com>
+Subject: =?UTF-8?B?R3LDvMOfZSBhdXMgZA==?=
+ =?UTF-8?B?ZXIgS8O8Y2hlLCBt?=
+ =?UTF-8?B?aXQgZWluZW0gbGE=?=
+ =?UTF-8?B?bmdlbiBCZXRyZWY=?=
+ =?UTF-8?B?ZiDwn421IMO8YmVyIG1l?=
+ =?UTF-8?B?aHJlcmUgWmVpbGU=?=
+ =?UTF-8?B?bg==?=
+Date: today
+Message-ID: <id@example.com>
+MIME-Version: 1.0
+List-Unsubscribe: <https://example.com/a>
+X-Note: =?UTF-8?B?bmHDr3Zl?=
+Content-Type: multipart/mixed; boundary="=_edge"
+
+--=_edge
+Content-Type: multipart/alternative; boundary="=_edge"
+
+--=_edge
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+SGVsbG8KLgpCeWU=
+--=_edge
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: base64
+
+PHA+SGVsbG8gJmx0O2ImZ3Q7PC9wPg==
+--=_edge
+--=_edge
+Content-Type: text/plain
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="tea.txt"
+
+Z3JlZW4=
+--=_edge
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment;
+ filename="_n_ _1_.pdf";
+ filename*=UTF-8''%C3%9Cn%C3%AF%20%221%22.pdf
+
+MTIzNDUxMjM0NTEyMzQ1MTIzNDUxMjM0NTEyMzQ1MTIzNDUxMjM0NTEyMzQ1MTIzNDUxMjM0NTEy
+MzQ1MTIzNDUxMjM0NTEyMzQ1MTIzNDUxMjM0NTEyMzQ1MTIzNDUxMjM0NQ==
+--=_edge
+== no address: Err(Refused("127.0.0.1 refused ada@example.com: 550 no such user here"))
+EHLO localhost
+AUTH PLAIN AHNob3AAc2VjcmV0
+MAIL FROM:<shop@example.com>
+RCPT TO:<ada@example.com>
+== later: Err(NotNow("127.0.0.1 refused ada@example.com: 451 try later"))
+EHLO localhost
+AUTH PLAIN AHNob3AAc2VjcmV0
+MAIL FROM:<shop@example.com>
+RCPT TO:<ada@example.com>
+== wrong password: Err(NotNow("127.0.0.1 refused the log in: 535 wrong"))
+EHLO localhost
+AUTH PLAIN AHNob3AAc2VjcmV0
+== no log in: Err(NotNow("127.0.0.1 offers no way to log in that swarm knows: PLAIN or LOGIN"))
+EHLO localhost
+== too large: Err(Refused("this mail has 293 bytes, and 127.0.0.1 takes 100"))
+EHLO localhost
+== no TLS: Err(NotNow("127.0.0.1 does not offer TLS, and without it nothing is sent"))
+EHLO localhost
+== more than TLS: Err(NotNow("127.0.0.1 does not talk like a mail server"))
+EHLO localhost
+STARTTLS
+== too much at the start: Err(NotNow("127.0.0.1 does not talk like a mail server"))
+== no mail server: Err(NotNow("127.0.0.1 does not talk like a mail server"))
+== not now: Err(NotNow("127.0.0.1 refused the connection: 421 too busy"))
+== nobody: Err(Refused("this mail is for nobody: `to`, `cc` and `bcc` are empty"))
+nobody is there
+From: "Shop" <shop@example.com>
+To: "Ada Bcc: y@example.com" <ada@example.com>
+Subject: a Bcc: x@example.com body
+Date: today
+Message-ID: <id@example.com>
+MIME-Version: 1.0
+X-A: 1 X-B: 2
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+SGVsbG8KLgpCeWU=
+Err("`ada@example.com> RCPT TO:<eve@example.com` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+Err("`ada@example.com, eve@example.com` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+Err("`Ada <>` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+Err("`Ada <a b@example.com>` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+Err("`ada` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+Err("`jörg@example.com` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+Err("`` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+Err("`A: b C` is no name of a header") Err("the header `Subject` is made from the fields of a `Mail`")
+Err("`a/b X: y` is no kind of a file, like `application/pdf`")
+From: "Shop" <shop@example.com>
+To: "Eve <boss@example.com>" <eve@example.com>
+Subject: Tea
+Date: today
+Message-ID: <id@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+
+Ok(MailServer { host: "mail.example.com", port: 465, user: "a@b", password: "p/w:+", security: Tls, certificates: None, timeout: 60000 })
+Ok(MailServer { host: "mail.example.com", port: 2525, user: "", password: "", security: StartTls, certificates: None, timeout: 60000 })
+Ok(MailServer { host: "::1", port: 1025, user: "", password: "", security: Unprotected, certificates: None, timeout: 60000 })
+Ok(MailServer { host: "localhost", port: 587, user: "ada", password: "", security: Unprotected, certificates: None, timeout: 60000 })
+Err("the address of a mail server looks like `smtp://user:password@mail.example.com:587`")
+Err("the address of a mail server looks like `smtp://user:password@mail.example.com:587`")
+Err("the address of a mail server looks like `smtp://user:password@mail.example.com:587`")
+--- errors

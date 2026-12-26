@@ -92,6 +92,12 @@ programs! {
     http "programs/http.swr" 0
     secure "programs/secure.swr" 0
     after_stream "programs/after_stream.swr" 0
+    packing "programs/packing.swr" 0
+    parts "programs/parts.swr" 0
+    around "programs/around.swr" 1
+    pages "programs/pages.swr" 0
+    mail "programs/mail.swr" 0
+    openapi "programs/openapi.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0
@@ -1211,6 +1217,85 @@ no secure connection to localhost: the other side did not wait for it, or is gon
     assert_eq!(ran.out, wanted, "{}", ran.err);
 }
 
+/// Mails over TLS, which a server has from the start or goes on with.
+#[test]
+fn sends_mail_over_tls() {
+    use std::io::{Read, Write};
+    use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
+    fn talk(stream: &mut dyn ReadWrite, offers: &str) -> Vec<String> {
+        let mut heard = vec![];
+        let (mut line, mut byte, mut is_mail) = (vec![], [0], false);
+        while let Ok(1) = stream.read(&mut byte) {
+            line.push(byte[0]);
+            if !line.ends_with(b"\r\n") { continue }
+            let text = String::from_utf8(std::mem::take(&mut line)).unwrap().trim().to_string();
+            let answer = match text.split(' ').next().unwrap() {
+                "." => { is_mail = false; "250 kept" }
+                _ if is_mail => continue,
+                "EHLO" => offers,
+                "AUTH" => "235 welcome",
+                "DATA" => { is_mail = true; "354 go on" }
+                "STARTTLS" => "220 go on",
+                _ => "250 fine",
+            };
+            heard.push(text.clone());
+            if stream.write_all(format!("{answer}\r\n").as_bytes()).is_err() || text == "STARTTLS" || text == "QUIT" { break }
+        }
+        heard
+    }
+    trait ReadWrite: Read + Write {}
+    impl<T: Read + Write> ReadWrite for T {}
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
+    #[allow(deprecated)]
+    let config = std::sync::Arc::new(rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from_pem_file(format!("{folder}/server.pem")).unwrap()], PrivateKeyDer::from_pem_file(format!("{folder}/server.key")).unwrap()).unwrap());
+    let (tell, hear) = std::sync::mpsc::channel();
+    let ports = [false, true].map(|is_tls| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (config, tell) = (config.clone(), tell.clone());
+        std::thread::spawn(move || for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut heard = vec![];
+            if !is_tls {
+                stream.write_all(b"220 hello\r\n").unwrap();
+                heard = talk(&mut stream, "250-me\r\n250 STARTTLS");
+            }
+            let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config.clone()).unwrap(), stream);
+            if is_tls && tls.write_all(b"220 hello\r\n").is_err() { heard.push("no TLS".into()) }
+            heard.push("--".into());
+            heard.extend(talk(&mut tls, "250-me\r\n250 AUTH PLAIN"));
+            tell.send(heard).unwrap();
+        });
+        port
+    });
+    let code = r#"
+import io
+import mail
+import results
+
+fn main() do
+  letter = mail.Mail(from: "a@example.com", to: ["b@example.com"], subject: "Tea")
+  for (url, file) in [("smtp://a:b@localhost:FIRST", "ca"), ("smtps://a:b@localhost:SECOND", "ca"), ("smtp://a:b@localhost:FIRST", "other"), ("smtps://a:b@localhost:SECOND", "other")] do
+    place = results.unwrap(mail.from_url(url))
+    # At home it would go without.
+    security = if place.security == mail.Tls do mail.Tls else mail.StartTls end
+    io.print(mail.send(letter, place with (security:, certificates: Some("FOLDER/#{file}.pem"))))
+  end
+end
+"#;
+    let ran = run_code("mail_tls", &code.replace("FIRST", &ports[0].to_string()).replace("SECOND", &ports[1].to_string()).replace("FOLDER", folder));
+    let no = "Err(NotNow(\"no secure connection to localhost: invalid peer certificate: unknownissuer\"))";
+    assert_eq!(ran.out, format!("Ok()\nOk()\n{no}\n{no}\n"), "{}", ran.err);
+    let inside = ["--", "EHLO localhost", "AUTH PLAIN AGEAYg==", "MAIL FROM:<a@example.com>", "RCPT TO:<b@example.com>", "DATA", ".", "QUIT"];
+    let next = || hear.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+    assert_eq!(next(), [&["EHLO localhost", "STARTTLS"][..], &inside].concat());
+    assert_eq!(next(), inside);
+    // Nothing is said to somebody who is not the one.
+    assert_eq!(next(), ["EHLO localhost", "STARTTLS", "--"]);
+    assert_eq!(next().last().unwrap(), "--");
+}
+
 /// A server with TLS in front of the one in `programs/websocket.swr`.
 #[test]
 fn websocket_over_tls() {
@@ -1507,6 +1592,7 @@ struct Http2 {
     line: Box<dyn ReadWrite>,
     came: Vec<u8>,
     room: usize, // so much data can be sent, by the window of the connection
+    accepts: &'static str, // the header `accept-encoding`
 }
 
 trait ReadWrite: std::io::Read + std::io::Write {}
@@ -1515,7 +1601,7 @@ impl<T: std::io::Read + std::io::Write> ReadWrite for T {}
 impl Http2 {
     fn new(mut line: Box<dyn ReadWrite>) -> Http2 {
         line.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n").unwrap();
-        let mut s = Http2 { line, came: vec![], room: 65_535 };
+        let mut s = Http2 { line, came: vec![], room: 65_535, accepts: "" };
         s.send(4, 0, 0, &[]);
         s
     }
@@ -1527,7 +1613,7 @@ impl Http2 {
 
     fn ask(&mut self, stream: u32, method: &str, path: &str, ends: bool) {
         let mut block = vec![];
-        for (name, value) in [(":method", method), (":scheme", "http"), (":path", path), (":authority", "h")] {
+        for (name, value) in [(":method", method), (":scheme", "http"), (":path", path), (":authority", "h"), ("accept-encoding", self.accepts)] {
             block.extend([&[0, name.len() as u8], name.as_bytes(), &[value.len() as u8], value.as_bytes()].concat());
         }
         self.send(1, 4 | ends as u8, stream, &block);
@@ -1627,6 +1713,10 @@ fn route(Request(path: ["news"], ..)), do: http.events(out -> do
   call Knock on door("main") within time.infinity
 end)
 fn route(Request(path: ["for_ever"], ..)), do: http.stream("text/plain", for_ever)
+fn route(Request(path: ["long"], ..)), do: http.bytes(double(b"x", 13), "text/plain")
+fn route(Request(path: ["pieces"], ..)), do: http.stream("text/plain", out -> do
+  cast Send(double(b"x", 13)) on out
+end)
 fn route(Request(path: ["socket"], ..)), do: http.websocket(_ -> panic("nobody comes"))
 fn route(Request(path: ["size"], ..) as request) do
   size = http.fold_body(request, 0, (size, piece) -> Ok(size + bytes.length(piece)))
@@ -1705,36 +1795,45 @@ end
         let (head, body, _) = s.answer(100_007);
         assert!(head.starts_with("\\x88") && body.is_empty());
 
+        // Both kinds of answers can be packed.
+        s.accepts = "gzip";
+        for (stream, path) in [(100_009, "/long"), (100_011, "/pieces")] {
+            s.ask(stream, "GET", path, true);
+            let (_, body, is_whole) = s.answer(stream);
+            assert!(is_whole && body.starts_with(&[0x1f, 0x8b, 8]) && body.len() < 200, "{}", body.escape_ascii());
+        }
+        s.accepts = "";
+
         // A large body in as many pieces as there is room for.
-        s.ask(100_009, "POST", "/size", false);
+        s.ask(100_013, "POST", "/size", false);
         let (mut room, mut left) = (1 << 20, 5_000_000);
         while left > 0 {
             let n = left.min(16_000);
             if room.min(s.room) >= n {
                 (room, left, s.room) = (room - n, left - n, s.room - n);
-                s.send(0, (left == 0) as u8, 100_009, &vec![1; n]);
+                s.send(0, (left == 0) as u8, 100_013, &vec![1; n]);
                 continue;
             }
             let (kind, _, of, data) = s.next().unwrap();
             if kind == 8 && of > 0 { room += u32::from_be_bytes(data.try_into().unwrap()) as usize }
         }
-        assert_eq!(s.answer(100_009).1, b"Ok(5000000)");
+        assert_eq!(s.answer(100_013).1, b"Ok(5000000)");
 
         // Nobody makes more of a body than somebody reads.
-        s.ask(100_011, "GET", "/for_ever", true);
+        s.ask(100_015, "GET", "/for_ever", true);
         let mut got = 0;
         while got < 60_000 {
             let (kind, _, of, data) = s.next().unwrap();
-            if kind == 0 && of == 100_011 { got += data.len() }
+            if kind == 0 && of == 100_015 { got += data.len() }
         }
         for i in 0..20 {
-            s.ask(100_013 + i * 2, "GET", "/made", true);
-            let head = s.answer(100_013 + i * 2).0;
+            s.ask(100_017 + i * 2, "GET", "/made", true);
+            let head = s.answer(100_017 + i * 2).0;
             // Both connections count. A number that was there already is not spelled out again.
             let made = head.split(['<', '>']).nth(1).map(|n| n.parse::<usize>().unwrap());
             assert!(made.map_or(i > 0, |n| n < 100), "{head}");
         }
-        s.send(3, 0, 100_011, &[0, 0, 0, 8]);
+        s.send(3, 0, 100_015, &[0, 0, 0, 8]);
     }
 
     // At the end what has begun is answered, and events end so that a browser comes back.

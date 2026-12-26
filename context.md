@@ -117,6 +117,7 @@ It uses all cores.
 - [x] `on Start` (`News::Start` in `serve`, `src/rt/actors.rs`), names that take tuples apart in lambdas and loops, and what was missing in `strings`, `lists`, `maps`, `options` and `results`
 - [x] Fields as values (`field_itself` in `src/check/expr.rs`), `kv.watch`, `jobs` on Postgres, and structs in tuples from one row
 - [x] `--watch` (`src/watch.rs`), `swarm new` (`src/new/`), `swarm repl` (`src/repl.rs`, `src/check/talk.rs`), `--coverage` (`src/coverage.rs`) and `--profile` (`src/profile.rs`)
+- [x] For web applications: gzip of our own (`src/rt/gzip.rs`), files, ranges and ETag, `sessions`, limits, CORS and CSRF, `html"..."` (`src/check/html.rs` finds where each value stands, `src/rt/html.rs` escapes it), `mail`, and `openapi` (`src/compile/schema.rs`)
 
 ## Next
 
@@ -124,7 +125,6 @@ To choose from:
 
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
-- [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 
 - [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
@@ -150,6 +150,9 @@ To choose from:
 - A static build with musl works, but starts of actors are five times slower, so there is none. Programs do not run on Alpine.
 - `--profile` cannot see functions that ended with a tail call, helper threads and waiting, and `swarm top` cannot start it.
 - Values in `swarm repl` stay in memory until it ends.
+- Packing costs: an answer of 8 KB goes from about 13,000 to 5,400 requests per second on one core. Below 1 KB nothing is packed.
+- `mail` makes a connection for each mail, and addresses only have English letters.
+- `openapi.check` cannot find routes that nobody described.
 
 ## Decisions
 
@@ -224,6 +227,9 @@ To choose from:
 - **`Type.field` is a value of its own type `FieldOf`**, lowered as `reflection_field`. It keeps the layout of `Field`. An `Option` around its type is taken off, as one compares with what is inside.
 - **`kv.watch` uses temporary tables and triggers** on the connection that writes. `src/rt/database.rs` looks for news after each commit, and only once somebody watches.
 - **`jobs` knows databases only through its protocol `Statements`**, and asks `select version()` which one it is. It looks for work every 250 ms, as `NOTIFY` takes a lock of the whole database at every commit.
+- **No tokens against CSRF in forms**: browsers say where a request comes from, and `http.same_origin` looks at that.
+- **`http.html` takes only `Html`**, and `html.Html(text)` is the one way to vouch for a text.
+- **`openapi` takes examples and no types**, as `List[User]` is no value, and an example shows more.
 
 ## Numbers
 

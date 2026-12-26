@@ -9,7 +9,7 @@ struct User do
 end
 
 fn route(request: Request) Response
-fn route(Request(method: "GET", path: [], ..)), do: http.html("<h1>Hello</h1>")
+fn route(Request(method: "GET", path: [], ..)), do: http.html(html"<h1>Hello</h1>")
 fn route(Request(method: "GET", path: ["users", name], ..)), do: http.json(User(name:))
 fn route(Request(method: "POST", path: ["users"], ..) as request), do: sign_up(request)
 fn route(_), do: http.status(404)
@@ -25,6 +25,7 @@ end
 fn main(), do: http.serve(8080, route)
 ```
 
+- `GET` is also for those who ask with `HEAD`: they get the same headers, and the body stays here.
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with`
   changes it.
 - Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not
@@ -35,8 +36,8 @@ fn main(), do: http.serve(8080, route)
   if nothing else is said. What is larger is for [`http.save_body`](#large-bodies).
   `http.bytes(picture, "image/png")` answers with any.
 - Headers can have 64 KB. Whoever is silent for a minute is cut off.
-- It speaks HTTP/1.1 and [HTTP/2](#http-2), also [over TLS](#https). Compression is for a proxy in front, like
-  Caddy or nginx.
+- It speaks HTTP/1.1 and [HTTP/2](#http-2), also [over TLS](#https), and [packs](#compression) what gets
+  smaller by that.
 
 `child HttpServer(8080, route)` puts it under a [supervisor](supervision.md):
 
@@ -114,6 +115,38 @@ the same. Without TLS it is for whoever knows that it is there, like a proxy, or
   nothing, or headers that never end, is cut off. An answer that nobody takes for a minute is given up, and
   while 16 MB of answers wait, no other request of that connection begins.
 
+## Compression
+
+Texts, JSON, styles, scripts and the like go out packed with gzip, from 1 KB on, to everybody who says
+`accept-encoding: gzip`. Browsers do, and there is nothing to switch on.
+
+- **What is made in pieces** is packed too, `http.stream` and `http.events`. Nothing waits for more: every
+  piece can be read as soon as it is there. Up to 8 KB of what came before are kept for each of them.
+- Files and texts that are part of the program are packed once, and not for every request.
+- Pictures, films and other kinds stay as they are, and so does an answer that has a `content-encoding`
+  already. `vary: accept-encoding` tells caches that there are two versions.
+- 10 KB of JSON become 1.4 KB and take about 0.1 ms. More than 1 MB is packed in another thread, so nobody
+  else waits for it.
+
+> **A secret beside what others choose.** Encryption hides what an answer says, but not how long it is. If
+> somebody can have a text of theirs repeated in it, it gets shorter whenever that text is also somewhere
+> else in there. Whoever sees the size and can try often finds out a secret that way, letter by letter (the
+> attack is called BREACH). So do not put both in one answer, or send that one as it is:
+
+```swarm
+#| fn found(_: String) List[String], do: []
+#| struct Found do
+#|   words: String
+#|   token: String
+#|   pages: List[String]
+#| end
+fn search(words: String, token: String) Response do
+  http.json(Found(words:, token:, pages: found(words))) |> http.uncompressed()
+end
+```
+
+Cookies are no such secret, because headers are not packed together with the body.
+
 ## Files for a browser
 
 `http.asset` answers with a file from a folder that is [part of the
@@ -124,9 +157,12 @@ PUBLIC = assets.folder("public")
 
 fn route(request: Request) Response
 fn route(Request(method: "GET", path: ["api" | rest], ..)), do: http.json(rest)
-fn route(Request(method: "GET", path:, ..)), do: http.asset(PUBLIC, path)
+fn route(Request(method: "GET", path:, ..) as request), do: http.asset(request, PUBLIC, path)
 fn route(_), do: http.status(404)
-#| fn main(), do: io.print(http.asset(PUBLIC, []).status, http.asset(PUBLIC, ["docs"]).status, http.asset(PUBLIC, ["no"]).status)
+#| fn status(path: List[String]) Int do
+#|   route(http.Request(method: "GET", path:, query: {}, headers: {}, peer: "")).status
+#| end
+#| fn main(), do: io.print(status([]), status(["docs"]), status(["no"]))
 ```
 
 ```output
@@ -136,8 +172,31 @@ fn route(_), do: http.status(404)
 - The ending of the name says what the browser is told: `text/css` for `app.css`. A folder stands for the
   `index.html` in it.
 - Only what is in `PUBLIC` can come out, whatever somebody asks for.
-- Browsers ask for them every time, unless you say how long they may keep them, with the header
-  `cache-control`.
+- Browsers ask for them every time, and whoever has the newest one already only gets a 304, which is a few
+  bytes. The header `cache-control` says how long they need not ask.
+
+## Files from the disk
+
+`http.file` answers with a file of any size, or with a 404:
+
+```swarm
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: ["films", name], ..) as request), do: http.file(request, "films/#{name}")
+fn route(Request(method: "GET", path: ["users"], ..) as request), do: http.json(all_users()) |> http.with_etag(request)
+fn route(_), do: http.status(404)
+#| fn all_users() List[String], do: []
+```
+
+- **It goes out in pieces**, so a film does not have to fit into the memory, and the size is known at the
+  start.
+- **Others can ask for a part of it**, with the header `range`: players jump to any place, and a download goes
+  on where it broke off. `http.asset` can do that too.
+- **Whoever has it already gets a 304.** The `ETag` is made of the size and the time of the last change. If
+  the file changes on its way, the connection breaks, so nobody gets half of the old one and half of the new.
+- **`http.with_etag(request)`** does the same for any answer, with an `ETag` made of its body. It is still
+  made each time, but it does not go over the line again.
+- The path is used as it is. A part of `request.path` never leads out of a folder, and neither does it name a
+  file elsewhere if a folder stands in front of it. Everything else that comes from outside has to be checked.
 
 ## Large bodies
 
@@ -168,6 +227,8 @@ end
 - **`http.fold_body(request, first, f)`** does anything else with it, piece by piece.
 - **`http.stream(kind, make)`** answers with a body that is made meanwhile. `make` runs in an actor of its
   own, and waits whenever the other side does not read as fast. Files that it opens are closed at its end.
+- **`http.stream(kind, size, make)`** also says how large the body will be, so a browser shows how much is
+  still to come. If `make` sends more or less than that, the connection breaks.
 - **Whoever goes away stops it**, and its `defer` still runs. If `make` crashes, the connection breaks, so
   nobody takes half of a body for all of it.
 - Waiting for a body does not count for the limit of 60 seconds, and a stream has none.
@@ -231,21 +292,68 @@ end
 fn sign_up(request: Request) Response do
   form: Result[SignUp, List[Problem]] = http.body_text(request) |> results.unwrap_or("") |> validations.form
   match form do
-    Ok(_) -> http.redirect("/") |> http.with_cookie(http.Cookie(name: "session", value: crypto.token(), lifetime: Some(86_400_000)))
+    Ok(_) -> http.redirect("/") |> http.with_cookie(http.Cookie(name: "color", value: "green", lifetime: Some(86_400_000)))
     Err(problems) -> http.json(problems) with (status: 422)
   end
 end
 
-fn session_of(request: Request) Option[String], do: http.cookies(request) |> maps.get("session")
+fn color_of(request: Request) Option[String], do: http.cookies(request) |> maps.get("color")
 ```
 
 - Rules between fields, like a password that is typed twice, are an
   [`impl Rules`](data.md#rules-of-your-own).
 - An empty field is `None` in an `Option`, a box is a `Bool`, and a `List` has all fields with its name.
+- Who is logged in is for the [module `sessions`](web-apps.md#who-is-logged-in).
 - A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` unless it says otherwise, so other sites cannot
   send forms in the name of a user. Browsers also take it from `http://localhost`.
-- `http.encode` makes a text fit for an address, and `http.escape` for a page. Whatever people write
-  has to go through it before it stands in HTML.
+- `http.encode` makes a text fit for an address.
+
+## Pages
+
+A page is written as `html"..."`, or `html"""..."""` over several lines. Whatever a value brings along, it is
+only text there. Pieces of a page are of the type `Html`, and go into others as they are, alone or as a list:
+
+```swarm
+#| import http
+#| import html
+struct Guest do
+  name: String
+  site: Option[String] = None
+  is_here: Bool = false
+end
+
+fn row(guest: Guest) Html do
+  html"""
+  <li><label><input type="checkbox" name="#{guest.name}" checked="#{guest.is_here}"> #{guest.name}</label>
+    <a href="#{guest.site}">site</a></li>
+  """
+end
+
+fn page(guests: List[Guest]) Response do
+  http.html(html"""
+    <!doctype html>
+    <title>#{lists.length(guests)} guests</title>
+    <ul>#{lists.map(guests, row)}</ul>
+    """)
+end
+#| fn main(), do: io.print(page([Guest(name: "<Ada>")]).status)
+```
+
+- **Functions are the templates.** What several pages share is a function that takes an `Html`.
+- **An attribute can be missing.** If a Bool is all of its value, there is the attribute or there is none,
+  and with `None` there is none as well. In `aria-...`, `data-...` and those where `false` is a word, a Bool is
+  written out.
+- **Addresses** in `href`, `src` and the like only go somewhere. If a value makes one like `javascript:...`, the
+  page has `about:invalid#` there. `http`, `https`, `mailto`, `tel`, `sms` and those without any of it are fine.
+  Another one works if it is written out: `href="myapp:#{id}"`.
+- **Some places do not compile**, because there a text could become something else: in a `<script>`, a
+  `<style>` or an `onclick`, without quotes, as the name of a tag, and where a `<script>` comes from. The
+  message says what to do instead.
+- **Values for a script** go through `html.data("cart", cart)`. The script reads them with
+  `JSON.parse(document.getElementById("cart").textContent)`.
+- **`html.Html(text)`** takes a text as it is, like a file of the program: `html.Html(assets.text("about.html"))`.
+  Whoever writes that says that it is safe. `page.value` is the text of a page.
+- Each piece has to end outside of a tag, but not every element has to end in it.
 
 ## WebSockets
 
@@ -267,8 +375,8 @@ fn route(_), do: http.status(404)
 - `Received` always has a whole text, of up to 10 MB. Binary messages are refused.
 - A connection takes about 9 KB, half of it in Linux. One core and 1 GB held 110,000 of them.
 - A `ping` every 30 seconds keeps proxies from closing it.
-- Every page in the world may connect. If cookies matter, compare `origin` in the headers before the
-  answer.
+- Every page in the world may connect. If cookies matter,
+  [`http.same_origin`](web-apps.md#only-our-own-pages) around the route refuses the others.
 
 ### The other side
 

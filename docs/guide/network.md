@@ -29,7 +29,10 @@ http.send(http.Outgoing(
 - **`https` only trusts the certificates of the system**, or those in the file `SSL_CERT_FILE`.
 - Only the actor that asked waits. A connection is used again if the next request to the same server comes
   within 30 seconds.
-- An answer can have 100 MB. `http.download(url, path)` writes one of any size to a file, and
+- Servers may pack their answers with gzip, and they come out unpacked. If the request has a header
+  `accept-encoding` of its own, or `range`, the answer stays as the server sent it, and
+  `bytes.gunzip` can help.
+- An answer can have 100 MB, unpacked. `http.download(url, path)` writes one of any size to a file, and
   `http.fold_answer` goes through it piece by piece, as it comes.
 
 `urls |> tasks.map(http.get)` asks many at once.

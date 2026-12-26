@@ -1,6 +1,7 @@
 --- two, over: false
 HTTP/1.1 200 OK
 content-type: text/plain
+vary: accept-encoding
 transfer-encoding: chunked
 connection: keep-alive
 
@@ -14,6 +15,7 @@ connection: keep-alive
 
 HTTP/1.1 200 OK
 content-type: text/plain
+vary: accept-encoding
 transfer-encoding: chunked
 connection: keep-alive
 
@@ -23,6 +25,7 @@ all
 
 HTTP/1.1 200 OK
 content-type: text/plain
+vary: accept-encoding
 transfer-encoding: chunked
 connection: keep-alive
 
@@ -35,6 +38,7 @@ home
 --- old, over: true
 HTTP/1.1 200 OK
 content-type: text/plain
+vary: accept-encoding
 connection: close
 
 1
@@ -43,6 +47,7 @@ connection: close
 --- the last one, over: true
 HTTP/1.1 200 OK
 content-type: text/plain
+vary: accept-encoding
 transfer-encoding: chunked
 connection: close
 
@@ -88,6 +93,7 @@ HTTP/1.1 200 OK
 content-type: text/event-stream
 cache-control: no-cache
 x-accel-buffering: no
+vary: accept-encoding
 transfer-encoding: chunked
 connection: keep-alive
 

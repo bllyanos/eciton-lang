@@ -3,7 +3,7 @@
 
 import io
 import shapes.accounts
-import shapes.sessions
+import shapes.visits
 import strings
 
 type Job =
@@ -19,10 +19,10 @@ pub fn sign_up(name: String) String do
 end
 
 pub fn log_in(id: Int) String do
-  match sessions.start(id) do
+  match visits.start(id) do
     Ok(token) -> token
-    Err(sessions.Failed(code:)) -> "code #{code}"
-    Err(sessions.Wrong) -> "wrong"
+    Err(visits.Failed(code:)) -> "code #{code}"
+    Err(visits.Wrong) -> "wrong"
   end
 end
 
@@ -32,15 +32,15 @@ fn about(Failed(tries:)), do: "failed after #{tries}"
 
 struct Both do
   account: accounts.Row
-  session: Option[sessions.Row]
+  session: Option[visits.Row]
 end
 
-fn kept(by: Address[accounts.Keeper], change: fn(accounts.Row) sessions.Row) sessions.Row, do: change(call Get on by)
+fn kept(by: Address[accounts.Keeper], change: fn(accounts.Row) visits.Row) visits.Row, do: change(call Get on by)
 
 fn main() do
   io.print(sign_up("ada"), sign_up(""), sign_up("bob"), log_in(2))
-  io.print(about(Done), about(Failed(tries: 3)), accounts.Failed(reason: "x"), sessions.Failed(code: 1))
+  io.print(about(Done), about(Failed(tries: 3)), accounts.Failed(reason: "x"), visits.Failed(code: 1))
   row: accounts.Row = accounts.Row(name: "ada")
-  io.print(Both(account: row, session: Some(sessions.Row(code: 2))))
-  io.print(kept(spawn accounts.Keeper(row), r -> sessions.Row(code: strings.length(r.name))))
+  io.print(Both(account: row, session: Some(visits.Row(code: 2))))
+  io.print(kept(spawn accounts.Keeper(row), r -> visits.Row(code: strings.length(r.name))))
 end

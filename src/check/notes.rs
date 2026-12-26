@@ -211,6 +211,11 @@ impl Checker<'_> {
     /// Checks that data can be read into a type.
     pub fn needs_a_type(&mut self, loc: Loc, t: Ty) {
         self.b.to_read.push((t, loc));
+        self.can_be_read(loc, t);
+    }
+
+    /// The same for the type of a value that is there, like `7`.
+    pub fn can_be_read(&mut self, loc: Loc, t: Ty) {
         self.later(move |c| {
             if t.is(Head::Invalid) { return }
             if let Some(part) = no_data(t, &mut vec![]) {

@@ -199,6 +199,7 @@ fn node(n: N) -> Value {
         Kind::Bytes(b) => ("Bytes", vec![("value", json!(b))]),
         Kind::Text(s) => ("Str", vec![("value", json!(s))]),
         Kind::Template(parts) => ("Template", vec![("parts", nodes(parts))]),
+        Kind::Html(parts) => ("Html", vec![("parts", parts.iter().map(|p| match p { HtmlPart::Plain(s) => json!(s), HtmlPart::Value(n) => node(n) }).collect())]),
         Kind::Bool(b) => ("Bool", vec![("value", json!(b))]),
         Kind::None => ("Null", vec![]),
         Kind::List(items, rest) => ("List", vec![("items", nodes(items)), ("rest", maybe(rest))]),

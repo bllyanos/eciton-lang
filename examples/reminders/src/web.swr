@@ -2,23 +2,22 @@
 
 import http
 import log
-import maps
-import options
 import reminders.accounts
 import reminders.accounts_store
 import reminders.page
 import reminders.reminders
 import reminders.reminders_store
-import reminders.sessions
 import reminders.site
 import results
+import sessions
 import strings
 import time
 import validations
 
-COOKIE = "session"
+## What other sites send in the name of a user never gets here.
+pub fn routes(site: Site) fn(Request) Response, do: http.same_origin(request -> route(request, site))
 
-pub fn route(request: Request, site: Site) Response do
+fn route(request: Request, site: Site) Response do
   match answer(request, site) do
     Ok(response) -> response
     # The reason is for us, and not for whoever asked.
@@ -36,14 +35,16 @@ fn answer(Request(method: "GET", path: ["login"], ..), _), do: Ok(page.log_in([]
 fn answer(Request(method: "POST", path: ["login"], ..) as request, site), do: log_in(request, site)
 # Everything else needs an account.
 fn answer(request, site) do
-  token = maps.get(http.cookies(request), COOKIE)
-  found = match token do
-    Some(token) -> sessions.account_of(site, token)?
-    None -> None
-  end
-  match found do
+  match account_of(request, site)? do
     Some(account) -> for_account(request, site, account)
     None -> Ok(http.redirect("/login"))
+  end
+end
+
+fn account_of(request: Request, site: Site) Result[Option[Account], String] do
+  match sessions.find(site.sessions, request)? do
+    Some(id) -> accounts_store.get(site.db, id)
+    None -> Ok(None)
   end
 end
 
@@ -68,8 +69,7 @@ fn for_account(Request(method: "POST", path: ["reminders", id, "remove"], ..), s
 end
 
 fn for_account(Request(method: "POST", path: ["logout"], ..) as request, site, _) do
-  sessions.finish(site, options.unwrap_or(maps.get(http.cookies(request), COOKIE), ""))?
-  Ok(http.redirect("/login") |> http.without_cookie(COOKIE))
+  Ok(http.redirect("/login") |> http.with_cookie(sessions.finish(site.sessions, request)?))
 end
 
 fn for_account(_, _, _), do: Ok(http.status(404))
@@ -82,7 +82,7 @@ fn sign_up(request: Request, site: Site) Result[Response, String] do
   new: Result[SignUp, List[Problem]] = form(request)
   match new do
     Ok(new) -> match accounts_store.add(site.db, new)? do
-      Some(account) -> Ok(welcome(sessions.start(site, account)?))
+      Some(account) -> welcome(request, site, account)
       None -> Ok(page.sign_up([problem("this email has an account already")]) with (status: 409))
     end
     Err(problems) -> Ok(page.sign_up(problems) with (status: 422))
@@ -92,18 +92,19 @@ end
 fn log_in(request: Request, site: Site) Result[Response, String] do
   given: Result[LogIn, List[Problem]] = form(request)
   match given do
-    Ok(given) -> match sessions.log_in(site, given, request.peer) do
-      Ok(token) -> Ok(welcome(token))
-      Err(Wrong) -> Ok(page.log_in([problem("the email or the password is wrong")]) with (status: 401))
-      Err(TooOften) -> Ok(page.log_in([problem("too many tries. Wait a quarter of an hour")]) with (status: 429))
-      Err(Failed(reason:)) -> Err(reason)
+    Ok(given) -> match call Take("#{http.visitor(request)} #{strings.lower(given.email)}") on site.tries do
+      Ok(_) -> match accounts_store.find(site.db, given)? do
+        Some(account) -> welcome(request, site, account)
+        None -> Ok(page.log_in([problem("the email or the password is wrong")]) with (status: 401))
+      end
+      Err(_) -> Ok(page.log_in([problem("too many tries. Wait a few minutes")]) with (status: 429))
     end
     Err(problems) -> Ok(page.log_in(problems) with (status: 422))
   end
 end
 
-fn welcome(token: String) Response do
-  http.redirect("/") |> http.with_cookie(http.Cookie(name: COOKIE, value: token, lifetime: Some(sessions.LIFETIME)))
+fn welcome(request: Request, site: Site, account: Account) Result[Response, String] do
+  Ok(http.redirect("/") |> http.with_cookie(sessions.start(site.sessions, request, account.id)?))
 end
 
 fn form[A](request: Request) Result[A, List[Problem]] do

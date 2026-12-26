@@ -71,6 +71,7 @@ pub struct Reader {
     is_head: bool, // the answer has no body
     stays: bool,
     is_old: bool, // it speaks HTTP/1.0, which knows no chunks
+    has_chunks: bool, // the answer that is made now
     key: Option<String>, // it wants to go on as a WebSocket
     has_news: bool,
     checks: u32, // how often somebody looked since this request began
@@ -189,7 +190,7 @@ impl Reader {
     /// Bodies with more than so many bytes are given in pieces.
     pub fn new(small: usize) -> Self {
         Reader {
-            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, key: None,
+            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, has_chunks: false, key: None,
             has_news: true, checks: 0, is_other: false, is_over: false, is_last: false, peer: String::new(), asked: None,
         }
     }
@@ -425,10 +426,14 @@ impl Reader {
     }
 
     /// The beginning of an answer whose body is made piece by piece, and whether there will be one.
-    pub fn begin_pieces(&mut self, status: u16, headers: &[(&str, &str)]) -> (Vec<u8>, bool) {
+    pub fn begin_pieces(&mut self, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> (Vec<u8>, bool) {
         // Otherwise only the end of the connection says where the body ends.
-        self.stays &= !self.is_old;
-        let how = if self.is_old { "" } else { "transfer-encoding: chunked\r\n" };
+        self.stays &= !self.is_old || size.is_some();
+        self.has_chunks = !self.is_old && size.is_none();
+        let how = match size {
+            Some(size) => &format!("content-length: {size}\r\n"),
+            None => if self.is_old { "" } else { "transfer-encoding: chunked\r\n" },
+        };
         let has_body = can_have_body(status) && status != 205 && !self.is_head;
         (self.head(status, headers, "application/octet-stream", how, 0), has_body)
     }
@@ -436,7 +441,7 @@ impl Reader {
     /// The next piece, as it goes out.
     pub fn piece(&self, data: &[u8]) -> Vec<u8> {
         // One without anything in it would be the end.
-        if self.is_old || data.is_empty() { return data.into() }
+        if !self.has_chunks || data.is_empty() { return data.into() }
         [format!("{:x}\r\n", data.len()).as_bytes(), data, b"\r\n"].concat()
     }
 
@@ -444,7 +449,7 @@ impl Reader {
     pub fn end_pieces(&mut self) -> &'static [u8] {
         self.is_over |= self.is_last;
         self.has_news = true;
-        if self.is_old { b"" } else { b"0\r\n\r\n" }
+        if self.has_chunks { b"0\r\n\r\n" } else { b"" }
     }
 
     /// Whether more of the next requests can wait here.
@@ -518,6 +523,44 @@ pub fn kind_of(body: &[u8]) -> &'static str {
 
 pub fn can_have_body(status: u16) -> bool {
     !matches!(status, 204 | 304)
+}
+
+/// What is shorter goes out as it is: it fits into one packet anyway.
+const WORTH_PACKING: usize = 1024;
+
+/// Who is on the other side, without a port. Of an IPv6 address only what belongs to one place.
+pub fn visitor_of(peer: &str) -> String {
+    use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+    let ip = peer.parse::<SocketAddr>().map(|a| a.ip()).or_else(|_| peer.trim_matches(['[', ']']).parse::<IpAddr>());
+    match ip.map(|ip| ip.to_canonical()) {
+        Ok(IpAddr::V6(ip)) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).to_string(),
+        Ok(ip) => ip.to_string(),
+        Err(_) => peer.into(),
+    }
+}
+
+/// Whether an answer gets smaller if it is packed, and nobody says that it should stay as it is. A
+/// body that is made piece by piece has only a size, if that is known.
+pub fn can_be_packed(status: u16, headers: &[(&str, &str)], body: Result<&[u8], Option<u64>>) -> bool {
+    let size = body.map_or_else(|size| size, |b| Some(b.len() as u64));
+    if size.is_some_and(|n| n < WORTH_PACKING as u64) || !can_have_body(status) || matches!(status, 205 | 206) { return false }
+    let mut all = headers.iter().map(|(name, value)| (name.to_ascii_lowercase(), value.to_ascii_lowercase()));
+    if all.clone().any(|(name, value)| name == "content-encoding" || name == "content-range" || name == "cache-control" && value.contains("no-transform")) { return false }
+    let Some((_, kind)) = all.find(|h| h.0 == "content-type") else { return body.is_ok_and(|b| std::str::from_utf8(b).is_ok()) };
+    let kind = kind.split(';').next().unwrap().trim();
+    let small = ["javascript", "json", "ndjson", "x-ndjson", "xml", "yaml", "wasm", "x-www-form-urlencoded", "rtf"];
+    kind.starts_with("text/") || kind.ends_with("+json") || kind.ends_with("+xml") || kind == "font/ttf" || kind == "image/x-icon"
+        || kind.strip_prefix("application/").is_some_and(|k| small.contains(&k))
+}
+
+/// Whether the header `accept-encoding` has gzip in it. `gzip;q=0` says that it is not wanted.
+pub fn accepts_gzip(all: &str) -> bool {
+    let quality = |name: &str| all.split(',').find_map(|one| {
+        let mut parts = one.split(';').map(str::trim);
+        if !parts.next().unwrap().eq_ignore_ascii_case(name) { return None }
+        Some(parts.find_map(|p| p.strip_prefix("q=").or(p.strip_prefix("Q="))).is_none_or(|q| q.parse::<f32>().is_ok_and(|q| q > 0.0)))
+    });
+    quality("gzip").or(quality("*")) == Some(true)
 }
 
 /// Headers that only the server can know. What a program says about them is left out.
@@ -777,6 +820,28 @@ mod tests {
         assert_eq!(date(951782400), "Tue, 29 Feb 2000 00:00:00 GMT");
         assert_eq!(date(1767225599), "Wed, 31 Dec 2025 23:59:59 GMT");
         assert!(mistake(200, &[("a", "b\r\nc: d")]).is_some() && mistake(101, &[]).is_some() && mistake(404, &[("a b", "")]).is_some() && mistake(599, &[("a", "é")]).is_none());
+    }
+
+    #[test]
+    fn knows_what_gets_smaller() {
+        let long = "a".repeat(WORTH_PACKING);
+        let packs = |kind: &str, body: &str| can_be_packed(200, &[("Content-Type", kind)], Ok(body.as_bytes()));
+        for kind in ["text/html; charset=utf-8", "TEXT/plain", "application/json", "application/problem+json", "image/svg+xml", "application/wasm"] { assert!(packs(kind, &long) && !packs(kind, &long[1..])) }
+        for kind in ["image/png", "video/mp4", "application/zip", "application/octet-stream", "font/woff2", ""] { assert!(!packs(kind, &long)) }
+        assert!(can_be_packed(200, &[], Ok(long.as_bytes())) && !can_be_packed(200, &[], Ok(&[0xff; WORTH_PACKING])));
+        assert!(can_be_packed(200, &[("content-type", "text/event-stream")], Err(None)) && !can_be_packed(200, &[], Err(None)) && !can_be_packed(200, &[("content-type", "text/html")], Err(Some(1000))));
+        for other in [("content-encoding", "br"), ("Content-Encoding", "identity"), ("cache-control", "private, No-Transform")] { assert!(!can_be_packed(200, &[("content-type", "text/html"), other], Ok(long.as_bytes()))) }
+        assert!(!can_be_packed(206, &[("content-type", "text/html")], Err(None)));
+        for all in ["gzip", "br, GZIP;q=0.5, *;q=0", "*", "deflate , gzip ; q=1.000"] { assert!(accepts_gzip(all), "{all}") }
+        for all in ["", "br", "gzip;q=0", "gzip;q=0.000, *", "x-gzip", "identity", "gzip;q=x"] { assert!(!accepts_gzip(all), "{all}") }
+    }
+
+    #[test]
+    fn knows_who_is_the_same() {
+        for (peer, who) in [
+            ("1.2.3.4:50", "1.2.3.4"), ("1.2.3.4", "1.2.3.4"), ("[2001:db8:1:2:3:4:5:6]:80", "2001:db8:1:2::"), ("2001:db8:1:2:ffff::", "2001:db8:1:2::"),
+            ("[::1]", "::"), ("::ffff:1.2.3.4", "1.2.3.4"), ("unknown", "unknown"), ("", ""),
+        ] { assert_eq!(visitor_of(peer), who) }
     }
 
     #[test]

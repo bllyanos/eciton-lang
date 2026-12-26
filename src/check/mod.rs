@@ -7,6 +7,7 @@ mod builtins;
 mod c;
 mod call;
 mod expr;
+mod html;
 mod marks;
 mod module;
 mod notes;

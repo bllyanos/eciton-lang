@@ -270,6 +270,8 @@ pub enum Kind {
     /// Bytes made of the values in a tuple.
     Packed(Part, Vec<Stored>),
     Template(Vec<Expr>),
+    /// The first one says what the others are, see `html.rs`.
+    Html(Vec<Expr>),
     /// The operands have one type, or are an Int and a Float that are compared.
     Binary(Str, Part, Part),
     Unary(Str, Part),

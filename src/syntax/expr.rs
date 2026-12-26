@@ -299,6 +299,10 @@ impl Parser {
                 self.next();
                 self.text(t)
             }
+            (Tok::Html, _) => {
+                self.next();
+                self.html(t)
+            }
             (Tok::Name | Tok::Type, name) | (Tok::Keyword, name @ "self") => {
                 self.next();
                 made(Kind::Name(name))
@@ -352,19 +356,31 @@ impl Parser {
     fn text(&mut self, t: Token) -> Res<N> {
         let parts = t.parts()?;
         if parts.is_empty() { return Ok(node(t.loc, Kind::Text(t.string()))) }
-        let parts = parts.into_iter().map(|part| {
-            let (code, at) = match part {
-                Part::Plain(s) => return Ok(node(t.loc, Kind::Text(s))),
-                Part::Code(code, at) => (code, at),
-            };
-            let tokens = tokenize(code, at)?;
-            if tokens.is_empty() { return fail(t.loc, "nothing to insert here: write a value, or put a backslash before the brace") }
-            let mut inner = Parser::new(layout(&tokens), self.nesting + 1);
-            let n = inner.expression()?;
-            inner.skip_lines();
-            if inner.tok().kind == Tok::End { Ok(n) } else { inner.unexpected() }
+        let parts = parts.into_iter().map(|part| match part {
+            Part::Plain(s) => Ok(node(t.loc, Kind::Text(s))),
+            Part::Code(code, at) => self.inserted(t, code, at),
         }).collect::<Res<_>>()?;
         Ok(node(t.loc, Kind::Template(parts)))
+    }
+
+    fn html(&mut self, t: Token) -> Res<N> {
+        let mut parts = t.parts()?;
+        if parts.is_empty() { parts.push(Part::Plain(t.string())) }
+        let parts = parts.into_iter().map(|part| Ok(match part {
+            Part::Plain(s) => HtmlPart::Plain(s),
+            Part::Code(code, at) => HtmlPart::Value(self.inserted(t, code, at)?),
+        })).collect::<Res<_>>()?;
+        Ok(node(t.loc, Kind::Html(parts)))
+    }
+
+    /// The value of a `#{...}` in t.
+    fn inserted(&self, t: Token, code: Str, at: Loc) -> Res<N> {
+        let tokens = tokenize(code, at)?;
+        if tokens.is_empty() { return fail(t.loc, "nothing to insert here: write a value, or put a backslash before the brace") }
+        let mut inner = Parser::new(layout(&tokens), self.nesting + 1);
+        let n = inner.expression()?;
+        inner.skip_lines();
+        if inner.tok().kind == Tok::End { Ok(n) } else { inner.unexpected() }
     }
 }
 

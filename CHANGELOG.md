@@ -27,6 +27,17 @@ to do about it stands under **Changed**.
 - `swarm repl` runs what you type, line by line, and shows each value with its type.
 - `swarm test --coverage` says what the tests came to, shows the lines they missed, and writes LCOV.
 - `swarm run --profile` says which functions the time goes to, and writes a file for speedscope and flamegraph.pl.
+- Answers are packed with gzip when the browser takes it, and `http.get` and the like unpack. `http.uncompressed`
+  switches it off for one answer. `bytes.gzip` and `bytes.gunzip` do it for anything.
+- `http.file` sends files from the disk, whole or in parts. `http.asset`, `http.file` and `http.with_etag` answer 304
+  to whoever has the newest already, and `http.stream` can say its size.
+- Module `sessions` for who is logged in. Around a route: `http.limit` with a `Limiter`, `http.cors`,
+  `http.same_origin` and `http.behind_proxy`. Also `http.visitor` and `http.too_many`.
+- `html"..."` and the module `html`: a value in a page is only ever text, and where it could be more the program does
+  not compile.
+- Module `mail`: SMTP with TLS, text and HTML, files, any language.
+- Module `openapi`: a description of what a program answers, out of its types, and a check that it is true.
+- `http.kind_of` and `http.decode`.
 
 ### Changed
 
@@ -34,11 +45,16 @@ to do about it stands under **Changed**.
 - `strings.parse_int` gives `None` for a number that does not fit in an `Int`. It was a crash.
 - A name for a part of a tuple that nobody uses is a mistake, as everywhere else.
 - `lists.take` and `lists.drop` no longer copy.
+- `http.asset` takes the request first: `http.asset(request, files, path)`.
+- `http.html` takes `Html`: write `html"..."`, or `html.Html(text)` for a text that is safe. `http.escape` is gone.
+- A route sees a `HEAD` as a `GET`.
+- `sessions`, `html`, `mail` and `openapi` are modules of swarm, so files of a program need other names.
 
 ### Fixed
 
 - A request that crashed right after an `http.stream` on the same connection sometimes got no answer at all, where it
   should have been a 500.
+- `http.fold_answer` gives each piece at once, and does not wait for the next one.
 
 ## 0.2.1 - 2026-12-26
 

@@ -1,0 +1,56 @@
+# Pages in which no value can be more than text.
+
+import html
+import io
+import lists
+
+struct Person do
+  name: String
+  site: String = "/"
+  photo: Option[String] = None
+  is_admin: Bool = false
+  age: Int = 40
+end
+
+fn shown(page: Html), do: io.print(page.value)
+
+fn card(person: Person) Html do
+  mark = if person.is_admin do Some(html"<b>admin</b>") else None end
+  html"""
+  <li class="card #{person.name}" data-admin="#{person.is_admin}" hidden="#{person.age < 18}" title="#{person.photo}">
+    <a href="#{person.site}">#{person.name}</a> #{mark}
+    <input type=checkbox checked="#{person.is_admin}" style="width: #{person.age}%">
+  </li>
+  """
+end
+
+fn addresses(address: String) do
+  shown(html"<a href='#{address}'>1</a><a href='#{Some(address)}'>2</a><img src='#{address}'><form action=\"/find?q=#{address}\">")
+end
+
+fn main() do
+  bad = "<script>\"a\" & 'b'</script>"
+  shown(html"plain & \"simple\"")
+  shown(html"<p>#{bad}</p><p title='#{bad}'>#{'x'} #{1.5} #{true}</p>")
+  shown(card(Person(name: bad)))
+  shown(card(Person(name: "Ada", photo: Some("\"a\".png"), is_admin: true, age: 3)))
+  shown(html"<ul>#{["tea", "<cake>"] |> lists.map(name -> html"<li>#{name}")}</ul>#{html"<hr>"}#{html.Html("<br>")}")
+  shown(html"<!-- #{bad} --> <!-- #{html"-->"} --><title>#{bad}</title><textarea>\n#{bad}</textarea>")
+  shown(html"<style>a > b { color: red }</style><script>if (a < b && '</b>') { }</script><i>#{1}</i> 1 < 2")
+
+  for address in ["https://example.com/?a=1&b=2", "/a:b", "a.html", "JavaScript:alert(1)", " java\nscript:alert(1)", "data:text/html,a", "data:image/png;base64,aaaa", "mailto:a@b.c", ""] do
+    addresses(address)
+  end
+  # An address out of several parts is looked at as a whole.
+  scheme = "javascript"
+  rest = ":alert(1)"
+  shown(html"<a href=\"#{scheme}:#{rest}\">1</a><a href=\"#{scheme}#{rest}\" id=\"#{rest}\">2</a><a href=\"java#{"script:a"}\">3</a>")
+  shown(html"<a href=\"#{"https"}://#{"a.b"}/#{rest}\">1</a><a href=\"page-#{2}.html\">2</a><script src=\"/assets/#{rest}.js\"></script>")
+  shown(html"<a href='#{Some("x")}' rel='#{no_text()}' id=a>#{1}</a>")
+
+  shown(html.data("a\"b", {"name": "</script><!--", "it's": "&"}))
+  shown(html"<body>#{html.data("ages", [1, 2])}</body>")
+  io.print(html"<p>" == html"<p>", html"<p>")
+end
+
+fn no_text() Option[String], do: None

@@ -1,0 +1,135 @@
+# What a program answers, as a description for others that is made from its types.
+
+import http
+import io
+import json
+import lists
+import maps
+import openapi
+import results
+import strings
+import validations
+
+## A number that a tea has forever.
+@validations.Min(Fixed(1))
+newtype TeaId = Int
+
+## What somebody can drink.
+struct Tea do
+  id: TeaId
+  ## As it stands on the box.
+  @validations.Max(Fixed(50))
+  name: String
+  @json.Name("grams")
+  @validations.Min(Fixed(10))
+  @validations.Max(Config("MOST"))
+  size: I16 = 100
+  @validations.Pattern("[a-z]+", "only has small letters")
+  origin: Option[String] = None
+  kind: Kind = Black
+  tags: Map[String, List[String]] = {}
+  like: List[Tea] = []
+end
+
+type Kind = Black | Green | Mix(parts: List[(String, Float)]) | @json.Name("other") Unknown(raw: Bytes)
+
+struct NewTea do
+  name: String
+  @validations.Email
+  from: String
+end
+
+struct Page[A] do
+  items: List[A]
+  after_it: Option[TeaId] = None
+end
+
+ASSAM = Tea(id: TeaId(7), name: "Assam", kind: Mix([("leaves", 0.5)]))
+
+API = openapi.Api(name: "Tea shop", version: "1.2", about: "All about *tea*.", servers: ["https://tea.example.com"], login: Some(openapi.Bearer), operations: [
+  openapi.Operation(
+    method: "GET",
+    path: "/teas",
+    does: "All teas",
+    about: "In no order.",
+    group: "teas",
+    parameters: [openapi.in_query("page", 2, "which page"), openapi.in_header("X-Lang", "de", "the language")],
+    answers: [openapi.gives_json(200, "some teas", Page(items: [ASSAM]))],
+    is_open: true,
+  ),
+  openapi.Operation(
+    method: "GET",
+    path: "/teas/{name}",
+    does: "One tea",
+    parameters: [openapi.in_path("name", "Earl Grey/2", "its name")],
+    answers: [openapi.gives_json(200, "the tea", ASSAM), openapi.gives_nothing(404, "there is none")],
+  ),
+  openapi.Operation(
+    method: "POST",
+    path: "/teas",
+    does: "Adds a tea",
+    takes: openapi.takes_json(NewTea(name: "Oolong", from: "ada@example.com")),
+    answers: [openapi.gives_json(201, "the tea", ASSAM), openapi.gives_json(422, "what is wrong", [validations.Problem(path: "name", message: "is empty")])],
+  ),
+  openapi.Operation(
+    method: "PUT",
+    path: "/form",
+    does: "Takes a form",
+    takes: openapi.takes_form(NewTea(name: "a&b", from: "ada@example.com")),
+    answers: [openapi.gives_text(200, "what it was")],
+  ),
+  openapi.Operation(method: "GET", path: "/", does: "A page", answers: [openapi.gives_html(200, "the page")]),
+])
+
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: ["teas"], query:, headers:, ..)) do
+  if maps.get(query, "page") == Some("2") and maps.get(headers, "x-lang") == Some("de") do
+    http.json(Page(items: [ASSAM]))
+  else
+    http.status(400)
+  end
+end
+
+fn route(Request(method: "GET", path: ["teas", "Earl Grey/2"], ..)), do: http.json(ASSAM)
+fn route(Request(method: "POST", path: ["teas"], ..) as request) do
+  new: Result[NewTea, List[Problem]] = validations.json(results.unwrap(http.body_text(request)))
+  match new do
+    Ok(_) -> http.json(ASSAM) with (status: 201)
+    Err(problems) -> http.json(problems) with (status: 422)
+  end
+end
+
+fn route(Request(method: "PUT", path: ["form"], ..) as request), do: http.text(http.body_text(request) |> results.unwrap)
+fn route(Request(method: "GET", path: [], ..)), do: http.html(html"<p>")
+fn route(_), do: http.status(404)
+
+fn with_only(one: Operation) Api, do: API with (operations: [one])
+
+# What nobody wrote down.
+fn with_more(tea: Json) Json do
+  match tea do
+    Object(fields) -> json.Object(maps.put(fields, "price", json.Whole(3)))
+    other -> other
+  end
+end
+
+fn main() do
+  io.print(json.pretty(openapi.document(API)))
+  io.print(openapi.check(API, route))
+  # What is not so is found.
+  for (what, answer) in [
+    ("nobody is there", http.status(404)),
+    ("a text", http.text("tea")),
+    ("another type", http.json(1)),
+    ("more fields", http.json(json.from(ASSAM) |> with_more)),
+    ("the list", http.json([ASSAM])),
+  ] do
+    io.print(what)
+    for problem in openapi.check(with_only(API.operations[1]), _ -> answer) do
+      io.print("  " + strings.slice(problem, 0, 120))
+    end
+  end
+  twice = API with (operations: lists.take(API.operations, 1) + lists.take(API.operations, 1))
+  io.print(openapi.check(twice, route))
+  io.print(openapi.check(with_only(API.operations[1] with (parameters: [])), route), openapi.check(with_only(API.operations[4] with (answers: [])), route))
+end

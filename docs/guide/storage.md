@@ -235,7 +235,8 @@ fn login(user: User, password: String, db: Address[Database]) Result[Bool, Strin
 end
 ```
 
-- `crypto.token()` is for sessions: nobody can guess it.
+- `crypto.token()` is for links and API keys: nobody can guess it. For a log in there is the [module
+  `sessions`](web-apps.md#who-is-logged-in).
 - `crypto.is_hmac(key, body, signature)` says whether a webhook really comes from them.
 - `crypto.seal(key, data)` makes something that only those with the key can read.
 

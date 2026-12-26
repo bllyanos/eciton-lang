@@ -711,6 +711,7 @@ impl Parser {
             let n = self.next().number();
             return made(PatternKind::Number(if negative { n.negative() } else { n }));
         }
+        if t.kind == Tok::Html { return self.fail("a page cannot be a pattern. `page.value == \"...\"` compares its text") }
         if t.kind == Tok::Bytes { return made(PatternKind::Bytes(self.next().bytes()?)) }
         if t.kind == Tok::Text {
             self.next();

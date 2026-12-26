@@ -46,7 +46,7 @@ pub fn paint(code: &str, spots: &[Spot]) -> Vec<String> {
             None => "c",
             Some(TokenKind::Keyword) => "k",
             Some(TokenKind::Type) => "t",
-            Some(TokenKind::Text | TokenKind::Bytes) => "s",
+            Some(TokenKind::Text | TokenKind::Html | TokenKind::Bytes) => "s",
             Some(TokenKind::Number) => "n",
             _ => "",
         };

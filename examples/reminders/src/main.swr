@@ -21,7 +21,7 @@ import time
 supervisor App(site: Site, target: Target, port: Int) do
   restart one
   child jobs.Worker(jobs.work(site.queue, due -> delivery.deliver(site.db, target, due)), 4)
-  child HttpServer(port, request -> web.route(request, site))
+  child HttpServer(port, web.routes(site))
 end
 
 fn main() do

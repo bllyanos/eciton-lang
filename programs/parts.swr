@@ -1,0 +1,100 @@
+# Files that go out in parts, and answers that say when nothing changed.
+
+import bytes
+import files
+import http
+import io
+import lists
+import maps
+import options
+import random
+import results
+import strings
+
+fn route(request: Request, folder: String) Response
+fn route(Request(method: "GET", path: ["files", name], ..) as request, folder), do: http.file(request, "#{folder}/#{name}")
+fn route(Request(method: "GET", path: ["numbers"], ..) as request, _), do: http.json([1, 2, 3]) |> http.with_etag(request)
+fn route(Request(method: "GET", path: ["own"], ..) as request, _) do
+  http.text("mine") with (headers: [("ETag", "\"7\""), ("content-language", "en"), ("cache-control", "max-age=60")]) |> http.with_etag(request)
+end
+
+fn route(Request(path: ["sized", size], ..), _) do
+  http.stream("text/plain", options.unwrap(strings.parse_int(size)), out -> do
+    cast Send(b"hello") on out
+    cast Send(b" you") on out
+  end)
+end
+
+fn route(Request(path: ["folder"], ..) as request, folder), do: http.file(request, folder)
+fn route(_, _), do: http.status(404)
+
+SHOWN = ["content-type", "content-length", "content-range", "accept-ranges", "content-encoding", "cache-control", "content-language", "transfer-encoding"]
+
+fn ask(method: String, url: String, headers: List[(String, String)]) Response do
+  results.unwrap(http.send(http.Outgoing(method:, url:, headers:)))
+end
+
+fn show(what: String, got: Response) do
+  headers = lists.filter(got.headers, h -> lists.contains(SHOWN, h[0]))
+  # How small something gets depends on how much of it was there at once.
+  is_packed = lists.contains(got.headers, ("content-encoding", "gzip"))
+  size = if is_packed do "a few" else "#{bytes.length(got.body)}" end
+  body = if bytes.length(got.body) > 40 do "#{size} bytes" else "#{got.body}" end
+  io.print("#{what}: #{got.status} #{headers} #{body}")
+end
+
+fn main() do
+  folder = "/tmp/swarm-#{bytes.to_hex(random.bytes(8))}"
+  results.unwrap(files.make_folder(folder))
+  defer _ = files.delete(folder)
+  web = spawn HttpServer(0, request -> route(request, folder))
+  at = "http://localhost:#{call Port on web}"
+  large = lists.map(0..50_000, n -> "#{n * 7919 % 1_000_003}/") |> lists.join("") |> strings.bytes
+  for (name, data) in [("small.txt", b"0123456789"), ("large.mp4", large), ("large.txt", double(b"0123456789abcdef", 14)), ("empty", b"")] do
+    results.unwrap(files.write_bytes("#{folder}/#{name}", data))
+  end
+
+  whole = ask("GET", at + "/files/large.mp4", [])
+  show("whole", whole)
+  io.print(whole.body == large)
+  show("only the head", ask("HEAD", at + "/files/large.mp4", []))
+  part = ask("GET", at + "/files/large.mp4", [("range", "bytes=100000-250000")])
+  show("a part", part)
+  io.print(part.body == bytes.slice(large, 100_000, 250_001))
+  for range in ["bytes=0-0", "bytes=8-", "bytes=-3", "bytes=-30", "bytes=5-100", "bytes=10-", "bytes=-0", "bytes=6-5", "bytes=1-2,4-5", "lines=1-2", "bytes=a-b", "bytes=1"] do
+    show(range, ask("GET", at + "/files/small.txt", [("range", range)]))
+  end
+  show("empty", ask("GET", at + "/files/empty", []))
+  show("a part of nothing", ask("GET", at + "/files/empty", [("range", "bytes=0-")]))
+  show("no file", ask("GET", at + "/files/none", []))
+  show("a folder", ask("GET", at + "/folder", []))
+  show("a text", ask("GET", at + "/files/large.txt", [("accept-encoding", "gzip")]))
+  io.print(results.unwrap(http.get(at + "/files/large.txt")).body == double(b"0123456789abcdef", 14))
+
+  tag = options.unwrap(maps.get(maps.from(whole.headers), "etag"))
+  show("known", ask("GET", at + "/files/large.mp4", [("if-none-match", "\"other\", W/#{tag}")]))
+  show("go on", ask("GET", at + "/files/large.mp4", [("if-range", tag), ("range", "bytes=344441-")]))
+  show("not the same", ask("GET", at + "/files/large.mp4", [("if-range", "\"other\""), ("range", "bytes=344441-")]))
+  results.unwrap(files.write_bytes("#{folder}/large.mp4", b"another film"))
+  show("another", ask("GET", at + "/files/large.mp4", [("if-none-match", tag)]))
+
+  numbers = ask("GET", at + "/numbers", [])
+  tag = options.unwrap(maps.get(maps.from(numbers.headers), "etag"))
+  show("numbers", numbers)
+  show("known", ask("GET", at + "/numbers", [("if-none-match", tag)]))
+  show("own", ask("GET", at + "/own", []))
+  show("own known", ask("GET", at + "/own", [("if-none-match", "\"7\"")]))
+
+  show("with a size", ask("GET", at + "/sized/9", []))
+  # Also if it is packed on its way, which only happens to what is large.
+  for size in [8, 10, 2000] do
+    io.print(http.get(at + "/sized/#{size}") |> results.is_err)
+  end
+  for name in results.unwrap(files.list(folder)) do
+    results.unwrap(files.delete("#{folder}/#{name}"))
+  end
+end
+
+fn double(data: Bytes, times: Int) Bytes
+fn double(data, 0), do: data
+fn double(data, times), do: double(data + data, times - 1)

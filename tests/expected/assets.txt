@@ -1,11 +1,17 @@
 <h1>Hello Ada</h1>
 b"\x89PNG\x00\xff" a part of a package
 ["app.css", "icons/index.html", "icons/logo.PNG", "index.html"]
-[] 200 [("content-type", "text/html; charset=utf-8")] 12
-["app.css"] 200 [("content-type", "text/css; charset=utf-8")] 19
-["icons"] 200 [("content-type", "text/html; charset=utf-8")] 12
-["icons", "logo.PNG"] 200 [("content-type", "image/png")] 6
+[] 200 [("content-type", "text/html; charset=utf-8"), ("etag", "\"f4ed629dbf92a122c4222295b90489b9\""), ("accept-ranges", "bytes")] 12
+304 b"" 206 b">s"
+["app.css"] 200 [("content-type", "text/css; charset=utf-8"), ("etag", "\"e153e97a8dfc97f9490496bb6e0bbced\""), ("accept-ranges", "bytes")] 19
+304 b"" 206 b" {"
+["icons"] 200 [("content-type", "text/html; charset=utf-8"), ("etag", "\"183bcf9a683f3d31eed5bfaac64c2fbd\""), ("accept-ranges", "bytes")] 12
+304 b"" 206 b">i"
+["icons", "logo.PNG"] 200 [("content-type", "image/png"), ("etag", "\"ffdb519b788f33bddc8647611c3a24cc\""), ("accept-ranges", "bytes")] 6
+304 b"" 206 b"NG"
 [".hidden"] 404 [] 9
+404 b"Not Found" 404 b"Not Found"
 ["..", "swarm.toml"] 404 [] 9
+404 b"Not Found" 404 b"Not Found"
 Ok([Person { name: "ada" }, Person { name: "grace" }])
 --- errors

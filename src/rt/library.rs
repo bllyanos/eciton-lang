@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, c, client, crypto, data, database, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, c, client, crypto, data, database, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -169,6 +169,12 @@ extern "C" fn template(p: i64, types: i64, n: i64) -> i64 {
     text::make(&out)
 }
 
+/// The first value says what each of the others is.
+extern "C" fn html(p: i64, types: i64, n: i64) -> i64 {
+    let (values, types) = (words(p, n), words(types, n));
+    text::make(&page::make(text::str(values[0]), &values[1..], &types[1..]))
+}
+
 extern "C" fn print(p: i64, types: i64, n: i64) -> i64 {
     let mut out = String::new();
     for (i, (v, t)) in words(p, n).iter().zip(words(types, n)).enumerate() {
@@ -312,13 +318,14 @@ fn result(v: Result<i64, String>, t: i64) -> i64 {
 
 /// An answer from another server.
 fn response(page: &client::Page, t: usize) -> i64 {
-    let w = make(6, t as i64, 0);
+    let w = make(7, t as i64, 0);
     set(w, 0, page.status);
     set(w, 1, pairs(&page.headers, shapes(t)[0].fields[1].1));
     set(w, 2, bytes::make(&page.body));
     set(w, 3, text::make(&page.url));
     set(w, 4, option(None, 0));
     set(w, 5, option(None, 0));
+    set(w, 6, option(None, 0));
     w
 }
 
@@ -417,7 +424,7 @@ fn request(fd: i32, q: &http::Request, number: i64, t: usize) -> i64 {
     let body = make(1, field(4) as i64, 0);
     set(body, 0, bytes::make(&q.body));
     let w = make(8, t as i64, 0);
-    set(w, 0, text::make(&q.method));
+    set(w, 0, text::make(if q.method == "HEAD" { "GET" } else { &q.method }));
     set(w, 1, texts(q.path.iter().map(String::as_str), field(1) as i64));
     set(w, 2, map_of(&q.query, field(2)));
     set(w, 3, map_of(&q.headers, field(3)));
@@ -426,6 +433,63 @@ fn request(fd: i32, q: &http::Request, number: i64, t: usize) -> i64 {
     set(w, 6, text::make(&q.target));
     set(w, 7, number);
     w
+}
+
+/// The same response, for somebody who can read gzip or not. What is made piece by piece is packed on its way.
+fn packed(response: i64, headers: &[(&str, &str)], packs: bool, is_made: bool) -> i64 {
+    let mut headers: Vec<(String, String)> = headers.iter().map(|(name, value)| {
+        // The tag is no longer one for exactly these bytes.
+        let is_strong = packs && name.eq_ignore_ascii_case("etag") && value.starts_with('"');
+        (name.to_string(), if is_strong { format!("W/{value}") } else { value.to_string() })
+    }).collect();
+    headers.push(("vary".into(), "accept-encoding".into()));
+    let mut body = word(response, 2);
+    if packs {
+        headers.push(("content-encoding".into(), "gzip".into()));
+        if !is_made { body = bytes::make(&packed_body(body)) } else { keep(body); }
+    } else { keep(body); }
+    let t = head(response).ty as usize;
+    let w = make(7, t as i64, 0);
+    set(w, 0, word(response, 0));
+    set(w, 1, pairs(&headers, shapes(t)[0].fields[1].1));
+    set(w, 2, body);
+    for i in 3..7 { set(w, i, keep(word(response, i))) }
+    w
+}
+
+/// Files and texts of the program itself are packed once, as they never change.
+fn packed_body(body: i64) -> std::sync::Arc<Vec<u8>> {
+    static PACKED: Mutex<std::collections::BTreeMap<i64, std::sync::Arc<Vec<u8>>>> = Mutex::new(std::collections::BTreeMap::new());
+    let data = bytes::data(body);
+    if !lasts(body) { return with_large(data, LARGE, gzip::pack).into() }
+    if let Some(found) = PACKED.lock().unwrap().get(&body) { return found.clone() }
+    let made = std::sync::Arc::new(with_large(data, LARGE, gzip::pack));
+    PACKED.lock().unwrap().insert(body, made.clone());
+    made
+}
+
+/// Works on data, and from `large` bytes on in another thread, so the other actors do not wait for it.
+fn with_large<T: Send + 'static>(data: &[u8], large: i64, f: impl FnOnce(&[u8]) -> T + Send + 'static) -> T {
+    if data.len() < large as usize { return f(data) }
+    let data = data.to_vec();
+    actors::elsewhere("a lot of data to be packed", move || f(&data))
+}
+
+/// How many bytes the body has that is made piece by piece, if that is known.
+fn size_of(response: i64) -> Option<u64> {
+    let size = word(response, 6);
+    is_object(size).then(|| word(size, 0) as u64)
+}
+
+/// A tag for exactly these bytes. For files of the program itself it is only made once.
+fn tag_of(body: i64) -> String {
+    static TAGS: Mutex<std::collections::BTreeMap<i64, String>> = Mutex::new(std::collections::BTreeMap::new());
+    let make = || format!("\"{}\"", bytes::hex(&with_large(bytes::data(body), 16 * LARGE, crypto::sha256)[..16]));
+    if !lasts(body) { return make() }
+    if let Some(found) = TAGS.lock().unwrap().get(&body) { return found.clone() }
+    let made = make();
+    TAGS.lock().unwrap().insert(body, made.clone());
+    made
 }
 
 fn headers_of(response: i64) -> Vec<(&'static str, &'static str)> {
@@ -807,6 +871,11 @@ library! {
     "bytes_to_list" (b, _, _, r, _) { list::make(r as usize, &bytes::data(b).iter().map(|b| *b as i64).collect::<Vec<_>>()) }
     "bytes_to_base64" (b, _, _, _, _) { text::make(&bytes::base64(bytes::data(b))) }
     "bytes_from_base64" (s, _, _, r, _) { result(bytes::from_base64(text::str(s)).map(|b| bytes::make(&b)).ok_or("this is no Base64".into()), r) }
+    "bytes_gzip" (b, _, _, _, _) { bytes::make(&with_large(bytes::data(b), LARGE, gzip::pack)) }
+    "bytes_gunzip" (b, most, _, r, _) {
+        let most = usize::try_from(most).unwrap_or(0);
+        result(with_large(bytes::data(b), LARGE / 16, move |b| gzip::unpack(b, most)).map(|b| bytes::make(&b)), r)
+    }
     "bytes_to_hex" (b, _, _, _, _) { text::make(&bytes::hex(bytes::data(b))) }
     "bytes_from_hex" (s, _, _, r, _) { result(bytes::from_hex(text::str(s)).map(|b| bytes::make(&b)).ok_or("bytes have two digits each, from 0 to f".into()), r) }
 
@@ -1018,7 +1087,7 @@ library! {
     "http_hands_on" (fd, number, who, _, _) { actors::works_on(fd as i32, number, who, true); 0 }
     "http_ended_one" (fd, who, _, _, _) { actors::ended_one(fd as i32, who); 0 }
     "http_write_one" (fd, number, response, _, _) { actors::write_one(fd as i32, number, word(response, 0) as u16, &headers_of(response), bytes::data(word(response, 2))); 0 }
-    "http_begin_one" (fd, number, response, _, _) { actors::begin_one(fd as i32, number, word(response, 0) as u16, &headers_of(response)) as i64 }
+    "http_begin_one" (fd, number, response, _, _) { actors::begin_one(fd as i32, number, word(response, 0) as u16, &headers_of(response), size_of(response)) as i64 }
     "http_has_maker" (fd, number, maker, _, _) { actors::has_maker(fd as i32, number, maker); 0 }
     "http_write_part" (fd, number, data, _, _) { actors::write_part(fd as i32, number, bytes::data(data)); 0 }
     "http_end_one" (fd, number, _, _, _) { actors::end_one(fd as i32, number); 0 }
@@ -1034,7 +1103,44 @@ library! {
     "http_look_at_many" (fd, _, _, _, _) { actors::look_at_many(fd as i32); 0 }
     "http_check" (response, _, _, _, _) {
         if let Some(why) = http::mistake(word(response, 0), &headers_of(response)) { crash(why) }
+        if size_of(response).is_some_and(|n| n > i64::MAX as u64) { crash("a body cannot have less than no bytes") }
         0
+    }
+    "http_tag_of" (data, _, _, _, _) { text::make(&tag_of(data)) }
+    "http_visitor_of" (peer, _, _, _, _) { text::make(&http::visitor_of(text::str(peer))) }
+    "http_crypto_sum" (data, _, _, _, _) { text::make(&bytes::hex(&crypto::sha256(bytes::data(data)))) }
+    "http_cut_out" (data, from, to, _, _) { bytes::slice(data, from, to) }
+    "http_look_at" (path, _, _, r, _) {
+        let path = text::str(path);
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        result(world::look_at(path).map(|found| option(found.map(|(size, tag)| {
+            let w = make(2, shapes(t as usize)[0].fields[0].1 as i64, 0);
+            set(w, 0, size as i64);
+            set(w, 1, text::make(&tag));
+            w
+        }), t)), r)
+    }
+    "http_cut" (who, _, _, _, _) { actors::cut(who); 0 }
+    "http_pack" (accepts, response, _, r, _) {
+        let headers = headers_of(response);
+        let is_made = word(response, 5) != 2;
+        let body = word(response, 2);
+        let body = if is_made { Err(size_of(response)) } else { Ok(bytes::data(body)) };
+        let is_text = word(response, 4) == 2 && http::can_be_packed(word(response, 0) as u16, &headers, body);
+        let packs = is_text && http::accepts_gzip(text::str(accepts));
+        let w = make(2, r, 0);
+        set(w, 0, if is_text { packed(response, &headers, packs, is_made) } else { keep(response) });
+        set(w, 1, (packs && is_made) as i64);
+        w
+    }
+    "http_pack_more" (known, pieces, is_last, r, _) {
+        let all = list::items(pieces).iter().rev().map(|b| bytes::data(*b)).collect::<Vec<_>>().concat();
+        let (known, mut out) = gzip::pack_more(bytes::data(known), &all);
+        if is_last != 0 { out.extend(gzip::pack_end(&known)) }
+        let w = make(2, r, 0);
+        set(w, 0, bytes::make(&known));
+        set(w, 1, bytes::make(&out));
+        w
     }
     "http_write" (fd, response, _, _, _) {
         let is_there = actors::write_response(fd as i32, word(response, 0) as u16, &headers_of(response), bytes::data(word(response, 2)));
@@ -1048,7 +1154,7 @@ library! {
     "http_is_idle" (fd, _, _, _, _) { actors::is_idle(fd as i32) as i64 }
     "http_is_stale" (fd, _, _, _, _) { actors::is_stale(fd as i32) as i64 }
     "http_upgrade" (fd, response, _, _, _) { actors::upgrade(fd as i32, &headers_of(response)) as i64 }
-    "http_begin_pieces" (fd, response, _, _, _) { actors::begin_pieces(fd as i32, word(response, 0) as u16, &headers_of(response)) as i64 }
+    "http_begin_pieces" (fd, response, _, _, _) { actors::begin_pieces(fd as i32, word(response, 0) as u16, &headers_of(response), size_of(response)) as i64 }
     "http_next_piece" (fd, request, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1 as i64;
         result(actors::next_piece(fd as i32, request).map(|p| option(p.map(|p| bytes::make(&p)), t)), r)
@@ -1229,7 +1335,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         turn, 0; grow, 3; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
         values::destroy, 1; values::unique, 1; make, 3; equals, 3; compares, 3; compares_mixed, 2;
         bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
-        text::concat, 2; bytes::concat, 2; bytes::is_around, 2; bytes::between, 2; bytes::part, 3; bytes::skip, 3; bytes::is_at, 3; bytes::length, 3; bytes::number, 4; template, 3; print, 3;
+        text::concat, 2; bytes::concat, 2; bytes::is_around, 2; bytes::between, 2; bytes::part, 3; bytes::skip, 3; bytes::is_at, 3; bytes::length, 3; bytes::number, 4; template, 3; html, 3; print, 3;
         list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
         new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;

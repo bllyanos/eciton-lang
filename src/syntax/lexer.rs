@@ -9,6 +9,7 @@ pub enum Kind {
     Number,
     Text,
     Bytes,
+    Html,
     Sign,
     NewLine,
     End,
@@ -79,6 +80,14 @@ fn is_soft_keyword(word: &str, before: &str, after: &str) -> bool {
     }
 }
 
+/// What a text starts with that is a page.
+const HTML: &str = "html\"";
+
+/// Text without what stands before its quotes.
+pub fn quoted(value: Str) -> Str {
+    value.trim_start_matches(|c: char| c.is_ascii_alphabetic())
+}
+
 /// How long the number is that a text starts with.
 fn number_end(s: &str) -> usize {
     let b = s.as_bytes();
@@ -143,6 +152,11 @@ fn read(code: Str, mut at: Loc, mut on_comment: impl FnMut(Loc, Str)) -> Res<Vec
             let Some(end) = string_end(code.as_bytes(), i) else { return fail(at, "unterminated string") };
             if let Some(c) = wrong_escape(&rest[..end - i]) { return fail(at, format!("there is no escape `\\{c}`. A backslash is `\\\\`, and in `r\"...\"` it stands for itself")) }
             (Kind::Text, end - i)
+        } else if rest.starts_with(HTML) && !code[..i].ends_with('.') {
+            let from = i + HTML.len() - 1;
+            let Some(end) = string_end(code.as_bytes(), from) else { return fail(at, "unterminated HTML") };
+            if let Some(c) = wrong_escape(&code[from..end]) { return fail(at, format!("there is no escape `\\{c}`. A backslash is `\\\\`")) }
+            (Kind::Html, end - i)
         } else if rest.starts_with("r\"") {
             let Some(end) = raw_end(code.as_bytes(), i) else { return fail(at, "unterminated string") };
             (Kind::Text, end - i)
@@ -292,7 +306,8 @@ impl Token {
     /// indentation its lines share.
     pub fn contents(&self) -> (String, Vec<Loc>) {
         let Loc { line, mut col } = self.loc;
-        let value = self.value.strip_prefix('r').inspect(|_| col += 1).unwrap_or(self.value);
+        let value = quoted(self.value);
+        col += (self.value.len() - value.len()) as u32;
         let Some(raw) = value.strip_prefix("\"\"\"") else {
             return (value[1..value.len() - 1].into(), vec![Loc { line, col: col + 1 }]);
         };
@@ -354,7 +369,7 @@ impl Token {
     /// Cuts a text into plain parts and the values in it. There is none if it is all plain.
     pub fn parts(&self) -> Res<Vec<Part>> {
         let mut out = vec![];
-        if !self.value.starts_with('"') { return Ok(out) }
+        if !self.value.starts_with('"') && self.kind != Kind::Html { return Ok(out) }
         let (raw, starts) = self.contents();
         let bytes = raw.as_bytes();
         let (mut from, mut i) = (0, 0);

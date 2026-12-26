@@ -55,6 +55,19 @@ pub extern fn to_base64(data: Bytes) String
 ## The bytes that `to_base64` wrote.
 pub extern fn from_base64(text: String) Result[Bytes, String]
 
+## Bytes in less room, as a `.gz` file has them. What repeats itself gets small, like text and JSON, and
+## pictures and films stay as they are.
+##
+## ```swarm
+## packed = bytes.gzip(b"many many many words")
+## bytes.gunzip(packed, 1000)  # => Ok(b"many many many words")
+## ```
+pub extern fn gzip(data: Bytes) Bytes
+
+## What `gzip` packed, or another program that knows the format. A few bytes can stand for very many, so
+## with more than `most` of them it is an `Err`, and also if something is broken or missing.
+pub extern fn gunzip(data: Bytes, most: Int) Result[Bytes, String]
+
 ## Two digits for each byte, like `ff00`.
 ##
 ## ```swarm

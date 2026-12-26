@@ -2,6 +2,7 @@
 
 import assert
 import http
+import openapi
 import results
 import sqlite
 import strings
@@ -23,6 +24,11 @@ test "adds a user, and gives all" do
   all = ask(db, "GET", "")
   assert.equal(all.status, 200)
   assert.is_true(strings.contains(text_of(all), "ada@example.com"))
+end
+
+test "does what its description says" do
+  db = results.unwrap(users_store.open(":memory:"))
+  assert.equal(openapi.check(users_http.API, request -> users_http.route(request, db)), [])
 end
 
 test "an email is only taken once" do

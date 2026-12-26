@@ -2719,8 +2719,8 @@ pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[
 
 /// Begins an answer whose body comes in pieces, and says whether it has one. Then the next actor has
 /// to `take_over` the connection.
-pub fn begin_pieces(fd: RawFd, status: u16, headers: &[(&str, &str)]) -> bool {
-    let (head, has_body) = with_http(fd, |r| r.begin_pieces(status, headers));
+pub fn begin_pieces(fd: RawFd, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> bool {
+    let (head, has_body) = with_http(fd, |r| r.begin_pieces(status, headers, size));
     answered(with_http(fd, |r| r.asked.take()), status);
     if write_all(fd, &head).is_err() { hang_up() }
     if has_body { hand_on(fd) } else if with_http(fd, |r| r.is_over) { say_end(fd) }
@@ -2766,7 +2766,7 @@ fn abandon(maker: i64) -> ! {
 
 /// Ends another actor wherever it stands, and nobody is told that something went wrong. What it put
 /// off still runs.
-fn cut(who: i64) {
+pub fn cut(who: i64) {
     if let Some(id) = shared(|| find(who)) { cut_it(id) }
 }
 
@@ -2856,10 +2856,10 @@ pub fn write_one(fd: RawFd, stream: i64, status: u16, headers: &[(&str, &str)], 
 }
 
 /// Begins an answer whose body comes in pieces, and says whether it has one.
-pub fn begin_one(fd: RawFd, stream: i64, status: u16, headers: &[(&str, &str)]) -> bool {
+pub fn begin_one(fd: RawFd, stream: i64, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> bool {
     let (has_body, asked) = with_many(fd, |s| {
         let asked = s.asked(stream as u32);
-        (s.begin_pieces(stream as u32, status, headers), asked)
+        (s.begin_pieces(stream as u32, status, headers, size), asked)
     });
     answered(asked, status);
     has_body

@@ -229,6 +229,7 @@ impl Checker<'_> {
             (Head::Address(_), Head::Text) => format!(". {}", self.ask_registry()),
             (Head::Address(_), Head::Address(None)) => ", which can be any actor".into(),
             (Head::Address(Some(p)), Head::Address(Some(a))) if p.is_protocol() => lacks(a, p).map_or(String::new(), |why| format!(". {why}")),
+            (Head::Def(def), Head::Text) if def.name == "Html" && def.module.is_library => ". Write a page as `html\"...\"`".into(),
             _ => String::new(),
         };
         self.report(e.loc, format!("{what} expects {w}, got {g}{hint}"))

@@ -566,20 +566,20 @@ impl Session {
     /// An answer whose body is there.
     pub fn answer(&mut self, stream: u32, status: u16, headers: &[(&str, &str)], body: &[u8]) {
         let body = if status == 205 { &[] } else { body };
-        self.begin(stream, status, headers, http::kind_of(body), Some(body.len()));
+        self.begin(stream, status, headers, http::kind_of(body), Some(body.len() as u64));
         self.piece(stream, body);
         self.end_pieces(stream);
     }
 
     /// The beginning of an answer whose body is made piece by piece, and whether there will be one.
-    pub fn begin_pieces(&mut self, stream: u32, status: u16, headers: &[(&str, &str)]) -> bool {
-        self.begin(stream, status, headers, "application/octet-stream", None);
+    pub fn begin_pieces(&mut self, stream: u32, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> bool {
+        self.begin(stream, status, headers, "application/octet-stream", size);
         let has_body = self.streams.get(&stream).is_some_and(|s| !s.is_made);
         if !has_body { self.tidy(stream) }
         has_body
     }
 
-    fn begin(&mut self, stream: u32, status: u16, headers: &[(&str, &str)], kind: &str, length: Option<usize>) {
+    fn begin(&mut self, stream: u32, status: u16, headers: &[(&str, &str)], kind: &str, length: Option<u64>) {
         let Some(s) = self.streams.get_mut(&stream).filter(|s| !s.is_answered) else { return };
         let is_empty = s.is_head || !http::can_have_body(status) || length.is_none() && status == 205 || length == Some(0);
         s.is_answered = true;
@@ -960,7 +960,7 @@ mod tests {
         c.ask(1, true, &[]);
         c.ask(3, true, &[]);
         while c.s.next().is_some() {}
-        assert!(c.s.begin_pieces(1, 200, &[]));
+        assert!(c.s.begin_pieces(1, 200, &[], None));
         c.s.answer(3, 200, &[], &[3; 12]);
         c.s.piece(1, &[1; 25]);
         let data = |c: &mut Client| -> Vec<(u32, usize, u8)> { c.frames().into_iter().filter(|f| f.0 == kind::DATA).map(|f| (f.2, f.3.len(), f.1)).collect() };
@@ -1231,7 +1231,7 @@ mod tests {
         c.s.works_on(1, 11, false);
         assert_eq!(c.s.ended(11), Some(1));
         c.s.works_on(3, 12, false);
-        assert!(c.s.begin_pieces(3, 200, &[]));
+        assert!(c.s.begin_pieces(3, 200, &[], None));
         c.s.works_on(3, 13, true);
         c.s.has_maker(3, 14);
         assert_eq!((c.s.ended(12), c.s.makers()), (None, vec![13]));
@@ -1239,7 +1239,7 @@ mod tests {
         assert_eq!((c.s.ended(13), std::mem::take(&mut c.s.unwanted)), (None, vec![14]));
         assert_eq!(c.resets(), [(3, INTERNAL)]);
         // The other side wants no more, so whoever makes it can stop.
-        assert!(c.s.begin_pieces(5, 200, &[]));
+        assert!(c.s.begin_pieces(5, 200, &[], None));
         c.s.has_maker(5, 15);
         c.send(kind::RESET, 0, 5, &[0; 4]);
         assert_eq!((c.s.unwanted.clone(), c.s.has_room(5)), (vec![15], Some(false)));
@@ -1286,7 +1286,7 @@ mod tests {
                     0..4 => c.ask(stream | 1, random(2) == 0, &[]),
                     4 => while let Some((id, _)) = c.s.next() { c.s.works_on(id, 1 + random(20), random(2) == 0) },
                     5 => c.s.answer(stream, 200, &[], &vec![1; random(100_000)]),
-                    6 => drop(c.s.begin_pieces(stream, 200, &[])),
+                    6 => drop(c.s.begin_pieces(stream, 200, &[], None)),
                     7 => c.s.piece(stream, &vec![1; random(100_000)]),
                     8 => drop((c.s.pull(stream), c.s.ended(1 + random(20)))),
                     9 => if random(2) == 0 { c.s.end_pieces(stream) } else { c.s.look(random(2) == 0) },

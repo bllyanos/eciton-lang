@@ -1,0 +1,39 @@
+whole: 200 [("content-type", "video/mp4"), ("accept-ranges", "bytes"), ("content-length", "344451")] 344451 bytes
+true
+only the head: 200 [("content-type", "video/mp4"), ("accept-ranges", "bytes"), ("content-length", "344451")] b""
+a part: 206 [("content-type", "video/mp4"), ("accept-ranges", "bytes"), ("content-range", "bytes 100000-250000/344451"), ("content-length", "150001")] 150001 bytes
+true
+bytes=0-0: 206 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-range", "bytes 0-0/10"), ("content-length", "1")] b"0"
+bytes=8-: 206 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-range", "bytes 8-9/10"), ("content-length", "2")] b"89"
+bytes=-3: 206 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-range", "bytes 7-9/10"), ("content-length", "3")] b"789"
+bytes=-30: 206 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-range", "bytes 0-9/10"), ("content-length", "10")] b"0123456789"
+bytes=5-100: 206 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-range", "bytes 5-9/10"), ("content-length", "5")] b"56789"
+bytes=10-: 416 [("content-range", "bytes */10"), ("content-type", "text/plain; charset=utf-8"), ("content-length", "21")] b"Range Not Satisfiable"
+bytes=-0: 416 [("content-range", "bytes */10"), ("content-type", "text/plain; charset=utf-8"), ("content-length", "21")] b"Range Not Satisfiable"
+bytes=6-5: 200 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-length", "10")] b"0123456789"
+bytes=1-2,4-5: 200 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-length", "10")] b"0123456789"
+lines=1-2: 200 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-length", "10")] b"0123456789"
+bytes=a-b: 200 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-length", "10")] b"0123456789"
+bytes=1: 200 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-length", "10")] b"0123456789"
+empty: 200 [("content-type", "application/octet-stream"), ("accept-ranges", "bytes"), ("content-length", "0")] b""
+a part of nothing: 416 [("content-range", "bytes */0"), ("content-type", "text/plain; charset=utf-8"), ("content-length", "21")] b"Range Not Satisfiable"
+no file: 404 [("content-type", "text/plain; charset=utf-8"), ("content-length", "9")] b"Not Found"
+a folder: 404 [("content-type", "text/plain; charset=utf-8"), ("content-length", "9")] b"Not Found"
+a text: 200 [("content-type", "text/plain; charset=utf-8"), ("accept-ranges", "bytes"), ("content-encoding", "gzip"), ("transfer-encoding", "chunked")] a few bytes
+true
+known: 304 [("accept-ranges", "bytes")] b""
+go on: 206 [("content-type", "video/mp4"), ("accept-ranges", "bytes"), ("content-range", "bytes 344441-344450/344451"), ("content-length", "10")] b"96/948815/"
+not the same: 200 [("content-type", "video/mp4"), ("accept-ranges", "bytes"), ("content-length", "344451")] 344451 bytes
+another: 200 [("content-type", "video/mp4"), ("accept-ranges", "bytes"), ("content-length", "12")] b"another film"
+numbers: 200 [("content-type", "application/json"), ("content-length", "7")] b"[1,2,3]"
+known: 304 [] b""
+own: 200 [("content-language", "en"), ("cache-control", "max-age=60"), ("content-type", "text/plain; charset=utf-8"), ("content-length", "4")] b"mine"
+own known: 304 [("cache-control", "max-age=60")] b""
+with a size: 200 [("content-type", "text/plain"), ("content-length", "9")] b"hello you"
+true
+true
+true
+--- errors
+[HttpStream crashed: the body has 9 bytes and not 8, as was said. Stopped]
+[HttpStream crashed: the body has 9 bytes and not 10, as was said. Stopped]
+[HttpStream crashed: the body has 9 bytes and not 2000, as was said. Stopped]

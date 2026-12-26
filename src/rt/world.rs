@@ -114,6 +114,19 @@ pub fn is_small(path: &str) -> bool {
 }
 
 /// Everything in a file that nobody opened.
+/// The size of a file and a tag that is another one as soon as it changes. None if there is no file, or
+/// something else like a folder. Opening it says whether it can be read, and never waits.
+pub fn look_at(path: &str) -> Failing<Option<(u64, String)>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = match std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path) {
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(None),
+        file => file.map_err(|e| reason(path, e))?,
+    };
+    let about = file.metadata().map_err(|e| reason(path, e))?;
+    let changed = about.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    Ok(about.is_file().then(|| (about.len(), format!("\"{changed:x}-{:x}\"", about.len()))))
+}
+
 pub fn read_bytes(path: &str) -> Failing<Vec<u8>> {
     std::fs::read(path).map_err(|e| if e.kind() == ErrorKind::IsADirectory { format!("{path} is a folder") } else { reason(path, e) })
 }

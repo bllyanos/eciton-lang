@@ -1,0 +1,143 @@
+# Mails to a server that only writes down what it hears.
+
+import bytes
+import html
+import io
+import lists
+import mail
+import regex
+import results
+import strings
+import tcp
+
+server Notebook() do
+  state lines: List[String] = []
+
+  on Note(line: String), do: next with (lines: lists.append(lines, line))
+  on Read() List[String], do: reply lines with (lines: [])
+end
+
+# What it offers, and what it does not like.
+struct Manners do
+  offers: List[String] = ["AUTH PLAIN LOGIN", "SIZE 1000000"]
+  refuses: List[(String, String)] = []
+  start: String = "220 fake ready\r\n"
+end
+
+server Fake(socket: Address[Socket], manners: Manners, notes: Address[Notebook]) do
+  state rest: Bytes = begin(socket, manners)
+  state is_mail: Bool = false
+
+  on Received(data: Bytes) do
+    all = rest + data
+    ending = if is_mail do b"\r\n.\r\n" else b"\r\n" end
+    match bytes.find(all, ending) do
+      None -> next with (rest: all)
+      Some(at) -> do
+        text = bytes.slice(all, 0, at) |> strings.from_bytes |> results.unwrap
+        cast Note(text) on notes
+        after_it = bytes.slice(all, at + bytes.length(ending), bytes.length(all))
+        goes_on = not is_mail and text == "DATA"
+        cast Send(strings.bytes(if is_mail do "250 kept\r\n" else answer(text, manners) end)) on socket
+        next with (rest: after_it, is_mail: goes_on)
+      end
+    end
+  end
+end
+
+fn begin(socket: Address[Socket], manners: Manners) Bytes do
+  cast Send(strings.bytes(manners.start)) on socket
+  b""
+end
+
+fn answer(line: String, manners: Manners) String do
+  match lists.find(manners.refuses, (start, _) -> strings.starts_with(line, start)) do
+    Some((_, said)) -> said + "\r\n"
+    None when strings.starts_with(line, "EHLO") -> (["250-fake"] + lists.map(manners.offers, one -> "250-#{one}") + ["250 HELP\r\n"]) |> lists.join("\r\n")
+    None when strings.starts_with(line, "AUTH PLAIN") -> "235 welcome\r\n"
+    None when line == "AUTH LOGIN" -> "334 VXNlcm5hbWU6\r\n"
+    None when line == "c2hvcA==" -> "334 UGFzc3dvcmQ6\r\n"
+    None when line == "c2VjcmV0" -> "235 welcome\r\n"
+    None when line == "DATA" -> "354 go on\r\n"
+    None -> "250 fine\r\n"
+  end
+end
+
+fn try_out(what: String, letter: Mail, manners: Manners) do
+  try_out(what, letter, manners, mail.Unprotected)
+end
+
+fn try_out(what: String, letter: Mail, manners: Manners, security: Security) do
+  notes = spawn Notebook()
+  listener = spawn Listener(0, socket -> spawn Fake(socket, manners, notes))
+  place = mail.from_url("smtp://shop:secret@127.0.0.1:#{call Port on listener}") |> results.unwrap
+  io.print("== #{what}: #{mail.send(letter, place with (security:, timeout: 20_000))}")
+  for line in call Read on notes do
+    if line != "QUIT" do
+      io.print(hidden(line))
+    end
+  end
+end
+
+# What is different every time.
+fn hidden(text: String) String do
+  text
+    |> strings.replace("\r\n", "\n")
+    |> regex.replace("Date: .*", "Date: today")
+    |> regex.replace("Message-ID: <[^@]*", "Message-ID: <id")
+    |> regex.replace(r"=_[\w-]+", "=_edge")
+end
+
+fn show(letter: Mail) do
+  match mail.to_bytes(letter) do
+    Ok(data) -> io.print(hidden(results.unwrap(strings.from_bytes(data))))
+    Err(why) -> io.print("no:", why)
+  end
+end
+
+fn main() do
+  simple = mail.Mail(from: "Shop <shop@example.com>", to: ["ada@example.com"], subject: "Tea", text: "Hello\n.\nBye")
+  all = simple with (
+    to: ["Ada Lovelace <ada@example.com>", "\"Bob\" B. <bob@example.com>"],
+    cc: ["Jörg Müller <joerg@example.com>"],
+    bcc: ["Secret <eve@example.com>"],
+    reply_to: ["help@example.com"],
+    subject: "Grüße aus der Küche, mit einem langen Betreff 🍵 über mehrere Zeilen",
+    html: Some(html"<p>Hello #{"<b>"}</p>"),
+    attachments: [mail.Attachment(name: "tea.txt", data: b"green"), mail.Attachment(name: "Ünï \"1\".pdf", data: bytes.join(lists.map(1..20, _ -> b"12345")))],
+    headers: [("List-Unsubscribe", "<https://example.com/a>"), ("X-Note", "naïve")],
+  )
+  try_out("simple", simple, Manners())
+  try_out("everything", all, Manners(offers: ["AUTH LOGIN"]))
+
+  try_out("no address", simple, Manners(refuses: [("RCPT", "550-no such user\r\n550 here")]))
+  try_out("later", simple, Manners(refuses: [("RCPT", "451 try later")]))
+  try_out("wrong password", simple, Manners(refuses: [("AUTH", "535 wrong")]))
+  try_out("no log in", simple, Manners(offers: []))
+  try_out("too large", simple, Manners(offers: ["SIZE 100", "AUTH PLAIN"]))
+  try_out("no TLS", simple, Manners(), mail.StartTls)
+  try_out("more than TLS", simple, Manners(offers: ["STARTTLS"], refuses: [("STARTTLS", "220 go\r\n250 injected")]), mail.StartTls)
+  try_out("too much at the start", simple, Manners(start: "220 a\r\n250 b\r\n"))
+  try_out("no mail server", simple, Manners(start: "HTTP/1.1 400 Bad Request\r\n"))
+  try_out("not now", simple, Manners(start: "421 too busy\r\n"))
+  try_out("nobody", simple with (to: []), Manners())
+  gone = mail.from_url("smtp://localhost:1") |> results.unwrap
+  io.print(match mail.send(simple, gone) do
+    Err(mail.NotNow(_)) -> "nobody is there"
+    other -> "#{other}"
+  end)
+
+  # Nobody can add lines.
+  show(simple with (subject: "a\r\nBcc: x@example.com\r\n\r\nbody", to: ["Ada\nBcc: y@example.com <ada@example.com>"], headers: [("X-A", "1\r\nX-B: 2")]))
+  for to in ["ada@example.com>\r\nRCPT TO:<eve@example.com", "ada@example.com, eve@example.com", "Ada <>", "Ada <a b@example.com>", "ada", "jörg@example.com", ""] do
+    io.print(mail.to_bytes(simple with (to: [to])))
+  end
+  io.print(mail.to_bytes(simple with (headers: [("A: b\r\nC", "")])), mail.to_bytes(simple with (headers: [("Subject", "x")])))
+  io.print(mail.to_bytes(simple with (attachments: [mail.Attachment(name: "a", data: b"", kind: Some("a/b\r\nX: y"))])))
+  # An address of somebody else in a name stays a name.
+  show(simple with (to: ["Eve <boss@example.com> <eve@example.com>"], text: ""))
+
+  for url in ["smtps://a%40b:p%2Fw%3A+@mail.example.com", "smtp://mail.example.com:2525/", "smtp://[::1]:1025", "smtp://ada@localhost", "http://a", "smtp://a:secret@b:c", "smtp://a b"] do
+    io.print(mail.from_url(url))
+  end
+end

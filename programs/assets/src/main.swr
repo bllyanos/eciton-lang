@@ -28,8 +28,14 @@ fn main() do
 end
 
 fn show(path: List[String]) do
-  answer = http.asset(PUBLIC, path)
+  request = http.Request(method: "GET", path:, query: {}, headers: {}, peer: "")
+  answer = http.asset(request, PUBLIC, path)
   io.print(path, answer.status, answer.headers, bytes.length(answer.body))
+  # Who has it already hears so, and somebody else gets a part of it.
+  tag = maps.get(maps.from(answer.headers), "etag") |> options.unwrap_or("")
+  again = http.asset(request with (headers: {"if-none-match": tag}), PUBLIC, path)
+  part = http.asset(request with (headers: {"range": "bytes=2-3"}), PUBLIC, path)
+  io.print(again.status, again.body, part.status, part.body)
 end
 
 # The names are in order, so the first migration goes first.

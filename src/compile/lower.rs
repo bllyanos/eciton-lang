@@ -85,6 +85,7 @@ pub struct Lowerer {
     notes: Vec<(i64, i64, usize)>,
     rules: Option<Ref<check::Trait>>, // `validations.Rules`
     rules_at: Vec<(usize, usize)>, // the types with an impl of that, and the constants for it
+    schemas: super::schema::Names,
     c: Vec<&'static crate::rt::c::Function>,
     first: Vec<Expr>, // gives those constants their values
     actors: HashMap<Ref<check::Actor>, usize>,
@@ -118,7 +119,7 @@ impl Lowerer {
     pub fn new() -> Lowerer {
         let mut l = Lowerer {
             forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-            gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], made: vec![], done: 0, instances: vec![], needed: vec![], stack: vec![], endless: None,
+            gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], schemas: Default::default(), c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], made: vec![], done: 0, instances: vec![], needed: vec![], stack: vec![], endless: None,
         };
         // The runtime makes values of these types by itself. Unit has to be the first.
         for h in OWN { l.ty(basic(h)); }
@@ -884,6 +885,11 @@ impl Lowerer {
             }
             Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
             Kind::Builtin("reflection_name" | "reflection_field" | "reflection_docs" | "reflection_fields" | "reflection_shapes", args) => return self.about_type(e, args[0].ty, line),
+            // Only the type of the example matters.
+            Kind::Builtin("openapi_schema", args) => {
+                let t = self.filled(args[0].ty);
+                Op::Text(syntax::keep(super::schema::of(t, &mut self.schemas)))
+            }
             Kind::NoteOf(what, a) => {
                 let count = self.annotations.len() as i64;
                 let id = *self.annotations.entry(*a).or_insert(count);
@@ -940,6 +946,7 @@ impl Lowerer {
                 Op::Runtime("bytes_pack", vec![*self.part(tuple), how])
             }
             Kind::Template(parts) => Op::Runtime("template", self.all(parts)),
+            Kind::Html(parts) => Op::Runtime("html", self.all(parts)),
             Kind::Binary(op, a, b) => Op::Binary(op, self.part(a), self.part(b)),
             Kind::Unary("-", value) => Op::Negative(self.part(value)),
             Kind::Unary(_, value) => Op::Not(self.part(value)),

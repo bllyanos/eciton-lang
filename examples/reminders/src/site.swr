@@ -1,16 +1,18 @@
 # What the parts of the program share: one database, with everything in it.
 
+import http
 import jobs
-import kv
 import reminders.accounts_store
 import reminders.reminders_store
+import sessions
 import sqlite
 
 pub struct Site do
   db: Address[Database]
   queue: Queue[Due]
-  sessions: Store[String, Int]
-  tries: Store[(String, String), Int]
+  # Which account is logged in.
+  sessions: Sessions[Int]
+  tries: Address[Limiter]
 end
 
 pub fn open(path: String) Result[Site, String] do
@@ -20,7 +22,8 @@ pub fn open(path: String) Result[Site, String] do
   Ok(Site(
     db:,
     queue: jobs.queue(db, "reminders")?,
-    sessions: kv.store(db, "sessions")?,
-    tries: kv.store(db, "log in tries")?,
+    sessions: sessions.open(db, "sessions")?,
+    # Ten tries for a password, and later one more every 90 seconds.
+    tries: spawn Limiter(10, 15 * 60_000),
   ))
 end

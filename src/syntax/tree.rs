@@ -68,6 +68,8 @@ pub enum Kind {
     Text(Str),
     Bytes(&'static [u8]),
     Template(Vec<N>),
+    /// `html"<p>#{name}</p>"`
+    Html(Vec<HtmlPart>),
     Bool(bool),
     None,
     List(Vec<N>, Option<N>),
@@ -377,4 +379,9 @@ impl Pattern {
         self.parts().into_iter().for_each(|p| p.each_name(f));
         if let PatternKind::Whole(_, name, loc) = self.kind { f(name, loc) }
     }
+}
+
+pub enum HtmlPart {
+    Plain(Str),
+    Value(N),
 }

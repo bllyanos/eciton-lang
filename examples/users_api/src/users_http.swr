@@ -3,6 +3,7 @@
 import http
 import lists
 import log
+import openapi
 import sqlite
 import time
 import users_api.users
@@ -23,10 +24,34 @@ struct UserList do
   average_age: Option[Int]
 end
 
+ADA = UserView(id: 1, name: "Ada", email: "ada@example.com", age: 36, is_adult: true)
+
+# What the route below does, for others. A test asks it whether that is so.
+pub API = openapi.Api(name: "Users", version: "1", operations: [
+  openapi.Operation(
+    method: "POST",
+    path: "/users",
+    does: "Adds a user",
+    takes: openapi.takes_json(users.NewUser(name: "Ada", email: "ada@example.com", birth_year: 1990)),
+    answers: [
+      openapi.gives_json(201, "the new user", ADA),
+      openapi.gives_text(409, "the email is taken"),
+      openapi.gives_json(422, "what is wrong", [validations.Problem(path: "name", message: "has to have at least 2 characters")]),
+    ],
+  ),
+  openapi.Operation(
+    method: "GET",
+    path: "/users",
+    does: "All users",
+    answers: [openapi.gives_json(200, "the users", UserList(users: [ADA], average_age: Some(36)))],
+  ),
+])
+
 pub fn route(request: Request, db: Address[Database]) Response
 pub fn route(Request(method: "GET", path: ["users"], ..), db), do: list(db)
 pub fn route(Request(method: "POST", path: ["users"], ..) as request, db), do: add(request, db)
 pub fn route(Request(path: ["users"], ..), _), do: http.status(405)
+pub fn route(Request(method: "GET", path: ["openapi.json"], ..), _), do: http.json(openapi.document(API))
 pub fn route(_, _), do: http.status(404)
 
 fn list(db: Address[Database]) Response do

@@ -1,0 +1,463 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tea shop",
+    "version": "1.2",
+    "description": "All about *tea*."
+  },
+  "servers": [
+    {
+      "url": "https://tea.example.com"
+    }
+  ],
+  "paths": {
+    "/teas": {
+      "get": {
+        "operationId": "get_teas",
+        "summary": "All teas",
+        "description": "In no order.",
+        "tags": [
+          "teas"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "which page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "example": 2
+          },
+          {
+            "name": "X-Lang",
+            "in": "header",
+            "description": "the language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "de"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "some teas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Tea"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": 7,
+                      "name": "Assam",
+                      "grams": 100,
+                      "origin": null,
+                      "kind": {
+                        "type": "Mix",
+                        "parts": [
+                          [
+                            "leaves",
+                            0.5
+                          ]
+                        ]
+                      },
+                      "tags": {},
+                      "like": []
+                    }
+                  ],
+                  "after_it": null
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      },
+      "post": {
+        "operationId": "post_teas",
+        "summary": "Adds a tea",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTea"
+              },
+              "example": {
+                "name": "Oolong",
+                "from": "ada@example.com"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "the tea",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tea"
+                },
+                "example": {
+                  "id": 7,
+                  "name": "Assam",
+                  "grams": 100,
+                  "origin": null,
+                  "kind": {
+                    "type": "Mix",
+                    "parts": [
+                      [
+                        "leaves",
+                        0.5
+                      ]
+                    ]
+                  },
+                  "tags": {},
+                  "like": []
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "what is wrong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                },
+                "example": [
+                  {
+                    "path": "name",
+                    "message": "is empty"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "login": []
+          }
+        ]
+      }
+    },
+    "/teas/{name}": {
+      "get": {
+        "operationId": "get_teas_name",
+        "summary": "One tea",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "its name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Earl Grey/2"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the tea",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tea"
+                },
+                "example": {
+                  "id": 7,
+                  "name": "Assam",
+                  "grams": 100,
+                  "origin": null,
+                  "kind": {
+                    "type": "Mix",
+                    "parts": [
+                      [
+                        "leaves",
+                        0.5
+                      ]
+                    ]
+                  },
+                  "tags": {},
+                  "like": []
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "there is none"
+          }
+        },
+        "security": [
+          {
+            "login": []
+          }
+        ]
+      }
+    },
+    "/form": {
+      "put": {
+        "operationId": "put_form",
+        "summary": "Takes a form",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTea"
+              },
+              "example": {
+                "name": "a&b",
+                "from": "ada@example.com"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "what it was",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "login": []
+          }
+        ]
+      }
+    },
+    "/": {
+      "get": {
+        "operationId": "get",
+        "summary": "A page",
+        "responses": {
+          "200": {
+            "description": "the page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "login": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Page_Tea": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tea"
+            }
+          },
+          "after_it": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1,
+                "description": "A number that a tea has forever."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "Tea": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "A number that a tea has forever."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "As it stands on the box."
+          },
+          "grams": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 32767,
+            "default": 100
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:[a-z]+)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "tags": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "like": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tea"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "description": "What somebody can drink."
+      },
+      "Kind": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "Black",
+              "Green"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "Mix"
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              }
+            },
+            "required": [
+              "type",
+              "parts"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "other"
+              },
+              "raw": {
+                "type": "string",
+                "contentEncoding": "base64"
+              }
+            },
+            "required": [
+              "type",
+              "raw"
+            ]
+          }
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ],
+        "description": "One thing that is wrong, and where: `address.lines[2]`. The path of the whole value is empty."
+      },
+      "NewTea": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "email"
+          }
+        },
+        "required": [
+          "name",
+          "from"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "login": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}
+[]
+nobody is there
+  GET /teas/{name}: the status is 404 and not 200, with `Not Found`
+a text
+  GET /teas/{name}: it is `text/plain` and not `application/json`
+another type
+  GET /teas/{name}: it does not have the fields of the example `{"id":7,"name":"Assam","grams":100,"origin":null,"kind":{"
+more fields
+  GET /teas/{name}: it does not have the fields of the example `{"id":7,"name":"Assam","grams":100,"origin":null,"kind":{"
+the list
+  GET /teas/{name}: it does not have the fields of the example `{"id":7,"name":"Assam","grams":100,"origin":null,"kind":{"
+["GET /teas: it is there twice"]
+["GET /teas/{name}: the parameters in the path are [\"{name}\"], and `in_path` has []"] ["GET /: it has no answer"]
+--- errors

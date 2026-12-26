@@ -213,8 +213,10 @@ end
 ## looks for jobs four times a second. When the program is asked to end, it begins
 ## no more jobs and finishes those it is at.
 pub server Worker(work: Work, at_once: Int) do
-  state running: List[Taken] = begin(self)
+  state running: List[Taken] = []
   state is_closing: Bool = false
+
+  on Start, do: cast Look on self
 
   on Look() do
     hold(work, running)
@@ -243,11 +245,6 @@ fn finished(worker: Address[Worker]) Bool do
   end
   time.sleep(20)
   finished(worker)
-end
-
-fn begin(me: Address[Worker]) List[Taken] do
-  cast Look on me
-  []
 end
 
 # The jobs stay ours for as long as we work on them. One that somebody else took in the meantime has

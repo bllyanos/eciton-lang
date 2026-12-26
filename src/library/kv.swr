@@ -210,8 +210,12 @@ end
 
 ## What `watch` gives.
 pub server Watch(db: Address[Database], owner: Address, run: fn()) do
-  # The task ends along with this server.
-  state work: Task[Void] = start_watch(self, db, owner, run)
+  on Start do
+    monitor owner
+    monitor db
+    # It ends along with this server.
+    _ = tasks.async(() -> work(self, db, run))
+  end
 
   ## Tells nothing any more.
   on Close(), do: stop
@@ -239,28 +243,21 @@ fn begin_watch[K, V](store: Store[K, V], start: Bytes, tell: fn(Change[K, V])) R
   Ok(watch)
 end
 
-fn start_watch(me: Address[Watch], db: Address[Database], owner: Address, run: fn()) Task[Void] do
-  monitor owner
-  monitor db
-  tasks.async(() -> match tasks.await(tasks.async(run), time.infinity) do
-    Ok(_) -> cast Close on me
-    Err(why) -> if actors.alive(db) do cast Broke(why) on me else cast Close on me end
-  end)
+fn work(watch: Address[Watch], db: Address[Database], run: fn()) do
+  match tasks.await(tasks.async(run), time.infinity) do
+    Ok(_) -> cast Close on watch
+    Err(why) -> if actors.alive(db) do cast Broke(why) on watch else cast Close on watch end
+  end
 end
 
 # However a watch ends, nobody collects changes for it any more.
 server Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
-  state is_there: Bool = look_after(watch)
+  on Start, do: monitor watch
 
   on Down(_, _) do
     db |> cast Run("delete from _kv_watches where id = ?", id) |> cast Run("delete from _kv_news where watch = ?", id)
     stop
   end
-end
-
-fn look_after(watch: Address[Watch]) Bool do
-  monitor watch
-  true
 end
 
 # Tells what is new, and then waits for more. `ends` is when the next value may be over.

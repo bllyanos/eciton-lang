@@ -205,6 +205,33 @@ end
 
 fn read(db: Address[Database], n: Int) Option[Int], do: results.unwrap(call First("select n from t where n = ?", n) on db)
 
+struct Owner do
+  id: Int
+  @sqlite.Name("called")
+  name: String
+end
+
+struct Pet do
+  id: Int
+  is_big: Option[Bool]
+end
+
+# Several structs in one row, as the names of the columns say.
+fn together(db: Address[Database]) Result[Void, String] do
+  call Run("create table owners (id integer, called text); create table pets (id integer, is_big integer, owner integer)") on db?
+  call Run("insert into owners values (1, 'ada'), (2, 'bob'); insert into pets values (7, 1, 1), (8, null, 1)") on db?
+  from = "from owners o left join pets p on p.owner = o.id order by o.id, p.id"
+  both: List[(Owner, Option[Pet])] = call Query("select o.id as '0.id', o.called as '0.called', p.id as '1?.id', p.is_big as '1?.is_big' #{from}") on db?
+  lists.for_each(both, row -> io.print(row))
+  counted: List[(Int, Pet, String)] = call Query("select 5 as '0', id as '1.id', is_big as '1.is_big', 'x' as '2' from pets") on db?
+  io.print(counted)
+  wrong: Result[List[(Owner, Pet)], String] = call Query("select o.id as '0.id', o.called as '0.called', p.id as '1.id', p.is_big as '1.is_big' #{from}") on db
+  io.print(wrong)
+  mixed: Result[List[(Int, Int)], String] = call Query("select 1 as '1.a', 2 as '0.b'") on db
+  io.print(mixed)
+  Ok()
+end
+
 fn on_disk() Result[Void, String] do
   path = "/tmp/swarm-sqlite-#{bytes.to_hex(random.bytes(8))}.db"
   store = spawn Store(path)
@@ -259,5 +286,6 @@ fn main() do
   results.unwrap(basics(db))
   mistakes(db)
   results.unwrap(transactions(db))
+  results.unwrap(together(db))
   results.unwrap(on_disk())
 end

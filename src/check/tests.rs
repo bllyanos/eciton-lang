@@ -605,6 +605,31 @@ fn checks_annotations() {
 }
 
 #[test]
+fn checks_fields_alone() {
+    let start = "struct User do\n name: String\n age: Option[Int]\nend\nstruct Dog do\n name: String\nend\nstruct Box[A] do\n item: A\nend\ntype Form =\n | Dot\n | Round(r: Int)\nalias Person = User\nnewtype Id = Int\nTOP = Dog(name: \"a\")\n\
+        AGE = User.age\nfn is[A, B](_: FieldOf[A, B], _: B) List[A], do: []\nfn any[A](x: A) A do\n io.print(CODE)\n x\nend\n";
+    let cases = [
+        ("io.print(is(User.name, \"a\") + is(Person.age, 1) + is(AGE, 2), TOP.name, is(Box.item, 1))", ""),
+        ("io.print(User.age |> is(\"a\"))", "`_` in `is` expects Int, got String"),
+        ("io.print(is(User.name, \"a\") + is(Dog.name, \"a\"))", "cannot apply `+` to List[User] and List[Dog]"),
+        ("io.print(User.nmae)", "User has no field `nmae`"),
+        ("io.print(Form.r)", "`Form` is no struct, so there is no field `Form.r`"),
+        ("io.print(Id.r)", "`Id` is no struct, so there is no field `Id.r`"),
+        ("io.print(Nobody.r)", "`Nobody` is not defined"),
+        ("io.print(jobs.Taken.id)", "`Taken` is private to module `jobs`"),
+        ("io.print(jobs.Nobody.id)", "module `jobs` has no `Nobody`"),
+        ("io.print(is(reflection.Field.name, \"a\"))", ""),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("alone-{i}"), &format!("{}fn main() do\n {code}\n _ = any(1)\nend\n", start.replace("CODE", "1")));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+    let found = mistakes_in("alone-any", &format!("{}fn main() do\n _ = any(1)\nend\n", start.replace("CODE", "A.name")));
+    assert!(found.len() == 1 && found[0].error.message.starts_with("`A` can be any type, so nobody knows"), "{found:?}");
+}
+
+#[test]
 fn checks_tables() {
     let start = "import io\nimport json\nimport lists\nimport tables\nprotocol Any do\n on Hi()\nend\nserver A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Table[Int, String] = tables.new()\n v = tables.view(t)\n a: Table[Int, Address[A]] = tables.new()\n io.print(v, a)\n ";
     let cases = [

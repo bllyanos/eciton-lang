@@ -17,6 +17,8 @@
 #
 # A row becomes a struct by the names of its columns, a tuple by their order, and where there is
 # one column, that value. NULL is `None`, a Bool is 0 or 1, and a Decimal is kept as a text.
+# Columns called `0.id`, `0.name` and `1.id` are the fields of the structs in a tuple, and with
+# `1?.id` the second one is `None` if all of its columns are NULL.
 #
 # A database is an actor that does nothing itself. A process of its own does every statement,
 # with one of its connections: one writes, and a few read at the same time. What one actor sends
@@ -44,6 +46,7 @@ extern fn first[A](turn: Int, sql: String) Result[Option[A], String]
 extern fn first[A, B](turn: Int, sql: String, values: B) Result[Option[A], String]
 extern fn begin(turn: Int) Result[Int, String]
 extern fn finish(turn: Int, keeps: Bool) Result[Void, String]
+extern fn next_news(door: Int, watch: Int, limit: Int) Result[Bool, String]
 
 ## A database that is open, for every actor that has its address. It closes along with the actor
 ## that opened it.
@@ -100,6 +103,9 @@ pub server Database(door: Door, owner: Address) do
     turn = line_up(number)
     delegate finish(turn, keeps)
   end
+
+  # What `kv.watch` waits for: whether something that it watches has changed.
+  on NextNews(watch: Int, limit: Int) Result[Bool, String], do: delegate next_news(number, watch, limit)
 
   on Leave(), do: stop
   on Down(_, _), do: stop

@@ -257,12 +257,42 @@ pub fn fit_row(names: &[String], mut row: Vec<Data<'static>>, t: usize) -> Resul
         _ => false,
     };
     let d = match &ty(t).form {
-        Form::Shapes { name, .. } if name.is_empty() => Data::List(row),
+        Form::Shapes { name, .. } if name.is_empty() => Data::List(match parts_of_row(names) {
+            Some(parts) => together(names, &parts, row),
+            None => row,
+        }),
         _ if has_names => Data::Map(names.iter().map(|n| n.clone().into()).zip(row).collect()),
         _ if row.len() == 1 => row.pop().unwrap(),
         _ => return Err(format!("this has {} columns, which do not fit in one value. Read them into a struct or a tuple", row.len())),
     };
     fit(&d, t, SQLITE)
+}
+
+/// Where columns say with their names to which part of a tuple they belong, as `0.id`, `0.name` and
+/// `1?.id` do: how many columns each part has, and whether it is missing if all of them are NULL.
+fn parts_of_row(names: &[String]) -> Option<Vec<(usize, bool)>> {
+    let mut parts: Vec<(usize, bool)> = vec![];
+    if !names.iter().any(|n| n.contains('.')) { return None }
+    for name in names {
+        let part = name.split_once('.').map_or(name.as_str(), |n| n.0);
+        let number = part.strip_suffix('?').unwrap_or(part);
+        let i = if number.bytes().all(|b| b.is_ascii_digit()) { number.parse::<usize>().ok()? } else { return None };
+        if i == parts.len() { parts.push((0, part.len() > number.len())) }
+        if i + 1 != parts.len() { return None }
+        parts[i].0 += 1;
+    }
+    Some(parts)
+}
+
+/// The columns of a row as the parts of a tuple: those with a name after the dot are the fields of one.
+fn together(names: &[String], parts: &[(usize, bool)], row: Vec<Data<'static>>) -> Vec<Data<'static>> {
+    let mut all = names.iter().zip(row);
+    parts.iter().map(|(count, can_miss)| {
+        let mut own: Vec<_> = all.by_ref().take(*count).collect();
+        if *can_miss && own.iter().all(|c| matches!(c.1, Data::Null)) { return Data::Null }
+        if own.len() == 1 && !own[0].0.contains('.') { return own.remove(0).1 }
+        Data::Map(own.into_iter().map(|(n, d)| (n.split_once('.').map_or(n.as_str(), |n| n.1).to_string().into(), d)).collect())
+    }).collect()
 }
 
 fn unfit<T>(why: String) -> Result<T, Unfit> {

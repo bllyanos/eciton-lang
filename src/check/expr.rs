@@ -77,6 +77,7 @@ impl Checker<'_> {
             },
             Syntax::Field(object, name) => {
                 if let Some(m) = self.space(object) { return self.named(Some(m), name, loc, want) }
+                if let Some(e) = self.field_itself(object, name, loc) { return e }
                 let object = self.known(object);
                 self.field_of(object, name, loc)
             }
@@ -467,6 +468,44 @@ impl Checker<'_> {
             _ => return self.report(loc, format!("{t} has no field `{name}`")),
         };
         Expr { loc, ty, kind: Kind::Field(Box::new(object), name) }
+    }
+
+    /// `User.age`: a field on its own, without a value that has it. None if this is no type.
+    fn field_itself(&mut self, object: N, name: Str, loc: Loc) -> Option<Expr> {
+        let (m, of) = match object.kind {
+            Syntax::Name(of) if syntax::is_upper(of) && self.b.find(of).is_none() && self.of_actor(of).is_none() => (None, of),
+            Syntax::Field(module, of) if syntax::is_upper(of) => (Some(self.space(module)?), of),
+            _ => return None,
+        };
+        // A constant can be written like a type.
+        if m.unwrap_or(self.m).globals.borrow().contains_key(of) { return None }
+        let is_type = |m: &Ref<Module>| type_named(of)(*m).is_some();
+        if !m.map_or_else(|| self.b.f.type_params.iter().any(|p| p.name == of) || self.modules.iter().any(is_type), |m| is_type(&m)) { return None }
+        if m.is_none() && self.b.f.type_params.iter().any(|p| p.name == of) {
+            return Some(self.report(loc, format!("`{of}` can be any type, so nobody knows whether it has a field `{name}`. `reflection.fields` lists those that it has")));
+        }
+        let found = match m { Some(m) => self.inside(m, of, type_named(of), object.loc), None => self.reach(of, type_named(of), object.loc) };
+        let Ok(found) = found else { return Some(self.nothing(loc)) };
+        // What its parameters are shows where the field is used.
+        let t = found.map_or(invalid(), |found| {
+            let count = match &found { Ok(def) => def.params.len(), Err(alias) => alias.node.params.len() };
+            let args = (0..count).map(|_| self.fresh()).collect();
+            self.declared_type(found, of, args, object.loc).now()
+        });
+        if t.is(Head::Invalid) { return Some(self.nothing(loc)) }
+        let Some(def) = t.def().filter(|d| d.is_struct()) else {
+            return Some(self.report(loc, format!("`{of}` is no struct, so there is no field `{of}.{name}`")));
+        };
+        if is_here(name) { self.offer_members(t) }
+        let shape = def.shapes.all()[0];
+        let Some(i) = shape.field(name) else { return Some(self.report(loc, format!("{} has no field `{name}`", def.name))) };
+        let ty = shape.fields[i].ty.fill(&def.params, &t.now().args);
+        self.mark(loc, name, Thing::Field(shape.fields[i], shape, ty));
+        // What is compared with it is the value, if there is one.
+        let value = if ty.is(Head::Option) { ty.now().args[0] } else { ty };
+        let kind = self.library("reflection")?.types.borrow()["FieldOf"];
+        let args = vec![Expr { loc, ty: super::of(Head::Type, vec![t]), kind: Kind::Nothing }, Expr { loc, ty: basic(Head::Text), kind: Kind::Text(name) }];
+        Some(Expr { loc, ty: super::of(Head::Def(kind), vec![t, value]), kind: Kind::Builtin("reflection_field", args) })
     }
 
     fn with(&mut self, object: N, changes: &'static [syntax::Arg], loc: Loc) -> Expr {

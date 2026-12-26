@@ -36,6 +36,9 @@ end
 - **Rows become types.** A struct takes the columns by name, a tuple by their order, and where there is
   one column a row is that value. An `Option` takes NULL. `@sqlite.Name("created_at")` gives a field
   another name in tables.
+- **Structs in a tuple** are for two tables at once: `select u.id as "0.id", p.id as "1?.id", p.title as "1?.title" from ...`
+  is a `(User, Option[Post])`. The number says to which part a column belongs, and with a `?` the part
+  is `None` if all of its columns are NULL.
 - **A database is an actor**, which only hands the work on. Any actor can use its address, and a slow
   statement holds up nobody else. It closes when the actor that opened it ends.
 - **One connection writes, and up to four read at the same time.** What one actor sends is done in its
@@ -104,6 +107,50 @@ end
   and jobs can be a part of it too.
 - **A value is JSON.** A type can get another field later if that has a default value or is an Option.
 
+### Watching
+
+`kv.watch` tells an actor what changes, in the whole store, below the first parts of a key, or at one key:
+
+```swarm
+server Page(visits: Store[String, Int]) do
+  state watch: Result[Address[Watch], String] = follow(visits, self)
+
+  on Changed(visit: Change[String, Int]), do: io.print(visit.key, visit.value)
+  on IsWatching Bool, do: results.is_ok(watch)
+end
+
+fn follow(visits: Store[String, Int], page: Address[Page]) Result[Address[Watch], String] do
+  kv.watch(visits, "/home", visit -> page |> cast Changed(visit))
+end
+
+fn work() Result[Void, String] do
+  db = sqlite.open(":memory:")?
+  visits: Store[String, Int] = kv.store(db, "visits")?
+  page = spawn Page(visits)
+  io.print(call IsWatching on page)      # => true
+  kv.put(visits, "/home", 1)?
+  time.sleep(1000)                       # => /home Some(1)
+  Ok()
+end
+
+fn main() do
+  match work() do
+    Ok() -> io.print("done")             # => done
+    Err(why) -> io.print(why)
+  end
+end
+```
+
+- **`None` as the value** means that there is none any more, because it was removed or its time is over. The
+  latter is told right when it happens.
+- **A transaction** is told when it counts, and never if it is taken back.
+- **Whoever is slow** misses values in between, and never the last one: a key that changed several times is
+  told once, with what it has by then. So nothing piles up, and it is no list of all that happened.
+- **It hears what this program does with the same open database**, also with SQL of its own. What another program
+  does with the file, or another `sqlite.open`, nobody hears here.
+- What was there before is not told, so read it after `kv.watch` has begun.
+- It ends with the actor that called it, or with `cast Close on` what it gives.
+
 `tables` is for values in memory, which are gone when the program ends. This one is for the disk.
 
 ## Jobs
@@ -141,6 +188,22 @@ end
 - **A job and its data go together**: `jobs.add(jobs.within(emails, tx), ...)` in a transaction only
   counts if the rest does.
 - `jobs.repeat` does something again and again, like a report every day.
+
+### On several machines
+
+A SQLite file belongs to one machine. With the package `pg`, the same jobs stand in a Postgres that several
+machines share, and nothing else changes:
+
+```
+db = pg.connect("postgres://app:secret@localhost/shop")?
+emails: Queue[Email] = jobs.queue(db, "emails")?
+```
+
+- **Each job goes to one worker**, on whatever machine it runs. If that one is gone in the middle of a job,
+  another worker takes it half a minute later.
+- **What `jobs.repeat` adds is there once**, however many machines say so, and each time only one does it.
+- The clock of the database counts, so those of the machines need not agree.
+- A worker looks for jobs four times a second, so one that is added starts within about 250 ms.
 
 ## Passwords and secrets
 

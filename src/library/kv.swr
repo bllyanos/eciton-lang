@@ -18,11 +18,15 @@
 # field later, the old values can still be read, as long as that field has a default value or is
 # an Option.
 
+import actors
 import json
 import lists
+import log
+import math
 import options
 import results
 import sqlite
+import tasks
 import time
 
 ## All values of one kind, each as a `V` under a `K`.
@@ -31,6 +35,13 @@ pub struct Store[K, V] do
   name: String
 end
 
+## Something that `watch` tells: the value that a key has now, or `None` if there is none any more.
+pub struct Change[K, V] do
+  key: K
+  value: Option[V]
+end
+
+extern fn opener() Address
 extern fn write_key[K](key: K) Bytes
 extern fn read_key[K](key: Bytes) Result[K, String]
 
@@ -131,6 +142,202 @@ pub fn page[K, V](store: Store[K, V], after: Option[K], limit: Int) Result[List[
     # Nothing has a place between a key and the same with a 0 behind it.
     Some(key) -> rows(store, write_key(key) + b"\0", b"\xff", limit)
     None -> rows(store, b"", b"\xff", limit)
+  end
+end
+
+# ---- watching
+
+# Those who watch, and which keys changed for whom. They belong to the open database and not to its file,
+# so other programs do not have them. Whatever a transaction does here is taken back along with it.
+WATCHING = """
+  create temp table if not exists _kv_watches (id integer primary key autoincrement, store text not null, start blob not null, stop blob not null);
+  create index if not exists temp._kv_watches_by on _kv_watches (store, start);
+  create temp table if not exists _kv_news (number integer primary key autoincrement, watch integer not null, key blob not null, unique (watch, key));
+  create temp trigger if not exists _kv_added after insert on main._kv begin
+    insert or replace into _kv_news (watch, key) select id, new.key from _kv_watches where store = new.store and start <= new.key and stop > new.key;
+  end;
+  create temp trigger if not exists _kv_changed after update on main._kv begin
+    insert or replace into _kv_news (watch, key) select id, new.key from _kv_watches where store = new.store and start <= new.key and stop > new.key;
+  end;
+  create temp trigger if not exists _kv_removed after delete on main._kv begin
+    insert or replace into _kv_news (watch, key) select id, old.key from _kv_watches where store = old.store and start <= old.key and stop > old.key;
+  end
+  """
+
+# So many changes are read at once, and so long it waits for one before it looks again.
+AT_ONCE = 100
+PATIENCE = 60_000
+
+## Tells every change in a store from now on, until the actor that called this ends, or somebody sends
+## `Close` to what this gives. `tell` mostly sends a message, which has the type that the actor likes:
+##
+## ```swarm
+## #| import io
+## #| import kv
+## #| struct Cart do
+## #|   items: List[String]
+## #| end
+## server Page(carts: Store[String, Cart]) do
+##   state watch: Result[Address[Watch], String] = follow(carts, self)
+##
+##   on Changed(cart: Change[String, Cart]) do
+##     io.print(cart.key, "is now", cart.value)
+##   end
+##
+##   on IsWatching Bool, do: results.is_ok(watch)
+## end
+##
+## fn follow(carts: Store[String, Cart], page: Address[Page]) Result[Address[Watch], String] do
+##   kv.watch(carts, cart -> page |> cast Changed(cart))
+## end
+## ```
+##
+## - It hears what this program does with the same open database, also with SQL of its own. What
+##   another program does with the file, nobody hears here.
+## - What happens in a transaction is told when that counts, and never if it is taken back.
+## - Each key is told with the value that it has by then. Whoever is slow gets a key that changed several times
+##   only once, with the last value, so nothing piles up. The order is that of the last changes.
+## - A value whose time is over is told as `None` right then.
+pub fn watch[K, V](store: Store[K, V], tell: fn(Change[K, V])) Result[Address[Watch], String] do
+  begin_watch(store, b"", tell)
+end
+
+## The same for one key, or for all that begin with these parts:
+## `kv.watch(carts, "ada", tell)` for keys like `("ada", 1)`.
+pub fn watch[K, V, P](store: Store[K, V], prefix: P, tell: fn(Change[K, V])) Result[Address[Watch], String] do
+  begin_watch(store, write_key(prefix), tell)
+end
+
+## What `watch` gives.
+pub server Watch(db: Address[Database], owner: Address, run: fn()) do
+  on Start do
+    monitor owner
+    monitor db
+    # It ends along with this server.
+    _ = tasks.async(() -> work(self, db, run))
+  end
+
+  ## Tells nothing any more.
+  on Close(), do: stop
+
+  on Broke(why: String), do: panic("whoever watches a store crashed: #{why}")
+  on Down(_, _), do: stop
+end
+
+struct Watched do
+  id: Int
+  name: String
+  start: Bytes
+  until: Bytes
+end
+
+fn begin_watch[K, V](store: Store[K, V], start: Bytes, tell: fn(Change[K, V])) Result[Address[Watch], String] do
+  # From here on the database looks for news, unless it is a transaction.
+  call NextNews(0, 0) on store.db?
+  call Run(WATCHING) on store.db?
+  end_of_it = start + b"\xff"
+  id: Option[Int] = call First("insert into _kv_watches (store, start, stop) values (?, ?, ?) returning id", (store.name, start, end_of_it)) on store.db?
+  watched = Watched(id: options.unwrap(id), name: store.name, start:, until: end_of_it)
+  watch = spawn Watch(store.db, opener(), () -> follow(store, watched, tell, next_end(store.db, watched)))
+  spawn Cleaner(watch, store.db, watched.id)
+  Ok(watch)
+end
+
+fn work(watch: Address[Watch], db: Address[Database], run: fn()) do
+  match tasks.await(tasks.async(run), time.infinity) do
+    Ok(_) -> cast Close on watch
+    Err(why) -> if actors.alive(db) do cast Broke(why) on watch else cast Close on watch end
+  end
+end
+
+# However a watch ends, nobody collects changes for it any more.
+server Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
+  on Start, do: monitor watch
+
+  on Down(_, _) do
+    db |> cast Run("delete from _kv_watches where id = ?", id) |> cast Run("delete from _kv_news where watch = ?", id)
+    stop
+  end
+end
+
+# Tells what is new, and then waits for more. `ends` is when the next value may be over.
+fn follow[K, V](store: Store[K, V], watched: Watched, tell: fn(Change[K, V]), ends: Option[Int]) do
+  if options.unwrap_or(ends, time.now() + 1) <= time.now() do
+    # Taking it away is a change too, so there is one way for all of them.
+    call Run("delete from _kv where store = ? and key >= ? and key < ? and expires <= ?", (watched.name, watched.start, watched.until, time.now())) on store.db within time.infinity |> look_at(watched)
+    follow(store, watched, tell, next_end(store.db, watched))
+  else
+    news = next_changes(store.db, watched)
+    for row in news do
+      tell_one(store, row, tell)
+    end
+    ends = lists.reduce(news, ends, (ends, row) -> earlier(ends, row.expires))
+    if not lists.is_empty(news) do
+      follow(store, watched, tell, ends)
+    else
+      wait = math.min(math.max(options.unwrap_or(ends, time.now() + PATIENCE) - time.now(), 0), PATIENCE)
+      match call NextNews(watched.id, wait) on store.db within time.infinity do
+        Ok(_) -> follow(store, watched, tell, ends)
+        # The database is closed.
+        Err(_) -> None
+      end
+    end
+  end
+end
+
+struct News do
+  number: Int
+  key: Bytes
+  value: Option[String]
+  expires: Option[Int]
+end
+
+fn next_changes(db: Address[Database], watched: Watched) List[News] do
+  found: Result[List[News], String] = call Query("""
+    delete from _kv_news where number in (select number from _kv_news where watch = ? order by number limit #{AT_ONCE})
+    returning number, key,
+      (select value from _kv where store = ? and _kv.key = _kv_news.key and #{NOW}) as value,
+      (select expires from _kv where store = ? and _kv.key = _kv_news.key) as expires
+    """, (watched.id, watched.name, time.now(), watched.name)) on db within time.infinity
+  look_at(found, watched) |> options.unwrap_or([]) |> lists.sort_by(row -> row.number)
+end
+
+fn tell_one[K, V](store: Store[K, V], row: News, tell: fn(Change[K, V])) do
+  key: Result[K, String] = read_key(row.key)
+  value = value_in(store, row.value)
+  match (key, value) do
+    (Ok(key), Ok(value)) -> tell(Change(key:, value:))
+    (Err(why), _) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
+    (_, Err(why)) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
+  end
+end
+
+fn value_in[K, V](store: Store[K, V], text: Option[String]) Result[Option[V], String] do
+  match text do
+    Some(text) -> Ok(Some(value_of(store, text)?))
+    None -> Ok(None)
+  end
+end
+
+fn next_end(db: Address[Database], watched: Watched) Option[Int] do
+  found: Result[Option[Int], String] = call First("select expires from _kv where expires is not null and store = ? and key >= ? and key < ? order by expires limit 1", (watched.name, watched.start, watched.until)) on db within time.infinity
+  look_at(found, watched) |> options.unwrap_or(None)
+end
+
+fn earlier(a: Option[Int], b: Option[Int]) Option[Int]
+fn earlier(None, b), do: b
+fn earlier(a, None), do: a
+fn earlier(Some(a), Some(b)), do: Some(math.min(a, b))
+
+fn look_at[A](done: Result[A, String], watched: Watched) Option[A] do
+  match done do
+    Ok(found) -> Some(found)
+    Err(why) -> do
+      log.error("cannot look for changes", {"store": watched.name, "reason": why})
+      # Whatever is wrong, it is not over at once.
+      time.sleep(1000)
+      None
+    end
   end
 end
 

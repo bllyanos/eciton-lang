@@ -1,0 +1,142 @@
+# Changes in a store of `kv`, as messages to an actor.
+
+import actors
+import io
+import kv
+import lists
+import options
+import sqlite
+import time
+
+server Listener do
+  state heard: List[(String, Option[Int])] = []
+
+  on Changed(change: Change[(String, Int), Int]) do
+    who, number = change.key
+    next with (heard: heard + [("#{who} #{number}", change.value)])
+  end
+
+  # Is busy with something else until the door opens.
+  on Wait(door: Address[Door]), do: call Enter on door within time.infinity
+
+  on Heard() List[(String, Option[Int])], do: heard
+end
+
+server Door do
+  state waiting: List[Caller[Void]] = []
+
+  on Enter from caller, do: next with (waiting: [caller])
+  on Open Bool, do: lists.any(waiting, actors.reply)
+end
+
+# What a listener heard, once it ends with this.
+fn heard(listener: Address[Listener], last: (String, Option[Int])) List[(String, Option[Int])], do: heard(listener, last, 3000)
+
+fn heard(listener: Address[Listener], last: (String, Option[Int]), tries: Int) List[(String, Option[Int])] do
+  found = call Heard on listener within 20_000
+  if lists.last(found) == Some(last) or tries == 0 do
+    return found
+  end
+  time.sleep(10)
+  heard(listener, last, tries - 1)
+end
+
+fn main() do
+  match work() do
+    Ok() -> io.print("done")
+    Err(why) -> io.print("problem:", why)
+  end
+end
+
+fn work() Result[Void, String] do
+  db = sqlite.open(":memory:")?
+  points: Store[(String, Int), Int] = kv.store(db, "points")?
+  others: Store[(String, Int), Int] = kv.store(db, "others")?
+  kv.put(points, ("ada", 1), 1)?
+
+  all = spawn Listener()
+  ada = spawn Listener()
+  one = spawn Listener()
+  kv.watch(points, change -> all |> cast Changed(change))?
+  watch = kv.watch(points, "ada", change -> ada |> cast Changed(change))?
+  kv.watch(points, ("ada", 2), change -> one |> cast Changed(change))?
+
+  # What was there before is no change, and other stores and keys are none either.
+  kv.put(others, ("ada", 1), 5)?
+  kv.put(points, ("ada", 2), 10)?
+  kv.put(points, ("adam", 2), 20)?
+  io.print(heard(ada, ("ada 2", Some(10))), heard(one, ("ada 2", Some(10))))
+  io.print(heard(all, ("adam 2", Some(20))))
+
+  # A transaction counts as a whole, and one that is taken back is no news.
+  gone: Result[Void, String] = sqlite.transaction(db, tx -> do
+    kv.put(kv.within(points, tx), ("ada", 3), 1)?
+    kv.remove(kv.within(points, tx), ("ada", 2))?
+    Err("changed my mind")
+  end)
+  sqlite.transaction(db, tx -> do
+    here = kv.within(points, tx)
+    kv.update(here, ("ada", 2), n -> options.unwrap_or(n, 0) + 1)?
+    kv.update(here, ("ada", 2), n -> options.unwrap_or(n, 0) + 1)?
+    inner: Result[Void, String] = sqlite.transaction(tx, inner -> do
+      kv.put(kv.within(points, inner), ("ada", 4), 4)?
+      Err("not this one")
+    end)
+    io.print(inner)
+    kv.remove(here, ("ada", 1))
+  end)?
+  io.print(gone, heard(ada, ("ada 1", None)))
+  io.print(heard(one, ("ada 2", Some(12))))
+  # SQL of the program's own is seen too.
+  call Run("delete from _kv where store = 'points'") on db?
+  io.print(heard(one, ("ada 2", None)))
+
+  # When its time is over, a value is gone.
+  kv.put_for(points, ("ada", 5), 5, 2000)?
+  io.print(heard(ada, ("ada 5", None)) |> lists.drop(4))
+
+  # Whoever is slow hears only the last value of what changed several times.
+  door = spawn Door()
+  cast Wait(door) on ada
+  for n in 1..2000 do
+    kv.put(points, ("ada", n % 50), n)?
+  end
+  kv.put(points, ("ada", 99), 99)?
+  open(door)
+  slow = heard(ada, ("ada 99", Some(99))) |> lists.drop(6)
+  io.print(lists.length(slow) < 1000, lists.contains(slow, ("ada 0", Some(2000))), lists.contains(slow, ("ada 1", Some(1951))))
+
+  # Nothing comes after the end, and nothing is kept for it.
+  cast Close on watch
+  io.print(watches(db, 2, 1000))
+  kv.put(points, ("ada", 100), 1)?
+  io.print(heard(all, ("ada 100", Some(1))) |> lists.last, call Heard on ada |> lists.last)
+  io.print(number(db, "select count(*) from _kv_news where watch = 2"))
+
+  inside: Result[Void, String] = sqlite.transaction(db, tx -> do
+    kv.watch(kv.within(points, tx), change -> ada |> cast Changed(change))?
+    Ok()
+  end)
+  io.print(inside)
+  Ok()
+end
+
+fn number(db: Address[Database], sql: String) Result[Option[Int], String], do: call First(sql) on db
+
+# How many watches there are, once these are so many.
+fn watches(db: Address[Database], wanted: Int, tries: Int) Result[Option[Int], String] do
+  found = number(db, "select count(*) from _kv_watches")
+  if found == Ok(Some(wanted)) or tries == 0 do
+    return found
+  end
+  time.sleep(10)
+  watches(db, wanted, tries - 1)
+end
+
+# Somebody has to stand there first.
+fn open(door: Address[Door]) do
+  if not call Open on door do
+    time.sleep(10)
+    open(door)
+  end
+end

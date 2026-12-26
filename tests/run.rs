@@ -48,6 +48,7 @@ programs! {
     clib "programs/clib.swr" 0
     packed "programs/packed.swr" 1
     kv "programs/kv.swr" 0
+    watch "programs/watch.swr" 0
     jobs "programs/jobs.swr" 0
     control_flow "programs/control_flow.swr" 0
     user_service "programs/user_service.swr" 0
@@ -98,6 +99,7 @@ programs! {
     own_rules "programs/own_rules.swr" 0
     forms "programs/forms.swr" 0
     reflection "programs/reflection.swr" 0
+    fields "programs/fields.swr" 0
     args "programs/args.swr" 0
     open_files "programs/open_files.swr" 0
     delegate "programs/delegate.swr" 1

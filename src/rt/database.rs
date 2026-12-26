@@ -66,12 +66,22 @@ struct Desk {
     leases: Vec<Lease>,
     /// Those whose actor is gone.
     abandoned: Vec<i64>,
+    /// Those of `kv.watch` who wait for something that they watch to change.
+    watchers: Vec<Watcher>,
+    /// What changed since its watcher waited the last time. `None` as long as nobody watches.
+    news: Option<Vec<i64>>,
     readers: usize,
     idle: usize,
     most: usize,
     is_closed: bool,
     /// The program ends, so nobody waits for anything.
     is_over: bool,
+}
+
+struct Watcher {
+    number: i64,
+    watch: i64,
+    give: Box<dyn FnOnce(Failing<bool>) + Send>,
 }
 
 struct Lease {
@@ -228,7 +238,7 @@ pub fn line_up(number: i64) -> i64 {
 }
 
 fn ask(number: i64, what: What, sql: &str, given: Failing<Given>) -> Failing<Answer> {
-    let Some(turn) = TURNS.lock().unwrap().get_or_insert_default().remove(&number) else { return Err("this database is closed".into()) };
+    let Some(turn) = TURNS.lock().unwrap().get_or_insert_default().remove(&number) else { return Err(CLOSED.into()) };
     let pool = turn.door.pool.clone();
     let given = given.inspect_err(|_| pool.clone().is_done(number, &turn))?;
     let (until, sql) = (turn.until, sql.to_string());
@@ -259,6 +269,34 @@ pub fn begin(turn: i64) -> Failing<i64> {
 
 pub fn end(turn: i64, keeps: bool) -> Failing<()> {
     count(ask(turn, What::End(keeps), "", Ok(Given::None))).map(|_| ())
+}
+
+/// Waits until there is news for a watch of `kv`, at most so many milliseconds, and says whether there
+/// is. From the first time on the database looks for news, whatever the watch.
+pub fn next_news(number: i64, watch: i64, limit: i64) -> Failing<bool> {
+    let door = DOORS.lock().unwrap().get_or_insert_default().get(&number).cloned().ok_or(CLOSED)?;
+    if door.lease.is_some() { return Err("a transaction cannot be watched, as nobody else sees what happens in there. Watch the store outside of it".into()) }
+    let (pool, own, number) = (door.pool.clone(), door.pool, new_number());
+    let until = Instant::now() + Duration::from_millis(limit.max(0) as u64);
+    let found = actors::handed_in_until("a change in a database", Some(until), move |give| {
+        let mut desk = pool.desk();
+        if desk.is_closed || desk.is_over {
+            drop(desk);
+            return give(Err(CLOSED.into()));
+        }
+        let news = desk.news.get_or_insert_default();
+        let is_there = news.contains(&watch);
+        news.retain(|w| *w != watch);
+        if !is_there { return desk.watchers.push(Watcher { number, watch, give }) }
+        drop(desk);
+        give(Ok(true));
+    }, || {
+        let mut desk = own.desk();
+        let before = desk.watchers.len();
+        desk.watchers.retain(|w| w.number != number);
+        desk.watchers.len() < before
+    });
+    found.unwrap_or(Ok(false))
 }
 
 fn count(a: Failing<Answer>) -> Failing<i64> {
@@ -403,6 +441,7 @@ impl Pool {
 
     /// What the thread of the connection does that writes.
     fn write(self: Arc<Pool>, conn: Connection) {
+        let mut changes = 0;
         loop {
             let mut desk = self.desk();
             let order = loop {
@@ -411,6 +450,9 @@ impl Pool {
                         desk.leases.truncate(i);
                         undo(&conn, i);
                     }
+                }
+                if desk.is_closed || desk.is_over {
+                    for w in std::mem::take(&mut desk.watchers) { (w.give)(Err(CLOSED.into())) }
                 }
                 // Whoever closes the file last cleans up behind all of them.
                 let is_empty = desk.is_closed && desk.lines.is_empty() && desk.leases.is_empty();
@@ -426,8 +468,27 @@ impl Pool {
             drop(desk);
             let mut order = order;
             let made = if has_ended { Err(ENDED.into()) } else { self.work(&conn, &mut order) };
+            // What a transaction changes is only news when it counts.
+            if conn.is_autocommit() && conn.total_changes() != changes {
+                changes = conn.total_changes();
+                self.tell_watchers(&conn);
+            }
             self.answer(order, made);
         }
+    }
+
+    /// Wakes those whose watch has news, which triggers of `kv` write into a table.
+    fn tell_watchers(&self, conn: &Connection) {
+        if self.desk().news.is_none() { return }
+        let find = || conn.prepare_cached("select distinct watch from temp._kv_news")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>();
+        let mut news = find().unwrap_or_default();
+        let mut desk = self.desk();
+        let (told, waiting) = std::mem::take(&mut desk.watchers).into_iter().partition(|w| news.contains(&w.watch));
+        desk.watchers = waiting;
+        news.retain(|n| told.iter().all(|w: &Watcher| w.watch != *n));
+        desk.news = Some(news);
+        drop(desk);
+        for w in told { (w.give)(Ok(true)) }
     }
 
     fn work(self: &Arc<Pool>, conn: &Connection, order: &mut Order) -> Failing<Answer> {
@@ -474,6 +535,7 @@ impl Pool {
     }
 }
 
+const CLOSED: &str = "this database is closed";
 const ENDED: &str = "this transaction has already ended";
 
 /// Takes back what a transaction did, and those in it. So many stand around it.

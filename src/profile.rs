@@ -116,7 +116,8 @@ pub fn watch_me() {
         let mut event: libc::sigevent = std::mem::zeroed();
         event.sigev_notify = libc::SIGEV_THREAD_ID;
         event.sigev_signo = libc::SIGPROF;
-        event.sigev_notify_thread_id = libc::gettid();
+        // `gettid` of libc is younger than some systems that swarm runs on.
+        event.sigev_notify_thread_id = libc::syscall(libc::SYS_gettid) as libc::pid_t;
         let mut timer: libc::timer_t = std::mem::zeroed();
         let every = libc::timespec { tv_sec: 0, tv_nsec: EVERY.as_nanos() as _ };
         let ok = libc::timer_create(libc::CLOCK_THREAD_CPUTIME_ID, &mut event, &mut timer) == 0

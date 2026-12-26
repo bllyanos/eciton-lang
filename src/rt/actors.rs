@@ -134,13 +134,20 @@ enum Pause {
     End { reason: String, failed: bool, place: String },
 }
 
-type Standing = Coroutine<(), Pause, (), Own>;
+type Routine = Coroutine<(), Pause, (), Own>;
+
+struct Standing {
+    routine: Routine,
+    top: usize, // where its small stack begins
+}
 
 enum Life {
     /// Nothing is on its stack, so it has none: it did not start yet, or it is a server
     /// without a message.
     Rests,
     Stands(Standing),
+    /// The same, but what was on its stack is in here, and that is empty.
+    Packed(Standing, Box<[u8]>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -304,6 +311,7 @@ struct Actor {
     life: Option<Life>, // not while it runs
     lives: u64,
     is_ready: bool, // it is in the queue
+    is_drowsy: bool, // it slept when `Sweep` came by, and did not wake up since
     dormant: bool,  // it only starts again along with its supervisor
     // What it waits for, or is about to.
     waits: Option<Wait>,
@@ -3536,6 +3544,7 @@ fn work(number: usize) {
         if ANY_FORSAKEN.load(Ordering::Relaxed) { shared(tell_the_forsaken) }
         let now = Instant::now();
         let ns = time_of(now);
+        sweep(ns);
         if let Some((began, sort)) = began.take() {
             let usual = d.usual.load(Ordering::Relaxed);
             let took = ns.saturating_sub(began + WAITED.replace(0));
@@ -3550,7 +3559,7 @@ fn work(number: usize) {
             loop {
                 let id = d.pop()?;
                 let Some(mut a) = grip(id) else { continue };
-                a.is_ready = false;
+                (a.is_ready, a.is_drowsy) = (false, false);
                 let Some(life) = a.life.take() else { continue };
                 d.is_running.store(true, Ordering::Release);
                 return Some((id, &raw mut *a.mine, life)); // and it stays there until it ends
@@ -3605,7 +3614,7 @@ fn work(number: usize) {
                 d.is_running.store(false, Ordering::Release);
                 let whole = unsafe { (*mine).whole };
                 let mut a = Grip::new(whole, unsafe { &raw const (*whole).grip });
-                a.life = Some(life);
+                a.life = Some(if SCATTERS { life.packed() } else { life });
                 if let Pause::Turn = out { return queue_up(id, &mut a) }
                 a.asleep = true;
                 if a.woken { wake_it(id, &mut a); }
@@ -3666,7 +3675,7 @@ fn rest(number: usize, d: &'static Desk) {
     WATCHED.store(true, Ordering::SeqCst);
     let (is_quiet, look) = w.is_quiet();
     let next = (due != u64::MAX).then(|| Duration::from_nanos(due - now));
-    let next = next.into_iter().chain(look).chain((runs || !is_empty).then_some(GLANCE)).min();
+    let next = next.into_iter().chain(look).chain(next_sweep(now)).chain((runs || !is_empty).then_some(GLANCE)).min();
     WATCHED_UNTIL.store(next.map_or(u64::MAX, |t| now + t.as_nanos() as u64), Ordering::SeqCst);
     drop(held);
     if is_quiet { give_back() }
@@ -3703,19 +3712,20 @@ impl Stacks {
         self.ready.pop().unwrap_or_else(|| {
             let stack = self.empty.pop().unwrap_or_else(|| Own::new(&SMALL));
             let limit = stack.limit();
-            Coroutine::with_stack(stack, move |yielder: &Yielder<(), Pause>, ()| live(yielder, limit))
+            let top = stack.top();
+            Standing { routine: Coroutine::with_stack(stack, move |yielder: &Yielder<(), Pause>, ()| live(yielder, limit)), top }
         })
     }
 
     fn give_back(&mut self, mut stack: Standing) {
-        if self.ready.len() < AT_HAND { self.ready.push(stack) } else { unsafe { stack.force_reset() } }
+        if self.ready.len() < AT_HAND { self.ready.push(stack) } else { unsafe { stack.routine.force_reset() } }
     }
 
     /// Takes the stack of an actor that ended. What stands on it is not needed again.
     fn keep(&mut self, life: Life) -> Life {
-        if let Life::Stands(mut stack) = life {
-            unsafe { stack.force_reset() }
-            if self.empty.len() < AT_HAND { self.empty.push(stack.into_stack()) }
+        if let Some(mut stack) = life.stack() {
+            unsafe { stack.routine.force_reset() }
+            if self.empty.len() < AT_HAND { self.empty.push(stack.routine.into_stack()) }
         }
         Life::Rests
     }
@@ -3723,22 +3733,122 @@ impl Stacks {
 
 impl Drop for Stacks {
     fn drop(&mut self) {
-        for s in &mut self.ready { unsafe { s.force_reset() } }
+        for s in &mut self.ready { unsafe { s.routine.force_reset() } }
     }
+}
+
+impl Life {
+    /// As it is, so a packed one has nothing on it.
+    fn stack(self) -> Option<Standing> {
+        match self { Life::Rests => None, Life::Stands(stack) | Life::Packed(stack, _) => Some(stack) }
+    }
+
+    /// A stack takes 4 KB at least, and mostly some hundred bytes of it are used. Whoever sleeps for long only
+    /// keeps those. They go back to the same place, as they point at each other.
+    fn packed(self) -> Life {
+        let Life::Stands(stack) = self else { return self };
+        let Some(used) = stack::used(&stack.routine, stack.top) else { return Life::Stands(stack) };
+        let kept = unsafe { std::slice::from_raw_parts(used.start as *const u8, used.len()) }.into();
+        stack::empty(&used);
+        Life::Packed(stack, kept)
+    }
+
+    fn unpacked(self) -> Life {
+        let Life::Packed(stack, kept) = self else { return self };
+        let to = stack.top - kept.len();
+        unsafe { std::ptr::copy_nonoverlapping(kept.as_ptr(), to as *mut u8, kept.len()) };
+        Life::Stands(stack)
+    }
+}
+
+/// Goes through all actors, some at a time, and packs those that slept since it came by the last time.
+struct Sweep {
+    next: usize, // the actor it goes on with
+    begun: u64,
+    turns: u64, // and how many there were by then
+    has_found: bool,
+    pause: u64, // from one beginning to the next. It gets longer while there is nothing to find
+}
+
+static SWEEP: Mutex<Sweep> = Mutex::new(Sweep { next: 0, begun: 0, turns: 0, has_found: false, pause: SOON });
+/// When it goes on. Before that nobody needs the lock.
+static SWEEPS_AT: AtomicU64 = AtomicU64::new(0);
+const SOON: u64 = 1_000_000_000;
+const SELDOM: u64 = 32 * SOON;
+/// It takes a page of actors in this time, so it needs little of one thread.
+const STEP: u64 = 1_000_000;
+
+fn all_turns() -> u64 {
+    desks().iter().map(|d| d.own.turns.load(Ordering::Relaxed)).sum()
+}
+
+impl Sweep {
+    fn go_on(&mut self, now: u64) {
+        if self.next == 0 { (self.begun, self.turns, self.has_found) = (now, all_turns(), false) }
+        let table = &seen().actors;
+        let mut looks = 0;
+        // Where many are gone, there is nothing to see for long.
+        while looks < 100 {
+            looks += 1;
+            if self.next >= table.count.load(Ordering::Relaxed) {
+                self.next = 0;
+                self.pause = if self.has_found { SOON } else { (self.pause * 2).min(SELDOM) };
+                return SWEEPS_AT.store((self.begun + self.pause).max(now + STEP), Ordering::Relaxed);
+            }
+            let Some(block) = table.blocks.get(self.next / PAGE / PAGES).and_then(there) else {
+                self.next = (self.next / PAGE / PAGES + 1) * PAGE * PAGES;
+                continue;
+            };
+            let first = self.next / PAGE * PAGE;
+            self.next = first + PAGE;
+            if there(&block.pages[first / PAGE % PAGES]).is_none() { continue }
+            for id in first..first + PAGE {
+                let Some(mut a) = grip(id) else { continue };
+                if !a.asleep || !matches!(a.life, Some(Life::Stands(_))) { continue }
+                if std::mem::replace(&mut a.is_drowsy, true) {
+                    a.life = a.life.take().map(Life::packed);
+                    // Not if it cannot be packed, or this would never have an end.
+                    self.has_found |= matches!(a.life, Some(Life::Packed(..)));
+                } else {
+                    self.has_found = true;
+                }
+            }
+            break;
+        }
+        SWEEPS_AT.store(now + STEP, Ordering::Relaxed);
+    }
+}
+
+/// One step of that, if it is time.
+fn sweep(now: u64) {
+    if now < SWEEPS_AT.load(Ordering::Relaxed) { return }
+    // In this order: whoever is alone with the world may want the lock too.
+    shared(|| if let Ok(mut s) = SWEEP.try_lock() { s.go_on(now) });
+}
+
+/// When somebody without work has to get up for it. Not at all if nothing happened since it found nothing.
+fn next_sweep(now: u64) -> Option<Duration> {
+    let mut s = open(&SWEEP);
+    if s.next == 0 && s.pause > SOON {
+        if all_turns() - s.turns < QUIET { return None }
+        s.pause = SOON;
+        SWEEPS_AT.store(s.begun + SOON, Ordering::Relaxed);
+    }
+    Some(Duration::from_nanos(SWEEPS_AT.load(Ordering::Relaxed).saturating_sub(now)))
 }
 
 /// Lets an actor go on until it pauses.
 fn resume(mine: *mut Mine, life: Life, stacks: &mut Stacks) -> (Pause, Life) {
     let mut life = match life {
-        Life::Stands(life) => life,
         Life::Rests => stacks.take(),
+        life => life.unpacked().stack().unwrap(),
     };
     let heap = unsafe {
         (*mine).ctx.fuel = FUEL;
         &raw mut (*mine).heap
     };
     let before = (use_heap(heap), become_(mine));
-    let out = life.resume(());
+    let out = life.routine.resume(());
     use_heap(before.0);
     become_(before.1);
     match out {
@@ -3793,7 +3903,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
 
 /// Throws away a life, wherever it stands.
 fn cut_off(a: &mut Actor) {
-    if let Some(Life::Stands(mut life)) = a.life.take() { unsafe { life.force_reset() } }
+    if let Some(mut life) = a.life.take().and_then(Life::stack) { unsafe { life.routine.force_reset() } }
     for fd in a.mine.connections.take() {
         if !unsafe { WORLD }.is_null() { world().connections.remove(fd) }
         net::close(fd);
@@ -4053,7 +4163,7 @@ impl World {
         let a = actor(id).unwrap();
         if a.mine.is_done { return cut_off(a) }
         a.mine.ending = Some(Box::new((reason, failed)));
-        let Some(Life::Stands(mut life)) = a.life.take() else { return cut_off(a) };
+        let Some(mut life) = a.life.take().and_then(|l| l.unpacked().stack()) else { return cut_off(a) };
         let mine: *mut Mine = &mut *a.mine;
         // Whoever waits for something here is not waited for.
         for _ in 0..1000 {
@@ -4153,7 +4263,7 @@ impl Actor {
             next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), receipt: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
-            name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,
+            name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, is_drowsy: false, dormant: false, waits: None, asleep: false,
             woken: false, until: None, alarm: None, mailbox: VecDeque::new(), senders: Rare::default(), calls: 0, reply: None, errands: None, fetched: None,
             watchers: Rare::default(), links: Rare::default(), children: Rare::default(), recent: Rare::default(),
         });

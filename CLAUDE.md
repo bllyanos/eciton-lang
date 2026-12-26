@@ -105,6 +105,7 @@ Always use `--release`, for tests too.
 - `src/rt/tls.rs` has the certificates of servers and their renewal. The handshake is in `rt/actors.rs` (`shake_hands`, `Secret`).
 - HTTP/2: `Session` in `rt/http2.rs` turns bytes into requests and back, and knows no actors, with `rt/hpack.rs` for headers. `Http2Connection` in `http.swr` drives it with the `*_many` functions of `rt/actors.rs`. After every message `settle` sends what can go out and replies to those who wait. It never waits for the network.
 - An `extern fn` of the library has three parameters at most: the fourth place in `library.rs` is the type of the result.
+- The lock of `SWEEP` is taken inside of `shared`, never around it: whoever is alone with the world may want it too.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
 - The shapes of `Json` in `src/library/json.swr` have numbers in `rt/data.rs`: keep them in the same order.

@@ -109,6 +109,7 @@ It uses all cores.
 - [x] Looking up a name is part of every timeout, and the addresses of a host are tried 0.25 s apart (`src/rt/dial.rs`)
 - [x] TLS for `HttpServer` and `Listener` as `HttpsServer` and `TlsListener`, with certificates that change while the program runs
 - [x] HTTP/2 (RFC 9113) in the server, without a new crate: h2spec passes 147 of 147 over TLS, and 146 on a plain port, which also has to take HTTP/1.1
+- [x] Actors that sleep in the middle of a function only keep what is used of their stack: 2.8 KB instead of 5.5 KB, as much as in Erlang
 
 ## Next
 
@@ -123,7 +124,6 @@ To choose from:
 - [ ] The simulator of PL Studio wants every type and every shape of a project to have a name of its own
 - [ ] The spec does not know `yaml`, the tree of `json`, `tcp` and the HTTP server yet. They have to get into PL Studio
 
-- [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
 - [ ] `swarm build` for another system, and with files that are no code in it
 - [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
 
@@ -208,6 +208,7 @@ To choose from:
 - **A body that goes out is made like one of `http.stream`.** `Stream` is a protocol, with one server for responses and one for requests. The function can run twice, as a redirect may need the body again.
 - **A server takes all of its mailbox at once.** It needs the lock for that, and all who send want the same one. So up to 16 more can be on their way than `MAILBOX` says. A `call` finds room up to 1,024, as whoever calls waits anyway. Tried and given up: servers that stay at one thread (no difference), and threads that leave each other alone while many wait for a lock (good if actors only ask, but it halved those that also work).
 - **The system looks up names, in a thread that can be left behind.** A resolver of our own would not know `nsswitch.conf`.
+- **Only who sleeps for long gives its stack back.** `Sweep` goes through all actors, a page of them each millisecond, and packs those that slept since it came by the last time. It comes less often while it finds nothing, down to every 32 seconds, and not at all while nothing happens. What was on the stack goes back to the same addresses, so pointers in there stay right. With `--features scatter` every pause does it.
 
 ## Numbers
 
@@ -228,4 +229,4 @@ Memory for each actor, measured with 100,000 of them, page tables included:
 | --- | --- | --- |
 | Server that waits for work, state of one Int | 0.7 KB | 3.0 KB (`gen_server`) |
 | Server after some messages, with a struct and a list | about 2 KB | not measured |
-| Function that waits in the middle | 5.5 KB | 2.8 KB |
+| Function that waits in the middle | 5.5 KB, and 2.8 KB after a second or two | 2.8 KB |

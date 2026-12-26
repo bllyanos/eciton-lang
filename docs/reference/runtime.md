@@ -15,7 +15,7 @@
 | --- | --- |
 | a server that waits, with an `Int` as its state | 0.7 KB |
 | a server after some messages, with a struct and a list | about 2 KB |
-| a function that waits in the middle | 5.5 KB |
+| a function that waits in the middle | 5.5 KB, and 2.8 KB after a second or two |
 
 ## Taking turns
 

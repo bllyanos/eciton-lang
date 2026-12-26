@@ -26,6 +26,7 @@ to do about it stands under **Changed**.
 - The HTTP client sets the header `expect` by itself, so requests cannot.
 - A server that very many actors ask at once answers two to five times as many with 8 threads, as it takes all
   of its messages together. A `call` finds room in a mailbox up to 1,024 messages.
+- An actor that waits in the middle of a function takes 2.8 KB instead of 5.5 KB after a second or two.
 
 ### Fixed
 

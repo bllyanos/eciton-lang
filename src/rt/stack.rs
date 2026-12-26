@@ -6,6 +6,7 @@
 //! 4 KB for every 2 MB of addresses. Whoever goes deep goes on in a large one.
 
 use corosensei::stack::{Stack, StackPointer};
+use std::ops::Range;
 use std::sync::Mutex;
 
 pub struct Size {
@@ -46,6 +47,10 @@ impl Own {
         Own { at: spare.pop().unwrap(), size }
     }
 
+    pub fn top(&self) -> usize {
+        self.at + self.size.bytes
+    }
+
     /// Where compiled code has to stop.
     pub fn limit(&self) -> usize {
         self.at + self.size.reserve
@@ -56,6 +61,28 @@ impl Own {
         Lent(self.at, self.size.bytes)
     }
 }
+
+/// What an actor that paused has on its small stack, if it would be worth it to keep that somewhere else.
+/// None if it stands on its large one.
+pub fn used<T>(life: &T, top: usize) -> Option<Range<usize>> {
+    // Only the coroutine knows where it stopped, and does not say so. It remembers two places on its stack:
+    // this one, and above it the one where it began.
+    let words = unsafe { std::slice::from_raw_parts((&raw const *life).cast::<usize>(), size_of::<T>() / size_of::<usize>()) };
+    let bottom = top - SMALL.bytes;
+    let mut places: Vec<usize> = words.iter().copied().filter(|w| (bottom + 1..top).contains(w)).collect();
+    places.sort();
+    let [stopped, begun] = places[..] else { return None };
+    let is_worth_it = |used: usize| used < 32 << 10 && used.next_multiple_of(PAGE) - used > 512;
+    (top - begun < 256 && is_worth_it(top - stopped)).then_some(stopped..top)
+}
+
+/// Gives the pages back to the system. They are empty when somebody needs them again.
+pub fn empty(used: &Range<usize>) {
+    let from = used.start / PAGE * PAGE;
+    unsafe { libc::madvise(from as *mut _, used.end - from, libc::MADV_DONTNEED) };
+}
+
+const PAGE: usize = 4096;
 
 /// Gives back what stacks without an actor still have. `Own::drop` left it there for the
 /// next one.

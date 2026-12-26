@@ -1642,6 +1642,50 @@ end
     assert!(!line.is_empty() && most > 30 && left < 15, "{line} {most} MB, and then {left} MB");
 }
 
+/// Whoever waits in the middle of a function for long keeps little, and goes on where it was.
+#[test]
+fn sleeps_with_little() {
+    use std::io::{BufRead, BufReader};
+    let code = r##"
+import io
+import lists
+import strings
+import tasks
+import time
+
+fn wait(n: Int) Int do
+  name = "actor #{n}"
+  parts = [n, n + 1, n + 2]
+  time.sleep(12_000)
+  lists.sum(parts) + strings.length(name)
+end
+
+fn main() do
+  all = lists.map(1..20_000, n -> tasks.async(() -> wait(n)))
+  time.sleep(100)
+  io.print("they sleep")
+  io.print(all |> lists.map(t -> results.unwrap(tasks.await(t, 60_000))) |> lists.sum())
+end
+"##.replace("import strings\n", "import results\nimport strings\n");
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-sleep.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
+    assert_eq!(lines.next().unwrap(), "they sleep");
+    let held = || std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap().lines().find_map(|l| l.strip_prefix("RssAnon:")?.trim().trim_end_matches(" kB").parse::<usize>().ok()).unwrap() / 1024;
+    let (most, start) = (held(), std::time::Instant::now());
+    let mut left = most;
+    while left * 3 > most * 2 && start.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        left = held();
+    }
+    let sum = lines.next();
+    child.wait().unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert!(most > 80 && left * 3 <= most * 2, "{most} MB, and then {left} MB");
+    assert_eq!(sum.unwrap(), "600298894");
+}
+
 /// Asked to end, a program answers what it has begun, finishes the job it is at, and says goodbye.
 #[test]
 fn ends_well() {

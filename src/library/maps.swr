@@ -36,6 +36,22 @@ pub extern fn get[K, V](map: Map[K, V], key: K) Option[V]
 ## ```
 pub extern fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]
 
+## A new map in which one entry is worked out from what it was. If the key is not there, it gets the
+## first value.
+##
+## ```swarm
+## {"tea": 1} |> maps.update("tea", 1, n -> n + 1)  # => {"tea": 2}
+## {"tea": 1} |> maps.update("jam", 1, n -> n + 1)  # => {"tea": 1, "jam": 1}
+## ```
+pub fn update[K, V](map: Map[K, V], key: K, first: V, f: fn(V) V) Map[K, V] do
+  match get(map, key) do
+    # The first value stands there meanwhile. So nobody else holds the old one, and a list or map in there can change
+    # in place.
+    Some(value) -> put(put(map, key, first), key, f(value))
+    None -> put(map, key, first)
+  end
+end
+
 ## A new map without this key.
 ##
 ## ```swarm
@@ -63,3 +79,33 @@ pub extern fn keys[K, V](map: Map[K, V]) List[K]
 ## maps.values({"a": 1, "b": 2})  # => [1, 2]
 ## ```
 pub extern fn values[K, V](map: Map[K, V]) List[V]
+
+## All entries as pairs, in the same order. `maps.from` makes a map of them again.
+##
+## ```swarm
+## maps.entries({"a": 1, "b": 2})  # => [("a", 1), ("b", 2)]
+## ```
+pub fn entries[K, V](map: Map[K, V]) List[(K, V)], do: lists.zip(keys(map), values(map))
+
+## A new map with all entries of both. If both have a key, the value of the second one counts.
+##
+## ```swarm
+## maps.merge({"port": 80, "size": 1}, {"port": 8080})  # => {"port": 8080, "size": 1}
+## ```
+pub fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V], do: add_from(entries(other), 0, map)
+
+## Applies a function to every value. The keys stay.
+##
+## ```swarm
+## maps.map_values({"tea": 3, "jam": 5}, n -> n * 2)  # => {"tea": 6, "jam": 10}
+## ```
+pub fn map_values[K, V, W](map: Map[K, V], f: fn(V) W) Map[K, W], do: from(lists.zip(keys(map), lists.map(values(map), f)))
+
+## Keeps the entries for which the function is true. It gets the key and the value.
+##
+## ```swarm
+## maps.filter({"tea": 3, "jam": 0}, (_, n) -> n > 0)  # => {"tea": 3}
+## ```
+pub fn filter[K, V](map: Map[K, V], f: fn(K, V) Bool) Map[K, V] do
+  from(lists.filter(entries(map), (key, value) -> f(key, value)))
+end

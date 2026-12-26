@@ -236,18 +236,38 @@ impl Checker<'_> {
     fn lambda(&mut self, names: &'static [Str], body: N, loc: Loc, want: Option<Ty>) -> Expr {
         let mut ret = self.fresh();
         let mut types: Vec<Ty> = names.iter().map(|_| self.fresh()).collect();
+        let (mut tuple, mut fails) = (None, false);
         if let Some(want) = want.map(|w| w.now()).filter(|w| w.head == Head::Function) {
             let (r, args) = want.args.split_last().unwrap();
             if args.len() == types.len() {
                 types = args.to_vec();
                 ret = r;
+            } else if let ([whole], true) = (args, types.len() > 1) {
+                // One tuple comes, and each of its parts gets a name. If nothing else says what comes, this does.
+                ret = r;
+                let n = types.len();
+                if whole.is_unknown() { fits(whole, of(Head::Tuple, types.clone())); }
+                let t = whole.now();
+                if t.is(Head::Tuple) && t.args.len() == n {
+                    types.clone_from(&t.args);
+                } else {
+                    types.fill(invalid());
+                    if t.is(Head::Tuple) {
+                        self.report(loc, format!("this function has {n} names for the {} values of {t}. Write `_` for what it does not need", t.args.len()));
+                    } else if !t.is_silent() {
+                        self.report(loc, format!("this function takes {n} arguments, but it is called with one, which is {t}"));
+                    }
+                }
+                tuple = Some(new_var("the tuple", whole, loc, true));
             } else {
                 self.report(loc, format!("this function takes {}, but it is called with {}", counted(types.len(), "argument"), args.len()));
+                types.fill(invalid());
+                fails = true;
             }
         }
         let (around, loops) = (self.b.lambda.replace(ret), std::mem::take(&mut self.b.loops));
         self.open_scope();
-        let params = names.iter().zip(&types).map(|(name, t)| {
+        let mut params: Vec<Ref<Var>> = names.iter().zip(&types).map(|(name, t)| {
             let v = self.introduce(name, t, loc);
             v.used.set(true);
             v
@@ -256,7 +276,7 @@ impl Checker<'_> {
             Syntax::Block(b) => b,
             _ => Box::leak(Box::new([body])),
         };
-        let b = if ret.is(Head::Unit) {
+        let mut b = if ret.is(Head::Unit) {
             // The last value is dropped, whatever it is.
             let (last, first) = nodes.split_last().map_or((None, nodes), |(l, f)| (Some(l), f));
             let mut b = self.block(first, false, None, "");
@@ -273,6 +293,13 @@ impl Checker<'_> {
         };
         self.close_scope();
         (self.b.lambda, self.b.loops) = (around, loops);
+        if fails { return self.nothing(loc) }
+        if let Some(v) = tuple {
+            let parts = params.iter().map(|p| if p.name == "_" { Pattern::Any } else { Pattern::Bind(*p) }).collect();
+            let value = Box::new(Expr { loc, ty: v.ty, kind: Kind::Var(v) });
+            b.body.insert(0, Expr { loc, ty: basic(Head::Unit), kind: Kind::Take(Pattern::Tuple(v.ty, parts), value) });
+            (params, types) = (vec![v], vec![v.ty]);
+        }
         types.push(ret);
         Expr { loc, ty: of(Head::Function, types), kind: Kind::Lambda(params, ret, b) }
     }

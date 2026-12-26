@@ -56,6 +56,7 @@ programs! {
     assets "programs/assets" 0
     shapes "programs/shapes" 0
     lists "programs/lists.swr" 0
+    collections "programs/collections.swr" 0
     starting "programs/starting.swr" 0
     websocket_client "programs/websocket_client.swr" 0
     library "programs/library.swr" 0

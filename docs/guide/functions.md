@@ -51,6 +51,14 @@ fn main() do
 end
 ```
 
+Where one tuple comes, several names take it apart, and `_` leaves a part out:
+
+```swarm
+stock = [("tea", 3), ("jam", 0), ("milk", 1)]
+there = stock |> lists.filter((_, count) -> count > 0)
+io.print(there |> lists.map((name, count) -> "#{count} #{name}"))      # => ["3 tea", "1 milk"]
+```
+
 ## Choosing
 
 `if` and `match` have a value, so they can stand wherever one is needed:

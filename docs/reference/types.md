@@ -45,8 +45,9 @@ U8(200) + 5                 # => 205
 
 ## Texts
 
-A `String` never changes. One character is a code point, and positions start at 0. There is no type
-for a single character: `strings.chars` gives a list of texts.
+A `String` never changes. One character is a code point, and positions start at 0, as in
+`strings.slice`, `strings.find` and `strings.length`. All of them count from the beginning of the text. There is no
+type for a single character: `strings.chars` gives a list of texts.
 
 ## Equal and smaller
 

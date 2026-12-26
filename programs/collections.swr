@@ -1,0 +1,108 @@
+# What the modules `strings`, `lists` and `maps` can do with what a program has.
+
+import io
+import lists
+import maps
+import strings
+import time
+
+struct Sale do
+  item: String
+  amount: Int
+end
+
+fn texts() do
+  name = "Zoë 茶"
+  io.inspect([strings.slice(name, 0, 3), strings.slice(name, 4, 99), strings.slice(name, -5, 1), strings.slice(name, 3, 1), strings.slice(name, 9, 12)])
+  io.inspect([strings.find(name, "茶"), strings.find(name, "x"), strings.find(name, ""), strings.find("", "a")])
+  io.inspect([strings.ends_with(name, "茶"), strings.ends_with(name, ""), strings.ends_with("a", "ba")])
+  io.inspect([strings.split_once("a=b=c", "="), strings.split_once("ë→b", "→"), strings.split_once("abc", "=")])
+  io.inspect([strings.pad_start("7", 3, "0"), strings.pad_end("ë", 4, "ab"), strings.pad_start("long", 2, " "), strings.pad_start("a", 6, "xyz"), strings.pad_end("a", 5, "")])
+  io.inspect([strings.trim_start(" \n a "), strings.trim_end(" a \t\n"), strings.trim(" a ")])
+  io.inspect([strings.repeat("ab", 3), strings.repeat("ab", 0), strings.repeat("ab", -1), strings.repeat("", 9_000_000_000_000)])
+  io.inspect([strings.lines("a\r\n\nb"), strings.lines("a\n"), strings.lines("")])
+  io.inspect(["3", " -0.5 ", "+1e3", "2.5E-1", "0"] |> lists.map(strings.parse_float))
+  io.inspect(["", ".5", "5.", "1e", "e5", "inf", "nan", "-", "1,5", "0x1", "1_000", "1e999", "- 1"] |> lists.filter_map(strings.parse_float))
+  io.inspect(["9223372036854775807", "9223372036854775808", "-9223372036854775808", "+7", "1.0", "", "+"] |> lists.map(strings.parse_int))
+end
+
+fn in_lists() do
+  none: List[Int] = []
+  io.inspect([lists.slice([1, 2, 3, 4], 1, 3), lists.slice([1, 2], -3, 9), lists.slice([1, 2], 2, 1), lists.slice(none, 0, 1)])
+  io.inspect(lists.chunk([1, 2, 3, 4, 5], 2))
+  io.inspect([lists.chunk([1, 2], 2), lists.chunk([1, 2], 9_223_372_036_854_775_807), lists.chunk(none, 3)])
+  io.inspect((lists.max([3, 9, 4]), lists.min([3, 9, 4]), lists.max(none), lists.min(none)))
+  words = ["jam", "sugar", "tea", "honey"]
+  io.inspect((lists.max_by(words, strings.length), lists.min_by(words, strings.length)))
+  io.inspect((lists.count(words, w -> strings.length(w) == 3), lists.count(none, _ -> true)))
+  io.inspect(lists.partition(words, w -> strings.length(w) > 3))
+  io.inspect(lists.group_by(words, strings.length))
+  io.inspect(lists.unique([(1, "a"), (2, "b"), (1, "a")]))
+  io.inspect((lists.flat_map(words, strings.chars) |> lists.unique |> lists.join(""), lists.flatten([[1], [], [2, 3]])))
+  io.inspect((lists.zip(words, 1..3), lists.zip(none, words)))
+  # What was cut out grows by itself, and leaves the rest alone.
+  all = [1, 2, 3, 4] |> lists.append(5)
+  start = lists.take(all, 2)
+  io.inspect((lists.append(start, 9), start, all, [0 | lists.drop(all, 3)]))
+end
+
+fn in_maps() do
+  stock = {"tea": 3, "jam": 0}
+  io.inspect(maps.entries(stock))
+  io.inspect(maps.merge(stock, {"jam": 7, "milk": 1}))
+  io.inspect(maps.map_values(stock, n -> n * 1.5))
+  io.inspect(maps.filter(stock, (_, n) -> n > 0))
+  io.inspect((maps.update(stock, "tea", 0, n -> n + 1), maps.update(stock, "milk", 1, n -> n + 1), stock))
+end
+
+# A function with several names takes a tuple apart where one value comes.
+fn apart() do
+  sales = [Sale(item: "tea", amount: 3), Sale(item: "jam", amount: 5), Sale(item: "tea", amount: 4)]
+  sums = sales |> lists.group_by(s -> s.item) |> maps.map_values(some -> lists.map(some, s -> s.amount) |> lists.sum)
+  maps.entries(sums) |> lists.sort_by((_, sum) -> -sum) |> lists.for_each((item, sum) -> io.print(item, sum))
+  io.inspect(lists.enumerate(["a", "b", "c"]) |> lists.filter((at, _) -> at != 1) |> lists.map((at, text) -> "#{at}#{text}"))
+  io.inspect([(1, 2.5, "x")] |> lists.map((a, b, c) -> do
+    sum = a + b
+    "#{sum}#{c}"
+  end))
+  # What takes several values gets them as before, also if they are tuples.
+  io.inspect([(1, 2)] |> lists.reduce((0, 0), (sum, pair) -> (sum[0] + pair[0], sum[1] + pair[1])))
+  add: fn((Int, Int)) Int = (a, b) -> a + b
+  io.inspect(add((1, 2)))
+  nested = {"a": (1, "x")}
+  io.inspect(maps.entries(nested) |> lists.map((key, value) -> "#{key}#{value[0]}"))
+  io.inspect(lists.length([] |> lists.map((a, _) -> [a])))
+end
+
+# The time for long lists says nothing here, but one that grows with the square of their length would.
+fn large() do
+  count = 100_000
+  numbers = lists.map(1..count, n -> n)
+  begun = time.ticks()
+  groups = lists.group_by(numbers, n -> n % 2 == 0)
+  io.print(maps.length(groups), lists.length(groups[true]), maps.length(lists.group_by(numbers, n -> n)))
+  io.print(lists.length(lists.unique(numbers)), lists.length(lists.chunk(numbers, 3)), lists.length(lists.flat_map(numbers, n -> [n, n])))
+  io.print(maps.length(lists.reduce(numbers, {}, (sums, n) -> maps.update(sums, n % 1000, 1, m -> m + 1))))
+  inside = lists.reduce(numbers, {}, (all, n) -> maps.update(all, "one", {n: 1}, one -> maps.put(one, n, 1)))
+  io.print(maps.length(inside["one"]))
+  halves, _ = lists.partition(numbers, n -> n % 2 == 0)
+  io.print(lists.length(halves), lists.max(numbers), lists.min_by(numbers, n -> -n), lists.length(lists.zip(numbers, halves)))
+  left = eat(numbers, 0)
+  io.print(left, time.ticks() - begun < 60_000)
+end
+
+fn eat(queue: List[Int], sum: Int) Int do
+  if lists.is_empty(queue) do
+    sum
+  else
+    eat(lists.drop(queue, 1), sum + lists.length(lists.take(queue, 1)))
+  end
+end
+
+fn main() do
+  texts()
+  in_lists()
+  in_maps()
+  apart()
+  large()
+end

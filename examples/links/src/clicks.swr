@@ -5,7 +5,6 @@
 import links.links_store
 import log
 import maps
-import options
 import strings
 
 registry counters: Clicks
@@ -20,8 +19,7 @@ pub server Clicks(store: Store) do
     if not is_planned do
       cast Save on self after EVERY
     end
-    count = options.unwrap_or(maps.get(waiting, code), 0) + 1
-    next with (waiting: maps.put(waiting, code, count), is_planned: true)
+    next with (waiting: maps.update(waiting, code, 1, n -> n + 1), is_planned: true)
   end
 
   ## Writes down what there is. If that fails, it tries again later.

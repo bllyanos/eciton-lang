@@ -113,6 +113,11 @@ impl Checker<'_> {
             }
             let ty = f.ret.fill(&f.type_params, &types);
             if within.is_library && within.name == "assets" { return self.asset(name, &args[0], ty, loc) }
+            if within.is_library && matches!(within.name, "lists" | "maps") {
+                // A map that is given was looked at where it was made.
+                if ty.is(Head::Map) && !args.iter().any(|a| a.ty.is(Head::Map)) { self.needs_equality(loc, ty.now().args[0], "a key") }
+                if name == "unique" { self.needs_equality(loc, ty.now().args[0], "what `unique` compares") }
+            }
             if matches!(name, "read" | "parse") && within.is_library && within.name == "args" {
                 self.needs_a_type(loc, ty.now().args[0]);
                 self.has_fields(loc, ty.now().args[0]);

@@ -75,7 +75,7 @@ swarm then lets it finish what it is at:
 server Clicks(file: String) do
   state waiting: Map[String, Int] = {}
 
-  on Clicked(code: String), do: next with (waiting: maps.put(waiting, code, options.unwrap_or(maps.get(waiting, code), 0) + 1))
+  on Clicked(code: String), do: next with (waiting: maps.update(waiting, code, 1, n -> n + 1))
   on Shutdown() do
     match files.write(file, json.write(waiting)) do
       Ok() -> next with (waiting: {})

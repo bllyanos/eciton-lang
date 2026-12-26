@@ -98,7 +98,7 @@ server Notes() do
 
   on Failed(what: String, why: String) do
     reason = "#{what}: #{short(why)}"
-    next with (failed: failed + 1, reasons: maps.put(reasons, reason, options.unwrap_or(maps.get(reasons, reason), 0) + 1))
+    next with (failed: failed + 1, reasons: maps.update(reasons, reason, 1, n -> n + 1))
   end
 
   on Promised(key: String), do: next with (promised: promised + 1, open: lists.append(open, Slip(at: time.ticks(), key:)))

@@ -611,3 +611,54 @@ fn puts_rules_where_they_fit() {
     let found = mistakes("rules-address", "x: Result[Address, List[Problem]] = validations.json(\"\")\n io.print(x)");
     assert!(found.len() == 1 && found[0].error.message.starts_with("Address cannot be read from data"), "{found:?}");
 }
+
+#[test]
+fn knows_what_goes_over_to_c() {
+    let cases = [
+        ("type T\n pub type U\n fn f(a: Option[T], b: InOut[Option[U]], c: Out[B], d: Id, e: InOut[Bytes], f: Out[F32]) Option[String] as \"F\"", "", ""),
+        ("fn f(x: List[Int])", "List[Int] does not go over to C. What does is a whole number", ""),
+        ("fn f() (Int, Int)", "(Int, Int) does not go over to C", ""),
+        ("fn f(x: Option[Int])", "Int is never NULL for C, so it cannot be missing", ""),
+        ("fn f(x: Out[Option[Bytes]])", "Bytes is never NULL for C", ""),
+        ("fn f(x: Out[String])", "a text that C hands out this way has to be given back to C", ""),
+        ("type T\n fn f(x: Out[T])", "C may leave NULL there, above all if something went wrong: write `Option[T]` in it", ""),
+        ("fn f(x: Void)", "Void is only what a function gives that gives nothing", ""),
+        ("fn f() Out[Int]", "there is no type called `Out`", ""),
+        ("fn f[A](x: A)", "`f` is a function of C, which knows no open types", ""),
+        ("fn f(x)", "`x` in `f` needs a type", ""),
+        ("fn f(x: Int, x: Int)", "two parameters are called `x`", ""),
+        ("fn f(x: Int, ...)", "`...` stands for any number of values", ""),
+        ("fn printf(x: String) I32", "`printf` takes any number of values at its end", ""),
+        ("fn f(x: String) I32 as \"printf\"", "`printf` takes any number of values at its end", ""),
+        ("fn f() as g", "the name that a function has in C is a text", ""),
+        ("fn f() do\n end", "a function of C has its body in the library", ""),
+        ("pub fn f()", "the functions of a C library stay in this file", ""),
+        ("fn f()\n fn f()", "`f` is defined twice", ""),
+        ("type T = A | B\n fn f()", "only C knows what is in this type", ""),
+        ("type T", "nothing of `libx.so` is used here", ""),
+        ("x = 1", "a C library has `fn` and `type`, found", ""),
+        ("type T\n fn f() T", "`T` is not defined", "fn g() T, do: T(1)"),
+        ("type T\n fn f() T", "cannot compare T with T", "fn g(a: T, b: T) Bool, do: a < b"),
+        ("type T\n fn f() T", "cannot apply `+` to T and Int", "fn g(a: T) T, do: a + 1"),
+        ("type T\n fn f() T", "T, which is in List[T], cannot be written as data", "fn g() String, do: json.write([f()])"),
+        ("type T\n type U\n fn f(x: T)", "`x` in `f` expects T, got U", "fn g(x: U), do: f(x)"),
+        ("fn f(a: Out[Bytes], b: Out[Int], c: Int)", "", "fn g() (Bytes, Int), do: f(1, 2)"),
+        ("fn f(a: Out[Bytes], b: Out[Int], c: Int)", "`f` takes 2 arguments, got 3", "fn g() (Bytes, Int), do: f(1, 2, 3)"),
+        ("fn f() F32", "there is no type called `F32`", "fn g() F32, do: f()"),
+    ];
+    let look = |i: usize, start: &str, of_c: &str, more: &str| mistakes_in(&format!("c-{i}"), &format!("alias B = Bytes\nnewtype Id = I32\n{start} do\n {of_c}\nend\n{more}\nfn main() do\nend\n"));
+    for (i, (of_c, want, more)) in cases.iter().enumerate() {
+        let found = look(i, "extern \"libx.so\"", of_c, more);
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{of_c} {more}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+    let starts = [
+        ("extern \"/opt/libx.so\" on one thread", ""), ("extern \"libx.so\" on other threads", ""), ("extern \"lib/x.so\"", "`lib/x.so` is no name of a C library"), ("extern \"\"", "`` is no name of a C library"),
+        ("extern \"libx.so\" on two threads", "expected which threads call it (one, other)"), ("extern \"libx.so\" on one threads", "expected `thread`"), ("pub extern \"libx.so\"", "the functions of a C library stay in this file"),
+    ];
+    for (i, (start, want)) in starts.iter().enumerate() {
+        let found = look(100 + i, start, "fn f()", "");
+        assert!(if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) }, "{start}: {found:?}");
+    }
+    assert!(mistakes_in("c-old", "extern fn f(x: Int)\nfn main() do\nend\n")[0].error.message.starts_with("a function of C stands with its library"));
+}

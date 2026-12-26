@@ -6,6 +6,7 @@
 //! (`cat-file`), and never checked out: no hook, no filter and no link of a stranger does anything.
 
 use crate::rt::crypto;
+use crate::syntax;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::io::{IsTerminal, Write};
@@ -63,6 +64,7 @@ pub struct Manifest {
     pub version: Option<Version>,
     pub swarm: Option<Version>, // the one it is written for
     pub needs: Vec<Need>,
+    pub calls_c: Vec<String>, // the packages that may call functions of C
 }
 
 impl Manifest {
@@ -93,6 +95,10 @@ impl Manifest {
             }
             let mut rest = line;
             let key = word(&mut rest).filter(|_| eat(&mut rest, '=')).ok_or_else(|| wrong("expected `name = value`".into()))?;
+            if section == "package" && key == "calls_c" {
+                m.calls_c = names(&mut rest).filter(|_| rest.trim().is_empty() || rest.trim().starts_with('#')).ok_or_else(|| wrong("`calls_c` lists packages on one line, like [\"zlib\"]".into()))?;
+                continue;
+            }
             let values = |rest: &mut &str| -> Res<Vec<(String, String)>> {
                 let mut all = vec![];
                 if !eat(rest, '{') { return Ok(vec![(String::new(), quoted(rest)?)]) }
@@ -127,11 +133,22 @@ impl Manifest {
                 "version" => m.version = Some(version()?),
                 "swarm" => m.swarm = Some(version()?),
                 "description" | "license" | "repository" | "authors" => {}
-                _ => return Err(wrong(format!("`{key}` means nothing here. A package has `name`, `version`, `swarm`, `description`, `license` and `repository`"))),
+                _ => return Err(wrong(format!("`{key}` means nothing here. A package has `name`, `version`, `swarm`, `calls_c`, `description`, `license` and `repository`"))),
             }
         }
         Ok(m)
     }
+}
+
+/// `["zlib", "pcre"]`
+fn names(rest: &mut &str) -> Option<Vec<String>> {
+    let mut all = vec![];
+    if !eat(rest, '[') { return None }
+    while !eat(rest, ']') {
+        all.push(quoted(rest).ok()?);
+        if !eat(rest, ',') && !rest.trim_start().starts_with(']') { return None }
+    }
+    Some(all)
 }
 
 fn eat(rest: &mut &str, sign: char) -> bool {
@@ -486,6 +503,17 @@ fn sum_of(files: &[(String, Vec<u8>)]) -> String {
     checksum(files.iter().map(|f| (f.0.as_str(), f.1.as_slice())))
 }
 
+/// The packages that may call functions of C in a project.
+pub fn may_call_c(root: &Path) -> Option<Vec<String>> {
+    Some(Manifest::of(root).ok().flatten().unwrap_or_default().calls_c)
+}
+
+/// The C libraries that the files of a package want.
+fn libraries(files: &[(String, Vec<u8>)]) -> BTreeSet<&'static str> {
+    let trees = files.iter().filter(|f| f.0.ends_with(".swr")).filter_map(|f| syntax::parse(syntax::keep(String::from_utf8(f.1.clone()).ok()?)).ok());
+    trees.flat_map(|t| t.body).filter_map(|n| if let syntax::Kind::C(c) = &n.kind { Some(c.library) } else { None }).collect()
+}
+
 /// Whether swarm.toml has this package, so it is only not here yet.
 pub fn is_needed(root: &Path, name: &str) -> bool {
     Manifest::of(root).is_ok_and(|m| m.is_some_and(|m| m.needs.iter().any(|n| n.name == name)))
@@ -575,6 +603,12 @@ fn bring(root: &Path, m: &Manifest, how: How, mut finder: Finder) -> Res<()> {
     new.sort_by(|a, b| (&a.name, a.version, &a.git).cmp(&(&b.name, b.version, &b.git)));
     if new != old {
         tell(&old, &new);
+        for one in new.iter().filter(|n| !old.contains(n)) {
+            let own = libraries(&contents[&(place(&one.git), one.version.line())]).into_iter().collect::<Vec<_>>().join(", ");
+            if own.is_empty() { continue }
+            let hint = if m.calls_c.contains(&one.name) { "" } else { ". It only may if `calls_c` in swarm.toml has its name" };
+            eprintln!("  {} calls functions of C, in {own}{hint}", one.name);
+        }
         let text: String = std::iter::once("# Which packages this project has, and which files. swarm writes this. It belongs into Git.\n".into()).chain(new.iter().map(|l| format!("{l}\n"))).collect();
         write(&root.join(LOCK), &text).map_err(|e| wrong(LOCK, e))?;
     }
@@ -717,11 +751,12 @@ mod tests {
 
     #[test]
     fn reads_what_a_project_says() {
-        let m = Manifest::read("# mine\n[package]\nname = \"hello\" # yes\nversion = '0.2'\nswarm = \"0.1\"\n\n[tool.other]\nlist = [\n  1,\n]\n[dependencies]\na_b = { git = \"github.com/ana/a_b\", version = \"1.4.0\" }\n").unwrap();
+        let m = Manifest::read("# mine\n[package]\nname = \"hello\" # yes\nversion = '0.2'\nswarm = \"0.1\"\ncalls_c = [\"a_b\", 'c'] # yes\n\n[tool.other]\nlist = [\n  1,\n]\n[dependencies]\na_b = { git = \"github.com/ana/a_b\", version = \"1.4.0\" }\n").unwrap();
         assert_eq!((m.name.as_deref(), m.version, m.swarm), (Some("hello"), Some(Version(0, 2, 0)), Some(Version(0, 1, 0))));
+        assert_eq!(m.calls_c, ["a_b", "c"]);
         assert_eq!(m.needs, [Need { name: "a_b".into(), git: "github.com/ana/a_b".into(), version: Version(1, 4, 0) }]);
         for (text, why) in [
-            ("name = \"a\"", "swarm.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "swarm.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a text in quotes"), ("[package]\nname", "expected `name = value`"),
+            ("name = \"a\"", "swarm.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "swarm.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a text in quotes"), ("[package]\ncalls_c = \"a\"", "swarm.toml:2: `calls_c` lists packages"), ("[package]\ncalls_c = [\"a\" b]", "`calls_c` lists packages"), ("[package]\nname", "expected `name = value`"),
             ("[dependencies]\na = \"1.0\"", "a = { git = \"github.com/...\", version = \"1.0\" }"), ("[dependencies]\na = { git = \"x.y/a\" }", "`a` needs a `version`"), ("[dependencies]\na = { git = \"x.y/a\", version = \"new\" }", "`new` is no version"),
             ("[dependencies]\na = { git = \"http://x.y/a\", version = \"1\" }", "is no place for a package"), ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" } b", "`b` does not belong here"), ("[dependencies]\nA = { git = \"x.y/a\", version = \"1\" }", "cannot be the name"),
             ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" }\na = { git = \"x.y/a\", version = \"1\" }", "`a` is there twice"), ("[dependencies]\na = { git = \"x.y/a\", branch = \"x\", version = \"1\" }", "`branch` means nothing here"),

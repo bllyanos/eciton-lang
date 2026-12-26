@@ -12,6 +12,8 @@ fn entry(out: &mut String, name: &str, anchor: &str, code: &str, about: &str) {
 
 /// A declaration as it stands in the file, up to its end.
 fn source(m: Ref<Module>, loc: Loc, form: TypeForm) -> String {
+    // It stands inside of an `extern`.
+    if form == TypeForm::C { return m.code.split('\n').nth(loc.line as usize - 1).unwrap_or("").trim().trim_start_matches("pub ").into() }
     let mut lines = m.code.split('\n').skip(loc.line as usize - 1);
     let first = lines.next().unwrap_or("");
     let mut out = first.strip_prefix("pub ").unwrap_or(first).to_string();

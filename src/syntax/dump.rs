@@ -156,6 +156,15 @@ fn node(n: N) -> Value {
             })),
         ]),
         Kind::Trait(t) => ("TraitDecl", vec![("name", t.name.into()), ("vis", vis(t.is_pub)), ("methods", all(&t.functions, |f| object(function("Fn", f))))]),
+        Kind::C(c) => ("ExternLibrary", vec![
+            ("library", c.library.into()), ("runs", match c.runs { Runs::Here => "here", Runs::Others => "others", Runs::One => "one" }.into()),
+            ("types", all(&c.types, |t| if let Kind::Type(d) = &t.kind { object(vec![("loc", at(t.loc)), ("name", d.name.into()), ("vis", vis(d.is_pub))]) } else { Value::Null })),
+            ("functions", all(&c.functions, |(f, symbol)| {
+                let mut fields = function("ExternDecl", f);
+                fields.push(("symbol", json!(symbol)));
+                object(fields)
+            })),
+        ]),
         Kind::Impl(i) => ("ImplDecl", vec![
             ("trait", i.of.into()), ("target", i.target.into()), ("typeParams", type_params(&i.params)), ("methods", all(&i.functions, |f| object(function("Fn", f)))),
         ]),

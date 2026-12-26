@@ -28,7 +28,9 @@ pub enum Kind {
     // ---- declarations
     Import(Str),
     Fn(Fn),
+    /// Of the library of swarm itself.
     Extern(Fn),
+    C(C),
     Type(TypeDecl),
     Alias(Alias),
     Annotation(Annotation),
@@ -122,6 +124,25 @@ pub struct TypeParam {
     pub bounds: Vec<(Str, Loc)>,
 }
 
+/// `extern "libz.so.1" do ... end`: functions of a C library, and types for what they hand out.
+pub struct C {
+    pub library: Str,
+    pub runs: Runs,
+    pub types: Body, // each is a TypeDecl
+    pub functions: Vec<(Fn, Option<Str>)>, // with their names in C, if those are others
+}
+
+/// Which thread calls the functions of a C library.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// The one that the actor runs in.
+    Here,
+    /// `on other threads`
+    Others,
+    /// `on one thread`: always the same.
+    One,
+}
+
 #[derive(Clone)]
 pub struct Param {
     pub loc: Option<Loc>,
@@ -167,6 +188,8 @@ pub enum TypeForm {
     Struct,
     Shapes,
     New,
+    /// Of something that only C can look into.
+    C,
 }
 
 pub struct Shape {

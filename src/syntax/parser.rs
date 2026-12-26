@@ -211,7 +211,7 @@ impl Parser {
         while !self.at_block_end() {
             let n = self.statement()?;
             // After an `end` another statement can follow at once.
-            let has_end = matches!(n.kind, Kind::Fn(_) | Kind::Type(_) | Kind::Server(_) | Kind::Supervisor(_) | Kind::Protocol(_) | Kind::Trait(_) | Kind::Impl(_) | Kind::If(..) | Kind::Match(..)
+            let has_end = matches!(n.kind, Kind::Fn(_) | Kind::Type(_) | Kind::Server(_) | Kind::Supervisor(_) | Kind::Protocol(_) | Kind::Trait(_) | Kind::Impl(_) | Kind::C(_) | Kind::If(..) | Kind::Match(..)
                 | Kind::For { .. } | Kind::While(..) | Kind::Receive(..) | Kind::Test(..));
             self.terminate(has_end && self.unclosed != Some(n.loc))?;
             body.push(n);
@@ -766,7 +766,8 @@ impl Parser {
             return Ok(node(t.loc, Kind::Fn(f)));
         }
         if self.eat_word("extern") {
-            if !self.at_word("fn") || !self.peek(1).is_name() { return self.fail("`extern` declares a C function: extern fn name(...)") }
+            if self.tok().kind == Tok::Text { return self.c(t, is_pub) }
+            if !self.at_word("fn") || !self.peek(1).is_name() { return self.fail("`extern` names a C library and its functions: extern \"libz.so.1\" do ... end") }
             let f = self.function(is_pub, self.tok(), true)?;
             return Ok(node(f.loc, Kind::Extern(f)));
         }
@@ -840,6 +841,49 @@ impl Parser {
             }
         };
         Ok(node(t.loc, Kind::Type(TypeDecl { form, name, is_pub, params, shapes, notes })))
+    }
+
+    /// Behind `extern`: the name of a library, how it is called, and what is used of it.
+    fn c(&mut self, t: Token, is_pub: bool) -> Res<N> {
+        if is_pub { return fail(t.loc, "the functions of a C library stay in this file. A `pub fn` that calls them can be for others") }
+        let library = self.next().string();
+        let runs = if self.eat("on") {
+            let is_one = self.word_of("which threads call it", &[("one", "one"), ("other", "other")])? == "one";
+            self.expect(if is_one { "thread" } else { "threads" }, "as in `on one thread` or `on other threads`")?;
+            if is_one { Runs::One } else { Runs::Others }
+        } else {
+            Runs::Here
+        };
+        let opener = self.open()?;
+        self.skip_lines();
+        let (mut types, mut functions) = (vec![], vec![]);
+        while !self.at_block_end() {
+            let at = self.tok();
+            let is_pub = self.eat_word("pub");
+            if self.eat_word("type") {
+                let name = self.name("a type name")?.value;
+                if self.at("=") || self.at("[") { return self.fail("only C knows what is in this type, so it is only a name") }
+                types.push(node(at.loc, Kind::Type(TypeDecl { form: TypeForm::C, name, is_pub, params: vec![], shapes: vec![], notes: vec![] })));
+            } else if self.at_word("fn") {
+                if is_pub { return self.fail_at(at, "the functions of a C library stay in this file. A `pub fn` that calls them can be for others") }
+                let mut f = self.function(false, at, true)?;
+                f.no_body = true;
+                let symbol = if self.eat_word("as") {
+                    if self.tok().kind != Tok::Text { return self.fail("the name that a function has in C is a text: `as \"compressBound\"`") }
+                    Some(self.next().string())
+                } else {
+                    None
+                };
+                if self.at_word("do") || self.at(",") { return self.fail("a function of C has its body in the library") }
+                functions.push((f, symbol));
+            } else {
+                return self.fail(format!("a C library has `fn` and `type`, found {}", at.describe()));
+            }
+            self.terminate(false)?;
+        }
+        self.close(opener)?;
+        if functions.is_empty() { return fail(t.loc, format!("nothing of `{library}` is used here: this lists no functions")) }
+        Ok(node(t.loc, Kind::C(C { library, runs, types, functions })))
     }
 
     /// `@json.Name("userName")`, as many as there are.
@@ -1080,6 +1124,7 @@ impl Parser {
         self.expect("(", "before the parameters")?;
         self.list(")", "to close the parameters", |p| {
             let t = p.tok();
+            if p.at("..") { return p.fail("`...` stands for any number of values, and swarm cannot hand those to C: they can go another way than others. Take a function without it, or write a small one in C around it") }
             if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
             if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is("+")) {
                 let pattern = Some(p.pattern()?);

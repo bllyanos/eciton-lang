@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, client, crypto, data, database, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, c, client, crypto, data, database, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -1134,6 +1134,6 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
         own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 3; spawn_function, 2; delegate, 3;
-        send, 6; ask, 6; watch, 2; receive, 1;
+        send, 6; ask, 6; watch, 2; receive, 1; c::call, 3;
     }
 }

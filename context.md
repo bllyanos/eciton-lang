@@ -104,6 +104,7 @@ It uses all cores.
 
 199 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 - [x] Rules of a program's own for `validations`, and between fields: `impl Rules for SignUp`
+- [x] Functions of C libraries: `extern "libz.so.1" do ... end`, and `calls_c` in `swarm.toml` for packages that do that
 
 ## Next
 
@@ -124,7 +125,6 @@ To choose from:
 - [ ] Actors that wait in the middle of a function still hold 4 KB of stack. What is used of it could move to the heap after a second or so
 - [ ] `swarm build` for another system, and with files that are no code in it
 - [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
-- [ ] `extern fn`: calling C
 
 ## Later
 
@@ -201,6 +201,7 @@ To choose from:
 - **Documentation has one source for every fact.** Signatures come from the checker, descriptions from comments, choices and grammar from the spec of PL Studio, and only the guide and the explanations are written by hand. Crate `pulldown-cmark` reads the Markdown.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.
+- **C stands in a block with the name of its library, and nothing of it is `pub`.** So whoever looks for what can break a program only looks into files with an `extern`, and a project has to trust each package that does it. Functions with `...` are refused where we know them, as they are called in another way on some computers.
 
 ## Numbers
 

@@ -67,6 +67,7 @@ pub struct Func {
     pub loc: Loc,
     pub node: Option<&'static syntax::Fn>,
     pub in_rust: Option<Str>, // its name there, if it is no function of swarm
+    pub in_c: Option<Ref<crate::rt::c::Function>>, // or one of C
     pub of: Option<(Ref<Trait>, usize)>, // it stands for the same function of every impl, and has no body
     pub calls: RefCell<HashSet<Ref<Func>>>,
     pub reads: RefCell<HashSet<Ref<Global>>>,

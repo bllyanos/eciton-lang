@@ -10,6 +10,10 @@ to do about it stands under **Changed**.
 - Types can have rules of their own, also between their fields: `impl Rules for SignUp` lists them with
   `Holds(is_true, message)` and `At(field, is_true, message)`. `validations.json`, `form`, `check` and `args`
   find them wherever the type is.
+- Programs can call functions of C libraries: `extern "libz.so.1" do ... end`. `Out` and `InOut` bring back
+  what C writes, a `type` in there is a pointer that only C can look into, NULL is `None`, and
+  `on other threads` and `on one thread` are for calls that take long.
+- Packages that call C have to be listed in `calls_c` in `swarm.toml`. `swarm add` says which do.
 
 ## 0.1.3 - 2026-12-26
 

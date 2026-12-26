@@ -84,6 +84,7 @@ impl Thing {
             Thing::Type(d) => {
                 let (name, types) = (d.name, in_brackets(&d.params));
                 match (d.shapes.all(), d.form) {
+                    (_, syntax::TypeForm::C) => format!("type {name}"),
                     ([s], syntax::TypeForm::Struct) => format!("struct {name}{types}{}", shown(s).trim_start_matches(name)),
                     ([s], syntax::TypeForm::New) => format!("newtype {name}{types} = {}", s.fields[0].ty),
                     (all, _) => format!("type {name}{types} ={}", all.iter().map(|s| format!("\n  | {}", shown(s))).collect::<String>()),

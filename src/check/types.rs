@@ -16,6 +16,13 @@ impl<T> Ref<T> {
     }
 }
 
+impl<T> Ref<T> {
+    /// It stays for as long as the program.
+    pub fn get(self) -> &'static T {
+        self.0
+    }
+}
+
 impl<T> Clone for Ref<T> {
     fn clone(&self) -> Self {
         *self
@@ -206,6 +213,11 @@ impl TypeDef {
     /// Whether it leads to something outside of the heap, so nobody can write it down.
     pub fn is_door(&self) -> bool {
         self.is_table() || self.is_caller()
+    }
+
+    /// Whether only C knows what its values are.
+    pub fn is_pointer(&self) -> bool {
+        self.form == crate::syntax::TypeForm::C
     }
 
     pub fn is_struct(&self) -> bool {

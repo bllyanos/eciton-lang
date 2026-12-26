@@ -634,7 +634,7 @@ pub fn project(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     let open = open.iter().filter_map(|(p, text)| Some((p.strip_prefix(root).ok()?.to_str()?.to_string(), text.clone()))).collect();
     let is_test = file.starts_with("tests/");
     let (main, tests) = if is_test { (None, vec![file]) } else { (Some(file), vec![]) };
-    Project { name: crate::name_of(root), root: root.into(), main, tests, open, is_part: true, also: vec![] }
+    Project { name: crate::name_of(root), root: root.into(), main, tests, open, is_part: true, also: vec![], calls_c: crate::packages::may_call_c(root) }
 }
 
 fn kind_of(thing: &Thing) -> u32 {
@@ -788,6 +788,7 @@ fn symbols(p: &syntax::Program, code: &str) -> Vec<Value> {
             let messages = p.messages.iter().map(|h| one(h.f.name, 6, h.f.loc, h.f.loc.line + 1, vec![])).collect();
             one(p.name, 11, n.loc, end, messages)
         }
+        Kind::C(c) => one(c.library, 2, n.loc, end, c.functions.iter().map(|(f, _)| one(f.name, 12, f.loc, f.loc.line + 1, vec![])).collect()),
         Kind::Trait(t) => one(t.name, 11, n.loc, end, t.functions.iter().map(|f| one(f.name, 6, f.loc, f.loc.line + 1, vec![])).collect()),
         Kind::Impl(i) => {
             let ends = i.functions.iter().skip(1).map(|f| f.loc.line).chain([end]);

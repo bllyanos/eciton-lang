@@ -1,0 +1,27 @@
+8999996424
+-56 255 -25536 4294967295 18446744073709551615 true true false 0.5 ()
+(-1, 65535, -70000, 18446744073709551615, true, 0.5, 0.25)
+(42, 42, 1.5)
+b"cba" b"" b"AA\x00" 7 -1 2 2
+b"a\xffb" b"a\xffb" None 6144 6144 b"zyx"
+[false, true, false] [-56]
+None (7, None) 0
+Steps(7) <Counter> true false Some(2)
+a task crashed: in the middle 0
+Steps(15) 1
+closed
+Err("a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit")
+[Ok(b"x"), Ok(b"xx"), Ok(b"xxx"), Ok(b"xxxx"), Ok(b"xxxxx"), Ok(b"xxxxxx"), Ok(b"xxxxxxx"), Ok(b"xxxxxxxx")]
+Ok([true, true, true, true, true, true, true, true])
+a task crashed: `broken` gave a text that is no UTF-8. If that can happen, it has to give Bytes
+a task crashed: `missing_text` gave NULL. If that can happen, it has to give an Option
+a task crashed: `text` for `length_or` has a `\0` in it, which is the end of a text for C
+a task crashed: `out` for `fill` cannot have room for -1 bytes
+--- errors
+[a task crashed: in the middle. Stopped] c.swr:105
+[Owner crashed: negative. Stopped] c.swr:62
+[a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit. Stopped] c.swr:146
+[a task crashed: `broken` gave a text that is no UTF-8. If that can happen, it has to give Bytes. Stopped] c.swr:160
+[a task crashed: `missing_text` gave NULL. If that can happen, it has to give an Option. Stopped] c.swr:163
+[a task crashed: `text` for `length_or` has a `\0` in it, which is the end of a text for C. Stopped] c.swr:166
+[a task crashed: `out` for `fill` cannot have room for -1 bytes. Stopped] c.swr:169

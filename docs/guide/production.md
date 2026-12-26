@@ -189,7 +189,4 @@ makes it 25% slower, and one of a hundred 10%.
 
 ## What is missing
 
-swarm is young. Not there yet:
-
-- TLS for its own servers.
-- Calling functions of C.
+swarm is young. Not there yet: TLS for its own servers.

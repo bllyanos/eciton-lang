@@ -438,7 +438,7 @@ pub fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
     match t.head {
         Head::Function | Head::Address(_) | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
-        Head::Def(def) if def.is_door() => return Some(t),
+        Head::Def(def) if def.is_door() || def.is_pointer() => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {
             seen.push(def);
             let fields = def.shapes.all().iter().flat_map(|s| &s.fields);

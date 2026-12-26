@@ -106,6 +106,8 @@ greetings = { git = "github.com/ana/greetings", version = "1.4.0" }
 - **What you change in `packages/` does not get lost**: swarm stops instead of writing over it. A
   folder that you put in there yourself is a package too, and swarm leaves it alone.
 - A package is only files. Nothing of it runs before your program does.
+- **A package that calls C has to be allowed to**, as [C can do anything](c.md#packages):
+  `calls_c = ["zlib"]` under `[package]`.
 
 ### Making one
 

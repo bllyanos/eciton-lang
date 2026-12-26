@@ -3,6 +3,7 @@
 
 mod body;
 mod builtins;
+mod c;
 mod call;
 mod expr;
 mod marks;
@@ -41,6 +42,7 @@ pub struct Project {
     pub also: Vec<String>, // files to look at that nobody has to import
     pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
     pub is_part: bool, // main need not have a function `main`
+    pub calls_c: Option<Vec<String>>, // the packages that may, if anybody asks
 }
 
 /// What an editor wants to know about a program, mistakes or not.
@@ -84,6 +86,7 @@ struct Checker {
     wanted: Option<Ty>, // where the name stands that is looked at
     is_note: bool, // inside of an annotation
     missing: RefCell<Vec<Missing>>,
+    calls_c: Option<Vec<String>>,
     m: Ref<Module>, // whose names are in reach
     b: Body,
 }
@@ -145,7 +148,7 @@ fn look_at(project: &Project) -> Result<(Checker, Option<Ref<Func>>), Problem> {
     let first = l.order[0];
     let mut c = Checker {
         errors: vec![], warnings: vec![], unused: vec![], modules: l.order.clone(), registries: vec![], constants: vec![], tests: vec![],
-        builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
+        builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), m: first, b: Body::new(Ref::new(new_func("", first, nowhere))),
     };
     c.builtins = c.read_builtins();
     c.marks.borrow_mut().clear(); // these stand in no file
@@ -186,7 +189,7 @@ fn type_named(name: Str) -> impl Fn(Ref<Module>) -> Option<(Result<Ref<TypeDef>,
 /// Something that runs, without parameters and without a value.
 fn new_func(name: Str, module: Ref<Module>, loc: Loc) -> Func {
     Func {
-        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None, in_rust: None, of: None,
+        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None, in_rust: None, in_c: None, of: None,
         calls: Default::default(), reads: Default::default(),
     }
 }
@@ -252,7 +255,7 @@ impl Checker {
         for m in self.modules.clone() {
             self.m = m;
             let funcs = m.all_funcs.borrow().clone();
-            for f in funcs.into_iter().filter(|f| f.in_rust.is_none()) { self.function(f, None, &f.node.unwrap().body) }
+            for f in funcs.into_iter().filter(|f| f.in_rust.is_none() && f.in_c.is_none()) { self.function(f, None, &f.node.unwrap().body) }
             for i in m.impls.borrow().clone() {
                 for f in i.funcs.all() { self.function(*f, None, &f.node.unwrap().body) }
             }
@@ -358,6 +361,7 @@ impl Checker {
                 return;
             }
             Syntax::Annotation(a) => return self.declare_annotation(a, loc),
+            Syntax::C(c) => return c.types.iter().for_each(|t| self.declare_type(t)),
             Syntax::Server(s) => (s.name, s.is_pub),
             Syntax::Supervisor(s) => (s.name, s.is_pub),
             Syntax::Protocol(p) => (p.name, p.is_pub),
@@ -385,8 +389,13 @@ impl Checker {
     fn declare_fields(&mut self, n: N) {
         let (m, loc) = (self.m, n.loc);
         if let Syntax::Annotation(a) = &n.kind { return self.params_of_annotation(a, loc) }
+        if let Syntax::C(c) = &n.kind { return c.types.iter().for_each(|t| self.declare_fields(t)) }
         let Syntax::Type(d) = &n.kind else { return };
         let Some(def) = self.own_type(d, loc) else { return };
+        if d.form == syntax::TypeForm::C {
+            def.shapes.set(vec![]);
+            return;
+        }
         if self.has_no_shapes(d, loc) {
             def.shapes.set(vec![]);
             return;
@@ -489,17 +498,11 @@ impl Checker {
             }
             Syntax::Type(_) | Syntax::Alias(_) | Syntax::Test(..) | Syntax::Trait(_) | Syntax::Impl(_) | Syntax::Annotation(_) => {}
             Syntax::Extern(f) if m.is_library => self.declare_extern(f),
-            Syntax::Extern(_) => { self.report(loc, "this prototype cannot call C yet"); }
+            Syntax::Extern(_) => { self.report(loc, "a function of C stands with its library: extern \"libz.so.1\" do ... end"); }
+            Syntax::C(c) => self.declare_c(c, loc),
             Syntax::Fn(f) => {
-                let f = Ref::new(self.signature(f));
-                self.mark_versions(f.node.unwrap(), Thing::Func(f));
-                if m.funcs.borrow().get(f.name).is_some_and(|all| all.iter().any(|o| o.params.len() == f.params.len())) {
-                    self.report(loc, format!("`{}` is defined twice", f.name));
-                    return;
-                }
-                if has_global(f.name) { self.report(loc, format!("`{}` is declared twice", f.name)); }
-                m.funcs.borrow_mut().entry(f.name).or_default().push(f);
-                m.all_funcs.borrow_mut().push(f);
+                let f = self.signature(f);
+                self.add_func(f);
             }
             Syntax::Let(l) => for name in l.names.iter().copied().filter(|n| *n != "_") {
                 if has_func(name) || has_global(name) {
@@ -533,6 +536,18 @@ impl Checker {
             },
             _ => { self.report(loc, "only declarations and constants stand outside functions. Statements go in `main`"); }
         }
+    }
+
+    fn add_func(&mut self, f: Func) {
+        let (m, f) = (self.m, Ref::new(f));
+        self.mark_versions(f.node.unwrap(), Thing::Func(f));
+        if m.funcs.borrow().get(f.name).is_some_and(|all| all.iter().any(|o| o.params.len() == f.params.len())) {
+            self.report(f.loc, format!("`{}` is defined twice", f.name));
+            return;
+        }
+        if m.globals.borrow().contains_key(f.name) { self.report(f.loc, format!("`{}` is declared twice", f.name)); }
+        m.funcs.borrow_mut().entry(f.name).or_default().push(f);
+        m.all_funcs.borrow_mut().push(f);
     }
 
     fn registry(&self, name: &str) -> Option<Ref<Registry>> {

@@ -161,7 +161,7 @@ impl<'a> Loader<'a> {
     }
 
     /// The folder of the package that a file belongs to. Empty for the project itself.
-    fn package_of(base: &str) -> String {
+    pub fn package_of(base: &str) -> String {
         let parts: Vec<&str> = base.split('/').collect();
         let deep = (0..).step_by(2).take_while(|i| parts.len() > i + 2 && parts[*i] == "packages").count();
         parts[..deep * 2].join("/")

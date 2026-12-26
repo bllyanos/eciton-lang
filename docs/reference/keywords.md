@@ -15,7 +15,7 @@ These words cannot be names:
 | `else` | what happens [otherwise](control-flow.md#if) |
 | `elsif` | another condition |
 | `end` | ends a block |
-| `extern` | a function that is not written in swarm. Only for the library so far |
+| `extern` | names a library of C, and [what is used of it](c.md) |
 | `false` | a `Bool` |
 | `fn` | a [function](functions.md), or its type |
 | `for` | goes through [a list, a map or a range](control-flow.md#loops), and stands in an `impl` |

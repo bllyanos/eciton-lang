@@ -19,6 +19,7 @@
 - [Other servers and TCP](guide/network.md)
 - [JSON, YAML and rules](guide/data.md)
 - [Databases and jobs](guide/storage.md)
+- [Calling C](guide/c.md)
 - [Running it for real](guide/production.md)
 
 ## Language reference
@@ -33,6 +34,7 @@
 - [Actors](reference/actors.md)
 - [Modules and annotations](reference/modules.md)
 - [Bytes in parts](reference/packed.md)
+- [Functions of C](reference/c.md)
 - [Comments and documentation](reference/comments.md)
 - [How it runs](reference/runtime.md)
 - [Grammar](reference/grammar.md)

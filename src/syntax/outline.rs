@@ -45,6 +45,7 @@ pub fn outline(p: &Program) -> Vec<String> {
             Kind::Type(t) => match t.form {
                 TypeForm::New => format!("newtype {} = {}", t.name, t.shapes[0].fields[0].ann.as_ref().unwrap()),
                 TypeForm::Struct => format!("struct {} ({})", t.name, fields(&t.shapes[0])),
+                TypeForm::C => format!("type {}", t.name),
                 TypeForm::Shapes => format!("type {} = {}", t.name, t.shapes.iter().map(|s| s.name).collect::<Vec<_>>().join(" | ")),
             },
             Kind::Alias(a) => format!("alias {} = {}", a.name, a.to),
@@ -64,6 +65,12 @@ pub fn outline(p: &Program) -> Vec<String> {
             Kind::Trait(t) => {
                 add(n.loc, format!("trait {}", t.name));
                 for f in &t.functions { add(f.loc, format!("  fn {}", whole(f))) }
+                continue;
+            }
+            Kind::C(c) => {
+                add(n.loc, format!("extern {:?}", c.library));
+                for t in &c.types { if let Kind::Type(d) = &t.kind { add(t.loc, format!("  type {}", d.name)) } }
+                for (f, _) in &c.functions { add(f.loc, format!("  fn {}", whole(f))) }
                 continue;
             }
             Kind::Impl(i) => {

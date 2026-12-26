@@ -79,6 +79,7 @@ struct Lowerer {
     notes: Vec<(i64, i64, usize)>,
     rules: Option<Ref<check::Trait>>, // `validations.Rules`
     rules_at: Vec<(usize, usize)>, // the types with an impl of that, and the constants for it
+    c: Vec<&'static crate::rt::c::Function>,
     first: Vec<Expr>, // gives those constants their values
     actors: HashMap<Ref<check::Actor>, usize>,
     all_actors: Vec<Ref<check::Actor>>,
@@ -100,7 +101,7 @@ fn unused(name: Str) -> Actor {
 pub fn lower(p: check::Program) -> Result<Program, String> {
     let mut l = Lowerer {
         forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], instances: vec![], needed: vec![], stack: vec![], endless: None,
+        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], instances: vec![], needed: vec![], stack: vec![], endless: None,
     };
     // The runtime makes values of these types by itself. Unit has to be the first.
     let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
@@ -195,7 +196,7 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
             let mut made = made.unwrap_or_else(|| unused(a.name));
             made.handlers.extend(l.instances[i].drain(..).map(|n| n.made));
             Actor { keeps: keeps_of(i), ..made }
-        }).collect(), globals: l.global_types, constants: start, notes: l.notes, rules: l.rules_at, main, tests, address, down,
+        }).collect(), globals: l.global_types, constants: start, notes: l.notes, rules: l.rules_at, c: l.c, main, tests, address, down,
     })
 }
 
@@ -279,6 +280,7 @@ impl Lowerer {
                 shapes("Down", vec![shape("Down", &parts)])
             }
             Head::Def(def) if def.is_caller() => Form::Caller(self.full(t.args[0])),
+            Head::Def(def) if def.is_pointer() => Form::Pointer(def.name.into()),
             Head::Def(def) if def.is_table() => Form::Table(self.full(of(Head::Map, t.args.clone()))),
             Head::Def(def) => {
                 let mut fields = |s: &check::Shape| s.fields.iter().map(|f| (f.name.to_string(), self.full(f.ty.fill(&def.params, &t.args)))).collect();
@@ -381,7 +383,8 @@ impl Lowerer {
         }
         let key = (f, types.iter().map(|t| self.full(t)).collect());
         if let Some(i) = self.function_at.get(&key) { return *i }
-        let c = self.new_function(f.name, f.module.file, f.loc.line);
+        // A crash around C belongs to whoever called.
+        let c = self.new_function(f.name, if f.in_c.is_some() { "" } else { f.module.file }, f.loc.line);
         let at = c.at;
         self.function_at.insert(key, at);
         self.queue.push((Context { type_params: f.type_params.clone(), types, ..c }, Job::Function(f)));
@@ -390,6 +393,13 @@ impl Lowerer {
 
     fn function(&mut self, f: Ref<Func>) {
         f.params.iter().for_each(|p| self.param(*p));
+        if let Some(c) = f.in_c {
+            let (line, ty) = (f.loc.line, self.ty(f.ret));
+            let args = f.params.iter().map(|p| self.read(Key::Var(*p), p.ty, line)).collect();
+            self.c.push(c.get());
+            self.finish(f.ret, Expr { op: Op::C(self.c.len() - 1, args), ty, line });
+            return;
+        }
         let body = f.body.get().unwrap();
         let body = if matches!(self.filled(f.ret).head, Head::List | Head::Text) {
             self.top().source = Some(f);

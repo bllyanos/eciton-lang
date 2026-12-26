@@ -530,7 +530,7 @@ fn checks_files_of_the_library() {
     // Anywhere else it is a file like any other.
     let mut e = Editor::new("own-library", &[("src/library/math.swr", "pub extern fn sqrt(x: Float) Float\n")]);
     e.open("src/library/math.swr");
-    assert_eq!(e.messages("src/library/math.swr"), ["this prototype cannot call C yet"]);
+    assert_eq!(e.messages("src/library/math.swr"), ["a function of C stands with its library: extern \"libz.so.1\" do ... end"]);
     e.leave();
 }
 

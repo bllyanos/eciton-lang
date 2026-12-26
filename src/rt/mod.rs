@@ -3,6 +3,7 @@
 
 pub mod actors;
 pub mod bytes;
+pub mod c;
 mod data;
 mod database;
 pub mod decimal;

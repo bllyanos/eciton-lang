@@ -23,7 +23,7 @@ use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
-use crate::rt::{client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world, table};
+use crate::rt::{c, client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world, table};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -1014,6 +1014,12 @@ pub fn limit_memory(bytes: i64) {
     look_soon();
 }
 
+/// The most that the running actor could ever have.
+pub fn most_memory() -> usize {
+    static ALL: LazyLock<usize> = LazyLock::new(system::memory);
+    me().heap.most.min(*ALL)
+}
+
 /// From now on, and only for the message that a server is at.
 pub fn limit_time(ms: i64) {
     me().deadline = moment(ms).map(|at| (at, ms));
@@ -1096,6 +1102,11 @@ pub fn with_room<T>(f: impl FnOnce() -> T) -> T {
     let mine = me();
     let below = if mine.is_large { LARGE.reserve / 4 } else { SMALL.reserve / 2 };
     if (&raw const here as usize) < mine.ctx.stack_limit - below { in_large(f) } else { f() }
+}
+
+/// For C, which is used to more stack than an actor has. f must not pause.
+pub fn on_thread_stack<T>(f: impl FnOnce() -> T + Send) -> T {
+    unsafe { (*me().yielder).on_parent_stack(f) }
 }
 
 pub fn turn() {
@@ -2788,7 +2799,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     let w = world();
     let id = w.insert("main", None, Job::Main(main), Parcel { words: [].into(), _heap: None }, None, Restart::Never);
     w.start(id);
-    let workers: Vec<_> = (0..threads.max(1)).map(|i| std::thread::spawn(move || work(i))).collect();
+    let workers: Vec<_> = (0..threads.max(1)).map(|i| std::thread::Builder::new().stack_size(c::STACK).spawn(move || work(i)).expect("a thread")).collect();
     if !is_test { heed_signals() }
     while w.over.is_none() { held.wait_for(&OVER) }
     // Somebody may be writing the last lines right now, and has to be done first.

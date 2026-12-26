@@ -10,10 +10,11 @@ use crate::rt::actors::{self, Entry, Handler, Spec, Super};
 use crate::rt::bytes::Around;
 use crate::rt::heap::{self, Kind, FOREVER};
 use crate::rt::values::{self, base, shapes, ty, Form};
+use crate::rt::c::{self, What, Way};
 use crate::rt::{bytes, decimal, library, list, text};
 use crate::syntax::Str;
 use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
-use cranelift_codegen::ir::types::{F64, I64};
+use cranelift_codegen::ir::types::{F32, F64, I16, I32, I64, I8};
 use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
@@ -61,11 +62,12 @@ pub struct Compiled {
     pub tests: Vec<(Str, Str, Entry)>, // with their files
 }
 
-/// Compiles a program, and gets the runtime ready for it.
+/// Compiles a program, and gets the runtime ready for it. It ends here if a C library is missing.
 pub fn compile(mut program: Program, dump: bool) -> Compiled {
     values::set_types(std::mem::take(&mut program.forms), &program.rules);
     let find = |f: fn(&Form) -> bool| values::types().iter().position(|t| f(&t.form)).unwrap();
     text::set_type(find(|f| matches!(f, Form::Text)));
+    c::load(&program.c).unwrap_or_else(|why| crate::fail(why));
     decimal::set_type(find(|f| matches!(f, Form::Decimal)));
     Compiler::new(dump).compile(program)
 }
@@ -131,6 +133,7 @@ impl Compiler {
             (init, a.handlers.iter().map(|h| h.func.map_or(constants, |i| entry(&mut self, i))).collect::<Vec<_>>())
         }).collect();
         let invoke = self.entry(None, &mut again);
+        let to_c: Vec<_> = p.c.iter().enumerate().map(|(i, f)| self.to_c(i, f, &mut again)).collect();
         self.module.finalize_definitions().unwrap();
 
         let get = |id: FuncId| unsafe { std::mem::transmute::<*const u8, Entry>(self.module.get_finalized_function(id)) };
@@ -141,6 +144,7 @@ impl Compiler {
             keeps: a.keeps,
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
         }).collect();
+        c::set_thunks(to_c.into_iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(id)) }).collect());
         library::set_notes(p.notes);
         actors::set_program(actors::Program {
             specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.clone(),
@@ -205,6 +209,62 @@ impl Compiler {
             b.ins().call_indirect(sig, code, &[ctx, f])
         };
         let out = b.inst_results(call)[0];
+        b.ins().return_(&[out]);
+        b.seal_all_blocks();
+        b.finalize(self.module.target_config());
+        self.module.define_function(id, &mut context).unwrap();
+        id
+    }
+
+    /// Lets the runtime call a function of C, whose arguments stand in memory. A word that is
+    /// smaller for C is made so, and one that comes back is filled up again.
+    fn to_c(&mut self, i: usize, f: &c::Function, again: &mut FunctionBuilderContext) -> FuncId {
+        let own = self.module.isa().default_call_conv();
+        let mut context = Context::new();
+        context.func.signature = Signature::new(own);
+        context.func.signature.params = vec![AbiParam::new(I64); 2];
+        context.func.signature.returns = vec![AbiParam::new(I64)];
+        let id = self.module.declare_function(&format!("c {i} {}", f.symbol), Linkage::Local, &context.func.signature).unwrap();
+        let mut b = FunctionBuilder::new(&mut context.func, again);
+        let start = b.create_block();
+        b.append_block_params_for_function_params(start);
+        b.switch_to_block(start);
+        let (at, code) = (b.block_params(start)[0], b.block_params(start)[1]);
+        let mut sig = Signature::new(own);
+        let mut args = vec![];
+        for (i, p) in f.params.iter().enumerate() {
+            let w = b.ins().load(I64, trusted(), at, i as i32 * 8);
+            let what = if p.way == Way::In { p.what } else { What::Pointer };
+            let param = in_c(what).unwrap();
+            args.push(match what {
+                What::Double => b.ins().bitcast(F64, MemFlagsData::new(), w),
+                What::Float => {
+                    let v = b.ins().bitcast(F64, MemFlagsData::new(), w);
+                    b.ins().fdemote(F32, v)
+                }
+                _ if param.value_type == I64 => w,
+                _ => b.ins().ireduce(param.value_type, w),
+            });
+            sig.params.push(param);
+        }
+        sig.returns.extend(in_c(f.ret.what));
+        let sig = b.import_signature(sig);
+        let call = b.ins().call_indirect(sig, code, &args);
+        let out = b.inst_results(call).first().copied();
+        let out = match (f.ret.what, out) {
+            (_, None) => b.ins().iconst(I64, 0),
+            (What::Double, Some(v)) => b.ins().bitcast(I64, MemFlagsData::new(), v),
+            (What::Float, Some(v)) => {
+                let v = b.ins().fpromote(F64, v);
+                b.ins().bitcast(I64, MemFlagsData::new(), v)
+            }
+            (What::Bool, Some(v)) => {
+                let v = b.ins().icmp_imm_u(IntCC::NotEqual, v, 0);
+                b.ins().uextend(I64, v)
+            }
+            (What::Whole { bits, signed }, Some(v)) if bits < 64 => if signed { b.ins().sextend(I64, v) } else { b.ins().uextend(I64, v) },
+            (_, Some(v)) => v,
+        };
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
@@ -284,6 +344,21 @@ impl Compiler {
         b.finalize(self.module.target_config());
         self.module.define_function(id, &mut context).unwrap();
     }
+}
+
+/// How C takes and gives something.
+fn in_c(what: What) -> Option<AbiParam> {
+    Some(match what {
+        What::Nothing => return None,
+        What::Whole { bits, signed } => {
+            let p = AbiParam::new(match bits { 8 => I8, 16 => I16, 32 => I32, _ => I64 });
+            if bits == 64 { p } else if signed { p.sext() } else { p.uext() }
+        }
+        What::Bool => AbiParam::new(I8).uext(),
+        What::Double => AbiParam::new(F64),
+        What::Float => AbiParam::new(F32),
+        What::Text | What::Bytes | What::Pointer => AbiParam::new(I64),
+    })
 }
 
 fn thunk_signature(module: &JITModule) -> Signature {
@@ -720,6 +795,10 @@ impl Builder<'_, '_, '_> {
                 owned(self.b.inst_results(call)[0])
             }
             Op::Runtime(name, args) => self.library(name, args, e),
+            Op::C(i, args) => owned(self.borrowing(&args.iter().collect::<Vec<_>>(), line, |g, v| {
+                let (i, p, t) = (g.int(*i as i64), g.slots(v), g.int(e.ty as i64));
+                g.rt("c::call", &[i, p, t])
+            })),
             Op::Make(tag, parts) => {
                 if parts.is_empty() { return owned(self.int(*tag as i64 + 1)) }
                 let values: Vec<Value> = self.values(&parts.iter().map(|p| &p.1).collect::<Vec<_>>(), |_| true).into_iter().map(|v| v.v).collect();

@@ -190,9 +190,9 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
     if full.is_file() {
         if command == "test" { return Err("tests belong to a project: give its folder".into()) }
         let (root, main) = home_of(&full);
-        return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), ..Project::default() });
+        return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), calls_c: packages::may_call_c(root), ..Project::default() });
     }
-    let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), root: full, ..Project::default() };
+    let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), calls_c: packages::may_call_c(&full), root: full, ..Project::default() };
     if matches!(command, "run" | "build") { return Ok(p) }
     // A package that others import does not have to start anywhere.
     if command == "check" && !p.root.join("src/main.swr").is_file() && p.root.join(format!("src/{}.swr", p.name)).is_file() {

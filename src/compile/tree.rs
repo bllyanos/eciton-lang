@@ -16,6 +16,7 @@ pub struct Program {
     /// What stands at a place of a type, under an annotation, and the constant with that.
     pub notes: Vec<(i64, i64, usize)>,
     pub rules: Vec<(usize, usize)>, // types with an `impl Rules`, and the constants for that
+    pub c: Vec<&'static crate::rt::c::Function>,
     pub main: Option<usize>,
     pub tests: Vec<(Str, Str, usize)>, // with their files
     pub address: usize,
@@ -78,6 +79,7 @@ pub enum Op {
     Call(usize, Vec<Expr>),
     CallValue(Part, Vec<Expr>),
     Runtime(Str, Vec<Expr>),
+    C(usize, Vec<Expr>),
     Make(usize, Vec<(usize, Expr)>),
     Get(Part, Vec<usize>), // where it is in each shape
     With(Part, Vec<Vec<usize>>, Vec<Expr>),
@@ -350,7 +352,7 @@ fn each_part(op: &mut Op, f: &mut dyn FnMut(&mut Expr)) {
     match op {
         Op::Int(_) | Op::Text(_) | Op::Bytes(_) | Op::Decimal(_) | Op::Var(..) | Op::State(..) | Op::Global(_) | Op::Own | Op::Function(_)
         | Op::Registered(_) | Op::Stop | Op::Break | Op::Continue => {}
-        Op::Lambda(_, all) | Op::Call(_, all) | Op::Runtime(_, all) | Op::Block(all) => all.iter_mut().for_each(f),
+        Op::Lambda(_, all) | Op::Call(_, all) | Op::Runtime(_, all) | Op::C(_, all) | Op::Block(all) => all.iter_mut().for_each(f),
         Op::CallValue(a, all) | Op::With(a, _, all) => {
             f(a);
             all.iter_mut().for_each(f);

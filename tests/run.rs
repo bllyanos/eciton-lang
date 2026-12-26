@@ -325,6 +325,106 @@ fn looks_into_a_program() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A folder with a C library made of tests/c/pieces.c, if there is a compiler for it.
+fn library_of_c(name: &str) -> Option<std::path::PathBuf> {
+    let dir = std::env::temp_dir().join(format!("swarm-run-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let made = Command::new("cc").args(["-shared", "-fPIC", "-pthread", "-o"]).arg(dir.join("libswarmpieces.so")).arg("tests/c/pieces.c").current_dir(env!("CARGO_MANIFEST_DIR")).output();
+    match made {
+        Ok(out) => {
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            Some(dir)
+        }
+        Err(why) => {
+            eprintln!("skipped, as there is no C compiler called cc: {why}");
+            std::fs::remove_dir_all(dir).unwrap();
+            None
+        }
+    }
+}
+
+#[test]
+fn calls_c() {
+    let Some(dir) = library_of_c("c") else { return };
+    let want = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/expected/c.txt")).unwrap();
+    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).env("LD_LIBRARY_PATH", &dir).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    for threads in ["--threads=1", "--threads=4"] {
+        let ran = run(&["run", threads, "programs/c.swr"]);
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        assert_eq!(format!("{}--- errors\n{}", text(&ran.stdout), text(&ran.stderr)), want, "{threads}");
+        assert_eq!(ran.status.code(), Some(0));
+    }
+    // What goes wrong in C takes the program along.
+    let file = dir.join("crash.swr");
+    std::fs::write(&file, "extern \"libswarmpieces.so\" do\n  fn crash()\nend\n\nfn main(), do: crash()\n").unwrap();
+    let ran = run(&["run", file.to_str().unwrap()]);
+    assert_eq!(std::os::unix::process::ExitStatusExt::signal(&ran.status), Some(11), "{ran:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn packs_with_zlib() {
+    let ran = run_code("zlib", r#"import bytes
+import io
+
+extern "libz.so.1" do
+  fn crc32(before: U64, data: Bytes, size: U32) U64
+  fn compress_bound(size: Int) Int as "compressBound"
+end
+
+extern "libz.so.1" on other threads do
+  fn compress(packed: Out[Bytes], length: InOut[Int], data: Bytes, size: Int) I32
+  fn uncompress(data: Out[Bytes], length: InOut[Int], packed: Bytes, size: Int) I32
+end
+
+fn main() do
+  data = bytes.join([b"again and again and again", b" and again and again and again"])
+  size = bytes.length(data)
+  io.print(crc32(0, b"hello", 5))
+  code, packed, length = compress(compress_bound(size), compress_bound(size), data, size)
+  small = bytes.slice(packed, 0, length)
+  io.print(code, length < size)
+  io.print(uncompress(100, 100, small, length) == (0, data + bytes.slice(b"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 0, 100 - size), size))
+end
+"#);
+    if ran.err.contains("cannot load the C library `libz.so.1`") { return eprintln!("skipped, as zlib is not here") }
+    assert_eq!((ran.out.as_str(), ran.code), ("907060870\n0 true\ntrue\n", 0), "{}", ran.err);
+}
+
+#[test]
+fn says_what_is_missing_of_c() {
+    let code = |library: &str| format!("import io\n\nextern \"{library}\" do\n  fn nope(n: I32) I32 as \"nope_of_swarm\"\nend\n\nX = io.print(\"not yet\")\n\nfn main(), do: io.print(X, nope(1))\n");
+    let ran = run_code("no-library", &code("libnope_of_swarm.so.1"));
+    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".swr:4: cannot load the C library `libnope_of_swarm.so.1`, which `nope` is in. The system says: libnope_of_swarm.so.1: "), "{}{}", ran.out, ran.err);
+    // Nothing is looked for that nobody uses.
+    let ran = run_code("unused-library", &code("libnope_of_swarm.so.1").replace("io.print(X, nope(1))", "io.print(X)"));
+    assert_eq!((ran.out.as_str(), ran.code), ("not yet\n()\n", 0), "{}", ran.err);
+    let ran = run_code("no-function", &code("libc.so.6"));
+    if ran.err.contains("cannot load") { return eprintln!("skipped, as there is no libc.so.6") }
+    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".swr:4: the C library `libc.so.6` has no function `nope_of_swarm`"), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn asks_before_a_package_calls_c() {
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-calls-c", std::process::id())) };
+    y.release("inner", "1.0.0", &[], "extern \"libnope_of_swarm.so.1\" do\n  fn nope()\nend\n\npub fn risky(), do: nope()\n\npub fn say() String, do: \"inner\"\n");
+    y.release("outer", "1.0.0", &[("inner", "1.0.0")], "import inner\n\npub fn say() String, do: inner.say()\n");
+    y.put("app/swarm.toml", "[package]\nname = \"app\"\n");
+    y.put("app/src/main.swr", "import io\nimport outer\n\nfn main(), do: io.print(outer.say())\n");
+    let ran = y.swarm(&["add", &format!("file://{}/outer", y.root.display())]);
+    assert!(ran.code == 0 && ran.err.contains("  inner calls functions of C, in libnope_of_swarm.so.1. It only may if `calls_c` in swarm.toml has its name") && !ran.err.contains("outer calls"), "{}", ran.err);
+    let ran = y.swarm(&["run"]);
+    assert!(ran.code == 1 && ran.err.starts_with("packages/inner/src/inner.swr:1:1: the package `inner` calls functions of C") && ran.err.contains("write `calls_c = [\"inner\"]`"), "{}", ran.err);
+    let allowed = y.read("app/swarm.toml").replace("name = \"app\"\n", "name = \"app\"\ncalls_c = [\"inner\"]\n");
+    y.put("app/swarm.toml", &allowed);
+    let ran = y.swarm(&["run"]);
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("inner\n", ""));
+    // It was allowed when it was built.
+    assert_eq!(y.swarm(&["build", ".", "one"]).code, 0);
+    assert_eq!(Command::new(y.root.join("app/one")).output().unwrap().stdout, b"inner\n");
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 /// A folder with repositories, and a project that takes packages from them.
 struct Yard {
     root: std::path::PathBuf,

@@ -29,6 +29,8 @@ pub enum Form {
     Table(usize),
     /// Somebody who waits for a reply of this type.
     Caller(usize),
+    /// What a C library handed out, with the name of its type.
+    Pointer(String),
 }
 
 pub struct Shape {
@@ -87,7 +89,7 @@ pub fn base(mut i: usize) -> usize {
 
 /// Takes the constants of types with rules of their own too.
 pub fn set_types(forms: Vec<Form>, rules: &[(usize, usize)]) {
-    let is_counted = |f: &Form| !matches!(f, Form::Unit | Form::Int | Form::Infinity | Form::Float | Form::Bool | Form::Sized { .. });
+    let is_counted = |f: &Form| !matches!(f, Form::Unit | Form::Int | Form::Infinity | Form::Float | Form::Bool | Form::Sized { .. } | Form::Pointer(_));
     let counted: Vec<bool> = (0..forms.len()).map(|mut at| {
         while let Form::New(_, inner, _) = forms[at] { at = inner }
         is_counted(&forms[at])
@@ -246,7 +248,7 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
     match &ty(t).form {
         Form::Unit => true,
         Form::Float => f64::from_bits(a as u64) == f64::from_bits(b as u64),
-        Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } => a == b,
+        Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } | Form::Pointer(_) => a == b,
         Form::New(_, inner, _) => equal(a, b, *inner),
         _ if a == b && !may_be_nan(t, 0) => true,
         Form::Text => text::str(a) == text::str(b),
@@ -309,7 +311,7 @@ pub fn hash(w: i64, t: usize) -> u64 {
     match &ty(t).form {
         Form::Unit => 1,
         Form::Float => mix((f64::from_bits(w as u64) + 0.0).to_bits(), 3), // -0.0 equals 0.0
-        Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } => mix(w as u64, 7),
+        Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } | Form::Pointer(_) => mix(w as u64, 7),
         Form::New(_, inner, _) => hash(w, *inner),
         Form::Text => text::hash(text::raw(w)),
         Form::Bytes => text::hash(bytes::data(w)),
@@ -446,6 +448,7 @@ pub fn show(w: i64, t: usize, inside: bool, out: &mut String) {
         Form::Address => crate::rt::actors::show_address(w, out),
         Form::Table(_) => out.push_str("<Table>"),
         Form::Caller(_) => out.push_str("<Caller>"),
+        Form::Pointer(name) => write!(out, "<{name}>").unwrap(),
         Form::Function => out.push_str("<Function>"),
     }
 }

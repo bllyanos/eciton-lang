@@ -211,3 +211,14 @@ fn has_one_style() {
         }
     }
 }
+
+#[test]
+fn reads_c_libraries() {
+    let tree = parse("extern \"libx.so\" on one thread do\n pub type T\n fn f(x: Out[Option[T]]) I32 as \"F\"\n fn g()\nend\n").unwrap();
+    let crate::syntax::Kind::C(c) = &tree.body[0].kind else { panic!("no library") };
+    assert_eq!((c.library, matches!(c.runs, Runs::One), c.types.len()), ("libx.so", true, 1));
+    let names: Vec<_> = c.functions.iter().map(|(f, symbol)| (f.name, *symbol)).collect();
+    assert_eq!(names, [("f", Some("F")), ("g", None)]);
+    // The words are only special there.
+    parse("fn f(on_: Int, thread: Int, other: Int, one: Int, threads: Int), do: one + other + thread + threads\n").unwrap();
+}

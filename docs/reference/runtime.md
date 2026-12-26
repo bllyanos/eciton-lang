@@ -22,7 +22,8 @@
 - Actors run on all cores, or on as many threads as `--threads=4` says. An actor can go on in another
   thread.
 - Each is interrupted after 20,000 calls and turns of loops, so nobody can keep the others waiting. Only a
-  function of the library, like `lists.sort` on a very long list, is not interrupted halfway.
+  function of the library, like `lists.sort` on a very long list, or [one of C](c.md#threads) is not
+  interrupted halfway.
 - Actors that wait for a time, a message or a connection cost nothing in the meantime.
 - Every thread has a queue of its own. An actor runs next where the one runs that sent it something, and
   threads without work take some from those that have too much.
@@ -38,6 +39,7 @@
 | the stack of an actor | 16 MB. More is a crash |
 | a request to `HttpServer` | 64 KB of headers. `http.body` takes 10 MB, or what it is told, and `http.save_body` any size |
 | an answer to `http.send` | 100 MB |
+| functions of C `on other threads` | 256 at the same time, then the next one waits |
 
 ## How a program ends
 

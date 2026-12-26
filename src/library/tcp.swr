@@ -13,6 +13,9 @@ end
 
 extern fn bind(port: Int) Int
 extern fn accept(handle: Int) Option[Int]
+extern fn show(handle: Int, chain: String, key: String)
+extern fn welcome(handle: Int)
+extern fn say_end(handle: Int)
 extern fn dial(host: String, port: Int) Result[Int, String]
 extern fn own(handle: Int)
 extern fn await(handle: Int)
@@ -58,6 +61,40 @@ pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) d
   end
 end
 
+## The same over TLS 1.2 and 1.3. `start` is only asked once a connection is secure, and that has to
+## happen within 10 seconds. If a file of the certificate is missing or wrong, it crashes and says why.
+pub server TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate) do
+  state handle: Handle = listen(port, certificate)
+  state is_open: Bool = true
+
+  ## The port it listens at.
+  on Port() Int, do: port_of(handle.number)
+
+  ## Takes no more connections. Those that are there go on.
+  on Close() do
+    stop
+  end
+
+  on Ready() do
+    if is_open do
+      take(handle.number, start, 64)
+    end
+  end
+
+  on Shutdown() do
+    let_go(handle.number)
+    next with (is_open: false)
+  end
+end
+
+## What proves who this server is: two files in the format PEM. `chain` is the certificate, and behind it
+## those that lead from there to an authority that others know. `key` is the secret that belongs to it.
+## When new files take their place, new connections get those, so nothing has to start again.
+pub struct Certificate do
+  chain: String
+  key: String
+end
+
 ## One connection. It ends when the other side closes it, and when the server of the
 ## program ends. That server ends along with it, unless it has `on Down(who, reason)`:
 ## then it hears about it, and has to `stop` by itself. The reason is "normal" if
@@ -69,7 +106,10 @@ pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]
   on Send(data: Bytes), do: write(handle.number, data, owner)
 
   ## Closes the connection, after everything that was sent before.
-  on Close(), do: leave(owner)
+  on Close() do
+    say_end(handle.number)
+    leave(owner)
+  end
 
   ## The other side, like `127.0.0.1:50312`.
   on Peer() String, do: peer(handle.number)
@@ -85,7 +125,10 @@ pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]
     end
   end
 
-  on Down(_, _), do: leave(owner)
+  on Down(_, _) do
+    say_end(handle.number)
+    leave(owner)
+  end
 end
 
 ## Connects to a port of another machine, or of this one. When this is done, the server
@@ -163,6 +206,12 @@ fn listen(port: Int) Handle do
   Handle(number:)
 end
 
+fn listen(port: Int, certificate: Certificate) Handle do
+  handle = listen(port)
+  show(handle.number, certificate.chain, certificate.key)
+  handle
+end
+
 # Now and then the Listener looks at its messages too.
 fn take(listener: Int, start: fn(Address[Socket]) Address[Connection], most: Int)
 fn take(listener, _, 0), do: await(listener)
@@ -178,6 +227,7 @@ end
 
 fn begin(number: Int, start: fn(Address[Socket]) Address[Connection], socket: Address[Socket]) Address[Connection] do
   own(number)
+  welcome(number)
   owner = start(socket)
   monitor owner
   tell_end(owner)

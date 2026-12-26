@@ -181,7 +181,8 @@ makes it 25% slower, and one of a hundred 10%.
 
 ## A web server for others
 
-- Put a proxy like Caddy or nginx in front, for TLS, compression and HTTP/2.
+- An `HttpsServer` can stand in the open [with a certificate](web.md#https). For compression and HTTP/2, put a
+  proxy like Caddy or nginx in front.
 - Put everything under a [supervisor](supervision.md), so a crash is only a line in the log.
 - Keep what must not get lost in a [database](storage.md). Whatever is in the state of a server or in a
   table is gone after a restart.
@@ -189,4 +190,4 @@ makes it 25% slower, and one of a hundred 10%.
 
 ## What is missing
 
-swarm is young. Not there yet: TLS for its own servers.
+swarm is young. Not there yet: compressed answers of the web server.

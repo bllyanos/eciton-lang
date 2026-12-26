@@ -10,7 +10,7 @@ struct Ran {
 }
 
 fn swarm(args: &[&str]) -> Ran {
-    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
 }
@@ -86,6 +86,7 @@ programs! {
     regex "programs/regex.swr" 1
     zones "programs/zones.swr" 0
     http "programs/http.swr" 0
+    secure "programs/secure.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0
@@ -1243,6 +1244,95 @@ end
         child.wait().unwrap();
     }
     std::fs::remove_file(file).unwrap();
+}
+
+/// New certificates count without a restart, wrong ones do not, and nobody can keep a connection
+/// that never gets secure.
+#[test]
+fn renews_certificates() {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::time::{Duration, Instant};
+    let from = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
+    let dir = std::env::temp_dir().join(format!("swarm-run-{}-papers", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let put = |name: &str| for kind in ["pem", "key"] { std::fs::copy(format!("{from}/{name}.{kind}"), dir.join(format!("at.{kind}"))).unwrap(); };
+    put("server");
+    let file = dir.join("papers.swr");
+    let code = "import http\nimport io\nimport time\n\nfn route(_: Request) Response do\n  time.sleep(300)\n  http.text(\"hello\")\nend\n\nfn main() do\n  web = spawn HttpsServer(0, route, http.Certificate(chain: \"DIR/at.pem\", key: \"DIR/at.key\"))\n  io.print(call Port on web)\n  time.sleep(time.infinity)\nend\n";
+    std::fs::write(&file, code.replace("DIR", dir.to_str().unwrap())).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let mut log = BufReader::new(child.stderr.take().unwrap());
+    let mut port = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
+    let port: u16 = port.trim().parse().unwrap();
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(CertificateDer::from_pem_file(format!("{from}/ca.pem")).unwrap()).unwrap();
+    #[allow(deprecated)]
+    let config = std::sync::Arc::new(rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(roots).with_no_client_auth());
+    let open = || {
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        rustls::StreamOwned::new(rustls::ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap(), tcp)
+    };
+    type Line = rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>;
+    let ask = |s: &mut Line| {
+        s.write_all(b"GET / HTTP/1.1\r\nhost: h\r\n\r\n").unwrap();
+        let (mut got, mut some) = (vec![], [0; 1000]);
+        while !got.ends_with(b"hello") {
+            let n = s.read(&mut some).unwrap();
+            assert!(n > 0, "{}", got.escape_ascii());
+            got.extend(&some[..n]);
+        }
+        String::from_utf8(got).unwrap()
+    };
+    let is_from = |name: &str| {
+        let mut s = open();
+        ask(&mut s);
+        s.conn.peer_certificates().unwrap()[0] == CertificateDer::from_pem_file(format!("{from}/{name}.pem")).unwrap()
+    };
+    let quiet = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut half = quiet.try_clone().unwrap();
+    half.write_all(&[0x16, 3, 1, 2, 0]).unwrap(); // the beginning of a greeting
+    let start = Instant::now();
+    let mut old = open();
+    ask(&mut old);
+    assert!(is_from("server"));
+
+    std::fs::write(dir.join("at.pem"), "nothing").unwrap();
+    let mut said = String::new();
+    while said.is_empty() {
+        assert!(is_from("server"));
+        // It looks once a second, and says so in time for the next request.
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(is_from("server"));
+        log.read_line(&mut said).unwrap();
+    }
+    assert!(said.contains(" warn  the new certificate cannot be used, and the old one stays reason=\"cannot use the certificate in ") && said.contains("there is none"), "{said}");
+    put("next");
+    while !is_from("next") { assert!(start.elapsed() < Duration::from_secs(120)) }
+    // Who was there before goes on.
+    assert!(ask(&mut old).contains("keep-alive"));
+
+    quiet.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+    assert_eq!((&quiet).read(&mut [0; 9]).unwrap_or(0), 0);
+    assert!(start.elapsed() > Duration::from_secs(9));
+
+    // What is on its way at the end is answered, also if it is not secure yet.
+    let mut last = open();
+    std::thread::scope(|s| {
+        let asked = s.spawn(|| ask(&mut old));
+        while last.conn.is_handshaking() { last.conn.complete_io(&mut last.sock).unwrap(); }
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success());
+        assert!(asked.join().unwrap().contains("connection: close"));
+    });
+    // The end is said, and does not only happen.
+    assert_eq!(old.read(&mut [0; 9]).unwrap(), 0);
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// The allocator would keep what a rush needed for as long as the program runs.

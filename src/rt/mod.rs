@@ -26,6 +26,7 @@ pub mod rules;
 mod stack;
 pub mod system;
 mod table;
+mod tls;
 pub mod text;
 pub mod traces;
 pub mod values;

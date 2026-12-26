@@ -23,7 +23,7 @@ use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
-use crate::rt::{c, client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world, table};
+use crate::rt::{c, client, data::Data, database, http, log, metrics, net, otlp, system, text, websocket, world, table, tls};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -374,8 +374,23 @@ struct Connection {
     was_told: bool,   // that this server is closing
     http: Option<Box<http::Reader>>,
     socket: Option<Box<websocket::Reader>>,
-    tls: Option<Box<rustls::ClientConnection>>, // what goes over it is secret
+    tls: Option<Box<Secret>>, // what goes over it is secret
+    papers: Option<Box<tls::Papers>>, // connections that come in at this port are, and this is their certificate
     early: Vec<u8>, // it came while nobody asked for it, see `pull`
+}
+
+/// What makes a connection secret.
+struct Secret {
+    tls: rustls::Connection,
+    since: Instant,
+    has_begun: bool, // something came
+    is_over: bool,   // the other side said that nothing more comes
+}
+
+impl Secret {
+    fn new(tls: impl Into<rustls::Connection>) -> Box<Secret> {
+        Box::new(Secret { tls: tls.into(), since: Instant::now(), has_begun: false, is_over: false })
+    }
 }
 
 /// The actors by their numbers, which are never used twice. A page goes away with the last
@@ -2172,7 +2187,7 @@ pub fn dial_socket(asked: client::Asked) -> Result<RawFd, String> {
     let reader = Box::new(websocket::Reader::new(came, websocket::MOST, true));
     shared(|| {
         let mut c = grip_line(fd);
-        (c.socket, c.tls) = (Some(reader), tls);
+        (c.socket, c.tls) = (Some(reader), tls.map(|t| Secret::new(*t)));
     });
     me().connections.retain(|c| *c != fd);
     Ok(fd)
@@ -2180,12 +2195,14 @@ pub fn dial_socket(asked: client::Asked) -> Result<RawFd, String> {
 
 /// From here on it is closed when the running actor ends.
 pub fn own_connection(fd: RawFd) {
+    // One with TLS is known since it came in.
+    if shared(|| seen().connections.get(fd).is_some()) { return take_over(fd) }
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let mine = me();
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None, early: vec![] };
+    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, tls: None, papers: None, early: vec![] };
     let c = Box::into_raw(Box::new(c));
     let at = fd as usize;
     if at >= seen().connections.room.load(Ordering::Relaxed) {
@@ -2232,11 +2249,28 @@ fn may_be_more(fd: RawFd) {
     shared(|| grip_line(fd).came = true)
 }
 
+/// From here on, whoever comes to this port has to speak TLS.
+pub fn show_papers(fd: RawFd, certificate: &str, key: &str, protocols: &'static [&'static [u8]]) -> Result<(), String> {
+    let papers = tls::Papers::read(certificate, key, protocols)?;
+    shared(|| grip_line(fd).papers = Some(Box::new(papers)));
+    Ok(())
+}
+
 /// The next connection. If there can be no more now, that may pass.
 pub fn accept(fd: RawFd) -> Option<RawFd> {
     if !may_come(fd) { return None }
     let next = net::accept(fd);
     if !matches!(next, Ok(None)) { may_be_more(fd) }
+    let port = shared(|| line(fd));
+    if let Ok(Some(new)) = next && let Some(papers) = unsafe { &mut (*port).papers } {
+        let Some(tls) = papers.greet() else {
+            net::close(new);
+            return None;
+        };
+        own_connection(new);
+        shared(|| grip_line(new).tls = Some(Secret::new(tls)));
+        hand_on(new);
+    }
     next.unwrap_or_else(|_| {
         sleep(100);
         None
@@ -2308,51 +2342,83 @@ pub fn secure(fd: RawFd, host: &str, file: &str) -> Result<(), String> {
     // What came before could be from anybody.
     if !is_quiet(fd) { return Err(failed("the other side did not wait for it, or is gone".into())) }
     let tls = client::secrets(host, file).map_err(failed)?;
-    shared(|| grip_line(fd).tls = Some(Box::new(tls)));
+    shared(|| grip_line(fd).tls = Some(Secret::new(tls)));
+    shake_hands(fd).map_err(failed)
+}
+
+/// Waits until a connection with TLS is secure. Any other is ready at once.
+fn shake_hands(fd: RawFd) -> Result<(), String> {
     let until = moment(HANDSHAKE);
-    write_sealed(fd).map_err(|e| failed(net::reason(&e)))?;
-    while with_tls(fd, |tls| tls.is_handshaking()).unwrap() {
-        match read_piece(fd).map_err(|e| failed(net::reason(&e)))? {
+    write_sealed(fd).map_err(|e| net::reason(&e))?;
+    while is_shaking(fd) {
+        match read_piece(fd).map_err(|e| net::reason(&e))? {
             net::Read::Some(data) => early(fd).extend(data),
-            net::Read::End => return Err(failed("the other side went away".into())),
-            net::Read::Later => if !wait_for_more(fd, until) { return Err(failed("it took too long".into())) },
+            net::Read::End => return Err("the other side went away".into()),
+            net::Read::Later => if !wait_for_more(fd, until) { return Err("it took too long".into()) },
         }
     }
+    // It can have said something already, and that is no news.
+    if !early(fd).is_empty() { may_be_more(fd) }
     Ok(())
+}
+
+/// The same for one that came in. Who does not manage it is not worth a word.
+pub fn welcome(fd: RawFd) {
+    if shake_hands(fd).is_err() { hang_up() }
+}
+
+/// Whether a connection is not secure yet, but should be.
+fn is_shaking(fd: RawFd) -> bool {
+    with_tls(fd, |s| s.tls.is_handshaking()).unwrap_or(false)
 }
 
 /// So many ms may pass until a connection is secure.
 const HANDSHAKE: i64 = 10_000;
+/// And only so long when the program is about to end.
+const LAST_HANDSHAKE: Duration = Duration::from_secs(2);
+
+/// When somebody has to look at a new connection for the first time, in ms. By then it has to be secure.
+pub fn first_look(fd: RawFd) -> i64 {
+    if is_shaking(fd) { HANDSHAKE } else { 30_000 }
+}
 
 fn read_piece(fd: RawFd) -> std::io::Result<net::Read> {
     if !may_come(fd) { return Ok(net::Read::Later) }
+    if with_tls(fd, |s| s.is_over) == Some(true) {
+        may_be_more(fd);
+        return Ok(net::Read::End);
+    }
     let piece = net::read(fd);
     match &piece {
         Ok(net::Read::Later) => {}
         Ok(net::Read::Some(data)) if data.len() < net::PIECE => {}
         _ => may_be_more(fd),
     }
-    if let Ok(net::Read::Some(data)) = &piece && let Some(plain) = with_tls(fd, |tls| opened(tls, data)) {
+    if let Ok(net::Read::Some(data)) = &piece && let Some(plain) = with_tls(fd, |s| opened(s, data)) {
         // It may have something to say about that too.
         write_sealed(fd)?;
+        if with_tls(fd, |s| s.is_over) == Some(true) { may_be_more(fd) }
         return plain.map(net::Read::Some);
     }
     piece
 }
 
 /// Works with the secrets of a connection, if it has some. Only its own actor does.
-fn with_tls<T>(fd: RawFd, f: impl FnOnce(&mut rustls::ClientConnection) -> T) -> Option<T> {
+fn with_tls<T>(fd: RawFd, f: impl FnOnce(&mut Secret) -> T) -> Option<T> {
     let c = shared(|| line(fd));
-    unsafe { (*c).tls.as_mut() }.map(|tls| f(tls))
+    unsafe { (*c).tls.as_mut() }.map(|s| f(s))
 }
 
 /// What came in, as the other side wrote it. That can be nothing yet.
-fn opened(tls: &mut rustls::ClientConnection, mut data: &[u8]) -> std::io::Result<Vec<u8>> {
+fn opened(s: &mut Secret, mut data: &[u8]) -> std::io::Result<Vec<u8>> {
     use std::io::{Error, ErrorKind, Read};
+    let tls = &mut s.tls;
+    // A request that begins with `GET` or the like went to the wrong port.
+    if !std::mem::replace(&mut s.has_begun, true) && matches!(tls, rustls::Connection::Server(_)) && data[0].is_ascii_uppercase() { return Err(ErrorKind::Unsupported.into()) }
     let mut plain = vec![];
     while !data.is_empty() {
         if tls.read_tls(&mut data)? == 0 { break }
-        tls.process_new_packets().map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
+        s.is_over |= tls.process_new_packets().map_err(|e| Error::new(ErrorKind::InvalidData, e))?.peer_has_closed();
         match tls.reader().read_to_end(&mut plain) {
             Err(e) if e.kind() != ErrorKind::WouldBlock => return Err(e),
             _ => {}
@@ -2364,17 +2430,22 @@ fn opened(tls: &mut rustls::ClientConnection, mut data: &[u8]) -> std::io::Resul
 /// Sends what the secrets of a connection have made ready.
 fn write_sealed(fd: RawFd) -> std::io::Result<()> {
     let mut out = vec![];
-    with_tls(fd, |tls| while tls.wants_write() && tls.write_tls(&mut out).is_ok() {});
+    with_tls(fd, |s| while s.tls.wants_write() && s.tls.write_tls(&mut out).is_ok() {});
     if out.is_empty() { Ok(()) } else { write_plain(fd, &out) }
 }
 
 /// What came in. None if there is nothing yet, and at the end the actor ends too.
 pub fn read(fd: RawFd, owner: i64) -> Option<Vec<u8>> {
-    match read_piece(fd) {
-        Ok(net::Read::Later) => None,
-        Ok(net::Read::Some(data)) => Some(data),
-        Ok(net::Read::End) => leave(owner, "normal".into()),
-        Err(e) => leave(owner, net::reason(&e)),
+    let before = std::mem::take(early(fd));
+    if !before.is_empty() { return Some(before) }
+    loop {
+        match read_piece(fd) {
+            Ok(net::Read::Later) => return None,
+            Ok(net::Read::Some(data)) if data.is_empty() => {}
+            Ok(net::Read::Some(data)) => return Some(data),
+            Ok(net::Read::End) => leave(owner, "normal".into()),
+            Err(e) => leave(owner, net::reason(&e)),
+        }
     }
 }
 
@@ -2384,7 +2455,7 @@ pub fn write(fd: RawFd, data: &[u8], owner: i64) {
 }
 
 fn write_all(fd: RawFd, mut data: &[u8]) -> std::io::Result<()> {
-    while let Some(n) = with_tls(fd, |tls| std::io::Write::write(&mut tls.writer(), data)) {
+    while let Some(n) = with_tls(fd, |s| std::io::Write::write(&mut s.tls.writer(), data)) {
         // It takes only so much at once.
         data = &data[n?..];
         write_sealed(fd)?;
@@ -2475,6 +2546,8 @@ pub fn is_last(fd: RawFd) -> bool {
 }
 
 pub fn is_idle(fd: RawFd) -> bool {
+    // Who is about to be secure has a request in mind.
+    if is_shaking(fd) { return with_tls(fd, |s| s.since.elapsed() > LAST_HANDSHAKE).unwrap() }
     with_http(fd, |r| r.is_idle())
 }
 
@@ -2507,7 +2580,15 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
         if with_http(fd, |r| r.take_greeting()) && write_all(fd, b"HTTP/1.1 100 Continue\r\n\r\n").is_err() { hang_up() }
         match read_piece(fd) {
             Ok(net::Read::Later) => return None,
+            // Something about the secrets, or a part of what cannot be read yet.
+            Ok(net::Read::Some(data)) if data.is_empty() => {}
             Ok(net::Read::Some(data)) => with_http(fd, |r| r.add(&data)),
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+                is_last(fd);
+                let answer = with_http(fd, |r| r.answer(400, &[], b"this port speaks TLS, so the address begins with https://"));
+                let _ = write_plain(fd, &answer);
+                hang_up();
+            }
             Ok(net::Read::End) | Err(_) => hang_up(),
         }
     }
@@ -2585,7 +2666,7 @@ pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[
     if !is_there { return false }
     // Closed at once, the answer could be lost with what was not read yet. So the other
     // side hears the end, and closes.
-    if is_over { net::say_end(fd) }
+    if is_over { say_end(fd) }
     true
 }
 
@@ -2595,7 +2676,7 @@ pub fn begin_pieces(fd: RawFd, status: u16, headers: &[(&str, &str)]) -> bool {
     let (head, has_body) = with_http(fd, |r| r.begin_pieces(status, headers));
     answered(with_http(fd, |r| r.asked.take()), status);
     if write_all(fd, &head).is_err() { hang_up() }
-    if has_body { hand_on(fd) } else if with_http(fd, |r| r.is_over) { net::say_end(fd) }
+    if has_body { hand_on(fd) } else if with_http(fd, |r| r.is_over) { say_end(fd) }
     has_body
 }
 
@@ -2613,7 +2694,7 @@ pub fn write_piece(fd: RawFd, data: &[u8], maker: i64) {
 pub fn end_pieces(fd: RawFd, maker: i64) {
     let last = with_http(fd, |r| r.end_pieces());
     if write_all(fd, last).is_err() { abandon(maker) }
-    if with_http(fd, |r| r.is_over) { net::say_end(fd) }
+    if with_http(fd, |r| r.is_over) { say_end(fd) }
     cut(maker);
     hand_on(fd);
 }
@@ -2650,6 +2731,7 @@ fn cut_it(id: usize) {
 }
 
 pub fn is_stale(fd: RawFd) -> bool {
+    if is_shaking(fd) { return true }
     with_http(fd, |r| r.is_stale())
 }
 
@@ -2724,8 +2806,8 @@ fn write_frame(fd: RawFd, frame: &[u8]) -> std::io::Result<()> {
 }
 
 /// Says that nothing more will be sent.
-fn say_end(fd: RawFd) {
-    with_tls(fd, |tls| tls.send_close_notify());
+pub fn say_end(fd: RawFd) {
+    with_tls(fd, |s| s.tls.send_close_notify());
     let _ = write_sealed(fd);
     net::say_end(fd);
 }

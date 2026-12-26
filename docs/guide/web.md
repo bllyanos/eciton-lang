@@ -35,7 +35,8 @@ fn main(), do: http.serve(8080, route)
   if nothing else is said. What is larger is for [`http.save_body`](#large-bodies).
   `http.bytes(picture, "image/png")` answers with any.
 - Headers can have 64 KB. Whoever is silent for a minute is cut off.
-- It speaks HTTP/1.1. TLS, compression and HTTP/2 are for a proxy in front, like Caddy or nginx.
+- It speaks HTTP/1.1, also [over TLS](#https). Compression and HTTP/2 are for a proxy in front, like Caddy or
+  nginx.
 
 `child HttpServer(8080, route)` puts it under a [supervisor](supervision.md):
 
@@ -54,6 +55,48 @@ end
 
 As a route is a function, a test can ask it without a server:
 `route(http.Request(method: "POST", path: ["users"], query: {}, headers: {}, body: http.Here(b"..."), peer: ""))`.
+
+## HTTPS
+
+With a certificate, the same routes are there for `https://` and `wss://`:
+
+```swarm
+#| fn route(_: Request) Response, do: http.status(404)
+#| fn main() do
+folder = "/etc/letsencrypt/live/example.com"
+http.serve(443, route, http.Certificate(chain: folder + "/fullchain.pem", key: folder + "/privkey.pem"))
+#| end
+```
+
+Under a supervisor it is an `HttpsServer`, and an `HttpServer` beside it sends everybody there who comes
+without TLS:
+
+```swarm
+#| fn route(_: Request) Response, do: http.status(404)
+supervisor App(certificate: Certificate) do
+  restart one
+  child HttpsServer(443, route, certificate)
+  child HttpServer(80, to_https)
+end
+
+fn to_https(request: Request) Response do
+  match maps.get(request.headers, "host") do
+    Some(host) -> http.redirect("https://#{host}#{request.target}") with (status: 308)
+    None -> http.status(400)
+  end
+end
+```
+
+- **New certificates need no restart.** When the files change, as with Let's Encrypt every 60 days, new
+  connections get the new ones, at most a second later. If they are wrong, the old one stays, and the log
+  says why.
+- At the start, a missing or wrong file is a crash with the reason: `cannot use the key in key.pem: it
+  belongs to another certificate than the one in chain.pem`.
+- It speaks TLS 1.2 and 1.3, and picks what is safe by itself, so there is nothing to set.
+- A connection has to be secure within 10 seconds. One that is silent takes about 12 KB, and 4 KB
+  without TLS.
+- Ports below 1024 need a permission on Linux: `AmbientCapabilities=CAP_NET_BIND_SERVICE` in systemd, and in
+  a container they are mostly free.
 
 ## Large bodies
 

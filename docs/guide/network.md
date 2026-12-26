@@ -101,7 +101,10 @@ end
   [Bytes in parts](../reference/packed.md) shows how to take them apart.
 - `tcp.connect(host, port, socket -> spawn Client(socket))` goes the other way. After 10 seconds without a
   connection it is an `Err`.
-- A `Listener` has no TLS yet, and listens at all addresses of the machine.
+- `TlsListener(8443, start, tcp.Certificate(chain: "chain.pem", key: "key.pem"))` does the same with TLS, and
+  `start` is asked once a connection is secure. The files can change [as for a web
+  server](web.md#https).
+- Both listen at all addresses of the machine.
 
 A longer example is in `programs/tcp.swr`.
 

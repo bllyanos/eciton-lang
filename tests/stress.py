@@ -8,6 +8,8 @@ With `--features scatter`, actors move between threads as often as they can, whi
 """
 import concurrent.futures as cf, contextlib, os, random, re, subprocess, sys, threading, time
 
+# For the program with TLS.
+os.environ['SSL_CERT_FILE'] = 'tests/tls/ca.pem'
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 swarm, end = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__), time.time() + float(sys.argv[2])
 cores = sorted(os.sched_getaffinity(0))

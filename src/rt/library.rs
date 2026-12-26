@@ -962,6 +962,8 @@ library! {
         if !is_there { actors::hang_up() }
         0
     }
+    "http_first_look" (fd, _, _, _, _) { actors::first_look(fd as i32) }
+    "http_show" (fd, certificate, key, _, _) { or_crash(actors::show_papers(fd as i32, text::str(certificate), text::str(key), &[b"http/1.1"])); 0 }
     "http_drain" (_, _, _, _, _) { actors::drain() }
     "http_is_last" (fd, _, _, _, _) { actors::is_last(fd as i32) as i64 }
     "http_is_idle" (fd, _, _, _, _) { actors::is_idle(fd as i32) as i64 }
@@ -1007,6 +1009,9 @@ library! {
     "tcp_push" (fd, data, _, r, _) { result(actors::push(fd as i32, bytes::data(data)).map(|()| 0), r) }
     "tcp_is_quiet" (fd, _, _, _, _) { actors::is_quiet(fd as i32) as i64 }
     "tcp_secure" (fd, host, file, r, _) { result(actors::secure(fd as i32, text::str(host), text::str(file)).map(|()| 0), r) }
+    "tcp_show" (fd, certificate, key, _, _) { or_crash(actors::show_papers(fd as i32, text::str(certificate), text::str(key), &[])); 0 }
+    "tcp_welcome" (fd, _, _, _, _) { actors::welcome(fd as i32); 0 }
+    "tcp_say_end" (fd, _, _, _, _) { actors::say_end(fd as i32); 0 }
     "tcp_with_receipt" (_, _, _, _, _) { actors::with_receipt(); 0 }
     "tcp_tell_end" (owner, _, _, _, _) { actors::tell_end(owner); 0 }
     "tcp_leave" (owner, _, _, _, _) { actors::leave(owner, "normal".into()) }

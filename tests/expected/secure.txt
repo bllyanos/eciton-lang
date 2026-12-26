@@ -1,0 +1,25 @@
+safe GET
+data: fresh
+
+
+108894 true
+500
+Ok("Ok(2621440)")
+true
+400 Ok("this port speaks TLS, so the address begins with https://")
+Ok(Some(b"hello!"))
+Ok(None)
+Ok()
+cannot use the certificate in tests/tls/nowhere.pem: no such file or directory
+cannot use the key in tests/tls/nowhere.key: no such file or directory
+cannot use the key in tests/tls/next.key: it belongs to another certificate than the one in tests/tls/server.pem
+cannot use the certificate in tests/tls/server.key: there is none. It begins with `-----BEGIN CERTIFICATE-----`
+cannot use the key in tests/tls/server.pem: there is none, or it has a password
+true
+--- errors
+[HttpRequest crashed: asked to. Stopped] secure.swr:54
+[HttpsServer crashed: cannot use the certificate in tests/tls/nowhere.pem: no such file or directory. Stopped]
+[HttpsServer crashed: cannot use the key in tests/tls/nowhere.key: no such file or directory. Stopped]
+[HttpsServer crashed: cannot use the key in tests/tls/next.key: it belongs to another certificate than the one in tests/tls/server.pem. Stopped]
+[HttpsServer crashed: cannot use the certificate in tests/tls/server.key: there is none. It begins with `-----BEGIN CERTIFICATE-----`. Stopped]
+[HttpsServer crashed: cannot use the key in tests/tls/server.pem: there is none, or it has a password. Stopped]

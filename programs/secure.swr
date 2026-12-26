@@ -1,0 +1,124 @@
+# TLS on both sides, with the certificates in tests/tls. Whoever asks has to trust the one that signed
+# them: SSL_CERT_FILE=tests/tls/ca.pem
+
+import actors
+import bytes
+import http
+import io
+import lists
+import results
+import strings
+import tcp
+import time
+
+registry servers: HttpsServer
+registry guests: Guest
+
+server Echo(socket: Address[WebSocket]) do
+  on Received(text: String), do: cast Send("you said " + text) on socket
+end
+
+server Guest(socket: Address[WebSocket]) do
+  state heard: List[String] = []
+
+  on Received(text: String), do: next with (heard: heard + [text])
+  on Say(text: String), do: cast Send(text) on socket
+  on Heard List[String], do: heard
+  on Down(_, _), do: stop
+end
+
+server Shout(socket: Address[Socket]) do
+  on Received(data: Bytes)
+  on Received(b"quit"), do: cast Close on socket
+  on Received(data), do: cast Send(data + b"!") on socket
+end
+
+fn count(out: Address[Stream], from: Int, to: Int) Void do
+  if from <= to do
+    cast Send(strings.bytes("#{from}\n")) on out
+    count(out, from + 1, to)
+  end
+end
+
+fn route(request: Request) Response
+fn route(Request(path: ["count"], ..)), do: http.stream("text/plain", out -> count(out, 1, 20_000))
+fn route(Request(path: ["news"], ..)), do: http.events(out -> do
+  cast Send(http.event("fresh")) on out
+end)
+fn route(Request(path: ["socket"], ..)), do: http.websocket(socket -> spawn Echo(socket))
+fn route(Request(path: ["size"], ..) as request) do
+  size = http.fold_body(request, 0, (size, piece) -> Ok(size + bytes.length(piece)))
+  http.text("#{size}")
+end
+
+fn route(Request(path: ["crash"], ..)), do: panic("asked to")
+fn route(Request(method:, ..)), do: http.text("safe #{method}")
+
+fn certificate() http.Certificate, do: http.Certificate(chain: "tests/tls/server.pem", key: "tests/tls/server.key")
+
+fn double(data: Bytes, times: Int) Bytes
+fn double(data, 0), do: data
+fn double(data, times), do: double(data + data, times - 1)
+
+fn until(is_so: fn() Bool) Void do
+  if not is_so() do
+    time.sleep(5)
+    until(is_so)
+  end
+end
+
+fn body_of(url: String) String, do: results.unwrap(http.get(url)).body |> strings.from_bytes |> results.unwrap
+
+fn talk(port: Int) Result[Void, String] do
+  line = tcp.open("localhost", port)?
+  call Secure("localhost") on line?
+  call Write(b"hello") on line?
+  io.print(call Read(10_000) on line)
+  call Write(b"quit") on line?
+  io.print(call Read(10_000) on line)
+  Ok()
+end
+
+supervisor App do
+  restart one
+  child HttpsServer(0, route, certificate()) as servers("web")
+end
+
+fn main() do
+  spawn App()
+  place = "localhost:#{call Port on servers("web")}"
+  at = "https://" + place
+
+  io.print(body_of(at))
+  io.print(body_of(at + "/news"))
+  all = body_of(at + "/count")
+  io.print(strings.length(all), strings.contains(all, "\n19999\n20000\n"))
+  io.print(results.unwrap(http.get(at + "/crash")).status)
+  large = double(b"0123456789", 18)
+  sent = http.send(http.Outgoing(method: "PUT", url: at + "/size", body: large)) |> results.unwrap
+  io.print(strings.from_bytes(sent.body))
+
+  _ = http.connect("wss://#{place}/socket", socket -> spawn Guest(socket) as guests("one")) |> results.unwrap
+  long = double(b"abcdefgh", 15) |> strings.from_bytes |> results.unwrap
+  cast Say("hello") on guests("one")
+  cast Say(long) on guests("one")
+  until(() -> lists.length(call Heard on guests("one")) == 2)
+  io.print((call Heard on guests("one")) == ["you said hello", "you said " + long])
+
+  # Whoever does not know about TLS is told so.
+  plain = results.unwrap(http.get("http://" + place))
+  io.print(plain.status, strings.from_bytes(plain.body))
+
+  talks = spawn TlsListener(0, socket -> spawn Shout(socket), tcp.Certificate(chain: "tests/tls/server.pem", key: "tests/tls/server.key"))
+  io.print(talk(call Port on talks))
+
+  # Why a server does not even start.
+  for (chain, key) in [("nowhere.pem", "server.key"), ("server.pem", "nowhere.key"), ("server.pem", "next.key"), ("server.key", "server.key"), ("server.pem", "server.pem")] do
+    wrong = spawn HttpsServer(0, route, http.Certificate(chain: "tests/tls/" + chain, key: "tests/tls/" + key))
+    monitor wrong
+    receive do
+      Down(_, reason) -> io.print(reason)
+    end
+  end
+  io.print(actors.alive(servers("web")))
+end

@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-26
+
 ### New
 
 - Types can have rules of their own, also between their fields: `impl Rules for SignUp` lists them with

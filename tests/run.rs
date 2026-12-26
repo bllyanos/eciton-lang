@@ -958,6 +958,8 @@ import io
 import strings
 import time
 
+registry clients: Client
+
 server Client(socket: Address[WebSocket]) do
   on Received(text: String) do
     io.print(strings.length(text))
@@ -979,19 +981,20 @@ fn long(text, 0), do: text
 fn long(text, times), do: long(text + text, times - 1)
 
 fn main() do
-  match http.connect("wss://localhost:PORT/echo", socket -> spawn Client(socket)) do
+  match http.connect("wss://localhost:PORT/echo", socket -> spawn Client(socket) as clients("one")) do
     Ok(socket) -> do
       cast Send("a") on socket
-      wait(socket)
+      # It ends after it said how its socket went.
+      wait()
     end
     Err(why) -> io.print(why)
   end
 end
 
-fn wait(socket: Address[WebSocket]) do
-  if actors.alive(socket) do
+fn wait() do
+  if actors.alive(clients("one")) do
     time.sleep(5)
-    wait(socket)
+    wait()
   end
 end
 "#.replace("PORT", &front.to_string());

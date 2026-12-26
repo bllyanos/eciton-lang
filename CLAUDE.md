@@ -107,6 +107,7 @@ Always use `--release`, for tests too.
 - The lock of `SWEEP` is taken inside of `shared`, never around it: whoever is alone with the world may want it too.
 - After a change in `src/library`: `npm run library -- compare ../swarmlang` in PL Studio, then `update`, then export the spec. A new `extern` function needs a counterpart in `public/js/core/library/`, and so does new SQL in `kv` or `jobs`.
 - `ci/dist.py --install` makes swarm for other systems in Docker, from the last commit. Without it `swarm build --for` finds nothing.
+- `tests/soak/` is a bank that has to stay right for days, with customers and faults, in Docker: `soak.py`. `alone 24 24` runs it without anybody looking after it. It needs the image `swarm:0.2` from `ci/image.py`.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
 - The shapes of `Json` in `src/library/json.swr` have numbers in `rt/data.rs`: keep them in the same order.

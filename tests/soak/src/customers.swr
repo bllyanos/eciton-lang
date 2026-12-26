@@ -1,0 +1,350 @@
+# Those who use the bank. They note what it said was done, and look later whether that is still so.
+
+import actors
+import bytes
+import crypto
+import http
+import io
+import json
+import lists
+import maps
+import math
+import options
+import random
+import results
+import soak.bank
+import strings
+import system
+import tasks
+import time
+
+struct Deal do
+  key: String
+  source: Int
+  target: Int
+  amount: Int
+end
+
+# A deal that the bank said is done, and when it did.
+struct Slip do
+  at: Int
+  key: String
+end
+
+# How one minute went.
+struct Minute do
+  at: String
+  done: Int
+  failed: Int
+  # The longest time in which nothing at all worked, in milliseconds.
+  longest_gap: Int
+  p50: Float
+  p99: Float
+  slowest: Float
+  # Deals that the bank said are done, and those of them that were found again and are fine.
+  promised: Int
+  kept: Int
+  # What must stay at 0.
+  lost: Int
+  wrong_total: Int
+  wrong_answers: Int
+  unchecked: Int
+  waiting_jobs: Int
+  failed_jobs: Int
+  reasons: Map[String, Int]
+  problems: List[String]
+end
+
+registry notes: Notes
+
+supervisor All(count: Int) do
+  restart one
+  child Notes() as notes("all")
+  child Checker()
+  child Crowd(count)
+end
+
+pub fn come() do
+  count = options.unwrap_or(system.env("CUSTOMERS"), "100") |> strings.parse_int() |> options.unwrap_or(100)
+  spawn All(count)
+  time.sleep(time.infinity)
+end
+
+fn address() String, do: options.unwrap_or(system.env("BANK"), "https://localhost:8443")
+
+fn say_soon(me: Address[Notes]) Bool do
+  cast Say on me after 60_000
+  true
+end
+
+# Keeps the numbers, and says them once a minute.
+server Notes() do
+  state done: Int = 0
+  state failed: Int = 0
+  state times: List[Float] = []
+  state reasons: Map[String, Int] = {}
+  state last_done: Int = time.ticks()
+  state longest_gap: Int = 0
+  state promised: Int = 0
+  state kept: Int = 0
+  state lost: Int = 0
+  state wrong_total: Int = 0
+  state wrong_answers: Int = 0
+  state problems: List[String] = []
+  state open: List[Slip] = []
+  state jobs: (Int, Int) = (0, 0)
+  state is_on: Bool = say_soon(self)
+
+  on Done(took: Float) do
+    now = time.ticks()
+    next with (done: done + 1, times: lists.append(times, took), last_done: now, longest_gap: math.max(longest_gap, now - last_done))
+  end
+
+  on Failed(what: String, why: String) do
+    reason = "#{what}: #{short(why)}"
+    next with (failed: failed + 1, reasons: maps.put(reasons, reason, options.unwrap_or(maps.get(reasons, reason), 0) + 1))
+  end
+
+  on Promised(key: String), do: next with (promised: promised + 1, open: lists.append(open, Slip(at: time.ticks(), key:)))
+
+  # Those that were done at least so long ago, and no longer stand here.
+  on Older(than: Int, most: Int) List[Slip] do
+    before = time.ticks() - than
+    old = lists.take(open, most) |> lists.filter(slip -> slip.at <= before)
+    reply old with (open: lists.drop(open, lists.length(old)))
+  end
+
+  on Again(some: List[Slip]), do: next with (open: some + open)
+  on Kept(count: Int), do: next with (kept: kept + count)
+
+  on Lost(keys: List[String]) do
+    next with (lost: lost + lists.length(keys), problems: add(problems, "lost: #{lists.take(keys, 5)}"))
+  end
+
+  on Books(books: bank.Books) do
+    if books.total == bank.ACCOUNTS * bank.EACH do
+      next with (jobs: (books.waiting, books.failed))
+    else
+      next with (jobs: (books.waiting, books.failed), wrong_total: wrong_total + 1, problems: add(problems, "all accounts together have #{books.total}"))
+    end
+  end
+
+  on Wrong(what: String), do: next with (wrong_answers: wrong_answers + 1, problems: add(problems, what))
+
+  on Say do
+    cast Say on self after 60_000
+    sorted = lists.sort(times)
+    gap = math.max(longest_gap, time.ticks() - last_done)
+    waiting_jobs, failed_jobs = jobs
+    io.print(json.write(Minute(at: time.to_iso(time.now()), done:, failed:, longest_gap: gap, p50: at(sorted, 0.5), p99: at(sorted, 0.99), slowest: at(sorted, 1.0),
+      promised:, kept:, lost:, wrong_total:, wrong_answers:, unchecked: lists.length(open), waiting_jobs:, failed_jobs:, reasons:, problems:)))
+    next with (done: 0, failed: 0, times: [], reasons: {}, longest_gap: 0)
+  end
+end
+
+fn add(problems: List[String], one: String) List[String], do: if lists.length(problems) < 20 do lists.append(problems, one) else problems end
+fn at(sorted: List[Float], part: Float) Float do
+  position = math.min(lists.length(sorted) - 1, math.to_int(part * math.to_float(lists.length(sorted))))
+  options.unwrap_or(lists.get(sorted, position), 0.0)
+end
+
+# Without numbers, so the same trouble counts as one.
+fn short(why: String) String, do: strings.chars(why) |> lists.take(70) |> lists.map(c -> if strings.contains("0123456789", c) do "#" else c end) |> lists.join("")
+
+# Looks whether what was promised is there, and whether the money is still all of it.
+fn look_soon(me: Address[Checker]) Bool do
+  cast Look on me after 5_000
+  true
+end
+
+server Checker() do
+  state is_on: Bool = look_soon(self)
+
+  on Look do
+    cast Look on self after 5_000
+    actors.limit_time(120_000)
+    match ask("GET", "/books", "") |> read_books() do
+      Ok(books) -> cast Books(books) on notes("all")
+      Err(why) -> cast Failed("books", why) on notes("all")
+    end
+    look(20)
+  end
+end
+
+fn look(rounds: Int) do
+  old = call Older(30_000, 1_000) on notes("all")
+  if rounds > 0 and not lists.is_empty(old) do
+    match look_at(old) do
+      Ok() -> look(rounds - 1)
+      Err(why) -> do
+        cast Again(old) on notes("all")
+        cast Failed("check", why) on notes("all")
+      end
+    end
+  end
+end
+
+# A receipt can take a while after trouble. After half an hour it is lost.
+PATIENCE = 1_800_000
+
+fn look_at(old: List[Slip]) Result[Void, String] do
+  missing: bank.Keys = json.read(ask("POST", "/missing", json.write(bank.Keys(keys: lists.map(old, s -> s.key))))?)?
+  is_missing = maps.from(lists.map(missing.keys, k -> (k, true)))
+  gone = lists.filter(old, s -> maps.has_key(is_missing, s.key))
+  late = lists.filter(gone, s -> time.ticks() - s.at > PATIENCE) |> lists.map(s -> s.key)
+  fine = lists.filter(old, s -> not maps.has_key(is_missing, s.key)) |> lists.map(s -> s.key)
+  ask("POST", "/forget", json.write(bank.Keys(keys: fine)))?
+  cast Kept(lists.length(fine)) on notes("all")
+  if not lists.is_empty(late) do
+    cast Lost(late) on notes("all")
+  end
+  wait = lists.filter(gone, s -> time.ticks() - s.at <= PATIENCE)
+  if not lists.is_empty(wait) do
+    cast Again(wait) on notes("all")
+  end
+  Ok()
+end
+
+fn read_books(text: Result[String, String]) Result[bank.Books, String], do: json.read(text?)
+
+fn ask(method: String, path: String, body: String) Result[String, String] do
+  answer = http.send(http.Outgoing(method:, url: address() + path, body: strings.bytes(body), timeout: 30_000))?
+  text = strings.from_bytes(answer.body)?
+  if answer.status == 200 do Ok(text) else Err("#{answer.status} #{text}") end
+end
+
+# If one of them crashes, that is a mistake to hear about, and another one comes.
+server Crowd(count: Int) do
+  state is_on: Bool = invite(self, count)
+
+  on Invite do
+    customer = spawn Customer()
+    monitor customer
+  end
+
+  on Down(_, why) do
+    cast Wrong("a customer crashed: #{why}") on notes("all")
+    cast Invite on self after 1_000
+  end
+end
+
+fn invite(me: Address[Crowd], count: Int) Bool do
+  lists.for_each(1..count, _ -> do
+    cast Invite on me
+  end)
+  true
+end
+
+fn act_soon(me: Address[Customer]) Bool do
+  cast Act on me after random.int(0, 1_000)
+  true
+end
+
+server Customer() do
+  state is_on: Bool = act_soon(self)
+
+  on Act do
+    act(random.int(1, 100))
+    cast Act on self after random.int(0, 600)
+  end
+end
+
+fn act(n: Int) do
+  if n <= 70 do
+    source = random.int(1, bank.ACCOUNTS)
+    target = random.int(1, bank.ACCOUNTS)
+    deal(Deal(key: crypto.token(), source:, target:, amount: random.int(1, 500)), 0)
+  elsif n <= 90 do
+    timed("account", () -> ask("GET", "/accounts/#{random.int(1, bank.ACCOUNTS)}", ""))
+  elsif n <= 94 do
+    timed("upload", upload)
+  elsif n <= 97 do
+    timed("pieces", pieces)
+  else
+    timed("echo", echo)
+  end
+end
+
+# The same deal again until the bank says that it is done. Nobody knows what became of one without an answer.
+fn deal(d: Deal, tries: Int) do
+  if timed("transfer", () -> ask("POST", "/transfers", json.write(d))) do
+    cast Promised(d.key) on notes("all")
+  else
+    time.sleep(math.min(200 * (tries + 1), 5_000))
+    deal(d, tries + 1)
+  end
+end
+
+fn timed[A](what: String, work: fn() Result[A, String]) Bool do
+  begun = time.ticks()
+  match work() do
+    Ok(_) -> do
+      cast Done(math.to_float(time.ticks() - begun)) on notes("all")
+      true
+    end
+    Err(why) -> do
+      cast Failed(what, why) on notes("all")
+      false
+    end
+  end
+end
+
+fn same(what: String, got: String, wanted: String) Result[Void, String] do
+  if got != wanted do
+    cast Wrong("#{what}: #{got} and not #{wanted}") on notes("all")
+  end
+  Ok()
+end
+
+fn upload() Result[Void, String] do
+  parts = random.int(1, 40)
+  part = random.bytes(50_000)
+  answer = http.Outgoing(method: "POST", url: address() + "/size", timeout: 30_000) |> http.with_pieces(out -> do
+    lists.for_each(1..parts, _ -> do
+      cast Send(part) on out
+    end)
+    Ok()
+  end) |> http.send()?
+  text = strings.from_bytes(answer.body)?
+  if answer.status == 200 do same("upload", text, "#{parts * 50_000}") else Err("#{answer.status} #{text}") end
+end
+
+fn pieces() Result[Void, String] do
+  _, size = http.fold_answer(http.Outgoing(url: address() + "/pieces", timeout: 30_000), 0, (sum, part) -> Ok(sum + bytes.length(part)))?
+  same("pieces", "#{size}", "2000000")
+end
+
+server Ear(heard: Address[Echoes]) do
+  on Received(text: String), do: cast Heard(text) on heard
+  on Down(_, _), do: stop
+end
+
+server Echoes() do
+  state all: List[String] = []
+
+  on Heard(text: String), do: next with (all: lists.append(all, text))
+  on All() List[String], do: all
+  on Close, do: stop
+end
+
+fn echo() Result[Void, String] do
+  echoes = spawn Echoes()
+  defer cast Close on echoes
+  socket = http.connect(strings.replace(address(), "http", "ws") + "/echo", _ -> spawn Ear(echoes))?
+  lists.for_each(1..10, n -> do
+    cast Send("#{n}") on socket
+  end)
+  got = wait_for(echoes, 10, 100)
+  cast Close on socket
+  if lists.length(got) < 10 do Err("only #{lists.length(got)} of 10 came back") else same("echo", lists.join(got, " "), "1 2 3 4 5 6 7 8 9 10") end
+end
+
+fn wait_for(echoes: Address[Echoes], count: Int, tries: Int) List[String] do
+  all = call All on echoes
+  if lists.length(all) >= count or tries == 0 do
+    all
+  else
+    time.sleep(50)
+    wait_for(echoes, count, tries - 1)
+  end
+end

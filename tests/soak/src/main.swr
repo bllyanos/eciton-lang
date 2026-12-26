@@ -1,0 +1,29 @@
+# A bank that must not lose or make money, whatever happens around it, and customers that count on that.
+# `run.py` puts both into containers, and breaks things while they are at it.
+#
+#   soak bank         the server: HTTPS on 8443, HTTP on 8080
+#   soak customers    those who use it. Every minute they say how it went, as a line of JSON
+
+import args
+import io
+import soak.bank
+import soak.customers
+import system
+
+struct Options do
+  ## `bank` or `customers`
+  @args.Positional
+  part: String
+end
+
+fn main() do
+  options = args.read(Options) |> args.or_exit()
+  match options.part do
+    "bank" -> bank.open()
+    "customers" -> customers.come()
+    other -> do
+      io.print("there is no part `#{other}`")
+      system.exit(2)
+    end
+  end
+end

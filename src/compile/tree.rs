@@ -9,7 +9,7 @@ use crate::syntax::Str;
 pub struct Program {
     pub forms: Vec<Form>, // a type is the number of its form
     pub functions: Vec<Function>,
-    pub registries: Vec<(Str, Option<usize>)>, // with what they hold
+    pub registries: Vec<(Str, Option<usize>, Option<String>)>, // with what they hold, and what other nodes know them as
     pub actors: Vec<Actor>,
     pub globals: Vec<usize>,
     pub constants: usize, // the function that gives them their values
@@ -28,6 +28,7 @@ pub struct Program {
 #[derive(Clone)]
 pub struct Actor {
     pub name: Str,
+    pub home: String, // the module and the name
     pub is_quiet: bool, // it works for others, who should not hear of it
     pub params: Vec<usize>,
     pub state: Vec<usize>,
@@ -104,7 +105,7 @@ pub enum Op {
     Try(Part, usize),
     Address(usize, Part),
     Registered(usize),
-    Spawn(usize, Vec<Expr>, Maybe, Maybe),
+    Spawn(usize, Vec<Expr>, Maybe, Maybe, bool),
     SpawnFunction(Part, Str),
     Delegate(Part, Str, usize), // the type of the reply
     Plan(usize, Vec<Child>),
@@ -394,7 +395,7 @@ fn each_part(op: &mut Op, f: &mut dyn FnMut(&mut Expr)) {
             arm(arms, f);
             b.iter_mut().for_each(|e| f(e));
         }
-        Op::Spawn(_, all, a, b) => {
+        Op::Spawn(_, all, a, b, _) => {
             all.iter_mut().for_each(&mut *f);
             a.iter_mut().chain(b).for_each(|e| f(e));
         }

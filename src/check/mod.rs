@@ -579,7 +579,7 @@ impl<'a> Checker<'a> {
                     m.globals.borrow_mut().insert(name, g);
                 }
             },
-            Syntax::Registry(name, ann) => {
+            Syntax::Registry(name, ann, across) => {
                 if self.registry(name).is_some() && !m.is_talk() {
                     self.report(loc, format!("the registry `{name}` is declared twice"));
                     return;
@@ -590,7 +590,7 @@ impl<'a> Checker<'a> {
                     Some(t) if holds.is_none() => { self.report(loc, format!("a registry holds actors, and `{}` is not one", t.name)); }
                     _ => {}
                 }
-                let r = Ref::new(Registry { module: m, name, holds, loc, index: self.registries.len() });
+                let r = Ref::new(Registry { module: m, name, holds, across: *across, loc, index: self.registries.len() });
                 self.mark(loc, name, Thing::Registry(r));
                 if let (Some(a), Some(t)) = (holds, ann) { self.mark(t.loc, a.name, Thing::Actor(a)) }
                 self.registries.push(r);
@@ -714,6 +714,13 @@ impl<'a> Checker<'a> {
 
     fn check_registries(&mut self) {
         for r in self.registries.clone() {
+            // Whoever sends to it may be on another node.
+            for h in r.holds.filter(|_| r.across).iter().flat_map(|a| a.handlers.all()) {
+                let types = h.func.params.iter().map(|p| p.ty).chain([h.func.ret]);
+                let Some(t) = types.into_iter().find_map(|t| builtins::stays_here(t, &mut vec![])) else { continue };
+                self.m = r.holds.unwrap().module;
+                self.report(h.func.loc, format!("{} is in `{}`, which is `across nodes`, and {t} cannot leave its node", r.holds.unwrap().name, r.name));
+            }
             for m in self.modules.clone().into_iter().filter(|m| !m.is_library && module::package_of(m.file) == module::package_of(r.module.file)) {
                 if m.funcs.borrow().contains_key(r.name) || m.globals.borrow().contains_key(r.name) {
                     self.m = m;

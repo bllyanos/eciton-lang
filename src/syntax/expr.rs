@@ -128,8 +128,14 @@ impl Parser {
             if p.eat_word("spawn") {
                 let value = p.unary()?;
                 let address = if p.eat("as") { Some(p.binary(0)?) } else { None };
+                let unless_taken = p.at("unless");
+                if unless_taken {
+                    if address.is_none() { return p.fail("`unless taken` is about a name, as in: spawn Room() as rooms(\"lobby\") unless taken") }
+                    p.next();
+                    if !p.eat("taken") { return p.expected("`taken`, as in: spawn Room() as rooms(\"lobby\") unless taken") }
+                }
                 let under = if p.eat("under") { Some(p.unary()?) } else { None };
-                return Ok(node(t.loc, Kind::Spawn { value, address, under }));
+                return Ok(node(t.loc, Kind::Spawn { value, address, under, unless_taken }));
             }
             if p.at("&") { return p.fail("swarm has no `&`: values never change, so they are simply passed on") }
             let n = p.primary()?;

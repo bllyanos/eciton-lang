@@ -50,7 +50,7 @@ pub fn outline(p: &Program) -> Vec<String> {
             },
             Kind::Alias(a) => format!("alias {} = {}", a.name, a.to),
             Kind::Annotation(a) => format!("annotation {}", signature(a.name, &a.params, &None)),
-            Kind::Registry(name, ann) => format!("registry {}", typed(name, ann)),
+            Kind::Registry(name, ann, across) => format!("registry {}{}", typed(name, ann), if *across { " across nodes" } else { "" }),
             Kind::Server(s) => {
                 add(n.loc, format!("server {}", signature(s.name, &s.params, &None)));
                 for v in &s.state { add(v.loc, format!("  state {}", typed(v.name, &v.ann))) }

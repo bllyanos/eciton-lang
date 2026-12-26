@@ -87,7 +87,7 @@ impl Checker<'_> {
             Syntax::With(object, changes) => self.with(object, changes, loc),
             Syntax::Ask { target, message, limit } => self.message(loc, target, message, *limit, true, false),
             Syntax::Tell { target, message, delay, gives } => self.message(loc, target, message, *delay, false, *gives),
-            Syntax::Spawn { value, address, under } => self.spawn(loc, value, *address, *under),
+            Syntax::Spawn { value, address, under, unless_taken } => self.spawn(loc, value, *address, *under, *unless_taken),
 
             // ---- statements
             Syntax::Let(l) => self.let_be(l, loc),

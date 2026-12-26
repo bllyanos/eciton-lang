@@ -1,0 +1,32 @@
+# The chat on several machines: a room is on one of them, and guests come in through any. When a node
+# is gone, its rooms open again on another one. What was said is only in the room, so it goes with it:
+# the example *chat* keeps it in a database.
+#
+#   docker compose -f examples/chat_cluster/compose.yaml up --scale chat=3
+#   and open http://localhost:8080 and http://localhost:8081
+
+import chat_cluster.web
+import cluster
+import http
+import json
+import log
+import options
+import results
+import system
+import time
+
+supervisor App(port: Int) do
+  restart one
+  child HttpServer(port, web.route)
+end
+
+fn main() do
+  cluster.join(cluster.Settings(
+    find: cluster.dns(options.unwrap_or(system.env("NODES"), "localhost:7000")),
+    secret: options.unwrap(system.env("CLUSTER_SECRET")),
+  ))
+  port: Int = json.read(options.unwrap_or(system.env("PORT"), "8080")) |> results.unwrap()
+  spawn App(port)
+  log.info("listening", {"port": port})
+  time.sleep(time.infinity)
+end

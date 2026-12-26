@@ -103,7 +103,7 @@ fn message_name(f: &Func) -> Str {
 }
 
 fn unused(name: Str) -> Actor {
-    Actor { name, is_quiet: false, params: vec![], state: vec![], init: None, handlers: vec![], sup: None, keeps: vec![] }
+    Actor { name, home: String::new(), is_quiet: false, params: vec![], state: vec![], init: None, handlers: vec![], sup: None, keeps: vec![] }
 }
 
 /// Those of the library have no file, so their module says where they stand.
@@ -217,7 +217,7 @@ impl Lowerer {
         }
         Ok(Program {
             shown: p.shown,
-            forms, functions: l.new_functions(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]))).collect(),
+            forms, functions: l.new_functions(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]), r.across.then(|| format!("{}.{}", r.module.name, r.name)))).collect(),
             actors: all.iter().enumerate().map(|(i, a)| {
                 let mut made = l.made[i].clone().unwrap_or_else(|| unused(a.name));
                 made.handlers.extend(l.instances[i].iter().map(|n| n.made.clone()));
@@ -724,20 +724,21 @@ impl Lowerer {
     }
 
     fn actor(&mut self, a: Ref<check::Actor>) -> Actor {
+        let home = format!("{}.{}", a.module.name, a.name);
         if a.is_protocol() {
             let handlers = a.handlers.all().iter().map(|h| {
                 if !h.func.type_params.is_empty() { return Handler { name: h.func.name, params: vec![], ret: 0, func: None } }
                 let params = h.func.params.iter().map(|p| self.ty(p.ty)).collect();
                 Handler { name: message_name(&h.func), params, ret: self.ty(h.func.ret), func: None }
             }).collect();
-            return Actor { handlers, ..unused(a.name) };
+            return Actor { home, handlers, ..unused(a.name) };
         }
         let c = self.new_function(a.name, a.module.file, a.loc.line);
         let init = c.at;
         self.stack.push(c);
         let mut params = vec![];
         for p in a.params.all() { params.push(self.ty(p.ty)) }
-        let mut out = Actor { name: a.name, is_quiet: a.module.is_library && !matches!(a.name, "Database" | "OpenFile"), params, state: vec![], init: Some(init), handlers: vec![], sup: None, keeps: vec![] };
+        let mut out = Actor { name: a.name, home, is_quiet: a.module.is_library && !matches!(a.name, "Database" | "OpenFile"), params, state: vec![], init: Some(init), handlers: vec![], sup: None, keeps: vec![] };
         if let Some(sup) = a.sup.get() {
             a.params.all().iter().for_each(|p| self.param(*p));
             let children = sup.children.iter().map(|k| {
@@ -970,9 +971,9 @@ impl Lowerer {
                 let kind = Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(self.actors[a] as i64), line };
                 Op::Runtime("address_as", vec![*self.part(who), kind])
             }
-            Kind::Spawn(start, under) => {
+            Kind::Spawn(start, under, unless_taken) => {
                 let (actor, args, address) = self.start(start);
-                Op::Spawn(actor, args, address, self.maybe(under))
+                Op::Spawn(actor, args, address, self.maybe(under), *unless_taken)
             }
             Kind::SpawnCall(f, types, args) => {
                 // The arguments are worked out here, and the new task takes them along.

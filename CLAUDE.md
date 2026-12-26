@@ -62,6 +62,7 @@ Always use `--release`, for tests too.
 | `src/compile/code.rs` | machine code |
 | `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, pages), `net.rs` (connections), `table.rs` (what many actors look at), `data.rs` with `json.rs` and `yaml.rs` |
 | `src/rt/client.rs`, `src/rt/dial.rs` | the HTTP client, and how it finds and reaches another machine |
+| `src/rt/nodes.rs`, `src/rt/wire.rs`, `src/rt/actors/far.rs` | a cluster: how nodes meet, how values go over, and everything about actors on other nodes |
 | `src/check/c.rs`, `src/rt/c.rs` | functions of C libraries: what may go over, and how a call gets there. `to_c` in `code.rs` makes the code for each |
 | `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
 | `src/docs/`, `docs/` | `swarm docs`: every page is Markdown first, written by hand or made from comments. `snippets.rs` makes programs of the code in there |
@@ -104,6 +105,8 @@ Always use `--release`, for tests too.
 - `src/rt/tls.rs` has the certificates of servers and their renewal. The handshake is in `rt/actors.rs` (`shake_hands`, `Secret`).
 - HTTP/2: `Session` in `rt/http2.rs` turns bytes into requests and back, and knows no actors, with `rt/hpack.rs` for headers. `Http2Connection` in `http.swr` drives it with the `*_many` functions of `rt/actors.rs`. After every message `settle` sends what can go out and replies to those who wait. It never waits for the network.
 - An `extern fn` of the library has three parameters at most: the fourth place in `library.rs` is the type of the result.
+- **Other nodes:** the id of an actor there has the place of its node above bit 44. `actor(id)` and `awake(id)` know only those here, and `is_there` and `find` both. Locks go in this order: the world, `NAMES`, then those of a link. Whoever holds one of them never asks for the world: that stood still once. Threads of the net take a `Seat` to use `shared`.
+- **Names across nodes:** `NAMES` keeps all who claim a name, and `World.names` whoever has had it for longest. Change both only with `change_name`. After every change there: `tests/cluster_stress.py <swarm> 40 <seed>` with several seeds, also with a build that has the feature `scatter`.
 - The lock of `SWEEP` is taken inside of `shared`, never around it: whoever is alone with the world may want it too.
 - After a change in `src/library`: `npm run library -- compare ../swarmlang` in PL Studio, then `update`, then export the spec. A new `extern` function needs a counterpart in `public/js/core/library/`, and so does new SQL in `kv` or `jobs`.
 - `ci/dist.py --install` makes swarm for other systems in Docker, from the last commit. Without it `swarm build --for` finds nothing.

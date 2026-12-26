@@ -9,7 +9,7 @@ use crate::rt::traces::Context;
 use crate::rt::{otlp, system};
 use std::fmt::Write as _;
 use std::io::{IsTerminal, Write as _};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
@@ -61,6 +61,11 @@ static SETTINGS: LazyLock<Settings> = LazyLock::new(|| {
     }
 });
 
+/// The name of this node, in a program that belongs to a cluster.
+static NODE: OnceLock<String> = OnceLock::new();
+
+pub fn set_node(name: &str) { let _ = NODE.set(name.into()); }
+
 /// Whether anybody wants to hear this, so nothing is worked out for nobody.
 pub fn is_heard(level: Level) -> bool {
     level >= SETTINGS.least
@@ -78,7 +83,7 @@ pub fn write(level: Level, message: &str, fields: Fields, module: &str, of: Opti
 /// gets it as well.
 pub fn crash(line: &str, of: Option<(u128, u64)>) {
     let record = || Record { time: system::now(), level: Level::Error, module: "swarm".into(), message: line.into(), fields: vec![], of };
-    if SETTINGS.is_json { show(&record()) } else { put(line.into()) }
+    if SETTINGS.is_json { show(&record()) } else { put(NODE.get().map_or(line.into(), |n| format!("{line} @{n}"))) }
     if let Some(export) = &SETTINGS.export { export.add(record()) }
 }
 
@@ -103,6 +108,7 @@ fn as_json(record: &Record, service: &str) -> String {
         ("time", text(&system::to_iso(record.time))), ("level", text(record.level.name())), ("severity", Data::Int(record.level.number().into())),
         ("message", text(&record.message)), ("service", text(service)), ("module", text(&record.module)),
     ];
+    if let Some(node) = NODE.get() { all.push(("node", text(node))) }
     if let Some((trace, span)) = record.of { all.extend([("trace_id", text(&format!("{trace:032x}"))), ("span_id", text(&format!("{span:016x}")))]) }
     if !record.fields.is_empty() { all.push(("attributes", Data::Map(record.fields.iter().map(|(k, v)| (k.clone().into(), v.clone())).collect()))) }
     written(&map(all))
@@ -123,7 +129,8 @@ fn as_text(record: &Record, has_colors: bool) -> String {
         };
         write!(out, " {dim}{}={end}{value}", plain(name)).unwrap();
     }
-    if !record.module.is_empty() { write!(out, " {dim}[{}]{end}", record.module).unwrap() }
+    let at = NODE.get().map_or(String::new(), |n| format!("@{}", plain(n)));
+    if !record.module.is_empty() || !at.is_empty() { write!(out, " {dim}[{}{at}]{end}", record.module).unwrap() }
     out
 }
 
@@ -142,7 +149,11 @@ fn as_otlp(resource: &[(String, String)], records: &[Record]) -> String {
         let one = map(one);
         match scopes.iter_mut().find(|s| s.0 == r.module) { Some(s) => s.1.push(one), None => scopes.push((&r.module, vec![one])) }
     }
-    otlp::whole(resource, "resourceLogs", "scopeLogs", scopes.into_iter().map(|(name, all)| otlp::scope(name, "logRecords", all)).collect())
+    let node = NODE.get().map(|n| ("service.instance.id".to_string(), n.clone()));
+    let mut resource = resource.to_vec();
+    if node.is_some() { resource.retain(|r| r.0 != "service.instance.id") }
+    resource.extend(node);
+    otlp::whole(&resource, "resourceLogs", "scopeLogs", scopes.into_iter().map(|(name, all)| otlp::scope(name, "logRecords", all)).collect())
 }
 
 /// Before the program ends: what is left still has a few seconds to go out.

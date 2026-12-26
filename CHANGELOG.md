@@ -5,6 +5,19 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- **Programs on several machines work as one**, like in Erlang: `cluster.join` finds the others on its own, `cast`, `call`
+  and `monitor` reach actors wherever they run, and `registry rooms: Room across nodes` has the same names on all of
+  them. The [guide](docs/guide/cluster.md) has all of it, and `examples/chat_cluster` is a chat on any number of nodes.
+- `spawn Room(name) as rooms(name) unless taken` starts an actor if its name is free, and gives the address of whoever
+  has it either way. It also works without a cluster.
+- Metrics about a cluster: `swarm.cluster.nodes`, `.sent`, `.received` and `.unsent`.
+
+### Changed
+
+- An actor that is gone is shown with its kind, `Room#7` instead of `an actor#7`, if its address knows it.
+
 ## 0.3.0 - 2026-12-26
 
 ### New

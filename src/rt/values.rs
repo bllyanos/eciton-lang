@@ -274,7 +274,8 @@ pub fn equal(a: i64, b: i64, t: usize) -> bool {
             let which = tag(a);
             which == tag(b) && with_room(|| shapes[which].fields.iter().enumerate().all(|(i, (_, t))| equal(word(a, i), word(b, i), *t)))
         }
-        Form::Address => word(a, 0) == word(b, 0) && if word(a, 0) < 0 { word(a, 1) == word(b, 1) } else { text::str(word(a, 2)) == text::str(word(b, 2)) },
+        // Not everybody knows what kind of actor a number leads to, but there is only one.
+        Form::Address => if word(a, 0) < 0 { word(b, 0) < 0 && word(a, 1) == word(b, 1) } else { word(a, 0) == word(b, 0) && text::str(word(a, 2)) == text::str(word(b, 2)) },
         Form::Table(_) | Form::Caller(_) => table::place(a) == table::place(b),
         Form::Function => a == b,
     }

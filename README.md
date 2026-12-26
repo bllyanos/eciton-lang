@@ -39,6 +39,7 @@ the tests, so it stays right.
   - `reminders`: accounts, sessions and forms in a browser, and jobs that send something at its time, also after a restart
   - `links`: short links. A table for what is looked up all the time, and a server that saves clicks together
   - `chat`: rooms over WebSockets, with a server for each room and each guest, and what was said in a database
+  - `chat_cluster`: the same rooms on several machines, with Docker Compose
   - `uptime`: looks at web sites, with a supervisor for each, settings in YAML, and a status page
   - `log_report`: a tool for the command line that sums up logs, with a task for each file
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages

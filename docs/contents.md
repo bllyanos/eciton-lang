@@ -23,6 +23,7 @@
 - [Databases and jobs](guide/storage.md)
 - [Calling C](guide/c.md)
 - [Running it for real](guide/production.md)
+- [Several machines](guide/cluster.md)
 
 ## Language reference
 

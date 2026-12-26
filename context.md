@@ -118,6 +118,9 @@ It uses all cores.
 - [x] Fields as values (`field_itself` in `src/check/expr.rs`), `kv.watch`, `jobs` on Postgres, and structs in tuples from one row
 - [x] `--watch` (`src/watch.rs`), `swarm new` (`src/new/`), `swarm repl` (`src/repl.rs`, `src/check/talk.rs`), `--coverage` (`src/coverage.rs`) and `--profile` (`src/profile.rs`)
 - [x] For web applications: gzip of our own (`src/rt/gzip.rs`), files, ranges and ETag, `sessions`, limits, CORS and CSRF, `html"..."` (`src/check/html.rs` finds where each value stands, `src/rt/html.rs` escapes it), `mail`, and `openapi` (`src/compile/schema.rs`)
+- Cluster: nodes meet over TLS 1.3 with a key made of the secret (`src/rt/nodes.rs`), values go over by their type
+  (`src/rt/wire.rs`), and the rest is in `src/rt/actors/far.rs`. `tests/cluster.rs` runs several processes and cuts the
+  net between them, and `tests/cluster_stress.py` kills, freezes and splits five nodes under load.
 
 ## Next
 
@@ -153,6 +156,8 @@ To choose from:
 - Packing costs: an answer of 8 KB goes from about 13,000 to 5,400 requests per second on one core. Below 1 KB nothing is packed.
 - `mail` makes a connection for each mail, and addresses only have English letters.
 - `openapi.check` cannot find routes that nobody described.
+- A cluster is a full mesh, for dozens of nodes. `link` and `under` do not reach other nodes, and a supervisor that is the
+  same on all nodes cannot have a child with a name `across nodes`.
 
 ## Decisions
 
@@ -230,6 +235,13 @@ To choose from:
 - **No tokens against CSRF in forms**: browsers say where a request comes from, and `http.same_origin` looks at that.
 - **`http.html` takes only `Html`**, and `html.Html(text)` is the one way to vouch for a text.
 - **`openapi` takes examples and no types**, as `List[User]` is no value, and an example shows more.
+- A cluster is a module and not a primitive, as few programs need it. Only `across nodes` and `unless taken` are syntax.
+- An actor of another node has a number here too, with the place of its node in the upper 20 bits. Whoever only looks
+  among the actors here does not find it, so code that does not know about clusters stays right.
+- Every node keeps all who claim a name, and the oldest counts. With only one of them kept, nodes disagreed after the
+  net was torn apart: the stress test found that.
+- Casts to another node have a window of 256 for each actor, and its node gives room back as they are handled. So
+  mailboxes stay small on both sides, and nobody asks for each message.
 
 ## Numbers
 

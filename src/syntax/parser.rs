@@ -361,7 +361,12 @@ impl Parser {
                 "registry" => {
                     self.next();
                     let (name, ann) = self.annotated("a registry name")?;
-                    return made(Kind::Registry(name.value, ann));
+                    let across = self.at("across");
+                    if across {
+                        self.next();
+                        if !self.eat("nodes") { return self.expected("`nodes`: a registry is for this program, or `across nodes`") }
+                    }
+                    return made(Kind::Registry(name.value, ann, across));
                 }
                 "import" => {
                     self.next();

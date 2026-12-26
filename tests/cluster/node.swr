@@ -1,0 +1,292 @@
+# A node for `tests/cluster.rs`, which says on the input what to do. What comes out of it is a line.
+import actors
+import bytes
+import cluster
+import io
+import json
+import lists
+import maps
+import options
+import results
+import strings
+import system
+import tasks
+import time
+
+registry rooms: Room across nodes
+registry own: Echo
+registry echoes: Echo across nodes
+
+type Shape =
+  | Circle(radius: Float)
+  | Square(side: Decimal, name: Option[String])
+  | Nothing
+
+newtype UserId = Int
+
+struct Tree do
+  value: Int
+  below: List[Tree]
+end
+
+struct Everything do
+  whole: Int
+  small: I8
+  big: U64
+  text: String
+  data: Bytes
+  yes: Bool
+  shapes: List[Shape]
+  users: Map[UserId, (String, Float)]
+  tree: Tree
+  found: Result[Int, String]
+  who: Address[Echo]
+end
+
+server Echo() do
+  on Give(all: Everything) Everything, do: all
+  on Later(ms: Int) String from who do
+    spawn answer_later(who, ms)
+    next
+  end
+  on Work(ms: Int) String, do: delegate worked(ms)
+  on Sleep(ms: Int) do
+    time.sleep(ms)
+    self
+  end
+  on Crash, do: panic("on purpose")
+  on Tell(what: String), do: io.print("told #{what}")
+  on Of(who: Address[Echo]) String, do: call Name on who
+  on Name() String, do: cluster.node().name
+  on Asks(who: Address[Echo]) Bool, do: call Asker("") on who == self
+  on Asker(text: String) Address from who do
+    actors.reply(who, actors.address(who))
+    next
+  end
+end
+
+fn worked(ms: Int) String do
+  time.sleep(ms)
+  "worked"
+end
+
+fn answer_later(who: actors.Caller[String], ms: Int) do
+  time.sleep(ms)
+  actors.reply(who, "later")
+end
+
+server Room(name: String) do
+  state lines: List[String] = []
+
+  on Say(text: String), do: next with (lines: lists.append(lines, text))
+  on Lines() List[String], do: lines
+end
+
+server Watch(what: Address) do
+  on Start, do: monitor what
+  on Down(who, reason), do: io.print("gone #{who} #{reason}")
+end
+
+server News() do
+  on Start, do: cluster.watch(self)
+  on NodeUp(node: cluster.Node), do: io.print("up #{node.name}")
+  on NodeDown(node: cluster.Node), do: io.print("down #{node.name}")
+end
+
+# How many came, and it is slow.
+server Slow() do
+  state count: Int = 0
+  on Take(data: String) do
+    time.sleep(1)
+    next with (count: count + 1)
+  end
+  on Count Int, do: count
+end
+
+registry slow: Slow across nodes
+
+server Counter() do
+  state count: Int = 0
+  on Add(n: Int), do: next with (count: count + n)
+  on Total Int, do: count
+end
+
+registry counters: Counter across nodes
+
+fn everything(who: Address[Echo]) Everything do
+  Everything(
+    whole: 0 - 9_223_372_036_854_775_807,
+    small: I8(0 - 128),
+    big: U64(9_223_372_036_854_775_807),
+    text: "é\n\0" + strings.repeat("x", 300),
+    data: bytes.from_list([0, 255, 7]),
+    yes: true,
+    shapes: [Circle(1.5), Square(Decimal("10.250"), Some("s")), Square(Decimal("0"), None), Nothing],
+    users: {UserId(7): ("a", 0.0 - 0.5), UserId(8): ("b", 2.0)},
+    tree: Tree(value: 1, below: [Tree(value: 2, below: []), Tree(value: 3, below: [Tree(value: 4, below: [])])]),
+    found: Err("why"),
+    who:,
+  )
+end
+
+fn deep(n: Int, tree: Tree) Tree do
+  if n == 0 do
+    return tree
+  end
+  deep(n - 1, Tree(value: n, below: [tree]))
+end
+
+fn run(line: String, slot: Int) String do
+  match strings.split(line, " ") do
+    ["nodes"] -> lists.join(lists.map(cluster.nodes(), n -> n.name), " ")
+    ["wait", n] -> "#{cluster.wait_for(number(n), 10_000)}"
+    ["open", name] -> do
+      spawn Room(name) as rooms(name) unless taken
+      at(rooms(name))
+    end
+    ["start", name] -> do
+      spawn Room(name) as rooms(name)
+      at(rooms(name))
+    end
+    ["at", name] -> at(rooms(name))
+    ["say", name, text] -> do
+      cast Say(text) on rooms(name)
+      "said"
+    end
+    ["lines", name] -> lists.join(call Lines on rooms(name), " ")
+    ["watch", name] -> do
+      spawn Watch(rooms(name))
+      "watching"
+    end
+    ["echo", name] -> do
+      spawn Echo() as echoes(name)
+      "here"
+    end
+    ["give", name] -> do
+      mine = spawn Echo()
+      all = everything(mine)
+      back = call Give(all) on echoes(name)
+      deep = all with (tree: deep(20_000, all.tree))
+      "#{back == all} #{call Name on back.who} #{(call Give(deep) on echoes(name)) == deep}"
+    end
+    ["later", name] -> "#{call Later(20) on echoes(name)} #{call Work(20) on echoes(name)}"
+    ["asker", name] -> do
+      me = spawn Echo()
+      "#{call Asks(echoes(name)) on me}"
+    end
+    ["own", name] -> do
+      # A name that only this node knows, and somebody there uses it.
+      spawn Echo() as own("mine")
+      call Of(own("mine")) on echoes(name)
+    end
+    ["after", name] -> do
+      cast Tell("after") on echoes(name) after 50
+      "sent"
+    end
+    ["sleep", name] -> do
+      call Sleep(60_000) on echoes(name) within 60_000
+      "slept"
+    end
+    ["short", name] -> do
+      call Sleep(500) on echoes(name) within 50
+      "slept"
+    end
+    ["crash", name] -> do
+      call Crash on echoes(name)
+      "crashed"
+    end
+    ["alive", name] -> "#{actors.alive(echoes(name))} #{actors.as(echoes(name), Echo) != None}"
+    ["slow"] -> do
+      spawn Slow() as slow("s")
+      "slow"
+    end
+    ["flood", n] -> do
+      flood(number(n), strings.repeat("x", 1000))
+      "flooded #{call Count on slow("s") within 60_000}"
+    end
+    ["counters", name] -> do
+      for i in 1..32 do
+        spawn Counter() as counters("#{name} #{i}")
+      end
+      "counting"
+    end
+    ["storm", name, n] -> do
+      # Everybody sends to everybody there, so all of them wait for room again and again.
+      all = lists.map(1..32, _ -> tasks.async(() -> add(name, number(n))))
+      for one in all do
+        results.unwrap(tasks.await(one, 60_000))
+      end
+      total = lists.sum(lists.map(1..32, i -> call Total on counters("#{name} #{i}") within 60_000))
+      "#{total}"
+    end
+    ["fast", n] -> do
+      flood(number(n), "x")
+      "sent"
+    end
+    ["race", n] -> do
+      for i in 1..number(n) do
+        spawn Room("r") as rooms("race #{i}") unless taken
+      end
+      "raced"
+    end
+    ["raced", n] -> raced(number(n), [])
+    ["link", name] -> do
+      link echoes(name)
+      "linked"
+    end
+    ["shown", name] -> "#{options.unwrap(actors.as(echoes(name), Echo))}"
+    _ -> "what is `#{line}`?"
+  end
+end
+
+fn raced(n: Int, found: List[String]) String do
+  if n == 0 do
+    return lists.join(found, " ")
+  end
+  raced(n - 1, lists.append(found, at(rooms("race #{n}"))))
+end
+
+fn add(name: String, n: Int) do
+  for _ in 1..n do
+    for i in 1..32 do
+      cast Add(1) on counters("#{name} #{i}")
+    end
+  end
+end
+
+fn flood(n: Int, text: String) do
+  for _ in 1..n do
+    cast Take(text) on slow("s")
+  end
+end
+
+fn number(text: String) Int, do: options.unwrap(strings.parse_int(text))
+
+fn at(room: Address) String, do: options.unwrap_or(options.map(cluster.node_of(room), n -> n.name), "nowhere")
+
+fn read_on() do
+  match io.read_line() do
+    None -> system.exit(0)
+    Some(line) -> do
+      match tasks.await(tasks.async(() -> run(line, 0)), 60_000) do
+        Ok(answer) -> io.print("= #{answer}")
+        Err(why) -> io.print("! #{why}")
+      end
+      read_on()
+    end
+  end
+end
+
+fn main() do
+  env = name -> options.unwrap_or(system.env(name), "")
+  cluster.join(cluster.Settings(
+    find: cluster.fixed(strings.split(env("FIND"), ",")),
+    secret: env("SECRET"),
+    port: number(env("PORT")),
+    name: env("NODE"),
+    strict: env("STRICT") == "yes",
+  ))
+  spawn News()
+  io.print("= ready")
+  read_on()
+end

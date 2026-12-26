@@ -1,0 +1,110 @@
+# Nodes under load for `tests/cluster_stress.py`: everybody opens, calls, monitors and ends the same few
+# actors, while nodes come and go.
+import actors
+import cluster
+import io
+import json
+import lists
+import options
+import random
+import results
+import strings
+import system
+import tasks
+import time
+
+registry counters: Counter across nodes
+
+NAMES = 40
+
+server Counter(name: String) do
+  state n: Int = 0
+  on Add(k: Int, text: String) Int, do: reply n + k with (n: n + k)
+  on Note(text: String), do: next with (n: n + 1)
+  on Leave, do: stop
+end
+
+# Watches one after the other, and hears of each exactly once.
+server Guard() do
+  state waits: Int = 0
+  on Look(name: String) do
+    monitor counters(name)
+    next with (waits: waits + 1)
+  end
+  on Down(_, _), do: next with (waits: waits - 1)
+  on Waits Int, do: waits
+end
+
+server Load(guard: Address[Guard]) do
+  state busy: Bool = true
+  state done: Int = 0
+
+  on Start, do: cast Work on self
+  on Work() do
+    if busy do
+      cast Work on self
+    end
+    found = tasks.await(tasks.async(() -> work(guard)), 20_000)
+    next with (done: done + (if results.is_ok(found) do 1 else 0 end))
+  end
+  on Rest Int, do: reply done with (busy: false)
+end
+
+fn work(guard: Address[Guard]) do
+  name = "c#{random.int(1, NAMES)}"
+  spawn Counter(name) as counters(name) unless taken
+  text = strings.repeat("x", random.int(1, 3000))
+  for _ in 1..20 do
+    cast Note(text) on counters(name)
+  end
+  call Add(1, text) on counters(name) within 2_000
+  if random.int(1, 10) == 1 do
+    cast Look(name) on guard
+  end
+  if random.int(1, 30) == 1 do
+    cast Leave on counters(name)
+  end
+end
+
+fn holders(n: Int, all: List[String]) List[String] do
+  if n > NAMES do
+    return all
+  end
+  holder = match cluster.node_of(counters("c#{n}")) do
+    Some(node) -> if actors.alive(counters("c#{n}")) do node.name else "dead" end
+    None -> "-"
+  end
+  holders(n + 1, lists.append(all, holder))
+end
+
+fn loads(guard: Address[Guard], n: Int, all: List[Address[Load]]) List[Address[Load]] do
+  if n == 0 do
+    return all
+  end
+  one = spawn Load(guard)
+  loads(guard, n - 1, lists.append(all, one))
+end
+
+fn listen(guard: Address[Guard], all: List[Address[Load]]) do
+  match io.read_line() do
+    Some("nodes") -> io.print("= #{lists.length(cluster.nodes())}")
+    Some("rest") -> do
+      done = lists.map(all, l -> call Rest on l within 60_000)
+      io.print("= #{lists.sum(done)}")
+    end
+    Some("holders") -> io.print("= #{lists.join(holders(1, []), " ")}")
+    Some("alive") -> io.print("= yes")
+    _ -> system.exit(0)
+  end
+  listen(guard, all)
+end
+
+fn main() do
+  env = name -> options.unwrap(system.env(name))
+  port: Int = json.read(env("PORT")) |> results.unwrap()
+  cluster.join(cluster.Settings(find: cluster.fixed(strings.split(env("FIND"), ",")), secret: "only for this test", port: port, name: env("NODE")))
+  guard = spawn Guard()
+  all = loads(guard, 12, [])
+  io.print("= ready")
+  listen(guard, all)
+end

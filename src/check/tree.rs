@@ -208,6 +208,7 @@ pub struct Registry {
     pub module: Ref<Module>,
     pub name: Str,
     pub holds: Option<Ref<Actor>>,
+    pub across: bool, // all nodes of a cluster share it
     pub loc: Loc,
     pub index: usize,
 }
@@ -286,7 +287,7 @@ pub enum Kind {
     Address(Ref<Registry>, Part),
     Registered(Ref<Registry>),
     LeadsTo(Part, Ref<Actor>), // whether it does, as an Option
-    Spawn(Start, Option<Part>),
+    Spawn(Start, Option<Part>, bool),
     /// Runs a function on its own.
     SpawnCall(Ref<Func>, Vec<Ty>, Vec<Expr>),
     Send(Message),

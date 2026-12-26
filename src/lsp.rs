@@ -781,7 +781,7 @@ fn symbols(p: &syntax::Program, code: &str) -> Vec<Value> {
             one(t.name, if inside.is_empty() { 23 } else { 10 }, n.loc, end, inside)
         }
         Kind::Alias(a) => one(a.name, 23, n.loc, end, vec![]),
-        Kind::Registry(name, _) => one(name, 19, n.loc, end, vec![]),
+        Kind::Registry(name, ..) => one(name, 19, n.loc, end, vec![]),
         Kind::Server(s) => {
             let state = s.state.iter().map(|v| one(v.name, 8, v.loc, v.loc.line + 1, vec![]));
             let ends = s.handlers.iter().skip(1).map(|h| h.f.loc.line).chain([end]);

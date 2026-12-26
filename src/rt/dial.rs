@@ -89,9 +89,19 @@ impl Searches {
     }
 }
 
+static SEARCHES: Searches = Searches::new();
+
+/// All addresses of a host, for whoever wants each of them.
+pub fn addresses(host: &str) -> Result<Vec<IpAddr>, String> {
+    let found = SEARCHES.find(host, Instant::now() + Duration::from_secs(5), ask_system).ok_or(LATE)?.ok_or(NOWHERE)?;
+    let mut all: Vec<IpAddr> = found.into_iter().map(|a| a.ip()).collect();
+    all.sort();
+    all.dedup();
+    Ok(all)
+}
+
 /// Connects to one of the addresses of a host, whichever answers first.
 pub fn connect(host: &str, port: u16, until: Instant) -> Result<TcpStream, String> {
-    static SEARCHES: Searches = Searches::new();
     let mut all = match host.parse::<IpAddr>() {
         Ok(ip) => vec![SocketAddr::new(ip, 0)],
         Err(_) => match SEARCHES.find(host, until, ask_system) {

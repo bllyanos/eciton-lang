@@ -64,6 +64,8 @@ These mean something only at their place, and can be names anywhere else:
 | `after` | how long a `cast` waits before it goes off, and how long a `receive` waits |
 | `child` | whom a [supervisor](actors.md#supervisors) starts |
 | `restart` | whom a supervisor starts again |
+| `across` | with `nodes`: a registry that is the same [on all nodes](actors.md#registries) |
+| `unless` | with `taken`: starts an actor [if its name is free](actors.md#registries) |
 
 Words of other languages that people try, like `let` or `class`, get a mistake that says what swarm
 has instead.

@@ -186,6 +186,14 @@ fn everything() -> Vec<Series> {
     add("swarm.ready", "{actor}", "Actors that could run, and wait for a thread", one(look.ready as f64));
     add("swarm.threads", "{thread}", "Threads that run actors", one(look.threads as f64));
     add("swarm.connections", "{connection}", "Connections and ports that are open", one(look.connections as f64));
+    if actors::far::is_joined() {
+        let nodes = actors::far::traffic();
+        let to = |i: usize, f: &dyn Fn(f64) -> Value| nodes.iter().map(|(name, all)| (vec![("node".into(), name.clone())], f(all[i] as f64))).collect::<Vec<_>>();
+        add("swarm.cluster.nodes", "{node}", "Nodes of the cluster, with this one", one(actors::far::nodes().len() as f64));
+        add("swarm.cluster.sent", "By", "What went to other nodes, before it was encrypted", to(0, &Value::Count));
+        add("swarm.cluster.received", "By", "What came from other nodes", to(1, &Value::Count));
+        add("swarm.cluster.unsent", "By", "What waits to go to other nodes", to(2, &Value::Gauge));
+    }
     add("process.memory.usage", "By", "Memory of the whole program", one(memory as f64));
     add("process.cpu.time", "s", "How long the cores worked for this program", vec![(vec![], Value::Count(cpu))]);
     add("process.uptime", "s", "How long the program runs", one(BEGAN.1.elapsed().as_secs_f64()));

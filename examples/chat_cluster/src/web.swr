@@ -1,0 +1,20 @@
+# What a browser can ask for: the page, who is in a room, and a WebSocket.
+
+import assets
+import chat_cluster.guest
+import chat_cluster.room
+import cluster
+import html
+import http
+
+PAGE = html.Html(assets.text("templates/page.html"))
+
+pub fn route(request: Request) Response
+pub fn route(Request(method: "GET", path: [], ..)), do: http.html(PAGE)
+pub fn route(Request(method: "GET", path: ["nodes"], ..)), do: http.json(cluster.nodes())
+pub fn route(Request(method: "GET", path: ["rooms", name], ..)), do: http.json(call Names on room.enter(name))
+pub fn route(Request(method: "GET", path: ["rooms", room, "join", name], ..)) do
+  http.websocket(socket -> spawn guest.Guest(socket, name, room))
+end
+
+pub fn route(_), do: http.status(404)

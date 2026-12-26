@@ -1,0 +1,21 @@
+# One server for each window that is open, on the node that has its WebSocket.
+
+import chat_cluster.room
+import http
+import json
+
+pub server Guest(socket: Address[WebSocket], name: String, room_name: String) do
+  on Start, do: cast Enter on self
+
+  on Enter do
+    room = room.enter(room_name)
+    monitor room
+    cast Join(self, name) on room
+  end
+
+  on Received(text: String), do: cast Say(name, text) on rooms(room_name)
+  on Hear(message: Message), do: cast Send(json.write(message)) on socket
+
+  # The node of the room is gone, and somebody has to open it again. All guests try, and one does.
+  on Down(_, _), do: cast Enter on self after 200
+end

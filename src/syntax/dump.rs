@@ -137,7 +137,7 @@ fn node(n: N) -> Value {
         }
         Kind::Alias(a) => ("AliasDecl", vec![("name", a.name.into()), ("vis", vis(a.is_pub)), ("typeParams", type_params(&a.params)), ("to", ty(&a.to))]),
         Kind::Annotation(a) => ("AnnotationDecl", vec![("name", a.name.into()), ("vis", vis(a.is_pub)), ("params", params(&a.params))]),
-        Kind::Registry(name, t) => ("RegistryDecl", vec![("name", json!(name)), ("ann", ann(t))]),
+        Kind::Registry(name, t, across) => ("RegistryDecl", vec![("across", json!(across)), ("name", json!(name)), ("ann", ann(t))]),
         Kind::Server(s) => ("ServerDecl", vec![
             ("name", s.name.into()), ("vis", vis(s.is_pub)), ("params", params(&s.params)),
             ("state", all(&s.state, |v| object(vec![("loc", at(v.loc)), ("name", v.name.into()), ("ann", ann(&v.ann)), ("value", node(v.value))]))),
@@ -219,7 +219,7 @@ fn node(n: N) -> Value {
         Kind::Range(a, b) => ("Range", vec![("from", node(a)), ("to", node(b))]),
         Kind::Pipe(a, b) => ("Pipe", vec![("left", node(a)), ("right", node(b))]),
         Kind::Ask { target, message, limit } => ("Ask", vec![("target", node(target)), ("message", node(message)), ("limit", maybe(limit))]),
-        Kind::Spawn { value, address, under } => ("Spawn", vec![("value", node(value)), ("address", maybe(address)), ("under", maybe(under))]),
+        Kind::Spawn { value, address, under, unless_taken } => ("Spawn", vec![("unlessTaken", json!(unless_taken)), ("value", node(value)), ("address", maybe(address)), ("under", maybe(under))]),
         Kind::Call(callee, list) => ("Call", vec![("callee", node(callee)), ("args", nodes(list))]),
         Kind::Construct(name, list) => ("Construct", vec![("name", json!(name)), ("args", args(list))]),
         Kind::MethodCall(object, name, list) => ("MethodCall", vec![("object", node(object)), ("name", json!(name)), ("args", nodes(list))]),

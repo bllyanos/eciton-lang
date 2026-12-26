@@ -40,6 +40,8 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
+pub mod far;
+
 /// How many calls and loop turns an actor gets before the next one runs.
 const FUEL: i64 = 20_000;
 const MAILBOX: usize = 16;
@@ -100,6 +102,7 @@ pub struct Super {
 /// A server, a supervisor or a protocol.
 pub struct Spec {
     pub name: String,
+    pub home: String, // the module and the name
     pub is_quiet: bool, // it is a part of the library, and has no spans of its own
     pub params: Vec<usize>,
     pub state: Vec<usize>,
@@ -109,10 +112,16 @@ pub struct Spec {
     pub keeps: Vec<usize>, // these protocols
 }
 
+pub struct Registry {
+    pub name: String,
+    pub holds: Option<usize>,
+    pub across: Option<String>, // what other nodes know it as, if they have it too
+}
+
 /// What a compiled program is made of.
 pub struct Program {
     pub specs: Vec<Spec>,
-    pub registries: Vec<(String, Option<usize>)>, // with what they hold
+    pub registries: Vec<Registry>,
     pub files: Vec<String>,
     pub globals: Vec<usize>,
     pub constants: Entry,
@@ -234,6 +243,10 @@ const RECEIPT: u64 = u64::MAX;
 /// Who sent this waits for nothing.
 const NOBODY: u64 = u64::MAX - 1;
 
+/// Somebody on another node sent this, and wants to know when there is room for more. The rest of the number says
+/// for which actor. So whatever is smaller is a call.
+const CREDIT: u64 = 1 << 63;
+
 /// It is the program itself that waits, to end.
 const ENDING: u64 = u64::MAX - 2;
 
@@ -246,6 +259,8 @@ pub enum Who {
 
 enum Reply {
     Value(Parcel),
+    /// For somebody on another node.
+    Written(Vec<u8>),
     Failed(String),
 }
 
@@ -615,6 +630,10 @@ struct Apart {
     calm: AtomicU64, // when it had nothing else to do, or looked for news
 }
 
+impl Apart {
+    const fn new() -> Apart { Apart { shares: AtomicU64::new(0), turns: AtomicU64::new(0), calm: AtomicU64::new(0) } }
+}
+
 /// What a thread works on. Others only look, or take some of it.
 #[repr(align(128))]
 struct Desk {
@@ -738,7 +757,7 @@ impl Desk {
     fn new() -> Desk {
         Desk {
             tallies: (0..OTHERS.len() + program().specs.len() + if talks() { 1000 } else { 0 }).map(|_| Tally::default()).collect(),
-            own: Apart { shares: AtomicU64::new(0), turns: AtomicU64::new(0), calm: AtomicU64::new(0) }, is_running: AtomicBool::new(false), is_away: AtomicBool::new(false), is_called: AtomicBool::new(false), thread: Mutex::new(None),
+            own: Apart::new(), is_running: AtomicBool::new(false), is_away: AtomicBool::new(false), is_called: AtomicBool::new(false), thread: Mutex::new(None),
             begun: AtomicU64::new(0), usual: AtomicU64::new(1000), ready: Mutex::default(), queued: AtomicUsize::new(0), news: Mutex::default(), heard: AtomicUsize::new(0), graves: Mutex::default(),
         }
     }
@@ -780,9 +799,9 @@ impl Desk {
                 g.waiting = std::mem::take(&mut g.fresh);
                 // What was taken away has to be out of sight before this looks who is there.
                 fence(Ordering::SeqCst);
-                g.seen = desks().iter().map(|d| d.own.shares.load(Ordering::SeqCst)).collect();
+                g.seen = everybody().map(|a| a.shares.load(Ordering::SeqCst)).collect();
             }
-            let is_past = || g.seen.iter().zip(desks()).all(|(seen, d)| seen % 2 == 0 || d.own.shares.load(Ordering::SeqCst) != *seen);
+            let is_past = || g.seen.iter().zip(everybody()).all(|(seen, a)| seen % 2 == 0 || a.shares.load(Ordering::SeqCst) != *seen);
             if has_time { spin_until(is_past) } else if !is_past() { return }
             g.waiting.clear();
         }
@@ -872,6 +891,39 @@ fn desk() -> Option<&'static Desk> {
     desks().get(NUMBER.get())
 }
 
+/// Threads that run no actors and still share the world: those that hear other nodes.
+static SEATS: [Apart; 256] = [const { Apart::new() }; 256];
+static IS_TAKEN: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
+/// So many of them were ever in use at once.
+static SEATED: AtomicUsize = AtomicUsize::new(0);
+
+struct Seat(usize);
+
+impl Seat {
+    fn take() -> Seat {
+        loop {
+            if let Some(i) = IS_TAKEN.iter().position(|t| !t.swap(true, Ordering::SeqCst)) {
+                SEATED.fetch_max(i + 1, Ordering::SeqCst);
+                SEAT.set(i);
+                return Seat(i);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        SEAT.set(usize::MAX);
+        IS_TAKEN[self.0].store(false, Ordering::SeqCst);
+    }
+}
+
+/// All who may be in `shared`. More can come at the end, and they see what is there by then.
+fn everybody() -> impl Iterator<Item = &'static Apart> {
+    desks().iter().map(|d| &d.own).chain(&SEATS[..SEATED.load(Ordering::SeqCst)])
+}
+
 /// This thread is alone with the world.
 struct Held(Option<MutexGuard<'static, ()>>);
 
@@ -884,7 +936,7 @@ fn lock() -> Held {
 impl Held {
     fn take_all(&mut self) {
         ALL_MINE.store(true, Ordering::SeqCst);
-        for d in desks() { spin_until(|| d.own.shares.load(Ordering::SeqCst) % 2 == 0) }
+        for a in everybody() { spin_until(|| a.shares.load(Ordering::SeqCst) % 2 == 0) }
     }
 
     fn wait_for(&mut self, bell: &Condvar) {
@@ -923,22 +975,25 @@ fn shared<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
-struct Share(&'static Desk);
+struct Share(&'static Apart);
 
 fn share() -> Share {
-    let d = desk().expect("only threads that run actors share the world");
+    let own = match desk() {
+        Some(d) => &d.own,
+        None => SEATS.get(SEAT.get()).expect("only threads with a desk or a seat share the world"),
+    };
     loop {
-        let n = d.own.shares.load(Ordering::Relaxed);
-        d.own.shares.store(n + 1, Ordering::SeqCst);
-        if !ALL_MINE.load(Ordering::SeqCst) { return Share(d) }
-        d.own.shares.store(n + 2, Ordering::SeqCst);
+        let n = own.shares.load(Ordering::Relaxed);
+        own.shares.store(n + 1, Ordering::SeqCst);
+        if !ALL_MINE.load(Ordering::SeqCst) { return Share(own) }
+        own.shares.store(n + 2, Ordering::SeqCst);
         wait_until(|| !ALL_MINE.load(Ordering::Relaxed));
     }
 }
 
 impl Drop for Share {
     fn drop(&mut self) {
-        self.0.own.shares.store(self.0.own.shares.load(Ordering::Relaxed) + 1, Ordering::Release);
+        self.0.shares.store(self.0.shares.load(Ordering::Relaxed) + 1, Ordering::Release);
     }
 }
 
@@ -994,6 +1049,8 @@ thread_local! {
     static ALONE: Cell<bool> = const { Cell::new(false) };
     /// Of its desk.
     static NUMBER: Cell<usize> = const { Cell::new(usize::MAX) };
+    /// The same for `SEATS`.
+    static SEAT: Cell<usize> = const { Cell::new(usize::MAX) };
     /// How long this thread waited for others in this turn, in ns.
     static WAITED: Cell<u64> = const { Cell::new(0) };
 }
@@ -1224,11 +1281,13 @@ fn kind_of(job: Job) -> u32 {
 
 /// Whether an address leads to an actor of this kind, or to one that keeps this protocol.
 pub fn is_kind(w: i64, spec: usize) -> bool {
+    // Nobody told this node what that one is.
+    if word(w, 0) == -1 - NO_KIND as i64 && far::is_far(word(w, 1) as usize) { return far::kind_there(word(w, 1) as usize).is_some_and(|k| is_one_of(k, spec)) }
     let kind = shared(|| match (word(w, 0), word(w, 1)) {
         (reg, _) if reg < 0 => Some((-1 - reg) as u32),
         (_, 1..) => Some(word(w, 1) as u32 - 1),
         // Without anybody there, it is what its registry holds.
-        (reg, _) => find(w).map(|id| kind_of(actor(id).unwrap().mine.job)).or(program().registries[reg as usize].1.map(|k| k as u32)),
+        (reg, _) => find(w).and_then(|id| actor(id).map(|a| kind_of(a.mine.job)).or_else(|| far::kind_at(w))).or(program().registries[reg as usize].holds.map(|k| k as u32)),
     });
     kind.is_some_and(|k| is_one_of(k, spec))
 }
@@ -1239,7 +1298,7 @@ fn is_one_of(kind: u32, spec: usize) -> bool {
 
 /// Takes the name.
 pub fn address_at(reg: i64, name: i64) -> i64 {
-    if text::str(name).is_empty() { crash(format!("a name in `{}` cannot be empty", program().registries[reg as usize].0)) }
+    if text::str(name).is_empty() { crash(format!("a name in `{}` cannot be empty", program().registries[reg as usize].name)) }
     let w = new(Kind::Address, program().address, 0, 24);
     set(w, 0, reg);
     set(w, 1, 0);
@@ -1254,12 +1313,12 @@ fn who(w: i64) -> Who {
 pub fn show_address(w: i64, out: &mut String) {
     match who(w) {
         Who::Name(place) => show_place(&place, out),
-        Who::Id(id) => out.push_str(&shared(|| shown(&Who::Id(id)))),
+        Who::Id(_) => out.push_str(&shared(|| shown_at(w))),
     }
 }
 
 fn show_place((reg, name): &Place, out: &mut String) {
-    write!(out, "{}(", program().registries[*reg].0).unwrap();
+    write!(out, "{}(", program().registries[*reg].name).unwrap();
     values::quote(name, out);
     out.push(')');
 }
@@ -1273,14 +1332,27 @@ fn shown(who: &Who) -> String {
             show_place(place, &mut out);
             out
         }
-        Who::Id(id) => format!("{}#{id}", actor(*id).map_or("an actor", |a| a.name)),
+        Who::Id(id) => shown_id(*id, NO_KIND),
     }
 }
 
+fn shown_id(id: usize, kind: u32) -> String {
+    let name = actor(id).map(|a| a.name).or(program().specs.get(kind as usize).map(|s| &*s.name)).unwrap_or("an actor");
+    format!("{name}#{}{}", far::there_of(id), far::suffix(id))
+}
+
+fn shown_at(w: i64) -> String {
+    match who(w) { Who::Id(id) => shown_id(id, (-1 - word(w, 0)) as u32), name => shown(&name) }
+}
+
+/// Whether messages can go to it. Of one on another node, only that one knows more.
+fn is_there(id: usize) -> bool { awake(id) || far::is_far(id) && far::link_of(id).is_some() }
+
+/// Gives the number of an actor, and it may be one on another node. Those are not among the actors here.
 fn find(w: i64) -> Option<usize> {
     if word(w, 0) < 0 {
         let id = word(w, 1) as usize;
-        return awake(id).then_some(id);
+        return is_there(id).then_some(id);
     }
     seen().names[word(w, 0) as usize].get(text::str(word(w, 2))).copied()
 }
@@ -1288,12 +1360,12 @@ fn find(w: i64) -> Option<usize> {
 fn find_who(who: &Who) -> Option<usize> {
     match who {
         Who::Name((reg, name)) => seen().names[*reg].get(name).copied(),
-        Who::Id(id) => awake(*id).then_some(*id),
+        Who::Id(id) => is_there(*id).then_some(*id),
     }
 }
 
 fn must_find(w: i64) -> Result<usize, String> {
-    find(w).ok_or_else(|| format!("nobody is registered as {}", shown(&who(w))))
+    find(w).ok_or_else(|| format!("nobody is registered as {}", shown_at(w)))
 }
 
 fn or_crash<T>(r: Result<T, String>) -> T {
@@ -1305,7 +1377,7 @@ pub fn own_address() -> i64 {
 }
 
 pub fn alive(w: i64) -> bool {
-    shared(|| find(w).is_some())
+    match shared(|| find(w)) { Some(id) if far::is_far(id) => far::kind_there(id).is_some(), found => found.is_some() }
 }
 
 pub fn registered(reg: usize) -> Vec<i64> {
@@ -1341,16 +1413,19 @@ enum Delivered {
     Yes,
     Nobody,
     TooLate,
+    /// It is not here, and the message has to go to another node.
+    Far(usize, Message),
 }
 
 /// Puts a message into a mailbox, and waits while that is full.
 fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
     let ends = until.into_iter().chain(me().deadline.map(|d| d.0)).min();
     let (me, mut message, mut waited) = (me().id, Some(message), false);
-    let most = if message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 < ENDING)) { CALLS } else { MAILBOX };
+    let most = if message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 < CREDIT)) { CALLS } else { MAILBOX };
     loop {
         let sent = shared(|| {
             let Some(id) = find(to) else { return Some(Delivered::Nobody) };
+            if far::is_far(id) { return Some(Delivered::Far(id, message.take().unwrap())) }
             let Some(mut a) = grip(id) else { return Some(Delivered::Nobody) };
             // The registry of a protocol can hold another kind of server by now.
             if !is_one_of(kind_of(a.mine.job), message.as_ref().unwrap().spec as usize) { return Some(Delivered::Nobody) }
@@ -1390,7 +1465,7 @@ pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
     let call = if std::mem::take(&mut me().receipt) { RECEIPT } else { NOBODY };
     let message = message(spec, tag, args, Some((me().id, call)));
     match at {
-        None => { deliver(to, message, None); }
+        None => if let Delivered::Far(id, message) = deliver(to, message, None) { far::cast(id, &message) },
         Some(at) => {
             let to = who(to);
             let mut message = message;
@@ -1417,6 +1492,7 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
     if let (Some(m), Some(step)) = (&mut message, step) { m.trace = Some(Box::new(Sent { context: step.clone(), at: Instant::now() })) }
     let (id, name) = shared(|| {
         let id = must_find(to)?;
+        if far::is_far(id) { return Ok((id, "")) }
         let name = actor(id).unwrap().name;
         if id == now { return Ok((id, name)) }
         let mut a = grip_me();
@@ -1434,12 +1510,14 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
         }
         Ok::<_, String>((id, name))
     })?;
+    if far::is_far(id) { return far::call(id, to, message.unwrap(), until, limit) }
     if id == now { return Err("an actor that waits for its own reply would wait forever".into()) }
     match message {
         None => pause(Pause::Wait),
         Some(message) => match deliver(to, message, until) {
             Delivered::Yes => {}
             Delivered::Nobody => return Err(format!("{name} has stopped")),
+            Delivered::Far(id, message) => return far::call(id, to, message, until, limit),
             Delivered::TooLate => return Err(format!("{name} did not answer within {limit} ms")),
         },
     }
@@ -1457,6 +1535,7 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
         match reply {
             Some(Reply::Value(v)) => return Ok(v.open(&[h.ret])[0]),
             Some(Reply::Failed(why)) => return Err(why),
+            Some(Reply::Written(_)) => unreachable!("this one is here"),
             None => pause(Pause::Wait),
         }
     }
@@ -1593,7 +1672,7 @@ fn name_of(spec: usize, h: &Handler) -> String {
 /// that, so only a message that nobody waits for gets one here.
 fn follow(own: usize, h: &Handler, sent: Option<Box<Sent>>, caller: Option<(usize, u64)>) {
     let Some(sent) = sent else { return me().trace = None };
-    let has_step = program().specs[own].is_quiet || caller.is_some_and(|c| c.1 < ENDING);
+    let has_step = program().specs[own].is_quiet || caller.is_some_and(|c| c.1 < CREDIT);
     me().trace = Some(Box::new(if has_step { Following { context: sent.context, open: None, before: None } } else {
         let mut open = traces::begin(Some(&sent.context), traces::Kind::Consumer, name_of(own, h));
         if let Some(o) = &mut open { o.add("swarm.waited_ms", Data::Float(sent.at.elapsed().as_micros() as f64 / 1000.0)) }
@@ -1680,11 +1759,14 @@ fn asking<T>(mut asked: client::Asked, status: impl Fn(&T) -> i64, f: impl FnOnc
 /// Who waits, and for what.
 type Answer = ((usize, u64), Reply);
 
+/// The answer to a call, in the form that this caller needs.
+fn value_for(caller: usize, t: usize, value: i64) -> Reply {
+    if far::is_far(caller) { far::written(caller, t, value) } else { Reply::Value(pack(&[t], &[value])) }
+}
+
 /// What goes to whoever waits, if somebody does. Takes the value.
 fn answer_with(t: usize, value: i64) -> Option<Answer> {
-    let answer = me().serving.take().filter(|c| c.1 != NOBODY).map(|caller| {
-        (caller, if caller.1 == RECEIPT { Reply::Failed(String::new()) } else { Reply::Value(pack(&[t], &[value])) })
-    });
+    let answer = me().serving.take().filter(|c| c.1 != NOBODY).map(|caller| (caller, if caller.1 < CREDIT { value_for(caller.0, t, value) } else { Reply::Failed(String::new()) }));
     if ty(t).counted { release(value) }
     answer
 }
@@ -1743,7 +1825,7 @@ pub fn answers_later() {
     let a = me();
     let Some(who) = a.asked.take() else { return };
     // A connection that sends only wants to know that the server is done with this message.
-    if a.serving.is_some_and(|c| c.1 < ENDING) {
+    if a.serving.is_some_and(|c| c.1 < CREDIT) {
         a.serving = None;
         who.is_open.store(true, Ordering::Release);
     }
@@ -1753,8 +1835,8 @@ pub fn answers_later() {
 /// Gives whether somebody still waited.
 pub fn reply(to: i64, value: i64) -> bool {
     let to = table::waiting(to);
-    if to.caller.1 >= ENDING { return false }
-    let reply = Reply::Value(pack(&[to.ret], &[value]));
+    if to.caller.1 >= CREDIT { return false }
+    let reply = value_for(to.caller.0, to.ret, value);
     to.is_open.store(false, Ordering::Release);
     shared(|| answer(to.caller, reply))
 }
@@ -1802,7 +1884,8 @@ pub fn place(address: i64) -> Option<Place> {
     match who(address) { Who::Name(p) => Some(p), Who::Id(_) => crash("only a registry gives an address that can be taken") }
 }
 
-pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>) -> i64 {
+/// Gives the address. If the name has to be free and is not, it is the address of whoever has it, or a crash.
+pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>, unless_taken: bool) -> i64 {
     let kind = plan.spec as u32;
     let spec = &program().specs[plan.spec];
     if at.is_none() && under.is_none() && spec.sup.is_none() {
@@ -1810,16 +1893,26 @@ pub fn spawn(plan: Plan, at: Option<Place>, under: Option<i64>) -> i64 {
         a.starter = me().id;
         return address_of(&Who::Id(come(a, |_| {})), kind);
     }
+    // Either all names are free, or nobody starts.
+    let mut wanted = vec![];
+    collect(&plan, &at, &mut wanted);
+    if far::is_joined() {
+        // Other nodes have a say in this, and that takes a while.
+        for place in &wanted {
+            if far::claim(place) { continue }
+            if unless_taken && at.as_ref() == Some(place) { return address(at.unwrap()) }
+            crash(far::is_taken(place));
+        }
+    }
     let id = or_crash(locked(|w| {
+        if unless_taken && let Some((reg, name)) = &at && w.names[*reg].contains_key(name) { return Ok(usize::MAX) }
         let boss = under.map(must_find).transpose()?;
+        if boss.is_some_and(far::is_far) { return Err("a supervisor only looks after actors of its own node".into()) }
         if let Some(b) = boss && !matches!(actor(b).unwrap().mine.job, Job::Super(_)) {
             return Err(format!("{} is not a supervisor", actor(b).unwrap().name));
         }
-        // Either all names are free, or nobody starts.
-        let mut wanted = vec![];
-        collect(&plan, &at, &mut wanted);
         for (i, (reg, name)) in wanted.iter().enumerate() {
-            let taken = w.names[*reg].get(name).map(|id| actor(*id).unwrap().name)
+            let taken = w.names[*reg].get(name).map(|id| actor(*id).map_or("an actor on another node", |a| a.name))
                 .or_else(|| wanted[..i].contains(&(*reg, name.clone())).then_some("another actor"));
             if let Some(holder) = taken { return Err(format!("{holder} is already registered as {}", shown(&Who::Name((*reg, name.clone()))))) }
         }
@@ -1916,6 +2009,13 @@ pub fn outcome(id: usize, limit: i64, t: usize) -> Result<i64, String> {
     }
 }
 
+/// Many come and go while one stays, so now and then this forgets those that are gone.
+fn add_watcher(a: &mut Actor, id: usize, who: Who) {
+    let n = a.watchers.len();
+    if n >= 64 && n.is_power_of_two() { a.watchers.retain(|w| actor(w.0).is_some() || far::is_far(w.0) && far::link_of(w.0).is_some()) }
+    a.watchers.push((id, who));
+}
+
 pub fn watch(at: i64, link: bool) {
     let now = me().id;
     let other = || {
@@ -1924,15 +2024,18 @@ pub fn watch(at: i64, link: bool) {
         Ok(id)
     };
     if !link {
+        // Those over there can go at any moment, so this is no mistake of whoever watches.
+        if far::watch(at) { return }
         return or_crash(shared(|| {
             let id = other()?;
             let Some(mut a) = grip(id) else { return Err(format!("nobody is registered as {}", shown(&who(at)))) };
-            a.watchers.push((now, who(at)));
+            add_watcher(&mut a, now, who(at));
             Ok(())
         }));
     }
     or_crash(locked(|_| {
         let id = other()?;
+        if far::is_far(id) { return Err(format!("{} is on another node, and `link` only binds actors of the same one. Use `monitor`", shown_at(at))) }
         let a = actor(id).unwrap();
         if !a.links.contains(&now) {
             a.links.push(now);
@@ -1950,7 +2053,7 @@ pub fn own_database(i: i64) {
 /// Who sent the message that this server has now, whether they wait for a reply, and until when.
 pub fn who_asks() -> (usize, bool, Option<Instant>) {
     let Some((id, call)) = me().serving else { return (me().id, false, None) };
-    if call >= NOBODY { return (id, false, None) }
+    if call >= CREDIT && call != ENDING { return (id, false, None) }
     (id, true, shared(|| grip(id).and_then(|a| a.until)))
 }
 
@@ -3241,6 +3344,7 @@ fn heed_signals() {
         flush();
         profile::report();
         let signal = CAME.load(Ordering::SeqCst);
+        far::leave();
         unsafe {
             libc::signal(signal, libc::SIG_DFL);
             libc::raise(signal);
@@ -3346,6 +3450,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
         }))
     }
     *open(&TIMERS) = Timers { all: BTreeMap::new(), count: 0 };
+    far::forget_names();
     DUE.store(u64::MAX, Ordering::SeqCst);
     open(&SLEEPERS).clear();
     for n in [&NAPPING, &ASLEEP, &CONNECTIONS] { n.store(0, Ordering::SeqCst) }
@@ -3364,6 +3469,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     if is_test {
         for t in workers { t.join().ok(); }
     }
+    if !is_test { far::leave() }
     database::close_all();
     if !is_test { return over }
     let _held = lock();
@@ -3471,6 +3577,7 @@ fn tell_it(id: usize, a: &mut Actor) {
 
 /// Whoever is gone does not hear it.
 fn put(id: usize, news: News) {
+    if far::is_far(id) { return if let News::Down { who, reason, .. } = news { far::down(id, &who, &reason) } }
     let Some(mut a) = grip(id) else { return };
     a.mailbox.push_back(news);
     tell_it(id, &mut a);
@@ -3489,6 +3596,7 @@ fn tell(id: usize, name: &str, call: u64) -> bool {
 /// Gives whether somebody still waited for it.
 fn answer((id, call): (usize, u64), reply: Reply) -> bool {
     if call == ENDING { one_less(); return true }
+    if far::is_far(id) { return far::answer_far((id, call), reply) }
     let Some(mut a) = grip(id) else { return false };
     if call == RECEIPT {
         a.mailbox.push_back(News::Ready);
@@ -3563,6 +3671,7 @@ fn look_at_timers(now: Instant) {
             Some((_, message)) => {
                 let (to, m) = *message.unwrap();
                 let Some(id) = find_who(&to) else { continue };
+                if far::is_far(id) { far::cast_now(id, &m); continue }
                 let Some(mut a) = grip(id) else { continue };
                 if !is_one_of(kind_of(a.mine.job), m.spec as usize) { continue }
                 if a.mailbox.len() < MAILBOX {
@@ -4098,7 +4207,9 @@ impl World {
     fn insert(&mut self, name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> usize {
         self.actors.grow();
         let id = self.actors.count.fetch_add(1, Ordering::Relaxed);
-        if let Some((reg, name)) = &place { self.names[*reg].insert(name.clone(), id); }
+        if let Some((reg, name)) = &place {
+            far::takes(&mut self.names[*reg], *reg, name, id, kind_of(job));
+        }
         let mut a = Actor::new(name, place, job, args, parent, restart);
         a.mine.id = id;
         self.actors.put(id, a);
@@ -4121,7 +4232,7 @@ impl World {
         if std::mem::take(&mut a.dormant) && let Some((reg, name)) = &a.mine.place {
             // Somebody else may have its name by now.
             if self.names[*reg].contains_key(name) { return a.dormant = true }
-            self.names[*reg].insert(name.clone(), id);
+            far::takes(&mut self.names[*reg], *reg, name, id, kind_of(a.mine.job));
         }
         let job = a.mine.job;
         if let Job::Super(_) = job {
@@ -4163,7 +4274,7 @@ impl World {
     /// Nothing runs and nothing is ready. If nothing can ever come, the program is over.
     fn is_stuck(&mut self) -> bool {
         // A main that sleeps for ever is a service, until somebody stops it.
-        if DUE.load(Ordering::SeqCst) != u64::MAX || self.fetching > 0 || CONNECTIONS.load(Ordering::SeqCst) > 0 || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
+        if DUE.load(Ordering::SeqCst) != u64::MAX || self.fetching > 0 || far::is_joined() || CONNECTIONS.load(Ordering::SeqCst) > 0 || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
         if talks() {
             self.ended(End { id: 0, life: 0, reason: "this waits for something, and nothing can ever come".into(), failed: true, place: String::new(), trace: None });
             return true;
@@ -4195,6 +4306,7 @@ impl World {
                 if self.over.is_none() && awake(end.id) {
                     let mut news = vec![];
                     self.shut_down(end.id, &mut news);
+                    if !end.reason.is_empty() { news.last_mut().unwrap().1 = end.reason }
                     if matches!(actor(end.id).unwrap().mine.job, Job::Errand) { errand_ended(end.id, Err(STOPPED.into())) }
                     self.finish(news, &[end.id]);
                 }
@@ -4330,11 +4442,11 @@ impl World {
             if let Some(c) = caller { answer(c, Reply::Failed(how.clone())); }
             if gone.contains(id) || matches!(a.mine.job, Job::Errand) { self.gone(*id, &how, true) }
             for (watcher, who) in watchers {
-                if actor(watcher).is_some() { put(watcher, News::Down { who, kind, reason: reason.clone() }) }
+                put(watcher, News::Down { who, kind, reason: reason.clone() })
             }
             for l in links {
                 if let Some(l) = actor(l).filter(|l| !l.links.is_empty()) { l.links.retain(|x| x != id) }
-                if *failed || reason == "shutdown" {
+                if *failed || reason == "shutdown" || reason == far::NO_NAME {
                     let why = if *failed { format!("crashed: {reason}") } else { "was shut down".into() };
                     linked.push((l, format!("its link {name} {why}")));
                 }
@@ -4358,7 +4470,9 @@ impl World {
         let a = actor(id).unwrap();
         // What follows could come back to it.
         a.is_gone = true;
-        if let Some((reg, name)) = &a.mine.place && !a.dormant { self.names[*reg].remove(name); }
+        if let Some((reg, name)) = &a.mine.place && !a.dormant {
+            far::gives_back(&mut self.names[*reg], *reg, name, id);
+        }
         refuse(a.unread(), a.senders.take(), how);
         if may_return && a.parent.is_some() && !a.joined {
             (a.is_gone, a.dormant) = (false, true);

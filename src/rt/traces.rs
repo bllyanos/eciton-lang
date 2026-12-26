@@ -5,6 +5,7 @@
 use crate::rt::data::Data;
 use crate::rt::otlp::{self, attributes, map, text, Export, Fields};
 use crate::rt::system;
+use crate::rt::wire::{Reader, Res};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -101,6 +102,17 @@ fn read_parent(s: &str) -> Option<Context> {
 }
 
 impl Context {
+    /// For another node.
+    pub fn write(&self, out: &mut Vec<u8>) {
+        out.extend(self.trace.to_le_bytes());
+        out.extend(self.span.to_le_bytes());
+        out.push(self.is_kept as u8);
+    }
+
+    pub fn read(from: &mut Reader) -> Res<Context> {
+        Ok(Context { trace: from.id()?, span: u64::from_le_bytes(from.take(8)?.try_into().unwrap()), is_kept: from.byte()? != 0, notes: None })
+    }
+
     pub fn header(&self) -> String {
         format!("00-{:032x}-{:016x}-{:02x}", self.trace, self.span, self.is_kept as u8)
     }

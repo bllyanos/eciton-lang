@@ -177,6 +177,12 @@ A registry is a function from names to addresses, for one kind of server or one 
 texts, so a program can build them. An address made by name leads to whoever has the name when a message
 is sent, so it survives a restart. `actors.registered(rooms)` lists all of them.
 
+`spawn Room() as rooms("lobby") unless taken` only starts an actor if the name is free, and gives the address of
+whoever has it. Arguments are worked out either way.
+
+`registry rooms: Room across nodes` has the same names on all nodes [of a cluster](../guide/cluster.md). Without a
+cluster it is like any other.
+
 All files of a project know a registry, without an import. Those of a package stay inside of it, so its names
 never get in the way of yours.
 

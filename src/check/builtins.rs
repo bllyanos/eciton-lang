@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in swarm.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "crypto" "files" "html" "http" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "random" "reflection" "regex" "results" "sessions" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "traces" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "cluster" "crypto" "files" "html" "http" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "random" "reflection" "regex" "results" "sessions" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "traces" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -36,7 +36,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
-        ("assets" | "crypto" | "kv" | "random" | "reflection" | "regex" | "system" | "args" | "metrics" | "openapi" | "traces", _) => syntax::keep(format!("{module}_{name}")),
+        ("assets" | "cluster" | "crypto" | "kv" | "random" | "reflection" | "regex" | "system" | "args" | "metrics" | "openapi" | "traces", _) => syntax::keep(format!("{module}_{name}")),
         ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
         ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",
@@ -454,6 +454,22 @@ pub fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
         _ => {}
     }
     t.args.iter().find_map(|a| no_data(a, seen))
+}
+
+/// Finds what only means something in this program: functions, open files, callers and tables.
+pub fn stays_here(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
+    let t = t.now();
+    match t.head {
+        Head::Function | Head::Type => return Some(t),
+        Head::Def(def) if def.is_door() || def.is_pointer() => return Some(t),
+        Head::Def(def) if !seen.contains(&def) => {
+            seen.push(def);
+            let fields = def.shapes.all().iter().flat_map(|s| &s.fields);
+            if let Some(found) = fields.map(|f| f.ty.fill(&def.params, &t.args)).find_map(|f| stays_here(f, seen)) { return Some(found) }
+        }
+        _ => {}
+    }
+    t.args.iter().find_map(|a| stays_here(*a, seen))
 }
 
 fn no_key(t: Ty) -> Option<Ty> {

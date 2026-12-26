@@ -120,6 +120,8 @@ Files end in `.swr`. Generated with PL Studio.
 | What a server does first | on Start | A handler that runs once before the first message, and again after every restart. It can plan messages to itself, load what takes a while and set the state. Nobody can send \`Start\`. The \`handle\_continue\` of GenServer. |
 | How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
+| Starting an actor whose name is in use | unless taken | \`spawn Room(name) as rooms(name) unless taken\` starts an actor if the name is free, and gives the address of whoever has it either way. The \`whereis\_or\_start\` that many write by hand in Erlang. |
+| Names on several machines | across nodes | \`registry rooms: Room across nodes\` has the same names on all machines that joined a cluster, and messages go wherever the actor is. The \`global\` of Erlang, and Horde in Elixir. Here a program that joins runs as three nodes. |
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
 | An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
 | Types a message leaves open | on Query\[A\](text: String) List\[A\] | Whoever sends it settles them, like with a generic function. The same server answers with users here and with orders there. |
@@ -386,6 +388,76 @@ did not work.
 | `fn run(program: String, about: String, commands: List[Command])` | Does what the command line says. The program ends with 0 if that worked, with 1 if not, and with 2 if the words make no sense. |
 | `fn start(program: String, about: String, commands: List[Command], words: List[String]) Result[Void, End]` | The same for words from anywhere, for example in a test. |
 | `fn help(program: String, about: String, commands: List[Command]) String` | What `--help` shows. |
+
+### cluster
+
+Several programs on several machines that work as one, like in Erlang: actors send messages to each
+other wherever they run, and share names. Nodes find each other on their own, so one more is only one
+more that starts.
+
+```swarm
+registry rooms: Room across nodes
+
+fn main() do
+  cluster.join(cluster.Settings(
+    find: cluster.dns("chat:7000"),
+    secret: options.unwrap(system.env("CLUSTER_SECRET")),
+  ))
+  spawn Room("lobby") as rooms("lobby") unless taken
+  cast Say("hi") on rooms("lobby")
+  time.sleep(time.infinity)
+end
+```
+
+```swr
+pub struct Settings do
+  find: fn() List[String]
+  secret: String
+  port: Int = 7000
+  name: String = ""
+  strict: Bool = false
+end
+```
+
+How nodes find each other. A node is a program that belongs to a cluster, and all of them run the
+same program, or versions of it.
+- `find`: Where other nodes are, as `host:port`. It is asked again every 5 seconds, so nodes can come and
+go. The own address may be among them. See `dns` and `fixed`.
+- `secret`: Only nodes with the same secret meet. At least 16 letters, as `openssl rand -hex 32` makes them.
+- `port`: Where this node waits for others.
+- `name`: What people see in logs. Without one it is the name of the machine.
+- `strict`: Turns nodes away whose messages differ from those of this one. Without this only the messages
+that differ cannot be sent there.
+
+```swr
+pub struct Node do
+  name: String
+  id: String
+end
+```
+
+One of the programs of a cluster. Its `id` is a new one each time that it starts, so two nodes can
+have the same name.
+
+```swr
+pub protocol Watcher do
+  on NodeUp(node: Node)
+  on NodeDown(node: Node)
+end
+```
+
+Who wants to hear when nodes come and go. `cluster.watch(self)` asks for it.
+
+| Function | What it does |
+| --- | --- |
+| `fn join(settings: Settings)` | Makes this program a node of a cluster. It does not wait for others: alone it works like any program, and goes on looking for them. From here on registries `across nodes` are the same on all nodes, and addresses lead to actors wherever they are. |
+| `fn dns(address: String) fn() List[String]` | Finds nodes by a name that leads to all of them, as services have it in Docker Compose, and headless services in Kubernetes: `cluster.dns("chat:7000")`. |
+| `fn fixed(addresses: List[String]) fn() List[String]` | Nodes that are always at the same addresses: `cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])`. |
+| `fn node() Node` | This node. |
+| `fn nodes() List[Node]` | All nodes that this one is connected with, and itself as the first. |
+| `fn node_of(address: Address) Option[Node]` | The node on which an actor runs. `None` if nobody is there, or without a cluster. |
+| `fn wait_for(count: Int, limit: Int) Result[Void, String]` | Waits until there are so many nodes, with this one, and gives up after a time in milliseconds. For programs that should not begin alone. |
+| `fn watch(watcher: Address[Watcher])` | Sends `NodeUp` and `NodeDown` to a server from now on. It gets `NodeUp` at once for each node that is there already, but not for its own. |
 
 ### crypto
 
@@ -2156,6 +2228,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.
 - A protocol starts nothing and has no state. It is no type of a value either: only addresses lead to it.
 - A registry is a function from names to addresses, and works wherever a function does. `address.name` gives the name back. Two addresses are equal if registry and name are.
+- With `unless taken`, an actor only starts if its name is free. The address leads to whoever has the name, so everybody can ask for a room without knowing whether it is open. The values of the call are worked out either way.
+- The names in a registry `across nodes` are the same on all nodes of a cluster, and its actors get messages from everywhere. Functions, callers and tables only mean something where they were made, so no message of such an actor can carry them. An actor stays on the node that started it. When that is gone, whoever monitors the actor gets `Down`, and the name is free again. Without a cluster, such a registry is like any other.
 - A registry holds one kind of actor, so whatever `users` gives is of the type `Address[User]`.
 - An actor that monitors others has to handle `Down`.
 - After a restart an actor has its first state again. The message that crashed it is gone, and the others are still waiting.
@@ -2721,7 +2795,7 @@ strategy      = "restart" , ( "one" | "all" | "rest" ) ;
 limit         = "limit" , number , "per" , number   (* milliseconds *) ;
 child         = "child" , postfix , [ "as" , address ] , [ "always" | "on_crash" |
                 "never" ] ;
-registry      = "registry" , typed_name , terminator ;
+registry      = "registry" , typed_name , [ "across" , "nodes" ] , terminator ;
 address       = or   (* registry(name), or anything else that gives an address *) ;
 type          = type_name , [ "[" , type , { "," , type } , "]" ]
                 | "(" , type , { "," , type } , ")"
@@ -2791,7 +2865,7 @@ range         = sum , [ ".." , sum ] ;
 sum           = product , { ( "+" | "-" ) , product } ;
 product       = unary , { ( "*" | "/" | "%" ) , unary } ;
 unary         = ( "-" | "!" | "not" ) , unary | postfix | said | "spawn" , unary , [ "as" ,
-                address ] , [ "under" , unary ] ;
+                address , [ "unless" , "taken" ] ] , [ "under" , unary ] ;
 sent          = "cast" , postfix , [ "after" , sum ] | "call" , postfix , [ "within" ,
                 postfix ] ;
 said          = "call" , postfix , "on" , postfix , [ "within" , postfix ] ;

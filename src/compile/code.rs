@@ -183,7 +183,7 @@ impl Compiler {
         let get = |id: FuncId| unsafe { std::mem::transmute::<*const u8, Entry>(self.module.get_finalized_function(id)) };
         for (_, w, id) in wraps { heap::set(w, 0, self.module.get_finalized_function(id) as i64) }
         let specs = p.actors.into_iter().zip(actors).map(|(a, (init, handlers))| Spec {
-            name: a.name.into(), is_quiet: a.is_quiet, params: a.params, state: a.state, init: get(init),
+            name: a.name.into(), home: a.home, is_quiet: a.is_quiet, params: a.params, state: a.state, init: get(init),
             handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { name: h.name, params: h.params, ret: h.ret, run: get(id) }).collect(),
             keeps: a.keeps,
             sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
@@ -191,7 +191,7 @@ impl Compiler {
         c::set_thunks(self.to_c.iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(*id)) }).collect());
         library::set_notes(p.notes);
         actors::set_program(actors::Program {
-            specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.iter().map(|f| p.shown.get(f.as_str()).unwrap_or(f).clone()).collect(),
+            specs, registries: p.registries.into_iter().map(|r| actors::Registry { name: r.0.to_string(), holds: r.1, across: r.2 }).collect(), files: self.files.iter().map(|f| p.shown.get(f.as_str()).unwrap_or(f).clone()).collect(),
             globals: p.globals, constants: get(constants), invoke: get(invoke), address: p.address, down: p.down,
         });
         Ok(Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect(), constants: get(constants) })
@@ -1065,7 +1065,7 @@ impl Builder<'_, '_, '_> {
                 }
                 owned(plan)
             }
-            Op::Spawn(actor, args, address, under) => {
+            Op::Spawn(actor, args, address, under, unless_taken) => {
                 let mut list: Vec<&Expr> = args.iter().collect();
                 list.extend(address.as_deref());
                 list.extend(under.as_deref());
@@ -1077,7 +1077,8 @@ impl Builder<'_, '_, '_> {
                 let zero = self.int(0);
                 let at = if address.is_some() { more.next().unwrap() } else { zero };
                 let under = if under.is_some() { more.next().unwrap() } else { zero };
-                let out = self.rt("spawn", &[plan, at, under]);
+                let unless_taken = self.int(*unless_taken as i64);
+                let out = self.rt("spawn", &[plan, at, under, unless_taken]);
                 for (v, e) in given.iter().zip(list).rev() { self.done(*v, e.ty) }
                 owned(out)
             }

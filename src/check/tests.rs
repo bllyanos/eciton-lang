@@ -160,6 +160,26 @@ const TWO: &str = "server Two do\n on Find Int, do: 1\n on Find[A](a: A) A, do: 
 const OPEN: &str = "protocol Open do\n on Get[A](a: A) A\nend\nserver Any() do\n on Get[B](b: B) B, do: b\nend\nserver Sorted() do\n on Get[B: Ord](b: B) B, do: b\nend\nserver Fixed() do\n on Get(b: Int) Int, do: b\nend\n";
 
 #[test]
+fn knows_what_stays_on_a_node() {
+    let start = "import io\ntype Shape = Dot | Line(to: Int)\nstruct Work do\n run: fn() Int\nend\nregistry rooms: Room across nodes\nregistry own: Other\nserver Other() do\n on Do(work: fn() Int) Int, do: work()\nend\n";
+    let room = |on: &str| format!("server Room() do\n {on}\nend\nfn main() do\n spawn Room() as rooms(\"a\") unless taken\n spawn Other() as own(\"b\") unless taken under spawn Boss()\n io.print(own(\"b\"))\nend\nsupervisor Boss() do\n restart one\n child Other()\nend\n");
+    let cases = [
+        (room("on Draw(shape: Shape, who: Address[Other]) Option[Address], do: Some(who)"), ""),
+        (room("on Do(work: fn() Int) Int, do: work()"), "Room is in `rooms`, which is `across nodes`, and fn() Int cannot leave its node"),
+        (room("on Do(all: List[Work]), do: io.print(1)"), "Room is in `rooms`, which is `across nodes`, and fn() Int cannot leave its node"),
+        (room("on Table() Table[Int, Int], do: tables.new()"), "Room is in `rooms`, which is `across nodes`, and Table[Int, Int] cannot leave its node"),
+        ("fn main(), do: spawn Other() unless taken\n".into(), "`unless taken` is about a name"),
+        ("fn main(), do: spawn Other() as own(\"a\") unless free\n".into(), "`unless` is not a word in swarm"),
+        ("registry more: Other across all\nfn main(), do: io.print(1)\n".into(), "expected `nodes`"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("nodes-{i}"), &format!("{start}{code}"));
+        let good = if want.is_empty() { found.is_empty() } else { found.iter().any(|f| f.error.message.starts_with(want)) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
 fn compares_servers_with_protocols() {
     let start = "protocol Heard do\n on Heard(text: String)\n on Count() Int\nend\nregistry all: Heard\nregistry others: Other\nfn tell(to: Address[Heard]) do\n to ! Heard(\"hi\")\nend\n";
     let good = "server Other do\n on Count() Int, do: 1\n on Heard(text: String), do: io.print(text)\n on More() do\n stop\n end\nend\n";

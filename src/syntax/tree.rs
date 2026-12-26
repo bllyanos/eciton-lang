@@ -34,7 +34,7 @@ pub enum Kind {
     Type(TypeDecl),
     Alias(Alias),
     Annotation(Annotation),
-    Registry(Str, Option<Type>),
+    Registry(Str, Option<Type>, bool),
     Server(Server),
     Supervisor(Supervisor),
     Protocol(Protocol),
@@ -89,7 +89,7 @@ pub enum Kind {
     Packed(Vec<(N, Option<Unit>)>, Option<N>),
     Pipe(N, N),
     Ask { target: N, message: N, limit: Option<N> },
-    Spawn { value: N, address: Option<N>, under: Option<N> },
+    Spawn { value: N, address: Option<N>, under: Option<N>, unless_taken: bool },
     Call(N, Vec<N>),
     /// Makes a value by the names of its fields.
     Construct(Str, Vec<Arg>),

@@ -103,7 +103,7 @@ impl Drop for Room {
 }
 
 /// None if these numbers make no sense, or are far too large.
-fn argon2id(password: &str, salt: &[u8], (memory, rounds, lanes): (u32, u32, u32), size: usize) -> Option<Vec<u8>> {
+pub fn argon2id(password: &str, salt: &[u8], (memory, rounds, lanes): (u32, u32, u32), size: usize) -> Option<Vec<u8>> {
     if memory > MOST_MEMORY || memory as u64 * rounds as u64 > MOST_WORK { return None }
     let params = Params::new(memory, rounds, lanes, Some(size)).ok()?;
     let _turn = Turn::take();

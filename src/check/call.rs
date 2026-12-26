@@ -422,7 +422,7 @@ impl Checker<'_> {
         }
     }
 
-    pub fn spawn(&mut self, loc: Loc, value: N, address: Option<N>, under: Option<N>) -> Expr {
+    pub fn spawn(&mut self, loc: Loc, value: N, address: Option<N>, under: Option<N>, unless_taken: bool) -> Expr {
         if self.actor_in(value).is_none() {
             if let Syntax::Name(name) = value.kind {
                 if self.m.actors.borrow().contains_key(name) { return self.report(loc, format!("`{name}` is started with its arguments: {name}()")) }
@@ -449,7 +449,7 @@ impl Checker<'_> {
             }
             above = Some(Box::new(e));
         }
-        Expr { loc, ty: basic(Head::Address(Some(start.actor))), kind: Kind::Spawn(start, above) }
+        Expr { loc, ty: basic(Head::Address(Some(start.actor))), kind: Kind::Spawn(start, above, unless_taken) }
     }
 
     /// The actor that a call would start, the module in front of it, and the arguments.

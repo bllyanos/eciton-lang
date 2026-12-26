@@ -261,9 +261,9 @@ extern "C" fn plan_child(plan: i64, child: i64, at: i64, restart: i64) -> i64 {
 }
 
 /// Takes the plan.
-extern "C" fn spawn(plan: i64, at: i64, under: i64) -> i64 {
+extern "C" fn spawn(plan: i64, at: i64, under: i64, unless_taken: i64) -> i64 {
     let plan = unsafe { Box::from_raw(plan as *mut Plan) };
-    actors::spawn(*plan, place(at), (under != 0).then_some(under))
+    actors::spawn(*plan, place(at), (under != 0).then_some(under), unless_taken != 0)
 }
 
 /// Takes the function.
@@ -1311,6 +1311,18 @@ library! {
     "time_offset" (ms, z, _, _, _) { zone_of(z).ahead(ms.div_euclid(1000)) * 1000 }
     "time_in_zone" (shown, z, _, _, _) { zone_of(z).moment(shown.div_euclid(1000)) * 1000 + shown.rem_euclid(1000) }
     "time_iso_in_zone" (ms, z, _, _, _) { text::make(&system::to_iso_ahead(ms, zone_of(z).ahead(ms.div_euclid(1000)))) }
+    "cluster_begin" (settings, _, _, r, _) {
+        let part = |i| text::str(word(settings, i)).to_string();
+        done(actors::far::join(part(3), word(settings, 2), part(1), word(settings, 4) != 0), r)
+    }
+    "cluster_become_hub" (_, _, _, _, _) { actors::far::become_hub(); 0 }
+    "cluster_hub" (_, _, _, r, _) { option(actors::far::hub(), r) }
+    "cluster_seek" (all, _, _, _, _) { actors::far::seek(list::items(all).iter().map(|w| text::str(*w).into()).collect()); 0 }
+    "cluster_addresses" (host, _, _, r, _) {
+        result(actors::far::addresses(text::str(host)).map(|all| texts(all.iter().map(String::as_str), shapes(r as usize)[0].fields[0].1 as i64)), r)
+    }
+    "cluster_all_nodes" (_, _, _, r, _) { list::make(r as usize, &actors::far::nodes().iter().map(|n| node(n, list::item_type(r as usize))).collect::<Vec<_>>()) }
+    "cluster_home" (w, _, _, r, _) { option(actors::far::home_of(w).map(|n| node(&n, shapes(r as usize)[0].fields[0].1)), r) }
     "random_int" (from, to, _, _, _) {
         if from > to { crash(format!("there is no number from {from} to {to}")) }
         system::random_int(from, to)
@@ -1328,6 +1340,13 @@ library! {
     }
 }
 
+fn node((name, id): &(String, String), t: usize) -> i64 {
+    let w = make(2, t as i64, 0);
+    set(w, 0, text::make(name));
+    set(w, 1, text::make(id));
+    w
+}
+
 /// Name, address, and how many words it takes. All give one back.
 pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
     macro_rules! table { ($($f:path, $n:literal;)*) => { vec![$((stringify!($f), $f as *const u8, $n)),*] } }
@@ -1339,7 +1358,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
         new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
-        own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 3; spawn_function, 2; delegate, 3;
+        own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 4; spawn_function, 2; delegate, 3;
         send, 6; ask, 6; watch, 2; receive, 1; c::call, 3;
     }
 }

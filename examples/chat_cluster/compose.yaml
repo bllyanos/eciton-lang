@@ -1,0 +1,14 @@
+# Any number of nodes: docker compose up --scale chat=5
+# In a compose file the name of a service leads to all of its containers, so they find each other.
+services:
+  chat:
+    build: .
+    init: true
+    environment:
+      NODES: chat:7000
+      # Something of your own, as `openssl rand -hex 32` makes it.
+      CLUSTER_SECRET: ${CLUSTER_SECRET:-only good enough to try it}
+    # One for each node. A real one has a proxy in front instead.
+    ports: ["8080-8089:8080"]
+    deploy:
+      replicas: 3

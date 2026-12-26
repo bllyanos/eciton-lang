@@ -69,12 +69,14 @@ def main():
             of('tests of the compiler', 'cargo', 'test', '--locked', '--release', '--bin', 'swarm', **strict),
             of('tests of the language server', 'cargo', 'test', '--locked', '--release', '--test', 'lsp', **strict),
             of('tests of whole programs', 'cargo', 'test', '--locked', '--release', '--test', 'run', **strict),
+            of('tests of several nodes', 'cargo', 'test', '--locked', '--release', '--test', 'cluster', **strict),
             of('documentation', swarm, 'docs', '--check', '.'),
             of('style', swarm, 'format', '--check', 'src', 'examples', 'programs'),
             *[of(f'example {e}', swarm, 'test', f'examples/{e}') for e in examples],
         )
         # Alone, as it is about time.
         if not a.quick: step('stress', sys.executable, 'tests/stress.py', os.path.join(OUT, 'scatter', 'release', 'swarm'), str(a.stress))
+        if not a.quick: step('stress of a cluster', sys.executable, 'tests/cluster_stress.py', os.path.join(OUT, 'scatter', 'release', 'swarm'), str(a.stress / 2))
     print(f'\n{"all right" if not wrong else "wrong: " + ", ".join(wrong)}, after {time.time() - start:.0f} s')
     sys.exit(bool(wrong))
 

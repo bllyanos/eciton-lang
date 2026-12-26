@@ -230,6 +230,9 @@ fn main() do
 end
 ```
 
+`spawn Room() as rooms("lobby") unless taken` does nothing if there is a lobby already. The names can also be the same
+on [several machines](cluster.md).
+
 An actor knows its own address as `self`, and `rooms("lobby").name` gives the name back.
 
 ## When a server is the right thing

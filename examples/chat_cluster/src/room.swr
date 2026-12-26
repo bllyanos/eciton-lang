@@ -1,0 +1,84 @@
+# One server for each room. It knows who is there, and tells everybody what is said, wherever they are.
+
+import actors
+import cluster
+import lists
+import maps
+import options
+
+## All rooms of all nodes.
+registry rooms: Room across nodes
+
+## What somebody said, or what happened in the room: then there is no author.
+pub struct Message do
+  author: Option[String]
+  text: String
+end
+
+## Whoever hears what happens in a room: a guest with a WebSocket, or a test.
+pub protocol Member do
+  on Hear(message: Message)
+end
+
+HISTORY = 50
+
+pub server Room(name: String) do
+  state members: Map[Address[Member], String] = {}
+  state said: List[Message] = []
+
+  ## Somebody comes in, and hears what was said before.
+  on Join(member: Address[Member], as_name: String) do
+    monitor member
+    for message in said do
+      cast Hear(message) on member
+    end
+    joined = maps.put(members, member, as_name)
+    tell(joined, news("#{as_name} is here. #{name} is on #{place()}"))
+    next with (members: joined)
+  end
+
+  on Say(author: String, text: String) do
+    message = Message(author: Some(author), text:)
+    tell(members, message)
+    next with (said: lists.append(said, message) |> last(HISTORY))
+  end
+
+  on Names() List[String], do: maps.values(members)
+
+  ## Somebody has left, or their node is gone.
+  on Down(who, _) do
+    found = options.then(actors.as(who, Member), member -> maps.get(members, member))
+    left = maps.filter(members, (member, _) -> member != who)
+    match found do
+      Some(name) -> tell(left, news("#{name} has left"))
+      None -> None
+    end
+    next with (members: left)
+  end
+end
+
+## Opens a room, unless some node has it already, and gives its address.
+pub fn enter(name: String) Address[Room] do
+  spawn Room(name) as rooms(name) unless taken
+end
+
+fn tell(members: Map[Address[Member], String], message: Message) do
+  for member, _ in members do
+    cast Hear(message) on member
+  end
+end
+
+fn news(text: String) Message, do: Message(author: None, text:)
+
+fn last(messages: List[Message], count: Int) List[Message] do
+  length = lists.length(messages)
+  if length > count do lists.slice(messages, length - count, length) else messages end
+end
+
+# In a test there is no cluster.
+fn place() String do
+  match cluster.nodes() do
+    [node | _] -> node.name
+    [] -> "this machine"
+  end
+end

@@ -1,0 +1,35 @@
+# In a test, a registry `across nodes` is like any other.
+
+import assert
+import chat_cluster.room
+import lists
+import time
+
+server Ear do
+  state heard: List[String] = []
+
+  on Hear(message: Message), do: next with (heard: lists.append(heard, message.text))
+  on Heard() List[String], do: heard
+  on Leave(), do: stop
+end
+
+fn waits_for(ear: Address[Ear], want: List[String], tries: Int) do
+  if call Heard on ear != want and tries > 0 do
+    time.sleep(5)
+    waits_for(ear, want, tries - 1)
+  else
+    assert.equal(call Heard on ear, want)
+  end
+end
+
+test "everybody finds the same room" do
+  ada = spawn Ear()
+  bob = spawn Ear()
+  call Join(ada, "ada") on room.enter("tea")
+  call Say("ada", "hello") on room.enter("tea")
+  call Join(bob, "bob") on room.enter("tea")
+  waits_for(bob, ["hello", "bob is here. tea is on this machine"], 200)
+  cast Leave on ada
+  waits_for(bob, ["hello", "bob is here. tea is on this machine", "ada has left"], 200)
+  assert.equal(call Names on rooms("tea"), ["bob"])
+end

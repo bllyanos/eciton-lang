@@ -66,6 +66,7 @@ programs! {
     actors "programs/actors.swr" 1
     isolation "programs/isolation.swr" 0
     tail "programs/tail.swr" 0
+    topics "programs/topics.swr" 0
     fib "programs/fib.swr" 0
     gather "programs/gather.swr" 0
     deep "programs/deep.swr" 0

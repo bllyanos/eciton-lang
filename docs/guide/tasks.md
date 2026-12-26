@@ -1,4 +1,4 @@
-# Tasks and tables
+# Tasks, tables and topics
 
 ## Tasks
 
@@ -73,3 +73,56 @@ Reads each second, 1,000 keys and 32 actors that look, on a Ryzen 5 5600G:
 | A table, with a write for every ten reads | 14 million | 35 million | 52 million |
 
 Everybody at the same key is slower: 18 to 26 million, however many cores there are.
+
+## Topics
+
+One actor has news, and it does not know who wants them: a page that shows an order, a cache that holds an
+old one, a dashboard. They all listen to a topic:
+
+```swarm
+struct Order do
+  id: Int
+  is_paid: Bool = false
+end
+
+ORDERS: Topic[Order] = topics.topic("orders")
+
+server Page do
+  on Start, do: follow(self)
+  on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
+end
+
+fn follow(page: Address[Page]) do
+  topics.watch(ORDERS, order -> page |> cast Changed(order))
+end
+
+fn main() do
+  spawn Page()
+  time.sleep(10)
+  topics.publish(ORDERS, Order(id: 7, is_paid: true))
+  time.sleep(10)      # => order 7 is paid: true
+end
+```
+
+- **A topic has one type.** `ORDERS` only takes an `Order`, and whoever listens gets one. It can be anything
+  but what only means something where it is, like functions and tables.
+- **Nobody has to say goodbye.** Whoever listens is forgotten when its actor ends. `cast Close on watch` with
+  what `watch` gave ends it before.
+- **`publish` waits for nobody.** Up to 1,000 values or 16 MB wait for a listener that is slow. Then it loses the
+  oldest, the log says so, and nobody else notices.
+- **`topics.across_nodes("orders")` is for all nodes** of a [cluster](cluster.md#topics-on-all-nodes).
+
+News are for those who listen at that moment. This is what to take for something else:
+
+| | |
+| --- | --- |
+| It must not get lost, or has to be done once | [`jobs`](storage.md#jobs) |
+| Everybody wants to know the last value, whenever they come | a table, or a server |
+| Values that change on the disk | `kv.watch` |
+| One actor that is known | `cast` |
+
+Someone who has to know how things stand and then what changes listens first, and reads after that. The
+other way around, what happens in between is missed.
+
+One listener takes about 1.3 million small values each second, and 200 values reach 10,000 listeners in less
+than half a second, on a Ryzen 5 5600G.

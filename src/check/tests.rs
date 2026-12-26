@@ -650,6 +650,24 @@ fn checks_fields_alone() {
 }
 
 #[test]
+fn checks_topics() {
+    let start = "import io\nimport topics\nstruct Work do\n run: fn() Int\nend\nserver A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Topic[Int] = topics.topic(\"t\")\n io.print(t.name)\n ";
+    let cases = [
+        ("topics.publish(t, 1)\n topics.watch(t, n -> io.print(n + 1))", ""),
+        ("w: Topic[(Address[A], List[String])] = topics.across_nodes(\"w\")\n topics.publish(w, (spawn A(), [\"a\"]))", ""),
+        ("topics.publish(t, \"a\")", "`value` in `publish` expects Int, got String"),
+        ("w: Topic[fn() Int] = topics.topic(\"w\")\n io.print(w.name)", "fn() Int cannot be in a topic"),
+        ("w: Topic[List[Work]] = topics.across_nodes(\"w\")\n io.print(w.name)", "fn() Int cannot be in a topic"),
+        ("w: Topic[Int] = topics.Topic(name: \"w\", is_across: true)\n io.print(w.name)", "nobody writes a Topic: it comes from `topics.topic`"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("topics-{i}"), &format!("{start}{code}\nend\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
 fn checks_tables() {
     let start = "import io\nimport json\nimport lists\nimport tables\nprotocol Any do\n on Hi()\nend\nserver A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Table[Int, String] = tables.new()\n v = tables.view(t)\n a: Table[Int, Address[A]] = tables.new()\n io.print(v, a)\n ";
     let cases = [

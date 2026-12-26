@@ -230,6 +230,7 @@ fn route(_), do: http.status(404)
 - **For Prometheus**, a route gives `metrics.text()`. Whoever can open it sees all numbers, so keep it
   away from the outside.
 - **For a collector**, `OTEL_EXPORTER_OTLP_ENDPOINT` is enough.
+- `swarm.topics.lost` goes up when a listener of a [topic](tasks.md#topics) is too slow.
 - `http.server.request.duration` ends when the answer is sent. For `http.stream` and `http.events` that
   is when it begins.
 

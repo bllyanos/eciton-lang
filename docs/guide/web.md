@@ -270,6 +270,8 @@ fn route(request: Request, news: Address[News]) Response do
 end
 ```
 
+- With a [topic](tasks.md#topics) nobody has to keep a list: `topics.watch(NEWS, text -> out |> cast Send(http.event(text)))`
+  in place of `Subscribe` is all, and it is over when the reader leaves.
 - The response stays open as long as the function runs. `cast Close on out` ends it from anywhere.
 - `http.event(text, name)` is for `addEventListener(name, ...)`, and `http.event(text, name, id)` lets a
   browser say in the header `last-event-id` how far it got.

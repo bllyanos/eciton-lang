@@ -1,0 +1,112 @@
+# Topics: everybody who listens hears what somebody publishes, and nobody waits for anybody.
+
+import assert
+import io
+import lists
+import tables
+import tasks
+import time
+import topics
+
+struct Order do
+  id: Int
+  from: Address[Till]
+  notes: Map[String, List[Decimal]] = {}
+end
+
+registry tills: Till
+
+server Till do
+  on Name String, do: "till"
+end
+
+ORDERS: Topic[Order] = topics.topic("orders")
+NUMBERS: Topic[Int] = topics.topic("numbers")
+# The same name, but this one is for all nodes.
+WIDE: Topic[String] = topics.across_nodes("numbers")
+
+server Page(label: String) do
+  state seen: List[Int] = []
+  state watch: Address[Watch] = follow(self)
+
+  on Changed(order: Order) do
+    io.print(label, order.id, order.notes, call Name on order.from)
+  end
+
+  on Counted(n: Int), do: next with (seen: seen + [n])
+  on Seen List[Int], do: seen
+  on Deaf(), do: cast Close on watch
+  on Leave, do: stop
+end
+
+fn follow(page: Address[Page]) Address[Watch] do
+  topics.watch(ORDERS, order -> page |> cast Changed(order))
+  topics.watch(NUMBERS, n -> page |> cast Counted(n))
+end
+
+# Waits until something is so.
+fn until(is_so: fn() Bool) do
+  if not is_so() do
+    time.sleep(5)
+    until(is_so)
+  end
+end
+
+fn main() do
+  # Nobody listens, and that is no mistake.
+  topics.publish(NUMBERS, 0)
+
+  spawn Till() as tills("main")
+  a = spawn Page("a")
+  call Seen on a
+  topics.publish(ORDERS, Order(id: 1, from: tills("main"), notes: {"tip": [Decimal("1.50")]}))
+  time.sleep(50)
+
+  # In order, and each hears all of it.
+  b = spawn Page("b")
+  call Seen on b
+  for n in 1..500 do
+    topics.publish(NUMBERS, n)
+  end
+  for page in [a, b] do
+    until(() -> lists.length(call Seen on page) >= 499)
+    assert.is_true(call Seen on page == lists.map(1..500, n -> n))
+  end
+
+  # Whoever closes hears no more, and others go on.
+  topics.publish(WIDE, "for nobody")
+  cast Deaf on a
+  time.sleep(50)
+  topics.publish(NUMBERS, 1000)
+  until(() -> lists.contains(call Seen on b, 1000))
+  io.print("a heard it:", lists.contains(call Seen on a, 1000))
+
+  # One that hangs keeps nobody waiting, and hears the newest once it goes on.
+  heard: Table[Int, Bool] = tables.new()
+  gate: Table[String, Bool] = tables.new()
+  topics.watch(NUMBERS, n -> do
+    until(() -> tables.has_key(gate, "open"))
+    tables.put(heard, n, true)
+  end)
+  began = time.ticks()
+  for n in 2000..5000 do
+    topics.publish(NUMBERS, n)
+  end
+  io.print("nobody waits:", time.ticks() - began < 1000)
+  tables.put(gate, "open", true)
+  until(() -> tables.has_key(heard, 4999))
+  io.print("the first and the last:", tables.has_key(heard, 2000), tables.has_key(heard, 4999), tables.length(heard))
+
+  # One name has one type.
+  wrong: Topic[String] = topics.topic("numbers")
+  io.print(tasks.await(tasks.async(() -> topics.publish(wrong, "one"))))
+  io.print(tasks.await(tasks.async(() -> topics.watch(wrong, text -> io.print(text)))))
+
+  # Many come and go.
+  for _ in 1..200 do
+    _ = tasks.await(tasks.async(() -> topics.watch(WIDE, text -> io.print(text))))
+  end
+  time.sleep(50)
+  topics.publish(WIDE, "still for nobody")
+  time.sleep(20)
+end

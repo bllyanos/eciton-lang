@@ -25,7 +25,7 @@ const SHIFT: u32 = 44;
 /// An actor that nobody ever was.
 const NOBODY_THERE: usize = (1 << SHIFT) - 2;
 /// Changes whenever nodes would not understand each other any more.
-const VERSION: u64 = 1;
+const VERSION: u64 = 2;
 /// A node says something at least this often, and is lost if nothing comes for so long.
 const BEAT: Duration = Duration::from_secs(5);
 const LOST: Duration = Duration::from_secs(15);
@@ -56,6 +56,9 @@ const KIND: u8 = 11;
 const READY: u8 = 12;
 const BYE: u8 = 13;
 const PONG: u8 = 14;
+const LISTENS: u8 = 15;
+const LEAVES: u8 = 16;
+const TOPIC: u8 = 17;
 
 // What a reply is.
 const FAILED: u8 = 0;
@@ -314,6 +317,7 @@ pub(super) struct Link {
     windows: Mutex<HashMap<u64, Window>>,
     pending: Mutex<HashMap<(usize, u64), usize>>, // who waits for which answer, and its type
     watched: Mutex<Watched>,
+    wanted: Mutex<topics::Wanted>,
     told: Mutex<HashSet<(u32, u32)>>, // messages that did not fit, and somebody said so
     is_ready: AtomicBool, // its names are all here
 }
@@ -637,7 +641,7 @@ fn live_with(m: Meeting, hello: Hello, fits: Fits, address: String) {
     let _ = m.socket.set_write_timeout(Some(LOST));
     for (message, own, there) in &fits.differs { say(log::Level::Error, "a message differs between nodes", vec![("message", message), ("node", &node.name), ("here", own), ("there", there)]) }
     let link = Arc::new(Link {
-        node, socket: m.socket, fits, tls: Mutex::new(m.tls), sent: AtomicU64::new(0), received: AtomicU64::new(0), latency: AtomicU64::new(0), out: Mutex::default(), bell: Condvar::new(), windows: Mutex::default(), pending: Mutex::default(), watched: Mutex::default(), told: Mutex::default(), is_ready: AtomicBool::new(false),
+        node, socket: m.socket, fits, tls: Mutex::new(m.tls), sent: AtomicU64::new(0), received: AtomicU64::new(0), latency: AtomicU64::new(0), out: Mutex::default(), bell: Condvar::new(), windows: Mutex::default(), pending: Mutex::default(), watched: Mutex::default(), wanted: Mutex::default(), told: Mutex::default(), is_ready: AtomicBool::new(false),
     });
     *open(&node.link) = Some(link.clone());
     {
@@ -645,6 +649,7 @@ fn live_with(m: Meeting, hello: Hello, fits: Fits, address: String) {
         let all = open(&NAMES);
         for ((reg, name), holders) in all.iter() { for h in holders.iter().filter(|h| !is_far(h.id)) { tell_name(&link, *reg, name, h) } }
     }
+    topics::tell_all(&link);
     link.push(READY, &[]);
     let writer = link.clone();
     in_thread(move || { let _seat = Seat::take(); write_all(writer) });
@@ -889,6 +894,89 @@ fn hear_name(link: &Arc<Link>, reg: usize, name: &str, h: Holder) {
     });
     open(&RESERVED).remove(&place);
     if lost.is_some() { say(log::Level::Warn, "two nodes had the same name, and the older actor keeps it", vec![("name", &shared(|| shown(&Who::Name(place)))), ("node", &link.node.name)]) }
+}
+
+// ---- topics
+
+/// Tells one node or all of them that somebody here listens to a topic, whose values look like this, or nobody any more.
+pub(super) fn tell_topic(link: Option<&Link>, name: &str, form: Option<&str>) {
+    if !is_joined() { return }
+    let mut out = vec![];
+    put_bytes(name.as_bytes(), &mut out);
+    if let Some(form) = form { put_bytes(form.as_bytes(), &mut out) }
+    let kind = if form.is_some() { LISTENS } else { LEAVES };
+    match link {
+        Some(l) => { l.push(kind, &out); }
+        None => for l in links() { l.push(kind, &out); }
+    }
+}
+
+pub(super) fn is_wanted(name: &str) -> bool { is_joined() && links().iter().any(|l| open(&l.wanted).all.contains_key(name)) }
+
+/// Sends a value to every node where somebody listens. Gives how many of them do not get it, as too much is on its
+/// way there already.
+pub(super) fn publish(name: &str, form: &str, hash: u64, data: &[u8]) -> u64 {
+    if !is_joined() { return 0 }
+    let (mut frame, mut lost) = (vec![], 0);
+    for l in links() {
+        let mut wanted = open(&l.wanted);
+        match wanted.all.get(name) {
+            None => continue,
+            Some(f) if f == form => {}
+            Some(_) => {
+                if wanted.told.insert(name.into()) { say(log::Level::Error, "a topic has values of another type on another node", vec![("topic", name), ("node", &l.node.name)]) }
+                continue;
+            }
+        }
+        drop(wanted);
+        if frame.is_empty() {
+            put_bytes(name.as_bytes(), &mut frame);
+            put_number(hash, &mut frame);
+            frame.extend_from_slice(data);
+        }
+        let mut out = open(&l.out);
+        if out.data.len() >= MOST_UNSENT { lost += 1 } else { l.push_to(&mut out, TOPIC, &frame); }
+    }
+    lost
+}
+
+/// Writes an address so that every node can read it. Only this node understands its own names.
+pub(super) fn write_address_for_all(w: i64, is_local: bool, out: &mut Vec<u8>) {
+    let who = who(w);
+    if let Who::Name((reg, name)) = &who && (is_local || is_across(*reg)) {
+        out.push(b'N');
+        put_number(*reg as u64, out);
+        match &program().registries[*reg].across { Some(across) if !is_local => put_bytes(across.as_bytes(), out), _ => put_bytes(b"", out) }
+        return put_bytes(name.as_bytes(), out);
+    }
+    let (id, kind) = shared(|| match &who {
+        Who::Id(id) => (*id, (-1 - word(w, 0)) as u32),
+        name => find_who(name).map_or((NOBODY_THERE, NO_KIND), |id| (id, actor(id).map_or(NO_KIND, |a| kind_of(a.mine.job)))),
+    });
+    let (uid, name) = node_of(id).map_or((uid(), name().unwrap_or("")), |n| (n.uid, &n.name));
+    out.push(b'T');
+    out.extend(uid.to_le_bytes());
+    put_bytes(name.as_bytes(), out);
+    put_number(there_of(id), out);
+    // Each program counts its kinds on its own.
+    put_bytes(program().specs.get(kind as usize).map_or("", |s| &s.home).as_bytes(), out);
+}
+
+pub(super) fn read_address_for_all(from: &mut Reader) -> Res<i64> {
+    match from.byte()? {
+        b'N' => {
+            let (reg, across, name) = (from.number()? as usize, from.text()?, from.text()?);
+            let reg = if across.is_empty() { Some(reg).filter(|r| *r < program().registries.len()) } else { registry_across(across) };
+            Ok(reg.map_or_else(|| address_of(&Who::Id(NOBODY_THERE), NO_KIND), |reg| address((reg, name.into()))))
+        }
+        b'T' => {
+            let (uid, name, id, home) = (from.id()?, from.text()?, from.number()?, from.text()?);
+            let id = if uid == self::uid() { there_of(id as usize) as usize } else { far(node_called(uid, name), id) };
+            let kind = program().specs.iter().position(|s| s.home == home).map_or(NO_KIND, |i| i as u32);
+            Ok(address_of(&Who::Id(id), kind))
+        }
+        _ => Err(Bad("no such address")),
+    }
 }
 
 // ---- sending
@@ -1274,6 +1362,14 @@ fn take(link: &Arc<Link>, data: &[u8]) -> Res<bool> {
             say(log::Level::Info, "a node is here", vec![("node", &node.name)]);
             changed();
         }
+        LISTENS => {
+            let (name, form) = (r.text()?.to_string(), r.text()?.to_string());
+            let mut wanted = open(&link.wanted);
+            wanted.told.remove(&name);
+            wanted.all.insert(name, form);
+        }
+        LEAVES => { open(&link.wanted).all.remove(r.text()?); }
+        TOPIC => topics::hear(r.text()?, r.number()?, r.0),
         BYE => return Ok(false),
         _ => return Err(Bad("no such frame")),
     }

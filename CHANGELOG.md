@@ -5,6 +5,15 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- **Topics**: `topics.watch(ORDERS, order -> page |> cast Changed(order))` listens, and `topics.publish(ORDERS, order)` tells everybody who does. `ORDERS: Topic[Order]` has one type, whoever ends is forgotten, and a slow listener holds back nobody. `topics.across_nodes` reaches the listeners of all nodes of a cluster. The [guide](docs/guide/tasks.md) has more.
+- Metrics about topics: `swarm.topics.listeners`, `.published` and `.lost`.
+
+### Changed
+
+- Nodes of this version and of 0.4 do not make one cluster, and say so in the log.
+
 ## 0.4.0 - 2026-12-26
 
 ### New

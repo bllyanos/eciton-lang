@@ -12,6 +12,7 @@ import strings
 import system
 import tasks
 import time
+import topics
 import traces
 
 registry rooms: Room across nodes
@@ -66,6 +67,33 @@ server Echo() do
   end
 end
 
+struct Told do
+  text: String
+  who: Address[Echo]
+  all: Address
+end
+
+TOLD: Topic[Told] = topics.across_nodes("told")
+COUNTS: Topic[Int] = topics.across_nodes("counts")
+
+registry ears: Ear
+
+# Listens to what any node publishes.
+server Ear() do
+  state counts: List[Int] = []
+  state watch: Address[Watch] = listen(self)
+
+  on Hear(told: Told), do: io.print("heard #{told.text} from #{call Name on told.who} #{actors.as(told.all, Echo) != None}")
+  on Count(n: Int), do: next with (counts: counts + [n])
+  on Heard String, do: "#{lists.length(counts)} #{lists.sort(counts) == counts}"
+  on Leave, do: stop
+end
+
+fn listen(ear: Address[Ear]) Address[Watch] do
+  topics.watch(TOLD, told -> ear |> cast Hear(told))
+  topics.watch(COUNTS, n -> ear |> cast Count(n))
+end
+
 fn worked(ms: Int) String do
   time.sleep(ms)
   "worked"
@@ -83,7 +111,7 @@ server Room(name: String) do
   on Lines() List[String], do: lines
 end
 
-server Watch(what: Address) do
+server Look(what: Address) do
   on Start, do: monitor what
   on Down(who, reason), do: io.print("gone #{who} #{reason}")
 end
@@ -156,7 +184,7 @@ fn run(line: String, slot: Int) String do
     end
     ["lines", name] -> lists.join(call Lines on rooms(name), " ")
     ["watch", name] -> do
-      spawn Watch(rooms(name))
+      spawn Look(rooms(name))
       "watching"
     end
     ["echo", name] -> do
@@ -170,6 +198,25 @@ fn run(line: String, slot: Int) String do
       deep = all with (tree: deep(20_000, all.tree))
       "#{back == all} #{call Name on back.who} #{(call Give(deep) on echoes(name)) == deep}"
     end
+    ["listen"] -> do
+      call Heard on (spawn Ear() as ears("ear"))
+    end
+    ["deaf"] -> do
+      cast Leave on ears("ear")
+      "deaf"
+    end
+    ["publish", text] -> do
+      who = spawn Echo()
+      topics.publish(TOLD, Told(text:, who:, all: who))
+      "published"
+    end
+    ["count", from, to] -> do
+      for n in number(from)..(number(to) - 1) do
+        topics.publish(COUNTS, n)
+      end
+      "counted"
+    end
+    ["heard"] -> call Heard on ears("ear")
     ["at_slow"] -> at(slow("s"))
     ["at_counter", name] -> at(counters("#{name} 32"))
     ["at_echo", name] -> at(echoes(name))

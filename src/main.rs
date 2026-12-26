@@ -177,11 +177,15 @@ fn run() -> i32 {
     let begin = Instant::now();
     let code = if command == "test" { test(program.tests, threads) } else { start(&project, program, threads) };
     if has("--time") {
-        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
-        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
-        eprintln!("compiled in {compiled:.2?}, ran in {:.2?}, used at most {} MB", begin.elapsed(), usage.ru_maxrss / 1024);
+        eprintln!("compiled in {compiled:.2?}, ran in {:.2?}, used at most {} MB", begin.elapsed(), most_memory() / 1024);
     }
     code
+}
+
+/// In KB. `getrusage` would also count what the program held that started this one.
+fn most_memory() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    status.lines().find_map(|l| l.strip_prefix("VmHWM:")?.trim().strip_suffix(" kB")?.parse().ok()).unwrap_or(0)
 }
 
 fn packages(command: &str, args: &[String], is_local: bool) -> i32 {

@@ -43,6 +43,9 @@ pub fn paint(code: &str, spots: &[Spot]) -> Vec<String> {
     };
     for (place, text, kind) in pieces(keep(code.into())) {
         let class = match kind {
+            // What comes out is worth more than other comments.
+            None if text.starts_with("# =>") => "r",
+            None if text.starts_with("# error") => "e",
             None => "c",
             Some(TokenKind::Keyword) => "k",
             Some(TokenKind::Type) => "t",

@@ -13,6 +13,20 @@ $("open-menu").onclick = (e) => e.currentTarget.setAttribute("aria-expanded", me
 const current = menu.querySelector("[aria-current]");
 if (current && current.offsetTop > menu.clientHeight) menu.scrollTop = current.offsetTop - menu.clientHeight / 2;
 
+// ---- copying code
+
+for (const pre of document.querySelectorAll("pre.code")) {
+  const box = Object.assign(document.createElement("div"), { className: "box" });
+  const button = Object.assign(document.createElement("button"), { className: "copy", type: "button", textContent: "Copy" });
+  button.onclick = async () => {
+    await navigator.clipboard.writeText(pre.textContent.replaceAll("\u200b", ""));
+    button.textContent = "Copied";
+    setTimeout(() => (button.textContent = "Copy"), 1500);
+  };
+  pre.replaceWith(box);
+  box.append(pre, button);
+}
+
 // ---- search
 
 const input = $("search");

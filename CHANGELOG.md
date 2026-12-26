@@ -14,11 +14,13 @@ to do about it stands under **Changed**.
   has it either way. It also works without a cluster.
 - Metrics about a cluster: `swarm.cluster.nodes`, `.sent`, `.received` and `.unsent`.
 - `swarm top` shows the other nodes of a cluster: how far they are, and what goes there, comes from there and waits. The metric `swarm.cluster.latency` has the first of these.
+- `docs/home.md` is a front page for `swarm docs`, over the whole width, with `docs/home.css` and `docs/home.js` beside it. swarm has one now, and its introduction is the first page of the guide.
 
 ### Changed
 
 - An actor that is gone is shown with its kind, `Room#7` instead of `an actor#7`, if its address knows it.
 - Nodes with the same name have a piece of their id behind it in the metrics, so Prometheus takes them.
+- The pages of `swarm docs` are easier to read and to find one's way in: the parts of the site stand at the top, the menu only has the current one in groups, a module begins with a table of all it has, and code has a button to copy it. `### Name` in `docs/contents.md` begins a group.
 
 ## 0.3.0 - 2026-12-26
 

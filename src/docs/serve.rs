@@ -35,7 +35,7 @@ fn state_of(path: &Path, out: &mut (usize, SystemTime)) {
     if path.is_dir() {
         if name.starts_with(['.', '_']) || matches!(name.as_ref(), "target" | "node_modules") { return }
         for entry in path.read_dir().into_iter().flatten().flatten() { state_of(&entry.path(), out) }
-    } else if name.ends_with(".swr") || name.ends_with(".md") || name == "swarm.toml" {
+    } else if name.ends_with(".swr") || name.ends_with(".md") || name.ends_with(".css") || name.ends_with(".js") || name == "swarm.toml" {
         out.0 += 1;
         if let Ok(time) = path.metadata().and_then(|m| m.modified()) { out.1 = out.1.max(time) }
     }

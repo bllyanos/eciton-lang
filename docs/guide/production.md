@@ -36,7 +36,7 @@ There is no swarm for macOS and Windows yet.
 One image has swarm and builds the program, and another one only has the program:
 
 ```dockerfile
-FROM swarm:0.3 AS build
+FROM swarm:0.4 AS build
 COPY . .
 RUN swarm build . /server
 
@@ -51,7 +51,7 @@ ENTRYPOINT ["server"]
 docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
 ```
 
-- `ci/image.py --install` in the sources of swarm makes the image `swarm:0.3`. It is on no server yet, so it
+- `ci/image.py --install` in the sources of swarm makes the image `swarm:0.4`. It is on no server yet, so it
   has to be on the computer that builds. `docker save shop | ssh server docker load` takes the finished one
   elsewhere, without a registry in between.
 - **Packages** come along if they are there already, so `swarm fetch` before `docker build` is enough, and no

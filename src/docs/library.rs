@@ -28,6 +28,26 @@ fn source(m: Ref<Module>, loc: Loc, form: TypeForm) -> String {
     out
 }
 
+/// What something is in one sentence, so that it fits into a list.
+pub fn first_sentence(about: &str) -> String {
+    let first = about.trim().split("\n\n").next().unwrap().replace('\n', " ");
+    first.split(". ").next().unwrap().trim_end_matches(['.', ':']).replace('|', "\\|")
+}
+
+/// Puts a table with everything on a page before its first part. A few things need none.
+fn with_overview(text: String) -> String {
+    let rows: Vec<String> = text.split("\n### ").skip(1).filter_map(|part| {
+        let (head, rest) = part.split_once("}\n")?;
+        let (name, anchor) = head.split_once(" {#")?;
+        let about = rest.splitn(3, "```").nth(2)?.split("\n## ").next()?.split("```").next()?;
+        Some(format!("| [`{name}`](#{anchor}) | {} |\n", first_sentence(about)))
+    }).collect();
+    // Code in front of it can have comments that look like a heading.
+    let is_outside = |at: &usize| text[..*at].matches("```").count() % 2 == 0;
+    let Some(at) = text.match_indices("\n## ").map(|(i, _)| i).find(is_outside).filter(|_| rows.len() > 3) else { return text };
+    format!("{}\n| | |\n| --- | --- |\n{}{}", &text[..at], rows.concat(), &text[at..])
+}
+
 pub fn markdown(m: Ref<Module>, name: &str) -> String {
     let mut out = format!("# {name}\n\n{}\n", m.about());
     let about = |t: Thing| t.about(m);
@@ -107,7 +127,7 @@ pub fn markdown(m: Ref<Module>, name: &str) -> String {
         made.push((first.loc, text));
     }
     section("Functions", made);
-    out
+    with_overview(out)
 }
 
 /// What needs no module.
@@ -123,5 +143,5 @@ pub fn builtins() -> String {
             entry(&mut out, name, &anchor, &shown, &about);
         }
     }
-    out
+    with_overview(out)
 }

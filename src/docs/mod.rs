@@ -22,6 +22,9 @@ const MARK: &str = ".swarm-docs";
 const STYLE: &str = include_str!("style.css");
 const SCRIPT: &str = include_str!("script.js");
 
+/// The page in front of all others. It has the whole width, and `home.css` and `home.js` beside it.
+const FRONT: &str = "docs/home.md";
+
 struct Page {
     path: String, // without its ending, from the root of the site
     title: String,
@@ -29,11 +32,20 @@ struct Page {
     file: Option<String>, // where somebody wrote it
 }
 
-/// A part of the menu.
+/// A part of the site, with a menu of its own.
 struct Section {
     title: String,
-    pages: Vec<(String, String)>, // the title and the path
+    pages: Vec<(String, String)>, // the title and the path, which is empty for the name of a group
 }
+
+/// The library by what somebody wants to do.
+const GROUPS: &[(&str, &[&str])] = &[
+    ("Values", &["strings", "lists", "maps", "options", "results", "math", "random", "bytes", "time", "regex", "reflection"]),
+    ("Actors", &["actors", "tasks", "tables", "cluster"]),
+    ("Data", &["json", "yaml", "validations", "files", "assets", "sqlite", "kv", "jobs"]),
+    ("The web", &["http", "html", "sessions", "openapi", "mail", "tcp", "crypto"]),
+    ("Programs", &["io", "args", "system", "log", "metrics", "traces", "assert", "clib"]),
+];
 
 struct Site {
     name: String,
@@ -152,22 +164,23 @@ impl Site {
         };
         site.written();
         if is_project { site.project() }
-        site.examples();
-        let pages: Vec<_> = site.library.iter().map(|m| (m.name.to_string(), format!("library/{}", m.name))).collect();
-        let mut list = "# The library\n\nWhat comes with swarm. A file imports the modules it uses, like `import io`.\n\n".to_string();
-        list += "- [Without a module](builtins.md): what is there in every file\n";
+        let mut list = "# The library\n\nWhat comes with swarm. A file imports the modules it uses, like `import io`.\n\nWhat is there in every file stands under [Without a module](builtins.md).\n".to_string();
+        let mut all = vec![("Overview".to_string(), "library/index".to_string()), ("Without a module".into(), "library/builtins".into())];
+        for (group, names) in GROUPS {
+            all.push((group.to_string(), String::new()));
+            list += &format!("\n## {group}\n\n| | |\n| --- | --- |\n");
+            for m in names.iter().filter_map(|n| site.library.iter().find(|m| m.name == *n)) {
+                all.push((m.name.into(), format!("library/{}", m.name)));
+                list += &format!("| [`{0}`]({0}.md) | {1} |\n", m.name, library::first_sentence(&m.about()));
+            }
+        }
         for m in &site.library.clone() {
-            let about = m.about();
-            // Up to the end of the first sentence, or of the first part.
-            let first = about.split("\n\n").next().unwrap().replace('\n', " ");
-            list += &format!("- [{0}]({0}.md): {1}\n", m.name, first.split(". ").next().unwrap().trim_end_matches(['.', ':']));
             site.pages.push(Page { path: format!("library/{}", m.name), title: m.name.into(), text: library::markdown(*m, m.name), file: None });
         }
         site.pages.push(Page { path: "library/index".into(), title: "The library".into(), text: list, file: None });
         site.pages.push(Page { path: "library/builtins".into(), title: "Without a module".into(), text: library::builtins(), file: None });
-        let mut all = vec![("Overview".to_string(), "library/index".to_string()), ("Without a module".into(), "library/builtins".into())];
-        all.extend(pages);
         site.menu.push(Section { title: "Library".into(), pages: all });
+        site.examples();
         site
     }
 
@@ -180,9 +193,14 @@ impl Site {
             return;
         };
         self.menu.push(Section { title: String::new(), pages: vec![] });
+        if let Ok(text) = std::fs::read_to_string(self.root.join(FRONT)) {
+            self.menu[0].pages.push(("Home".into(), "index".into()));
+            self.pages.push(Page { path: "index".into(), title: self.name.clone(), text, file: Some(FRONT.into()) });
+        }
         for line in list.lines() {
             if let Some(name) = line.strip_prefix("# ") { self.name = name.trim().into() }
             if let Some(title) = line.strip_prefix("## ") { self.menu.push(Section { title: title.trim().into(), pages: vec![] }) }
+            if let Some(title) = line.strip_prefix("### ") { self.menu.last_mut().unwrap().pages.push((title.trim().into(), String::new())) }
             let Some((title, file)) = line.strip_prefix("- [").and_then(|l| l.trim_end().strip_suffix(')')).and_then(|l| l.split_once("](")) else { continue };
             let path = file.trim_end_matches(".md").to_string();
             self.menu.last_mut().unwrap().pages.push((title.into(), path.clone()));
@@ -195,9 +213,11 @@ impl Site {
                 Err(why) => self.problems.push(format!("docs/contents.md: cannot read {file}: {why}")),
             }
         }
+        // The name stands in the list that was read after the front page.
+        if let Some(front) = self.pages.iter_mut().find(|p| p.file.as_deref() == Some(FRONT)) { front.title = self.name.clone() }
         let mut forgotten = vec![];
         all_files(&self.root.join("docs"), "docs", ".md", &mut forgotten);
-        for file in forgotten.iter().filter(|f| *f != "docs/contents.md" && !self.pages.iter().any(|p| p.file.as_ref() == Some(f))) {
+        for file in forgotten.iter().filter(|f| *f != "docs/contents.md" && *f != FRONT && !self.pages.iter().any(|p| p.file.as_ref() == Some(f))) {
             self.problems.push(format!("docs/contents.md: {file} is not in there, so nobody finds it"));
         }
     }
@@ -376,6 +396,9 @@ impl Site {
         }
         out.insert("style.css".into(), STYLE.into());
         out.insert("script.js".into(), SCRIPT.into());
+        for file in ["home.css", "home.js"] {
+            if let Ok(text) = std::fs::read_to_string(self.root.join("docs").join(file)) { out.insert(file.into(), text); }
+        }
         out.insert("search.js".into(), format!("window.PAGES = {};\n", Value::from(std::mem::take(&mut self.index))));
         out
     }
@@ -537,19 +560,36 @@ impl Site {
     fn frame(&self, page: &Page, body: &str, parts: &[(HeadingLevel, String, String)]) -> String {
         let at = page.path.as_str();
         let to = |path: &str| relative(at, path);
+        let is_here = |s: &&Section| s.pages.iter().any(|p| p.1 == at);
+        let first_of = |s: &Section| s.pages.iter().find(|p| !p.1.is_empty()).map(|p| to(&p.1));
+        let current = self.menu.iter().find(is_here);
+        let tabs: String = self.menu.iter().filter(|s| !s.title.is_empty()).filter_map(|s| {
+            let is_now = current.is_some_and(|c| std::ptr::eq(c, s));
+            Some(format!("<a href=\"{}\"{}>{}</a>", first_of(s)?, if is_now { " aria-current=\"true\"" } else { "" }, escape(&s.title)))
+        }).collect();
+        let order: Vec<&(String, String)> = self.menu.iter().flat_map(|s| &s.pages).filter(|p| !p.1.is_empty()).collect();
+        // A page that is alone needs no menu.
+        let own = current.map_or(&[][..], |s| if s.pages.len() > 1 { &s.pages } else { &[] });
         let mut menu = String::new();
-        let mut order: Vec<&(String, String)> = vec![];
-        for s in self.menu.iter().filter(|s| !s.pages.is_empty()) {
-            let is_open = s.title.is_empty() || s.title != "Library" && s.title != "Examples" || s.pages.iter().any(|p| p.1 == at);
-            if !s.title.is_empty() { menu += &format!("<details{}><summary>{}</summary>", if is_open { " open" } else { "" }, escape(&s.title)) }
-            menu += "<ul>";
-            for p in &s.pages {
-                order.push(p);
-                menu += &format!("<li><a href=\"{}\"{}>{}</a></li>", to(&p.1), if p.1 == at { " aria-current=\"page\"" } else { "" }, escape(&p.0));
+        let mut group = "";
+        let mut crumb = current.map_or(String::new(), |s| escape(&s.title));
+        for p in own {
+            if p.1.is_empty() {
+                group = &p.0;
+                menu += &format!("<li class=\"group\">{}</li>", escape(group));
+                continue;
             }
-            menu += "</ul>";
-            if !s.title.is_empty() { menu += "</details>" }
+            if p.1 == at && !group.is_empty() { crumb += &format!(" / {}", escape(group)) }
+            menu += &format!("<li><a href=\"{}\"{}>{}</a></li>", to(&p.1), if p.1 == at { " aria-current=\"page\"" } else { "" }, escape(&p.0));
         }
+        let menu = format!("<ul>{menu}</ul>");
+        let crumb = if crumb.is_empty() { crumb } else { format!("<p class=\"crumb\">{crumb}</p>") };
+        let kind = match at {
+            _ if page.file.as_deref() == Some(FRONT) => "front",
+            _ if at.starts_with("library/") || at.starts_with("modules/") => "names",
+            _ if at.starts_with("examples/") => "code",
+            _ => "text",
+        };
         let side: String = parts.iter().filter(|p| p.0 <= HeadingLevel::H3).map(|(level, id, title)| format!("<li class=\"{level}\"><a href=\"#{id}\">{}</a></li>", escape(title))).collect();
         let side = if parts.len() > 1 { format!("<nav class=\"parts\" aria-label=\"On this page\"><h2>On this page</h2><ul>{side}</ul></nav>") } else { String::new() };
         let here = order.iter().position(|p| p.1 == at);
@@ -557,9 +597,11 @@ impl Site {
         let steps = format!("{}{}", step(here.and_then(|h| h.checked_sub(1)), "before"), step(here.map(|h| h + 1), "after"));
         let source = if at.starts_with("examples/") { String::new() } else { format!("<a href=\"{}\">Markdown</a>", to(&format!("{at}.md"))) };
         let title = if page.title == self.name { escape(&self.name) } else { format!("{} · {}", escape(&page.title), escape(&self.name)) };
+        let beside = |file: &str, tag: &str| if kind == "front" && self.root.join("docs").join(file).is_file() { tag.to_string() } else { String::new() };
         include_str!("page.html")
+            .replace("{look}", &beside("home.css", "<link rel=\"stylesheet\" href=\"home.css\">")).replace("{moves}", &beside("home.js", "<script src=\"home.js\" defer></script>"))
             .replace("{title}", &title).replace("{name}", &escape(&self.name)).replace("{root}", &"../".repeat(at.matches('/').count()))
-            .replace("{menu}", &menu).replace("{side}", &side).replace("{steps}", &steps).replace("{source}", &source)
+            .replace("{tabs}", &tabs).replace("{crumb}", &crumb).replace("{kind}", kind).replace("{alone}", if own.is_empty() { " alone" } else { "" }).replace("{menu}", &menu).replace("{side}", &side).replace("{steps}", &steps).replace("{source}", &source)
             .replace("{version}", env!("CARGO_PKG_VERSION")).replace("{body}", body)
     }
 }
@@ -574,6 +616,13 @@ fn all_files(folder: &Path, name: &str, ending: &str, out: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_module_is_in_one_group() {
+        std::thread::Builder::new().stack_size(crate::STACK).spawn(|| {
+            for m in library_modules() { assert_eq!(GROUPS.iter().flat_map(|g| g.1).filter(|n| **n == m.name).count(), 1, "{} in GROUPS of src/docs/mod.rs", m.name) }
+        }).unwrap().join().unwrap();
+    }
 
     /// Whoever adds something for others says what it is.
     #[test]

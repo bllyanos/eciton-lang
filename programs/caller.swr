@@ -174,7 +174,11 @@ fn do_later(one: Address[Careless], what: String) do
       cast Skip on one
     end
     _ -> do
-      io.print("alive", call Alive on one, call Answer on one)
+      # Said before the answer, as main goes on with that.
+      io.print("alive", call Alive on one)
+      if not call Answer on one do
+        panic("nobody waited")
+      end
       cast Drop on one
     end
   end

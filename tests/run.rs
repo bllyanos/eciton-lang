@@ -648,6 +648,22 @@ fn knows_which_swarm_a_project_needs() {
     let own = env!("CARGO_PKG_VERSION");
     y.put("app/swarm.toml", &format!("[package]\nname = \"app\"\nswarm = \"{own}\"\n"));
     assert_eq!((y.swarm(&["run"]).out.as_str(), y.swarm(&["version"]).out.starts_with(&format!("swarm {own}"))), ("1\n", true));
+    // A package that is too old, and then one that has a newer version.
+    let hats = |version: &str, swarm: &str| {
+        y.put("hats/swarm.toml", &format!("[package]\nname = \"hats\"\nversion = \"{version}\"\nswarm = \"{swarm}\"\n"));
+        y.put("hats/src/hats.swr", "pub fn all() Int, do: 1\n");
+        y.git(&["init", "-q", "hats"]);
+        y.git(&["-C", "hats", "add", "."]);
+        y.git(&["-C", "hats", "commit", "-q", "-m", version]);
+        y.git(&["-C", "hats", "tag", &format!("v{version}")]);
+    };
+    hats("1.0.0", "0.0.7");
+    y.put("app/swarm.toml", &format!("[package]\nname = \"app\"\nswarm = \"{own}\"\n\n[dependencies]\nhats = {{ git = \"file://{}/hats\", version = \"1.0.0\" }}\n", y.root.display()));
+    let ran = y.swarm(&["update"]);
+    assert!(ran.code == 1 && ran.err.contains(&format!("hats 1.0.0 is written for swarm 0.0, and this is {own}. None of its versions is for this one yet")), "{}", ran.err);
+    hats("2.0.0", own);
+    let ran = y.swarm(&["update"]);
+    assert!(ran.code == 1 && ran.err.contains("hats 2.0.0 is for this one: write `version = \"2.0.0\"` for it in swarm.toml"), "{}", ran.err);
     y.put("app/swarm.toml", "[package]\nname = \"app\"\nswarm = \"0.0.7\"\n");
     let ran = y.swarm(&["run"]);
     assert!(ran.code == 1 && ran.err.starts_with(&format!("this is written for swarm 0.0, and this is {own}")), "{}", ran.err);

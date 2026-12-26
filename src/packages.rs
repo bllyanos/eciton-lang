@@ -574,7 +574,19 @@ impl Finder {
                 let m = store.manifest(&one.commit)?;
                 let name = m.name.clone().ok_or_else(|| format!("{git} has no `name` in its {FILE}"))?;
                 if name != need.name { return Err(format!("{by} calls {git} `{}`, and its own name is `{name}`", need.name)) }
-                if let Some(wanted) = m.swarm { crate::release::fits(wanted).map_err(|why| format!("{name} {}: {why}", one.version))? }
+                if let Some(wanted) = m.swarm && wanted.line() == crate::release::own().line() { crate::release::fits(wanted).map_err(|why| format!("{name} {}: {why}", one.version))? }
+                if let Some(wanted) = m.swarm && crate::release::fits(wanted).is_err() {
+                    let line = format!("{}.{}", wanted.0, wanted.1);
+                    store.fetch()?;
+                    // The last ones are enough: whoever wants an older one knows why.
+                    let good = store.versions()?.iter().rev().take(20).find(|(_, commit)| store.manifest(commit).is_ok_and(|m| m.swarm.is_none_or(|w| crate::release::fits(w).is_ok()))).map(|(v, _)| *v);
+                    let what = match good {
+                        Some(v) if project.needs.iter().any(|n| *n == need) => format!("{name} {v} is for this one: write `version = \"{v}\"` for it in {FILE}, and look what else it changed"),
+                        Some(v) => format!("{name} {v} is for this one, and {by} has to ask for it"),
+                        None => format!("None of its versions is for this one yet. `swarm = \"{}\"` in {FILE} takes that swarm, if it is installed", line),
+                    };
+                    return Err(format!("{name} {} is written for swarm {line}, and this is {}. {what}", one.version, crate::release::own()));
+                }
                 waiting.extend(m.needs.iter().map(|n| (format!("{name} {}", one.version), n.clone())));
                 chosen.insert(k, Chosen { one: Some(one), needs: m.needs });
             }

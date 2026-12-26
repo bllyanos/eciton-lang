@@ -13,6 +13,7 @@ to do about it stands under **Changed**.
 
 - A registry belongs to its project or its package. Before, a name inside of a package could get in the way of
   one outside.
+- When a package is written for an older swarm, the message says which of its versions is for this one.
 
 ## 0.2.0 - 2026-12-26
 

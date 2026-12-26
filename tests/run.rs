@@ -1858,6 +1858,57 @@ end
     std::fs::remove_file(file).unwrap();
 }
 
+/// Whoever gets an answer in time does not need the limit any more, and most are gone long before it.
+#[test]
+fn forgets_limits_that_nobody_needs() {
+    let code = r##"
+import files
+import io
+import options
+import results
+import strings
+
+server Echo do
+  on Say(n: Int) Int, do: n
+end
+
+server Asker(echo: Address[Echo]) do
+  on Ask(n: Int) Int do
+    cast Leave on self
+    call Say(n) on echo within 600_000
+  end
+
+  on Leave, do: stop
+end
+
+fn held() Int do
+  words = files.read("/proc/self/statm") |> results.unwrap |> strings.split(" ")
+  results.unwrap(options.ok_or(strings.parse_int(words[1]), "a number")) * 4
+end
+
+fn rush(echo: Address[Echo], times: Int) do
+  for n in 1..times do
+    asker = spawn Asker(echo)
+    _ = call Ask(n) on asker
+  end
+end
+
+fn main() do
+  echo = spawn Echo()
+  rush(echo, 20_000)
+  before = held()
+  rush(echo, 200_000)
+  more = held() - before
+  io.print(if more < 8_000 do "fine" else "#{more} kB more" end)
+end
+"##;
+    let file = std::env::temp_dir().join(format!("swarm-run-{}-limits.swr", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "--threads=2", file.to_str().unwrap()]).output().unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "fine\n", "{}", String::from_utf8_lossy(&out.stderr));
+}
+
 /// The allocator would keep what a rush needed for as long as the program runs.
 #[test]
 fn gives_memory_back_when_it_is_quiet() {

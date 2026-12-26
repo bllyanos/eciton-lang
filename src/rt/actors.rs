@@ -30,7 +30,7 @@ use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
 use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
@@ -368,17 +368,15 @@ struct End {
     trace: Option<(u128, u64)>, // for the log
 }
 
+/// When something is due, and what: an actor wants to be looked at, or the message with this number
+/// goes out.
+type Due = (Instant, Alarm);
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Alarm {
     Look(usize),
-    Send(Who, Message),
+    Send(u64),
 }
-
-struct Timer(Instant, u64, Alarm);
-
-impl PartialEq for Timer { fn eq(&self, o: &Self) -> bool { self.1 == o.1 } }
-impl Eq for Timer {}
-impl PartialOrd for Timer { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
-impl Ord for Timer { fn cmp(&self, o: &Self) -> std::cmp::Ordering { (self.0, self.1).cmp(&(o.0, o.1)) } }
 
 /// An open connection, what its actor wants to hear, and what is known. The system only
 /// tells what changes, so this is forgotten before somebody tries, and never after.
@@ -801,9 +799,10 @@ impl Desk {
     }
 }
 
-/// When actors want to be woken.
+/// When actors want to be woken, and messages for later. An actor is in here once at most, and not any
+/// more when it ends: most of them get their answer long before their time is over.
 struct Timers {
-    all: BinaryHeap<Reverse<Timer>>,
+    all: BTreeMap<Due, Option<Box<(Who, Message)>>>,
     count: u64,
 }
 
@@ -816,7 +815,7 @@ static mut WORLD: *mut World = std::ptr::null_mut();
 static mut DESKS: Vec<Desk> = Vec::new();
 static GLOBALS: AtomicPtr<Vec<AtomicI64>> = AtomicPtr::new(null_mut());
 
-static TIMERS: Mutex<Timers> = Mutex::new(Timers { all: BinaryHeap::new(), count: 0 });
+static TIMERS: Mutex<Timers> = Mutex::new(Timers { all: BTreeMap::new(), count: 0 });
 /// When the next of them is due.
 static DUE: AtomicU64 = AtomicU64::new(u64::MAX);
 static OUT: Mutex<Vec<u8>> = Mutex::new(vec![]);
@@ -1396,7 +1395,7 @@ pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
             let to = who(to);
             let mut message = message;
             if let Some(t) = &mut message.trace { t.at = at }
-            set_alarm(at, Alarm::Send(to, message));
+            send_at(at, to, message);
         }
     }
 }
@@ -3346,7 +3345,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
             lasting: Heap::new(), fetching: 0, connections: Lines { all: vec![], room: AtomicUsize::new(0) }, ends: VecDeque::new(), looked: (Instant::now(), 0), given_back: 0, is_test, over: None,
         }))
     }
-    *open(&TIMERS) = Timers { all: BinaryHeap::new(), count: 0 };
+    *open(&TIMERS) = Timers { all: BTreeMap::new(), count: 0 };
     DUE.store(u64::MAX, Ordering::SeqCst);
     open(&SLEEPERS).clear();
     for n in [&NAPPING, &ASLEEP, &CONNECTIONS] { n.store(0, Ordering::SeqCst) }
@@ -3389,11 +3388,24 @@ fn queue_up(id: usize, a: &mut Actor) {
     if !std::mem::replace(&mut a.is_ready, true) { desk().unwrap_or(&desks()[0]).push(id) }
 }
 
-fn set_alarm(at: Instant, what: Alarm) {
+/// Looks at an actor then, and not at another time that it wanted before.
+fn look_at(id: usize, a: &mut Actor, at: Instant) {
+    let old = a.alarm.replace(at);
+    let mut timers = open(&TIMERS);
+    if let Some(old) = old { timers.all.remove(&(old, Alarm::Look(id))); }
+    timers.all.insert((at, Alarm::Look(id)), None);
+    DUE.fetch_min(time_of(at), Ordering::SeqCst);
+}
+
+fn forget_alarm(id: usize, a: &mut Actor) {
+    if let Some(at) = a.alarm.take() { open(&TIMERS).all.remove(&(at, Alarm::Look(id))); }
+}
+
+fn send_at(at: Instant, to: Who, message: Message) {
     let mut timers = open(&TIMERS);
     timers.count += 1;
-    let count = timers.count;
-    timers.all.push(Reverse(Timer(at, count, what)));
+    let number = Alarm::Send(timers.count);
+    timers.all.insert((at, number), Some(Box::new((to, message))));
     DUE.fetch_min(time_of(at), Ordering::SeqCst);
 }
 
@@ -3409,10 +3421,7 @@ fn will_wait_it(id: usize, a: &mut Actor, until: Option<Instant>, what: Wait) {
     a.woken = false;
     a.waits = Some(what);
     a.until = until;
-    if let Some(at) = until && a.alarm.is_none_or(|old| old > at) {
-        a.alarm = Some(at);
-        set_alarm(at, Alarm::Look(id));
-    }
+    if let Some(at) = until && a.alarm.is_none_or(|old| old > at) { look_at(id, a, at) }
 }
 
 /// Gives whether it waited.
@@ -3533,26 +3542,26 @@ fn ask_for_news(d: &Desk) {
 fn look_at_timers(now: Instant) {
     while DUE.load(Ordering::Relaxed) <= time_of(now) {
         let mut timers = open(&TIMERS);
-        let what = timers.all.peek().is_some_and(|t| t.0.0 <= now).then(|| timers.all.pop().unwrap().0.2);
-        DUE.store(timers.all.peek().map_or(u64::MAX, |t| time_of(t.0.0)), Ordering::SeqCst);
+        let due = timers.all.first_entry().filter(|t| t.key().0 <= now).map(|t| t.remove_entry());
+        DUE.store(timers.all.first_key_value().map_or(u64::MAX, |(due, _)| time_of(due.0)), Ordering::SeqCst);
         drop(timers);
-        match what {
+        match due {
             None => return,
-            Some(Alarm::Look(id)) => {
+            Some(((at, Alarm::Look(id)), _)) => {
                 let Some(mut a) = grip(id) else { continue };
+                // In the meantime it can have asked for another time.
+                if a.alarm != Some(at) { continue }
                 a.alarm = None;
                 if a.waits.is_none() { continue }
                 match a.until {
                     Some(at) if at <= now => { wake_it(id, &mut a); }
                     // It waits for something else by now, and longer.
-                    Some(at) => {
-                        a.alarm = Some(at);
-                        set_alarm(at, Alarm::Look(id));
-                    }
+                    Some(at) => look_at(id, &mut a, at),
                     None => {}
                 }
             }
-            Some(Alarm::Send(to, m)) => {
+            Some((_, message)) => {
+                let (to, m) = *message.unwrap();
                 let Some(id) = find_who(&to) else { continue };
                 let Some(mut a) = grip(id) else { continue };
                 if !is_one_of(kind_of(a.mine.job), m.spec as usize) { continue }
@@ -3560,7 +3569,7 @@ fn look_at_timers(now: Instant) {
                     a.mailbox.push_back(News::Message(m));
                     tell_it(id, &mut a);
                 } else {
-                    set_alarm(now + Duration::from_millis(1), Alarm::Send(to, m));
+                    send_at(now + Duration::from_millis(1), to, m);
                 }
             }
         }
@@ -4040,6 +4049,7 @@ fn go(id: usize, reason: &str) -> bool {
     let mut a = grip(id).unwrap();
     if a.parent.is_some() || a.mine.place.is_some() || !a.links.is_empty() || a.has_tasks() || matches!(a.mine.job, Job::Main(_)) { return false }
     a.is_gone = true;
+    forget_alarm(id, &mut a);
     let (name, kind) = (a.name, kind_of(a.mine.job));
     let (caller, mailbox, senders, watchers) = (a.mine.serving.take(), a.unread(), a.senders.take(), a.watchers.take());
     let is_errand = matches!(a.mine.job, Job::Errand);
@@ -4353,6 +4363,7 @@ impl World {
         if may_return && a.parent.is_some() && !a.joined {
             (a.is_gone, a.dormant) = (false, true);
         } else {
+            forget_alarm(id, a);
             self.actors.remove(id);
         }
     }

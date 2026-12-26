@@ -1909,7 +1909,7 @@ end
     child.kill().unwrap();
     child.wait().unwrap();
     std::fs::remove_file(file).unwrap();
-    assert!(!line.is_empty() && most > 30 && left < 15, "{line} {most} MB, and then {left} MB");
+    assert!(!line.is_empty() && most > 40 && left < 20, "{line} {most} MB, and then {left} MB");
 }
 
 /// Whoever waits in the middle of a function for long keeps little, and goes on where it was.

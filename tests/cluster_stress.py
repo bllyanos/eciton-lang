@@ -16,10 +16,16 @@ with open(code, 'w') as f: f.write(open('tests/cluster/crowd.swr').read())
 print('seed', seed, flush=True)
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(('127.0.0.1', 0))
-        return s.getsockname()[1]
+def free_port(tried=set()):
+    """Below those that the system gives to connections, or one could have it while its node is away."""
+    while True:
+        port = 10000 + (os.getpid() * 37 + len(tried)) % 20000
+        tried.add(port)
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try: s.bind(('127.0.0.1', port))
+            except OSError: continue
+        return port
 
 
 class Way:

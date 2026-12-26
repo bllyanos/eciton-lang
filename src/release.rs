@@ -22,8 +22,9 @@ pub fn fits(wanted: Version) -> Result<(), String> {
     Err(if own.line() == wanted.line() { format!("this needs swarm {wanted} or a later {line}, and this is {own}") } else { format!("this is written for swarm {line}, and this is {own}. CHANGELOG.md of swarm says what to change. Then write `swarm = \"{own}\"` in swarm.toml") })
 }
 
-/// Where versions stand beside each other: `~/.local/share/swarm/0.1.0/swarm`.
-fn shelf() -> Option<PathBuf> {
+/// Where versions stand beside each other: `~/.local/share/swarm/0.1.0/swarm`. The same version for
+/// another system can be there too, as `swarm-aarch64-linux`.
+pub fn shelf() -> Option<PathBuf> {
     let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     Some(var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share")))?.join("swarm"))
 }

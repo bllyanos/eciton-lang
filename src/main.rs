@@ -20,7 +20,8 @@ use std::time::Instant;
 
 const USAGE: &str = "usage:
   swarm run [file.swr | folder] ...    runs a program. What follows is for the program
-  swarm build [file.swr | folder] [to]   makes it a file of its own, which runs without swarm
+  swarm build [file.swr | folder] [to]   makes it a file of its own, which runs without swarm.
+                                       --for aarch64-linux or x86_64-linux makes it for that system
   swarm test [folder]                  runs the tests of a project
   swarm check [file.swr | folder]      only looks for mistakes
   swarm format [--check] [file | folder] ...   writes files in the style of swarm
@@ -94,14 +95,15 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
     code
 }
 
-fn build(project: &Project, program: check::Program, to: Option<&String>) -> i32 {
+fn build(project: &Project, program: check::Program, to: Option<&String>, system: Option<&str>) -> i32 {
+    let swarm = bundle::swarm_for(system).unwrap_or_else(|e| fail(e));
     let to = to.cloned().unwrap_or_else(|| own_name(project));
     let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).map(|m| (m.file, m.code)).collect();
     let assets = program.assets.clone();
     // Some mistakes only show up here, and must not wait for the first start.
     compile::lower(program).unwrap_or_else(|e| fail(e));
     for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as swarm.local.toml says") }
-    let size = bundle::write(project, &files, &assets, Path::new(&to)).unwrap_or_else(|e| fail(e));
+    let size = bundle::write(project, &files, &assets, swarm, Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0
 }
@@ -119,6 +121,12 @@ fn run() -> i32 {
     if let (Some(command), Some(file)) = (words.next(), words.next()) && all[command] == "run" {
         rt::system::ARGS.set(all.split_off(file + 1)).unwrap();
     }
+    // The only flag whose value can stand behind it.
+    let system = all.iter().position(|a| a == "--for" || a.starts_with("--for=")).filter(|_| all.iter().any(|a| a == "build")).map(|i| {
+        let flag = all.remove(i);
+        flag.strip_prefix("--for=").map(str::to_string).unwrap_or_else(|| if i < all.len() { all.remove(i) } else { String::new() })
+    });
+    if system.as_deref() == Some("") { return usage() }
     let (flags, args): (Vec<String>, Vec<String>) = all.into_iter().partition(|a| a.starts_with("--"));
     let Some((command, args)) = args.split_first() else { return usage() };
     let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test"));
@@ -163,7 +171,7 @@ fn run() -> i32 {
         eprintln!("this file is a part of swarm itself, and nothing to run");
         return 1;
     }
-    if command == "build" { return build(&project, program, args.get(1)) }
+    if command == "build" { return build(&project, program, args.get(1), system.as_deref()) }
     let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
     let compiled = begin.elapsed();
     let begin = Instant::now();

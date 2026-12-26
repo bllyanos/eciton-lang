@@ -10,6 +10,11 @@ use std::path::Path;
 const MARK: &[u8; 16] = b"swarm program 2\n";
 const END: usize = 8 + MARK.len();
 
+/// Stands in every swarm, so another one can tell whether it understands what is put behind it.
+const TAKES: &str = concat!("swarm ", env!("CARGO_PKG_VERSION"), " takes programs 2");
+/// The systems there can be a swarm for, and their numbers in an ELF file.
+const SYSTEMS: &[(&str, u8)] = &[("x86_64-linux", 62), ("aarch64-linux", 183)];
+
 /// Where this program itself is. On Linux that also works if somebody has replaced the file.
 fn own_file() -> std::io::Result<File> {
     if cfg!(target_os = "linux") { File::open("/proc/self/exe") } else { File::open(std::env::current_exe()?) }
@@ -51,14 +56,39 @@ pub fn inside() -> Option<Project> {
     Some(Project { root: "/dev/null/swarm".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() })
 }
 
-/// Writes a program into a file that needs nothing else to run.
-pub fn write(project: &Project, files: &[(&str, &str)], assets: &Assets, to: &Path) -> Result<u64, String> {
+/// The swarm that a program for this system starts with. For its own system that is this one, unless
+/// there is another, which can be made for older computers.
+pub fn swarm_for(system: Option<&str>) -> Result<Vec<u8>, String> {
+    let own = || {
+        let mut data = vec![];
+        own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read swarm itself: {e}"))?;
+        Ok(data)
+    };
+    let Some(system) = system else { return own() };
+    let Some((_, machine)) = SYSTEMS.iter().find(|s| s.0 == system) else {
+        return Err(format!("swarm cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
+    };
+    let version = crate::release::own();
+    let file = crate::release::shelf().ok_or("there is no folder for other versions of swarm: set HOME or XDG_DATA_HOME")?.join(format!("{version}/swarm-{system}"));
+    let data = match std::fs::read(&file) {
+        Ok(data) => data,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && system == format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS) => return own(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the swarm {version} of that system, and there is none at {}. In the sources of swarm, `ci/dist.py --install {system}` makes it", file.display())),
+        Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+    };
+    if !data.starts_with(b"\x7fELF\x02\x01") || data.get(18..20) != Some(&[*machine, 0]) { return Err(format!("{} is no program for {system}", file.display())) }
+    // Seen through, the compiler would take it apart, and it would stand nowhere.
+    let takes = std::hint::black_box(TAKES).as_bytes();
+    if !data.windows(takes.len()).any(|w| w == takes) || data.ends_with(MARK) { return Err(format!("{} is not swarm {version}. `ci/dist.py --install {system}` in its sources makes the right one", file.display())) }
+    Ok(data)
+}
+
+/// Writes a program into a file that needs nothing else to run. It begins with this swarm.
+pub fn write(project: &Project, files: &[(&str, &str)], assets: &Assets, mut data: Vec<u8>, to: &Path) -> Result<u64, String> {
     if let Ok(mut old) = File::open(to) {
         let is_ours = to.is_file() && behind(&mut old).is_ok_and(|b| b.is_some());
         if !is_ours { return Err(format!("{} is there already, and not from `swarm build`. Give another name: swarm build <program> <file>", to.display())) }
     }
-    let mut data = vec![];
-    own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read swarm itself: {e}"))?;
     strip(&mut data);
     let start = data.len();
     let mut put = |part: &[u8]| { data.extend((part.len() as u64).to_le_bytes()); data.extend(part) };

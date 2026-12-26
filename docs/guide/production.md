@@ -7,10 +7,29 @@ the sources. `swarm build <program> <file>` gives it another name.
 
 - It is swarm itself with the sources behind it, and compiles them when it starts, which takes about
   0.1 s. So anybody who has the file can also read the sources.
-- It runs on the same system and processor as the swarm that built it.
+- It runs on the same system and processor as the swarm that built it, or on [another one](#for-another-computer)
+  if you say so.
 - All arguments are for the program. `SWARM_THREADS=2` limits its threads.
 - Pages, migrations and other files that the program takes with [`assets`](command-line.md#files-inside-of-the-program)
   are in it too. What it reads with `files`, like settings, is not.
+
+### For another computer
+
+```sh
+swarm build --for aarch64-linux examples/users_api     # an ARM server, a Raspberry Pi with 64 bits
+swarm build --for x86_64-linux examples/users_api      # Intel and AMD
+```
+
+This needs swarm for that system, in the same version, as `~/.local/share/swarm/<version>/swarm-aarch64-linux`.
+Whoever has the sources of swarm and Docker makes it with `ci/dist.py --install aarch64-linux`. Nothing
+else changes: the program is compiled on the other computer when it starts, and not here.
+
+**An older Linux** may refuse a program, and say that a version of `GLIBC` is not found. A program needs a
+glibc that is not older than the one its swarm was made with. What `ci/dist.py` makes is content with
+2.27 of 2018, which every Debian since 10 and Ubuntu since 18.04 has. With one for your own system in the same
+place, `--for` takes that one too. Alpine has no glibc, so programs do not run there.
+
+There is no swarm for macOS and Windows yet.
 
 ## When it has to end
 

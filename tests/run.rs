@@ -722,6 +722,44 @@ fn builds_programs() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// With the swarm of the other system, which only this version of it can be.
+#[test]
+fn builds_for_other_systems() {
+    let folder = std::env::temp_dir().join(format!("swarm-run-{}-for", std::process::id()));
+    let shelf = folder.join("swarm").join(env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(&shelf).unwrap();
+    let build = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("build").args(args).arg("programs/fib.swr").arg(folder.join("fib")).current_dir(env!("CARGO_MANIFEST_DIR")).env("XDG_DATA_HOME", &folder).output().unwrap();
+        (out.status.success(), String::from_utf8(out.stderr).unwrap())
+    };
+    let own = std::env::consts::ARCH;
+    let other = if own == "x86_64" { "aarch64-linux" } else { "x86_64-linux" };
+    let refuses = |args: &[&str], why: &str| {
+        let (is_right, said) = build(args);
+        assert!(!is_right && said.contains(why), "{args:?}: {said}");
+    };
+    refuses(&["--for", "windows"], "swarm cannot build for `windows`, only for x86_64-linux and aarch64-linux");
+    refuses(&["--for", other], &format!("ci/dist.py --install {other}` makes it"));
+    // Its own system needs nothing else.
+    assert!(build(&[&format!("--for={own}-linux")]).0);
+    assert!(start_built(&folder.join("fib"), &[], &folder).status.success());
+
+    let swarm = std::fs::read(env!("CARGO_BIN_EXE_swarm")).unwrap();
+    let there = shelf.join(format!("swarm-{other}"));
+    std::fs::write(&there, &swarm).unwrap();
+    refuses(&["--for", other], &format!("is no program for {other}"));
+    // The number of the other processor stands here. Nobody can run this, but it is put together.
+    let mut foreign = swarm;
+    foreign[18] = if own == "x86_64" { 183 } else { 62 };
+    std::fs::write(&there, &foreign[..100_000]).unwrap();
+    refuses(&["--for", other], "is not swarm");
+    std::fs::write(&there, &foreign).unwrap();
+    assert_eq!(build(&["--for", other]), (true, String::new()));
+    let made = std::fs::read(folder.join("fib")).unwrap();
+    assert!(made[18] == foreign[18] && made.ends_with(b"swarm program 2\n"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// A job in which the program ended is done by the next one, and one that crashes is tried again.
 #[test]
 fn keeps_jobs() {

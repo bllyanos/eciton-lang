@@ -41,6 +41,12 @@ Err("this transaction has already ended") 4
 counted Some(50)
 Err("FOREIGN KEY constraint failed") 4
 true
+(Owner { id: 1, name: "ada" }, Some(Pet { id: 7, is_big: Some(true) }))
+(Owner { id: 1, name: "ada" }, Some(Pet { id: 8, is_big: None }))
+(Owner { id: 2, name: "bob" }, None)
+[(5, Pet { id: 7, is_big: Some(true) }, "x"), (5, Pet { id: 8, is_big: None }, "x")]
+Err("row 3: [1].id: expected a whole number, got null")
+Ok([(1, 2)])
 inside Some(0) outside Some(1000)
 Err("no")
 own Some(480400)

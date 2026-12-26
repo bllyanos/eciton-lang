@@ -36,6 +36,9 @@ end
 - **Rows become types.** A struct takes the columns by name, a tuple by their order, and where there is
   one column a row is that value. An `Option` takes NULL. `@sqlite.Name("created_at")` gives a field
   another name in tables.
+- **Structs in a tuple** are for two tables at once: `select u.id as "0.id", p.id as "1?.id", p.title as "1?.title" from ...`
+  is a `(User, Option[Post])`. The number says to which part a column belongs, and with a `?` the part
+  is `None` if all of its columns are NULL.
 - **A database is an actor**, which only hands the work on. Any actor can use its address, and a slow
   statement holds up nobody else. It closes when the actor that opened it ends.
 - **One connection writes, and up to four read at the same time.** What one actor sends is done in its

@@ -3,7 +3,6 @@
 import assert
 import io
 import lists
-import tables
 import tasks
 import time
 import topics
@@ -80,22 +79,6 @@ fn main() do
   topics.publish(NUMBERS, 1000)
   until(() -> lists.contains(call Seen on b, 1000))
   io.print("a heard it:", lists.contains(call Seen on a, 1000))
-
-  # One that hangs keeps nobody waiting, and hears the newest once it goes on.
-  heard: Table[Int, Bool] = tables.new()
-  gate: Table[String, Bool] = tables.new()
-  topics.watch(NUMBERS, n -> do
-    until(() -> tables.has_key(gate, "open"))
-    tables.put(heard, n, true)
-  end)
-  began = time.ticks()
-  for n in 2000..5000 do
-    topics.publish(NUMBERS, n)
-  end
-  io.print("nobody waits:", time.ticks() - began < 1000)
-  tables.put(gate, "open", true)
-  until(() -> tables.has_key(heard, 4999))
-  io.print("the first and the last:", tables.has_key(heard, 2000), tables.has_key(heard, 4999), tables.length(heard))
 
   # One name has one type.
   wrong: Topic[String] = topics.topic("numbers")

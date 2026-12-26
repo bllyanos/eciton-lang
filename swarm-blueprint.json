@@ -3081,6 +3081,39 @@
       ]
     },
     {
+      "title": "topics",
+      "pack": null,
+      "about": "News for whoever wants to hear them. Who tells something does not know who listens, and nobody has\nto keep a list: a page shows an order as soon as it changes, a cache forgets what is out of date.\n\n```swarm\nORDERS: Topic[Order] = topics.topic(\"orders\")\n\nserver Page do\n  on Start, do: follow(self)\n  on Changed(order: Order), do: io.print(\"order #{order.id} is paid: #{order.is_paid}\")\nend\n\nfn follow(page: Address[Page]) do\n  topics.watch(ORDERS, order -> page |> cast Changed(order))\nend\n\nfn pay(order: Order) do\n  topics.publish(ORDERS, order with (is_paid: true))\nend\n```\n\nNews are only for those who listen at that moment, and nobody keeps them. What must not get lost is\na matter for `jobs`, and what somebody wants to know later belongs in a database.",
+      "types": [
+        {
+          "text": "pub struct Topic[T] do\n  name: String\n  is_across: Bool\nend",
+          "about": "What news are about, each of them a `T`. Everybody who uses the same name means the same topic, so a\nconstant is a good place for it."
+        },
+        {
+          "text": "pub server Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool)\n  on Close",
+          "about": "What `watch` gives.\n- `Close`: Listens no more."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn topic[T](name: String) Topic[T]",
+          "about": "The topic with this name in this program. Its values can be of any type, but for what only means\nsomething where it is, like functions and tables."
+        },
+        {
+          "text": "fn across_nodes[T](name: String) Topic[T]",
+          "about": "The same for all nodes of a cluster: whoever listens on another node hears it too. Without a cluster\nit is like `topic`."
+        },
+        {
+          "text": "fn publish[T](topic: Topic[T], value: T)",
+          "about": "Tells everybody who listens, also an actor that listens to itself. It waits for nobody, and does next\nto nothing if nobody listens."
+        },
+        {
+          "text": "fn watch[T](topic: Topic[T], tell: fn(T)) Address[Watch]",
+          "about": "Listens from now on, until the actor that called this ends, or somebody sends `Close` to what this\ngives. `tell` mostly sends a message, which has the type that the actor likes:\n`topics.watch(ORDERS, order -> page |> cast Changed(order))`.\n\n- What one actor publishes comes in that order.\n- `tell` runs in an actor of its own. If it is too slow, up to 1,000 values or 16 MB wait for it. After\n  that it loses the oldest ones, and nobody else notices. The log says so.\n- Values from another node can get lost with the connection to it."
+        }
+      ]
+    },
+    {
       "title": "traces",
       "pack": null,
       "about": "Follows one request through all actors that have a part in it, and into other servers.\n\n```swarm\nreceipt = traces.span(\"charge card\", {\"order\": order}, () -> charge(order))\n```\n\nIt needs a collector of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`.\nWithout one, these functions do nothing and cost next to nothing.\n\nMost of it comes by itself: a span for each request to an `HttpServer`, for each request to\nanother server, for each `call` and `cast` that follows from them, and for each task. What the\nprogram writes to its log belongs to the span it is in.",

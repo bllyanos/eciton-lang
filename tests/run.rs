@@ -2452,3 +2452,48 @@ end
     let ran = run_code("race", code);
     assert_eq!((ran.out.as_str(), ran.code), ("true\n3\n", 0), "{}", ran.err);
 }
+
+#[test]
+fn a_slow_listener_holds_back_nobody() {
+    let ran = run_code("slow-listener", r#"
+import io
+import tables
+import time
+import topics
+
+NUMBERS: Topic[Int] = topics.topic("numbers")
+
+fn until(is_so: fn() Bool) do
+  if not is_so() do
+    time.sleep(5)
+    until(is_so)
+  end
+end
+
+fn main() do
+  heard: Table[Int, Bool] = tables.new()
+  others: Table[Int, Bool] = tables.new()
+  gate: Table[String, Bool] = tables.new()
+  topics.watch(NUMBERS, n -> do
+    until(() -> tables.has_key(gate, "open"))
+    tables.put(heard, n, true)
+  end)
+  topics.watch(NUMBERS, n -> tables.put(others, n, true))
+  topics.publish(NUMBERS, 0)
+  time.sleep(20)
+  for n in 1..3000 do
+    topics.publish(NUMBERS, n)
+    if n % 500 == 0 do
+      until(() -> tables.has_key(others, n))
+    end
+  end
+  io.print(tables.length(others), tables.length(heard))
+  tables.put(gate, "open", true)
+  until(() -> tables.has_key(heard, 3000))
+  # The one that it was busy with, and the newest.
+  io.print(tables.length(heard), tables.has_key(heard, 0), tables.has_key(heard, 2000), tables.has_key(heard, 2001))
+end
+"#);
+    assert_eq!(ran.out, "3001 0\n1001 true false true\n", "{}", ran.err);
+    assert_eq!(ran.err.matches("a listener is too slow, and loses the oldest values topic=numbers").count(), 1, "{}", ran.err);
+}

@@ -1959,6 +1959,56 @@ How the clocks of a place go, and went. `time.zone` gives one.
 | `fn weekday(moment: Int, zone: Zone) Int` | The day of the week in a zone, from 1 for Monday to 7 for Sunday. |
 | `fn to_iso(moment: Int, zone: Zone) String` | A moment as other programs write it, by the clocks of a zone. |
 
+### topics
+
+News for whoever wants to hear them. Who tells something does not know who listens, and nobody has
+to keep a list: a page shows an order as soon as it changes, a cache forgets what is out of date.
+
+```swarm
+ORDERS: Topic[Order] = topics.topic("orders")
+
+server Page do
+  on Start, do: follow(self)
+  on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
+end
+
+fn follow(page: Address[Page]) do
+  topics.watch(ORDERS, order -> page |> cast Changed(order))
+end
+
+fn pay(order: Order) do
+  topics.publish(ORDERS, order with (is_paid: true))
+end
+```
+
+News are only for those who listen at that moment, and nobody keeps them. What must not get lost is
+a matter for `jobs`, and what somebody wants to know later belongs in a database.
+
+```swr
+pub struct Topic[T] do
+  name: String
+  is_across: Bool
+end
+```
+
+What news are about, each of them a `T`. Everybody who uses the same name means the same topic, so a
+constant is a good place for it.
+
+```swr
+pub server Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool)
+  on Close
+```
+
+What `watch` gives.
+- `Close`: Listens no more.
+
+| Function | What it does |
+| --- | --- |
+| `fn topic[T](name: String) Topic[T]` | The topic with this name in this program. Its values can be of any type, but for what only means something where it is, like functions and tables. |
+| `fn across_nodes[T](name: String) Topic[T]` | The same for all nodes of a cluster: whoever listens on another node hears it too. Without a cluster it is like `topic`. |
+| `fn publish[T](topic: Topic[T], value: T)` | Tells everybody who listens, also an actor that listens to itself. It waits for nobody, and does next to nothing if nobody listens. |
+| `fn watch[T](topic: Topic[T], tell: fn(T)) Address[Watch]` | Listens from now on, until the actor that called this ends, or somebody sends `Close` to what this gives. `tell` mostly sends a message, which has the type that the actor likes: `topics.watch(ORDERS, order -> page \|> cast Changed(order))`. - What one actor publishes comes in that order. - `tell` runs in an actor of its own. If it is too slow, up to 1,000 values or 16 MB wait for it. After that it loses the oldest ones, and nobody else notices. The log says so. - Values from another node can get lost with the connection to it. |
+
 ### traces
 
 Follows one request through all actors that have a part in it, and into other servers.

@@ -82,6 +82,7 @@ programs! {
     json_data "programs/json_data.swr" 0
     tcp "programs/tcp.swr" 0
     pieces "programs/pieces.swr" 0
+    uploads "programs/uploads.swr" 0
     regex "programs/regex.swr" 1
     zones "programs/zones.swr" 0
     http "programs/http.swr" 0

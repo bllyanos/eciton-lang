@@ -1,0 +1,37 @@
+200 PUT 588895, known: false, asked first: true
+200 PUT 6, known: true, asked first: false
+200 PUT 0, known: false, asked first: true
+200 PUT 0, known: true, asked first: false
+cannot fetch /size: the body has more than the 5 bytes that it should have
+cannot fetch /size: the body has only 6 of its 7 bytes
+a body cannot have -1 bytes
+200 PUT 3, known: false, asked first: true
+no more to say
+the body was not made
+the body was not made: a task crashed: asked to
+cannot fetch : a body in pieces needs a method like `PUT` or `POST`, and this is `GET`
+200 PUT 6, known: false, asked first: true
+307 ["made", "made"]
+200 PUT 6, known: false, asked first: true
+308 ["made", "made"]
+200 PUT 6, known: false, asked first: true
+302 ["made", "made"]
+200 GET 0, known: false, asked first: false
+303 ["made"]
+200 PUT 1288895, known: true, asked first: true
+["made"]
+403 Forbidden
+413 stop
+["ended"]
+200 b"" b"PUT 3893, known: false, asked first: true"
+200 POST 1288895, known: false, asked first: true
+Ok("made")
+the other side went away in the middle of the body
+200 Ok(1288895)
+true
+200 PUT 1288895, known: true, asked first: true
+200 PUT 0, known: true, asked first: false
+true
+true
+--- errors
+[a task crashed: asked to. Stopped] uploads.swr:99

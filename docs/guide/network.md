@@ -30,9 +30,44 @@ http.send(http.Outgoing(
 - Only the actor that asked waits. A connection is used again if the next request to the same server comes
   within 30 seconds.
 - An answer can have 100 MB. `http.download(url, path)` writes one of any size to a file, and
-  `http.fold_answer` goes through it piece by piece, as it comes. What is sent has to be in the memory.
+  `http.fold_answer` goes through it piece by piece, as it comes.
 
 `urls |> tasks.map(http.get)` asks many at once.
+
+### Sending large bodies
+
+`http.upload` sends a file of any size, and `http.with_pieces` a body that is made meanwhile, like
+`http.stream` [on the other side](web.md#large-bodies):
+
+```swarm
+#| url = "https://example.com/films/7"
+http.Outgoing(method: "PUT", url:) |> http.upload("film.mp4")?
+
+http.Outgoing(method: "POST", url:)
+  |> http.with_pieces(out -> do
+    for n in 1..1_000_000 do
+      cast Send(strings.bytes("#{n}\n")) on out
+    end
+    Ok()
+  end)
+  |> http.send()?
+```
+
+- **The function runs in an actor of its own**, and waits whenever the server does not read as fast. If it
+  gives an `Err` or crashes, the request breaks off with an `Err`, so nobody takes half of a body for all of
+  it.
+- **`http.with_pieces(size, make)`** says how many bytes there will be. Some servers ask for that. A file
+  always does.
+- **A server that answers early** with a status from 300 on, like 413, ends the body. The function is
+  stopped, its `defer` still runs, and the answer is what `http.send` gives.
+- **The function can run twice**: if the server sends the request on with a 307 or 308, the new address needs
+  the body too. With 1 MB or more, or without a size, swarm first asks whether the server wants the body
+  (`expect: 100-continue`), and waits a second at most. So mostly it only runs for the right one.
+- **`timeout` counts for each piece**, and then once more for the answer. How long the function takes to make
+  a piece does not count.
+- `http.fold_answer` takes such a request too, and inside of the function, `http.fold_body` or
+  `http.fold_answer` can hand on what comes from somewhere else.
+- A file of 1 GB went out with 20 MB of memory.
 
 ## TCP
 

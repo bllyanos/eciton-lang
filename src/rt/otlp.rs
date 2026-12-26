@@ -131,7 +131,7 @@ impl Target {
     /// Sends it once. The mistake says whether it is worth trying again.
     pub fn post(&self, body: &str, left: Option<Duration>) -> Result<(), (bool, String)> {
         let timeout = left.map_or(self.timeout, |l| l.min(self.timeout));
-        match client::send(client::Asked { method: "POST".into(), url: self.url.clone(), headers: self.headers.clone(), body: body.into(), timeout, follows: false }) {
+        match client::send(client::Asked { method: "POST".into(), url: self.url.clone(), headers: self.headers.clone(), body: client::Body::Whole(body.into()), timeout, follows: false }) {
             Ok(page) if (200..300).contains(&page.status) => Ok(()),
             Ok(page) => Err((matches!(page.status, 429 | 502 | 503 | 504), format!("{} answers with status {}", self.url, page.status))),
             Err(why) => Err((true, why)),

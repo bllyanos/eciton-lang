@@ -105,6 +105,8 @@ It uses all cores.
 199 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
 - [x] Rules of a program's own for `validations`, and between fields: `impl Rules for SignUp`
 - [x] Functions of C libraries: `extern "libz.so.1" do ... end`, and `calls_c` in `swarm.toml` for packages that do that
+- [x] The HTTP client sends bodies in pieces: `http.upload` and `http.with_pieces`. 1 GB takes 20 MB of memory
+- [x] Looking up a name is part of every timeout, and the addresses of a host are tried 0.25 s apart (`src/rt/dial.rs`)
 
 ## Next
 
@@ -114,7 +116,6 @@ To choose from:
 - [ ] HTTP/2 (RFC 9113)
 - [ ] Less work for each request in general: axum shows what is possible, with half the time of swarm
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
-- [ ] The HTTP client sends bodies in pieces. Now what is sent has to be in the memory
 - [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
@@ -138,9 +139,10 @@ To choose from:
 - A start with a name or under a supervisor, a link and a crash still need the world for themselves for a moment. A program that mostly does those gains little from more cores.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
-- The name of a host is looked up without a limit of time, so `timeout` can come a few seconds late.
 - One expression with 100,000 terms takes about 5 s and 1.1 GB to compile.
 - The script that made `tests/oracle.json` is not in this repository, so the file cannot be made again without writing it anew.
+- A name whose search hangs leaves a thread behind until the system gives up, at most 256 of them.
+- A server that does not know `expect: 100-continue` costs a second for each large body.
 
 ## Decisions
 
@@ -202,6 +204,8 @@ To choose from:
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.
 - **C stands in a block with the name of its library, and nothing of it is `pub`.** So whoever looks for what can break a program only looks into files with an `extern`, and a project has to trust each package that does it. Functions with `...` are refused where we know them, as they are called in another way on some computers.
+- **A body that goes out is made like one of `http.stream`.** `Stream` is a protocol, with one server for responses and one for requests. The function can run twice, as a redirect may need the body again.
+- **The system looks up names, in a thread that can be left behind.** A resolver of our own would not know `nsswitch.conf`.
 
 ## Numbers
 

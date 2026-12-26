@@ -14,6 +14,19 @@ to do about it stands under **Changed**.
   what C writes, a `type` in there is a pointer that only C can look into, NULL is `None`, and
   `on other threads` and `on one thread` are for calls that take long.
 - Packages that call C have to be listed in `calls_c` in `swarm.toml`. `swarm add` says which do.
+- `http.upload` sends a file of any size, and `http.with_pieces` a body that a function makes meanwhile, with
+  the same `Address[Stream]` as `http.stream`. A server that does not want the body stops it.
+
+### Changed
+
+- `Stream` is a protocol and no server any more. Programs that name `Address[Stream]` stay as they are.
+- The HTTP client sets the header `expect` by itself, so requests cannot.
+
+### Fixed
+
+- `timeout` of the HTTP and WebSocket client, and the 10 seconds of `tcp.connect` and `tcp.open`, include
+  looking up the name. The error says when that took too long.
+- If the first address of a host does not answer, the next one is tried 0.25 seconds later.
 
 ## 0.1.3 - 2026-12-26
 

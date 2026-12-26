@@ -51,7 +51,8 @@ end
 
 ## A request to another server. `http.get` is enough to look at a page, and this is for
 ## everything else. `timeout` is in milliseconds, for all of it together. With `follow` an
-## answer that leads to another address is followed there, up to 10 times.
+## answer that leads to another address is followed there, up to 10 times. `make` and `size` are what
+## `http.with_pieces` sets.
 pub struct Outgoing do
   method: String = "GET"
   url: String
@@ -59,6 +60,8 @@ pub struct Outgoing do
   body: Bytes = b""
   timeout: Int = 30_000
   follow: Bool = true
+  make: Option[fn(Address[Stream]) Result[Void, String]] = None
+  size: Option[Int] = None
 end
 
 extern fn exchange(request: Outgoing) Result[Response, String]
@@ -68,7 +71,15 @@ extern fn dial(request: Outgoing) Result[Int, String]
 pub fn get(url: String) Result[Response, String], do: send(Outgoing(url:))
 
 ## Sends any request: `http.send(http.Outgoing(method: "DELETE", url:))`.
-pub fn send(request: Outgoing) Result[Response, String], do: exchange(request)
+pub fn send(request: Outgoing) Result[Response, String] do
+  match request.make do
+    Some(make) -> do
+      _, response = send_pieces(request, make, true)?
+      Ok(response)
+    end
+    None -> exchange(request)
+  end
+end
 
 ## Sends a value as JSON with a `POST`.
 pub fn post_json[A](url: String, value: A) Result[Response, String] do
@@ -90,7 +101,10 @@ end
 ## end
 ## ```
 pub fn fold_answer[A](request: Outgoing, first: A, f: fn(A, Bytes) Result[A, String]) Result[(Response, A), String] do
-  number, response = open_answer(request)?
+  number, response = match request.make do
+    Some(make) -> send_pieces(request, make, false)?
+    None -> open_answer(request)?
+  end
   made = fold_rest(number, first, f)
   close_answer(number)
   Ok((response, made?))
@@ -124,6 +138,153 @@ pub fn download(url: String, path: String) Result[Int, String] do
     _ = files.delete(path)
   end
   size
+end
+
+## The same request with a body that is made piece by piece, so it can be larger than the memory.
+## `make` looks like that of `http.stream`: it runs in an actor of its own, and waits whenever the
+## other side does not read as fast. With an `Err` or a crash the request breaks off, so nobody takes
+## half of a body for all of it, and that is the `Err` of `http.send`.
+##
+## ```swarm
+## #| import http
+## #| import strings
+## fn count(out: Address[Stream], n: Int) Result[Void, String] do
+##   if n <= 1_000_000 do
+##     cast Send(strings.bytes("#{n}\n")) on out
+##     count(out, n + 1)
+##   else
+##     Ok()
+##   end
+## end
+##
+## fn send_numbers(url: String) Result[Response, String] do
+##   http.Outgoing(method: "PUT", url:) |> http.with_pieces(out -> count(out, 1)) |> http.send()
+## end
+## ```
+##
+## `timeout` counts for each piece, and then for the answer. If the server refuses the body, or
+## answers before it has all of it, `make` is stopped, and its `defer` still runs. If the server
+## sends the request on to another address that wants the body too, `make` runs once more.
+pub fn with_pieces(request: Outgoing, make: fn(Address[Stream]) Result[Void, String]) Outgoing do
+  request with (body: b"", make: Some(make), size: None)
+end
+
+## The same for a body whose size is known, in bytes. Some servers want to know it. If `make` sends
+## more or less than that, the request breaks off.
+pub fn with_pieces(request: Outgoing, size: Int, make: fn(Address[Stream]) Result[Void, String]) Outgoing do
+  request with (body: b"", make: Some(make), size: Some(size))
+end
+
+## Sends a file of any size as the body of a request:
+## `http.Outgoing(method: "PUT", url:) |> http.upload("film.mp4")`. `timeout` is as with
+## `http.with_pieces`.
+pub fn upload(request: Outgoing, path: String) Result[Response, String] do
+  file = files.open(path, Reading)?
+  defer cast Close on file
+  size = call Size on file?
+  # So nobody takes nothing for all of it.
+  if size == 0 and call Read(1) on file within time.infinity? != None do
+    Err("#{path} does not say how large it is, so only `http.with_pieces` can send it")
+  else
+    request
+      |> with_pieces(size, out -> do
+        # The body can be wanted twice.
+        call Seek(0) on file?
+        copy(file, path, out, size)
+      end)
+      |> send()
+  end
+end
+
+COPIED = 65_536
+
+fn copy(file: Address[OpenFile], path: String, out: Address[Stream], left: Int) Result[Void, String] do
+  if left == 0 do
+    # A file that grows meanwhile ends where it did at first.
+    Ok()
+  else
+    match call Read(math.min(left, COPIED)) on file within time.infinity? do
+      Some(piece) -> do
+        cast Send(piece) on out
+        copy(file, path, out, left - length_of(piece))
+      end
+      None -> Err("#{path} got shorter on its way")
+    end
+  end
+end
+
+# The number of the answer and what is there of it, as with `open_answer`.
+fn send_pieces(request: Outgoing, make: fn(Address[Stream]) Result[Void, String], is_whole: Bool) Result[(Int, Response), String] do
+  size = options.unwrap_or(request.size, -1)
+  if request.size != None and size < 0 do
+    Err("a body cannot have #{size} bytes")
+  else
+    number = begin_request(request, size)?
+    send_body(number, make, is_whole)
+  end
+end
+
+fn send_body(number: Int, make: fn(Address[Stream]) Result[Void, String], is_whole: Bool) Result[(Int, Response), String] do
+  why = match make_body(number, make) do
+    Ok(_) -> ""
+    Err("") -> "the body was not made"
+    Err(why) -> why
+  end
+  match end_request(number, why, is_whole)? do
+    Some(answer) -> Ok(answer)
+    # It has to go somewhere else.
+    None -> send_body(number, make, is_whole)
+  end
+end
+
+fn make_body(number: Int, make: fn(Address[Stream]) Result[Void, String]) Result[Void, String] do
+  out = spawn RequestStream(number, opener())
+  work = tasks.async(() -> if makes_body(number) do make(out) else Ok() end)
+  made = tasks.await(work, time.infinity)
+  # What was sent before is on its way when this is done, and nothing comes after it.
+  call End on out within time.infinity
+  cast Finish on out
+  match made do
+    Ok(made) -> made
+    Err(why) -> Err("the body was not made: #{why}")
+  end
+end
+
+server RequestStream(number: Int, owner: Address) do
+  state is_open: Bool = watch(owner, self)
+
+  on Send(data: Bytes) do
+    if is_open do
+      send_piece(number, data)
+    end
+  end
+
+  on Close() do
+    if is_open do
+      end_body(number)
+    end
+  end
+
+  on End() do
+    next with (is_open: false)
+  end
+
+  # The server can hang up or answer while nothing is sent.
+  on Look() do
+    if is_open do
+      send_piece(number, b"")
+      self |> actors.cast(Look(), 500)
+    end
+  end
+
+  on Finish(), do: stop
+  on Down(_, _), do: stop
+end
+
+fn watch(owner: Address, me: Address[RequestStream]) Bool do
+  monitor owner
+  me |> actors.cast(Look(), 500)
+  true
 end
 
 ## A response with text in it.
@@ -425,6 +586,12 @@ extern fn begin_pieces(handle: Int, response: Response) Bool
 extern fn length_of(data: Bytes) Int
 extern fn joined(parts: List[Bytes]) Bytes
 extern fn open_answer(request: Outgoing) Result[(Int, Response), String]
+extern fn begin_request(request: Outgoing, size: Int) Result[Int, String]
+extern fn makes_body(number: Int) Bool
+extern fn send_piece(number: Int, data: Bytes)
+extern fn end_body(number: Int)
+extern fn end_request(number: Int, why: String, is_whole: Bool) Result[Option[(Int, Response)], String]
+extern fn opener() Address
 extern fn next_of_answer(number: Int) Result[Option[Bytes], String]
 extern fn close_answer(number: Int)
 extern fn next_piece(handle: Int, request: Int) Result[Option[Bytes], String]
@@ -502,7 +669,7 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
       end
       (_, Some(make)) -> do
         if begin_pieces(line.number, response) do
-          spawn Stream(line, route, make, lists.contains(response.headers, ("content-type", "text/event-stream")))
+          spawn ResponseStream(line, route, make, lists.contains(response.headers, ("content-type", "text/event-stream")))
           stop
         end
       end
@@ -542,14 +709,20 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   end
 end
 
-## The body of a response while it is made, see `http.stream` and `http.events`.
-pub server Stream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool) do
-  state maker: Address = start_maker(line.number, make, self)
-
+## A body while it is made, see `http.stream`, `http.events` and `http.with_pieces`.
+pub protocol Stream do
   ## Sends the next piece. Whoever sends faster than the other side reads has to wait.
-  on Send(data: Bytes), do: write_piece(line.number, data, maker)
+  on Send(data: Bytes)
 
   ## Ends the body, after everything that was sent before.
+  on Close()
+end
+
+server ResponseStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, is_events: Bool) do
+  state maker: Address = start_maker(line.number, make, self)
+
+  on Send(data: Bytes), do: write_piece(line.number, data, maker)
+
   on Close() do
     end_pieces(line.number, maker)
     spawn HttpConnection(line, route, false)
@@ -594,7 +767,7 @@ server StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
   end
 end
 
-fn start_maker(number: Int, make: fn(Address[Stream]) Void, me: Address[Stream]) Address do
+fn start_maker(number: Int, make: fn(Address[Stream]) Void, me: Address[ResponseStream]) Address do
   take_over(number)
   maker = spawn StreamMaker(make, me)
   monitor maker
@@ -701,7 +874,7 @@ fn greet(number: Int, me: Address[HttpConnection], is_new: Bool) Option[Address]
     begin(number)
     await(number)
   else
-    # It comes from a Stream, and the next request may be here already.
+    # It comes from a ResponseStream, and the next request may be here already.
     take_over(number)
     me |> actors.cast(Ready())
   end

@@ -61,6 +61,7 @@ Always use `--release`, for tests too.
 | `src/compile/tree.rs` | the tree machine code is made of, and last uses |
 | `src/compile/code.rs` | machine code |
 | `src/rt/` | runtime: `actors.rs` (scheduler, supervisors, timers), `heap.rs`, `values.rs`, `library.rs`, `world.rs` (files, pages), `net.rs` (connections), `table.rs` (what many actors look at), `data.rs` with `json.rs` and `yaml.rs` |
+| `src/rt/client.rs`, `src/rt/dial.rs` | the HTTP client, and how it finds and reaches another machine |
 | `src/check/c.rs`, `src/rt/c.rs` | functions of C libraries: what may go over, and how a call gets there. `to_c` in `code.rs` makes the code for each |
 | `src/check/marks.rs` | what every name in the source stands for, and what fits where the cursor is |
 | `src/docs/`, `docs/` | `swarm docs`: every page is Markdown first, written by hand or made from comments. `snippets.rs` makes programs of the code in there |
@@ -100,6 +101,7 @@ Always use `--release`, for tests too.
 - What takes long and cannot be asked for with epoll (names, pages) runs in a thread: `elsewhere`.
 - An end that takes other actors along (links, `restart all`) waits in `World::ends` until no actor runs.
 - Threads of the scheduler have 8 MB of stack, because functions of C run on it (`on_thread_stack`). Rust's handler of SIGSEGV resets itself and returns, so `raise(SIGSEGV)` does not end a program, but a real bad access does.
+- A request whose body is still made stands in `SENDING` (`rt/actors.rs`), as the caller waits while `RequestStream` passes the pieces on. It goes when the caller ends. `client::Going` never waits in `add`, and `go_on` needs a thread.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
 - The shapes of `Json` in `src/library/json.swr` have numbers in `rt/data.rs`: keep them in the same order.

@@ -322,6 +322,14 @@ fn response(page: &client::Page, t: usize) -> i64 {
     w
 }
 
+/// The number of an answer that is still coming, and what is there of it.
+fn opened(number: i64, page: &client::Page, t: usize) -> i64 {
+    let w = make(2, t as i64, 0);
+    set(w, 0, number);
+    set(w, 1, response(page, shapes(t)[0].fields[1].1));
+    w
+}
+
 /// A `regex.Match`.
 fn matched(r: &regex::Regex, text: &str, found: &[usize], t: usize) -> i64 {
     let field = |i: usize| shapes(t)[0].fields[i].1;
@@ -395,7 +403,7 @@ fn asked(request: i64) -> client::Asked {
         method: text::str(word(request, 0)).into(),
         url: text::str(word(request, 1)).into(),
         headers: headers_in(word(request, 2)).into_iter().map(|(a, b)| (a.into(), b.into())).collect(),
-        body: bytes::data(word(request, 3)).to_vec(),
+        body: client::Body::Whole(bytes::data(word(request, 3)).to_vec()),
         timeout: std::time::Duration::from_millis(word(request, 4).max(0) as u64),
         follows: word(request, 5) != 0,
     }
@@ -900,12 +908,19 @@ library! {
     }
     "http_open_answer" (request, _, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1;
-        result(actors::open_answer(asked(request)).map(|(number, page)| {
-            let w = make(2, t as i64, 0);
-            set(w, 0, number);
-            set(w, 1, response(&page, shapes(t)[0].fields[1].1));
-            w
-        }), r)
+        result(actors::open_answer(asked(request)).map(|(number, page)| opened(number, &page, t)), r)
+    }
+    "http_begin_request" (request, size, _, r, _) {
+        let size = (size >= 0).then_some(size as u64);
+        result(actors::begin_request(client::Asked { body: client::Body::Pieces(size), ..asked(request) }), r)
+    }
+    "http_makes_body" (number, _, _, _, _) { actors::makes_body(number) as i64 }
+    "http_send_piece" (number, data, _, _, _) { actors::send_piece(number, bytes::data(data), false); 0 }
+    "http_end_body" (number, _, _, _, _) { actors::send_piece(number, b"", true); 0 }
+    "http_end_request" (number, why, is_whole, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        let of = shapes(t)[0].fields[0].1;
+        result(actors::end_request(number, text::str(why), is_whole != 0).map(|found| option(found.map(|(number, page)| opened(number, &page, of)), t as i64)), r)
     }
     "http_next_of_answer" (number, _, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1 as i64;
@@ -979,6 +994,7 @@ library! {
     "tcp_peer" (fd, _, _, _, _) { text::make(&net::peer(fd as i32)) }
     "tcp_read" (fd, owner, _, r, _) { option(actors::read(fd as i32, owner).map(|s| bytes::make(&s)), r) }
     "tcp_write" (fd, data, owner, _, _) { actors::write(fd as i32, bytes::data(data), owner); 0 }
+    "http_opener" (_, _, _, _, _) { own_address() }
     "tcp_opener" (_, _, _, _, _) { own_address() }
     "tcp_pull_forever" (fd, _, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1 as i64;

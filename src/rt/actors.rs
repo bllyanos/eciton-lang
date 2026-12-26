@@ -271,7 +271,7 @@ struct Mine {
     files: Rare<Vec<i64>>,
     databases: Rare<Vec<i64>>,
     connections: Rare<Vec<RawFd>>,
-    answers: Rare<Vec<(i64, client::Coming)>>, // that it is reading
+    exchanges: Rare<Vec<(i64, Exchange)>>, // with other servers, that go on
     receipt: bool, // for the next message it sends
     serving: Option<(usize, u64)>,
     asked: Option<Arc<Waiting>>, // the same, if the handler wants to know
@@ -1561,25 +1561,43 @@ pub fn finish_span(id: i64) {
     if let Some(open) = f.open { open.end(problem) }
 }
 
-/// A request to another server: how long it takes, and the header that lets it go on with the trace.
-fn asking<T>(mut asked: client::Asked, status: impl Fn(&T) -> i64, f: impl FnOnce(client::Asked) -> Result<T, String>) -> Result<T, String> {
-    let (method, start) = (asked.method.clone(), Instant::now());
-    let mut step = traces::begin(following(), traces::Kind::Client, &*method);
-    if let Some(step) = &mut step {
-        // What stands behind the `?` can be a secret, and so can a name before the `@`.
-        let url = asked.url.split(['?', '#']).next().unwrap();
-        let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
-        let host = rest.split('/').next().unwrap();
-        let place = host.rsplit('@').next().unwrap();
-        step.add("http.request.method", otlp::text(&method));
-        step.add("url.full", otlp::text(&format!("{scheme}://{place}{}", &rest[host.len()..])));
-        step.add("server.address", otlp::text(place));
-        if !asked.headers.iter().any(|h| h.0.eq_ignore_ascii_case("traceparent")) { asked.headers.push(("traceparent".into(), step.context.header())) }
+/// A request to another server that is on its way.
+struct Asking {
+    method: String,
+    start: Instant,
+    step: Option<traces::Open>,
+}
+
+impl Asking {
+    /// Gives it the header that lets the other server go on with the trace.
+    fn begin(asked: &mut client::Asked) -> Asking {
+        let mut step = traces::begin(following(), traces::Kind::Client, &*asked.method);
+        if let Some(step) = &mut step {
+            // What stands behind the `?` can be a secret, and so can a name before the `@`.
+            let url = asked.url.split(['?', '#']).next().unwrap();
+            let (scheme, rest) = url.split_once("://").unwrap_or(("", url));
+            let host = rest.split('/').next().unwrap();
+            let place = host.rsplit('@').next().unwrap();
+            step.add("http.request.method", otlp::text(&asked.method));
+            step.add("url.full", otlp::text(&format!("{scheme}://{place}{}", &rest[host.len()..])));
+            step.add("server.address", otlp::text(place));
+            if !asked.headers.iter().any(|h| h.0.eq_ignore_ascii_case("traceparent")) { asked.headers.push(("traceparent".into(), step.context.header())) }
+        }
+        Asking { method: asked.method.clone(), start: Instant::now(), step }
     }
+
+    /// What came of it: a status or a mistake.
+    fn end(self, answer: Result<i64, &str>) {
+        let status = answer.unwrap_or(0) as u16;
+        metrics::CLIENT.add(metrics::method(&self.method), status, self.start.elapsed());
+        if let Some(step) = self.step { match answer { Ok(_) => step.end_with(status), Err(why) => step.end(Some(why.into())) } }
+    }
+}
+
+fn asking<T>(mut asked: client::Asked, status: impl Fn(&T) -> i64, f: impl FnOnce(client::Asked) -> Result<T, String>) -> Result<T, String> {
+    let asking = Asking::begin(&mut asked);
     let answer = f(asked);
-    let status = answer.as_ref().map_or(0, |a| status(a) as u16);
-    metrics::CLIENT.add(metrics::method(&method), status, start.elapsed());
-    if let Some(step) = step { match &answer { Ok(_) => step.end_with(status), Err(why) => step.end(Some(why.clone())) } }
+    asking.end(answer.as_ref().map(status).map_err(String::as_str));
     answer
 }
 
@@ -1931,34 +1949,153 @@ pub fn fetch(asked: client::Asked) -> Result<client::Page, String> {
     asking(asked, |p: &client::Page| p.status, |asked| elsewhere("an answer from another server", move || client::send(asked)))
 }
 
+/// What an actor has begun with another server.
+enum Exchange {
+    Sends(#[allow(dead_code)] Sender), // only there to end along with the actor
+    Reads(client::Coming),
+}
+
+/// A request whose body is still made. Whoever sent it waits meanwhile, and another actor passes the pieces on,
+/// so it stands here.
+struct Sending {
+    going: client::Going,
+    asking: Asking,
+    maker: Option<usize>, // who makes the body
+}
+
+/// None while somebody works with it.
+static SENDING: Mutex<BTreeMap<i64, Option<Box<Sending>>>> = Mutex::new(BTreeMap::new());
+
+struct Sender(i64);
+
+impl Drop for Sender {
+    fn drop(&mut self) {
+        // Closing takes time, and others wait for the lock.
+        let _gone = open(&SENDING).remove(&self.0);
+    }
+}
+
+fn next_exchange() -> i64 {
+    static COUNT: AtomicU64 = AtomicU64::new(1);
+    COUNT.fetch_add(1, Ordering::Relaxed) as i64
+}
+
+const PAGE_ELSEWHERE: &str = "an answer from another server";
+
 /// Begins to read an answer. Its number is 0 if all of it is here.
 pub fn open_answer(asked: client::Asked) -> Result<(i64, client::Page), String> {
-    static COUNT: AtomicU64 = AtomicU64::new(1);
-    let (page, coming) = asking(asked, |p: &(client::Page, _)| p.0.status, |asked| elsewhere("an answer from another server", move || client::open_answer(asked)))?;
-    let Some(coming) = coming else { return Ok((0, page)) };
-    let number = COUNT.fetch_add(1, Ordering::Relaxed) as i64;
-    me().answers.push((number, coming));
-    Ok((number, page))
+    Ok(numbered(asking(asked, |p: &client::Opened| p.0.status, |asked| elsewhere(PAGE_ELSEWHERE, move || client::open_answer(asked)))?))
+}
+
+fn numbered((page, coming): client::Opened) -> (i64, client::Page) {
+    let Some(coming) = coming else { return (0, page) };
+    let number = next_exchange();
+    me().exchanges.push((number, Exchange::Reads(coming)));
+    (number, page)
 }
 
 fn take_answer(number: i64) -> Option<client::Coming> {
-    let at = me().answers.iter().position(|a| a.0 == number)?;
-    Some(me().answers.swap_remove(at).1)
+    let at = me().exchanges.iter().position(|e| e.0 == number)?;
+    match me().exchanges.swap_remove(at).1 { Exchange::Reads(coming) => Some(coming), Exchange::Sends(_) => None }
 }
 
 /// The next piece of an answer. None is the end.
 pub fn next_of_answer(number: i64) -> Result<Option<Vec<u8>>, String> {
     let Some(mut coming) = take_answer(number) else { return Ok(None) };
-    let (coming, piece) = elsewhere("an answer from another server", move || {
+    let (coming, piece) = elsewhere(PAGE_ELSEWHERE, move || {
         let piece = coming.next();
         (coming, piece)
     });
-    if let Ok(Some(_)) = piece { me().answers.push((number, coming)) }
+    if let Ok(Some(_)) = piece { me().exchanges.push((number, Exchange::Reads(coming))) }
     piece
 }
 
 pub fn close_answer(number: i64) {
     drop(take_answer(number));
+}
+
+/// Begins a request whose body comes in pieces. It is over when the running actor ends.
+pub fn begin_request(mut asked: client::Asked) -> Result<i64, String> {
+    let asking = Asking::begin(&mut asked);
+    match elsewhere(PAGE_ELSEWHERE, move || client::Going::begin(asked)) {
+        Ok(going) => {
+            let number = next_exchange();
+            open(&SENDING).insert(number, Some(Box::new(Sending { going, asking, maker: None })));
+            me().exchanges.push((number, Exchange::Sends(Sender(number))));
+            Ok(number)
+        }
+        Err(why) => {
+            asking.end(Err(&why));
+            Err(why)
+        }
+    }
+}
+
+/// Does something with such a request. None if it is over. If somebody else has it, that is only for a moment.
+fn with_request<T>(number: i64, f: impl FnOnce(Box<Sending>) -> (Option<Box<Sending>>, T)) -> Option<T> {
+    let sending = loop {
+        let found = open(&SENDING).get_mut(&number)?.take();
+        if let Some(sending) = found { break sending }
+        sleep(1);
+    };
+    let (sending, found) = f(sending);
+    // Whoever sent it may be gone by now, and the rest with it.
+    if let Some(place) = open(&SENDING).get_mut(&number) { *place = sending }
+    Some(found)
+}
+
+/// The server can have its answer before there is any body. If it wants one, the running actor makes it.
+pub fn makes_body(number: i64) -> bool {
+    let id = me().id;
+    with_request(number, |mut s| {
+        s.maker = Some(id);
+        let is_open = s.going.is_open();
+        (Some(s), is_open)
+    }) == Some(true)
+}
+
+/// Sends a piece, or with none only looks after the connection. If the body is not wanted any more,
+/// whoever makes it is stopped.
+pub fn send_piece(number: i64, data: &[u8], is_last: bool) {
+    let maker = with_request(number, |mut s| {
+        if !s.going.add(data) || is_last {
+            s = elsewhere("another server to read", move || {
+                s.going.go_on();
+                if is_last { s.going.end() }
+                s
+            });
+        }
+        let maker = s.maker.filter(|_| !s.going.is_open());
+        (Some(s), maker)
+    });
+    if let Some(Some(id)) = maker { cut_it(id) }
+}
+
+/// The body is complete, or `why` says what went wrong with it. None if it has to be made once more, for
+/// another server.
+pub fn end_request(number: i64, why: &str, is_whole: bool) -> Result<Option<(i64, client::Page)>, String> {
+    let end = with_request(number, |s| {
+        let Sending { going, asking, .. } = *s;
+        // If nobody wanted the body, it does not matter.
+        if going.is_open() && !why.is_empty() {
+            asking.end(Err(why));
+            return (None, Err(why.to_string()));
+        }
+        match elsewhere(PAGE_ELSEWHERE, move || going.finish(is_whole)) {
+            Ok(client::Next::Again(going)) => (Some(Box::new(Sending { going: *going, asking, maker: None })), Ok(None)),
+            Ok(client::Next::Answer(answer)) => {
+                asking.end(Ok(answer.0.status));
+                (None, Ok(Some(answer)))
+            }
+            Err(why) => {
+                asking.end(Err(&why));
+                (None, Err(why))
+            }
+        }
+    }).expect("whoever sent a request has it");
+    if matches!(end, Ok(None)) { return Ok(None) }
+    me().exchanges.retain(|e| e.0 != number);
+    Ok(end?.map(numbered))
 }
 
 /// Everything in a file. What is small is there at once, and a thread for it would cost more.
@@ -2474,8 +2611,11 @@ fn abandon(maker: i64) -> ! {
 /// Ends another actor wherever it stands, and nobody is told that something went wrong. What it put
 /// off still runs.
 fn cut(who: i64) {
+    if let Some(id) = shared(|| find(who)) { cut_it(id) }
+}
+
+fn cut_it(id: usize) {
     locked(|w| {
-        let Some(id) = find(who) else { return };
         w.ends.push_back(End { id, life: CUT, reason: String::new(), failed: false, place: String::new(), trace: None });
         ENDS.store(true, Ordering::SeqCst);
     })
@@ -3349,7 +3489,7 @@ fn let_go(mine: &mut Mine) {
     stop_following(&mut mine.trace, Some("stopped before it was done"));
     (mine.large, mine.is_large) = (None, false);
     mine.files.take().into_iter().for_each(world::forget);
-    mine.answers.take();
+    mine.exchanges.take();
     mine.databases.take().into_iter().for_each(database::forget);
     mine.receipt = false;
     mine.asked = None;
@@ -3504,6 +3644,7 @@ impl World {
                 if self.over.is_none() && awake(end.id) {
                     let mut news = vec![];
                     self.shut_down(end.id, &mut news);
+                    if matches!(actor(end.id).unwrap().mine.job, Job::Errand) { errand_ended(end.id, Err(STOPPED.into())) }
                     self.finish(news, &[end.id]);
                 }
                 continue;
@@ -3682,7 +3823,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), answers: Rare::default(), receipt: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), receipt: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, dormant: false, waits: None, asleep: false,

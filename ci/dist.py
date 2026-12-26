@@ -94,7 +94,7 @@ def test(system, file, more):
         os.chmod(start, 0o755)
     # Without the system's own support for foreign programs, no emulated one can start another that is not
     # `swarm` itself. And what the emulator holds counts as memory of the program.
-    skipped = [w for name in ['builds', 'docs', 'packages_from_folders', 'gives_memory_back'] for w in ('--skip', name)] if emulator else []
+    skipped = [w for name in ['builds', 'docs', 'packages_from_folders', 'asks_before_a_package_calls_c', 'gives_memory_back', 'sleeps_with_little'] for w in ('--skip', name)] if emulator else []
     folders = [(HOME, HOME + ':ro'), (start, os.path.join(HOME, 'target', 'ci', 'release', 'swarm') + ':ro')]
     return container('swarm-dist-test', [*more, f'--workdir={HOME}'], folders, {'HOME': '/tmp'}, tests[0], '--test-threads=2', *skipped).returncode == 0
 

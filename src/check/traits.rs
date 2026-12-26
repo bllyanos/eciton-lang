@@ -211,6 +211,6 @@ impl Checker {
     }
 }
 
-fn listed(names: impl IntoIterator<Item = Str>) -> String {
+pub fn listed(names: impl IntoIterator<Item = Str>) -> String {
     names.into_iter().map(quoted).collect::<Vec<_>>().join(", ")
 }

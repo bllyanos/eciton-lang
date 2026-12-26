@@ -589,6 +589,23 @@ fn puts_rules_where_they_fit() {
         let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
         assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
     }
+    // Those of the program itself, between the fields of a struct or for one value.
+    let cases = [
+        ("At(\"to\", trip.from <= trip.to, \"no\"), At(\"stops[#{trip.to}].x\", true, \"no\"), At(\"\", true, \"no\"), Holds(true, \"no\")", ""),
+        ("At(\"till\", true, \"no\")", "`till` is no field of Trip. It has `from`, `to`, `stops`"),
+        ("At(\"till[#{trip.to}]\", true, \"no\")", "`till` is no field of Trip"),
+        ("Holds(trip.from + 1, \"no\")", "`is_true` in `Holds` expects Bool, got Int"),
+        ("Holds(trip.from == \"a\", \"no\")", "Int and String are never equal"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("rules-own-{i}"), &format!("struct Trip do\n from: Int\n to: Int\n stops: List[Int]\nend\nimpl Rules for Trip do\n fn of(trip), do: [{code}]\nend\nfn main(), do: io.print(1)\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+    let found = mistakes_in("rules-newtype", "newtype Id = Int\nimpl Rules for Id do\n fn of(Id(n)), do: [At(\"id\", n > 0, \"no\")]\nend\nfn main(), do: io.print(1)\n");
+    assert!(found.len() == 1 && found[0].error.message.starts_with("Id has no fields, so nothing can stand at `id`"), "{found:?}");
+    let found = mistakes_in("rules-constant", "FIRST = results.is_ok(validations.check(Id(1)))\nLEAST = 5\nnewtype Id = Int\nimpl Rules for Id do\n fn of(Id(n)), do: [Holds(n > LEAST, \"no\")]\nend\nfn main(), do: io.print(FIRST)\n");
+    assert!(found.len() == 1 && found[0].error.message.starts_with("this needs `LEAST`, which gets its value later (used in `of`)"), "{found:?}");
     let found = mistakes("rules-read", "x = validations.json(\"\")\n io.print(x)");
     assert!(found.len() == 1 && found[0].error.message.starts_with("nothing says what to read here"), "{found:?}");
     let found = mistakes("rules-address", "x: Result[Address, List[Problem]] = validations.json(\"\")\n io.print(x)");

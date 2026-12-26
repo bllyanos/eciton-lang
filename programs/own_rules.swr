@@ -1,0 +1,185 @@
+# Rules that types have in the program itself: for one value, and between the fields of a struct.
+
+import args
+import io
+import json
+import lists
+import maps
+import regex
+import results
+import strings
+import validations
+
+# A constant can be checked too, and its rules can use constants from before.
+SMALLEST = 2
+
+newtype Username = String
+
+impl Rules for Username do
+  fn of(Username(name)) do
+    [
+      Holds(regex.matches(name, "[a-z0-9_]*"), "only has small letters, digits and `_`"),
+      Holds(strings.length(name) >= SMALLEST, "has #{strings.length(name)} characters, and needs #{SMALLEST}"),
+    ]
+  end
+end
+
+newtype Even = Int
+
+impl Rules for Even do
+  fn of(Even(n)), do: [Holds(n % 2 == 0, "is odd")]
+end
+
+struct SignUp do
+  name: Username
+  @validations.Min(Config("MIN_PASSWORD"))
+  password: String
+  @json.Name("passwordAgain")
+  repeated: String
+end
+
+impl Rules for SignUp do
+  fn of(form) do
+    [
+      At("repeated", form.password == form.repeated, "is not the same as the password"),
+      At("password", Username(form.password) != form.name, "is the name"),
+    ]
+  end
+end
+
+struct Trip do
+  from: Int
+  to: Int
+  stops: List[Int] = []
+end
+
+# `Holds` is about the whole, and `At` can lead into a field.
+impl Rules for Trip do
+  fn of(trip) do
+    stops = trip.stops |> lists.enumerate |> lists.map(place -> on_the_way(trip, place))
+    [Holds(trip.from <= trip.to, "ends before it starts") | stops]
+  end
+end
+
+fn on_the_way(trip: Trip, place: (Int, Int)) Rule
+fn on_the_way(trip, (i, place)), do: At("stops[#{i}]", place > trip.from and place < trip.to, "is not on the way")
+
+type Payment =
+  | Card(number: String, @json.Name("validUntil") year: Int)
+  | Shares(parts: List[Int])
+  | Cash
+
+impl Rules for Payment do
+  fn of(Card(year:, ..)), do: [At("year", year >= 2026, "is over")]
+  fn of(Shares(parts)), do: [At("parts", lists.sum(parts) == 100, "are #{lists.sum(parts)}, and not 100")]
+  fn of(Cash), do: []
+end
+
+# What it holds is looked at by itself.
+struct Pair[A] do
+  first: A
+  second: A
+end
+
+impl Rules for Pair[A] do
+  fn of(pair), do: [Holds(pair.first != pair.second, "are twice the same")]
+end
+
+struct Tree do
+  size: Int
+  below: List[Tree] = []
+end
+
+impl Rules for Tree do
+  fn of(tree), do: [At("size", lists.sum(lists.map(tree.below, t -> t.size)) <= tree.size, "is too small")]
+end
+
+struct All do
+  trips: Map[Username, Trip] = {}
+  payment: Option[Payment]
+  pairs: List[Pair[Even]] = []
+  tree: Option[Tree]
+  @validations.Max(Fixed(1))
+  names: List[Username] = []
+end
+
+# Its rules ask somebody, which works, though they wait for the reply.
+struct Seat do
+  number: Int
+end
+
+server Hall(seats: Int) do
+  on Seats() Int, do: seats
+end
+
+registry halls: Hall
+
+impl Rules for Seat do
+  fn of(seat) do
+    seats = call Seats() on halls("large")
+    [At("number", seat.number <= seats, "is not there, as the hall has #{seats} seats")]
+  end
+end
+
+fn show[A](result: Result[A, List[Problem]]) do
+  match result do
+    Ok(value) -> io.print("fine:", value)
+    Err(all) -> lists.for_each(all, p -> io.print("  #{p.path}: #{p.message}"))
+  end
+  io.print("--")
+end
+
+struct Options do
+  low: Int = 1
+  high: Int = 9
+  @args.Short("n")
+  count: Int = 1
+end
+
+impl Rules for Options do
+  fn of(options) do
+    [At("high", options.low <= options.high, "is less than --low"), Holds(options.count < 100, "nobody needs so many")]
+  end
+end
+
+CHECKED = results.is_ok(validations.check(Username("a")))
+
+fn main() do
+  io.print("a constant:", CHECKED)
+
+  look = key -> if key == "MIN_PASSWORD" do Some(6) else None end
+  sign_up: Result[SignUp, List[Problem]] = validations.json("""{"name": "Ada L", "password": "hello", "passwordAgain": "hallo"}""", look)
+  show(sign_up)
+  sign_up: Result[SignUp, List[Problem]] = validations.form("name=ada&password=hello2&repeated=hello", look)
+  show(sign_up)
+  sign_up: Result[SignUp, List[Problem]] = validations.form("name=ada&password=secret&repeated=secret", look)
+  show(sign_up)
+  # Rules only see values whose fields all have the right type.
+  sign_up: Result[SignUp, List[Problem]] = validations.json("""{"name": "Ada L", "password": 1}""", look)
+  show(sign_up)
+
+  all: Result[All, List[Problem]] = validations.json("""
+    {"trips": {"home": {"from": 1, "to": 5, "stops": [2, 7, 0]}, "B": {"from": 5, "to": 1}},
+     "payment": {"type": "Card", "number": "1", "validUntil": 2020},
+     "pairs": [{"first": 2, "second": 4}, {"first": 3, "second": 3}],
+     "tree": {"size": 5, "below": [{"size": 2, "below": [{"size": 3}]}, {"size": 4}]},
+     "names": ["ok", "x"]}
+  """)
+  show(all)
+  show(validations.check([Shares([50, 49]), Cash, Shares([1, 99]), Card("1", 2027)]))
+  show(validations.check((Even(1), Some(Even(2)), Pair(first: 1.5, second: 1.5))))
+  show(validations.check(Card("1", 2020)))
+
+  spawn Hall(20) as halls("large")
+  show(validations.check([Seat(number: 20), Seat(number: 21)]))
+  io.print(args.parse(Options, ["--low", "20", "-n", "100"]))
+  # They are functions like all others.
+  io.print(Rules.of(Even(3)))
+
+  # Many values, and nothing left of them.
+  many = lists.map(1..20_000, n -> Even(n))
+  match validations.check(many) do
+    Ok(_) -> io.print("no")
+    Err(problems) -> io.print(lists.length(problems), lists.last(problems))
+  end
+end

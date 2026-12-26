@@ -5,6 +5,12 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- Types can have rules of their own, also between their fields: `impl Rules for SignUp` lists them with
+  `Holds(is_true, message)` and `At(field, is_true, message)`. `validations.json`, `form`, `check` and `args`
+  find them wherever the type is.
+
 ## 0.1.3 - 2026-12-26
 
 ### New

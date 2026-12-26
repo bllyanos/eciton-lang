@@ -14,7 +14,21 @@
 # and find everything that is wrong, not only the first thing. A rule stands before a field or
 # before a `newtype`, and then it holds wherever that type does. In an `Option` it only counts
 # if there is something.
+#
+# What no annotation can say, a type says with the trait `Rules`, and all of these functions find that too:
+#
+# ```swarm
+# struct Trip do
+#   from: Int
+#   to: Int
+# end
+#
+# impl Rules for Trip do
+#   fn of(trip), do: [At("to", trip.from <= trip.to, "is before the start")]
+# end
+# ```
 
+import lists
 import maps
 
 ## Where the number of a rule comes from. What has no number of its own here is asked for by its
@@ -39,6 +53,18 @@ pub annotation Url
 ## `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")`.
 pub annotation Pattern(pattern: String, message: String)
 
+## Something that has to be true, and what to say if it is not. The problem of `Holds` stands at the
+## whole value, and that of `At` at a field of it, or at something in there, like `lines[2]`.
+pub type Rule =
+  | Holds(is_true: Bool, message: String)
+  | At(field: String, is_true: Bool, message: String)
+
+## Rules of a type in the program itself, for a value or between its fields. They hold wherever the
+## type does. All are asked for each time, also if others are broken already.
+pub trait Rules do
+  fn of(value: Self) List[Rule]
+end
+
 ## One thing that is wrong, and where: `address.lines[2]`. The path of the whole value is empty.
 pub struct Problem do
   path: String
@@ -48,7 +74,15 @@ end
 extern fn read[A](text: String) Result[A, List[Problem]]
 extern fn read_form[A](text: String) Result[A, List[Problem]]
 extern fn keys[A](value: A) List[String]
-extern fn broken[A](value: A, limits: Map[String, Int], is_json: Bool) List[Problem]
+
+# What looking at a value finds, in the order of its parts: something wrong, or a value whose type
+# has an `impl Rules`. `names` has the fields that go by another name in JSON.
+type Step =
+  | Broken(problem: Problem)
+  | Ask(path: String, names: Map[String, String], rules: fn() List[Rule])
+
+extern fn steps[A](value: A, limits: Map[String, Int], is_json: Bool) List[Step]
+extern fn placed(path: String, at: String, names: Map[String, String]) String
 
 ## Reads a text in JSON right into a type, and checks its rules. The rules are looked at once
 ## everything has the right type.
@@ -78,10 +112,22 @@ pub fn check[A](value: A, look: fn(String) Option[Int]) Result[A, List[Problem]]
 end
 
 fn checked[A](value: A, look: fn(String) Option[Int], is_json: Bool) Result[A, List[Problem]] do
-  match broken(value, limits(keys(value), look, {}), is_json) do
+  found = steps(value, limits(keys(value), look, {}), is_json)
+  match lists.reduce(found, [], (all, step) -> all + problems(step)) do
     [] -> Ok(value)
     all -> Err(all)
   end
+end
+
+fn problems(step: Step) List[Problem]
+fn problems(Broken(problem)), do: [problem]
+fn problems(Ask(path, names, rules)) do
+  rules()
+    |> lists.filter(rule -> not rule.is_true)
+    |> lists.map(rule -> match rule do
+      Holds(_, message) -> Problem(path:, message:)
+      At(field, _, message) -> Problem(path: placed(path, field, names), message:)
+    end)
 end
 
 fn limits(keys: List[String], look: fn(String) Option[Int], found: Map[String, Int]) Map[String, Int]

@@ -862,7 +862,9 @@ impl Checker {
                 let calls = f.calls.borrow();
                 // A function of a trait can be that of any impl.
                 let behind = calls.iter().filter_map(|g| g.of).flat_map(|(t, i)| t.impls.borrow().iter().filter_map(|m| m.funcs.all().get(i).copied()).collect::<Vec<_>>());
-                left.extend(calls.iter().copied().chain(behind).filter(|g| seen.insert(*g)));
+                // `validations` finds the rules of a type by itself.
+                let rules = calls.iter().filter(|g| g.in_rust == Some("validations_steps")).flat_map(|g| g.module.traits.borrow()["Rules"].impls.borrow().iter().flat_map(|m| m.funcs.all().to_vec()).collect::<Vec<_>>());
+                left.extend(calls.iter().copied().chain(behind).chain(rules).filter(|g| seen.insert(*g)));
             }
         }
         for (m, loc, message) in problems {

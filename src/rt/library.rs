@@ -449,12 +449,42 @@ fn put(i: i64, data: Vec<u8>) -> Result<(), String> {
 /// A list of what is wrong, of the type t.
 fn problems(all: &[rules::Problem], t: usize) -> i64 {
     let of = base(list::item_type(t));
-    list::make(t, &all.iter().map(|(path, message)| {
-        let w = make(2, of as i64, 0);
-        set(w, 0, text::make(path));
-        set(w, 1, text::make(message));
-        w
-    }).collect::<Vec<_>>())
+    list::make(t, &all.iter().map(|p| problem(p, of)).collect::<Vec<_>>())
+}
+
+fn problem((path, message): &rules::Problem, t: usize) -> i64 {
+    let w = make(2, t as i64, 0);
+    set(w, 0, text::make(path));
+    set(w, 1, text::make(message));
+    w
+}
+
+/// What `validations` does with a part of a value, as a `Step` of the type t.
+fn step(s: &rules::Step, t: usize) -> i64 {
+    let field = |shape: usize, i: usize| shapes(t)[shape].fields[i].1;
+    match s {
+        rules::Step::Broken(p) => {
+            let w = make(1, t as i64, 0);
+            set(w, 0, problem(p, base(field(0, 0))));
+            w
+        }
+        rules::Step::Ask { path, renamed, rules, value } => {
+            let mut names = map::empty(field(1, 1), 0);
+            for (i, (own, _)) in renamed.iter().flat_map(|s| s.fields.iter().enumerate()) {
+                names = map::put(names, text::make(own), text::make(renamed.unwrap().field_in(data::JSON, i)));
+            }
+            // The constant is this function without its value.
+            let plain = actors::global(*rules);
+            let ask = make(2, head(plain).ty as i64, 0);
+            set(ask, 0, word(plain, 0));
+            set(ask, 1, kept(*value, shapes(head(plain).ty as usize)[0].fields[1].1));
+            let w = make(3, t as i64, 1);
+            set(w, 0, text::make(path));
+            set(w, 1, names);
+            set(w, 2, ask);
+            w
+        }
+    }
 }
 
 fn values_for(v: i64, t: i64) -> Result<database::Given, String> {
@@ -806,11 +836,16 @@ library! {
         w
     }
     "validations_keys" (_, _, _, r, t) { list::make(r as usize, &rules::keys(t as usize).iter().map(|k| text::make(k)).collect::<Vec<_>>()) }
-    "validations_broken" (v, limits, is_json, r, t) {
+    "validations_steps" (v, limits, is_json, r, t) {
         let limit = |key: &str| map::entries(limits).find(|(k, _)| text::str(*k) == key).map(|e| e.1);
         let mut look = rules::Look { limits: &limit, is_json: is_json != 0, found: vec![] };
         look.at(v, t as usize, "");
-        problems(&look.found, r as usize)
+        let of = base(list::item_type(r as usize));
+        list::make(r as usize, &look.found.iter().map(|s| step(s, of)).collect::<Vec<_>>())
+    }
+    "validations_placed" (path, at, names, _, _) {
+        let name = |own: &str| map::entries(names).find(|(k, _)| text::str(*k) == own).map(|e| text::str(e.1));
+        text::make(&rules::placed(text::str(path), text::str(at), name))
     }
     "reflection_find" (place, id, _, r, _) {
         let at = NOTES.lock().unwrap().iter().find(|n| (n.0, n.1) == (place, id)).map(|n| n.2);

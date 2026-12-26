@@ -13,5 +13,5 @@ test "says what is wrong" do
   wrong = results.unwrap_err(config.parse("sites:\n  - {name: a, url: nowhere}"))
   assert.is_true(strings.starts_with(wrong, "sites[0].url"))
   twice = results.unwrap_err(config.parse("sites:\n  - {name: a, url: 'http://a'}\n  - {name: a, url: 'http://b'}"))
-  assert.equal(twice, "there are two sites with the name a")
+  assert.equal(twice, "sites[1].name: is the name of another site too")
 end

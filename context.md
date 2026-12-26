@@ -103,6 +103,7 @@ It uses all cores.
 - [x] `swarm top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
 
 199 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
+- [x] Rules of a program's own for `validations`, and between fields: `impl Rules for SignUp`
 
 ## Next
 
@@ -115,7 +116,6 @@ To choose from:
 - [ ] The HTTP client sends bodies in pieces. Now what is sent has to be in the memory
 - [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
-- [ ] Rules of a program's own for `validations`, and between fields.
 - [ ] `validations`, `reflection`, `args`, `clib`, `sqlite`, `kv`, `jobs` and `crypto` in the simulator of PL Studio, and in the spec
 - [ ] `kv.watch`: changes of keys as messages to an actor
 - [ ] The simulator of PL Studio wants every type and every shape of a project to have a name of its own
@@ -173,6 +173,7 @@ To choose from:
 - **Messages are said with words**: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. `!` and `!?` stay as short forms, and in a chain the address comes from `|>`: `counter |> cast Add(1) |> call Total()`. `on` is only a keyword after a message. One that carries nothing is only its name, also where it is declared: `on Total Int, do: count`.
 - **A server only says `on Total Int`**, and whoever sends the message picks `call` or `cast`. A reply to a cast is dropped, and a call without a reply waits until the message was handled.
 - **`?` right after a message is about its reply**: `log !? Size()?` is `(log !? Size())?`, as with a step of `|>`. A message is never a Result, so nothing else could be meant.
+- **Rules of a program's own are a trait, and not an annotation with a function.** Annotations stay data that is written out. `validations` looks for an `impl Rules` of every type in a value, and all rules are asked each time. What a database knows is no rule: whoever saves finds out, and gives a `Problem` too.
 - **`json.read` only looks at types, and never at rules.** It is the low level, and `validations.json` stands on top of it. The same goes for `yaml.read`.
 - **A moment is an Int**, milliseconds since 1970, and `Date` is only for its parts. Everything is in UTC. All chance comes from the system, so there is no weak one to take by mistake.
 - **Traits are said, not guessed**: a type has one through an `impl`, in the file of the trait or of the type. Their functions are called by the name of the trait, so nobody has to guess where `area` comes from. There is no `module` keyword: a file is a module, which already gives the struct + module of Elixir.

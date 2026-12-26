@@ -155,6 +155,8 @@ end
 fn session_of(request: Request) Option[String], do: http.cookies(request) |> maps.get("session")
 ```
 
+- Rules between fields, like a password that is typed twice, are an
+  [`impl Rules`](data.md#rules-of-your-own).
 - An empty field is `None` in an `Option`, a box is a `Bool`, and a `List` has all fields with its name.
 - A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` unless it says otherwise, so other sites cannot
   send forms in the name of a user. Browsers also take it from `http://localhost`.

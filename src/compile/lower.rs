@@ -77,6 +77,8 @@ struct Lowerer {
     places: HashMap<Place, i64>, // of types, shapes and fields that something looks at
     annotations: HashMap<Ref<check::Annotation>, i64>,
     notes: Vec<(i64, i64, usize)>,
+    rules: Option<Ref<check::Trait>>, // `validations.Rules`
+    rules_at: Vec<(usize, usize)>, // the types with an impl of that, and the constants for it
     first: Vec<Expr>, // gives those constants their values
     actors: HashMap<Ref<check::Actor>, usize>,
     all_actors: Vec<Ref<check::Actor>>,
@@ -98,12 +100,13 @@ fn unused(name: Str) -> Actor {
 pub fn lower(p: check::Program) -> Result<Program, String> {
     let mut l = Lowerer {
         forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], instances: vec![], needed: vec![], stack: vec![], endless: None,
+        gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], instances: vec![], needed: vec![], stack: vec![], endless: None,
     };
     // The runtime makes values of these types by itself. Unit has to be the first.
     let [_, _, address, down, _] = [Head::Unit, Head::Text, Head::Address(None), Head::Down, Head::Decimal].map(|h| l.ty(basic(h)));
     let all: Vec<Ref<check::Actor>> = p.modules.iter().flat_map(|m| m.all_actors.borrow().clone()).collect();
     l.actors = all.iter().enumerate().map(|(i, a)| (*a, i)).collect();
+    l.rules = p.modules.iter().find(|m| m.is_library && m.name == "validations").map(|m| m.traits.borrow()["Rules"]);
     // What stands in the library is only made if somebody uses it.
     l.needed = all.iter().map(|a| !a.module.is_library).collect();
     l.instances = all.iter().map(|_| vec![]).collect();
@@ -192,7 +195,7 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
             let mut made = made.unwrap_or_else(|| unused(a.name));
             made.handlers.extend(l.instances[i].drain(..).map(|n| n.made));
             Actor { keeps: keeps_of(i), ..made }
-        }).collect(), globals: l.global_types, constants: start, notes: l.notes, main, tests, address, down,
+        }).collect(), globals: l.global_types, constants: start, notes: l.notes, rules: l.rules_at, main, tests, address, down,
     })
 }
 
@@ -497,6 +500,36 @@ impl Lowerer {
         }
     }
 
+    /// Finds every type in this one that has an `impl Rules`. The runtime goes through a value and
+    /// gives back functions that list the rules of a part. It makes them from a constant, which is
+    /// such a function without a value in it.
+    fn keep_rules(&mut self, t: Ty, line: u32, seen: &mut Vec<usize>) {
+        let t = t.now();
+        let form = self.full(t);
+        if self.endless.is_some() || seen.contains(&form) { return }
+        seen.push(form);
+        for a in &t.args { self.keep_rules(a, line, seen) }
+        let Some(def) = t.def() else { return };
+        for f in def.shapes.all().iter().flat_map(|s| &s.fields) { self.keep_rules(f.ty.fill(&def.params, &t.args), line, seen) }
+        let Some(of) = self.rules.filter(|r| check::no_impl(t, *r).is_none()) else { return };
+        if self.rules_at.iter().any(|r| r.0 == form) { return }
+        let list = of.funcs()[0];
+        let ask = self.inner("rules", line, &[], list.ret, |l| {
+            let nothing = Expr { op: Op::Int(0), ty: form, line };
+            let ty = l.ty(list.ret);
+            let at = l.instance(list, vec![t]);
+            let c = l.top();
+            c.kinds.push(form);
+            c.taken.push(0);
+            c.captures.push(nothing);
+            Expr { op: Op::Call(at, vec![Expr { op: Op::Var(0, false), ty: form, line }]), ty, line }
+        });
+        let at = self.global_types.len();
+        self.global_types.push(ask.ty);
+        self.rules_at.push((form, at));
+        self.first.push(stmt(0, Op::SetGlobal(at, Box::new(ask))));
+    }
+
     /// The number of a type, or of a shape or a field in it. What is noted there is kept.
     fn place_of(&mut self, t: Ty, shape: Option<usize>, field: Option<usize>) -> i64 {
         let t = self.filled(t);
@@ -788,6 +821,10 @@ impl Lowerer {
                 if matches!(*name, "json_read" | "yaml_read" | "validations_read" | "validations_read_form" | "reflection_build" | "args_fit" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
                     let t = self.filled(e.ty);
                     self.keep_defaults(t.args[0], line, &mut vec![]);
+                }
+                if *name == "validations_steps" {
+                    let t = self.filled(args[0].ty);
+                    self.keep_rules(t, line, &mut vec![]);
                 }
                 // Which type to make is known from the result.
                 let args = if matches!(*name, "reflection_build" | "args_fit") { &args[1..] } else { args };

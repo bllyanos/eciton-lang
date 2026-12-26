@@ -63,7 +63,7 @@ pub struct Compiled {
 
 /// Compiles a program, and gets the runtime ready for it.
 pub fn compile(mut program: Program, dump: bool) -> Compiled {
-    values::set_types(std::mem::take(&mut program.forms));
+    values::set_types(std::mem::take(&mut program.forms), &program.rules);
     let find = |f: fn(&Form) -> bool| values::types().iter().position(|t| f(&t.form)).unwrap();
     text::set_type(find(|f| matches!(f, Form::Text)));
     decimal::set_type(find(|f| matches!(f, Form::Decimal)));

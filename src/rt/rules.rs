@@ -3,7 +3,7 @@
 use crate::rt::data::JSON;
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::word;
-use crate::rt::values::{base, shapes, tag, ty, Form};
+use crate::rt::values::{base, shapes, tag, ty, Form, Shape};
 use crate::rt::{actors::with_room, bytes, list, map, regex::Regex, text};
 use std::cmp::Ordering;
 
@@ -22,6 +22,22 @@ pub enum Limit {
 
 /// What is wrong, and where.
 pub type Problem = (String, String);
+
+/// What the program has to do with a value.
+pub enum Step {
+    Broken(Problem),
+    /// The value has rules of its own: where it is, its shape if fields of that have another name
+    /// here, the constant with the function that lists them, and the value.
+    Ask { path: String, renamed: Option<&'static Shape>, rules: usize, value: i64 },
+}
+
+/// The path to something in a value: its first name can be another one there.
+pub fn placed(path: &str, at: &str, name: impl Fn(&str) -> Option<&'static str>) -> String {
+    let (own, rest) = at.split_at(at.find(['.', '[']).unwrap_or(at.len()));
+    let own = name(own).unwrap_or(own);
+    let dot = if path.is_empty() || own.is_empty() { "" } else { "." };
+    format!("{path}{dot}{own}{rest}")
+}
 
 /// The keys that rules of a type ask for, each one once.
 pub fn keys(t: usize) -> Vec<&'static str> {
@@ -54,12 +70,12 @@ fn keys_in(t: usize, out: &mut Vec<&'static str>, seen: &mut Vec<usize>) {
     }
 }
 
-/// Goes through a value and notes what breaks a rule.
+/// Goes through a value and notes what breaks a rule, and who has rules of their own.
 pub struct Look<'a> {
     pub limits: &'a dyn Fn(&str) -> Option<i64>,
     /// Paths have the names that fields have in JSON.
     pub is_json: bool,
-    pub found: Vec<Problem>,
+    pub found: Vec<Step>,
 }
 
 impl Look<'_> {
@@ -94,6 +110,12 @@ impl Look<'_> {
             }
             _ => {}
         }
+        if let Some(rules) = ty(t).rules {
+            // Only what has shapes has a tag. A number is no pointer to one.
+            let shape = matches!(ty(t).form, Form::Shapes { .. }).then(|| &shapes(t)[tag(w)]);
+            let renamed = shape.filter(|s| self.is_json && s.names[JSON].is_some());
+            self.found.push(Step::Ask { path: path.into(), renamed, rules, value: w });
+        }
     }
 
     fn obey(&mut self, rules: &[Rule], w: i64, t: usize, path: &str) {
@@ -104,7 +126,7 @@ impl Look<'_> {
             return;
         }
         for r in rules {
-            if let Some(message) = self.breaks(r, w, t) { self.found.push((path.into(), message)) }
+            if let Some(message) = self.breaks(r, w, t) { self.found.push(Step::Broken((path.into(), message))) }
         }
     }
 
@@ -177,4 +199,12 @@ fn knows_addresses() {
     for s in ["", "a", "@b.co", "a@", "a@b", "a@b.", "a@.co", "a b@c.co", "a@b@c.co", "a..b@c.co", ".a@b.co", "a@-b.co", "a@b.co\n"] { assert!(!is_email(s), "{s}") }
     for s in ["http://a", "https://a.b:80/c?d#e", "http://u:p@a.b/", "http://[::1]:80/", "http://127.0.0.1"] { assert!(is_url(s), "{s}") }
     for s in ["", "a.b", "ftp://a", "http://", "http:///x", "http://a b", "http://a:99999", "http://a:x", "http://[1]", "https://a..b"] { assert!(!is_url(s), "{s}") }
+}
+
+#[test]
+fn places_problems() {
+    let name = |s: &str| (s == "to").then_some("until");
+    for (path, at, want) in [("", "", ""), ("a", "", "a"), ("", "to", "until"), ("a[1]", "to[2].x", "a[1].until[2].x"), ("a", "from", "a.from"), ("a", "[1]", "a[1]")] {
+        assert_eq!(placed(path, at, name), want, "{path} {at}");
+    }
 }

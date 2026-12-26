@@ -5,7 +5,6 @@ import links.clicks
 import links.links
 import links.links_store
 import log
-import options
 import results
 import validations
 
@@ -53,12 +52,7 @@ end
 
 fn read(request: Request) Result[NewLink, List[Problem]] do
   body = http.body_text(request) |> results.map_err(message -> [validations.Problem(path: "", message:)])?
-  new: NewLink = validations.json(body)?
-  if options.is_none(new.code) or links.is_code(options.unwrap(new.code)) do
-    Ok(new)
-  else
-    Err([validations.Problem(path: "code", message: "can only have small letters, digits and `-`")])
-  end
+  validations.json(body)
 end
 
 # The reason is for us, and not for whoever asked.

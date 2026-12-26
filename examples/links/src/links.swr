@@ -23,6 +23,11 @@ pub struct NewLink do
   code: Option[String]
 end
 
+impl Rules for NewLink do
+  fn of(NewLink(code: Some(code), ..)), do: [At("code", is_code(code), "can only have small letters, digits and `-`, and is not `links`")]
+  fn of(_), do: []
+end
+
 # Without those that look like another one: 0 and o, 1 and l.
 LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"
 ALLOWED = "abcdefghijklmnopqrstuvwxyz0123456789-"

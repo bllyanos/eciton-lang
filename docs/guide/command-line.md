@@ -99,6 +99,7 @@ Ok(Options { names: ["ada", "grace"], times: 2, loud: true })
 
 - A program takes `args.read(Options) |> args.or_exit`, which prints the help or what is wrong and
   ends, with 0 for help and 2 for a mistake. `args.parse` reads any list of words, for tests.
+- Between options there can be rules too, with an [`impl Rules`](data.md#rules-of-your-own).
 - A field needs a value, unless it has a default or is an `Option`, a `List` or a `Bool`. A `Bool` is
   a switch, and `--no-loud` turns it off.
 

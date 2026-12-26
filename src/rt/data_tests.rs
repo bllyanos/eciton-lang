@@ -201,7 +201,7 @@ fn quick_and_slow_agree() {
         shapes("Option", false, vec![shape("Some", &[("", 14)]), shape("None", &[])]),
         Form::Sized { name: "U8".into(), bits: 8, signed: false },
         Form::Map(0, 15), shapes("", false, vec![shape("", &[("", 2), ("", 3)])]), Form::Map(0, 16), Form::Map(2, 1),
-    ]);
+    ], &[]);
     crate::rt::text::set_type(2);
     let texts = [
         r#"{"id": 1, "name": "a\n\u00e9", "price": 2, "tags": ["x", ""], "note": null, "more": [{"id": -7, "name": "", "price": -0.5e2, "tags": [], "more": [], "kind": "Small", "note": "n", "x": {"y": [1]}}], "kind": {"type": "Large", "by": 3}, "any": [1, {"k": 1.5, "k": true}], "size": 200}"#,

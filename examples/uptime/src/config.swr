@@ -21,6 +21,16 @@ struct Config do
   sites: List[Site]
 end
 
+impl Rules for Config do
+  fn of(config), do: lists.enumerate(config.sites) |> lists.map(site -> has_own_name(config.sites, site))
+end
+
+fn has_own_name(all: List[Site], site: (Int, Site)) Rule
+fn has_own_name(all, (i, site)) do
+  is_taken = lists.take(all, i) |> lists.any(other -> other.name == site.name)
+  At("sites[#{i}].name", not is_taken, "is the name of another site too")
+end
+
 pub fn read(path: String) Result[List[Site], String] do
   parse(files.read(path)?) |> results.map_err(problem -> "#{path}: #{problem}")
 end
@@ -28,11 +38,7 @@ end
 pub fn parse(text: String) Result[List[Site], String] do
   config: Config = yaml.read(text)?
   config = validations.check(config) |> results.map_err(describe)?
-  names = lists.map(config.sites, site -> site.name)
-  match names |> lists.filter(name -> lists.length(lists.filter(names, other -> other == name)) > 1) do
-    [] -> Ok(config.sites)
-    [name | _] -> Err("there are two sites with the name #{name}")
-  end
+  Ok(config.sites)
 end
 
 fn describe(problems: List[Problem]) String do

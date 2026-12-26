@@ -1,0 +1,39 @@
+a constant: false
+  name: only has small letters, digits and `_`
+  password: needs at least 6 characters, and has 5
+  passwordAgain: is not the same as the password
+--
+  repeated: is not the same as the password
+--
+fine: SignUp { name: Username("ada"), password: "secret", repeated: "secret" }
+--
+  password: expected a text, got 1
+  passwordAgain: is missing
+--
+  trips[Username("home")].stops[1]: is not on the way
+  trips[Username("home")].stops[2]: is not on the way
+  trips[Username("B")]: only has small letters, digits and `_`
+  trips[Username("B")]: has 1 characters, and needs 2
+  trips[Username("B")]: ends before it starts
+  payment.validUntil: is over
+  pairs[1].first: is odd
+  pairs[1].second: is odd
+  pairs[1]: are twice the same
+  tree.below[0].size: is too small
+  tree.size: is too small
+  names: needs at most 1 item, and has 2
+  names[1]: has 1 characters, and needs 2
+--
+  [0].parts: are 99, and not 100
+--
+  [0]: is odd
+  [2]: are twice the same
+--
+  year: is over
+--
+  [1].number: is not there, as the hall has 20 seats
+--
+Err(Wrong("--high: is less than --low\nnobody needs so many"))
+[Holds(false, "is odd")]
+10000 Some(Problem { path: "[19998]", message: "is odd" })
+--- errors

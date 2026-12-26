@@ -72,6 +72,91 @@ email - is no email address
 - `validations.check` looks at a value that is there already, and `validations.form` reads a form.
 - `json.read` does not look at rules, and neither does making a value.
 
+### Rules of your own
+
+What no annotation can say, a type says with the trait `Rules`: a list of what has to be true, and what
+to say if it is not.
+
+```swarm
+newtype Username = String
+
+impl Rules for Username do
+  fn of(Username(name)), do: [Holds(regex.matches(name, "[a-z0-9_]*"), "only has small letters, digits and `_`")]
+end
+
+struct SignUp do
+  name: Username
+  @validations.Min(Fixed(10))
+  password: String
+  repeated: String
+  from: Int
+  to: Int
+end
+
+impl Rules for SignUp do
+  fn of(form) do
+    [
+      At("repeated", form.password == form.repeated, "is not the same as the password"),
+      At("to", form.from <= form.to, "is before the start"),
+      Holds(form.password != "password12", "is too easy to guess"),
+    ]
+  end
+end
+
+fn main() do
+  text = """{"name": "Ada L", "password": "hello", "repeated": "hallo", "from": 5, "to": 1}"""
+  data: Result[SignUp, List[Problem]] = validations.json(text)
+  match data do
+    Ok(found) -> io.print("welcome", found.name)
+    Err(problems) -> problems |> lists.for_each(p -> io.print(p.path, "-", p.message))
+  end
+end
+```
+
+```output
+name - only has small letters, digits and `_`
+password - needs at least 10 characters, and has 5
+repeated - is not the same as the password
+to - is before the start
+```
+
+- `At(field, is_true, message)` stands at a field, and `Holds(is_true, message)` at the whole value.
+  A field that the type does not have does not compile, if its name is written out.
+- A rule for one field is a rule of its type. So either it gets a `newtype`, and the rule holds wherever
+  that is used, or the struct has it, with `At`.
+- **They are found wherever the type is**: in lists, maps, options and other structs, also by `form`,
+  `check` and `args`. The path is the whole way there, with the names of `@json.Name` in JSON.
+- `At("lines[#{i}]", ...)` leads to a part of a field.
+- **All of them are asked each time**, also if others are broken. So a rule cannot rely on another one: a
+  list that needs an item can still be empty here, and a rule that crashes takes along whoever checks.
+- `Rules.of(value)` gives the rules by themselves, for tests.
+- A date that is not in the past is a rule like any other: `[Holds(day >= today(), "is over")]`.
+
+### Whether a name is taken
+
+What a database knows is no rule of a value. The answer can be another one a moment later, so whoever
+saves the value has to find out anyway, and says it as a problem too:
+
+```swarm
+struct Guest do
+  name: String
+end
+
+fn add(db: Address[Database], new: Guest) Result[Void, List[Problem]] do
+  added = call Run("insert into guests (name) values (?) on conflict (name) do nothing", new.name) on db
+  match added do
+    Ok(1) -> Ok()
+    Ok(_) -> Err([validations.Problem(path: "name", message: "is taken")])
+    Err(_) -> Err([validations.Problem(path: "", message: "nothing could be saved")])
+  end
+end
+
+fn sign_up(db: Address[Database], body: String) Result[Void, List[Problem]] do
+  new: Guest = validations.json(body)?
+  add(db, new)
+end
+```
+
 ## As a tree
 
 Where no type fits, both give the same one, `Json`, so a program looks into them in the same way:

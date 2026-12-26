@@ -15,6 +15,7 @@ pub struct Program {
     pub constants: usize, // the function that gives them their values
     /// What stands at a place of a type, under an annotation, and the constant with that.
     pub notes: Vec<(i64, i64, usize)>,
+    pub rules: Vec<(usize, usize)>, // types with an `impl Rules`, and the constants for that
     pub main: Option<usize>,
     pub tests: Vec<(Str, Str, usize)>, // with their files
     pub address: usize,

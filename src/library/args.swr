@@ -217,8 +217,12 @@ fn finish[A](of: Type[A], parts: List[Part], found: Map[String, Json]) Result[A,
     return Err(Wrong(lists.join(lists.map(missing, p -> "#{label(p)} is missing"), "\n")))
   end
   value = fit(of, lists.reduce(parts, found, fill)) |> results.map_err(e -> Wrong(relabel(e, parts)))
-  validations.check(value?) |> results.map_err(all -> Wrong(lists.join(lists.map(all, p -> relabel("#{p.path}: #{p.message}", parts)), "\n")))
+  validations.check(value?) |> results.map_err(all -> Wrong(lists.join(lists.map(all, p -> said(p, parts)), "\n")))
 end
+
+fn said(problem: Problem, parts: List[Part]) String
+fn said(Problem(path: "", message:), _), do: message
+fn said(Problem(path:, message:), parts), do: relabel("#{path}: #{message}", parts)
 
 # What a switch and a list are if nobody gives them.
 fn fill(found: Map[String, Json], p: Part) Map[String, Json] do

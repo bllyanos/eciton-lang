@@ -65,6 +65,8 @@ pub struct Type {
     pub form: Form,
     /// Whether its values are pointers.
     pub counted: bool,
+    /// The constant with the function for its `impl Rules`, if there is one and something looks.
+    pub rules: Option<usize>,
 }
 
 static mut TYPES: Vec<Type> = Vec::new();
@@ -83,13 +85,16 @@ pub fn base(mut i: usize) -> usize {
     i
 }
 
-pub fn set_types(forms: Vec<Form>) {
+/// Takes the constants of types with rules of their own too.
+pub fn set_types(forms: Vec<Form>, rules: &[(usize, usize)]) {
     let is_counted = |f: &Form| !matches!(f, Form::Unit | Form::Int | Form::Infinity | Form::Float | Form::Bool | Form::Sized { .. });
     let counted: Vec<bool> = (0..forms.len()).map(|mut at| {
         while let Form::New(_, inner, _) = forms[at] { at = inner }
         is_counted(&forms[at])
     }).collect();
-    unsafe { TYPES = forms.into_iter().zip(counted).map(|(form, counted)| Type { form, counted }).collect() }
+    let mut types: Vec<Type> = forms.into_iter().zip(counted).map(|(form, counted)| Type { form, counted, rules: None }).collect();
+    for (t, constant) in rules { types[*t].rules = Some(*constant) }
+    unsafe { TYPES = types }
 }
 
 pub fn shapes(t: usize) -> &'static [Shape] {

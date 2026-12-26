@@ -84,6 +84,27 @@ impl Checker {
         }
     }
 
+    /// Checks that a rule in an `impl Rules` stands at a field that the type has.
+    pub fn rule_fits(&mut self, validations: Ref<Module>, at: &Expr) {
+        let of = validations.traits.borrow()["Rules"];
+        let Some(target) = of.impls.borrow().iter().find(|i| i.funcs.all().contains(&self.b.f)).map(|i| i.target) else { return };
+        let begin = |s: Str| s.find(['.', '[']).map(|end| &s[..end]);
+        let name = match &at.kind {
+            Kind::Text(s) => begin(s).unwrap_or(s),
+            // As in "lines[#{i}]".
+            Kind::Template(parts) => match parts.first().map(|p| &p.kind) { Some(Kind::Text(s)) => begin(s).unwrap_or(""), _ => "" },
+            _ => "",
+        };
+        if name.is_empty() { return }
+        let def = target.def().filter(|d| !d.is_new());
+        let fields: Vec<Str> = def.iter().flat_map(|d| d.shapes.all()).flat_map(|s| &s.fields).map(|f| f.name).collect();
+        if fields.is_empty() {
+            self.report(at.loc, format!("{target} has no fields, so nothing can stand at `{name}`: write `Holds(...)` for all of it"));
+        } else if !fields.contains(&name) {
+            self.report(at.loc, format!("`{name}` is no field of {target}. It has {}", super::traits::listed(fields)));
+        }
+    }
+
     fn annotation(&mut self, n: &syntax::Note) -> Option<Ref<Annotation>> {
         let name = n.name;
         let find = |m: Ref<Module>| m.annotations.borrow().get(name).copied();

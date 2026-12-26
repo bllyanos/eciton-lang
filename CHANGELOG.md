@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-26
+
 ### New
 
 - **Programs on several machines work as one**, like in Erlang: `cluster.join` finds the others on its own, `cast`, `call`

@@ -112,6 +112,7 @@ Always use `--release`, for tests too.
 - **Every call that leaves compiled code needs `leads_to(name)` before it** (`src/compile/code.rs`; `rt()` does that itself). Otherwise `--profile` can crash. While compiled code runs, `Ctx.top` may be out of date and must not be read.
 - **With `--watch`, the parent forks copies**: one compiles, reports what it looked at, and waits until the old one is gone.
 - **The REPL is one module that grows.** Forms, functions, globals and actors keep their numbers, so `set_program`, `set_types` and `c::load` can be called again with more behind the same.
+- **A map inside of a struct in the state of a server is copied at each change**, as two hold it for a moment. `Limiter` has its maps as states of their own: 0.8 µs instead of 145.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
 - The shapes of `Json` in `src/library/json.swr` have numbers in `rt/data.rs`: keep them in the same order.

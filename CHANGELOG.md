@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-26
+
 ### New
 
 - A server can reply later: `on Take Item from caller do` names whoever waits, the server keeps it, and

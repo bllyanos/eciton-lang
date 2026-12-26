@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-26
+
 ### New
 
 - `tcp.open`: a connection that is read by asking, for protocols where one side asks and the other

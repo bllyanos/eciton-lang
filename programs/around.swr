@@ -107,7 +107,7 @@ fn logged_in() Result[Void, String] do
   io.print(gone.value, gone.lifetime, sessions.find(people, with_cookie(second)))
   # Nobody can use what stands in the database.
   third = sessions.start(people, stranger, Person(name: "Bob"))?
-  keys = kv.list(people.store)? |> lists.map(entry -> entry[0])
+  keys = kv.list(people.store)? |> lists.map((key, _) -> key)
   io.print(lists.length(keys), lists.contains(keys, third.value), sessions.find(people, with_cookie(third with (value: keys[0]))))
   other = sessions.start(people, stranger, Person(name: "Cleo"))?
   sessions.finish_all(people, one -> one.name == "Bob")?

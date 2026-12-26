@@ -257,7 +257,12 @@ fn make_body(number: Int, make: fn(Address[Stream]) Result[Void, String]) Result
 end
 
 server RequestStream(number: Int, owner: Address) do
-  state is_open: Bool = watch(owner, self)
+  state is_open: Bool = true
+
+  on Start() do
+    monitor owner
+    self |> actors.cast(Look(), 500)
+  end
 
   on Send(data: Bytes) do
     if is_open do
@@ -285,12 +290,6 @@ server RequestStream(number: Int, owner: Address) do
 
   on Finish(), do: stop
   on Down(_, _), do: stop
-end
-
-fn watch(owner: Address, me: Address[RequestStream]) Bool do
-  monitor owner
-  me |> actors.cast(Look(), 500)
-  true
 end
 
 ## A response with text in it.
@@ -483,7 +482,7 @@ pub fn with_etag(response: Response, request: Request) Response do
   if response.status != 200 or options.is_some(response.make) or options.is_some(response.socket) do
     return response
   end
-  tag = match lists.find(response.headers, header -> strings.lower(header[0]) == "etag") do
+  tag = match lists.find(response.headers, (name, _) -> strings.lower(name) == "etag") do
     Some((_, tag)) -> tag
     None -> tag_of(response.body)
   end
@@ -560,16 +559,17 @@ fn strip(tag), do: tag
 
 fn unchanged(response: Response, tag: String) Response do
   about_body = ["content-type", "content-language", "content-disposition"]
-  headers = lists.filter(response.headers, header -> not lists.contains(about_body, strings.lower(header[0])))
+  headers = lists.filter(response.headers, (name, _) -> not lists.contains(about_body, strings.lower(name)))
   # The answer with a body says so too, if it can be packed.
   Response(status: 304, headers: with_header(headers, "etag", tag) |> lists.append(("vary", "accept-encoding")))
 end
 
 fn with_header(headers: List[(String, String)], name: String, value: String) List[(String, String)] do
-  lists.filter(headers, header -> strings.lower(header[0]) != name) |> lists.append((name, value))
+  lists.filter(headers, (other, _) -> strings.lower(other) != name) |> lists.append((name, value))
 end
 
-fn kind_of(name: String) String do
+## What kind of file a name stands for, by its ending: `text/css; charset=utf-8` for `style.css`.
+pub fn kind_of(name: String) String do
   ending = strings.split(name, ".") |> lists.last |> options.unwrap_or("") |> strings.lower
   match ending do
     "avif" -> "image/avif"
@@ -633,7 +633,8 @@ pub struct Cookie do
   is_readable: Bool = false
 end
 
-extern fn decode(text: String) String
+## Text from an address as it was before `http.encode`.
+pub extern fn decode(text: String) String
 
 ## Text as it can stand in any part of an address: `"/search?q=" + http.encode(words)`.
 pub extern fn encode(text: String) String
@@ -841,7 +842,7 @@ fn is_ours(request: Request, trusted: List[String]) Bool do
     (_, Some(origin)) when lists.contains(trusted, origin) -> true
     (Some(site), _) -> site == "same-origin" or site == "none"
     # An older browser. The name of the host has to do.
-    (None, Some(origin)) -> lists.last(strings.split(origin, "://")) == header("host")
+    (None, Some(origin)) -> options.map(strings.split_once(origin, "://"), (_, host) -> host) == header("host")
     (None, None) -> true
   end
 end

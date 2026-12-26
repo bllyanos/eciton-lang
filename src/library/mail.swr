@@ -1,0 +1,386 @@
+# Sends mail through a mail server, as every provider has one.
+#
+# ```swarm
+# #| import html
+# #| import mail
+# #| import results
+# fn welcome(name: String, email: String) Mail do
+#   mail.Mail(
+#     from: "Tea shop <shop@example.com>",
+#     to: ["#{name} <#{email}>"],
+#     subject: "Welcome, #{name}",
+#     text: "Hello #{name}, good to have you here.",
+#     html: Some(html"<p>Hello <b>#{name}</b>, good to have you here.</p>"),
+#   )
+# end
+#
+# fn main() do
+#   through = results.unwrap(mail.from_url("smtp://shop:secret@mail.example.com"))
+# #|   if false do
+#   match mail.send(welcome("Ada", "ada@example.com"), through) do
+#     Ok(_) -> io.print("sent")
+#     Err(problem) -> io.print(problem)
+#   end
+# #|   end
+# end
+# ```
+#
+# - Nothing goes out without TLS, and the server has to prove who it is. Only a server on the same computer may
+#   go without.
+# - A line break in a name or a subject becomes a space, so nobody can add lines of their own to a mail.
+# - It takes a moment and can fail, so mails for people are a job for the module `jobs`.
+
+import bytes
+import crypto
+import http
+import lists
+import options
+import regex
+import results
+import strings
+import tcp
+import time
+
+## A mail. An address is `ada@example.com`, or `Ada Lovelace <ada@example.com>` with any name. Nobody sees who is
+## in `bcc`. With `text` and `html`, whoever reads it sees the one that their program can show.
+pub struct Mail do
+  from: String
+  to: List[String]
+  subject: String
+  text: String = ""
+  html: Option[Html] = None
+  attachments: List[Attachment] = []
+  cc: List[String] = []
+  bcc: List[String] = []
+  reply_to: List[String] = []
+  headers: List[(String, String)] = []
+end
+
+## A file in a mail. Without a `kind`, like `application/pdf`, its name says what it is.
+pub struct Attachment do
+  name: String
+  data: Bytes
+  kind: Option[String] = None
+end
+
+## Where mails go. `mail.from_url` makes one. It has `timeout` milliseconds for each answer, and
+## `certificates` is a file with those to trust instead of those that everybody trusts.
+pub struct MailServer do
+  host: String
+  port: Int = 587
+  user: String = ""
+  password: String = ""
+  security: Security = StartTls
+  certificates: Option[String] = None
+  timeout: Int = 60_000
+end
+
+## `StartTls` begins without TLS and goes on with it before anything is said, mostly at port 587. `Tls` has it from
+## the start, at port 465. With `Unprotected` everybody on the way can read the mails and the password.
+pub type Security = StartTls | Tls | Unprotected
+
+## Why a mail was not sent. After `Refused` it will not be better the next time, for example because there is no such
+## address. After `NotNow` it can work later.
+pub type Unsent = Refused(reason: String) | NotNow(reason: String)
+
+# What the server says: a number, and the lines behind it.
+struct Reply do
+  code: Int
+  lines: List[String]
+end
+
+## A mail server from an address: `smtp://user:password@mail.example.com:587`, or with `smtps://` for TLS from the
+## start. Special characters in the password are written like in every address, as `http.encode` does it. With
+## `smtp://localhost` there is no TLS, as for a server that only shows mails while you work on a program.
+pub fn from_url(url: String) Result[MailServer, String] do
+  shape = r"^(smtps?)://(?:([^:@/]*)(?::([^@/]*))?@)?(\[[0-9a-fA-F:.]+\]|[^:@/\[\]\s]+)(?::(\d{1,5}))?/?$"
+  # The reason has no password in it.
+  found = regex.find(url, shape) |> options.ok_or("the address of a mail server looks like `smtp://user:password@mail.example.com:587`")?
+  part = n -> lists.get(found.groups, n) |> options.unwrap_or(None) |> options.unwrap_or("")
+  host = part(3) |> strings.replace("[", "") |> strings.replace("]", "")
+  is_tls = part(0) == "smtps"
+  security = match lists.contains(["localhost", "127.0.0.1", "::1"], host) do
+    _ when is_tls -> Tls
+    true -> Unprotected
+    false -> StartTls
+  end
+  port = strings.parse_int(part(4)) |> options.unwrap_or(if is_tls do 465 else 587 end)
+  Ok(MailServer(host:, port:, user: http.decode(part(1)), password: http.decode(part(2)), security:))
+end
+
+## Sends a mail. When it is `Ok`, the server has it and takes care of the rest. If it refuses one of the addresses,
+## nobody gets the mail.
+pub fn send(mail: Mail, through: MailServer) Result[Void, Unsent] do
+  data = to_bytes(mail) |> refused?
+  from = email_of(mail.from) |> refused?
+  to = mail.to + mail.cc + mail.bcc |> lists.map(email_of) |> results.all |> refused?
+  if to == [] do
+    return Err(Refused("this mail is for nobody: `to`, `cc` and `bcc` are empty"))
+  end
+  connection = tcp.open(through.host, through.port) |> not_now?
+  defer cast Close on connection
+  offers = begin(connection, through)?
+  if size_limit(offers) > 0 and bytes.length(data) > size_limit(offers) do
+    return Err(Refused("this mail has #{bytes.length(data)} bytes, and #{through.host} takes #{size_limit(offers)}"))
+  end
+  log_in(connection, through, offers)?
+  ask(connection, through, "MAIL FROM:<#{from}>", 250)?
+  for one in to do
+    ask(connection, through, "RCPT TO:<#{one}>", 250)?
+  end
+  ask(connection, through, "DATA", 354)?
+  write(connection, through, data)?
+  ask(connection, through, "\r\n.", 250)?
+  # It has the mail, so whatever happens to the goodbye does not matter.
+  _ = write(connection, through, b"QUIT\r\n")
+  Ok()
+end
+
+fn refused[A](result: Result[A, String]) Result[A, Unsent], do: results.map_err(result, reason -> Refused(reason))
+fn not_now[A](result: Result[A, String]) Result[A, Unsent], do: results.map_err(result, reason -> NotNow(reason))
+
+# Up to where both sides know each other, with what the server can do.
+fn begin(connection: Address[OpenConnection], through: MailServer) Result[List[String], Unsent] do
+  if through.security == Tls do
+    secure(connection, through)?
+  end
+  hear(connection, through, "", 220)?
+  offers = greet(connection, through)?
+  if through.security != StartTls do
+    return Ok(offers)
+  end
+  if not lists.contains(offers, "STARTTLS") do
+    # Somebody in between could have taken it out, so there is no way around it.
+    return Err(NotNow("#{through.host} does not offer TLS, and without it nothing is sent"))
+  end
+  ask(connection, through, "STARTTLS", 220)?
+  secure(connection, through)?
+  # What it said before could be from anybody.
+  greet(connection, through)
+end
+
+fn secure(connection: Address[OpenConnection], through: MailServer) Result[Void, Unsent] do
+  match through.certificates do
+    Some(file) -> call Secure(through.host, file) on connection within through.timeout
+    None -> call Secure(through.host) on connection within through.timeout
+  end |> not_now
+end
+
+fn greet(connection: Address[OpenConnection], through: MailServer) Result[List[String], Unsent] do
+  answer = ask(connection, through, "EHLO localhost", 250)?
+  Ok(lists.map(answer.lines, line -> strings.upper(strings.trim(line))))
+end
+
+fn size_limit(offers: List[String]) Int do
+  lists.find(offers, line -> strings.starts_with(line, "SIZE ")) |> options.unwrap_or("") |> strings.replace("SIZE ", "") |> strings.parse_int |> options.unwrap_or(0)
+end
+
+fn log_in(connection: Address[OpenConnection], through: MailServer, offers: List[String]) Result[Void, Unsent] do
+  if through.user == "" do
+    return Ok()
+  end
+  ways = lists.find(offers, line -> strings.starts_with(line, "AUTH ")) |> options.unwrap_or("") |> strings.split(" ")
+  base64 = text -> bytes.to_base64(strings.bytes(text))
+  # Its answers say nothing about the password.
+  if lists.contains(ways, "PLAIN") do
+    ask(connection, through, "AUTH PLAIN #{base64("\0#{through.user}\0#{through.password}")}", 235)?
+  elsif lists.contains(ways, "LOGIN") do
+    ask(connection, through, "AUTH LOGIN", 334)?
+    ask(connection, through, base64(through.user), 334)?
+    ask(connection, through, base64(through.password), 235)?
+  else
+    return Err(NotNow("#{through.host} offers no way to log in that swarm knows: PLAIN or LOGIN"))
+  end
+  Ok()
+end
+
+fn ask(connection: Address[OpenConnection], through: MailServer, line: String, wanted: Int) Result[Reply, Unsent] do
+  write(connection, through, strings.bytes(line + "\r\n"))?
+  hear(connection, through, strings.trim(line), wanted)
+end
+
+fn write(connection: Address[OpenConnection], through: MailServer, data: Bytes) Result[Void, Unsent] do
+  # In pieces, so the time is for each of them.
+  if bytes.length(data) > PIECE do
+    call Write(bytes.slice(data, 0, PIECE)) on connection within through.timeout |> not_now?
+    write(connection, through, bytes.slice(data, PIECE, bytes.length(data)))
+  else
+    call Write(data) on connection within through.timeout |> not_now
+  end
+end
+
+PIECE = 65_536
+
+fn hear(connection: Address[OpenConnection], through: MailServer, line: String, wanted: Int) Result[Reply, Unsent] do
+  answer = read(connection, through, b"")?
+  if answer.code == wanted or wanted == 250 and answer.code == 251 do
+    return Ok(answer)
+  end
+  # Not all of the line, as it can be a secret.
+  about = strings.split(line, " ")[0]
+  what = match about do
+    "MAIL" -> "the sender"
+    "RCPT" -> regex.replace(line, r"^RCPT TO:<|>\s*$", "")
+    "DATA" -> "the mail"
+    "." -> "the mail"
+    "" -> "the connection"
+    "EHLO" -> "the greeting"
+    "STARTTLS" -> "TLS"
+    _ -> "the log in"
+  end
+  reason = "#{through.host} refused #{what}: #{answer.code} #{lists.join(answer.lines, " ")}"
+  # Without a log in, or with a wrong one, the mail is not the reason.
+  is_about_mail = lists.contains(["MAIL", "RCPT", "DATA", "."], about) and answer.code != 530
+  Err(if is_about_mail and answer.code >= 500 do Refused(reason) else NotNow(reason) end)
+end
+
+# A reply is over with the first line that has no `-` behind its number.
+fn read(connection: Address[OpenConnection], through: MailServer, before: Bytes) Result[Reply, Unsent] do
+  if bytes.length(before) > PIECE do
+    return Err(NotNow("#{through.host} says too much"))
+  end
+  data = match call Read(through.timeout) on connection within time.infinity |> not_now? do
+    Some(more) -> before + more
+    None -> return Err(NotNow("#{through.host} closed the connection"))
+  end
+  text = strings.from_bytes(data) |> results.unwrap_or("")
+  lines = strings.split(text, "\n") |> lists.map(strings.trim_end)
+  whole = lists.take(lines, lists.length(lines) - 1)
+  match lists.find(whole, line -> not regex.contains(line, r"^\d{3}-")) do
+    None -> read(connection, through, data)
+    Some(last) when last == options.unwrap(lists.last(whole)) and lists.last(lines) == Some("") and regex.contains(last, r"^\d{3}( |$)") -> do
+      code = regex.find(last, r"^\d{3}") |> options.unwrap
+      said = lists.map(whole, line -> regex.replace(line, r"^\d{3}[- ]?", ""))
+      Ok(Reply(code: options.unwrap(strings.parse_int(code.text)), lines: said))
+    end
+    # Whoever says more than it was asked could be somebody in between, before TLS begins.
+    Some(_) -> Err(NotNow("#{through.host} does not talk like a mail server"))
+  end
+end
+
+## A mail as it goes to the server, or into a file that ends with `.eml`. Whoever is in `bcc` is not in there.
+pub fn to_bytes(mail: Mail) Result[Bytes, String] do
+  from = email_of(mail.from)?
+  people = [("From", [mail.from]), ("To", mail.to), ("Cc", mail.cc), ("Reply-To", mail.reply_to)]
+    |> lists.filter((_, all) -> all != [])
+    |> lists.map((name, all) -> addressed(name, all))
+    |> results.all?
+  lists.map(mail.bcc, email_of) |> results.all?
+  more = lists.map(mail.headers, (name, value) -> header(name, value)) |> results.all?
+  files = lists.map(mail.attachments, attached) |> results.all?
+  domain = strings.split(from, "@") |> lists.last |> options.unwrap
+  head = people + [
+    "Subject: #{encoded(mail.subject)}",
+    "Date: #{written(time.now())}",
+    "Message-ID: <#{crypto.token()}@#{domain}>",
+    "MIME-Version: 1.0",
+  ] + more
+  body = match mail.html do
+    None -> text_part("plain", mail.text)
+    Some(page) when mail.text == "" -> text_part("html", page.value)
+    Some(page) -> several("alternative", [text_part("plain", mail.text), text_part("html", page.value)])
+  end
+  all = if files == [] do body else several("mixed", [body] + files) end
+  Ok(strings.bytes(lists.join(head + [all], "\r\n")))
+end
+
+fn text_part(kind: String, text: String) String do
+  # Everything is base64, so no line is too long, and none can be mistaken for the end of the mail.
+  "Content-Type: text/#{kind}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n#{in_lines(strings.bytes(text))}"
+end
+
+fn several(kind: String, parts: List[String]) String do
+  # The `=` is in no base64 but at its end.
+  edge = "=_#{crypto.token()}"
+  inside = lists.map(parts, part -> "--#{edge}\r\n#{part}\r\n") |> lists.join("")
+  "Content-Type: multipart/#{kind}; boundary=\"#{edge}\"\r\n\r\n#{inside}--#{edge}--"
+end
+
+fn attached(file: Attachment) Result[String, String] do
+  kind = options.unwrap_or(file.kind, strings.split(http.kind_of(file.name), ";")[0])
+  if not regex.matches(kind, r"[\w.+-]+/[\w.+-]+") do
+    return Err("`#{clean(kind)}` is no kind of a file, like `application/pdf`")
+  end
+  name = clean(file.name)
+  # Old programs only know the first one.
+  plain = regex.replace(name, r"[^ !\x23-\x5b\x5d-\x7e]", "_")
+  names = "filename=\"#{plain}\"" + if plain == name do "" else ";\r\n filename*=UTF-8''#{http.encode(name)}" end
+  Ok("Content-Type: #{kind}\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment;\r\n #{names}\r\n\r\n#{in_lines(file.data)}")
+end
+
+fn in_lines(data: Bytes) String do
+  lists.map(1..(bytes.length(data) + 56) / 57, i -> bytes.to_base64(bytes.slice(data, (i - 1) * 57, i * 57))) |> lists.join("\r\n")
+end
+
+OWN = ["from", "to", "cc", "bcc", "reply-to", "subject", "date", "message-id", "mime-version"]
+
+fn header(name: String, value: String) Result[String, String] do
+  if not regex.matches(name, "[A-Za-z][A-Za-z0-9-]{0,70}") do
+    return Err("`#{clean(name)}` is no name of a header")
+  end
+  if lists.contains(OWN, strings.lower(name)) or strings.starts_with(strings.lower(name), "content-") do
+    return Err("the header `#{name}` is made from the fields of a `Mail`")
+  end
+  value = clean(value)
+  if strings.length(value) > 900 do
+    return Err("the header `#{name}` is too long for a mail")
+  end
+  # Some of them have addresses in them, which nothing may cut.
+  Ok("#{name}: #{if is_plain(value) do value else encoded(value) end}")
+end
+
+fn addressed(name: String, all: List[String]) Result[String, String] do
+  Ok("#{name}: #{lists.map(all, address) |> results.all? |> lists.join(",\r\n ")}")
+end
+
+fn address(text: String) Result[String, String] do
+  email = email_of(text)?
+  name = regex.replace(text, r"<[^<>]*>\s*$", "") |> clean |> strings.trim
+  if name == "" or name == email do
+    Ok("<#{email}>")
+  elsif is_plain(name) and strings.length(name) < 60 do
+    Ok("\"#{name |> strings.replace("\\", "\\\\") |> strings.replace("\"", "\\\"")}\" <#{email}>")
+  else
+    Ok("#{encoded(name)}\r\n <#{email}>")
+  end
+end
+
+# What stands in the last `<...>`, or all of it.
+fn email_of(text: String) Result[String, String] do
+  email = match regex.find(text, r"<([^<>]*)>\s*$") do
+    Some(found) -> found.groups[0] |> options.unwrap_or("")
+    None -> strings.trim(text)
+  end
+  if regex.matches(email, r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*") and strings.length(email) <= 254 do
+    Ok(email)
+  else
+    Err("`#{clean(text)}` is no address for a mail, like `ada@example.com` or `Ada <ada@example.com>`")
+  end
+end
+
+fn clean(text: String) String, do: regex.replace(text, r"[\x00-\x1f\x7f]+", " ")
+fn is_plain(text: String) Bool, do: regex.matches(text, r"[ -~]*") and not strings.contains(text, "=?")
+
+# Text for a header, where only letters of English can stand. The others go in pieces that are short enough.
+fn encoded(text: String) String do
+  text = clean(text)
+  if is_plain(text) and strings.length(text) < 70 do
+    return text
+  end
+  # Eleven characters have at most 44 bytes, and a word may have 45.
+  strings.chars(text)
+    |> lists.chunk(11)
+    |> lists.map(some -> "=?UTF-8?B?#{bytes.to_base64(strings.bytes(lists.join(some, "")))}?=")
+    |> lists.join("\r\n ")
+end
+
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+fn two(n: Int) String, do: strings.pad_start("#{n}", 2, "0")
+
+fn written(moment: Int) String do
+  date = time.date(moment)
+  clock = lists.map([date.hour, date.minute, date.second], two) |> lists.join(":")
+  "#{DAYS[time.weekday(moment) - 1]}, #{two(date.day)} #{MONTHS[date.month - 1]} #{date.year} #{clock} +0000"
+end

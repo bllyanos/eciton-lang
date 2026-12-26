@@ -96,6 +96,7 @@ programs! {
     parts "programs/parts.swr" 0
     around "programs/around.swr" 1
     pages "programs/pages.swr" 0
+    mail "programs/mail.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0
@@ -1213,6 +1214,85 @@ no secure connection to localhost: cannot read the certificates in none.pem: I/O
 no secure connection to localhost: the other side did not wait for it, or is gone
 "#;
     assert_eq!(ran.out, wanted, "{}", ran.err);
+}
+
+/// Mails over TLS, which a server has from the start or goes on with.
+#[test]
+fn sends_mail_over_tls() {
+    use std::io::{Read, Write};
+    use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
+    fn talk(stream: &mut dyn ReadWrite, offers: &str) -> Vec<String> {
+        let mut heard = vec![];
+        let (mut line, mut byte, mut is_mail) = (vec![], [0], false);
+        while let Ok(1) = stream.read(&mut byte) {
+            line.push(byte[0]);
+            if !line.ends_with(b"\r\n") { continue }
+            let text = String::from_utf8(std::mem::take(&mut line)).unwrap().trim().to_string();
+            let answer = match text.split(' ').next().unwrap() {
+                "." => { is_mail = false; "250 kept" }
+                _ if is_mail => continue,
+                "EHLO" => offers,
+                "AUTH" => "235 welcome",
+                "DATA" => { is_mail = true; "354 go on" }
+                "STARTTLS" => "220 go on",
+                _ => "250 fine",
+            };
+            heard.push(text.clone());
+            if stream.write_all(format!("{answer}\r\n").as_bytes()).is_err() || text == "STARTTLS" || text == "QUIT" { break }
+        }
+        heard
+    }
+    trait ReadWrite: Read + Write {}
+    impl<T: Read + Write> ReadWrite for T {}
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
+    #[allow(deprecated)]
+    let config = std::sync::Arc::new(rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+        .with_single_cert(vec![CertificateDer::from_pem_file(format!("{folder}/server.pem")).unwrap()], PrivateKeyDer::from_pem_file(format!("{folder}/server.key")).unwrap()).unwrap());
+    let (tell, hear) = std::sync::mpsc::channel();
+    let ports = [false, true].map(|is_tls| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (config, tell) = (config.clone(), tell.clone());
+        std::thread::spawn(move || for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut heard = vec![];
+            if !is_tls {
+                stream.write_all(b"220 hello\r\n").unwrap();
+                heard = talk(&mut stream, "250-me\r\n250 STARTTLS");
+            }
+            let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config.clone()).unwrap(), stream);
+            if is_tls && tls.write_all(b"220 hello\r\n").is_err() { heard.push("no TLS".into()) }
+            heard.push("--".into());
+            heard.extend(talk(&mut tls, "250-me\r\n250 AUTH PLAIN"));
+            tell.send(heard).unwrap();
+        });
+        port
+    });
+    let code = r#"
+import io
+import mail
+import results
+
+fn main() do
+  letter = mail.Mail(from: "a@example.com", to: ["b@example.com"], subject: "Tea")
+  for (url, file) in [("smtp://a:b@localhost:FIRST", "ca"), ("smtps://a:b@localhost:SECOND", "ca"), ("smtp://a:b@localhost:FIRST", "other"), ("smtps://a:b@localhost:SECOND", "other")] do
+    place = results.unwrap(mail.from_url(url))
+    # At home it would go without.
+    security = if place.security == mail.Tls do mail.Tls else mail.StartTls end
+    io.print(mail.send(letter, place with (security:, certificates: Some("FOLDER/#{file}.pem"))))
+  end
+end
+"#;
+    let ran = run_code("mail_tls", &code.replace("FIRST", &ports[0].to_string()).replace("SECOND", &ports[1].to_string()).replace("FOLDER", folder));
+    let no = "Err(NotNow(\"no secure connection to localhost: invalid peer certificate: unknownissuer\"))";
+    assert_eq!(ran.out, format!("Ok()\nOk()\n{no}\n{no}\n"), "{}", ran.err);
+    let inside = ["--", "EHLO localhost", "AUTH PLAIN AGEAYg==", "MAIL FROM:<a@example.com>", "RCPT TO:<b@example.com>", "DATA", ".", "QUIT"];
+    let next = || hear.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+    assert_eq!(next(), [&["EHLO localhost", "STARTTLS"][..], &inside].concat());
+    assert_eq!(next(), inside);
+    // Nothing is said to somebody who is not the one.
+    assert_eq!(next(), ["EHLO localhost", "STARTTLS", "--"]);
+    assert_eq!(next().last().unwrap(), "--");
 }
 
 /// A server with TLS in front of the one in `programs/websocket.swr`.

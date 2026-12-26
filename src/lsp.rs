@@ -631,10 +631,11 @@ fn words() -> impl Iterator<Item = Value> {
 /// The project that a file belongs to, with this file as its start.
 pub fn project(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     let (root, file) = crate::home_of(path);
-    let open = open.iter().filter_map(|(p, text)| Some((p.strip_prefix(root).ok()?.to_str()?.to_string(), text.clone()))).collect();
     let is_test = file.starts_with("tests/");
     let (main, tests) = if is_test { (None, vec![file]) } else { (Some(file), vec![]) };
-    Project { name: crate::name_of(root), root: root.into(), main, tests, open, is_part: true, also: vec![], calls_c: crate::packages::may_call_c(root) }
+    let mut p = Project { name: crate::name_of(root), root: root.into(), main, tests, is_part: true, calls_c: crate::packages::may_call_c(root), ..Project::default() };
+    p.open = open.iter().flat_map(|(path, text)| p.names_of(path).into_iter().map(|name| (name, text.clone()))).collect();
+    p
 }
 
 fn kind_of(thing: &Thing) -> u32 {
@@ -704,8 +705,8 @@ fn source_of(thing: &Thing, used_in: Ref<Module>, project: &str) -> Option<Strin
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     let p = project(path, open);
     let Look { errors, warnings, modules, marks, .. } = check::look(&p);
-    let uri = |file: &str| uri_of(&p.root.join(file));
-    let text = |file: &str| p.open.get(file).cloned().unwrap_or_else(|| std::fs::read_to_string(p.root.join(file)).unwrap_or_default());
+    let uri = |file: &str| uri_of(&p.place(file));
+    let text = |file: &str| p.open.get(file).cloned().unwrap_or_else(|| std::fs::read_to_string(p.place(file)).unwrap_or_default());
     let problems: Vec<Value> = errors.iter().map(|e| (e, 1)).chain(warnings.iter().map(|w| (w, 2))).map(|(p, severity)| {
         let range = word_range(&text(p.file), p.error.loc);
         json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "swarm", "message": p.error.message } })

@@ -28,9 +28,9 @@ pub use body::UNUSED;
 use body::Body;
 use module::Loader;
 use marks::is_here;
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 
 /// Says where the files of a program are.
 #[derive(Default)]
@@ -43,6 +43,39 @@ pub struct Project {
     pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
     pub is_part: bool, // main need not have a function `main`
     pub calls_c: Option<Vec<String>>, // the packages that may, if anybody asks
+    pub folders: OnceCell<BTreeMap<String, PathBuf>>, // see `places`
+}
+
+impl Project {
+    /// The folders that stand for something in `packages/`. Everything here keeps calling their files
+    /// `packages/<name>/...`, so only what opens a file or shows its name has to know.
+    fn places(&self) -> &BTreeMap<String, PathBuf> {
+        self.folders.get_or_init(|| crate::packages::places(&self.root))
+    }
+
+    /// Where a file is that is called like this from the root.
+    pub fn place(&self, file: &str) -> PathBuf {
+        for (at, dir) in self.places() {
+            let Some(rest) = file.strip_prefix(at.as_str()) else { continue };
+            // What a folder needs in another version than the project stands in the project.
+            if rest.is_empty() { return dir.clone() }
+            if let Some(rest) = rest.strip_prefix('/') && rest != "packages" && !rest.starts_with("packages/") { return dir.join(rest) }
+        }
+        self.root.join(file)
+    }
+
+    /// Everything that a file is called here.
+    pub fn names_of(&self, path: &Path) -> Vec<String> {
+        let own = path.strip_prefix(&self.root).ok().and_then(Path::to_str).map(str::to_string);
+        let inside = self.places().iter().filter_map(|(at, dir)| Some(format!("{at}/{}", path.strip_prefix(dir).ok()?.to_str()?)));
+        own.into_iter().chain(inside.filter(|name| self.place(name) == path)).collect()
+    }
+
+    /// How a mistake calls a file: the way to it from the root.
+    pub fn shown(&self, file: &str) -> String {
+        let path = self.place(file);
+        if path == self.root.join(file) { file.into() } else { crate::packages::relative(&self.root, &path) }
+    }
 }
 
 /// What an editor wants to know about a program, mistakes or not.
@@ -65,6 +98,7 @@ pub struct Program {
     pub constants: Vec<Constant>, // in the order they are worked out
     pub registries: Vec<Ref<Registry>>,
     pub warnings: Vec<Problem>,
+    pub shown: HashMap<Str, String>, // files with another name for people
 }
 
 const MOST_ERRORS: usize = 20;
@@ -114,7 +148,8 @@ pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
         c.errors.truncate(MOST_ERRORS);
         return Err(c.errors);
     }
-    Ok(Program { modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings })
+    let shown = c.modules.iter().filter(|m| m.file.starts_with("packages/")).map(|m| (m.file, project.shown(m.file))).collect();
+    Ok(Program { shown, modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings })
 }
 
 /// Reads and checks a program for an editor.

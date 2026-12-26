@@ -541,6 +541,105 @@ fn takes_packages_from_git() {
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
+/// A package can be a folder that somebody works on, for everybody or only here.
+#[test]
+fn takes_packages_from_folders() {
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-folders", std::process::id())) };
+    let says = |text: &str| format!("pub fn say() String, do: \"{text}\"\n");
+    let package = |name: &str, needs: &str, code: &str| {
+        y.put(&format!("{name}/swarm.toml"), &format!("[package]\nname = \"{name}\"\n\n[dependencies]\n{needs}"));
+        y.put(&format!("{name}/src/{name}.swr"), code);
+    };
+    for v in ["1.0.0", "2.0.0"] { y.release("loud", v, &[], &says(&format!("loud {v}"))) }
+    y.release("greet", "0.3.0", &[("loud", "1.0.0")], "import loud\n\npub fn say() String, do: \"greet with \" + loud.say()\n");
+    package("app", "", "");
+    y.put("app/src/main.swr", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
+    let at = |name: &str| format!("file://{}/{name}", y.root.display());
+
+    // With everything from Git, and then with one folder in place of what two of them need.
+    assert_eq!(y.swarm(&["add", &at("greet")]).code, 0);
+    assert_eq!(y.swarm(&["add", &at("loud")]).code, 0);
+    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
+    let committed = (y.read("app/swarm.toml"), y.read("app/swarm.lock"));
+    y.put("work/loud/swarm.toml", "[package]\nname = \"loud\"\n");
+    y.put("work/loud/src/loud.swr", &says("my loud"));
+    assert!(y.swarm(&["add", "--local", "../work"]).err.contains("../work has no swarm.toml"));
+    assert!(y.swarm(&["add", "../work/loud"]).err.contains("`loud` is in swarm.toml already"));
+    let ran = y.swarm(&["add", "--local", "../work/loud"]);
+    assert_eq!((ran.code, ran.err.contains("write it into .gitignore")), (0, true), "{}", ran.err);
+    assert_eq!(y.swarm(&["run"]).out, "greet with my loud and my loud\n");
+    assert!(!y.root.join("app/packages/loud").exists() && !y.root.join("app/packages/greet/packages").exists());
+    // A change there counts at once, and a mistake is shown where it is.
+    y.put("work/loud/src/loud.swr", &says("louder"));
+    assert_eq!(y.swarm(&["run"]).out, "greet with louder and louder\n");
+    y.put("work/loud/src/loud.swr", "pub fn say() String, do: 1\n");
+    let ran = y.swarm(&["run"]);
+    assert!(ran.code == 1 && ran.err.contains("../work/loud/src/loud.swr:1:"), "{}", ran.err);
+    y.put("work/loud/src/loud.swr", "pub fn say() String, do: panic(\"too loud\")\n");
+    let ran = y.swarm(&["run"]);
+    assert!(ran.err.contains("too loud") && ran.err.contains("../work/loud/src/loud.swr:1"), "{}", ran.err);
+
+    // It can need more than the project does, also another version of what is there, and nothing of
+    // that gets into what is committed.
+    y.release("extra", "1.0.0", &[], &says("extra"));
+    y.release("greet", "0.4.0", &[], &says("greet 0.4"));
+    y.put("work/loud/swarm.toml", &format!("[package]\nname = \"loud\"\n\n[dependencies]\n{}{}", y.need("extra", "1.0.0"), y.need("greet", "0.4.0")));
+    y.put("work/loud/src/loud.swr", "import extra\nimport greet\n\npub fn say() String, do: \"loud with \" + extra.say() + \", \" + greet.say()\n");
+    let ran = y.swarm(&["run"]);
+    assert_eq!(ran.out, "greet with loud with extra, greet 0.4 and loud with extra, greet 0.4\n", "{}", ran.err);
+    assert!(y.root.join("app/packages/loud/packages/greet").is_dir());
+    assert_eq!(y.swarm(&["run"]).err, "");
+    let ran = y.swarm(&["fetch"]);
+    assert_eq!((ran.code, ran.out.contains("loud is the folder ../work/loud")), (0, true), "{} {}", ran.out, ran.err);
+    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), committed);
+    // `add` writes what others get, as if the folder was not there.
+    y.release("more", "1.0.0", &[], &says("more"));
+    assert_eq!(y.swarm(&["add", &at("more")]).code, 0);
+    let lock = y.read("app/swarm.lock");
+    assert!(lock.contains("more 1.0.0 ") && lock.contains("loud 2.0.0 ") && !lock.contains("extra") && !lock.contains("greet 0.4"), "{lock}");
+    assert_eq!(y.swarm(&["remove", "more"]).code, 0);
+
+    // A built program has it inside, and says so.
+    let ran = y.swarm(&["build", ".", "../program"]);
+    assert!(ran.code == 0 && ran.err.contains("`loud` in there is the folder ../work/loud"), "{}", ran.err);
+    std::fs::rename(y.root.join("work"), y.root.join("away")).unwrap();
+    let out = Command::new(y.root.join("program")).output().unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "greet with loud with extra, greet 0.4 and loud with extra, greet 0.4\n");
+    let ran = y.swarm(&["run"]);
+    assert!(ran.err.contains("there is no folder ../work/loud, where the package `loud` should be"), "{}", ran.err);
+    assert_eq!(y.swarm(&["remove", "--local", "loud"]).code, 0);
+    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
+    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), committed);
+    assert!(!y.root.join("app/swarm.local.toml").exists() && !y.root.join("app/packages/.local.lock").exists());
+    std::fs::rename(y.root.join("away"), y.root.join("work")).unwrap();
+
+    // For everybody: a folder in swarm.toml, which can need others beside it.
+    package("words", "", &says("words"));
+    package("pages", "words = { path = \"../words\" }\n", "import words\n\npub fn say() String, do: \"pages of \" + words.say()\n");
+    package("site", "", "");
+    y.put("site/src/main.swr", "import io\nimport pages\n\nfn main(), do: io.print(pages.say())\n");
+    let site = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(y.root.join("site/src")).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    assert!(site(&["add", "../../nobody"]).1.contains("there is no folder ../../nobody"));
+    assert!(site(&["add", "../../site"]).1.contains("this project is called `site` too"));
+    assert!(site(&["add", "--local", "../../pages"]).1.contains("nobody here needs `pages`"));
+    assert_eq!(site(&["add", "../../pages"]).1, "");
+    assert!(y.read("site/swarm.toml").contains("pages = { path = \"../pages\" }"));
+    assert_eq!(site(&["run", ".."]), ("pages of words\n".into(), String::new()));
+    // Nothing had to be fetched, so there is nothing to keep.
+    assert!(!y.root.join("site/packages").exists() && !y.root.join("site/swarm.lock").exists());
+    assert_eq!(site(&["fetch"]).0, "pages is the folder ../pages\nwords is the folder ../words\n");
+
+    // Whoever gets a package from Git does not have the folders of its author.
+    for args in [&["init", "-q", "pages"][..], &["-C", "pages", "add", "-A"], &["-C", "pages", "commit", "-q", "-m", "1"], &["-C", "pages", "tag", "v1.0.0"]] { y.git(args) }
+    let ran = y.swarm(&["add", &at("pages")]);
+    assert!(ran.err.contains("pages 1.0.0 takes `words` from the folder ../words, which only its author has"), "{}", ran.err);
+    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), committed);
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 #[test]
 fn knows_which_swarm_a_project_needs() {
     let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-needs", std::process::id())) };

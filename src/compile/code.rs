@@ -147,7 +147,7 @@ impl Compiler {
         c::set_thunks(to_c.into_iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(id)) }).collect());
         library::set_notes(p.notes);
         actors::set_program(actors::Program {
-            specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.clone(),
+            specs, registries: p.registries.iter().map(|r| (r.0.to_string(), r.1)).collect(), files: self.files.iter().map(|f| p.shown.get(f.as_str()).unwrap_or(f).clone()).collect(),
             globals: p.globals, constants: get(constants), invoke: get(invoke), address: p.address, down: p.down,
         });
         let out = Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect() };

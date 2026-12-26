@@ -142,7 +142,7 @@ pub fn references(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: 
     let is_declared = |file: Str, place: Loc| group.keys.iter().any(|k| k.file == file && k.place == place);
     let mut out = vec![];
     for (file, place) in group.places.iter().filter(|(file, place)| with_own || !is_declared(file, *place)) {
-        out.push(json!({ "uri": uri_of(&p.root.join(file)), "range": range(*place, width(key.name)) }));
+        out.push(json!({ "uri": uri_of(&p.place(file)), "range": range(*place, width(key.name)) }));
     }
     out.into()
 }
@@ -184,6 +184,8 @@ pub fn rename(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u32,
     if key.kind == MODULE { return Err("a module has the name of its file".into()) }
     let group = group(&look, &all, key);
     if group.keys.iter().any(|k| k.is_library) { return Err(format!("`{old}` belongs to the library")) }
+    // Who else uses a package is not known here.
+    if let Some(name) = group.keys.iter().find_map(|k| k.file.strip_prefix("packages/")?.split('/').next()) { return Err(format!("`{old}` belongs to the package `{name}`, and can only get another name there")) }
     let starts = |k: &Key| look.modules.iter().any(|m| m.file == k.file && m.funcs.borrow().get("main").is_some_and(|all| all.iter().any(|f| key_of(&Thing::Func(*f), *m) == Some(*k))));
     if old == "main" && group.keys.iter().any(starts) { return Err("a program starts with its function `main`".into()) }
     if old == "Down" { return Err("`Down` is what `monitor` sends, and always has this name".into()) }
@@ -227,7 +229,7 @@ pub fn rename(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u32,
         }
         p.open.insert(file.to_string(), lines.join("\n"));
         let list: Vec<Value> = list.iter().map(|Edit { place, wide, text, .. }| json!({ "range": range(*place, *wide), "newText": text })).collect();
-        changes.insert(uri_of(&p.root.join(file)), list.into());
+        changes.insert(uri_of(&p.place(file)), list.into());
     }
     let look = check::look(&p);
     if let Some(why) = mistake(&look) { return Err(format!("`{new}` does not work here: {why}")) }

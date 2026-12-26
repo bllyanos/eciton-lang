@@ -118,7 +118,7 @@ impl<'a> Loader<'a> {
         let path = format!("{base}.swr");
         let bytes = match self.project.open.get(&path) {
             Some(text) => Ok(text.clone().into_bytes()),
-            None => std::fs::read(self.project.root.join(path)),
+            None => std::fs::read(self.project.place(&path)),
         };
         let code = match bytes {
             Ok(bytes) => match String::from_utf8(bytes) {
@@ -157,7 +157,7 @@ impl<'a> Loader<'a> {
     fn exists(&self, path: &str) -> bool {
         // A folder is there if a file in it is.
         let is_open = |file: &String| file.strip_prefix(path).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-        self.project.open.keys().any(is_open) || self.project.root.join(path).exists()
+        self.project.open.keys().any(is_open) || self.project.place(path).exists()
     }
 
     /// The folder of the package that a file belongs to. Empty for the project itself.
@@ -223,11 +223,11 @@ impl<'a> Loader<'a> {
         if self.exists(&format!("{target}.swr")) { return Ok(target) }
         let hint = if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.swr"))) {
             format!(". Files of this project are imported as `{own}.{path}`")
-        } else if self.package(from, path.split('/').next().unwrap()).is_none() && crate::packages::is_needed(&self.project.root, path.split('/').next().unwrap()) {
-            ". `swarm fetch` gets this package".into()
         } else {
-            String::new()
+            let first = path.split('/').next().unwrap();
+            let why = if self.package(from, first).is_none() { crate::packages::why_missing(&self.project.root, first) } else { None };
+            why.map_or(String::new(), |why| format!(". {}{}", why.chars().next().unwrap().to_uppercase(), why.chars().skip(1).collect::<String>()))
         };
-        fail(file, loc, format!("cannot find `{name}`. Looked for {target}.swr{hint}"))
+        fail(file, loc, format!("cannot find `{name}`. Looked for {}{hint}", self.project.shown(&format!("{target}.swr"))))
     }
 }

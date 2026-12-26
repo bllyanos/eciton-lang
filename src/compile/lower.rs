@@ -190,6 +190,7 @@ pub fn lower(p: check::Program) -> Result<Program, String> {
         if let Form::Shapes { shapes, .. } = &mut l.forms[*form] { shapes[*shape].defaults.push((*field, *constant)) }
     }
     Ok(Program {
+        shown: p.shown,
         forms: l.forms, functions: l.functions.into_iter().flatten().collect(), registries: p.registries.iter().map(|r| (r.name, r.holds.map(|a| l.actors[&a]))).collect(),
         actors: all.iter().zip(actors).map(|(a, made)| {
             let i = l.actors[a];

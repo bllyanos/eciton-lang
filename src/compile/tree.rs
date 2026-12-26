@@ -19,6 +19,7 @@ pub struct Program {
     pub c: Vec<&'static crate::rt::c::Function>,
     pub main: Option<usize>,
     pub tests: Vec<(Str, Str, usize)>, // with their files
+    pub shown: std::collections::HashMap<Str, String>, // files with another name for people
     pub address: usize,
     pub down: usize,
 }

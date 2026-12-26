@@ -371,6 +371,36 @@ fn knows_packages() {
     e.leave();
 }
 
+/// A package that is a folder beside the project is looked at there, also what is not saved yet.
+#[test]
+fn knows_packages_in_folders() {
+    let greet = "## Says it.\npub fn hello() String, do: \"hi\"\n";
+    let mut e = Editor::new("folders", &[
+        ("app/swarm.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\nlost = { path = \"../lost\" }\n"),
+        ("app/src/main.swr", "import greet\nimport io\n\nfn main() do\n  io.print(greet.hello())\nend\n"),
+        ("greet/swarm.toml", "[package]\nname = \"greet\"\n"), ("greet/src/greet.swr", greet),
+    ]);
+    e.open("app/src/main.swr");
+    assert_eq!(e.messages("app/src/main.swr"), [""; 0]);
+    assert!(e.hover("app/src/main.swr", 4, 18).contains("Says it."));
+    let to = e.at("definition", "app/src/main.swr", 4, 18);
+    assert_eq!(to["uri"], e.uri("greet/src/greet.swr").as_str());
+    e.open("greet/src/greet.swr");
+    e.change("greet/src/greet.swr", &greet.replace("hello", "hallo"));
+    let all = e.messages("app/src/main.swr");
+    assert!(all.iter().any(|m| m.contains("hello")), "{all:?}");
+    e.change("greet/src/greet.swr", greet);
+    assert_eq!(e.messages("app/src/main.swr"), [""; 0]);
+    // It has other users, whose places nobody here knows.
+    let uri = e.uri("app/src/main.swr");
+    let refused = e.whole("textDocument/rename", json!({ "textDocument": { "uri": uri }, "position": { "line": 4, "character": 18 }, "newName": "hallo" }));
+    assert!(refused["error"]["message"].as_str().unwrap().contains("`hello` belongs to the package `greet`"), "{refused}");
+    e.change("app/src/main.swr", "import lost\n\nfn main(), do: lost.f()\n");
+    let all = e.messages("app/src/main.swr");
+    assert!(all.iter().any(|m| m.contains("cannot find `lost`") && m.contains("There is no folder ../lost, where the package `lost` should be")), "{all:?}");
+    e.leave();
+}
+
 #[test]
 fn knows_protocols() {
     let code = "protocol Heard do\n  on Heard(text: String)\n  on Count() Int\nend\n\nfn tell(to: Address[Heard]) do\n  to ! He\nend\n\nfn main() do\nend\n";

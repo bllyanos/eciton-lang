@@ -28,7 +28,8 @@ const USAGE: &str = "usage:
   swarm docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
                                        for mistakes in there, and --serve shows them at http://localhost:4400
   swarm add <git>[@version]            adds a package, like github.com/ana/greetings, to swarm.toml
-  swarm remove <name>                  takes it out again
+  swarm add [--local] ../folder        takes one from a folder. --local does so only on this computer
+  swarm remove [--local] <name>        takes it out again
   swarm update [name] ...              takes the newest versions that are compatible
   swarm fetch                          looks at every package again. run, test, check and build fetch what is missing
   swarm top [pid] [--once] [--json]    looks into a program that runs here: its actors, messages, memory and requests
@@ -98,6 +99,7 @@ fn build(project: &Project, program: check::Program, to: Option<&String>) -> i32
     let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).map(|m| (m.file, m.code)).collect();
     // Some mistakes only show up here, and must not wait for the first start.
     compile::lower(program).unwrap_or_else(|e| fail(e));
+    for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as swarm.local.toml says") }
     let size = bundle::write(project, &files, Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0
@@ -125,7 +127,7 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], _ => &[] };
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
@@ -136,9 +138,9 @@ fn run() -> i32 {
             return 0;
         }
         "lsp" if args.is_empty() => return lsp::serve(),
-        "add" | "remove" if args.len() == 1 => return packages(command, args),
-        "fetch" if args.is_empty() => return packages(command, args),
-        "update" => return packages(command, args),
+        "add" | "remove" if args.len() == 1 => return packages(command, args, has("--local")),
+        "fetch" if args.is_empty() => return packages(command, args, has("--local")),
+        "update" => return packages(command, args, has("--local")),
         "run" | "test" | "check" if args.len() < 2 => {}
         "build" if args.len() < 3 => {}
         _ => return usage(),
@@ -173,9 +175,9 @@ fn run() -> i32 {
     code
 }
 
-fn packages(command: &str, args: &[String]) -> i32 {
+fn packages(command: &str, args: &[String], is_local: bool) -> i32 {
     if let Ok(here) = std::env::current_dir() && let Some(root) = here.ancestors().find(|d| d.join("swarm.toml").is_file()) { release::hand_over(root) }
-    packages::run(command, args).unwrap_or_else(|e| fail(e));
+    packages::run(command, args, is_local).unwrap_or_else(|e| fail(e));
     0
 }
 
@@ -247,9 +249,9 @@ pub fn name_of(root: &Path) -> String {
 
 fn show(project: &Project, list: &[Problem], kind: &str) {
     for p in list {
-        let code = std::fs::read_to_string(project.root.join(p.file)).unwrap_or_default();
+        let code = std::fs::read_to_string(project.place(p.file)).unwrap_or_default();
         let message = format!("{kind}{}", p.error.message);
-        eprintln!("{}", syntax::Error { message, ..p.error }.show(p.file, &code));
+        eprintln!("{}", syntax::Error { message, ..p.error }.show(&project.shown(p.file), &code));
     }
 }
 

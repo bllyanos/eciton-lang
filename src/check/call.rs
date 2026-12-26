@@ -126,7 +126,7 @@ impl Checker<'_> {
             if within.is_library && within.name == "kv" {
                 match (name, &args[..]) {
                     ("store", _) => self.needs_a_store(loc, ty.now().args[0]),
-                    ("list", [store, prefix]) => self.needs_a_prefix(prefix.loc, store.ty, prefix.ty),
+                    ("list", [store, prefix]) | ("watch", [store, prefix, _]) => self.needs_a_prefix(prefix.loc, store.ty, prefix.ty),
                     _ => {}
                 }
             }

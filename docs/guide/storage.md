@@ -104,6 +104,50 @@ end
   and jobs can be a part of it too.
 - **A value is JSON.** A type can get another field later if that has a default value or is an Option.
 
+### Watching
+
+`kv.watch` tells an actor what changes, in the whole store, below the first parts of a key, or at one key:
+
+```swarm
+server Page(visits: Store[String, Int]) do
+  state watch: Result[Address[Watch], String] = follow(visits, self)
+
+  on Changed(visit: Change[String, Int]), do: io.print(visit.key, visit.value)
+  on IsWatching Bool, do: results.is_ok(watch)
+end
+
+fn follow(visits: Store[String, Int], page: Address[Page]) Result[Address[Watch], String] do
+  kv.watch(visits, "/home", visit -> page |> cast Changed(visit))
+end
+
+fn work() Result[Void, String] do
+  db = sqlite.open(":memory:")?
+  visits: Store[String, Int] = kv.store(db, "visits")?
+  page = spawn Page(visits)
+  io.print(call IsWatching on page)      # => true
+  kv.put(visits, "/home", 1)?
+  time.sleep(1000)                       # => /home Some(1)
+  Ok()
+end
+
+fn main() do
+  match work() do
+    Ok() -> io.print("done")             # => done
+    Err(why) -> io.print(why)
+  end
+end
+```
+
+- **`None` as the value** means that there is none any more, because it was removed or its time is over. The
+  latter is told right when it happens.
+- **A transaction** is told when it counts, and never if it is taken back.
+- **Whoever is slow** misses values in between, and never the last one: a key that changed several times is
+  told once, with what it has by then. So nothing piles up, and it is no list of all that happened.
+- **It hears what this program does with the same open database**, also with SQL of its own. What another program
+  does with the file, or another `sqlite.open`, nobody hears here.
+- What was there before is not told, so read it after `kv.watch` has begun.
+- It ends with the actor that called it, or with `cast Close on` what it gives.
+
 `tables` is for values in memory, which are gone when the program ends. This one is for the disk.
 
 ## Jobs

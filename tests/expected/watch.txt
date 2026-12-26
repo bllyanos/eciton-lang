@@ -1,0 +1,14 @@
+[("ada 2", Some(10))] [("ada 2", Some(10))]
+[("ada 2", Some(10)), ("adam 2", Some(20))]
+Err("not this one")
+Err("changed my mind") [("ada 2", Some(10)), ("ada 2", Some(12)), ("ada 1", None)]
+[("ada 2", Some(10)), ("ada 2", Some(12))]
+[("ada 2", Some(10)), ("ada 2", Some(12)), ("ada 2", None)]
+[("ada 5", Some(5)), ("ada 5", None)]
+true true true
+Ok(Some(2))
+Some(("ada 100", Some(1))) Some(("ada 99", Some(99)))
+Ok(Some(0))
+Err("a transaction cannot be watched, as nobody else sees what happens in there. Watch the store outside of it")
+done
+--- errors

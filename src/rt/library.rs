@@ -868,6 +868,7 @@ library! {
         key::write(key, t as usize, &mut out);
         bytes::make(&out)
     }
+    "kv_opener" (_, _, _, _, _) { own_address() }
     "kv_read_key" (data, _, _, r, _) { result(key::read(bytes::data(data), shapes(r as usize)[0].fields[0].1).ok_or("a key does not fit its type".into()), r) }
 
     "json_parse" (s, _, _, r, _) { parsed(s, r, |s, t| json::read_value(s, t, false).map_or_else(|| data::build(&json::parse(s).map_err(|e| e.shown(s))?, t), Ok)) }
@@ -944,6 +945,8 @@ library! {
     "sqlite_first_plain" (db, sql, _, r, _) { first_row(db, sql, Ok(database::Given::None), r) }
     "sqlite_begin" (turn, _, _, r, _) { result(database::begin(turn), r) }
     "sqlite_finish" (turn, keeps, _, r, _) { done(database::end(turn, keeps != 0), r) }
+
+    "sqlite_next_news" (door, watch, limit, r, _) { result(database::next_news(door, watch, limit).map(i64::from), r) }
 
     "tasks_start" (f, _, _, _, _) { actors::start_errand(f) as i64 }
     "tasks_done" (v, _, _, _, t) { actors::errand_is_done(v, t as usize); 0 }

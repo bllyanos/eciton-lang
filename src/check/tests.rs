@@ -483,6 +483,34 @@ fn looks_after_assets() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// What a package names inside does not get in the way of whoever uses it, nor of other packages.
+#[test]
+fn keeps_registries_apart() {
+    let root = std::env::temp_dir().join(format!("swarm-registries-{}", std::process::id()));
+    let put = |file: &str, code: &str| {
+        let file = root.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, code).unwrap();
+    };
+    let hats = "registry rooms: Hat\nserver Hat do\n on Size Int, do: 1\nend\nfn notes() Int, do: 1\npub fn all() Int do\n spawn Hat() as rooms(\"a\")\n notes() + call Size on rooms(\"a\")\nend\n";
+    put("packages/hats/hats.swr", hats);
+    put("packages/caps/caps.swr", hats);
+    put("src/other.swr", "import io\npub fn tell(), do: io.print(call Name on rooms(\"b\"), notes(\"c\") == notes(\"d\"))\n");
+    let start = "import a.other\nimport caps\nimport hats\nimport io\nregistry rooms: Room\nregistry notes: Room\nserver Room do\n on Name String, do: self.name\nend\nfn main() do\n spawn Room() as rooms(\"b\")\n other.tell()\n io.print(hats.all() + caps.all())\nend\n";
+    let found = |code: &str| {
+        put("src/main.swr", code);
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        out.err().unwrap_or_default().into_iter().map(|p| p.error.message).collect::<Vec<_>>()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(found(start), none);
+    // Inside of one project it is still one name for all.
+    put("src/other.swr", "pub fn tell(), do: None\nfn notes() Int, do: 1\npub fn count() Int, do: notes()\n");
+    let out = found(start);
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(out, ["`notes` is a registry and something else as well"]);
+}
+
 #[test]
 fn asks_for_imports() {
     let root = std::env::temp_dir().join(format!("swarm-imports-{}", std::process::id()));

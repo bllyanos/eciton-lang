@@ -215,7 +215,7 @@ impl Checker<'_> {
     }
 
     pub fn ask_registry(&self) -> String {
-        format!("Ask a registry for an address, as in {}(name)", self.registries.first().map_or("users", |r| r.name))
+        format!("Ask a registry for an address, as in {}(name)", self.own_registries().next().map_or("users", |r| r.name))
     }
 
     /// An expression that has to fit a type.

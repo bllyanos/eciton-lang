@@ -172,6 +172,9 @@ A registry is a function from names to addresses, for one kind of server or one 
 texts, so a program can build them. An address made by name leads to whoever has the name when a message
 is sent, so it survives a restart. `actors.registered(rooms)` lists all of them.
 
+All files of a project know a registry, without an import. Those of a package stay inside of it, so its names
+never get in the way of yours.
+
 ## Supervisors
 
 ```swarm

@@ -593,7 +593,13 @@ impl Checker<'_> {
     }
 
     fn registry(&self, name: &str) -> Option<Ref<Registry>> {
-        self.registries.iter().copied().find(|r| r.name == name)
+        self.own_registries().find(|r| r.name == name)
+    }
+
+    /// Those of this project or this package. Whoever uses a package does not have to know what it names inside.
+    fn own_registries(&self) -> impl Iterator<Item = Ref<Registry>> + '_ {
+        let package = module::package_of(self.m.file);
+        self.registries.iter().copied().filter(move |r| module::package_of(r.module.file) == package)
     }
 
     fn messages(&mut self, a: Ref<Actor>, s: &'static syntax::Server) {
@@ -674,7 +680,7 @@ impl Checker<'_> {
 
     fn check_registries(&mut self) {
         for r in self.registries.clone() {
-            for m in self.modules.clone().into_iter().filter(|m| !m.is_library) {
+            for m in self.modules.clone().into_iter().filter(|m| !m.is_library && module::package_of(m.file) == module::package_of(r.module.file)) {
                 if m.funcs.borrow().contains_key(r.name) || m.globals.borrow().contains_key(r.name) {
                     self.m = m;
                     self.report(r.loc, format!("`{}` is a registry and something else as well", r.name));

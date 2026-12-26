@@ -298,7 +298,8 @@ impl Checker<'_> {
         self.offer_module(self.m, false);
         let imported: Vec<_> = self.m.imports.borrow().values().flat_map(|m| m.traits.borrow().values().filter(|t| t.is_pub).map(|t| (t.name, Thing::Trait(*t))).collect::<Vec<_>>()).collect();
         self.offers.extend(imported);
-        self.offers.extend(self.registries.iter().map(|r| (r.name, Thing::Registry(*r))));
+        let registries: Vec<_> = self.own_registries().map(|r| (r.name, Thing::Registry(r))).collect();
+        self.offers.extend(registries);
         self.offers.extend(self.m.imports.borrow().iter().map(|(name, m)| (*name, Thing::Module(*m))));
         self.offers.extend(self.modules.iter().filter(|m| m.is_library).map(|m| (m.name, Thing::Module(*m))));
         self.offers.extend(self.builtins.keys().map(|n| (*n, Thing::Builtin(n))));

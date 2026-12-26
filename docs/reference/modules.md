@@ -21,8 +21,9 @@ where it comes from:
 
 ## What others see
 
-Everything is private unless it says `pub`: functions, types, servers, protocols, traits, registries,
-annotations and constants. Whoever sees a type sees all of its fields and shapes.
+Everything is private unless it says `pub`: functions, types, servers, protocols, traits, annotations
+and constants. Whoever sees a type sees all of its fields and shapes. A registry is there for all files of its
+project, or of its package, and for nobody else.
 
 A value can still come from a type that is not `pub`: others can hand it on, and only not name its type.
 

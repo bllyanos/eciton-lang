@@ -113,6 +113,11 @@ impl Checker<'_> {
             }
             let ty = f.ret.fill(&f.type_params, &types);
             if within.is_library && within.name == "assets" { return self.asset(name, &args[0], ty, loc) }
+            if within.is_library && matches!(within.name, "lists" | "maps") {
+                // A map that is given was looked at where it was made.
+                if ty.is(Head::Map) && !args.iter().any(|a| a.ty.is(Head::Map)) { self.needs_equality(loc, ty.now().args[0], "a key") }
+                if name == "unique" { self.needs_equality(loc, ty.now().args[0], "what `unique` compares") }
+            }
             if matches!(name, "read" | "parse") && within.is_library && within.name == "args" {
                 self.needs_a_type(loc, ty.now().args[0]);
                 self.has_fields(loc, ty.now().args[0]);
@@ -374,7 +379,7 @@ impl Checker<'_> {
         if !syntax::is_upper(name) {
             return self.report(loc, format!("write the message to {own} where it is sent, so it can be checked. {all}"));
         }
-        let is_own = self.m.is_library && name != "Down";
+        let is_own = self.m.is_library && !matches!(name, "Down" | "Start");
         let named = || actor.handlers.all().iter().enumerate().filter(|(_, h)| (!h.is_news || is_own) && h.func.name == name);
         let found = named().find(|(_, h)| h.func.params.len() == args.len()).or(named().next());
         if named().count() > 1 && found.is_some_and(|(_, h)| h.func.params.len() != args.len()) {
@@ -383,7 +388,13 @@ impl Checker<'_> {
             self.drop_args(args);
             return self.report(loc, format!("{name} carries {} values, got {n}", takes.join(" or ")));
         }
-        let Some((handler, h)) = found else { return self.report(loc, format!("{own} does not accept {name}. {all}")) };
+        let Some((handler, h)) = found else {
+            self.drop_args(args);
+            if name == "Start" && actor.handlers.all().iter().any(|h| h.func.name == "Start") {
+                return self.report(loc, format!("nobody sends Start: `on Start` of {own} runs by itself when it starts. {all}"));
+            }
+            return self.report(loc, format!("{own} does not accept {name}. {all}"));
+        };
         self.mark(message.loc, name, Thing::Handler(*h));
         let names: Vec<Str> = h.func.params.iter().map(|p| p.name).collect();
         let open = self.instance(h.func, loc);

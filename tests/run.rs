@@ -56,6 +56,8 @@ programs! {
     assets "programs/assets" 0
     shapes "programs/shapes" 0
     lists "programs/lists.swr" 0
+    collections "programs/collections.swr" 0
+    starting "programs/starting.swr" 0
     websocket_client "programs/websocket_client.swr" 0
     library "programs/library.swr" 0
     actors "programs/actors.swr" 1
@@ -88,6 +90,7 @@ programs! {
     zones "programs/zones.swr" 0
     http "programs/http.swr" 0
     secure "programs/secure.swr" 0
+    after_stream "programs/after_stream.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0

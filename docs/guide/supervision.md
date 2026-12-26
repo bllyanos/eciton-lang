@@ -40,7 +40,7 @@ end
 ```
 
 The supervisor starts its children in order, and starts one again when it crashes. It has its first
-state then: what must not get lost belongs into a [database](storage.md). The name in the registry
+state then, and runs [`on Start`](servers.md#when-it-starts) again: what must not get lost belongs into a [database](storage.md). The name in the registry
 leads to the new one.
 
 | Line | What it says |

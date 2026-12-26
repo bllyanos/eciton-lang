@@ -25,6 +25,24 @@ pub fn parse(code: Str) -> Res<Program> {
 /// Keeps absurd input from using up the stack.
 const MOST_NESTING: usize = 2000;
 
+/// What stands where a value gets a name: `pair`, or `(key, (first, second))`.
+pub enum Names {
+    One(Str),
+    Parts(Loc, Vec<Names>),
+}
+
+/// The name for a value. If it is a tuple that is taken apart, this is one that no program can write, and
+/// `first` gets the lines that give its parts their names.
+pub fn take_apart(names: Names, whole: Str, first: &mut Body) -> Res<Str> {
+    let (loc, parts) = match names { Names::One(name) => return Ok(name), Names::Parts(loc, parts) => (loc, parts) };
+    if parts.len() < 2 { return fail(loc, "a tuple has at least two parts, as in `(a, b)`") }
+    let mut inner = vec![];
+    let names = parts.into_iter().enumerate().map(|(i, part)| take_apart(part, keep(format!("{whole}[{i}]")), &mut inner)).collect::<Res<_>>()?;
+    first.push(node(loc, Kind::Let(Let { is_pub: false.into(), names, implicit: false, ann: None, pattern: None, value: node(loc, Kind::Name(whole)) })));
+    first.extend(inner);
+    Ok(whole)
+}
+
 pub struct Parser {
     toks: Vec<Token>,
     pos: usize,
@@ -436,33 +454,31 @@ impl Parser {
 
     fn for_in(&mut self) -> Res<N> {
         let loc = self.next().loc;
-        let (mut name, mut apart) = self.loop_variable("a loop variable")?;
-        let mut index = None;
+        let (mut item, mut index) = (self.names("a loop variable")?, None);
         if self.eat(",") {
-            if apart.is_some() { return self.fail("only the last loop variable is taken apart: for i, (a, b) in ...") }
-            index = Some(name);
-            (name, apart) = self.loop_variable("a second loop variable")?;
+            let Names::One(first) = item else { return self.fail("only the last loop variable is taken apart: for i, (a, b) in ...") };
+            index = Some(first);
+            item = self.names("a second loop variable")?;
         }
         self.expect("in", "after the loop variable")?;
         let over = self.expression()?;
-        let mut body = self.block()?;
         // `for (a, b) in pairs` is a loop that begins with `a, b = pair`.
-        if let Some((loc, names)) = apart {
-            let value = node(loc, Kind::Name(name));
-            body.insert(0, node(loc, Kind::Let(Let { is_pub: false.into(), names, implicit: false, ann: None, pattern: None, value })));
-        }
+        let mut body = vec![];
+        let name = take_apart(item, "(item)", &mut body)?;
+        body.extend(self.block()?);
         Ok(node(loc, Kind::For { index, name, over, body }))
     }
 
-    /// One name, or several in parentheses. Then the whole has a name that no program can write.
-    fn loop_variable(&mut self, what: &str) -> Res<(Str, Option<(Loc, Vec<Str>)>)> {
+    /// One name, or several in parentheses for the parts of a tuple.
+    pub fn names(&mut self, what: &str) -> Res<Names> {
         let loc = self.tok().loc;
-        if !self.eat("(") { return Ok((self.name(what)?.value, None)) }
-        let mut names = vec![self.name("a name")?.value];
-        while self.eat(",") { names.push(self.name("a name")?.value) }
-        self.expect(")", "after the loop variables")?;
-        if names.len() < 2 { return fail(loc, "a tuple has at least two parts: for (a, b) in ...") }
-        Ok(("(item)", Some((loc, names))))
+        if !self.eat("(") { return Ok(Names::One(self.name(what)?.value)) }
+        self.nested(|p| {
+            let mut parts = vec![p.names("a name")?];
+            while p.eat(",") { parts.push(p.names("a name")?) }
+            p.expect(")", "after the names for a tuple")?;
+            Ok(Names::Parts(loc, parts))
+        })
     }
 
     pub fn if_else(&mut self) -> Res<N> {

@@ -1,0 +1,61 @@
+["Zoë", "茶", "Z", "", ""]
+[Some(4), None, Some(0), None]
+[true, true, false]
+[Some(("a", "b=c")), Some(("ë", "b")), None]
+["007", "ëaba", "long", "xyzxya", "a"]
+["a ", " a", "a"]
+["ababab", "", "", ""]
+[["a", "", "b"], ["a"], []]
+[Some(3.0), Some(-0.5), Some(1000.0), Some(0.25), Some(0.0)]
+[]
+[Some(0.10), Some(-7), None, None, None, Some(123456789012345678901234567890.5)]
+[
+  Some(9223372036854775807),
+  None,
+  Some(-9223372036854775808),
+  Some(7),
+  None,
+  None,
+  None
+]
+[(Some(9), Some(4)), (Some(8), None), (None, None)]
+(Some([1, 2]), None)
+[
+  (Ok(2), Ok(1), Some(1)),
+  (Ok(-2), Err("not positive"), Some(-1)),
+  (Err("no"), Err("no"), None)
+]
+[[2, 3], [1, 2], [], []]
+[[1, 2], [3, 4], [5]]
+[[[1, 2]], [[1, 2]], []]
+(Some(9), Some(3), None, None)
+(Some("sugar"), Some("jam"))
+(2, 0)
+(["sugar", "honey"], ["jam", "tea"])
+{3: ["jam", "tea"], 5: ["sugar", "honey"]}
+[(1, "a"), (2, "b")]
+("jamsugrtehony", [1, 2, 3])
+([("jam", 1), ("sugar", 2), ("tea", 3)], [])
+([1, 2, 9], [1, 2], [1, 2, 3, 4, 5], [0, 4, 5])
+[("tea", 3), ("jam", 0)]
+{"tea": 3, "jam": 7, "milk": 1}
+{"tea": 4.5, "jam": 0.0}
+{"tea": 3}
+({"tea": 4, "jam": 0}, {"tea": 3, "jam": 0, "milk": 1}, {"tea": 3, "jam": 0})
+tea 7
+jam 5
+["0a", "2c"]
+["3.5x"]
+(1, 2)
+"a2 b12 "
+0 a 1 2
+3
+["a1"]
+0
+2 50000 100000
+100000 33334 200000
+1000
+100000
+50000 Some(100000) Some(100000) 50000
+100000 true
+--- errors

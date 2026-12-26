@@ -701,7 +701,9 @@ fn offers_only_what_fits() {
         let first: Vec<String> = main(code).into_iter().filter(|o| o.1.starts_with('0')).map(|o| o.0).collect();
         assert_eq!(first, ["lamp"], "{code}");
     }
-    assert_eq!(names(at("", "  on Shade()", "  on $\n  on Shade()")), Vec::<String>::new());
+    assert_eq!(names(at("", "  on Shade()", "  on $\n  on Shade()")), ["Start", "Down", "Shutdown"]);
+    let all = names(at("", "size = 3", "size = strings.$"));
+    assert!(["slice", "find", "pad_start", "parse_float"].iter().all(|n| has(&all, n)), "{all:?}");
     // Other values can be the start of something that fits, so they only come later.
     let all = at("", "paint(Red)", "paint($)");
     let first: Vec<&str> = all.iter().filter(|o| o.1.starts_with('0')).map(|o| o.0.as_str()).collect();
@@ -709,6 +711,22 @@ fn offers_only_what_fits() {
     assert!(all.iter().any(|o| o.0 == "paint"));
     let all = at("", "paint(Red), size", "paint(Red) + $, size");
     assert!(all.iter().any(|o| o.0 == "size"));
+    e.leave();
+}
+
+#[test]
+fn knows_tuples_and_starts() {
+    let code = "import io\nimport lists\n\nserver Lamp do\n  on Start, do: io.print(1)\nend\n\nfn main() do\n  spawn Lamp()\n  io.print(lists.map([(1, \"a\")], (_, name) -> name))\n  x = lists.map([(1, (2, 2.5))], (_, (_, deep)) -> deep)\n  io.print(x)\nend\n";
+    let mut e = Editor::new("tuples", &[("src/main.swr", code)]);
+    e.open("src/main.swr");
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+    assert_eq!(e.hover("src/main.swr", 9, 37), "name: String");
+    assert_eq!(e.definition("src/main.swr", 9, 46), ("main.swr".into(), 9, 37));
+    assert_eq!(e.hover("src/main.swr", 10, 41), "deep: Float");
+    assert_eq!(e.definition("src/main.swr", 10, 51), ("main.swr".into(), 10, 41));
+    assert!(e.offers("src/main.swr", 10, 53).iter().all(|n| !n.starts_with('(')));
+    assert_eq!(e.hover("src/main.swr", 4, 6), "on Start()\n\nRuns once when the server starts, before its first message, and again after every restart. Nobody can send it.");
+    assert!(renamed(&mut e, "src/main.swr", 4, 6, "Begin").unwrap_err().contains("always has this name"));
     e.leave();
 }
 

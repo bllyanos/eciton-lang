@@ -3,7 +3,6 @@
 import lists
 import log_report.entry
 import maps
-import options
 
 pub struct Summary do
   requests: Int = 0
@@ -44,5 +43,5 @@ fn both[K](one: Map[K, Int], other: Map[K, Int]) Map[K, Int] do
 end
 
 fn count[K](counts: Map[K, Int], key: K, more: Int) Map[K, Int] do
-  maps.put(counts, key, options.unwrap_or(maps.get(counts, key), 0) + more)
+  maps.update(counts, key, more, n -> n + more)
 end

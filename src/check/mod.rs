@@ -18,7 +18,7 @@ mod tree;
 mod types;
 
 pub use assets::Assets;
-pub use builtins::{builtin, is_library, names as builtin_names};
+pub use builtins::{builtin, is_library, names as builtin_names, NEWS};
 pub use marks::{signature, Mark, Thing, HERE};
 pub use module::{library_file, Problem};
 pub use notes::{is_written_out, FORMATS};
@@ -621,8 +621,9 @@ impl Checker<'_> {
         let mut handlers: Vec<Ref<Handler>> = vec![];
         for h in &s.handlers {
             let is_down = h.f.name == "Down";
+            let is_start = h.f.name == "Start";
             // The servers of the library keep to themselves how they work inside.
-            let is_news = is_down || self.m.is_library && ["Ready", "Look", "Begin", "Finish", "Leave", "Drain", "Shutdown"].contains(&h.f.name);
+            let is_news = is_down || is_start || self.m.is_library && ["Ready", "Look", "Begin", "Finish", "Leave", "Drain", "Shutdown"].contains(&h.f.name);
             let func = if is_down {
                 if h.f.ret.is_some() || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
                     self.report(h.f.loc, "news about an actor arrive as `on Down(who, reason)`, without types");
@@ -639,6 +640,10 @@ impl Checker<'_> {
             } else {
                 if h.f.name == "Shutdown" && !h.f.params.is_empty() {
                     self.report(h.f.loc, "`on Shutdown` takes nothing, as swarm sends it when the program is asked to end");
+                }
+                if is_start && (!h.f.params.is_empty() || h.f.ret.is_some()) {
+                    self.report(h.f.loc, "`on Start` takes nothing and replies nothing, as nobody sends it: it runs once when the server starts. Give it another name if it is a message");
+                    continue;
                 }
                 self.signature(&h.f)
             };
@@ -663,6 +668,10 @@ impl Checker<'_> {
         for h in &p.messages {
             if h.f.name == "Down" {
                 self.report(h.f.loc, "Down comes from `monitor`, so no protocol lists it");
+                continue;
+            }
+            if h.f.name == "Start" {
+                self.report(h.f.loc, "Start runs by itself when a server starts, and nobody sends it. So no protocol lists it");
                 continue;
             }
             if messages.iter().any(|o| o.func.name == h.f.name && o.func.params.len() == h.f.params.len()) {

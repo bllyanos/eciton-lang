@@ -26,6 +26,7 @@ end
 
 - What stands in the parentheses after the name is given when it starts, and every handler can use it.
 - Every `state` has a first value, which can use these.
+- `on Start` runs once in the new actor, before its first message, and [again after a restart](#starting-and-stopping).
 - `on Name(values) Reply` handles a message. Without a type there is no reply.
 - Messages are handled one after the other, in the order they come.
 - A handler can have versions, like a function. The same name with another number of values is another
@@ -147,6 +148,10 @@ finds out what it is.
 ## Starting and stopping
 
 - `spawn Counter(1)` starts a server and gives its address. `spawn work()` starts a function.
+- `on Start` of a server takes nothing and replies nothing. It can do what other handlers can, like
+  `next with (...)` or `cast Tick on self after 500`. `spawn` does not wait for it, and messages that come
+  meanwhile wait until it is done. A crash in there is a crash of the server. Nobody can send `Start`, and no
+  protocol lists it.
 - `spawn Counter(1) as counters("main")` gives it a name. Taking one that is in use is a crash.
 - `spawn Counter(1) under supervisor` hands it to a supervisor.
 - `stop` ends an actor in good order. A crash ends it too: with `panic`, or with a mistake like an index
@@ -197,7 +202,7 @@ end
   which is a crash of its own. It is 3 in 5 seconds if nothing is said.
 - After a child, `always` starts it again however it ended, `on_crash` only after a crash, and `never`
   not at all. `always` is what counts if nothing is said.
-- An actor that starts again has its first state. The message that crashed it is gone, and the others
+- An actor that starts again has its first state, and runs `on Start` again. The message that crashed it is gone, and the others
   still wait.
 - A child can be a supervisor.
 

@@ -102,6 +102,13 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Address", "type Address[A]", "What leads to an actor: messages are sent to it."),
 ];
 
+/// What swarm itself tells a server: the name, how the handler is written, and when it comes.
+pub const NEWS: &[(&str, &str, &str)] = &[
+    ("Start", "Start", "Runs once when the server starts, before its first message, and again after every restart. Nobody can send it."),
+    ("Down", "Down(who, reason)", "An actor that this server monitors has ended."),
+    ("Shutdown", "Shutdown", "Somebody asked the program to end. It waits until this is done, but not for ever."),
+];
+
 /// How one of these names is used, and what it is.
 pub fn builtin(name: &str, is_type: bool) -> (String, String) {
     (shown(name, is_type), about(name, is_type))

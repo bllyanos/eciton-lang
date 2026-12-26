@@ -1,0 +1,12 @@
+11 ["ada starts at 10", "ada goes on"]
+down: broken
+11 ["ada starts at 10", "ada goes on", "ada starts at 10", "ada goes on"]
+Some("start") true
+short: normal
+unlucky: its actors ended more than 2 times in 60000 ms false
+--- errors
+[Worker crashed: broken. Team restarted it] starting.swr:30
+[Broken crashed: no luck. Unlucky restarted it] starting.swr:86
+[Broken crashed: no luck. Unlucky restarted it] starting.swr:86
+[Broken crashed: no luck. Unlucky gives up] starting.swr:86
+[Unlucky crashed: its actors ended more than 2 times in 60000 ms. Stopped]

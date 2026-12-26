@@ -13,7 +13,9 @@ PATIENCE = 10_000
 
 ## `look` gives the status of a page. In a test it is a function that asks nobody.
 pub server Watcher(site: Site, look: fn(String) Result[Int, String]) do
-  state record: Record = begin(self, site)
+  state record: Record = health.first(site.name, site.url, time.now())
+
+  on Start, do: cast Look on self
 
   on Look(), do: spawn examine(self, site.url, look)
 
@@ -29,11 +31,6 @@ end
 pub fn fetch(url: String) Result[Int, String] do
   page = http.send(http.Outgoing(url:, timeout: PATIENCE))?
   Ok(page.status)
-end
-
-fn begin(me: Address[Watcher], site: Site) Record do
-  cast Look on me
-  health.first(site.name, site.url, time.now())
 end
 
 fn health_after(record: Record, found: Health) Record do

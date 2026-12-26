@@ -33,6 +33,33 @@ pub fn unwrap_err[A, B](result: Result[A, B]) B
 pub fn unwrap_err(Err(error)), do: error
 pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 
+## Applies a function to the value, if it worked.
+##
+## ```swarm
+## strings.from_bytes(b"tea") |> results.map(strings.upper)  # => Ok("TEA")
+## ```
+pub fn map[A, B, V](result: Result[A, B], f: fn(A) V) Result[V, B]
+pub fn map(Ok(value), f), do: Ok(f(value))
+pub fn map(Err(error), _), do: Err(error)
+
+## The same with a function that can fail itself. The first error counts.
+##
+## ```swarm
+## strings.from_bytes(b"/home") |> results.then(files.read) |> results.is_ok  # => false
+## ```
+pub fn then[A, B, V](result: Result[A, B], f: fn(A) Result[V, B]) Result[V, B]
+pub fn then(Ok(value), f), do: f(value)
+pub fn then(Err(error), _), do: Err(error)
+
+## The value inside, if it worked. What went wrong is lost.
+##
+## ```swarm
+## files.read("not there") |> results.ok  # => None
+## ```
+pub fn ok[A, B](result: Result[A, B]) Option[A]
+pub fn ok(Ok(value)), do: Some(value)
+pub fn ok(Err(_)), do: None
+
 ## Turns the error into another kind of error.
 ##
 ## ```swarm

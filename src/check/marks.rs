@@ -118,6 +118,11 @@ impl Thing {
                 let all = f.module.funcs.borrow().get(f.name).cloned().unwrap_or_default();
                 all.iter().filter_map(|f| Some(f.module.comment(f.module.place(f.loc, f.name)?))).find(|a| !a.is_empty()).unwrap_or_default()
             }
+            Thing::Handler(h) => {
+                let own = self.declared(used_in).and_then(|(m, loc, name)| Some(m.comment(m.place(loc, name)?))).unwrap_or_default();
+                let news = builtins::NEWS.iter().find(|n| n.0 == h.func.name && own.is_empty());
+                news.map_or(own, |n| n.2.into())
+            }
             _ => self.declared(used_in).and_then(|(m, loc, name)| Some(m.comment(m.place(loc, name)?))).unwrap_or_default(),
         }
     }
@@ -289,7 +294,7 @@ impl Checker<'_> {
     }
 
     fn offer_all_names(&mut self) {
-        let vars: Vec<_> = self.b.scopes.iter().flat_map(|s| s.iter().map(|(n, v)| (*n, Thing::Var(*v)))).collect();
+        let vars: Vec<_> = self.b.scopes.iter().flat_map(|s| s.iter().filter(|(n, _)| !n.starts_with('(')).map(|(n, v)| (*n, Thing::Var(*v)))).collect();
         self.offers.extend(vars);
         if let Some(a) = self.b.actor.or(self.b.around) {
             self.offers.extend(a.params.all().iter().map(|p| (p.name, Thing::Var(*p))));

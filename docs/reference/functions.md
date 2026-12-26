@@ -51,6 +51,11 @@ end)
 ```
 
 - Their types follow from where they are used, and cannot be written.
+- Where a function of one value is wanted, one with several names takes a tuple with as many parts:
+  `lists.map(pairs, (key, value) -> value)` is `lists.map(pairs, pair -> pair[1])`. `_` stands for a part that
+  is not needed. Where several values come, each name is one of them, as always.
+- Any of these can be taken apart itself, as deep as wanted: `(sum, (key, value)) -> sum + value`. A name for a part
+  that nobody uses is a mistake.
 - They can use every name around them.
 - `return` and `?` leave them, and not the function around them.
 - The name of a function is a value too: `lists.map(names, strings.upper)`.

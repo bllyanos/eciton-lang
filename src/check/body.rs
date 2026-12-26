@@ -347,7 +347,12 @@ impl Checker<'_> {
         }
         if l.names.len() > 1 {
             let value = self.value(l.value, None);
-            let (t, n) = (value.ty.fix(), l.names.len());
+            let (mut t, n) = (value.ty.fix(), l.names.len());
+            if t.is_unknown() {
+                let parts = (0..n).map(|_| self.fresh()).collect();
+                fits(t, of(Head::Tuple, parts));
+                t = t.now();
+            }
             let mut types = vec![invalid(); n];
             if t.is(Head::Tuple) && t.args.len() == n {
                 types.clone_from(&t.args);

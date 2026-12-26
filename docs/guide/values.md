@@ -36,7 +36,16 @@ name = "Zoë"
 strings.length(name)               # => 3
 strings.upper(name) + "!"          # => "ZOË!"
 strings.split("a,b,c", ",")        # => ["a", "b", "c"]
+strings.split_once("a=b=c", "=")   # => Some(("a", "b=c"))
+strings.slice("teapot", 0, 3)      # => "tea"
+strings.find("teapot", "pot")      # => Some(3)
+strings.pad_start("7", 3, "0")     # => "007"
+strings.parse_float("2.5")         # => Some(2.5)
+strings.parse_decimal("0.10")      # => Some(0.10)
 ```
+
+Positions count characters from 0, and a character is a code point of Unicode. What people see as one can
+be several of them: 👍🏽 is a thumb and a color.
 
 A text over several lines stands between `"""`, and loses its indentation. In `'single quotes'`,
 `#{` means nothing.
@@ -69,6 +78,20 @@ lists.get(numbers, 9)              # => None
 `numbers[9]` would be a crash, and `lists.get` asks first. Nothing changes a list: `lists.sort` gives
 a new one.
 
+What most programs do with lists is there already:
+
+```swarm
+words = ["tea", "jam", "milk", "tea"]
+lists.count(words, w -> w == "tea")          # => 2
+lists.unique(words)                          # => ["tea", "jam", "milk"]
+lists.max_by(words, strings.length)          # => Some("milk")
+lists.group_by(words, strings.length)        # => {3: ["tea", "jam", "tea"], 4: ["milk"]}
+lists.partition(words, w -> w == "tea")      # => (["tea", "tea"], ["jam", "milk"])
+lists.slice(words, 1, 3)                     # => ["jam", "milk"]
+lists.chunk(words, 3)                        # => [["tea", "jam", "milk"], ["tea"]]
+lists.zip(words, [1, 2])                     # => [("tea", 1), ("jam", 2)]
+```
+
 ## Maps
 
 ```swarm
@@ -79,6 +102,22 @@ maps.put(stock, "milk", 1)         # => {"tea": 3, "jam": 0, "milk": 1}
 ```
 
 Any value can be a key. A map keeps the order in which its keys were added.
+
+`maps.update` works out one entry from what it was, or puts a first value there. So this counts:
+
+```swarm
+words = ["tea", "jam", "tea"]
+words |> lists.reduce({}, (counts, word) -> maps.update(counts, word, 1, n -> n + 1))   # => {"tea": 2, "jam": 1}
+```
+
+`maps.entries` gives a list of pairs, for all that lists can do, and `maps.from` makes a map of one:
+
+```swarm
+#| stock = {"tea": 3, "jam": 0}
+maps.filter(stock, (_, count) -> count > 0)                      # => {"tea": 3}
+maps.map_values(stock, count -> count * 2)                       # => {"tea": 6, "jam": 0}
+maps.entries(stock) |> lists.sort_by((name, _) -> name)          # => [("jam", 0), ("tea", 3)]
+```
 
 ## Tuples
 

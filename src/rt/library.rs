@@ -365,6 +365,27 @@ fn or_crash<T>(r: Result<T, String>) -> T {
     r.unwrap_or_else(|e| crash(e))
 }
 
+/// What is left of a text after so many characters.
+fn after(s: &str, count: i64) -> &str {
+    if count <= 0 { return s }
+    s.char_indices().nth(count as usize).map_or("", |(i, _)| &s[i..])
+}
+
+/// A mistake in a number should end one actor, and not the program for want of memory.
+fn repeated(s: &str, times: i64) -> String {
+    let times = times.max(0) as usize;
+    if s.len().saturating_mul(times) > 1 << 32 { crash("this text would be longer than 4 GB") }
+    s.repeat(times)
+}
+
+/// What a text lacks to be so many characters wide.
+fn padding(s: i64, width: i64, with: i64) -> String {
+    let (s, with) = (text::str(s), text::str(with));
+    let (lacks, each) = (width.saturating_sub(s.chars().count() as i64), with.chars().count() as i64);
+    if lacks <= 0 || each == 0 { return String::new() }
+    repeated(with, lacks / each) + &with[..with.len() - after(with, lacks % each).len()]
+}
+
 fn blank(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
@@ -620,11 +641,15 @@ library! {
     }
     "sqrt" (v, _, _, _, _) { of_float(float(v).sqrt()) }
     "parse_int" (s, _, _, r, _) {
-        let s = text::str(s).trim_matches(blank);
-        let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
-        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) { return option(None, r) }
-        option(Some(s.parse().unwrap_or_else(|_| too_big(&Decimal::parse(s).unwrap().show(), 0))), r)
+        option(text::str(s).trim_matches(blank).parse().ok(), r)
     }
+    "parse_float" (s, _, _, r, _) {
+        // Rust also reads `inf`, `.5` and `5.`.
+        let s = text::str(s).trim_matches(blank);
+        let is_like_one = s.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-')) && s.split(['e', 'E', '.']).all(|part| part.ends_with(|c: char| c.is_ascii_digit()));
+        option(s.parse().ok().filter(|x: &f64| is_like_one && x.is_finite()).map(of_float), r)
+    }
+    "parse_decimal" (s, _, _, r, _) { option(Decimal::parse(text::str(s).trim_matches(blank)).map(|d| d.write()), r) }
     "abs" (v, _, _, _, t) {
         let t = t as usize;
         match ty(t).form {
@@ -747,8 +772,25 @@ library! {
         texts(s.char_indices().map(|(i, c)| &s[i..i + c.len_utf8()]), r)
     }
     "trim" (s, _, _, _, _) { text::make(text::str(s).trim_matches(blank)) }
+    "trim_start" (s, _, _, _, _) { text::make(text::str(s).trim_start_matches(blank)) }
+    "trim_end" (s, _, _, _, _) { text::make(text::str(s).trim_end_matches(blank)) }
+    "lines" (s, _, _, r, _) { texts(text::str(s).lines(), r) }
+    "repeat" (s, times, _, _, _) { text::make(&repeated(text::str(s), times)) }
+    "pad_start" (s, width, with, _, _) { text::make(&(padding(s, width, with) + text::str(s))) }
+    "pad_end" (s, width, with, _, _) { text::make(&(text::str(s).to_string() + &padding(s, width, with))) }
     "replace" (s, old, by, _, _) { text::make(&text::str(s).replace(text::str(old), text::str(by))) }
     "starts_with" (s, start, _, _, _) { text::str(s).starts_with(text::str(start)) as i64 }
+    "ends_with" (s, end, _, _, _) { text::str(s).ends_with(text::str(end)) as i64 }
+    "find" (s, part, _, r, _) {
+        let s = text::str(s);
+        option(s.find(text::str(part)).map(|i| s[..i].chars().count() as i64), r)
+    }
+    "slice" (v, from, to, _, t) {
+        let Form::Text = ty(t as usize).form else { return list::slice(v, from, to) };
+        let (s, from) = (text::str(v), from.max(0));
+        let rest = after(s, from);
+        text::make(&rest[..rest.len() - after(rest, to.saturating_sub(from)).len()])
+    }
     "upper" (s, _, _, _, _) { text::make(&text::str(s).to_uppercase()) }
     "lower" (s, _, _, _, _) { text::make(&text::str(s).to_lowercase()) }
     "bytes" (s, _, _, _, _) { bytes::of_text(s) }

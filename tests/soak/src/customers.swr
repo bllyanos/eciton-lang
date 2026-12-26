@@ -72,11 +72,6 @@ end
 
 fn address() String, do: options.unwrap_or(system.env("BANK"), "https://localhost:8443")
 
-fn say_soon(me: Address[Notes]) Bool do
-  cast Say on me after 60_000
-  true
-end
-
 # Keeps the numbers, and says them once a minute.
 server Notes() do
   state done: Int = 0
@@ -93,7 +88,8 @@ server Notes() do
   state problems: List[String] = []
   state open: List[Slip] = []
   state jobs: (Int, Int) = (0, 0)
-  state is_on: Bool = say_soon(self)
+
+  on Start, do: cast Say on self after 60_000
 
   on Done(took: Float) do
     now = time.ticks()
@@ -102,7 +98,7 @@ server Notes() do
 
   on Failed(what: String, why: String) do
     reason = "#{what}: #{short(why)}"
-    next with (failed: failed + 1, reasons: maps.put(reasons, reason, options.unwrap_or(maps.get(reasons, reason), 0) + 1))
+    next with (failed: failed + 1, reasons: maps.update(reasons, reason, 1, n -> n + 1))
   end
 
   on Promised(key: String), do: next with (promised: promised + 1, open: lists.append(open, Slip(at: time.ticks(), key:)))
@@ -152,13 +148,8 @@ end
 fn short(why: String) String, do: strings.chars(why) |> lists.take(70) |> lists.map(c -> if strings.contains("0123456789", c) do "#" else c end) |> lists.join("")
 
 # Looks whether what was promised is there, and whether the money is still all of it.
-fn look_soon(me: Address[Checker]) Bool do
-  cast Look on me after 5_000
-  true
-end
-
 server Checker() do
-  state is_on: Bool = look_soon(self)
+  on Start, do: cast Look on self after 5_000
 
   on Look do
     cast Look on self after 5_000
@@ -215,7 +206,11 @@ end
 
 # If one of them crashes, that is a mistake to hear about, and another one comes.
 server Crowd(count: Int) do
-  state is_on: Bool = invite(self, count)
+  on Start do
+    lists.for_each(1..count, _ -> do
+      cast Invite on self
+    end)
+  end
 
   on Invite do
     customer = spawn Customer()
@@ -228,20 +223,8 @@ server Crowd(count: Int) do
   end
 end
 
-fn invite(me: Address[Crowd], count: Int) Bool do
-  lists.for_each(1..count, _ -> do
-    cast Invite on me
-  end)
-  true
-end
-
-fn act_soon(me: Address[Customer]) Bool do
-  cast Act on me after random.int(0, 1_000)
-  true
-end
-
 server Customer() do
-  state is_on: Bool = act_soon(self)
+  on Start, do: cast Act on self after random.int(0, 1_000)
 
   on Act do
     act(random.int(1, 100))

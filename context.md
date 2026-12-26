@@ -114,6 +114,7 @@ It uses all cores.
 - [x] `assets` (`src/check/assets.rs`): files that are a part of the program. In a built one they stand behind the sources (`src/bundle.rs`, format 2)
 - [x] `swarm build --for`, and `ci/dist.py`, which makes swarm for `x86_64-linux` and `aarch64-linux` on an old glibc (2.25)
 - [x] The simulator and the spec of PL Studio have the whole library, from its own sources
+- [x] `on Start` (`News::Start` in `serve`, `src/rt/actors.rs`), names that take tuples apart in lambdas and loops, and what was missing in `strings`, `lists`, `maps`, `options` and `results`
 
 ## Next
 
@@ -213,6 +214,10 @@ To choose from:
 - **Only who sleeps for long gives its stack back.** `Sweep` goes through all actors, a page of them each millisecond, and packs those that slept since it came by the last time. It comes less often while it finds nothing, down to every 32 seconds, and not at all while nothing happens. What was on the stack goes back to the same addresses, so pointers in there stay right. With `--features scatter` every pause does it.
 - **A package from a folder is no link in `packages/`.** Only what opens a file or shows its name knows about it, so editors go to the real one. `swarm.local.toml` never changes `swarm.lock`, so nobody commits what only works on one computer.
 - **Files of a program are named by a literal path**, and not in `swarm.toml`, so the compiler checks them and there is no second list to forget.
+- **`on Start` is a handler and no message.** Nobody can send it, unlike `Shutdown`, so it is sure to run once and first. `spawn` does not wait for it.
+- **Taking tuples apart in a lambda or a loop is done by the parser** (`names` and `take_apart` in `src/syntax/parser.rs`), which puts `a, b = whole` at the start of the body. Only `(a, b) -> ...` where one value is wanted needs the types, so the checker does that.
+- **`options` and `results` have the same names for the same thing**: `map`, `then`, `all`, `unwrap`, `unwrap_or`.
+- **`maps.update` puts the first value in the place of the old one while the function runs**, so what is inside can change in place.
 
 ## Numbers
 

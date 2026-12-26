@@ -158,12 +158,23 @@ fn trim(w: i64, mut f: impl FnMut(i64)) {
 
 /// The list without its first n items. Leaves w.
 pub extern "C" fn rest(w: i64, n: i64) -> i64 {
+    part(w, n, word(w, LEN) - n)
+}
+
+/// From one place up to another, which is not part of it. Places outside count as the ends. Leaves w.
+pub fn slice(w: i64, from: i64, to: i64) -> i64 {
+    let from = from.clamp(0, word(w, LEN));
+    let to = to.clamp(from, word(w, LEN));
+    if from == to { view(head(w).ty as usize, 0, 0, 0) } else { part(w, from, to - from) }
+}
+
+fn part(w: i64, from: i64, len: i64) -> i64 {
     let b = word(w, ITEMS);
     if b != 0 && !lasts(b) {
         if head(b).count == 1 { trim(w, release) }
         keep(b);
     }
-    view(head(w).ty as usize, b, (word(w, START) + n) as usize, (word(w, LEN) - n) as usize)
+    view(head(w).ty as usize, b, (word(w, START) + from) as usize, len as usize)
 }
 
 /// A list of values that others hold as well.

@@ -39,28 +39,20 @@ pub fn text(report: Report) String do
 end
 
 fn table(title: String, lines: List[Line]) String do
-  rows = lines |> lists.map(line -> "#{right(strings.from(line.count), 8)}  #{line.name}")
-  ["#{right("Count", 8)}  #{title}" | rows] |> lists.join("\n")
-end
-
-fn right(text: String, width: Int) String do
-  if strings.length(text) >= width do text else right(" #{text}", width) end
+  rows = lines |> lists.map(line -> "#{strings.from(line.count) |> strings.pad_start(8, " ")}  #{line.name}")
+  ["   Count  #{title}" | rows] |> lists.join("\n")
 end
 
 # The most first, and by name where that is the same.
 fn most[K](counts: Map[K, Int], top: Int) List[Line] do
-  maps.keys(counts)
-    |> lists.map(key -> Line(name: strings.from(key), count: counts[key]))
+  maps.entries(counts)
+    |> lists.map((key, count) -> Line(name: strings.from(key), count:))
     |> lists.sort_by(line -> (-line.count, line.name))
-    |> first(top)
+    |> lists.take(top)
 end
 
-fn first[A](items: List[A], count: Int) List[A]
-fn first([item | rest], count) when count > 0, do: [item | first(rest, count - 1)]
-fn first(_, _), do: []
-
 fn broken(statuses: Map[Int, Int]) Int do
-  maps.keys(statuses) |> lists.filter(status -> status >= 500) |> lists.map(status -> statuses[status]) |> lists.sum
+  maps.filter(statuses, (status, _) -> status >= 500) |> maps.values |> lists.sum
 end
 
 fn percent(part: Int, whole: Int) Int

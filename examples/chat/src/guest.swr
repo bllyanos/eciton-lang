@@ -12,7 +12,7 @@ type Event =
   | Refused(reason: String)
 
 pub server Guest(socket: Address[WebSocket], name: String, room: Address[Room]) do
-  state is_in: Bool = enter(room, self, name)
+  on Start, do: cast Join(self, name) on room
 
   on Received(text: String) do
     match messages.clean(text) do
@@ -22,9 +22,4 @@ pub server Guest(socket: Address[WebSocket], name: String, room: Address[Room]) 
   end
 
   on Hear(message: Message), do: cast Send(json.write(Said(message:))) on socket
-end
-
-fn enter(room: Address[Room], me: Address[Guest], name: String) Bool do
-  cast Join(me, name) on room
-  true
 end

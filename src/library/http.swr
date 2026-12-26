@@ -794,12 +794,15 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   state worker: Option[Address] = greet(line.number, self, is_new)
 
   on Ready() do
-    now = go_on(line.number, route, self)
-    if now == None and is_many(line.number) do
-      spawn Http2Connection(line, route)
-      stop
+    # Whoever works on a request is not forgotten for the next one, which is read after the answer.
+    if worker == None do
+      now = go_on(line.number, route, self)
+      if now == None and is_many(line.number) do
+        spawn Http2Connection(line, route)
+        stop
+      end
+      next with (worker: now)
     end
-    next with (worker: now)
   end
 
   on Answer(response: Response) do

@@ -1,5 +1,5 @@
 use super::lexer::{layout, tokenize, Kind as Tok, Part, Token};
-use super::parser::{fail, node, Item, Parser, Res};
+use super::parser::{fail, node, take_apart, Item, Names, Parser, Res};
 use super::*;
 
 /// The signs between two values, loosest first.
@@ -58,20 +58,20 @@ impl Parser {
         Ok(left)
     }
 
-    /// `x -> value` or `(a, b) -> do ... end`
+    /// `x -> value`, `(a, b) -> do ... end` or `(a, (b, c)) -> value`
     fn lambda(&mut self) -> Res<Option<N>> {
         let t = self.tok();
         let mut params = vec![];
         if t.is_name() {
             if !self.peek(1).is_one(&["=>", "->"]) { return Ok(None) }
-            params.push(t.value);
+            params.push(Names::One(t.value));
             self.next();
         } else if self.at("(") {
             let found = self.attempt(|p| {
                 p.next();
                 let mut names = vec![];
-                while p.tok().is_name() {
-                    names.push(p.next().value);
+                while p.tok().is_name() || p.at("(") {
+                    names.push(p.names("a name")?);
                     if !p.eat(",") { break }
                 }
                 Ok((p.eat(")") && p.at_one(&["=>", "->"])).then_some(names))
@@ -82,8 +82,17 @@ impl Parser {
             return Ok(None);
         }
         if !self.eat("->") { return self.fail_at(t, "functions without a name look like `n -> n * 2` in swarm") }
+        // `(a, (b, c)) -> ...` takes two values, and begins with `b, c = second`.
+        let mut first = vec![];
+        let params = params.into_iter().enumerate().map(|(i, part)| take_apart(part, keep(format!("({i})")), &mut first)).collect::<Res<_>>()?;
         self.nested(|p| {
-            let body = if p.at_word("do") { node(t.loc, Kind::Block(p.block()?)) } else { p.expression()? };
+            let body = if p.at_word("do") { Kind::Block([first, p.block()?].concat()) } else {
+                let value = p.expression()?;
+                if first.is_empty() { return Ok(Some(node(t.loc, Kind::Lambda(params, value)))) }
+                first.push(value);
+                Kind::Block(first)
+            };
+            let body = node(t.loc, body);
             Ok(Some(node(t.loc, Kind::Lambda(params, body))))
         })
     }

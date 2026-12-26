@@ -65,6 +65,34 @@ end
   `next with (a: b, b: a)` swaps the two. If a `?` leaves in there, nothing has changed.
 - `(count:)` is short for `(count: count)`, where a parameter or a variable has that name.
 
+## When it starts
+
+`on Start` runs once, before the first message. There a server plans what it does by itself, tells others
+that it is there, or loads what takes a while:
+
+```swarm
+server Clock do
+  state ticks: Int = 0
+
+  on Start, do: cast Tick on self after 10
+
+  on Tick do
+    cast Tick on self after 10
+    next with (ticks: ticks + 1)
+  end
+
+  on Ticks Int, do: ticks
+end
+
+fn main() do
+  clock = spawn Clock()
+  time.sleep(100)
+  io.print(call Ticks on clock > 0)      # => true
+end
+```
+
+Nobody sends `Start`, and `spawn` does not wait for it. A server that a supervisor starts again runs it again.
+
 ## Time
 
 ```swarm

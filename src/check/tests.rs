@@ -329,6 +329,13 @@ fn declares_messages_with_on() {
         ("protocol A do\n cast B()\nend\nfn main() do\nend\n", "a message is declared with `on B`"),
         ("server A do\n on Down(who, why) Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "news about an actor arrive as `on Down(who, reason)`"),
         ("server A do\n on Shutdown(n: Int), do: io.print(n)\nend\nfn main() do\n spawn A()\nend\n", "`on Shutdown` takes nothing"),
+        ("server A do\n state n: Int = 0\n on Start do\n cast B on self after n\n next with (n: 1)\n end\n on B, do: stop\nend\nfn main() do\n spawn A()\nend\n", ""),
+        ("server A do\n on Start(n: Int), do: io.print(n)\nend\nfn main() do\n spawn A()\nend\n", "`on Start` takes nothing and replies nothing"),
+        ("server A do\n on Start Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "`on Start` takes nothing and replies nothing"),
+        ("server A do\n on Start from who, do: actors.reply(who)\nend\nfn main() do\n spawn A()\nend\n", "nobody waits for a reply to Start"),
+        ("server A do\n on Start, do: stop\n on B, do: stop\nend\nfn main() do\n a = spawn A()\n cast Start on a\nend\n", "nobody sends Start: `on Start` of A runs by itself when it starts. It accepts B"),
+        ("server A do\n on B, do: stop\nend\nfn main() do\n a = spawn A()\n cast Start on a\nend\n", "A does not accept Start. It accepts B"),
+        ("protocol A do\n on Start\nend\nfn main() do\nend\n", "Start runs by itself when a server starts"),
         ("server A do\n on B, do: stop\n on C Int, do: 1\nend\nfn main() do\n on = spawn A()\n cast C on on\n cast B on on\nend\n", ""),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {

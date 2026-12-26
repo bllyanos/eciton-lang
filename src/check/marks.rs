@@ -118,6 +118,11 @@ impl Thing {
                 let all = f.module.funcs.borrow().get(f.name).cloned().unwrap_or_default();
                 all.iter().filter_map(|f| Some(f.module.comment(f.module.place(f.loc, f.name)?))).find(|a| !a.is_empty()).unwrap_or_default()
             }
+            Thing::Handler(h) => {
+                let own = self.declared(used_in).and_then(|(m, loc, name)| Some(m.comment(m.place(loc, name)?))).unwrap_or_default();
+                let news = builtins::NEWS.iter().find(|n| n.0 == h.func.name && own.is_empty());
+                news.map_or(own, |n| n.2.into())
+            }
             _ => self.declared(used_in).and_then(|(m, loc, name)| Some(m.comment(m.place(loc, name)?))).unwrap_or_default(),
         }
     }

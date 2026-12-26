@@ -205,6 +205,8 @@ struct Following {
 }
 
 enum News {
+    /// The server has just begun, again or for the first time.
+    Start,
     Message(Message),
     Down { who: Who, kind: u32, reason: String },
     /// Something happened to its connection, or the last message with a receipt is done.
@@ -1499,6 +1501,9 @@ pub fn receive(limit: i64) -> i64 {
     }
 }
 
+/// What a server does first. Nobody can send it.
+const START: &str = "Start/0";
+
 const WORK: &str = "work";
 const NEWS: &str = "a message";
 
@@ -1507,13 +1512,16 @@ fn serve(own: usize) {
     let spec = &program().specs[own];
     let a = me();
     let c: *mut Ctx = &mut a.ctx;
+    let mut first = None;
     if !std::mem::replace(&mut a.has_begun, true) {
         a.state[..spec.params.len()].copy_from_slice(&a.args.open(&spec.params));
         (spec.init)(c, std::ptr::null());
+        first = spec.handlers.iter().any(|h| h.name == START).then_some(News::Start);
     }
     let mut answer = None;
-    while let Some(news) = next_news(None, WORK, answer.take()) {
+    while let Some(news) = first.take().or_else(|| next_news(None, WORK, answer.take())) {
         let (h, args, caller) = match news {
+            News::Start => (spec.handlers.iter().find(|h| h.name == START).unwrap(), [].into(), None),
             News::Message(m) => {
                 let mut h = handler(m.spec as usize, m.tag as usize);
                 if m.spec as usize != own { h = spec.handlers.iter().find(|o| o.name == h.name).unwrap() }

@@ -1,0 +1,139 @@
+# `on Start`: what a server does first, also after a crash.
+
+import actors
+import io
+import lists
+import time
+
+registry places: Place
+
+# Keeps what the others say, in the order in which it comes.
+server Place() do
+  state said: List[String] = []
+
+  on Say(text: String), do: next with (said: lists.append(said, text))
+  on Said List[String], do: said
+end
+
+server Worker(name: String) do
+  state count: Int = 10
+
+  # Changes the state, and plans what comes next. It is done before the first message.
+  on Start do
+    cast Say("#{name} starts at #{count}") on places("all")
+    cast Soon on self after 1
+    next with (count: count + 1)
+  end
+
+  on Soon, do: cast Say("#{name} goes on") on places("all")
+  on Count Int, do: count
+  on Break, do: panic("broken")
+end
+
+registry workers: Worker
+
+supervisor Team do
+  restart one
+  child Worker("ada") as workers("ada")
+end
+
+# Nobody waits for it, and what it does can take a while.
+server Slow() do
+  state steps: List[String] = []
+
+  on Start do
+    time.sleep(20)
+    lists.for_each(1..3, n -> do
+      cast Step("#{n}") on self
+    end)
+    next with (steps: ["start"])
+  end
+
+  on Step(what: String), do: next with (steps: lists.append(steps, what))
+  on Steps List[String], do: steps
+end
+
+# Whoever comes through has to wait until it is open.
+server Gate() do
+  state is_open: Bool = false
+  state waiting: List[Caller[Void]] = []
+
+  on Pass from caller do
+    if is_open do
+      actors.reply(caller)
+    end
+    next with (waiting: lists.append(waiting, caller))
+  end
+
+  on Open do
+    for who in waiting do
+      actors.reply(who)
+    end
+    next with (is_open: true)
+  end
+end
+
+server Short(gate: Address[Gate]) do
+  on Start do
+    call Pass on gate within 60_000
+    stop
+  end
+end
+
+server Broken(gate: Address[Gate]) do
+  on Start do
+    call Pass on gate within 60_000
+    panic("no luck")
+  end
+end
+
+supervisor Unlucky(gate: Address[Gate]) do
+  restart one
+  limit 2 per 60_000
+  child Broken(gate)
+end
+
+fn wait_for(count: Int) List[String] do
+  said = call Said on places("all")
+  if lists.length(said) >= count do
+    said
+  else
+    time.sleep(1)
+    wait_for(count)
+  end
+end
+
+fn main() do
+  spawn Place() as places("all")
+  spawn Team()
+  worker = workers("ada")
+  io.print(call Count on worker, wait_for(2))
+  monitor worker
+  cast Break on worker
+  receive do
+    Down(_, why) -> io.print("down:", why)
+  end
+  io.print(call Count on worker, wait_for(4))
+
+  slow = spawn Slow()
+  cast Step("early") on slow
+  steps = call Steps on slow
+  io.print(lists.first(steps), lists.contains(steps, "early"))
+
+  # Nobody gets far before somebody listens.
+  gate = spawn Gate()
+  short = spawn Short(gate)
+  monitor short
+  cast Open on gate
+  receive do
+    Down(_, why) -> io.print("short:", why)
+  end
+
+  gate = spawn Gate()
+  unlucky = spawn Unlucky(gate)
+  monitor unlucky
+  cast Open on gate
+  receive do
+    Down(_, why) -> io.print("unlucky:", why, actors.alive(unlucky))
+  end
+end

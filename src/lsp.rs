@@ -428,8 +428,11 @@ impl Server {
         let start = before.trim_end_matches(is_part);
         let word = &before[start.len()..];
         if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
-        // A message that is declared gets a name of its own.
-        if start.trim() == "on" && declares(&lines, line as usize) { return None }
+        // A message that is declared gets a name of its own, except for those that swarm sends.
+        if start.trim() == "on" && declares(&lines, line as usize) {
+            let news = check::NEWS.iter().map(|(name, how, about)| json!({ "label": name, "kind": 23, "detail": format!("on {how}"), "insertText": how, "documentation": about }));
+            return Some(news.collect::<Vec<_>>().into());
+        }
         // The address comes later, so any message can stand after `call` or `cast`.
         let said = start.trim_end().rsplit(|c| !is_part(c)).next().filter(|w| matches!(*w, "call" | "cast") && start.ends_with(' '));
         if said.filter(|w| !after.contains(" on ") && !start.trim_end().trim_end_matches(*w).trim_end().ends_with("|>")).is_some() {

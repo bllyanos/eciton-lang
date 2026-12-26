@@ -189,6 +189,8 @@ pub fn rename(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u32,
     let starts = |k: &Key| look.modules.iter().any(|m| m.file == k.file && m.funcs.borrow().get("main").is_some_and(|all| all.iter().any(|f| key_of(&Thing::Func(*f), *m) == Some(*k))));
     if old == "main" && group.keys.iter().any(starts) { return Err("a program starts with its function `main`".into()) }
     if old == "Down" { return Err("`Down` is what `monitor` sends, and always has this name".into()) }
+    let is_start = |m: &Ref<Module>| m.all_actors.borrow().iter().flat_map(|a| a.handlers.all()).any(|h| h.is_news && key_of(&Thing::Handler(*h), *m) == Some(key));
+    if old == "Start" && look.modules.iter().any(is_start) { return Err("`on Start` runs when a server starts, and always has this name".into()) }
     if !is_name(new) { return Err(format!("`{new}` cannot be a name")) }
     if new == old { return Ok(json!({ "changes": {} })) }
     if is_upper(new) != is_upper(old) { return Err(format!("`{old}` starts with a {} letter, and so has its new name", if is_upper(old) { "capital" } else { "small" })) }

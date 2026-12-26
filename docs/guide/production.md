@@ -31,6 +31,37 @@ place, `--for` takes that one too. Alpine has no glibc, so programs do not run t
 
 There is no swarm for macOS and Windows yet.
 
+## In Docker
+
+One image has swarm and builds the program, and another one only has the program:
+
+```dockerfile
+FROM swarm:0.2 AS build
+COPY . .
+RUN swarm build . /server
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
+COPY --from=build /server /usr/local/bin/server
+USER 1000
+ENTRYPOINT ["server"]
+```
+
+```sh
+docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
+```
+
+- `ci/image.py --install` in the sources of swarm makes the image `swarm:0.2`. It is on no server yet, so it
+  has to be on the computer that builds. `docker save shop | ssh server docker load` takes the finished one
+  elsewhere, without a registry in between.
+- **Packages** come along if they are there already, so `swarm fetch` before `docker build` is enough, and no
+  key for private ones gets into the image.
+- `ca-certificates` is for requests to others over HTTPS, and `tzdata` for time zones. Whoever needs neither can
+  leave that line out. Alpine has no glibc, so it does not work there.
+- swarm sees the limits of the container: `--memory` sets how much an actor may have, and `--cpus` how many
+  threads there are.
+- `docker stop` lets it [finish what it is at](#when-it-has-to-end).
+
 ## When it has to end
 
 `docker stop`, systemd and Kubernetes ask a program to end with SIGTERM, and Ctrl-C asks with SIGINT.

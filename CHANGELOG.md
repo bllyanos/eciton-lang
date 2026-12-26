@@ -5,6 +5,15 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `ci/image.py` makes the image `swarm:0.2` for Docker, and the guide shows how a program gets into a small one.
+
+### Changed
+
+- A registry belongs to its project or its package. Before, a name inside of a package could get in the way of
+  one outside.
+
 ## 0.2.0 - 2026-12-26
 
 ### New

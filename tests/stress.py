@@ -6,7 +6,7 @@ what goes wrong only now and then.
 
 With `--features scatter`, actors move between threads as often as they can, which finds more.
 """
-import concurrent.futures as cf, os, random, re, subprocess, sys, time
+import concurrent.futures as cf, contextlib, os, random, re, subprocess, sys, threading, time
 
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 swarm, end = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__), time.time() + float(sys.argv[2])
@@ -14,9 +14,16 @@ cores = sorted(os.sched_getaffinity(0))
 programs = [p for p in re.findall(r'"(programs/[^"]+)" \d+', open('tests/run.rs').read()) if not any(x in p for x in ('fib', 'crypto'))]
 # Actors that crash, end and take each other along.
 programs += ['programs/chaos.swr'] * (len(programs) // 2)
+# Two that use the same file would find what the other one wrote.
+alone = {p: threading.Lock() for p in programs if os.path.isfile(p) and '"/tmp/' in open(p).read()}
 
 
 def once(seed):
+    path = random.Random(seed).choice(programs)
+    with alone.get(path, contextlib.nullcontext()): return run(seed)
+
+
+def run(seed):
     r = random.Random(seed)
     path, threads = r.choice(programs), r.choice([1, 2, 3, 4, 8])
     on = r.sample(cores, min(len(cores), r.choice([1, 2, 4, 8])))

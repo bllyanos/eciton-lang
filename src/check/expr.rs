@@ -269,7 +269,8 @@ impl Checker<'_> {
         self.open_scope();
         let mut params: Vec<Ref<Var>> = names.iter().zip(&types).map(|(name, t)| {
             let v = self.introduce(name, t, loc);
-            v.used.set(true);
+            // What comes has to have a name, and a part of a tuple does not.
+            v.used.set(tuple.is_none());
             v
         }).collect();
         let nodes: &'static [N] = match &body.kind {

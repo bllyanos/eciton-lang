@@ -78,6 +78,10 @@ fn apart() do
   end))
   # What takes several values gets them as before, also if they are tuples.
   io.inspect([(1, 2)] |> lists.reduce((0, 0), (sum, pair) -> (sum[0] + pair[0], sum[1] + pair[1])))
+  io.inspect([("a", (1, 2)), ("b", (3, 4))] |> lists.reduce("", (all, (name, (x, y))) -> all + "#{name}#{x * y} "))
+  for i, (name, (x, y)) in [("a", (1, 2))] do
+    io.print(i, name, x, y)
+  end
   add: fn((Int, Int)) Int = (a, b) -> a + b
   io.inspect(add((1, 2)))
   nested = {"a": (1, "x")}

@@ -49,6 +49,7 @@ for key, value in {"a": 1} do io.write("#{key}#{value}") end
 ```
 
 - `for` goes through a list, a range, or a map, with a name for the key and one for the value.
+- The last name can be a tuple that is taken apart, as deep as wanted: `for i, (name, (x, y)) in ...`.
 - `while condition do` repeats as long as it is true, and `loop do` until something leaves it.
 - `break` leaves the inner loop, and `continue` goes on with its next turn. `return` leaves the function,
   and so all loops.

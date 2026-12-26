@@ -59,6 +59,13 @@ there = stock |> lists.filter((_, count) -> count > 0)
 io.print(there |> lists.map((name, count) -> "#{count} #{name}"))      # => ["3 tea", "1 milk"]
 ```
 
+Next to other values the tuple has parentheses of its own:
+
+```swarm
+#| stock = [("tea", 3), ("jam", 0), ("milk", 1)]
+io.print(stock |> lists.reduce(0, (sum, (_, count)) -> sum + count))      # => 4
+```
+
 ## Choosing
 
 `if` and `match` have a value, so they can stand wherever one is needed:

@@ -812,11 +812,14 @@ fn websocket() {
     assert_eq!(ask("/echo", &[frame(0x81, b"leave")]).1, b"\x88\x02\x03\xe8");
     assert_eq!(ask("/echo", &[frame(0x81, b"crash")]).1, b"\x88\x02\x03\xf3");
     assert_eq!(ask("/never", &[]).1, b"");
+    // Those who hear about the end can still be about to say so.
+    let (tell, told) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || out.lines().for_each(|l| tell.send(l.unwrap()).unwrap()));
+    for _ in 0..2 { assert_eq!(told.recv_timeout(std::time::Duration::from_secs(10)).as_deref(), Ok("the socket is gone: normal")) }
     child.kill().unwrap();
     child.wait().unwrap();
-    let mut rest = String::new();
-    out.read_to_string(&mut rest).unwrap();
-    assert_eq!(rest, "the socket is gone: normal\n".repeat(2));
+    reader.join().unwrap();
+    assert_eq!(told.try_iter().next(), None);
 }
 
 /// A connection that starts in the open, and goes on with TLS.

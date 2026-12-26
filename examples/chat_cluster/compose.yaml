@@ -2,7 +2,10 @@
 # In a compose file the name of a service leads to all of its containers, so they find each other.
 services:
   chat:
-    build: .
+    build:
+      context: .
+      args:
+        SWARM: ${SWARM:-swarm:0.4}
     init: true
     environment:
       NODES: chat:7000

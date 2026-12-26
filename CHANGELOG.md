@@ -17,6 +17,11 @@ to do about it stands under **Changed**.
 - `maps`: `update`, `entries`, `merge`, `map_values` and `filter`.
 - `options.map`, `options.then`, `options.all`, `results.map`, `results.then` and `results.ok`.
 - Editors offer `Start`, `Down` and `Shutdown` after `on`.
+- `User.age` is a value, a `FieldOf[User, Int]` of `reflection`, with its name and its notes. Libraries can take fields,
+  and the compiler checks them. Editors complete, find and rename them.
+- `kv.watch` tells an actor what changes in a store, below a prefix or at one key.
+- `jobs` works with a Postgres that several machines share, with the pool of `swarm-pg`.
+- `sqlite` reads several structs from one row into a tuple, from columns called `0.id` and `1?.id`.
 
 ### Changed
 

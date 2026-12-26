@@ -115,6 +115,7 @@ It uses all cores.
 - [x] `swarm build --for`, and `ci/dist.py`, which makes swarm for `x86_64-linux` and `aarch64-linux` on an old glibc (2.25)
 - [x] The simulator and the spec of PL Studio have the whole library, from its own sources
 - [x] `on Start` (`News::Start` in `serve`, `src/rt/actors.rs`), names that take tuples apart in lambdas and loops, and what was missing in `strings`, `lists`, `maps`, `options` and `results`
+- [x] Fields as values (`field_itself` in `src/check/expr.rs`), `kv.watch`, `jobs` on Postgres, and structs in tuples from one row
 
 ## Next
 
@@ -124,7 +125,6 @@ To choose from:
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] `http.stream` with a known size, for a bar that shows how far a download is, and parts of a file (`range`)
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
-- [ ] `kv.watch`: changes of keys as messages to an actor
 
 - [ ] A name for several bounds at once. `[T: Num + Ord]` works, but has to be written in every signature
 
@@ -218,6 +218,9 @@ To choose from:
 - **Taking tuples apart in a lambda or a loop is done by the parser** (`names` and `take_apart` in `src/syntax/parser.rs`), which puts `a, b = whole` at the start of the body. Only `(a, b) -> ...` where one value is wanted needs the types, so the checker does that.
 - **`options` and `results` have the same names for the same thing**: `map`, `then`, `all`, `unwrap`, `unwrap_or`.
 - **`maps.update` puts the first value in the place of the old one while the function runs**, so what is inside can change in place.
+- **`Type.field` is a value of its own type `FieldOf`**, lowered as `reflection_field`. It keeps the layout of `Field`. An `Option` around its type is taken off, as one compares with what is inside.
+- **`kv.watch` uses temporary tables and triggers** on the connection that writes. `src/rt/database.rs` looks for news after each commit, and only once somebody watches.
+- **`jobs` knows databases only through its protocol `Statements`**, and asks `select version()` which one it is. It looks for work every 250 ms, as `NOTIFY` takes a lock of the whole database at every commit.
 
 ## Numbers
 

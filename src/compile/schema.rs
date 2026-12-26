@@ -6,7 +6,7 @@ use crate::syntax::Number;
 use std::fmt::Write;
 
 /// The declared types that have a name in schemas. Two with the same name get different ones.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Names(Vec<(String, Ref<TypeDef>, String)>);
 
 /// The schemas that a type needs, by their names. None is there while it is being written.

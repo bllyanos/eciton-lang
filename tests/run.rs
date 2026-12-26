@@ -1910,6 +1910,123 @@ fn ends_well() {
     assert_eq!(child.wait().unwrap().code(), None);
 }
 
+/// What a program that goes on writes, line by line.
+struct Lines(std::sync::mpsc::Receiver<String>);
+
+impl Lines {
+    fn of(from: impl std::io::Read + Send + 'static) -> Lines {
+        let (to, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || std::io::BufRead::lines(std::io::BufReader::new(from)).map_while(Result::ok).all(|l| to.send(l).is_ok()));
+        Lines(lines)
+    }
+
+    /// The lines up to this one.
+    fn until(&self, end: &str) -> Vec<String> {
+        let mut all = vec![];
+        while all.last().is_none_or(|l| l != end) {
+            all.push(self.0.recv_timeout(std::time::Duration::from_secs(120)).unwrap_or_else(|_| panic!("no `{end}` after {all:#?}")));
+        }
+        all
+    }
+}
+
+#[test]
+fn starts_again_when_a_file_changes() {
+    use std::process::{Child, Stdio};
+    /// It would go on for ever after a mistake in here.
+    struct Watching(Child);
+    impl Drop for Watching {
+        fn drop(&mut self) { let _ = Command::new("kill").arg(self.0.id().to_string()).stderr(Stdio::null()).status(); }
+    }
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-watch", std::process::id())) };
+    let start = |command: &str| -> (Watching, Lines, Lines) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let (out, err) = (Lines::of(child.stdout.take().unwrap()), Lines::of(child.stderr.take().unwrap()));
+        (Watching(child), out, err)
+    };
+    let end = |mut child: Watching| {
+        assert!(Command::new("kill").arg(child.0.id().to_string()).status().unwrap().success());
+        assert_eq!(child.0.wait().unwrap().code(), Some(0));
+    };
+    // The port shows that the one before is gone. It takes its time.
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    y.put("app/swarm.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("app/src/main.swr", &format!(r#"import app.words
+import assets
+import files
+import greet
+import http
+import io
+import time
+
+fn route(_: Request) Response, do: http.status(204)
+
+server Last do
+  on Shutdown() do
+    time.sleep(200)
+    io.print("bye")
+  end
+end
+
+fn main() do
+  spawn Last()
+  spawn HttpServer({port}, route)
+  io.print(words.hello(), greet.name(), assets.text("name.txt"), maps.keys(assets.folder("pages")))
+  results.unwrap(files.write("app/own.txt", "a file of its own does not count"))
+  time.sleep(time.infinity)
+end
+"#).replace("import time\n", "import maps\nimport results\nimport time\n"));
+    y.put("app/src/words.swr", "pub fn hello() String, do: \"hello\"\n");
+    y.put("app/src/nobody.swr", "");
+    y.put("app/name.txt", "you");
+    y.put("app/pages/a.html", "");
+    y.put("greet/swarm.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.swr", "pub fn name() String, do: \"dear\"\n");
+    let (child, out, err) = start("run");
+    out.until("hello dear you [\"a.html\"]");
+    y.put("app/src/nobody.swr", "no");
+    // Many editors write another file and give it the name.
+    y.put("app/src/.words.new", "pub fn hello() String, do: \"hi\"\n");
+    std::fs::rename(y.root.join("app/src/.words.new"), y.root.join("app/src/words.swr")).unwrap();
+    assert_eq!(out.until("hi dear you [\"a.html\"]").len(), 2);
+    assert_eq!(err.until("watch: src/words.swr has changed, so the program starts again").len(), 1);
+    // With mistakes the old one goes on, whether they are in a file or because it is gone.
+    y.put("app/src/words.swr", "pub fn hello() String, do: 1\n");
+    err.until("watch: src/words.swr has changed, but there are mistakes. The program from before goes on");
+    std::fs::remove_file(y.root.join("app/src/words.swr")).unwrap();
+    err.until("watch: src/words.swr has changed, but there are mistakes. The program from before goes on");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok());
+    y.put("app/src/words.swr", "pub fn hello() String, do: \"hey\"\n");
+    assert_eq!(out.until("hey dear you [\"a.html\"]"), ["bye", "hey dear you [\"a.html\"]"]);
+    // Packages in folders, and files that are a part of the program.
+    y.put("greet/src/greet.swr", "pub fn name() String, do: \"old\"\n");
+    out.until("hey old you [\"a.html\"]");
+    y.put("app/name.txt", "friend");
+    out.until("hey old friend [\"a.html\"]");
+    y.put("app/pages/deep/b.html", "");
+    out.until("hey old friend [\"a.html\", \"deep/b.html\"]");
+    err.0.try_iter().for_each(drop);
+    end(child);
+    out.until("bye");
+
+    // Tests run again, also for a new one. A program can end, and one can begin with mistakes.
+    y.put("app/tests/words_test.swr", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n");
+    let (child, out, err) = start("test");
+    out.until("1 passed, 0 failed");
+    err.until("watch: the tests run again when a file changes");
+    y.put("app/tests/more/new_test.swr", "test \"nothing\" do\nend\n");
+    out.until("2 passed, 0 failed");
+    end(child);
+    y.put("app/src/main.swr", "fn main(), do: missing()\n");
+    let (child, out, err) = start("run");
+    err.until("watch: this has mistakes, and starts when a file changes");
+    y.put("app/src/main.swr", "import io\n\nfn main(), do: io.print(1)\n");
+    out.until("1");
+    err.until("watch: the program ended with 0, and starts again when a file changes");
+    end(child);
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 /// Every piece of code in docs/ and in the comments of the library is right, and no link is dead.
 #[test]
 fn docs_are_right() {

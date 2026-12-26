@@ -1,5 +1,28 @@
 # Files and the command line
 
+## While you work on it
+
+```sh
+swarm run --watch          # what follows is for the program, as always
+swarm test --watch
+```
+
+This starts the program again when one of its files changes, and says so:
+
+```
+watch: src/users.swr has changed, so the program starts again
+```
+
+- **What counts is what the program is made of**: the modules it imports, also those of
+  [packages in folders](projects.md#from-a-folder), `swarm.toml` and `swarm.lock`, and everything in
+  [`assets`](#files-inside-of-the-program). What it only reads or writes with `files` does not. With `test`, new
+  files in `tests/` count too.
+- **The old one ends as with [SIGTERM](production.md#when-it-has-to-end)**, so servers hear `on Shutdown`. The new one
+  is ready by then, and starts once the old one is gone, so its ports are free. What only was in memory
+  is lost.
+- **With mistakes nothing ends.** They are shown, and the old program goes on until they are gone.
+- Several changes within a moment count once. Ctrl-C ends all of it.
+
 ## Files
 
 ```swarm

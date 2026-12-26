@@ -26,6 +26,7 @@ pub use tree::*;
 pub use types::*;
 
 use crate::syntax::{self, Error, Kind as Syntax, Loc, Str, N};
+use crate::watch::{Look as Watched, Seen};
 pub use body::UNUSED;
 use body::Body;
 use module::Loader;
@@ -47,9 +48,15 @@ pub struct Project {
     pub calls_c: Option<Vec<String>>, // the packages that may, if anybody asks
     pub assets: Option<Assets>, // all there are, instead of those on the disk
     pub folders: OnceCell<BTreeMap<String, PathBuf>>, // see `places`
+    pub seen: Option<RefCell<Vec<Seen>>>, // what the compiler looked at, for `--watch`
 }
 
 impl Project {
+    /// Comes before every look at something on the disk.
+    pub fn sees(&self, path: &Path, kind: Watched) {
+        if let Some(seen) = &self.seen { seen.borrow_mut().push(Seen::now(path.into(), kind)) }
+    }
+
     /// The folders that stand for something in `packages/`. Everything here keeps calling their files
     /// `packages/<name>/...`, so only what opens a file or shows its name has to know.
     fn places(&self) -> &BTreeMap<String, PathBuf> {

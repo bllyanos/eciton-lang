@@ -41,6 +41,7 @@ A program starts in `main`. `io` is a module of the library, and has to be impor
 | `swarm docs --serve` | shows these pages, and those of your project, at `http://localhost:4400` |
 | `swarm lsp` | answers an editor |
 
+`swarm run --watch` starts a program again [when its files change](command-line.md#while-you-work-on-it), and
 `swarm run --time hello.swr` also says how long it took, and how much memory it needed.
 
 ## Your editor

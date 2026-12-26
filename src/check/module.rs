@@ -2,6 +2,7 @@ use super::tree::Module;
 use super::types::Ref;
 use super::{builtins::LIBRARY, Project};
 use crate::syntax::{self, keep, Kind, Loc, Str};
+use crate::watch::Look;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -125,7 +126,11 @@ impl<'a> Loader<'a> {
         let path = format!("{base}.swr");
         let bytes = match self.project.open.get(&path) {
             Some(text) => Ok(text.clone().into_bytes()),
-            None => std::fs::read(self.project.place(&path)),
+            None => {
+                let there = self.project.place(&path);
+                self.project.sees(&there, Look::File);
+                std::fs::read(there)
+            }
         };
         let code = match bytes {
             Ok(bytes) => match String::from_utf8(bytes) {
@@ -221,6 +226,7 @@ impl<'a> Loader<'a> {
             }
         };
         if self.exists(&format!("{target}.swr")) { return Ok(target) }
+        self.project.sees(&self.project.place(&format!("{target}.swr")), Look::File);
         let hint = if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.swr"))) {
             format!(". Files of this project are imported as `{own}.{path}`")
         } else {

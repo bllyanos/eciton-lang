@@ -12,11 +12,13 @@ mod release;
 mod rt;
 mod syntax;
 mod top;
+mod watch;
 
 use check::{Problem, Project};
 use std::path::Path;
 use std::process::exit;
 use std::time::Instant;
+use watch::{Look, Seen};
 
 const USAGE: &str = "usage:
   swarm run [file.swr | folder] ...    runs a program. What follows is for the program
@@ -37,9 +39,9 @@ const USAGE: &str = "usage:
   swarm version                        says which swarm this is
   swarm lsp                            answers an editor over stdin and stdout
 
-run and test also take --time and --ir, to see how long it took and what Cranelift
-is given, and --threads=1 or more. Without it, all cores are used. For run they stand
-before the file.";
+run and test also take --watch, which starts them again when a file of the program changes,
+--time and --ir, to see how long it took and what Cranelift is given, and --threads=1 or more.
+Without that one, all cores are used. For run they stand before the file.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
 pub const STACK: usize = 512 << 20;
@@ -136,7 +138,7 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
+    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
@@ -154,11 +156,24 @@ fn run() -> i32 {
         "build" if args.len() < 3 => {}
         _ => return usage(),
     }
+    let path = args.first().map_or(".", |a| a);
+    let mut gate = None;
+    if has("--watch") {
+        let project = find(path, command).unwrap_or_else(|e| fail(e));
+        release::hand_over(&project.root);
+        let mut g = watch::begin(&project.root, command == "test");
+        for file in packages::manifests(&project.root) { g.send(Seen::now(file, Look::File)) }
+        g.send(Seen::now(project.place(project.main.as_deref().unwrap_or("tests")), if command == "test" { Look::Tests } else { Look::File }));
+        gate = Some(g);
+    }
     let begin = Instant::now();
-    let project = find(args.first().map_or(".", |a| a), command).unwrap_or_else(|e| fail(e));
+    let mut project = find(path, command).unwrap_or_else(|e| fail(e));
+    if gate.is_some() { project.seen = Some(Default::default()) }
     release::hand_over(&project.root);
     packages::ensure(&project.root).unwrap_or_else(|e| fail(e));
-    let program = match check::check(&project) {
+    let program = check::check(&project);
+    if let Some(gate) = &mut gate { gate.saw(&project) }
+    let program = match program {
         Ok(program) => program,
         Err(problems) => {
             show(&project, &problems, "");
@@ -174,6 +189,7 @@ fn run() -> i32 {
     if command == "build" { return build(&project, program, args.get(1), system.as_deref()) }
     let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
     let compiled = begin.elapsed();
+    if let Some(gate) = gate { gate.wait() }
     let begin = Instant::now();
     let code = if command == "test" { test(program.tests, threads) } else { start(&project, program, threads) };
     if has("--time") {

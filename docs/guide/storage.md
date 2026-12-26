@@ -142,6 +142,22 @@ end
   counts if the rest does.
 - `jobs.repeat` does something again and again, like a report every day.
 
+### On several machines
+
+A SQLite file belongs to one machine. With the package `pg`, the same jobs stand in a Postgres that several
+machines share, and nothing else changes:
+
+```
+db = pg.connect("postgres://app:secret@localhost/shop")?
+emails: Queue[Email] = jobs.queue(db, "emails")?
+```
+
+- **Each job goes to one worker**, on whatever machine it runs. If that one is gone in the middle of a job,
+  another worker takes it half a minute later.
+- **What `jobs.repeat` adds is there once**, however many machines say so, and each time only one does it.
+- The clock of the database counts, so those of the machines need not agree.
+- A worker looks for jobs four times a second, so one that is added starts within about 250 ms.
+
 ## Passwords and secrets
 
 ```swarm

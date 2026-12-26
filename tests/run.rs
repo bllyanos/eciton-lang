@@ -737,6 +737,36 @@ end
     assert!(ran.code == 1 && ran.err.contains("address already in use"), "{}", ran.err);
 }
 
+/// Whoever waited for room in its own mailbox would never make any.
+#[test]
+fn sends_itself_more_than_fits() {
+    let ran = run_code("steps", r#"
+import io
+import time
+
+server Steps do
+  state sum: Int = 0
+
+  on Go(count: Int) do
+    for n in 1..count do
+      cast Add(n) on self
+    end
+  end
+
+  on Add(n: Int), do: next with (sum: sum + n)
+  on Sum Int, do: sum
+end
+
+fn main() do
+  steps = spawn Steps()
+  cast Go(100) on steps
+  time.sleep(200)
+  io.print(call Sum on steps)
+end
+"#);
+    assert_eq!((ran.code, ran.out.as_str()), (0, "5050\n"), "{}", ran.err);
+}
+
 #[test]
 fn survives_large_programs() {
     let sum = vec!["x"; 20_000].join(" + ");

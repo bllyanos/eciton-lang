@@ -17,6 +17,10 @@ to do about it stands under **Changed**.
 - What was taken from the front of a list with `[first | rest]` is gone as soon as only `rest` is left.
   Before, the list still held it for a while. A `Caller` that went that way without an answer was not
   told, and waited until its time was up.
+- A server that sent itself a message while its mailbox was full waited for ever. It could also happen
+  to `http.stream`, whose answer then stopped in the middle. What a server sends to itself always fits.
+- `http.fold_answer` and `http.download` kept back what came for as long as more came, up to 256 KB. Now
+  the first pieces are there at once.
 
 ## 0.1.2 - 2026-12-26
 

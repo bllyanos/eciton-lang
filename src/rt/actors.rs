@@ -1290,7 +1290,8 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
             // There is only one with a receipt at a time. Its sender has to stay free, as
             // the receiver may be waiting for it.
             let has_receipt = message.as_ref().is_some_and(|m| m.caller.is_some_and(|c| c.1 == RECEIPT));
-            if a.mailbox.len() >= MAILBOX && !has_receipt {
+            // Whoever waited for room in its own mailbox would wait for ever.
+            if a.mailbox.len() >= MAILBOX && !has_receipt && id != me {
                 if is_over(until) { return Some(Delivered::TooLate) }
                 let name = a.name;
                 drop(a);

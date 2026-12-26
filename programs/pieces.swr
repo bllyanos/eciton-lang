@@ -179,7 +179,7 @@ fn main() do
   show("the last one", "nothing")
 
   # Far more than waits in between.
-  all = results.unwrap(http.get(at + "/count/200000")).body
+  all = results.unwrap(http.send(http.Outgoing(url: at + "/count/200000", timeout: 120_000))).body
   io.print(bytes.length(all), bytes.slice(all, 0, 6), bytes.slice(all, 1_288_888, 1_288_895))
   io.print(http.get(at + "/crash") |> results.is_err)
 

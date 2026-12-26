@@ -494,6 +494,8 @@ pub struct Coming {
 
 /// So much is given at once, if it is there.
 const PIECE: usize = 256 * 1024;
+/// So long more is added to a piece. A server that never stops would else keep the first one back.
+const GATHERING: Duration = Duration::from_millis(10);
 
 impl Coming {
     fn all(mut self) -> Result<Page, String> {
@@ -511,14 +513,15 @@ impl Coming {
     /// The next piece of the body: what is there, but at least something. None is the end.
     pub fn next(&mut self) -> Result<Option<Vec<u8>>, String> {
         let Some(line) = &mut self.line else { return Ok(None) };
-        line.get_mut().timed().until = Instant::now() + self.patience;
+        let start = Instant::now();
+        line.get_mut().timed().until = start + self.patience;
         let mut out = vec![];
         loop {
             if !self.rest.next(line, &mut out)? {
                 self.end();
                 return Ok(Some(out).filter(|o| !o.is_empty()));
             }
-            if out.len() >= PIECE || line.buffer().is_empty() && !line.get_mut().has_more() { return Ok(Some(out)) }
+            if out.len() >= PIECE || start.elapsed() > GATHERING || line.buffer().is_empty() && !line.get_mut().has_more() { return Ok(Some(out)) }
         }
     }
 }

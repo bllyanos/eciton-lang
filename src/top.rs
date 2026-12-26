@@ -79,6 +79,20 @@ fn page(now: &Value, old: Option<&Value>, rows: usize) -> String {
     if now["requests"].as_array().is_some_and(|r| r.iter().any(|n| n.as_u64() != Some(0))) {
         writeln!(out, "requests {}/s  half {}  99 of 100 {}  with 5xx {}", count(each_second(parts.iter().sum())), within(&parts, &bounds, 50), within(&parts, &bounds, 99), count(was(&|v| int(v, "errors")))).unwrap();
     }
+    let mut rows = rows;
+    if let Some(own) = now["node"].as_str() {
+        let nodes = now["nodes"].as_array().map_or(&[][..], |n| n);
+        writeln!(out, "\n{:<28} {:>8} {:>11} {:>11} {:>8}", format!("NODE  (this is {own})"), "LATENCY", "SENT/S", "RECEIVED/S", "UNSENT").unwrap();
+        for n in nodes {
+            let before = old.and_then(|o| o["nodes"].as_array()?.iter().find(|o| o["name"] == n["name"]));
+            let more = |f: &str| size(each_second(int(n, f).saturating_sub(before.map_or(0, |b| int(b, f)))));
+            let latency = match int(n, "latency") { 0 => "-".into(), ns @ ..10_000_000 => format!("{:.1} ms", ns as f64 / 1e6), ns => format!("{} ms", ns / 1_000_000) };
+            let short: String = n["name"].as_str().unwrap_or("?").chars().take(28).collect();
+            writeln!(out, "{short:<28} {latency:>8} {:>11} {:>11} {:>8}", more("sent"), more("received"), size(int(n, "unsent"))).unwrap();
+        }
+        if nodes.is_empty() { writeln!(out, "nobody else is here").unwrap() }
+        rows = rows.saturating_sub(nodes.len().max(1) + 2).max(3);
+    }
     writeln!(out, "\n{:<28} {:>8} {:>9} {:>9} {:>6} {:>8} {:>8} {:>8} {:>8} {:>8}", "ACTOR", "ALIVE", "STARTS/S", "MSGS/S", "CPU%", "WAITING", "LONGEST", "MEMORY", "LARGEST", "CRASHES").unwrap();
     let mut kinds: Vec<(u64, String)> = now["kinds"].as_array().into_iter().flatten().map(|k| {
         let name = k["name"].as_str().unwrap_or("?");

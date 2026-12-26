@@ -178,6 +178,7 @@ Stock                               1         -      1840    4.1        7       
   them. If it grows, that actor is too slow for what it gets.
 - `swarm top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
   scripts.
+- In a [cluster](cluster.md#watching-it) it shows the other nodes too.
 - It opens no port. It sends the signal SIGUSR1, and the program writes one file that only its own user
   can read. So it works for the same user on the same machine, and in the same container.
 

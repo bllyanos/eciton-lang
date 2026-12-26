@@ -1,10 +1,13 @@
 //! Several nodes at once, each a process of its own, that do what a test tells them. See
 //! `tests/cluster/node.swr` for what they understand. The way between two nodes can be cut.
 
+mod collector;
+
+use collector::Collector;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,7 +22,14 @@ struct Node {
     seen: Vec<String>, // what came and nobody asked for yet
 }
 
-fn free_port() -> u16 { TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() }
+/// One that is below those which the system hands out to others meanwhile.
+fn free_port() -> u16 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    loop {
+        let port = 10_000 + ((std::process::id() * 97 + NEXT.fetch_add(1, Ordering::Relaxed)) % 20_000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() { return port }
+    }
+}
 
 fn program() -> String { std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cluster/node.swr")).unwrap() }
 
@@ -81,6 +91,15 @@ impl Node {
                 Ok(l) => self.seen.push(l),
                 Err(e) => panic!("{} does not answer `{line}` ({e}), but {:#?}", self.name, self.seen),
             }
+        }
+    }
+
+    /// A name is known on other nodes a moment after it was taken.
+    fn waits_for(&mut self, line: &str, wanted: &str) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while self.asks(line) != wanted {
+            assert!(Instant::now() < until, "{} never says {wanted} to `{line}`", self.name);
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -147,7 +166,8 @@ fn share_names_and_values() {
     assert_eq!(b.asks("lines lobby"), format!("= {}", all.join(" ")), "in this order");
 
     a.asks("echo x");
-    b.asks("at lobby");
+    b.waits_for("at_echo x", "= a");
+    c.waits_for("at_echo x", "= a");
     assert_eq!(b.asks("give x"), "= true b true");
     assert_eq!(b.asks("later x"), "= later worked");
     assert_eq!(b.asks("asker x"), "= true");
@@ -178,6 +198,7 @@ fn hears_when_a_node_is_gone() {
     a.asks("open lobby");
     a.asks("echo x");
     c.asks("open other");
+    for (line, wanted) in [("at lobby", "= a"), ("at other", "= c"), ("at_echo x", "= a")] { b.waits_for(line, wanted) }
     b.asks("watch lobby");
     b.asks("watch other");
     b.tell("sleep x");
@@ -253,10 +274,12 @@ fn says_what_does_not_fit() {
     a.hears("message=Echo.Give");
     assert!(!a.says("message=Room.Lines"));
     b.asks("open lobby");
+    a.waits_for("at lobby", "= b");
     a.asks("say lobby hi");
     assert_eq!(a.asks("lines lobby"), "= ", "this one fits, and the other never came");
     a.hears("a message cannot go to another node message=Room.Say node=b");
     b.asks("echo x");
+    a.waits_for("at_echo x", "= b");
     let why = a.asks("give x");
     assert!(why.starts_with("! a task crashed: Echo.Give cannot go to the node b: it is Give(Everything) Everything here and"), "{why}");
     assert_eq!(a.asks("later x"), "= later worked");
@@ -295,7 +318,7 @@ fn lets_nobody_in_without_the_secret() {
 fn a_slow_actor_holds_back_who_sends() {
     let [mut a, mut b] = cluster(["a", "b"]);
     a.asks("slow");
-    b.asks("at lobby");
+    b.waits_for("at_slow", "= a");
     let since = Instant::now();
     assert_eq!(b.asks("flood 3000"), "= flooded 3000");
     assert!(since.elapsed() > Duration::from_secs(3), "each takes a millisecond");
@@ -305,12 +328,51 @@ fn a_slow_actor_holds_back_who_sends() {
     assert!(since.elapsed() > Duration::from_millis(2500), "{:?}", since.elapsed());
 }
 
+/// One request on two nodes is one trace, and each node says how far the others are.
+#[test]
+fn shows_what_happens() {
+    let c = Collector::new();
+    let folder = std::env::temp_dir().join(format!("swarm-cluster-{}-top", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let ports = [free_port(), free_port()];
+    let env = [("OTEL_EXPORTER_OTLP_ENDPOINT", &*c.at), ("XDG_RUNTIME_DIR", folder.to_str().unwrap())];
+    let [mut a, mut b] = [0, 1].map(|i| Node::start_with(["a", "b"][i], ports[i], &ports, &program(), &env));
+    a.asks("wait 2");
+    b.asks("echo x");
+    a.waits_for("at_echo x", "= b");
+    assert_eq!(a.asks("traced x"), "= b");
+
+    let until = Instant::now() + Duration::from_secs(20);
+    let spans = loop {
+        let all = c.all("/v1/traces", ["resourceSpans", "scopeSpans", "spans"]);
+        if ["ask there", "Echo.Name", "Echo.Tell"].iter().all(|n| all.iter().any(|s| s["name"] == *n)) { break all }
+        assert!(Instant::now() < until, "{all:#?}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let one = |name: &str| spans.iter().find(|s| s["name"] == name).unwrap();
+    for there in ["Echo.Name", "Echo.Tell"] { assert_eq!((&one(there)["traceId"], &one(there)["parentSpanId"]), (&one("ask there")["traceId"], &one("ask there")["spanId"])) }
+
+    let top = |more: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["top", &a.child.id().to_string(), more]).env("XDG_RUNTIME_DIR", &folder).output().unwrap();
+        String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap()
+    };
+    let seen: serde_json::Value = serde_json::from_str(&top("--json")).unwrap();
+    let there = &seen["nodes"][0];
+    assert_eq!((&seen["node"], &there["name"]), (&"a".into(), &"b".into()));
+    assert!((1..1_000_000_000).contains(&there["latency"].as_u64().unwrap()) && there["sent"].as_u64().unwrap() > 0, "{seen}");
+    let page = top("--once");
+    assert!(page.contains("NODE  (this is a)") && page.contains("\nb  ") && page.contains(" ms "), "{page}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// A node once stood still when room for messages came back while others asked for it.
 #[test]
 fn many_send_to_many_both_ways() {
     let [mut a, mut b] = cluster(["a", "b"]);
     a.asks("counters a");
     b.asks("counters b");
+    a.waits_for("at_counter b", "= b");
+    b.waits_for("at_counter a", "= a");
     a.tell("storm b 1000");
     b.tell("storm a 1000");
     a.hears("= 1024000");

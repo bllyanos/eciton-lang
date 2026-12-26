@@ -188,11 +188,13 @@ fn everything() -> Vec<Series> {
     add("swarm.connections", "{connection}", "Connections and ports that are open", one(look.connections as f64));
     if actors::far::is_joined() {
         let nodes = actors::far::traffic();
-        let to = |i: usize, f: &dyn Fn(f64) -> Value| nodes.iter().map(|(name, all)| (vec![("node".into(), name.clone())], f(all[i] as f64))).collect::<Vec<_>>();
+        let to = |f: &dyn Fn(&actors::far::Traffic) -> Value| nodes.iter().map(|n| (vec![("node".into(), n.node.clone())], f(n))).collect::<Vec<_>>();
         add("swarm.cluster.nodes", "{node}", "Nodes of the cluster, with this one", one(actors::far::nodes().len() as f64));
-        add("swarm.cluster.sent", "By", "What went to other nodes, before it was encrypted", to(0, &Value::Count));
-        add("swarm.cluster.received", "By", "What came from other nodes", to(1, &Value::Count));
-        add("swarm.cluster.unsent", "By", "What waits to go to other nodes", to(2, &Value::Gauge));
+        add("swarm.cluster.sent", "By", "What went to other nodes, before it was encrypted", to(&|n| Value::Count(n.sent as f64)));
+        add("swarm.cluster.received", "By", "What came from other nodes", to(&|n| Value::Count(n.received as f64)));
+        add("swarm.cluster.unsent", "By", "What waits to go to other nodes", to(&|n| Value::Gauge(n.unsent as f64)));
+        let known = nodes.iter().filter(|n| n.latency > 0).map(|n| (vec![("node".into(), n.node.clone())], Value::Gauge(n.latency as f64 / 1e9))).collect();
+        add("swarm.cluster.latency", "s", "How long it took to another node and back, looked at every 5 seconds", known);
     }
     add("process.memory.usage", "By", "Memory of the whole program", one(memory as f64));
     add("process.cpu.time", "s", "How long the cores worked for this program", vec![(vec![], Value::Count(cpu))]);
@@ -325,10 +327,13 @@ fn snapshot() -> String {
         if labels[1].1.starts_with('5') { errors += more.iter().sum::<u64>() }
         parts.iter_mut().zip(more).for_each(|(a, b)| *a += b);
     }
+    let nodes = if actors::far::is_joined() { actors::far::traffic() } else { vec![] };
+    let nodes = nodes.iter().map(|n| map(vec![("name", text(&n.node)), ("latency", int(n.latency)), ("sent", int(n.sent)), ("received", int(n.received)), ("unsent", int(n.unsent))])).collect();
     written(&map(vec![
         ("pid", int(std::process::id().into())), ("name", text(&otlp::RESOURCE[0].1)), ("uptime", int(BEGAN.1.elapsed().as_nanos() as u64)), ("cpu", int((cpu * 1e9) as u64)), ("memory", int(memory)),
         ("threads", int(look.threads as u64)), ("ready", int(look.ready as u64)), ("connections", int(look.connections as u64)), ("kinds", Data::List(kinds)),
         ("requests", Data::List(parts.into_iter().map(int).collect())), ("bounds", Data::List(SECONDS.iter().map(|b| Data::Float(*b)).collect())), ("errors", int(errors)),
+        ("node", actors::far::name().map_or(Data::Null, text)), ("nodes", Data::List(nodes)),
     ]))
 }
 

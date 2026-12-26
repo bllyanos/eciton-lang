@@ -18,7 +18,15 @@ syntax region swarmString start=+\<r"+ end=+"+
 syntax region swarmString start=+"+ skip=+\\.+ end=+"+ contains=swarmPart
 syntax region swarmString start=+"""+ skip=+\\.+ end=+"""+ contains=swarmPart
 syntax region swarmString start=+\<r"""+ end=+"""+
+syntax match swarmTag "</\?\a[A-Za-z0-9:-]*" contained
+syntax match swarmAttribute "\s\@<=[A-Za-z@:][A-Za-z0-9:.-]*\ze=" contained
+syntax region swarmHtmlComment start="<!--" end="-->" contained contains=swarmPart
+syntax region swarmString matchgroup=swarmString start=+\<html"+ skip=+\\.+ end=+"+ contains=swarmPart,swarmTag,swarmAttribute,swarmHtmlComment
+syntax region swarmString matchgroup=swarmString start=+\<html"""+ skip=+\\.+ end=+"""+ contains=swarmPart,swarmTag,swarmAttribute,swarmHtmlComment
 highlight default link swarmKeyword Keyword
+highlight default link swarmTag Statement
+highlight default link swarmAttribute Type
+highlight default link swarmHtmlComment Comment
 highlight default link swarmConstant Constant
 highlight default link swarmType Type
 highlight default link swarmAnnotation PreProc

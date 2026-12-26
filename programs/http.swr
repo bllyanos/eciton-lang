@@ -31,7 +31,7 @@ fn route(Request(path: ["picture"], ..) as request), do: http.bytes(b"\x89PNG" +
 fn route(Request(path: ["raw"], ..)), do: http.Response(body: b"\xff\x00")
 
 fn route(Request(path: ["cookies"], ..)) do
-  http.html(http.escape("<b>\"&'")) with (headers: [("set-cookie", "a=1"), ("set-cookie", "b=2")])
+  http.html(html"#{"<b>\"&'"}") with (headers: [("set-cookie", "a=1"), ("set-cookie", "b=2")])
 end
 
 fn route(Request(path: ["empty"], ..)), do: http.status(204)

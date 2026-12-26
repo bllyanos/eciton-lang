@@ -1,5 +1,6 @@
 # How all sites are: a page for people at `/`, and JSON for other programs at `/status`.
 
+import html
 import http
 import lists
 import time
@@ -15,8 +16,8 @@ fn records(names: List[String]) List[Record] do
   names |> lists.map(name -> call Report on watchers(name))
 end
 
-pub fn page(records: List[Record]) String do
-  """
+pub fn page(records: List[Record]) Html do
+  html"""
   <!doctype html>
   <meta charset="utf-8">
   <meta http-equiv="refresh" content="10">
@@ -29,14 +30,15 @@ pub fn page(records: List[Record]) String do
   <h1>Uptime</h1>
   <table>
   <tr><th>Site<th>Now<th>Since (UTC)<th>Uptime</tr>
-  #{records |> lists.map(row) |> lists.join("\n")}
+  #{records |> lists.map(row)}
   </table>
   """
 end
 
-fn row(record: Record) String do
-  name = "<a href=\"#{http.escape(record.url)}\">#{http.escape(record.name)}</a>"
-  "<tr><td>#{name}<td>#{http.escape(describe(record.health))}<td>#{time.to_iso(record.since)}<td>#{percent(record)}</tr>"
+fn row(record: Record) Html do
+  html"""
+  <tr><td><a href="#{record.url}">#{record.name}</a><td>#{describe(record.health)}<td>#{time.to_iso(record.since)}<td>#{percent(record)}</tr>
+  """
 end
 
 fn describe(health: Health) String

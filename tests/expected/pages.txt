@@ -1,0 +1,31 @@
+plain & "simple"
+<p>&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;</p><p title='&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;'>x 1.5 true</p>
+<li class="card &lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;" data-admin="false">
+  <a href="/">&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;</a> 
+  <input type=checkbox style="width: 40%">
+</li>
+<li class="card Ada" data-admin="true" hidden="" title="&quot;a&quot;.png">
+  <a href="/">Ada</a> <b>admin</b>
+  <input type=checkbox checked="" style="width: 3%">
+</li>
+<ul><li>tea<li>&lt;cake&gt;</ul><hr><br>
+<!-- &lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt; --> <!-- Html(&quot;--&gt;&quot;) --><title>&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;</title><textarea>
+&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;</textarea>
+<style>a > b { color: red }</style><script>if (a < b && '</b>') { }</script><i>1</i> 1 < 2
+<a href='https://example.com/?a=1&amp;b=2'>1</a><a href='https://example.com/?a=1&amp;b=2'>2</a><img src='https://example.com/?a=1&amp;b=2'><form action="/find?q=https://example.com/?a=1&amp;b=2">
+<a href='/a:b'>1</a><a href='/a:b'>2</a><img src='/a:b'><form action="/find?q=/a:b">
+<a href='a.html'>1</a><a href='a.html'>2</a><img src='a.html'><form action="/find?q=a.html">
+<a href='about:invalid#'>1</a><a href='about:invalid#'>2</a><img src='about:invalid#'><form action="/find?q=JavaScript:alert(1)">
+<a href='about:invalid#'>1</a><a href='about:invalid#'>2</a><img src='about:invalid#'><form action="/find?q= java
+script:alert(1)">
+<a href='about:invalid#'>1</a><a href='about:invalid#'>2</a><img src='about:invalid#'><form action="/find?q=data:text/html,a">
+<a href='about:invalid#'>1</a><a href='about:invalid#'>2</a><img src='data:image/png;base64,aaaa'><form action="/find?q=data:image/png;base64,aaaa">
+<a href='mailto:a@b.c'>1</a><a href='mailto:a@b.c'>2</a><img src='mailto:a@b.c'><form action="/find?q=mailto:a@b.c">
+<a href=''>1</a><a href=''>2</a><img src=''><form action="/find?q=">
+<a href="about:invalid#:alert(1)">1</a><a href="about:invalid#" id=":alert(1)">2</a><a href="about:invalid#">3</a>
+<a href="https://a.b/:alert(1)">1</a><a href="page-2.html">2</a><script src="/assets/:alert(1).js"></script>
+<a href='x' id=a>1</a>
+<script type="application/json" id="a&quot;b">{"name":"\u003c/script>\u003c!--","it's":"&"}</script>
+<body><script type="application/json" id="ages">[1,2]</script></body>
+true Html("<p>")
+--- errors

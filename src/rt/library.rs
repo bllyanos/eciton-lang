@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, c, client, crypto, data, database, gzip, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, c, client, crypto, data, database, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -167,6 +167,12 @@ extern "C" fn template(p: i64, types: i64, n: i64) -> i64 {
     let mut out = String::new();
     for (v, t) in words(p, n).iter().zip(words(types, n)) { show(*v, *t as usize, false, &mut out) }
     text::make(&out)
+}
+
+/// The first value says what each of the others is.
+extern "C" fn html(p: i64, types: i64, n: i64) -> i64 {
+    let (values, types) = (words(p, n), words(types, n));
+    text::make(&page::make(text::str(values[0]), &values[1..], &types[1..]))
 }
 
 extern "C" fn print(p: i64, types: i64, n: i64) -> i64 {
@@ -1329,7 +1335,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         turn, 0; grow, 3; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
         values::destroy, 1; values::unique, 1; make, 3; equals, 3; compares, 3; compares_mixed, 2;
         bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
-        text::concat, 2; bytes::concat, 2; bytes::is_around, 2; bytes::between, 2; bytes::part, 3; bytes::skip, 3; bytes::is_at, 3; bytes::length, 3; bytes::number, 4; template, 3; print, 3;
+        text::concat, 2; bytes::concat, 2; bytes::is_around, 2; bytes::between, 2; bytes::part, 3; bytes::skip, 3; bytes::is_at, 3; bytes::length, 3; bytes::number, 4; template, 3; html, 3; print, 3;
         list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
         new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;

@@ -95,6 +95,7 @@ programs! {
     packing "programs/packing.swr" 0
     parts "programs/parts.swr" 0
     around "programs/around.swr" 1
+    pages "programs/pages.swr" 0
     system "programs/system.swr" 3
     sqlite "programs/sqlite.swr" 0
     tables "programs/tables.swr" 0

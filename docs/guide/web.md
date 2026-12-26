@@ -9,7 +9,7 @@ struct User do
 end
 
 fn route(request: Request) Response
-fn route(Request(method: "GET", path: [], ..)), do: http.html("<h1>Hello</h1>")
+fn route(Request(method: "GET", path: [], ..)), do: http.html(html"<h1>Hello</h1>")
 fn route(Request(method: "GET", path: ["users", name], ..)), do: http.json(User(name:))
 fn route(Request(method: "POST", path: ["users"], ..) as request), do: sign_up(request)
 fn route(_), do: http.status(404)
@@ -306,8 +306,54 @@ fn color_of(request: Request) Option[String], do: http.cookies(request) |> maps.
 - Who is logged in is for the [module `sessions`](web-apps.md#who-is-logged-in).
 - A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` unless it says otherwise, so other sites cannot
   send forms in the name of a user. Browsers also take it from `http://localhost`.
-- `http.encode` makes a text fit for an address, and `http.escape` for a page. Whatever people write
-  has to go through it before it stands in HTML.
+- `http.encode` makes a text fit for an address.
+
+## Pages
+
+A page is written as `html"..."`, or `html"""..."""` over several lines. Whatever a value brings along, it is
+only text there. Pieces of a page are of the type `Html`, and go into others as they are, alone or as a list:
+
+```swarm
+#| import http
+#| import html
+struct Guest do
+  name: String
+  site: Option[String] = None
+  is_here: Bool = false
+end
+
+fn row(guest: Guest) Html do
+  html"""
+  <li><label><input type="checkbox" name="#{guest.name}" checked="#{guest.is_here}"> #{guest.name}</label>
+    <a href="#{guest.site}">site</a></li>
+  """
+end
+
+fn page(guests: List[Guest]) Response do
+  http.html(html"""
+    <!doctype html>
+    <title>#{lists.length(guests)} guests</title>
+    <ul>#{lists.map(guests, row)}</ul>
+    """)
+end
+#| fn main(), do: io.print(page([Guest(name: "<Ada>")]).status)
+```
+
+- **Functions are the templates.** What several pages share is a function that takes an `Html`.
+- **An attribute can be missing.** If a Bool is all of its value, there is the attribute or there is none,
+  and with `None` there is none as well. In `aria-...`, `data-...` and those where `false` is a word, a Bool is
+  written out.
+- **Addresses** in `href`, `src` and the like only go somewhere. If a value makes one like `javascript:...`, the
+  page has `about:invalid#` there. `http`, `https`, `mailto`, `tel`, `sms` and those without any of it are fine.
+  Another one works if it is written out: `href="myapp:#{id}"`.
+- **Some places do not compile**, because there a text could become something else: in a `<script>`, a
+  `<style>` or an `onclick`, without quotes, as the name of a tag, and where a `<script>` comes from. The
+  message says what to do instead.
+- **Values for a script** go through `html.data("cart", cart)`. The script reads them with
+  `JSON.parse(document.getElementById("cart").textContent)`.
+- **`html.Html(text)`** takes a text as it is, like a file of the program: `html.Html(assets.text("about.html"))`.
+  Whoever writes that says that it is safe. `page.value` is the text of a page.
+- Each piece has to end outside of a tag, but not every element has to end in it.
 
 ## WebSockets
 

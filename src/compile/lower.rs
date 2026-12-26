@@ -940,6 +940,7 @@ impl Lowerer {
                 Op::Runtime("bytes_pack", vec![*self.part(tuple), how])
             }
             Kind::Template(parts) => Op::Runtime("template", self.all(parts)),
+            Kind::Html(parts) => Op::Runtime("html", self.all(parts)),
             Kind::Binary(op, a, b) => Op::Binary(op, self.part(a), self.part(b)),
             Kind::Unary("-", value) => Op::Negative(self.part(value)),
             Kind::Unary(_, value) => Op::Not(self.part(value)),

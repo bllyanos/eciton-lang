@@ -1,5 +1,6 @@
-# The page. What people write only gets in as text, so nobody can put HTML into it.
+# The page. Its script only shows as text what people write, so nobody can put HTML into it.
 
 import assets
+import html
 
-pub HTML = assets.text("templates/page.html")
+pub HTML = html.Html(assets.text("templates/page.html"))

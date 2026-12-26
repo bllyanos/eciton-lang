@@ -787,3 +787,35 @@ fn knows_what_goes_over_to_c() {
     }
     assert!(mistakes_in("c-old", "extern fn f(x: Int)\nfn main() do\nend\n")[0].error.message.starts_with("a function of C stands with its library"));
 }
+
+#[test]
+fn values_only_stand_in_a_page_where_they_are_text() {
+    let cases = [
+        ("<p>#{text} #{1}</p><a title='#{text}' href='/a/#{text}'>#{page}#{[page]}#{Some(page)}</a><!--#{text}--><title>#{text}</title>", ""),
+        ("<input checked='#{true}' value='#{Some(text)}'><p style='width: #{1}px' data-a='#{text}' aria-hidden='#{false}'>", ""),
+        ("<script src='/assets/#{text}.js'></script><script src='https://a.b/#{text}'></script><img src='data:image/png;base64,#{text}'>", ""),
+        ("<style>a > b { }</style><script>if (a < b) { x = '<p' }</script>", ""),
+        ("<script>x = '#{text}'</script>", "a value cannot stand in a `<script>`"), ("<SCRIPT type='a'>#{page}</script>", "a value cannot stand in a `<script>`"),
+        ("<style>#{text}</style>", "a value cannot stand in a `<style>`"),
+        ("<#{text}>", "the name of a tag has to be written out"), ("<h#{1}>", "the name of a tag has to be written out"), ("</#{text}>", "no value can stand in here"),
+        ("<p #{text}>", "attributes have to be written out"), ("<p a#{text}='b'>", "attributes have to be written out"), ("<p a='b'#{text}>", "attributes have to be written out"),
+        ("<p id=#{text}>", "this value needs quotes around it, as it could have a space in it: `id="), ("<p id=a#{text}>", "this value needs quotes"), ("<p id = #{text}>", "this value needs quotes"),
+        ("<p onclick='f(#{1})'>", "`onclick` is a script"), ("<p OnClick='#{text}'>", "`onclick` is a script"), ("<iframe srcdoc='#{text}'></iframe>", "`srcdoc` is a page of its own"),
+        ("<p style='#{text}'>", "only numbers can stand in `style`"), ("<p id='#{page}'>", "`Html` cannot stand in an attribute"), ("<p id='#{[page]}'>", "`Html` cannot stand in an attribute"),
+        ("<p id='a#{Some(text)}'>", "only a whole attribute can be missing"), ("<title>#{page}</title>", "in `<title>` there are no other elements"),
+        ("#{Some(text)}", "say what stands in the page for `None`"), ("#{[text]}", "a page would show this like `[1, 2]`. Make List[String] a text"), ("#{{text: 1}}", "Map[String, Int] is no text for a page"),
+        ("#{Id(1)}", "a page would show this like `Id(...)`"),
+        ("<a href='javascript:#{text}'>", "a value cannot stand in an address with `javascript:`"), ("<iframe src=' data:text/html,#{text}'></iframe>", "a value cannot stand in an address with `data:`"),
+        ("<script src='#{text}'></script>", "whoever chooses this address can run a script"), ("<script src='/#{text}'></script>", "whoever chooses this address"), ("<base href='https://#{text}/'>", "whoever chooses this address"),
+        ("<p", "this HTML ends inside of a tag"), ("<p id='a>", "this HTML ends inside of `id`, so a `'` is missing"), ("a <", "this HTML ends with a `<`"), ("<!-- a", "this HTML ends inside of a comment"),
+        ("<title>a", "this HTML ends inside of `<title>`, so `</title>` is missing"), ("<script>'</scripts>'", "this HTML ends inside of `<script>`"),
+        ("#{nobody}", "`nobody`"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("html-{i}"), &format!("import html\nnewtype Id = Int\nfn f(text: String, page: Html) Html, do: html\"{code}\"\nfn main(), do: io.print(f(\"\", html\"\"), Id(1))\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.contains(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+    let found = mistakes_in("html-text", "import http\nfn main(), do: io.print(http.html(\"<b>\").status)\n");
+    assert!(found.len() == 1 && found[0].error.message == "`page` in `html` expects Html, got String. Write a page as `html\"...\"`", "{found:?}");
+}

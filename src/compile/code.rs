@@ -1831,7 +1831,7 @@ impl Builder<'_, '_, '_> {
         let line = e.line;
         let list: Vec<&Expr> = args.iter().collect();
         match name {
-            "print" | "template" => {
+            "print" | "template" | "html" => {
                 let types: &'static [i64] = Box::leak(args.iter().map(|a| a.ty as i64).collect::<Vec<_>>().into_boxed_slice());
                 return owned(self.borrowing(&list, line, |g, v| {
                     let (p, types, n) = (g.slots(v), g.int(types.as_ptr() as i64), g.int(v.len() as i64));

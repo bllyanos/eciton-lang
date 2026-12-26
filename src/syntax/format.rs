@@ -1,7 +1,7 @@
 //! Writes a file in the one style of swarm. It decides about spaces, indentation, empty
 //! lines and the order of imports. Where lines end is up to whoever wrote them.
 
-use super::lexer::{is_space, layout, tokenize, Kind, Token, CONTINUES, OPEN_ENDED};
+use super::lexer::{is_space, layout, quoted, tokenize, Kind, Token, CONTINUES, OPEN_ENDED};
 use super::parser::{fail, Res};
 use super::{keep, parse, Loc, Str};
 
@@ -49,7 +49,7 @@ fn meaning(code: Str) -> Res<(Vec<(Kind, Str)>, Vec<Str>)> {
     for t in layout(&tokenize(code, START)?) {
         let is_unary = !all.last().is_some_and(|l| ends_value(l.0, l.1));
         all.push(match (t.kind, t.value) {
-            (Kind::Text, value) if value.trim_start_matches('r').starts_with("\"\"\"") => (t.kind, keep(t.contents().0)),
+            (Kind::Text | Kind::Html, value) if quoted(value).starts_with("\"\"\"") => (t.kind, keep(value[..value.len() - quoted(value).len()].to_string() + &t.contents().0)),
             (Kind::Sign, "&&" | "||") | (Kind::Sign, "!") if t.value != "!" || is_unary => (Kind::Keyword, word_for(&t, is_unary)),
             _ => (t.kind, t.value),
         });
@@ -168,7 +168,7 @@ fn write(lines: &[Line]) -> String {
             let next = line.tokens.get(i + 1);
             if i > 0 && has_space(last.unwrap(), is_unary, t) { out.push(' ') }
             is_unary = t.is_one(&["-", "!"]) && (i == 0 && !goes_on || !last.is_some_and(|l| ends_value(l.kind, l.value)));
-            if t.kind == Kind::Text { out.push_str(&moved(t, indent as isize - line.was as isize)) } else { out.push_str(word_for(t, is_unary)) }
+            if matches!(t.kind, Kind::Text | Kind::Html) { out.push_str(&moved(t, indent as isize - line.was as isize)) } else { out.push_str(word_for(t, is_unary)) }
             has_opened = false;
             if !last.is_some_and(|l| l.is_one(&[".", "?."])) {
                 if closes(t) {
@@ -215,7 +215,7 @@ fn closes(t: &Token) -> bool {
 /// Whether a value can end with this, so that a `-` behind it takes something away.
 fn ends_value(kind: Kind, value: &str) -> bool {
     match kind {
-        Kind::Name | Kind::Type | Kind::Number | Kind::Text | Kind::Bytes => true,
+        Kind::Name | Kind::Type | Kind::Number | Kind::Text | Kind::Html | Kind::Bytes => true,
         Kind::Keyword => ["self", "None", "true", "false", "end"].contains(&value),
         Kind::Sign => [")", "]", "}", "?", ">>"].contains(&value),
         Kind::NewLine | Kind::End => false,
@@ -227,12 +227,12 @@ fn has_space(last: Token, is_unary: bool, t: &Token) -> bool {
     if t.is_one(&[",", ";", ")", "]", "}", ">>", ".", "?.", "?", ":"]) || last.is_one(&["(", "[", "{", "<<", ".", "?.", "..", "@"]) { return false }
     if last.is("-") && is_unary { return false }
     match t.value {
-        _ if matches!(t.kind, Kind::Text | Kind::Bytes) => true,
+        _ if matches!(t.kind, Kind::Text | Kind::Html | Kind::Bytes) => true,
         ".." => last.is(","),
         // `f(1)(2)` calls what `f` gives, and `fn f(n: Int) (Int, Int)` gives two numbers.
         "(" if last.is(")") => last.loc.after(last.value) != t.loc,
         "(" => !is_name && !last.is("fn"),
-        "[" => !is_name && !last.is(")") && !matches!(last.kind, Kind::Text | Kind::Bytes),
+        "[" => !is_name && !last.is(")") && !matches!(last.kind, Kind::Text | Kind::Html | Kind::Bytes),
         _ => true,
     }
 }
@@ -241,7 +241,7 @@ fn has_space(last: Token, is_unary: bool, t: &Token) -> bool {
 fn moved(t: &Token, by: isize) -> String {
     let is_blank = |s: &str| s.chars().all(is_space);
     let margin = |s: &str| s.len() - s.trim_start_matches(' ').len();
-    let Some((first, rest)) = t.value.split_once('\n').filter(|(first, _)| first.trim_start_matches('r').strip_prefix("\"\"\"").is_some_and(is_blank)) else { return t.value.into() };
+    let Some((first, rest)) = t.value.split_once('\n').filter(|(first, _)| quoted(first).strip_prefix("\"\"\"").is_some_and(is_blank)) else { return t.value.into() };
     let lines: Vec<&str> = rest.split('\n').collect();
     let least = lines.iter().filter(|l| !is_blank(l)).map(|l| margin(l)).min().unwrap_or(0);
     let by = by.max(-(least as isize));

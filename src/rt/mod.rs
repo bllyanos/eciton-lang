@@ -14,6 +14,7 @@ mod gzip;
 pub mod crypto;
 mod http;
 mod http2;
+mod html;
 mod hpack;
 mod json;
 mod key;

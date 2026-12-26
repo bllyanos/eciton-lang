@@ -605,10 +605,9 @@ fn kind_of(name: String) String do
   end
 end
 
-## A response with a page for a browser. It goes out as it is, so what people typed has to
-## go through `http.escape` first.
-pub fn html(body: String) Response do
-  Response(headers: [("content-type", "text/html; charset=utf-8")], body: strings.bytes(body))
+## A response with a page for a browser: `http.html(html"<h1>Hello #{name}</h1>")`.
+pub fn html(page: Html) Response do
+  Response(headers: [("content-type", "text/html; charset=utf-8")], body: strings.bytes(page.value))
 end
 
 ## A response with any value, written as JSON.
@@ -992,16 +991,6 @@ pub fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Rec
   # It answers as soon as the server of the program is there.
   _ = call Peer on socket
   Ok(socket)
-end
-
-## Text as it can stand in HTML.
-pub fn escape(text: String) String do
-  text
-    |> strings.replace("&", "&amp;")
-    |> strings.replace("<", "&lt;")
-    |> strings.replace(">", "&gt;")
-    |> strings.replace("\"", "&quot;")
-    |> strings.replace("'", "&#39;")
 end
 
 ## Answers requests at a port, for as long as the program runs.

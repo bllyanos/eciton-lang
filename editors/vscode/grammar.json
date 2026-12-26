@@ -6,6 +6,8 @@
       "patterns": [
         { "name": "comment.line.number-sign.swarm", "match": "#.*$" },
         { "name": "string.quoted.double.swarm", "begin": "\\bb\"", "end": "\"", "patterns": [{ "match": "\\\\." }] },
+        { "name": "string.quoted.triple.html.swarm", "begin": "\\b(html)(\"\"\")", "end": "\"\"\"", "beginCaptures": { "1": { "name": "storage.type.string.swarm" } }, "patterns": [{ "include": "#page" }] },
+        { "name": "string.quoted.double.html.swarm", "begin": "\\b(html)(\")", "end": "\"", "beginCaptures": { "1": { "name": "storage.type.string.swarm" } }, "patterns": [{ "include": "#page" }] },
         { "name": "string.quoted.triple.swarm", "begin": "\\br\"\"\"", "end": "\"\"\"" },
         { "name": "string.quoted.double.swarm", "begin": "\\br\"", "end": "\"" },
         { "name": "string.quoted.triple.swarm", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
@@ -18,6 +20,14 @@
         { "name": "entity.name.function.swarm", "match": "\\b[\\p{Ll}_]\\w*(?=[(\\[])" },
         { "name": "storage.type.annotation.swarm", "match": "@(\\p{Ll}\\w*\\.)?\\p{Lu}\\w*" },
         { "name": "keyword.operator.swarm", "match": "\\|>|->|=>|!\\?|[-+*/%=<>!?&|]+" }
+      ]
+    },
+    "page": {
+      "patterns": [
+        { "include": "#inside" },
+        { "name": "comment.block.html", "begin": "<!--", "end": "-->", "patterns": [{ "include": "#inside" }] },
+        { "match": "(</?)([A-Za-z][\\w:-]*)", "captures": { "1": { "name": "punctuation.definition.tag.html" }, "2": { "name": "entity.name.tag.html" } } },
+        { "match": "(?<=\\s)([A-Za-z@:][\\w:.-]*)(?=\\s*=)", "name": "entity.other.attribute-name.html" }
       ]
     },
     "inside": {

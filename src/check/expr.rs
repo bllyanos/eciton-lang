@@ -25,6 +25,7 @@ impl Checker<'_> {
                 let parts = parts.iter().map(|p| self.known(p)).collect();
                 made(Head::Text, Kind::Template(parts))
             }
+            Syntax::Html(parts) => self.html(parts, loc),
             Syntax::Name(name) => self.name(name, loc, want),
             Syntax::List(items, rest) => self.list(items, *rest, loc, want),
             Syntax::Map(entries) => self.map(entries, loc, want),

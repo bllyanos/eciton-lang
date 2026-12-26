@@ -51,6 +51,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Looking into a text | As a list of characters | chars(...) makes the list, so nobody expects it to be free. Rust, Gleam, Elixir. |
 | Text without escapes | r"..." | A backslash stands for itself there, and one without a meaning in any other text is a mistake. Python, Rust. |
 | Raw bytes | A Bytes type | Compact, with b"..." in source. Python, Elixir, C#. |
+| Pages for a browser | html"..." | A type of its own, in which every value is only text, whatever somebody typed. A value where that is not enough, like in a script, does not compile. JSX, HEEx, html/template in Go. |
 
 ## 4. Functions, Control Flow & Data
 
@@ -60,6 +61,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Different cases | One version per case | Versions have patterns for parameters and are tried from top to bottom. Elixir, Haskell. |
 | Functions on one line | Like a block | The usual block, opened and closed on one line. Elixir, Python. |
 | Functions without a name | x -\> … | A thin arrow. Java, Haskell, Julia. |
+| A tuple for a function without a name | Every part has a name | Several names take one tuple apart, and next to other values it has parentheses of its own, to any depth. Loops that name the parts of a tuple go as deep. Kotlin, close to Rust and Elixir. |
 | Return style | Last expression | The final expression is the result. |
 | Return type notation | Type | Go. |
 | Passing arguments | By position | One way to call a function. C, Go, Erlang. |
@@ -115,6 +117,7 @@ Files end in `.swr`. Generated with PL Studio.
 | Changing the state | At the end, with the reply | reply left with (count: left). One place says how a message ends, and all of the change happens at once. Akka, gen\_server in Erlang. |
 | Replies that take long | delegate work(n) | A process of its own works out the reply and gives it to whoever waits, while the server goes on with the next message. If it crashes, the server does not. GenServer.reply from a Task, in one word. |
 | Replies that wait for something | on Take Item from caller | The handler names whoever waits, the server keeps that in its state, and \`actors.reply(caller, item)\` replies when the time has come. It says whether somebody still waited. The \`from\` of handle\_call and GenServer.reply, with types. |
+| What a server does first | on Start | A handler that runs once before the first message, and again after every restart. It can plan messages to itself, load what takes a while and set the state. Nobody can send \`Start\`. The \`handle\_continue\` of GenServer. |
 | How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
 | Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
 | What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
@@ -177,6 +180,7 @@ Files end in `.swr`. Generated with PL Studio.
 | A type with several shapes | A field says which one | {"type": "Card", "number": 4}. Easy to read for other languages, but no field can be called type. TypeScript, OpenAPI. |
 | Notes about types and fields | Declared annotations | @json.Name("userName") before a field. An annotation is declared with its parameters, so a mistake in one does not compile. Java, C#, Kotlin. |
 | Looking at types while running | Reading them and making values | Libraries can fill any type themselves, like json does. Only data: nothing is called by its name, and no value changes. Go, Java, C#. |
+| A field on its own | User.age | The field itself, as a value that knows its type: a \`FieldOf\` of the user and of a number. So a library can take a field and a value for it, and a wrong name or a mix-up does not compile. Close to key paths in Swift and to Kotlin's User::age. |
 | What comes with the language | Files and network too | Most programs need no packages. Go, Python. |
 | Where its functions stand | In modules | io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang. |
 | Using one of these modules | They are imported | import io at the top, like any other module. The first lines of a file say whether it touches files or the network. Go, Python, Gleam. |
@@ -323,6 +327,8 @@ ones. `strings.bytes` and `strings.from_bytes` turn a text into them and back.
 | `fn to_list(data: Bytes) List[U8]` | Bytes as numbers. |
 | `fn to_base64(data: Bytes) String` | Bytes as letters and digits, four for three bytes. JSON has no other way to hold them. |
 | `fn from_base64(text: String) Result[Bytes, String]` | The bytes that `to_base64` wrote. |
+| `fn gzip(data: Bytes) Bytes` | Bytes in less room, as a `.gz` file has them. What repeats itself gets small, like text and JSON, and pictures and films stay as they are. |
+| `fn gunzip(data: Bytes, most: Int) Result[Bytes, String]` | What `gzip` packed, or another program that knows the format. A few bytes can stand for very many, so with more than `most` of them it is an `Err`, and also if something is broken or missing. |
 | `fn to_hex(data: Bytes) String` | Two digits for each byte, like `ff00`. |
 | `fn from_hex(text: String) Result[Bytes, String]` | The bytes that such digits stand for. |
 
@@ -479,6 +485,38 @@ and closes the file, along with the actor that started it.
 | `fn make_folder(path: String) Result[Void, String]` | Makes a folder, and those around it. It is fine if it is there already. |
 | `fn open(path: String, access: Access) Result[Address[OpenFile], String]` | Opens a file as an actor of its own. An `Err` says why it cannot be opened. |
 
+### html
+
+Pages for a browser. What stands in `html"..."` is of the type `Html`, and every value in it is only
+text there, whatever somebody typed:
+
+```swarm
+name = "<script>alert(1)</script>"
+html"<p>Hello #{name}</p>".value      # => "<p>Hello &lt;script&gt;alert(1)&lt;/script&gt;</p>"
+```
+
+Another `Html` goes in as it is, and so does a list of them:
+
+```swarm
+rows = ["tea", "cake"] |> lists.map(name -> html"<li>#{name}</li>")
+html"<ul>#{rows}</ul>".value          # => "<ul><li>tea</li><li>cake</li></ul>"
+```
+
+In the quotes of an attribute, a Bool or an Option says whether there is one: `checked="#{is_done}"`. Where a
+text could become something else, like in a `<script>`, a value does not compile.
+
+```swr
+pub newtype Html = String
+```
+
+A piece of a page. `html.Html(text)` makes one of any text, as it is. Whoever writes that says that
+nothing in it comes from somebody else, for example for a file of the program:
+`html.Html(assets.text("templates/page.html"))`.
+
+| Function | What it does |
+| --- | --- |
+| `fn data[A](id: String, value: A) Html` | A value for the scripts of a page, as JSON in an element with this `id`. A script reads it with `JSON.parse(document.getElementById("cart").textContent)`. |
+
 ### http
 
 Web pages: a server that answers requests, and requests to other servers.
@@ -498,7 +536,8 @@ end
 ```
 
 What somebody asks for. `path` has the parts of the address, so `/users/7` is
-`["users", "7"]` and `/` is `[]`. The names of the headers are in small letters. If a
+`["users", "7"]` and `/` is `[]`. Somebody who only wants the headers, with `HEAD`, is asked for as a
+`GET`, and the body of the answer stays here. The names of the headers are in small letters. If a
 name is in the query twice, the last one counts. `http.body` gives the body as it was sent,
 and `http.body_text` as a text. `target` is the address as it was sent.
 
@@ -532,11 +571,12 @@ pub struct Response do
   url: String = ""
   socket: Option[fn(Address[WebSocket]) Address[Receiver]] = None
   make: Option[fn(Address[Stream])] = None
+  size: Option[Int] = None
 end
 ```
 
 The answer. `url` is where a page was found in the end, and only an answer from elsewhere has it.
-`socket` is what `http.websocket` sets, and `make` is what `http.stream` and `http.events` set.
+`socket` is what `http.websocket` sets, and `make` and `size` are what `http.stream` and `http.events` set.
 
 ```swr
 pub protocol Receiver do
@@ -579,6 +619,51 @@ end
 What a browser keeps, and sends along with every request. Without a `lifetime`, in milliseconds,
 it is gone when the browser closes. It is only sent over TLS, or to the same computer, and no
 script can read it, unless this says otherwise. Other sites cannot send it with a form.
+
+```swr
+pub struct Cors do
+  origins: List[String]
+  methods: List[String] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+  headers: List[String] = []
+  readable: List[String] = []
+  with_cookies: Bool = false
+  lifetime: Int = 600000
+end
+```
+
+Which pages of other sites may use a route, see `http.cors`. An origin is the start of an address, like
+`https://app.example.com`, and `*` means all of them. Without `headers` a page can only send those that
+every form could, and `content-type`. Of an answer it reads the usual headers, and those in `readable`.
+Cookies only come along `with_cookies`. A browser remembers for `lifetime` milliseconds what it may do.
+
+```swr
+pub server Limiter(most: Int, each: Int)
+  on Take(key: String) Result[Void, Int]
+```
+
+Counts who does something too often. `most` times are fine at once, and after that one more whenever its
+share of `each` milliseconds is over: with `Limiter(10, 60_000)` every six seconds. So nobody gets more than
+twice `most` in any such time.
+
+```swarm
+registry limiters: Limiter
+
+supervisor App do
+  restart one
+  child Limiter(10, 60_000) as limiters("log in")
+end
+
+fn log_in(request: Request) Response do
+  match call Take(http.visitor(request)) on limiters("log in") do
+    Ok(_) -> http.text("welcome")
+    Err(wait) -> http.too_many(wait)
+  end
+end
+```
+
+A key is any text: an address, a user, a token. It remembers 100,000 of them, about 20 MB. If more come within
+that time, those that were here first are forgotten.
+- `Take`: Whether one more is fine for this key, which counts then. The `Err` says in how many milliseconds it is.
 
 ```swr
 pub struct Certificate do
@@ -663,24 +748,36 @@ by itself. The reason is "normal" if nothing went wrong.
 | `fn fold_body[A](request: Request, first: A, f: fn(A, Bytes) Result[A, String]) Result[A, String]` | Goes through a body piece by piece, so it can be larger than the memory. `f` gets what it made of the pieces before and the next one. With an `Err` it ends at once. The pieces are as they come, so a line can be in two of them. There is no limit for the size of all of them. Waiting for them does not count for `actors.limit_time`, but if nothing comes for a minute, it is over. |
 | `fn save_body(request: Request, path: String, most: Int) Result[Int, String]` | Writes the body of a request into a file, and gives its size. What was in there before is gone. If something goes wrong, or there are more than `most` bytes, the file is deleted. |
 | `fn bytes(body: Bytes, kind: String) Response` | A response with any bytes, like a picture. `kind` says what they are: `image/png`. |
-| `fn asset(files: Map[String, Bytes], path: List[String]) Response` | A file from a folder in `assets`, or a 404 if there is none. `path` is what stands behind the address of the folder, and a folder in there stands for its `index.html`. Its ending says what kind of file it is. Nothing outside of `files` can be reached. |
-| `fn html(body: String) Response` | A response with a page for a browser. It goes out as it is, so what people typed has to go through `http.escape` first. |
+| `fn asset(request: Request, files: Map[String, Bytes], path: List[String]) Response` | A file from a folder in `assets`, or a 404 if there is none. `path` is what stands behind the address of the folder, and a folder in there stands for its `index.html`. Its ending says what kind of file it is. Nothing outside of `files` can be reached. Whoever has the file already only hears that it is still the same. |
+| `fn file(request: Request, path: String) Response` | A file from the disk, of any size, or a 404 if there is none. Its ending says what kind of file it is. It goes out in pieces, so it does not have to fit into the memory, and the other side can ask for a part of it: players jump to any place in a film that way, and downloads go on where they broke off. Whoever has the file already only hears that it is still the same. The path is used as it is, so what comes from outside has to be checked first. Parts of `request.path` never lead out of a folder: If the file changes on its way, the connection breaks, so nobody takes a mixture for one of them. |
+| `fn with_etag(response: Response, request: Request) Response` | The same response with an `ETag`, which stands for exactly this body. Whoever has it already says so the next time, and then the answer is only a 304, which means that nothing changed. The page is still made, but it does not go over the line: `http.json(users) \|> http.with_etag(request)`. If the response has the header `etag` already, it is that one. |
+| `fn kind_of(name: String) String` | What kind of file a name stands for, by its ending: `text/css; charset=utf-8` for `style.css`. |
+| `fn html(page: Html) Response` | A response with a page for a browser: `http.html(html"<h1>Hello #{name}</h1>")`. |
 | `fn json[A](value: A) Response` | A response with any value, written as JSON. |
 | `fn status(code: Int) Response` | A response with only a status and what it means, like `Not Found`. |
 | `fn redirect(to: String) Response` | Sends the browser to another address. |
+| `fn decode(text: String) String` | Text from an address as it was before `http.encode`. |
 | `fn encode(text: String) String` | Text as it can stand in any part of an address: `"/search?q=" + http.encode(words)`. |
 | `fn cookies(request: Request) Map[String, String]` | The cookies that came with a request. |
 | `fn with_cookie(response: Response, cookie: Cookie) Response` | The same response with a cookie to keep: `http.redirect("/") \|> http.with_cookie(cookie)`. |
 | `fn without_cookie(response: Response, name: String) Response` | The same response, and the browser forgets a cookie. |
 | `fn stream(kind: String, make: fn(Address[Stream])) Response` | A response whose body is made piece by piece, so it can be larger than the memory, and its first part is there before the last one is known. `make` runs in an actor of its own, without a limit of time, and the body ends when it is done. What it opens, like a file, is closed then. If the other side goes away, it is stopped, and what it said with `defer` still runs. If it crashes, the connection breaks, so nobody takes half of a body for all of it. |
+| `fn stream(kind: String, size: Int, make: fn(Address[Stream])) Response` | The same for a body whose size is known, in bytes, so the other side can tell how much is still to come. If `make` sends more or less than that, the connection breaks. |
 | `fn events(make: fn(Address[Stream])) Response` | Sends events to a browser, whenever something happens (server-sent events). There they come from `new EventSource("/news")`, which connects again if the connection breaks. Every event is made with `http.event`. If others send them, `make` tells them where to, and waits: Whoever has a list of them can `monitor` them, and hears when a browser goes away. |
 | `fn event(data: String) Bytes` | An event with a text, for a `Stream` of `http.events`: `cast Send(http.event("hello")) on out`. |
 | `fn event(data: String, name: String) Bytes` | The same with a name, for `addEventListener(name, ...)` in the browser. |
 | `fn event(data: String, name: String, id: String) Bytes` | The same with an `id`. A browser that connects again sends the last one it got in the header `last-event-id`. Without a name, that is `""`. |
+| `fn uncompressed(response: Response) Response` | The same response, and it goes out as it is. Usually texts, JSON and the like are packed with gzip from 1 KB on, if the other side says that it can read that. Whoever sees how long such answers are, and can have the server repeat a text of theirs in them, finds out letter by letter what else stands there. So this is for answers that have both in them, a secret and something that others choose: `http.json(found) \|> http.uncompressed`. It says `cache-control: no-transform`, which proxies respect too. |
+| `fn cors(route: fn(Request) Response, rules: Cors) fn(Request) Response` | The same route, which pages of other sites can use too. A browser asks first whether it may, with `OPTIONS`, and hears the answer from here: This is only about what browsers let a page do. Everybody else can send any request, as always. |
+| `fn same_origin(route: fn(Request) Response) fn(Request) Response` | The same route, and only our own pages can change something. A browser sends the cookies of a user along, whatever page made it ask, so another site could act in their name (CSRF). What such a page sends is answered with a 403. `GET` and `OPTIONS` always go through, so they must not change anything, but a WebSocket does not. Nothing has to stand in forms for this, as browsers say themselves where a request comes from. Programs that are no browsers do not, and go through. |
+| `fn same_origin(route: fn(Request) Response, trusted: List[String]) fn(Request) Response` | The same, and pages of these origins can do it too: `["https://admin.example.com"]`. |
+| `fn visitor(request: Request) String` | Who asks, for counting: the address without its port. With IPv6 it is the first half, as every home has all addresses that begin so. Behind a proxy that is the proxy, so `http.behind_proxy` comes first. |
+| `fn behind_proxy(route: fn(Request) Response) fn(Request) Response` | The same route behind a proxy, like Caddy or nginx: `peer` is whoever asked that, as it says in the last part of `x-forwarded-for`. Only for programs that nobody can reach without the proxy, as everybody else can write anything there. |
+| `fn limit(route: fn(Request) Response, limiter: Address[Limiter], key: fn(Request) String) fn(Request) Response` | The same route, for so many requests as the limiter allows for each key. Whoever asks more often gets a 429, which says when to come back: |
+| `fn too_many(milliseconds: Int) Response` | The answer for whoever asks too often, and can come back in so many milliseconds. |
 | `fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response` | Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the server that gets them. A browser lets every page in the world connect, cookies included: where that matters, look at `origin` in the headers of the request first. |
 | `fn connect(url: String, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]` | Connects to a WebSocket of another server, at an address like `wss://example.com/chat`. `start` gives the server of the program that hears what comes, and it is there when this is done: |
 | `fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]` | The same with headers or another `timeout`, which is for the time until it is connected. Nothing else in the request counts: `http.Outgoing(url:, headers: [("authorization", token)])`. |
-| `fn escape(text: String) String` | Text as it can stand in HTML. |
 | `fn serve(port: Int, route: fn(Request) Response)` | Answers requests at a port, for as long as the program runs. |
 | `fn serve(port: Int, route: fn(Request) Response, certificate: Certificate)` | The same over TLS, for addresses with `https://` and `wss://`: |
 
@@ -698,8 +795,8 @@ Writing to the terminal, and reading from it.
 
 ### jobs
 
-Work for later that does not get lost: jobs stand in a database of `sqlite` until they are
-done, also if the program ends in between.
+Work for later that does not get lost: jobs stand in a database until they are done, also if the
+program ends in between.
 
 ```swarm
 emails: Queue[Email] = jobs.queue(db, "emails")?
@@ -720,10 +817,27 @@ most an hour. After 10 times it is left alone, and `jobs.failed` shows it. If th
 program ends in the middle of a job, it is done again half a minute later. So a job can
 happen twice, and has to be made for that.
 
+With the pool of the package `pg` in the place of `db`, the same jobs stand in a Postgres, and
+workers on several machines share them.
+
+```swr
+pub protocol Statements do
+  on Run(sql: String) Result[Int, String]
+  on Run[A](sql: String, values: A) Result[Int, String]
+  on First[A](sql: String) Result[Option[A], String]
+  on First[A, B](sql: String, values: B) Result[Option[A], String]
+  on Query[A, B](sql: String, values: B) Result[List[A], String]
+end
+```
+
+What jobs can stand in: a database of `sqlite`, a pool of the package `pg`, and the transactions of
+both.
+
 ```swr
 pub struct Queue[A] do
-  db: Address[Database]
+  db: Address[Statements]
   name: String
+  is_postgres: Bool
 end
 ```
 
@@ -741,8 +855,9 @@ A job that was tried too often, and why it did not work the last time.
 
 ```swr
 pub struct Work do
-  db: Address[Database]
+  db: Address[Statements]
   name: String
+  is_postgres: Bool
   run: fn(String) Result[Void, String]
 end
 ```
@@ -755,18 +870,19 @@ pub server Worker(work: Work, at_once: Int)
 ```
 
 Does the jobs of a queue, at most so many at once and each in an actor of its own. Several
-workers, also in other programs, can share a queue. When the program is asked to end, it begins
+workers, also in other programs, can share a queue, and each job goes to one of them. A worker
+looks for jobs four times a second. When the program is asked to end, it begins
 no more jobs and finishes those it is at.
 - `Running`: How many jobs it is at.
 
 | Function | What it does |
 | --- | --- |
-| `fn queue[A](db: Address[Database], name: String) Result[Queue[A], String]` | The queue with this name in a database, which is made if there is none. |
-| `fn within[A](queue: Queue[A], tx: Address[Database]) Queue[A]` | The same queue as a part of a transaction: `jobs.within(emails, tx)`. A job that is added to it only exists if everything else in the transaction does. |
+| `fn queue[A](db: Address[Statements], name: String) Result[Queue[A], String]` | The queue with this name in a database, which is made if there is none. |
+| `fn within[A](queue: Queue[A], tx: Address[Statements]) Queue[A]` | The same queue as a part of a transaction: `jobs.within(emails, tx)`. A job that is added to it only exists if everything else in the transaction does. |
 | `fn add[A](queue: Queue[A], job: A) Result[Void, String]` | Adds a job to do as soon as possible. |
 | `fn add_in[A](queue: Queue[A], job: A, milliseconds: Int) Result[Void, String]` | Adds a job to do after so many milliseconds. |
 | `fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String]` | Adds a job to do at a moment, as `time.now()` and `time.moment` give it. |
-| `fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void, String]` | Does a job again and again, with so many milliseconds between. It has a name, so it is there only once however often the program starts. What was missed in the meantime is done once. |
+| `fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void, String]` | Does a job again and again, with so many milliseconds between. It has a name, so it is there only once however often the program starts, and on however many machines. What was missed in the meantime is done once. |
 | `fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String]` | Takes away a job that `repeat` added. |
 | `fn length[A](queue: Queue[A]) Result[Int, String]` | How many jobs wait or are being done. |
 | `fn failed[A](queue: Queue[A]) Result[List[Failed[A]], String]` | The jobs that were tried too often, the latest first, and at most 1,000. |
@@ -842,6 +958,23 @@ end
 
 All values of one kind, each as a `V` under a `K`.
 
+```swr
+pub struct Change[K, V] do
+  key: K
+  value: Option[V]
+end
+```
+
+Something that `watch` tells: the value that a key has now, or `None` if there is none any more.
+
+```swr
+pub server Watch(db: Address[Database], owner: Address, run: fn())
+  on Close
+```
+
+What `watch` gives.
+- `Close`: Tells nothing any more.
+
 | Function | What it does |
 | --- | --- |
 | `fn store[K, V](db: Address[Database], name: String) Result[Store[K, V], String]` | The store with this name in a database. Programs that use the same name see the same values. |
@@ -856,6 +989,8 @@ All values of one kind, each as a `V` under a `K`.
 | `fn list[K, V](store: Store[K, V]) Result[List[(K, V)], String]` | All keys with their values, in the order of the keys. |
 | `fn list[K, V, P](store: Store[K, V], prefix: P) Result[List[(K, V)], String]` | Those whose keys begin with these parts: `kv.list(carts, "ada")` for keys like `("ada", 1)`. |
 | `fn page[K, V](store: Store[K, V], after: Option[K], limit: Int) Result[List[(K, V)], String]` | The next entries after a key, or the first ones after `None`, and at most so many. For what is too much for one list. |
+| `fn watch[K, V](store: Store[K, V], tell: fn(Change[K, V])) Result[Address[Watch], String]` | Tells every change in a store from now on, until the actor that called this ends, or somebody sends `Close` to what this gives. `tell` mostly sends a message, which has the type that the actor likes: - It hears what this program does with the same open database, also with SQL of its own. What another program does with the file, nobody hears here. - What happens in a transaction is told when that counts, and never if it is taken back. - Each key is told with the value that it has by then. Whoever is slow gets a key that changed several times only once, with the last value, so nothing piles up. The order is that of the last changes. - A value whose time is over is told as `None` right then. |
+| `fn watch[K, V, P](store: Store[K, V], prefix: P, tell: fn(Change[K, V])) Result[Address[Watch], String]` | The same for one key, or for all that begin with these parts: `kv.watch(carts, "ada", tell)` for keys like `("ada", 1)`. |
 | `fn length[K, V](store: Store[K, V]) Result[Int, String]` | How many values there are. |
 
 ### lists
@@ -878,14 +1013,28 @@ Values in a row. A list never changes: every function gives a new one.
 | `fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A]` | Sorts by what the function returns for each item. |
 | `fn map[A, B](list: List[A], f: fn(A) B) List[B]` | Applies a function to every item. |
 | `fn filter[A](list: List[A], f: fn(A) Bool) List[A]` | Keeps the items for which the function is true. |
+| `fn filter_map[A, B](list: List[A], f: fn(A) Option[B]) List[B]` | Applies a function to every item, and keeps what it gives in `Some`. |
+| `fn flat_map[A, B](list: List[A], f: fn(A) List[B]) List[B]` | Applies a function that gives a list to every item, and puts all of them into one. |
+| `fn flatten[A](parts: List[List[A]]) List[A]` | One list from several. |
+| `fn partition[A](list: List[A], f: fn(A) Bool) (List[A], List[A])` | Those for which the function is true, and the others. |
+| `fn group_by[A, B](list: List[A], f: fn(A) B) Map[B, List[A]]` | The items by what the function returns for each. Both the groups and what is in them keep the order of the list. |
+| `fn unique[A](list: List[A]) List[A]` | Every item once, in the order in which they come first. |
 | `fn find[A](list: List[A], f: fn(A) Bool) Option[A]` | The first item for which the function is true, if there is one. |
 | `fn any[A](list: List[A], f: fn(A) Bool) Bool` | Whether the function is true for at least one item. It stops at the first one. |
 | `fn all[A](list: List[A], f: fn(A) Bool) Bool` | Whether the function is true for every item, which it is if there are none. |
+| `fn count[A](list: List[A], f: fn(A) Bool) Int` | How many items there are for which the function is true. |
+| `fn max[A: Ord](list: List[A]) Option[A]` | The largest item, if there is one. Of equal ones it is the first. |
+| `fn min[A: Ord](list: List[A]) Option[A]` | The smallest item, if there is one. Of equal ones it is the first. |
+| `fn max_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A]` | The item for which the function returns the most, if there is one. Of equal ones it is the first. |
+| `fn min_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A]` | The item for which the function returns the least, if there is one. Of equal ones it is the first. |
+| `fn slice[A](list: List[A], from: Int, to: Int) List[A]` | The items from one position up to another, which is not part of it. Positions outside count as the ends. Nothing is copied. |
 | `fn take[A](list: List[A], count: Int) List[A]` | The first items, at most so many. |
 | `fn drop[A](list: List[A], count: Int) List[A]` | What is left without the first items. |
+| `fn chunk[A](list: List[A], size: Int) List[List[A]]` | Lists of so many items each. The last one can have fewer. |
 | `fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B` | Combines all items into one value, starting with the second argument. |
 | `fn for_each[A](list: List[A], f: fn(A))` | Calls a function for every item. |
 | `fn enumerate[A](list: List[A]) List[(Int, A)]` | Pairs of a position and an item. |
+| `fn zip[A, B](list: List[A], other: List[B]) List[(A, B)]` | Pairs of what stands at the same position in two lists. The shorter one says how many. |
 
 ### log
 
@@ -912,6 +1061,100 @@ types.
 | `fn warn(message: String)`<br>`fn warn[A](message: String, values: A)` | What is odd, while the program can go on. |
 | `fn error(message: String)`<br>`fn error[A](message: String, values: A)` | What did not work, and somebody should look at. |
 
+### mail
+
+Sends mail through a mail server, as every provider has one.
+
+```swarm
+fn welcome(name: String, email: String) Mail do
+  mail.Mail(
+    from: "Tea shop <shop@example.com>",
+    to: ["#{name} <#{email}>"],
+    subject: "Welcome, #{name}",
+    text: "Hello #{name}, good to have you here.",
+    html: Some(html"<p>Hello <b>#{name}</b>, good to have you here.</p>"),
+  )
+end
+
+fn main() do
+  through = results.unwrap(mail.from_url("smtp://shop:secret@mail.example.com"))
+  match mail.send(welcome("Ada", "ada@example.com"), through) do
+    Ok(_) -> io.print("sent")
+    Err(problem) -> io.print(problem)
+  end
+end
+```
+
+- Nothing goes out without TLS, and the server has to prove who it is. Only a server on the same computer may
+  go without.
+- A line break in a name or a subject becomes a space, so nobody can add lines of their own to a mail.
+- It takes a moment and can fail, so mails for people are a job for the module `jobs`.
+
+```swr
+pub struct Mail do
+  from: String
+  to: List[String]
+  subject: String
+  text: String = ""
+  html: Option[Html] = None
+  attachments: List[Attachment] = []
+  cc: List[String] = []
+  bcc: List[String] = []
+  reply_to: List[String] = []
+  headers: List[(String, String)] = []
+end
+```
+
+A mail. An address is `ada@example.com`, or `Ada Lovelace <ada@example.com>` with any name. Nobody sees who is
+in `bcc`. With `text` and `html`, whoever reads it sees the one that their program can show.
+
+```swr
+pub struct Attachment do
+  name: String
+  data: Bytes
+  kind: Option[String] = None
+end
+```
+
+A file in a mail. Without a `kind`, like `application/pdf`, its name says what it is.
+
+```swr
+pub struct MailServer do
+  host: String
+  port: Int = 587
+  user: String = ""
+  password: String = ""
+  security: Security = StartTls
+  certificates: Option[String] = None
+  timeout: Int = 60000
+end
+```
+
+Where mails go. `mail.from_url` makes one. It has `timeout` milliseconds for each answer, and
+`certificates` is a file with those to trust instead of those that everybody trusts.
+
+```swr
+pub type Security = StartTls | Tls | Unprotected
+```
+
+`StartTls` begins without TLS and goes on with it before anything is said, mostly at port 587. `Tls` has it from
+the start, at port 465. With `Unprotected` everybody on the way can read the mails and the password.
+
+```swr
+pub type Unsent =
+  | Refused(reason: String)
+  | NotNow(reason: String)
+```
+
+Why a mail was not sent. After `Refused` it will not be better the next time, for example because there is no such
+address. After `NotNow` it can work later.
+
+| Function | What it does |
+| --- | --- |
+| `fn from_url(url: String) Result[MailServer, String]` | A mail server from an address: `smtp://user:password@mail.example.com:587`, or with `smtps://` for TLS from the start. Special characters in the password are written like in every address, as `http.encode` does it. With `smtp://localhost` there is no TLS, as for a server that only shows mails while you work on a program. |
+| `fn send(mail: Mail, through: MailServer) Result[Void, Unsent]` | Sends a mail. When it is `Ok`, the server has it and takes care of the rest. If it refuses one of the addresses, nobody gets the mail. |
+| `fn to_bytes(mail: Mail) Result[Bytes, String]` | A mail as it goes to the server, or into a file that ends with `.eml`. Whoever is in `bcc` is not in there. |
+
 ### maps
 
 Values that are found by a key. A map never changes: `put` gives a new one.
@@ -923,10 +1166,15 @@ Values that are found by a key. A map never changes: `put` gives a new one.
 | `fn is_empty[K, V](map: Map[K, V]) Bool` | Whether there are no entries. |
 | `fn get[K, V](map: Map[K, V], key: K) Option[V]` | The value at a key, if there is one. |
 | `fn put[K, V](map: Map[K, V], key: K, value: V) Map[K, V]` | A new map with one entry added or replaced. |
+| `fn update[K, V](map: Map[K, V], key: K, first: V, f: fn(V) V) Map[K, V]` | A new map in which one entry is worked out from what it was. If the key is not there, it gets the first value. |
 | `fn remove[K, V](map: Map[K, V], key: K) Map[K, V]` | A new map without this key. |
 | `fn has_key[K, V](map: Map[K, V], key: K) Bool` | Whether the key is there. |
 | `fn keys[K, V](map: Map[K, V]) List[K]` | All keys, in the order they were added. |
 | `fn values[K, V](map: Map[K, V]) List[V]` | All values, in the same order. |
+| `fn entries[K, V](map: Map[K, V]) List[(K, V)]` | All entries as pairs, in the same order. `maps.from` makes a map of them again. |
+| `fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V]` | A new map with all entries of both. If both have a key, the value of the second one counts. |
+| `fn map_values[K, V, W](map: Map[K, V], f: fn(V) W) Map[K, W]` | Applies a function to every value. The keys stay. |
+| `fn filter[K, V](map: Map[K, V], f: fn(K, V) Bool) Map[K, V]` | Keeps the entries for which the function is true. It gets the key and the value. |
 
 ### math
 
@@ -975,6 +1223,138 @@ are counted together.
 | `fn time[A, B](name: String, labels: B, work: fn() A) A` | Runs a function, and records in a group how many seconds it took. |
 | `fn text() String` | All numbers as Prometheus reads them. A program decides itself where they are, and who may see them: `fn route(Request(path: ["metrics"], ..)), do: http.text(metrics.text())`. |
 
+### openapi
+
+Describes what a program answers, for people and for tools that make clients, as OpenAPI 3.1. Every operation has
+examples, and these say the rest: which fields there are, their types, their rules from `validations`, and
+the `##` texts above them.
+
+```swarm
+struct Tea do
+  ## As it stands on the box.
+  name: String
+  @validations.Min(Fixed(1))
+  grams: Int = 100
+end
+
+ASSAM = Tea(name: "Assam")
+
+API = openapi.Api(name: "Tea shop", version: "1", operations: [
+  openapi.Operation(method: "GET", path: "/teas", does: "All teas", answers: [openapi.gives_json(200, "the teas", [ASSAM])]),
+  openapi.Operation(
+    method: "GET",
+    path: "/teas/{id}",
+    does: "One tea",
+    parameters: [openapi.in_path("id", 7, "its number")],
+    answers: [openapi.gives_json(200, "the tea", ASSAM), openapi.gives_nothing(404, "there is no such tea")],
+  ),
+])
+
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: ["teas"], ..)), do: http.json([ASSAM])
+fn route(Request(method: "GET", path: ["teas", "7"], ..)), do: http.json(ASSAM)
+fn route(Request(method: "GET", path: ["openapi.json"], ..)), do: http.json(openapi.document(API))
+fn route(_), do: http.status(404)
+
+io.print(openapi.check(API, route))      # => []
+```
+
+`openapi.check` asks the route for every operation, with the examples, and says where it does something else. So
+a test keeps the description true.
+
+```swr
+pub struct Api do
+  name: String
+  version: String
+  operations: List[Operation]
+  about: String = ""
+  servers: List[String] = []
+  login: Option[Login] = None
+end
+```
+
+All that a program answers. `servers` are the addresses where it runs, and `about` is for people, in Markdown.
+
+```swr
+pub type Login =
+  | Bearer
+  | InCookie(name: String)
+  | InHeader(name: String)
+```
+
+How whoever asks says who they are: with `authorization: Bearer ...`, or with a secret in a cookie or a header of
+this name.
+
+```swr
+pub struct Operation do
+  method: String
+  path: String
+  does: String
+  answers: List[Answer]
+  parameters: List[Parameter] = []
+  takes: Option[Body] = None
+  about: String = ""
+  group: String = ""
+  is_open: Bool = false
+end
+```
+
+One thing that somebody can ask for. `does` says it in a few words, and `about` in many. In the path
+`{id}` stands for a parameter. The first of the answers is what the examples get. Operations with the same
+`group` stand together. Whoever `is_open` needs no login.
+
+```swr
+pub struct Parameter do
+  place: String
+  name: String
+  means: String
+  example: Json
+  schema: Json
+end
+```
+
+A part of the path, of what stands behind the `?`, or a header. `openapi.in_path`, `openapi.in_query` and
+`openapi.in_header` make one.
+
+```swr
+pub struct Body do
+  kind: String
+  text: String
+  example: Json
+  schema: Json
+end
+```
+
+What a request brings along, from `openapi.takes_json` or `openapi.takes_form`.
+
+```swr
+pub struct Answer do
+  status: Int
+  means: String
+  kind: String
+  example: Json = Null
+  schema: Json = Object({})
+  fits: fn(String) Bool = _ -> true
+end
+```
+
+A status, what it means, and what comes with it.
+
+| Function | What it does |
+| --- | --- |
+| `fn in_path[A](name: String, example: A, means: String) Parameter` | A part of the path: `openapi.in_path("id", 7, "the number of the tea")` for `/teas/{id}`. |
+| `fn in_query[A](name: String, example: A, means: String) Parameter` | Something behind the `?` of an address, which can be left out. |
+| `fn in_header[A](name: String, example: A, means: String) Parameter` | A header of a request, which can be left out. |
+| `fn takes_json[A](example: A) Option[Body]` | A body in JSON, like this one. |
+| `fn takes_form[A](example: A) Option[Body]` | The form of a page, with fields like these. |
+| `fn gives_json[A](status: Int, means: String, example: A) Answer` | An answer in JSON, like this one: `openapi.gives_json(200, "the user", ADA)`. |
+| `fn gives_text(status: Int, means: String) Answer` | An answer that is a text. |
+| `fn gives_html(status: Int, means: String) Answer` | An answer that is a page. |
+| `fn gives_other(status: Int, means: String, kind: String) Answer` | An answer of any other kind, like `image/png`. |
+| `fn gives_nothing(status: Int, means: String) Answer` | An answer whose body says nothing that is worth reading, like a 204, or a 404 from `http.status`. |
+| `fn document(api: Api) Json` | The description as JSON, for `http.json`. |
+| `fn check(api: Api, route: fn(Request) Response) List[String]` | Asks a route for every operation, one after the other, with the examples of its parameters and its body. Each one has to give the first of its answers: the status, the kind, and in JSON exactly the fields of the example. What is not so comes as a text for people, so a test is `assert.equal(openapi.check(API, route), [])`. What the examples need has to be there before, like a user with that number, or a function around the route that logs in. Whatever the route answers and the description leaves out is not found, because nobody but the route knows of it. |
+
 ### options
 
 Values that may be missing: `Some(value)` or `None`. `?` leaves a function with `None`.
@@ -986,6 +1366,9 @@ Values that may be missing: `Some(value)` or `None`. `?` leaves a function with 
 | `fn unwrap[A](option: Option[A]) A` | The value inside. Crashes if there is none. |
 | `fn unwrap_or[A](option: Option[A], other: A) A` | The value inside, or another one. |
 | `fn ok_or[A, B](option: Option[A], error: B) Result[A, B]` | The value as Ok, or this error if it is None. |
+| `fn map[A, B](option: Option[A], f: fn(A) B) Option[B]` | Applies a function to the value, if there is one. |
+| `fn then[A, B](option: Option[A], f: fn(A) Option[B]) Option[B]` | The same with a function that may find nothing itself. |
+| `fn all[A](list: List[Option[A]]) Option[List[A]]` | All values if none is missing, or else `None`. |
 
 ### random
 
@@ -1011,7 +1394,8 @@ for field in reflection.fields(User) do
 end
 ```
 
-A type goes in by its name. A function that passes one on takes a `Type[A]`.
+A type goes in by its name. A function that passes one on takes a `Type[A]`. One field on its own is
+written `User.name`, and is a `FieldOf[User, String]`.
 
 ```swr
 pub struct Field do
@@ -1025,6 +1409,32 @@ end
 
 A field of a type. `kind` is its type as it would be written, like `Option[Int]`. `default`
 is the value it has if nobody gives one, as a text, unless that is worked out each time.
+
+```swr
+pub struct FieldOf[A, B] do
+  place: Place
+  name: String
+  kind: String
+  default: Option[String]
+  docs: String
+end
+```
+
+One field of the struct `A`, whose values are a `B`: `User.age`, or `users.User.age` with a module. A
+field that is an `Option[Int]` is a `FieldOf[User, Int]` too, and `kind` says that it can be missing. So a
+library can take a field and a value for it, and a mix-up is a mistake when the program is
+compiled.
+
+```swarm
+fn pair[A, B](field: FieldOf[A, B], value: B) String, do: "#{field.name} = #{value}"
+
+fn main() do
+  io.print(pair(User.age, 36), User.age.kind)      # => age = 36 Option[Int]
+  io.print(pair(User.name, 36))      # error: `value` in `pair` expects String, got Int
+end
+```
+
+`reflection.note` takes it like a `Field`.
 
 ```swr
 pub struct Shape do
@@ -1108,8 +1518,61 @@ What can fail: `Ok(value)` or `Err(error)`. `?` leaves a function with the error
 | `fn unwrap[A, B](result: Result[A, B]) A` | The value inside. Crashes if there is an error. |
 | `fn unwrap_or[A, B](result: Result[A, B], other: A) A` | The value inside, or another one. |
 | `fn unwrap_err[A, B](result: Result[A, B]) B` | The error inside. Crashes if there is none. |
+| `fn map[A, B, V](result: Result[A, B], f: fn(A) V) Result[V, B]` | Applies a function to the value, if it worked. |
+| `fn then[A, B, V](result: Result[A, B], f: fn(A) Result[V, B]) Result[V, B]` | The same with a function that can fail itself. The first error counts. |
+| `fn ok[A, B](result: Result[A, B]) Option[A]` | The value inside, if it worked. What went wrong is lost. |
 | `fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]` | Turns the error into another kind of error. |
 | `fn all[A, B](list: List[Result[A, B]]) Result[List[A], B]` | All values if every one is an `Ok`, or else the first `Err`. |
+
+### sessions
+
+Who is logged in. The browser keeps a token in a cookie, and a database what belongs to it: who it is, a
+cart, anything that can be written as JSON.
+
+```swarm
+fn log_in(request: Request, all: Sessions[Int], user: Int) Result[Response, String] do
+  Ok(http.redirect("/") |> http.with_cookie(sessions.start(all, request, user)?))
+end
+
+fn home(request: Request, all: Sessions[Int]) Result[Response, String] do
+  match sessions.find(all, request)? do
+    Some(user) -> Ok(http.text("Hello #{user}"))
+    None -> Ok(http.redirect("/login"))
+  end
+end
+
+fn log_out(request: Request, all: Sessions[Int]) Result[Response, String] do
+  Ok(http.redirect("/login") |> http.with_cookie(sessions.finish(all, request)?))
+end
+```
+
+- Nobody can guess a token, and every log in gets a new one, so nobody can hand somebody a session that they
+  know already.
+- The database has only a hash of it: whoever reads the database cannot log in with what stands there.
+- The cookie only goes over TLS, no script can read it, and other sites cannot send forms with it. For the rest
+  there is `http.same_origin`.
+- A session that is over is over, also if somebody kept the cookie.
+
+```swr
+pub struct Sessions[A] do
+  store: Store[String, A]
+  lifetime: Int = 2592000000
+  cookie: String = "session"
+end
+```
+
+All sessions of one kind, each with an `A`. `lifetime` is in milliseconds and counts from the log in, and
+`cookie` is the name of the cookie. With `__Host-` in front of it, no other host of the same domain can set
+it, but then some browsers do not take it from `http://localhost`.
+
+| Function | What it does |
+| --- | --- |
+| `fn open[A](db: Address[Database], name: String) Result[Sessions[A], String]` | The sessions with this name in a database. They last 30 days, and `with` changes that: `sessions.open(db, "sessions")? with (lifetime: 3_600_000)`. |
+| `fn find[A](all: Sessions[A], request: Request) Result[Option[A], String]` | What belongs to whoever asks, if they have a session. |
+| `fn start[A](all: Sessions[A], request: Request, value: A) Result[Cookie, String]` | Begins a session, and gives the cookie for `http.with_cookie`. One that the browser had before is over. |
+| `fn update[A](all: Sessions[A], request: Request, change: fn(A) A) Result[Option[A], String]` | Changes what belongs to a session, if there is one, and gives the new value. How long it lasts stays the same. |
+| `fn finish[A](all: Sessions[A], request: Request) Result[Cookie, String]` | Ends the session of whoever asks, and gives the cookie that makes the browser forget it. |
+| `fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String]` | Ends all sessions that are meant, like those of somebody with a new password: `sessions.finish_all(all, user -> user == 7)`. It looks at each one. |
 
 ### sqlite
 
@@ -1128,6 +1591,8 @@ struct or a map fills places with names, like `:name`.
 
 A row becomes a struct by the names of its columns, a tuple by their order, and where there is
 one column, that value. NULL is `None`, a Bool is 0 or 1, and a Decimal is kept as a text.
+Columns called `0.id`, `0.name` and `1.id` are the fields of the structs in a tuple, and with
+`1?.id` the second one is `None` if all of its columns are NULL.
 
 A database is an actor that does nothing itself. A process of its own does every statement,
 with one of its connections: one writes, and a few read at the same time. What one actor sends
@@ -1170,7 +1635,8 @@ an `Err`.
 
 ### strings
 
-Text. It never changes: every function gives a new one.
+Text. It never changes: every function gives a new one. A character is a code point of Unicode,
+and positions count characters from 0.
 
 | Function | What it does |
 | --- | --- |
@@ -1179,12 +1645,24 @@ Text. It never changes: every function gives a new one.
 | `fn is_empty(text: String) Bool` | Whether there are no characters. |
 | `fn contains(text: String, part: String) Bool` | Whether a text is part of another. |
 | `fn starts_with(text: String, start: String) Bool` | Whether a text begins with another. |
+| `fn ends_with(text: String, part: String) Bool` | Whether a text ends with another. |
+| `fn find(text: String, part: String) Option[Int]` | Where a part begins for the first time, if it is there. |
+| `fn slice(text: String, from: Int, to: Int) String` | The characters from one position up to another, which is not part of it. Positions outside count as the ends. It counts from the beginning each time, so whoever goes through all characters takes `chars`. |
+| `fn split_once(text: String, separator: String) Option[(String, String)]` | What stands before a separator and what stands after it, cut at the first one. |
 | `fn split(text: String, separator: String) List[String]` | Cuts a text at every separator. |
-| `fn trim(text: String) String` | Without spaces at both ends. |
+| `fn lines(text: String) List[String]` | The lines of a text, however they end. An end of the last one adds no empty line. |
+| `fn trim(text: String) String` | Without spaces and ends of lines at both ends. |
+| `fn trim_start(text: String) String` | Without spaces and ends of lines at the start. |
+| `fn trim_end(text: String) String` | Without spaces and ends of lines at the end. |
+| `fn pad_start(text: String, width: Int, by: String) String` | As many characters as wanted, with more of them in front if there are too few. Nothing is cut off. |
+| `fn pad_end(text: String, width: Int, by: String) String` | The same with more of them at the end. |
+| `fn repeat(text: String, times: Int) String` | The same text so many times in a row. More than 4 GB of it is a crash. |
 | `fn replace(text: String, old: String, by: String) String` | Replaces every occurrence. |
 | `fn upper(text: String) String` | In capital letters. |
 | `fn lower(text: String) String` | In small letters. |
-| `fn parse_int(text: String) Option[Int]` | The number a text spells, if it does. |
+| `fn parse_int(text: String) Option[Int]` | The whole number a text spells, if it does and an `Int` can hold it. |
+| `fn parse_float(text: String) Option[Float]` | The number a text spells, like `3`, `-0.5` or `1e6`, if it does and a `Float` can hold it. |
+| `fn parse_decimal(text: String) Option[Decimal]` | The exact number a text spells, like `3` or `-0.50`, if it does. `Decimal(text)` is for texts of the program itself, and crashes if they are none. |
 | `fn chars(text: String) List[String]` | The characters of a text as a list. |
 | `fn bytes(text: String) Bytes` | The bytes of a text in UTF-8. |
 | `fn from_bytes(data: Bytes) Result[String, String]` | The text in some bytes. An `Err` says where they are no text in UTF-8. |
@@ -1574,6 +2052,9 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - Text is UTF-8 and never changes. Positions start at 0.
 - Bytes never change, and never turn into a text by themselves. A byte is a number from 0 to 255, and `\xff` writes one that is no letter.
 - In `r"\d+"` nothing is special, so a backslash stands for itself and there are no values in it. If it has quotes, it stands in `r"""..."""`. In any other text, a backslash before a letter or digit has to mean something.
+- `html"..."` and `html"""..."""` are a piece of a page, of the type `Html` in the module `html`. In `html"<p>#{name}</p>"` the value is only text, whatever is in it. An `Html` goes in as it is, and so does a list of them or an Option of one. `html.Html(text)` makes one of any text, as it is.
+- A value stands between tags, or in the quotes of an attribute. There a Bool or an Option can be all of it, and says whether there is an attribute at all: `checked="#{is_done}"`. In `<script>`, in `<style>`, in the name of a tag or an attribute, and in one like `onclick`, a value does not compile. In `style` only a number does.
+- An address that a value begins, as in `href`, is checked when the page is made: one that could run something, like `javascript:`, becomes `about:invalid#`. Whose scripts run has to be written out: `src="/assets/...`. A page that ends inside of a tag, a comment or quotes does not compile.
 - A backslash before `#{` makes it ordinary text. Text over several lines stands between `"""` and loses its indentation.
 - Maps keep the order in which keys were added, and are equal without it. Any value can be a key.
 - A condition has to be Bool. Nothing else counts as true or false.
@@ -1624,6 +2105,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `pattern as name` also names the whole value, with the type it had before. It can stand at any part of a pattern. A name alone or `_` needs none.
 - A function on one line holds one statement.
 - A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.
+- Where one tuple comes, a function without a name can have a name for each of its parts: `(name, price) -> price`. Next to other values the tuple has parentheses of its own, to any depth: `(sum, (name, price)) -> sum + price`. Loops do the same: `for (name, (first, last)) in ...`.
+- If nothing says what comes, several names for one value make it a tuple. A part that nobody uses is like any other name nobody uses, and `_` leaves it out.
 - `?` leaves the function it stands in as well, with or without a name.
 - A function without a name has no types written in it. They follow from the function it is given to.
 - Arguments and operands are evaluated from left to right. `and` and `or` stop as soon as the answer is known.
@@ -1655,6 +2138,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `actors.reply` says whether somebody still waited: not after another reply, not when the time of the call was over, not when whoever waited is gone, and not after a cast. The first reply counts.
 - A message without a reply has a `Caller` without a value, and whoever called waits until `actors.reply(caller)`, also when the handler just ends.
 - If the server ends, or nobody has the `Caller` any more, whoever waits hears that no reply comes. `from` does not go with `delegate`, nor with a message that leaves types open. With versions, it stands in the line with the types.
+- `on Start` of a server is no message: it runs by itself, once and before the first message. It takes nothing, replies nothing, and can do what other handlers can, like `next with`, `stop` or sending the server itself a message for later. Nobody can send `Start`, and no protocol lists it.
+- Whoever starts a server does not wait for `on Start`. Messages that come meanwhile wait until it is done. A crash in there is a crash of the server, and after a restart it runs again.
 - If what was delegated crashes, whoever waits hears that, and the server goes on. Replies that were delegated come in the order in which they are done.
 - Whoever sends a message decides whether to wait for its reply. If nobody does, the reply is dropped, also one that says what went wrong. Waiting for a message without a reply takes until it was handled.
 - A message that carries nothing is only its name: `Total` is `Total()`, where it is declared and where it is sent.
@@ -1703,6 +2188,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - An annotation is declared like a type with fields: `annotation Column(name: String)`. `@Column("id")` stands before a type, a shape or a field, and each one only once.
 - Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.
 - `@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.
+- `User.age` is the field itself, a `FieldOf[User, Int]` of the module `reflection`, and so is `users.User.age` with a module in front. A field that is an Option of an Int is a `FieldOf[User, Int]` too, as one compares it with what is inside, and its `kind` says the rest.
+- That works for structs and other names for them. If a variable, a constant or a trait has the name of the type, that one is meant.
 - The module `reflection` gives the fields of a type with their names, types, comments and annotations, and makes a value from a map with one entry for each. That checks everything a literal would, and gives a Result. It cannot call a function by its name, or change a value.
 
 ### Documentation
@@ -2253,8 +2740,7 @@ match         = "match" , expression , "do" , arm , { arm } , "end" ;
 arm           = pattern , [ condition ] , "->" , ( block | simple ) , ( "," | ";" |
                 NEWLINE ) ;
 loop          = ( for | while | "loop" , block ) ;
-loop_variable = identifier | "(" , identifier , "," , identifier , { "," , identifier } ,
-                ")" ;
+loop_variable = names ;
 for           = "for" , loop_variable , [ "," , loop_variable ] , "in" , expression ,
                 block ;
 while         = "while" , expression , block ;
@@ -2294,8 +2780,9 @@ condition     = "when" , or ;
 (* Expressions, loosest binding first *)
 expression    = lambda | request , { "|>" , ( or | sent ) } ;
 request       = or , [ "!?" , or , [ "within" , sum ] ] ;
-lambda        = ( identifier | "(" , [ identifier , { "," , identifier } ] , ")" ) , "->" ,
-                ( expression | block ) ;
+lambda        = ( identifier | "(" , [ names , { "," , names } ] , ")" ) , "->" , (
+                expression | block ) ;
+names         = identifier | "(" , names , "," , names , { "," , names } , ")" ;
 or            = and , { ( "||" | "or" ) , and } ;
 and           = equality , { ( "&&" | "and" ) , equality } ;
 equality      = comparison , { ( "==" | "!=" ) , comparison } ;
@@ -2322,7 +2809,7 @@ change        = identifier , ":" , expression ;
 list          = "[" , [ expression , { "," , expression } , [ "|" , expression ] ] , "]" ;
 map           = "{" , [ entry , { "," , entry } ] , "}" ;
 entry         = expression , ":" , expression ;
-literal       = number | string | raw_string | bytes | boolean | "None" ;
+literal       = number | string | raw_string | bytes | html | boolean | "None" ;
 
 (* Lexical *)
 identifier    = ( letter | "_" ) , { letter | digit | "_" } ;
@@ -2336,6 +2823,8 @@ string        = '"' , { character | hole } , '"' | "'" , { character } , "'"
 raw_string    = 'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'  
                 (* a backslash stands for itself *) ;
 hole          = "#{" , expression , "}" ;
+html          = "html" , string   (* without a space between them. A value in it is only
+                text *) ;
 bytes         = 'b"' , { character | "\x" , hex , hex } , '"' ;
 character     = any , except quotes and "\" | "\" , ( "n" | "t" | "r" | "0" | "u{" , hex ,
                 { hex } , "}" | any , except letter and digit ) ;

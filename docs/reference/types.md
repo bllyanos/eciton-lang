@@ -76,6 +76,10 @@ end
   not the other fields.
 - `Point(x:)` is short for `Point(x: x)`.
 - A field is read with a dot: `point.x`.
+- The type instead of a value gives the field itself: `Point.x` is a `FieldOf[Point, Int]` of `reflection`,
+  which knows its name and its notes. See [Looking at types yourself](../guide/data.md#looking-at-types-yourself).
+  That works for structs and aliases of them, also with a module in front, as in `shapes.Point.x`. If a
+  constant or a trait has that name, it is meant instead.
 
 ## Type
 

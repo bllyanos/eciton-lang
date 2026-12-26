@@ -576,12 +576,17 @@ impl Lowerer {
 
     /// Writes down what `reflection` says about a type.
     fn about_type(&mut self, e: &check::Expr, t: Ty, line: u32) -> Expr {
-        let Kind::Builtin(what, _) = e.kind else { unreachable!() };
+        let Kind::Builtin(what, args) = &e.kind else { unreachable!() };
         let t = self.filled(t).args[0].now();
         let ty = self.ty(e.ty);
         let text = |l: &mut Self, s: String| Expr { ty: l.ty(basic(Head::Text)), op: Op::Text(syntax::keep(s)), line };
         let def = t.def();
-        let op = match what {
+        let op = match *what {
+            "reflection_field" => {
+                let Kind::Text(name) = args[1].kind else { unreachable!() };
+                let i = def.unwrap().shapes.all()[0].field(name).unwrap();
+                return self.field_at(t, 0, i, e.ty, line);
+            }
             "reflection_name" => return text(self, t.to_string()),
             "reflection_docs" => return text(self, def.map_or(String::new(), |d| d.module.comment(d.notes_begin))),
             "reflection_shapes" => {
@@ -612,26 +617,31 @@ impl Lowerer {
     }
 
     fn fields_of(&mut self, t: Ty, shape: usize, list: Ty, line: u32) -> Expr {
-        let def = t.def().unwrap();
         let item = list.now().args[0];
-        let text = |l: &mut Self, s: String| Expr { ty: l.ty(basic(Head::Text)), op: Op::Text(syntax::keep(s)), line };
-        let items = def.shapes.all()[shape].fields.iter().enumerate().map(|(i, f)| {
-            let place = self.place_of(t, Some(shape), Some(i));
-            let default = match f.default.get() {
-                Some(d) if check::is_written_out(d) => {
-                    let value = self.default_of(*f, t, line);
-                    let shown = Expr { ty: self.ty(basic(Head::Text)), op: Op::Runtime("str", vec![value]), line };
-                    Op::Make(0, vec![(0, shown)])
-                }
-                _ => Op::Make(1, vec![]),
-            };
-            let parts = vec![
-                Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(place), line }, text(self, f.name.into()), text(self, f.ty.fill(&def.params, &t.args).to_string()),
-                Expr { ty: self.ty(of(Head::Option, vec![basic(Head::Text)])), op: default, line }, text(self, def.module.own_comment(f.begins)),
-            ];
-            Expr { ty: self.ty(item), op: Op::Make(0, parts.into_iter().enumerate().collect()), line }
-        }).collect();
+        let count = t.def().unwrap().shapes.all()[shape].fields.len();
+        let items = (0..count).map(|i| self.field_at(t, shape, i, item, line)).collect();
         Expr { ty: self.ty(list), op: Op::List(items, None), line }
+    }
+
+    /// One field, as a `Field` or a `FieldOf`, which have the same parts.
+    fn field_at(&mut self, t: Ty, shape: usize, i: usize, item: Ty, line: u32) -> Expr {
+        let def = t.def().unwrap();
+        let f = def.shapes.all()[shape].fields[i];
+        let text = |l: &mut Self, s: String| Expr { ty: l.ty(basic(Head::Text)), op: Op::Text(syntax::keep(s)), line };
+        let place = self.place_of(t, Some(shape), Some(i));
+        let default = match f.default.get() {
+            Some(d) if check::is_written_out(d) => {
+                let value = self.default_of(f, t, line);
+                let shown = Expr { ty: self.ty(basic(Head::Text)), op: Op::Runtime("str", vec![value]), line };
+                Op::Make(0, vec![(0, shown)])
+            }
+            _ => Op::Make(1, vec![]),
+        };
+        let parts = vec![
+            Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(place), line }, text(self, f.name.into()), text(self, f.ty.fill(&def.params, &t.args).to_string()),
+            Expr { ty: self.ty(of(Head::Option, vec![basic(Head::Text)])), op: default, line }, text(self, def.module.own_comment(f.begins)),
+        ];
+        Expr { ty: self.ty(item), op: Op::Make(0, parts.into_iter().enumerate().collect()), line }
     }
 
     /// A function that stands inside of another one.
@@ -812,7 +822,7 @@ impl Lowerer {
                 Op::Call(self.instance(*f, types.clone()), args)
             }
             Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
-            Kind::Builtin("reflection_name" | "reflection_docs" | "reflection_fields" | "reflection_shapes", args) => return self.about_type(e, args[0].ty, line),
+            Kind::Builtin("reflection_name" | "reflection_field" | "reflection_docs" | "reflection_fields" | "reflection_shapes", args) => return self.about_type(e, args[0].ty, line),
             Kind::NoteOf(what, a) => {
                 let count = self.annotations.len() as i64;
                 let id = *self.annotations.entry(*a).or_insert(count);

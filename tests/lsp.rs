@@ -596,6 +596,26 @@ fn knows_shapes_of_modules() {
     assert_eq!(e.messages("src/main.swr"), ["more than one module has a `Failed`: write `a.Failed` or `b.Failed`"]);
 }
 
+/// `User.age` is a field without a value that has it.
+#[test]
+fn knows_fields_alone() {
+    let users = "pub struct User do\n  name: String\n  age: Int = 1\nend\n";
+    let main = "import hello.users\nimport io\n\nstruct Dog do\n  legs: Int\nend\n\nfn main() do\n  io.print(users.User.age.name, Dog.legs.kind, users.User(name: \"a\").age)\nend\n";
+    let mut e = Editor::new("alone", &[("swarm.toml", "[package]\nname = \"hello\"\n"), ("src/main.swr", main), ("src/users.swr", users)]);
+    e.open("src/main.swr");
+    assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
+    let to = e.at("definition", "src/main.swr", 8, 23);
+    assert!(to["uri"].as_str().unwrap().ends_with("users.swr") && to["range"]["start"]["line"] == 2, "{to}");
+    assert_eq!(e.at("definition", "src/main.swr", 8, 18)["range"]["start"]["line"], 0);
+    let all = renamed(&mut e, "src/main.swr", 8, 23, "years").unwrap();
+    assert!(all.iter().any(|f| f.0 == "users.swr" && f.1.contains("years: Int = 1")), "{all:?}");
+    assert!(all.iter().any(|f| f.0 == "main.swr" && f.1.contains("users.User.years.name") && f.1.contains(").years)")), "{all:?}");
+    e.change("src/main.swr", &main.replace("users.User.age.name", "users.User."));
+    assert_eq!(e.offers("src/main.swr", 8, 22), ["age", "name"]);
+    e.change("src/main.swr", &main.replace("Dog.legs.kind", "Dog."));
+    assert_eq!(e.offers("src/main.swr", 8, 36), ["legs"]);
+}
+
 /// The files after an answer to `rename`, put into the editor and checked there.
 fn renamed(e: &mut Editor, file: &str, line: u32, col: u32, new: &str) -> Result<Vec<(String, String)>, String> {
     let uri = e.uri(file);

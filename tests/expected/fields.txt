@@ -1,0 +1,8 @@
+name String What to call them. None
+age Option[Int] Some("None") Some("Guest")
+user_name = "ada" and age = 36
+level = "Admin" and user_name = "bob"
+Rule { text: "items = [1,2]" } List[Void]
+Some(3)
+true true
+--- errors

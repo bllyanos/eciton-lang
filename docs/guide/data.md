@@ -203,5 +203,31 @@ fn main() do
 end
 ```
 
+One field on its own is written like a field of a value, with the type in front: `User.age`. It is a
+`FieldOf[User, Int]`, so a library can ask for a field and a value that fits, and the compiler
+finds a wrong name or a mix-up. Editors complete, find and rename it like any other field:
+
+```swarm
+struct User do
+  name: String
+  age: Option[Int]
+end
+
+struct Rule[A] do
+  text: String
+end
+
+fn equals[A, B](field: FieldOf[A, B], value: B) Rule[A], do: Rule(text: "#{field.name} = #{value}")
+
+fn main() do
+  io.print((User.age |> equals(36)).text)      # => age = 36
+  io.print(User.age |> equals("old"))          # error: `value` in `equals` expects Int, got String
+  io.print(User.nmae)                          # error: User has no field `nmae`
+end
+```
+
+The type of a field that is an `Option[Int]` says only `Int` there, because that is what one compares it
+with. Its `kind` still is `Option[Int]`.
+
 A function that passes a type on takes a `Type[A]`. `reflection.build` makes a value from its parts,
 and checks every one as `json.read` does.

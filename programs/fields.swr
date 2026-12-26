@@ -1,0 +1,57 @@
+# Fields on their own, for a library that asks a table, and what the compiler knows about them.
+
+import io
+import json
+import lists
+import reflection
+
+annotation Column(name: String)
+
+type Level =
+  | Guest
+  | Admin
+
+struct User do
+  ## What to call them.
+  @Column("user_name")
+  name: String
+  age: Option[Int] = None
+  level: Level = Guest
+end
+
+struct Page[A] do
+  items: List[A]
+  number: Int = 1
+end
+
+alias Person = User
+
+# Only fields of the same struct go together, and only values that they can have.
+struct Rule[A] do
+  text: String
+end
+
+fn is[A, B](field: FieldOf[A, B], value: B) Rule[A], do: Rule(text: "#{column(field)} = #{json.write(value)}")
+fn both[A](one: Rule[A], other: Rule[A]) Rule[A], do: Rule(text: "#{one.text} and #{other.text}")
+
+fn column[A, B](field: FieldOf[A, B]) String do
+  match reflection.note(field, Column) do
+    Some(name) -> name
+    None -> field.name
+  end
+end
+
+LIMITS = User(name: "limits", age: Some(3))
+
+fn main() do
+  io.print(User.name.name, User.name.kind, User.name.docs, User.name.default)
+  io.print(User.age.name, User.age.kind, User.age.default, User.level.default)
+  io.print(both(User.name |> is("ada"), User.age |> is(36)).text)
+  io.print(both(User.level |> is(Admin), Person.name |> is("bob")).text)
+  # A type with parameters gets them from what it is used for.
+  io.print(Page.items |> is([1, 2]), Page.items.kind)
+  # A constant is a value, whatever its letters are.
+  io.print(LIMITS.age)
+  same = reflection.fields(User) |> lists.map(f -> f.name) |> lists.contains(User.age.name)
+  io.print(same, User.name == User.name)
+end

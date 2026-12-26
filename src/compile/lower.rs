@@ -105,6 +105,11 @@ fn unused(name: Str) -> Actor {
     Actor { name, is_quiet: false, params: vec![], state: vec![], init: None, handlers: vec![], sup: None, keeps: vec![] }
 }
 
+/// Those of the library have no file, so their module says where they stand.
+fn named(f: Ref<Func>) -> Str {
+    if f.module.is_library { syntax::keep(format!("{}.{}", f.module.name, f.name)) } else { f.name }
+}
+
 pub fn lower(p: check::Program) -> Result<Program, String> {
     Lowerer::new().add(p)
 }
@@ -430,7 +435,7 @@ impl Lowerer {
         let key = (f, types.iter().map(|t| self.full(t)).collect());
         if let Some(i) = self.function_at.get(&key) { return *i }
         // A crash around C belongs to whoever called.
-        let c = self.new_function(f.name, if f.in_c.is_some() { "" } else { f.module.file }, f.loc.line);
+        let c = self.new_function(named(f), if f.in_c.is_some() { "" } else { f.module.file }, f.loc.line);
         let at = c.at;
         self.function_at.insert(key, at);
         self.queue.push((Context { type_params: f.type_params.clone(), types, ..c }, Job::Function(f)));
@@ -513,7 +518,7 @@ impl Lowerer {
         let plain = c.gathers.unwrap_or(c.at);
         let at = self.gathering_at.get(&plain).copied().unwrap_or_else(|| {
             let (type_params, types) = (self.top().type_params.clone(), self.top().types.clone());
-            let c = self.new_function(f.name, f.module.file, f.loc.line);
+            let c = self.new_function(named(*f), f.module.file, f.loc.line);
             let at = c.at;
             self.gathering_at.insert(plain, at);
             self.queue.push((Context { type_params, types, gathers: Some(plain), ..c }, Job::Gathering(*f)));

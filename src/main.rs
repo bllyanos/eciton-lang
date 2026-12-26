@@ -10,6 +10,7 @@ mod lsp;
 mod names;
 mod new;
 mod packages;
+mod profile;
 mod release;
 mod repl;
 mod rt;
@@ -47,6 +48,8 @@ const USAGE: &str = "usage:
 run and test also take --watch, which starts them again when a file of the program changes,
 --time and --ir, to see how long it took and what Cranelift is given, and --threads=1 or more.
 Without that one, all cores are used. For run they stand before the file.
+run --profile says which functions the time went to, and writes profile.folded for https://speedscope.app.
+--profile=other.folded names that file.
 test --coverage says how much of each file the tests came to. --coverage=src/users.swr or a folder shows the
 lines that they missed, and --coverage=lcov.info writes that file for other tools.";
 
@@ -96,6 +99,7 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
     rt::metrics::start();
     let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
     if !problem.is_empty() { rt::log::crash(&problem, None) }
+    profile::report();
     // What is left has a few seconds to go out.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     rt::traces::close(until);
@@ -145,6 +149,8 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let (coverage, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--coverage" || f.starts_with("--coverage=")) && command == "test");
+    let (profile, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--profile" || f.starts_with("--profile=")) && command == "run");
+    if let Some(f) = profile.last() { profile::begin(f.strip_prefix("--profile=").unwrap_or("profile.folded").into()) }
     let has = |flag: &str| flags.iter().any(|f| f == flag);
     let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }

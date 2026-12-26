@@ -19,6 +19,7 @@
 //! An end that takes others along waits until no actor runs. Then one thread sorts it
 //! out alone, so nobody is ever stopped in the middle of something.
 
+use crate::profile::{self, Link, Top};
 use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
@@ -33,7 +34,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Write;
 use std::ops::{Deref, DerefMut};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{fence, AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::thread::Thread;
@@ -74,7 +75,11 @@ pub struct Ctx {
     pub fuel: i64,
     pub state: *mut i64,
     pub place: i64, // the file and the line of what runs, if it can crash
+    pub top: Top, // these two only change with `--profile`
+    pub link: *const Link,
 }
+
+const NO_TOP: Top = Top { frame: null(), calls: 0 };
 
 /// A function with its arguments in memory.
 pub type Entry = extern "C" fn(*mut Ctx, *const i64) -> i64;
@@ -3235,6 +3240,7 @@ fn heed_signals() {
         let patience = system::env("SWARM_SHUTDOWN_TIMEOUT").and_then(|t| t.parse().ok()).unwrap_or(9000);
         if end_well(Duration::from_millis(patience)) { return }
         flush();
+        profile::report();
         let signal = CAME.load(Ordering::SeqCst);
         unsafe {
             libc::signal(signal, libc::SIG_DFL);
@@ -3331,6 +3337,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     static COUNT: AtomicI64 = AtomicI64::new(0);
     let p = program();
     set_globals(p.globals.iter().map(|_| 0));
+    profile::prepare(threads.max(1));
     let mut held = lock();
     unsafe {
         DESKS = (0..threads.max(1)).map(|_| Desk::new()).collect();
@@ -3421,6 +3428,21 @@ fn wake_it(id: usize, a: &mut Actor) -> bool {
         queue_up(id, a);
     }
     waited
+}
+
+/// For a signal in the middle of anything: the kind of the running actor, and where it called the runtime.
+pub fn what_runs() -> Option<(usize, Top, *const Link)> {
+    let mine = my_part();
+    if mine.is_null() { return None }
+    unsafe { Some((sort_of((*mine).job), (*mine).ctx.top, (*mine).ctx.link)) }
+}
+
+/// The same as `thread`, for those that have none.
+pub fn thread_number() -> usize { NUMBER.get() }
+
+/// How a kind of actors is called.
+pub fn kind_named(sort: usize) -> String {
+    OTHERS.get(sort).map_or_else(|| program().specs[sort - OTHERS.len()].name.clone(), |n| n.to_string())
 }
 
 /// The number of this thread among those that run actors.
@@ -3600,6 +3622,7 @@ impl Desk {
 /// What every thread does: it runs an actor that is ready, for one turn, and again.
 fn work(number: usize) {
     NUMBER.set(number);
+    profile::watch_me();
     let d = &desks()[number];
     *open(&d.thread) = Some(std::thread::current());
     let mut stacks = Stacks::new();
@@ -3921,12 +3944,15 @@ fn next_sweep(now: u64) -> Option<Duration> {
 
 /// Lets an actor go on until it pauses.
 fn resume(mine: *mut Mine, life: Life, stacks: &mut Stacks) -> (Pause, Life) {
+    let is_new = matches!(life, Life::Rests);
     let mut life = match life {
         Life::Rests => stacks.take(),
         life => life.unpacked().stack().unwrap(),
     };
     let heap = unsafe {
         (*mine).ctx.fuel = FUEL;
+        // The life before may have ended anywhere.
+        if is_new { ((*mine).ctx.top, (*mine).ctx.link) = (NO_TOP, null()) }
         &raw mut (*mine).heap
     };
     let before = (use_heap(heap), become_(mine));
@@ -4352,7 +4378,7 @@ impl Actor {
     /// It has no number yet, and does nothing before it begins.
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
-            id: 0, whole: null_mut(), job, place, args, taken: Rare::default(), unread: AtomicUsize::new(0), given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0 }, heap: Heap::new(), state: [].into(),
+            id: 0, whole: null_mut(), job, place, args, taken: Rare::default(), unread: AtomicUsize::new(0), given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0, top: NO_TOP, link: null() }, heap: Heap::new(), state: [].into(),
             next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), receipt: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {

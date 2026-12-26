@@ -181,6 +181,33 @@ Stock                               1         -      1840    4.1        7       
 - It opens no port. It sends the signal SIGUSR1, and the program writes one file that only its own user
   can read. So it works for the same user on the same machine, and in the same container.
 
+### Where the time goes
+
+`swarm run --profile` says at the end which functions the program was busy with, also after Ctrl-C:
+
+```
+$ swarm run --profile
+profile: 2674 ms of work, looked at 2670 times
+                own    with what it calls
+    1712 ms  64.0 %      1712 ms  64.0 %  (sort)
+     521 ms  19.5 %       521 ms  19.5 %  price_of  src/orders.swr:31
+     204 ms   7.6 %      2437 ms  91.1 %  report  src/orders.swr:12
+```
+
+- The first time is what a function did itself, and the second has everything that it calls. What stands in
+  parentheses is swarm itself. A function without a name is called like the one around it, as in `report ->`.
+- `profile.folded` has every way that led there, by kinds of actors. Open it at <https://speedscope.app>, which
+  keeps it in the browser, or give it to `flamegraph.pl`. `--profile=other.folded` names another file.
+- **It counts work and not waiting.** An actor that waits for a database, a file or another actor does nothing
+  then. `swarm top` shows how full mailboxes are.
+- A function whose last step is to call another one is gone by then, so it does not stand around that. Of a
+  deep recursion only the innermost 250 calls are kept.
+- Files, requests to other servers, and C libraries `on one thread` have threads of their own, which
+  it does not see.
+- Each thread looks at itself after every millisecond of work, or after 4 on some systems. So it is
+  about what takes long together, and says nothing about a single call. Without the option there is no cost.
+- A program from `swarm build` does not have it.
+
 ### Numbers
 
 The same numbers, and those of the program itself, go to a collector of OpenTelemetry or to Prometheus:

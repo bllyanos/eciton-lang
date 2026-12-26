@@ -2100,6 +2100,52 @@ what the tests came to
 }
 
 #[test]
+fn says_where_the_time_goes() {
+    use std::io::Read;
+    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-profile", std::process::id())) };
+    y.put("busy.swr", r#"import io
+import lists
+import time
+
+fn fib(n: Int) Int
+fn fib(n) when n < 2, do: n
+fn fib(n), do: fib(n - 1) + fib(n - 2)
+
+fn below(n: Int) Int do
+  found = lists.map([n], one -> 1 + fib(one))
+  lists.length(found)
+end
+
+server Worker do
+  on Work(n: Int) Int, do: 1 + below(n)
+end
+
+fn main() do
+  io.print(call Work(36) on (spawn Worker()) within 100000)
+  time.sleep(time.infinity)
+end
+"#);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "--profile=busy.folded", "busy.swr"]).current_dir(&y.root)
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    Lines::of(child.stdout.take().unwrap()).until("2");
+    assert!(Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap().success());
+    let mut err = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    child.wait().unwrap();
+    // What it says about shares is only sure where nearly everything is.
+    let row = |name: &str| {
+        let line = err.lines().find(|l| l.ends_with(name)).unwrap_or_else(|| panic!("no {name} in {err}"));
+        let shares: Vec<f64> = line.split_whitespace().collect::<Vec<_>>().windows(2).filter(|w| w[1] == "%").map(|w| w[0].parse().unwrap()).collect();
+        (shares[0], shares[1])
+    };
+    let (fib, below, handler) = (row("  fib  busy.swr:5"), row("  below  busy.swr:9"), row("  Worker.Work  busy.swr:15"));
+    assert!(fib.0 > 50.0 && fib.1 >= fib.0 && below.0 < 10.0 && below.1 > 50.0 && handler.0 < 10.0 && handler.1 >= below.1, "{err}");
+    let stacks = std::fs::read_to_string(y.root.join("busy.folded")).unwrap();
+    // Through the library, and a function value that is called from there.
+    assert!(stacks.lines().any(|l| l.starts_with("Worker;Worker.Work busy.swr:15;below busy.swr:9;lists.map") && l.contains(";below -> busy.swr:10;fib busy.swr:5;fib busy.swr:5")), "{stacks}");
+}
+
+#[test]
 fn starts_again_when_a_file_changes() {
     use std::process::{Child, Stdio};
     /// It would go on for ever after a mistake in here.

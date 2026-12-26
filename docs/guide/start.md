@@ -44,7 +44,8 @@ A program starts in `main`. `io` is a module of the library, and has to be impor
 | `swarm lsp` | answers an editor |
 
 `swarm run --watch` starts a program again [when its files change](command-line.md#while-you-work-on-it), and
-`swarm run --time hello.swr` also says how long it took, and how much memory it needed.
+`swarm run --time hello.swr` also says how long it took, and how much memory it needed. With
+`--profile` it says [which functions the time went to](production.md#where-the-time-goes).
 
 ## Your editor
 

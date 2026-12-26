@@ -22,7 +22,8 @@ http.send(http.Outgoing(
 ```
 
 - **An `Err` means there was no answer**, and says why. A status like 404 is an answer.
-- **`timeout` is for all of it together**, and is 30 seconds if nothing else is said.
+- **`timeout` is for all of it together**, looking up the name too, and is 30 seconds if nothing else is
+  said. If a host has several addresses and one does not answer, the next one is tried 0.25 seconds later.
 - **Where an answer leads, the request follows**, up to 10 times, and not with `follow: false`. On the
   way to another server it leaves `authorization` and `cookie` behind.
 - **`https` only trusts the certificates of the system**, or those in the file `SSL_CERT_FILE`.
@@ -63,7 +64,8 @@ end
 - The next piece is read when `Received` is done, so nobody drowns in data.
 - Data comes in pieces of any size: a line can come in two of them, or two lines in one.
   [Bytes in parts](../reference/packed.md) shows how to take them apart.
-- `tcp.connect(host, port, socket -> spawn Client(socket))` goes the other way.
+- `tcp.connect(host, port, socket -> spawn Client(socket))` goes the other way. After 10 seconds without a
+  connection it is an `Err`.
 - A `Listener` has no TLS yet, and listens at all addresses of the machine.
 
 A longer example is in `programs/tcp.swr`.

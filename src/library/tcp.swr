@@ -89,7 +89,7 @@ pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]
 end
 
 ## Connects to a port of another machine, or of this one. When this is done, the server
-## that `start` gives is there.
+## that `start` gives is there. After 10 seconds without a connection it is an `Err`.
 pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String] do
   number = dial(host, port)?
   socket = spawn Socket(Handle(number:), start)
@@ -143,7 +143,8 @@ pub server OpenConnection(handle: Handle, owner: Address) do
   on Down(_, _), do: stop
 end
 
-## Connects to a port of another machine, or of this one, to read by asking.
+## Connects to a port of another machine, or of this one, to read by asking. After 10 seconds
+## without a connection it is an `Err`.
 pub fn open(host: String, port: Int) Result[Address[OpenConnection], String] do
   number = dial(host, port)?
   Ok(spawn OpenConnection(Handle(number:), opener()))

@@ -40,6 +40,8 @@
 | a request to `HttpServer` | 64 KB of headers. `http.body` takes 10 MB, or what it is told, and `http.save_body` any size |
 | an answer to `http.send` | 100 MB |
 | functions of C `on other threads` | 256 at the same time, then the next one waits |
+| `tcp.connect` and `tcp.open` | 10 seconds until there is a connection |
+| names of hosts that are looked up at once | 256. More wait for their turn, as part of their time |
 
 ## How a program ends
 

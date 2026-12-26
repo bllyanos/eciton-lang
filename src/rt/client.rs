@@ -3,11 +3,11 @@
 //! same place goes over it. All of it waits, so it runs on a thread that no actor needs.
 
 use crate::rt::http::{is_host, is_plain, is_token, phrase, readable};
-use crate::rt::{bytes, system, websocket};
+use crate::rt::{bytes, dial, system, websocket};
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -172,7 +172,7 @@ struct Timed {
 }
 
 fn late() -> io::Error {
-    io::Error::new(io::ErrorKind::TimedOut, "it took too long")
+    io::Error::new(io::ErrorKind::TimedOut, dial::LATE)
 }
 
 impl Timed {
@@ -286,24 +286,13 @@ pub fn secrets(host: &str, file: &str) -> Result<ClientConnection, String> {
 }
 
 fn connect(url: &Url, until: Instant, trust: Trust) -> Result<Line, String> {
-    let places: Vec<_> = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| "there is no such host".to_string())?.collect();
-    let mut why = "there is no such host".to_string();
-    for (i, place) in places.iter().enumerate() {
-        // One address that does not answer leaves time for the others.
-        let left = until.saturating_duration_since(Instant::now()) / (places.len() - i) as u32;
-        if left.is_zero() { return Err(late().to_string()) }
-        let stream = match TcpStream::connect_timeout(place, left) {
-            Ok(stream) => stream,
-            Err(e) => { why = if e.kind() == io::ErrorKind::TimedOut { late().to_string() } else { crate::rt::net::reason(&e) }; continue }
-        };
-        let _ = stream.set_nodelay(true);
-        let stream = Timed { stream, until };
-        if !url.secure { return Ok(Line::Plain(stream)) }
-        let name = ServerName::try_from(url.host.clone()).map_err(|_| format!("`{}` cannot have a certificate", url.host))?;
-        let tls = ClientConnection::new(trust()?, name).map_err(|e| e.to_string())?;
-        return Ok(Line::Secure(Box::new(StreamOwned::new(tls, stream))));
-    }
-    Err(why)
+    let stream = dial::connect(&url.host, url.port, until)?;
+    let _ = stream.set_nodelay(true);
+    let stream = Timed { stream, until };
+    if !url.secure { return Ok(Line::Plain(stream)) }
+    let name = ServerName::try_from(url.host.clone()).map_err(|_| format!("`{}` cannot have a certificate", url.host))?;
+    let tls = ClientConnection::new(trust()?, name).map_err(|e| e.to_string())?;
+    Ok(Line::Secure(Box::new(StreamOwned::new(tls, stream))))
 }
 
 /// What is wrong with a request that a program made.

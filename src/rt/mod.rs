@@ -7,6 +7,7 @@ pub mod c;
 mod data;
 mod database;
 pub mod decimal;
+mod dial;
 pub mod heap;
 mod client;
 pub mod crypto;

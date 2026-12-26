@@ -1,14 +1,15 @@
 //! Connections. Nobody waits for a single one: a thread without work asks the system for
 //! news about all of them, and tells the actors that have them.
 
+use crate::rt::dial;
 use std::io;
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// How long a connection may take to come about.
+/// How long a connection may take to come about, with looking up the name.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// So much is read at once. If less came, there was no more.
 pub const PIECE: usize = 64 * 1024;
@@ -138,19 +139,10 @@ pub fn accept(fd: RawFd) -> io::Result<Option<RawFd>> {
 pub fn dial(host: &str, port: i64) -> Result<OwnedFd, String> {
     let n = port_number(port)?;
     let failed = |why: String| format!("cannot connect to {host}:{port}: {why}");
-    let all = (host, n).to_socket_addrs().map_err(|_| failed("nobody knows this name".into()))?;
-    let mut why = "nobody knows this name".to_string();
-    for at in all {
-        match TcpStream::connect_timeout(&at, PATIENCE) {
-            Ok(stream) => {
-                stream.set_nodelay(true).ok();
-                stream.set_nonblocking(true).map_err(|e| failed(reason(&e)))?;
-                return Ok(stream.into());
-            }
-            Err(e) => why = reason(&e),
-        }
-    }
-    Err(failed(why))
+    let stream = dial::connect(host, n, Instant::now() + PATIENCE).map_err(failed)?;
+    stream.set_nodelay(true).ok();
+    stream.set_nonblocking(true).map_err(|e| failed(reason(&e)))?;
+    Ok(stream.into())
 }
 
 fn stream<T>(fd: RawFd, f: impl FnOnce(&TcpStream) -> T) -> T {

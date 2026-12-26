@@ -5,6 +5,26 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `on Start` in a server runs once before its first message, and again after every restart.
+- A function with several names takes a tuple apart, to any depth, and so do loops: `lists.map(pairs, (key, value) -> ...)`,
+  `(sum, (key, value)) -> ...`, `for i, (name, (x, y)) in ...`.
+- `strings`: `slice`, `find`, `ends_with`, `split_once`, `lines`, `trim_start`, `trim_end`, `pad_start`, `pad_end`,
+  `repeat`, `parse_float` and `parse_decimal`.
+- `lists`: `group_by`, `unique`, `partition`, `filter_map`, `flat_map`, `flatten`, `count`, `max`, `min`, `max_by`,
+  `min_by`, `slice`, `chunk` and `zip`.
+- `maps`: `update`, `entries`, `merge`, `map_values` and `filter`.
+- `options.map`, `options.then`, `options.all`, `results.map`, `results.then` and `results.ok`.
+- Editors offer `Start`, `Down` and `Shutdown` after `on`.
+
+### Changed
+
+- A message of your own with the name `Start` needs another one.
+- `strings.parse_int` gives `None` for a number that does not fit in an `Int`. It was a crash.
+- A name for a part of a tuple that nobody uses is a mistake, as everywhere else.
+- `lists.take` and `lists.drop` no longer copy.
+
 ## 0.2.1 - 2026-12-26
 
 ### New

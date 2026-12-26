@@ -369,16 +369,16 @@ impl Checker {
     pub fn look_closer(&mut self, name: Str, args: &[Expr], ty: Ty, loc: Loc) {
         let Some(first) = args.first().map(|a| a.ty.now()) else { return };
         match name {
-            "log_debug" | "log_info" | "log_warn" | "log_error" | "metrics_add" | "metrics_set" | "metrics_keep" | "traces_note" => self.needs_data(loc, first, false),
-            "json_from" | "json_write" | "json_pretty" | "yaml_write" => self.needs_data(loc, first, false),
+            "log_debug" | "log_info" | "log_warn" | "log_error" | "metrics_add" | "metrics_set" | "metrics_keep" | "traces_note" => self.needs_data(loc, first),
+            "json_from" | "json_write" | "json_pretty" | "yaml_write" => self.needs_data(loc, first),
             "sqlite_run" | "sqlite_query" | "sqlite_first" => {
-                self.needs_data(loc, args[2].ty, true);
-                if name != "sqlite_run" { self.needs_a_type(loc, ty.now().args[0].now().args[0], true) }
+                self.needs_data(loc, args[2].ty);
+                if name != "sqlite_run" { self.needs_a_type(loc, ty.now().args[0].now().args[0]) }
             }
-            "reflection_build" | "args_fit" => self.needs_a_type(loc, ty.now().args[0], false),
+            "reflection_build" | "args_fit" => self.needs_a_type(loc, ty.now().args[0]),
             "reflection_fields" => self.has_fields(loc, first.args[0]),
-            "sqlite_query_plain" | "sqlite_first_plain" => self.needs_a_type(loc, ty.now().args[0].now().args[0], true),
-            "json_read" | "yaml_read" => self.needs_a_type(loc, ty.now().args[0], false),
+            "sqlite_query_plain" | "sqlite_first_plain" => self.needs_a_type(loc, ty.now().args[0].now().args[0]),
+            "json_read" | "yaml_read" => self.needs_a_type(loc, ty.now().args[0]),
             "assert_equal" => self.needs_equality(loc, first, "what `equal` looks at"),
             "to_int" => { first.fix(); }
             "round" if matches!(first.head, Head::Sized(_)) => { self.report(loc, format!("`round` works on numbers with a decimal point, not {first}")); }
@@ -389,9 +389,9 @@ impl Checker {
         }
     }
 
-    pub fn needs_data(&mut self, loc: Loc, t: Ty, has_bytes: bool) {
+    pub fn needs_data(&mut self, loc: Loc, t: Ty) {
         self.later(move |c| {
-            let Some(part) = no_data(t, has_bytes, &mut vec![]) else { return };
+            let Some(part) = no_data(t, &mut vec![]) else { return };
             let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t}") };
             c.report(loc, format!("{part}{whole}, cannot be written as data").replacen(", cannot", if whole.is_empty() { " cannot" } else { ", cannot" }, 1));
         });
@@ -400,7 +400,7 @@ impl Checker {
     /// What `kv` keeps, once it is known: `Store[K, V]`.
     pub fn needs_a_store(&mut self, loc: Loc, store: Ty) {
         let [key, value] = store.now().args[..] else { return };
-        self.needs_a_type(loc, value, false);
+        self.needs_a_type(loc, value);
         self.later(move |c| {
             // Then the mistake is that nothing says which type it has, and that is told already.
             if key.is(Head::Unit) { return }
@@ -433,21 +433,20 @@ impl Checker {
 
 /// Finds what has no place in JSON or YAML: functions, addresses, open files, a Result, and
 /// maps whose keys are no texts or whole numbers.
-pub fn no_data(t: Ty, has_bytes: bool, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
+pub fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
     let t = t.now();
     match t.head {
-        Head::Bytes if has_bytes => {}
-        Head::Bytes | Head::Function | Head::Address(_) | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
+        Head::Function | Head::Address(_) | Head::Infinity | Head::Type | Head::Result | Head::Down => return Some(t),
         Head::Map if !is_key(t.args[0]) => return Some(t),
         Head::Def(def) if def.is_door() => return Some(t),
         Head::Def(def) if !seen.contains(&def) => {
             seen.push(def);
             let fields = def.shapes.all().iter().flat_map(|s| &s.fields);
-            if let Some(found) = fields.map(|f| f.ty.fill(&def.params, &t.args)).find_map(|f| no_data(f, has_bytes, seen)) { return Some(found) }
+            if let Some(found) = fields.map(|f| f.ty.fill(&def.params, &t.args)).find_map(|f| no_data(f, seen)) { return Some(found) }
         }
         _ => {}
     }
-    t.args.iter().find_map(|a| no_data(a, has_bytes, seen))
+    t.args.iter().find_map(|a| no_data(a, seen))
 }
 
 fn no_key(t: Ty) -> Option<Ty> {

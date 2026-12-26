@@ -560,7 +560,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A default value of a field is used where the field is missing, and has to be written out for that. `null` is None, and nothing else.
 - Whole numbers have to fit in their type. A Decimal keeps every digit of the text. The keys of a Map are texts or whole numbers.
 - A type with several shapes is an object with the name of its shape in `type`. A shape without fields is only its name, as a text.
-- A type with one value inside, like `UserId`, is written as that value. Functions, addresses, open files and bytes are no data: a type with one of them does not compile where it is read.
+- A type with one value inside, like `UserId`, is written as that value. Functions, addresses and open files are no data: a type with one of them does not compile where it is read.
+- `Bytes` are a text in Base64 there, as JSON has no place for them.
 - An annotation is declared like a type with fields: `annotation Column(name: String)`. `@Column("id")` stands before a type, a shape or a field, and each one only once.
 - Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.
 - `@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.

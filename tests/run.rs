@@ -43,6 +43,7 @@ programs! {
     data_types "programs/data_types.swr" 0
     tuples "programs/tuples.swr" 0
     crypto "programs/crypto.swr" 0
+    data_bytes "programs/data_bytes.swr" 0
     asking "programs/asking.swr" 0
     clib "programs/clib.swr" 0
     packed "programs/packed.swr" 1

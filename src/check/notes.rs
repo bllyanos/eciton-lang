@@ -188,11 +188,11 @@ impl Checker {
     }
 
     /// Checks that data can be read into a type.
-    pub fn needs_a_type(&mut self, loc: Loc, t: Ty, has_bytes: bool) {
+    pub fn needs_a_type(&mut self, loc: Loc, t: Ty) {
         self.b.to_read.push((t, loc));
         self.later(move |c| {
             if t.is(Head::Invalid) { return }
-            if let Some(part) = no_data(t, has_bytes, &mut vec![]) {
+            if let Some(part) = no_data(t, &mut vec![]) {
                 let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t},") };
                 c.report(loc, format!("{part}{whole} cannot be read from data"));
                 return;

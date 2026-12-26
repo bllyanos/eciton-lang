@@ -26,6 +26,7 @@ end
 - A field that is missing is its default value, or `None` if it is an `Option`. Else it is a mistake.
 - What the type does not have is left out.
 - A `Decimal` keeps every digit, and a `U8` has to fit.
+- `Bytes` are a text in base64 there, as neither JSON nor YAML has a place for them.
 - `@json.Name` and `@yaml.Name` give a field or a shape another name there, for reading and writing.
 - A type with several shapes has the name of its shape in `type`: `{"type":"Paid","amount":5}`. A shape
   without fields is only its name.

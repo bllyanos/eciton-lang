@@ -28,7 +28,7 @@ pub enum Data<'a> {
     /// A number that is only written, with all its digits.
     Digits(Cow<'a, str>),
     Text(Cow<'a, str>),
-    /// Only a database has a place for them.
+    /// Only a database has a place for them. Everywhere else they are a text in base64.
     Bytes(Vec<u8>),
     List(Vec<Data<'a>>),
     Map(Vec<(Cow<'a, str>, Data<'a>)>),
@@ -181,7 +181,7 @@ fn read_at(w: i64, t: usize, format: usize, depth: usize) -> Result<Data<'static
         Form::Table(_) => return Err(no_form("a table")),
         Form::Caller(_) => return Err(no_form("somebody who waits")),
         Form::Bytes if format == SQLITE => Data::Bytes(bytes::data(w).to_vec()),
-        Form::Bytes => return Err(no_form("bytes")),
+        Form::Bytes => Data::Text(bytes::base64(bytes::data(w)).into()),
     })
 }
 
@@ -371,7 +371,8 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
         (Form::Text, Data::Text(s)) => Ok(text::make(s)),
         (Form::Text, _) => wanted("a text"),
         (Form::Bytes, Data::Bytes(b)) => Ok(bytes::make(b)),
-        (Form::Bytes, _) => wanted("bytes"),
+        (Form::Bytes, Data::Text(s)) if format != SQLITE => bytes::from_base64(s).map_or_else(|| wanted("bytes in base64"), |b| Ok(bytes::make(&b))),
+        (Form::Bytes, _) => wanted(if format == SQLITE { "bytes" } else { "bytes in base64" }),
         (Form::List(item), Data::List(all)) => {
             let mut parts = Parts::new(all.len());
             for (i, x) in all.iter().enumerate() { parts.add(inner(x, *item, &|| format!("[{i}]")), *item) }

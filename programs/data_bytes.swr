@@ -1,0 +1,48 @@
+# Bytes in data are a text in base64.
+
+import io
+import json
+import kv
+import options
+import results
+import sqlite
+import validations
+import yaml
+
+struct Picture do
+  name: String
+  @validations.Min(Fixed(2))
+  data: Bytes
+  small: Option[Bytes]
+  parts: List[Bytes] = []
+end
+
+fn main() do
+  picture = Picture(name: "cat", data: b"\0\xffmeow", small: None, parts: [b"", b"a"])
+  text = json.write(picture)
+  io.print(text)
+  back: Result[Picture, String] = json.read(text)
+  io.print(back == Ok(picture), json.write(json.from(picture)) == text)
+  io.print(yaml.write(picture))
+  from_yaml: Result[Picture, String] = yaml.read(yaml.write(picture))
+  io.print(from_yaml == Ok(picture))
+
+  for wrong in ["""{"name": "a", "data": "?"}""", """{"name": "a", "data": 5}""", """{"name": "a", "data": "YWI=", "parts": ["YQ==", "YQ"]}"""] do
+    found: Result[Picture, String] = json.read(wrong)
+    io.print(found)
+  end
+  short: Result[Picture, List[Problem]] = validations.json("""{"name": "a", "data": "YQ=="}""")
+  io.print(short)
+
+  db = results.unwrap(sqlite.open(":memory:"))
+  pictures: Store[Int, Picture] = results.unwrap(kv.store(db, "pictures"))
+  io.print(kv.put(pictures, 1, picture), kv.get(pictures, 1) == Ok(Some(picture)))
+  # The database has a place of its own for them.
+  io.print(plain(db))
+end
+
+fn plain(db: Address[Database]) Result[(String, Option[Bytes]), String] do
+  kind: Option[String] = call First("select typeof(?)", b"ab") on db?
+  data: Option[Bytes] = call First("select ?", b"ab") on db?
+  Ok((options.unwrap_or(kind, "nothing"), data))
+end

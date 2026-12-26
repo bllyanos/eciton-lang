@@ -1,0 +1,17 @@
+{"name":"cat","data":"AP9tZW93","small":null,"parts":["","YQ=="]}
+true true
+name: cat
+data: AP9tZW93
+small: null
+parts:
+  - ""
+  - YQ==
+
+true
+Err("data: expected bytes in base64, got \"?\"")
+Err("data: expected bytes in base64, got 5")
+Err("parts[1]: expected bytes in base64, got \"YQ\"")
+Err([Problem { path: "data", message: "needs at least 2 bytes, and has 1" }])
+Ok() true
+Ok(("blob", Some(b"ab")))
+--- errors

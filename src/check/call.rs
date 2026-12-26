@@ -113,10 +113,10 @@ impl Checker {
             }
             let ty = f.ret.fill(&f.type_params, &types);
             if matches!(name, "read" | "parse") && within.is_library && within.name == "args" {
-                self.needs_a_type(loc, ty.now().args[0], false);
+                self.needs_a_type(loc, ty.now().args[0]);
                 self.has_fields(loc, ty.now().args[0]);
             }
-            if within.is_library && within.name == "jobs" && name == "queue" { self.needs_a_type(loc, ty.now().args[0].now().args[0], false) }
+            if within.is_library && within.name == "jobs" && name == "queue" { self.needs_a_type(loc, ty.now().args[0].now().args[0]) }
             if within.is_library && within.name == "kv" {
                 match (name, &args[..]) {
                     ("store", _) => self.needs_a_store(loc, ty.now().args[0]),
@@ -124,7 +124,7 @@ impl Checker {
                     _ => {}
                 }
             }
-            if matches!(name, "json" | "form") && within.is_library && within.name == "validations" { self.needs_a_type(loc, ty.now().args[0], false) }
+            if matches!(name, "json" | "form") && within.is_library && within.name == "validations" { self.needs_a_type(loc, ty.now().args[0]) }
             let Some(name) = f.in_rust else { return Expr { loc, ty, kind: Kind::Call(f, types, args) } };
             if args.iter().any(|a| a.ty.is(Head::Invalid)) { return self.nothing(loc) }
             self.look_closer(name, &args, ty, loc);
@@ -391,8 +391,8 @@ impl Checker {
         if self.errors.len() > before { open.iter().for_each(|t| t.give_up()) }
         let Some(args) = args else { return self.nothing(loc) };
         if actor.module.is_library && actor.module.name == "sqlite" && !open.is_empty() {
-            if name != "Run" { self.needs_a_type(loc, open[0], true) }
-            if args.len() == 2 { self.needs_data(loc, open[open.len() - 1], true) }
+            if name != "Run" { self.needs_a_type(loc, open[0]) }
+            if args.len() == 2 { self.needs_data(loc, open[open.len() - 1]) }
         }
         let time = time.map(|t| {
             let t = self.arg(t, None);

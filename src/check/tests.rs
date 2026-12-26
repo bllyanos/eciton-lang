@@ -70,7 +70,6 @@ fn finds_mistakes() {
         ("for x in b\"ab\" do\n io.print(x)\n end", "Bytes are no list: `bytes.to_list` gives them"),
         ("match b\"a\" do\n b\"a\" -> io.print(1)\n end", "match is not exhaustive"),
         ("match b\"a\" do\n b\"a\" -> io.print(1)\n b\"\\x61\" -> io.print(2)\n _ -> io.print(3)\n end", "this never runs, because"),
-        ("io.print(json.write([b\"a\"]))", "Bytes, which is in List[Bytes], cannot be written as data"),
         ("match 1 do\n _ -> io.print(1)\n 1 -> io.print(2)\n end", "this never runs, because what stands above covers it already"),
         ("x = if true do\n 1\n else\n \"a\"\n end\n io.print(x)", "this value is Int or String, depending on the branch. It needs one type"),
         ("io.print(let_me)", "`let_me` is not defined"),

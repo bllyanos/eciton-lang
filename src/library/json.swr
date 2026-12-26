@@ -1,4 +1,5 @@
-# Data as text in JSON. Reading gives a `Json`, and any value can be written.
+# Data as text in JSON. Reading gives a `Json`, and any value can be written. `Bytes` are a text in
+# base64 there.
 
 ## What a text in JSON or YAML can hold.
 pub type Json =

@@ -1,5 +1,5 @@
 # One file in a small image, as every program in swarm can run.
-FROM swarm:0.2 AS build
+FROM swarm:0.3 AS build
 COPY . .
 RUN swarm build . /soak
 

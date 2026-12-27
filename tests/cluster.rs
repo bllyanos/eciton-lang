@@ -425,6 +425,34 @@ fn publish_to_all_nodes() {
     all_hear(&mut c, &mut a, &mut b, "three");
 }
 
+/// A program of its own looks at two nodes, which do not count it.
+#[test]
+fn is_observed_by_another_program() {
+    let ports = [free_port(), free_port()];
+    let [mut a, mut b] = [0, 1].map(|i| Node::start(["a", "b"][i], ports[i], &ports));
+    let code = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cluster/observer.swr")).unwrap();
+    let mut eye = Node::start_with("eye", free_port(), &ports, &code, &[]);
+    eye.hears("sees Ok()");
+    for n in [&mut a, &mut b] { n.hears("a node observes this one node=eye"); }
+    assert_eq!([a.asks("nodes"), b.asks("nodes")], ["= a b", "= b a"]);
+    assert!(!a.says("up eye"), "{:#?}", a.seen);
+    // Whoever looks decides about no name, whatever numbers the nodes have.
+    for i in 0..40 {
+        assert_eq!(a.asks(&format!("open r{i}")), "= a");
+        b.waits_for(&format!("at r{i}"), "= a");
+    }
+    a.asks("say r1 hi");
+    assert_eq!(b.asks("open own"), "= b");
+    // Each way has a line, also that to the observer.
+    eye.hears("report of a: 40 rooms, 1 messages, 2 ways, true");
+    eye.hears("report of b: 1 rooms, 0 messages, 2 ways, true");
+    // It may come and go.
+    drop(eye);
+    a.hears("a node is gone node=eye");
+    assert_eq!(b.asks("open last"), "= b");
+    assert!(!a.says("down eye"), "{:#?}", a.seen);
+}
+
 #[test]
 fn topics_come_back_with_a_connection() {
     let (pa, pb) = (free_port(), free_port());

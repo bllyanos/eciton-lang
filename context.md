@@ -126,6 +126,7 @@ It uses all cores.
 - [x] What strangers send: a review of everything that reads it, with 13 mistakes that are fixed, `tests/hostile/run.py`, which does all of it again, and `tests/fuzz.py`, which throws broken input at 12 parts of swarm and learns from where it comes by. Both belong to `ci/run.py`
 - [x] Limits for connections, at all and from one address
 - [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
+- [x] `observer` and `cluster.watch_reports`: the numbers of `swarm top` for other nodes, over a topic of all nodes (`Reporter` in `src/library/cluster.swr`, `report` in `src/rt/metrics.rs`)
 
 ## Next
 
@@ -254,6 +255,8 @@ To choose from:
 - **An address in a private network has no limit of its own unless the program says so.** It is often a proxy, and a limit would hit everybody behind it.
 - **Slow work has two pools of threads**: 512 for what mostly waits, and one for each core for hashes of passwords. The first is large, as readers and writers of pipes can wait for each other.
 - **The hash of map keys has a secret that is made anew at each start.** `judge_of` in `far.rs` uses `mix`, which stays the same everywhere, as nodes have to agree.
+- **A node that observes is one bit in the greeting** (`observes` in `src/rt/actors/far.rs`). It has links like any other, but nobody counts it, and it never decides who gets a name, as it comes and goes. It is as trusted as others, since it has the secret.
+- **Reports are a topic**, so nobody has to know who looks, and they cost nothing without a listener. They only have sums since the start, as a topic can lose a value.
 
 ## Numbers
 

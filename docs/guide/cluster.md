@@ -144,6 +144,28 @@ The same is in the [metrics](production.md#numbers), with the other node as `nod
 | `swarm.cluster.sent`, `swarm.cluster.received` | bytes, before they are encrypted |
 | `swarm.cluster.unsent` | bytes that wait to go there |
 
+A program can also look at the whole cluster at once. An `observer` joins like any node, but may be another program than
+the others, which do not count it: it is not in `cluster.nodes()`, nobody hears `NodeUp`, and it decides about no name.
+`cluster.watch_reports` gives it what `swarm top` shows, for each node once a second:
+
+```swarm
+fn main() do
+  cluster.join(cluster.Settings(
+    find: cluster.dns("chat:7000"),
+    secret: options.unwrap(system.env("CLUSTER_SECRET")),
+    observer: true,
+  ))
+  cluster.watch_reports(report -> io.print("#{report.node.name} has #{report.memory / 1_000_000} MB"))
+  time.sleep(time.infinity)
+end
+```
+
+- The programs that it looks at need nothing for that, and do nothing for it while nobody watches.
+- What counts in a report goes on from the start of the program. The difference between two is what happened in between, also
+  if one got lost.
+- **It has the secret, so it is as trusted as any node.** Whoever gets into a dashboard on the internet is next to
+  the cluster.
+
 Two alarms are worth having: `nodes` is lower than it should be for a minute, and `unsent` grows. Ask every node: if one
 sees three and another one two, the net between them is broken, and no node is gone.
 

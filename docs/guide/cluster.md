@@ -163,6 +163,8 @@ end
 - The programs that it looks at need nothing for that, and do nothing for it while nobody watches.
 - What counts in a report goes on from the start of the program. The difference between two is what happened in between, also
   if one got lost.
+- `report.crashes` says why actors crashed: the place in the source, what the last one said, and how often. A reason can hold
+  what somebody sent, like in the log.
 - **It has the secret, so it is as trusted as any node.** Whoever gets into a dashboard on the internet is next to
   the cluster.
 

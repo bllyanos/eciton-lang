@@ -316,6 +316,37 @@ pub fn close(until: Instant) {
     drop(BELL.wait_timeout_while(state, until.saturating_duration_since(Instant::now()), |c| !c.1).unwrap_or_else(|e| e.into_inner()));
 }
 
+// ---- why actors crashed
+
+/// All crashes of one kind of actor at one place in the program.
+struct Crash {
+    sort: usize,
+    place: String,
+    reason: String, // of the last one
+    count: u64,
+    last: i64,
+}
+
+/// So many places are kept. After that the one goes where nothing happened for longest.
+const PLACES: usize = 100;
+/// A reason can hold anything, so only its beginning is kept.
+const LONGEST_REASON: usize = 500;
+
+static CRASHES: Mutex<Vec<Crash>> = Mutex::new(vec![]);
+
+pub fn note_crash(sort: usize, reason: &str, place: &str) {
+    let mut reason: String = reason.chars().take(LONGEST_REASON + 1).collect();
+    if reason.chars().count() > LONGEST_REASON { reason.pop(); reason.push('…') }
+    let now = system::now();
+    let mut all = CRASHES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(c) = all.iter_mut().find(|c| c.sort == sort && c.place == place) {
+        (c.reason, c.count, c.last) = (reason, c.count + 1, now);
+        return;
+    }
+    if all.len() >= PLACES && let Some(i) = (0..all.len()).min_by_key(|i| all[*i].last) { all.swap_remove(i); }
+    all.push(Crash { sort, place: place.into(), reason, count: 1, last: now });
+}
+
 // ---- for `swarm top`
 
 /// What it wants to know, as JSON.
@@ -344,6 +375,9 @@ fn numbers() -> Vec<(&'static str, Data<'static>)> {
         if labels[1].1.starts_with('5') { errors += more.iter().sum::<u64>() }
         parts.iter_mut().zip(more).for_each(|(a, b)| *a += b);
     }
+    let crashes = CRASHES.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|c| map(vec![
+        ("name", text(actors::name_of_sort(c.sort))), ("place", text(&c.place)), ("reason", text(&c.reason)), ("count", int(c.count)), ("last", Data::Int(c.last)),
+    ])).collect();
     let nodes = if actors::far::is_joined() { actors::far::traffic() } else { vec![] };
     let nodes = nodes.iter().map(|n| map(vec![("name", text(&n.node)), ("latency", int(n.latency)), ("sent", int(n.sent)), ("received", int(n.received)), ("unsent", int(n.unsent))])).collect();
     vec![
@@ -351,7 +385,7 @@ fn numbers() -> Vec<(&'static str, Data<'static>)> {
         ("threads", int(look.threads as u64)), ("ready", int(look.ready as u64)), ("connections", int(look.connections as u64)), ("kinds", Data::List(kinds)),
         ("requests", Data::List(parts.into_iter().map(int).collect())), ("bounds", Data::List(SECONDS.iter().map(|b| Data::Float(*b)).collect())), ("errors", int(errors)),
         ("node", actors::far::name().map_or(Data::Null, text)), ("nodes", Data::List(nodes)),
-        ("refused", int(guests::refused())),
+        ("refused", int(guests::refused())), ("crashes", Data::List(crashes)),
     ]
 }
 
@@ -388,6 +422,24 @@ mod tests {
         assert_eq!(points.len(), 2);
         assert!(matches!(&points[0].1, Value::Spread { parts, sum, .. } if parts[0] == 1 && parts[3] == 1 && (sum - 0.033).abs() < 1e-9));
         assert_eq!(points[1].0[0].1, "_OTHER");
+    }
+
+    #[test]
+    fn keeps_why_actors_crashed() {
+        for i in 0..3 { note_crash(1, &format!("no {i}"), "a.swr:1") }
+        note_crash(1, &"é".repeat(LONGEST_REASON * 2), "a.swr:2");
+        for i in 0..PLACES * 2 { note_crash(0, "x", &format!("b.swr:{i}")) }
+        note_crash(0, &"y".repeat(LONGEST_REASON), "a.swr:3");
+        let all = CRASHES.lock().unwrap();
+        assert_eq!(all.len(), PLACES);
+        assert_eq!(all.last().unwrap().reason.len(), LONGEST_REASON);
+        drop(all);
+        CRASHES.lock().unwrap().clear();
+        for i in 0..3 { note_crash(1, &format!("no {i}"), "a.swr:1") }
+        note_crash(1, &"é".repeat(LONGEST_REASON * 2), "a.swr:2");
+        let all = CRASHES.lock().unwrap();
+        assert_eq!((all.len(), all[0].count, &*all[0].reason), (2, 3, "no 2"));
+        assert_eq!((all[1].reason.chars().count(), all[1].reason.ends_with('…')), (LONGEST_REASON + 1, true));
     }
 
     #[test]

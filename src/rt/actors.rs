@@ -4331,7 +4331,8 @@ impl World {
     /// Whether this end is also that of others.
     fn takes_others_along(&self, id: usize, failed: bool) -> bool {
         let a = actor(id).unwrap();
-        if !talks() && (matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task)) { return false } // the program is over
+        // The program is over. Its tasks are stopped first, and one of them may run on another thread right now.
+        if !talks() && (matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task)) { return a.has_tasks() }
         if !a.links.is_empty() || a.has_tasks() { return true }
         let Some(b) = a.parent.and_then(actor).filter(|_| starts_again(a.restart, failed)) else { return false };
         let sup = supervises(b);

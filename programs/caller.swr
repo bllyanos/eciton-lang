@@ -98,7 +98,8 @@ server Careless do
   end
 
   on Drop, do: next with (kept: [])
-  on Answer Bool, do: lists.all(kept, k -> actors.reply(k, 1))
+  # Whoever hears its reply goes on at once, and then nothing may be left of it here.
+  on Answer Bool, do: reply lists.all(kept, k -> actors.reply(k, 1)) with (kept: [])
   on Alive Bool, do: lists.all(kept, k -> actors.alive(actors.address(k)))
   on Crash, do: panic("no more")
 
@@ -179,7 +180,6 @@ fn do_later(one: Address[Careless], what: String) do
       if not call Answer on one do
         panic("nobody waited")
       end
-      cast Drop on one
     end
   end
 end

@@ -335,7 +335,9 @@ impl Reader {
 
     fn line(&mut self) -> Res<Option<String>> {
         let end = find(&self.came, b"\r\n", self.seen);
-        if end.unwrap_or(self.came.len()) > MOST_SIZE_LINE { return bad("a line between the chunks is too long") }
+        // The `\r` at the end may be there already, and it does not count.
+        let long = end.unwrap_or(self.came.len() - self.came.ends_with(b"\r") as usize);
+        if long > MOST_SIZE_LINE { return bad("a line between the chunks is too long") }
         let Some(end) = end else {
             self.seen = self.came.len().saturating_sub(1);
             return Ok(None);
@@ -719,6 +721,16 @@ mod tests {
             assert_eq!((refused, pulled.iter().filter(|r| r.has_more).count()), (None, 2));
             pulled.iter_mut().for_each(|r| r.has_more = false);
             assert_eq!(pulled, whole.0);
+        }
+    }
+
+    #[test]
+    fn the_longest_line_can_come_in_pieces() {
+        let size = format!("1;{}", "x".repeat(MOST_SIZE_LINE - 2));
+        let text = format!("POST / HTTP/1.1\r\nhost: h\r\ntransfer-encoding: chunked\r\n\r\n{size}\r\na\r\n0\r\n\r\n");
+        for n in [text.len(), 1, text.find(&size).unwrap() + size.len() + 1] {
+            let (all, refused) = read(text.as_bytes(), n);
+            assert_eq!((all.len(), refused), (1, None), "{n}");
         }
     }
 

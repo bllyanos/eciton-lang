@@ -20,10 +20,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('seconds', nargs='?', type=int, default=20)
     p.add_argument('what', nargs='*')
+    p.add_argument('--build', action='store_true', help='and nothing else')
     p.add_argument('--jobs', type=int, default=os.cpu_count())
     a = p.parse_args()
     out = os.environ.get('CARGO_TARGET_DIR') or os.path.join(HOME, 'target', 'fuzz')
     subprocess.run(['cargo', 'rustc', '--locked', '--release', '--features', 'fuzz', '--bin', 'swarm', '--', *FLAGS], cwd=HOME, env={**os.environ, 'CARGO_TARGET_DIR': out}, check=True)
+    if a.build: return
     swarm = os.path.join(out, 'release', 'swarm')
     what = a.what or subprocess.run([swarm, 'fuzz'], stdout=subprocess.PIPE, text=True).stdout.split()
 

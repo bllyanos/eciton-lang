@@ -4467,13 +4467,13 @@ impl World {
             // Only what somebody typed is over, and the next line needs somebody who runs it.
             Job::Main(_) if talks() => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
-                self.say(format!("crashed: {reason}{place}"), trace);
+                self.say(format!("crashed: {}{place}", log::plain(&reason)), trace);
                 self.finish(vec![(id, reason, true)], &[]);
                 return self.start(id);
             }
             Job::Main(_) | Job::Task if failed && !talks() => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
-                return self.is_over_with(1, format!("{} crashed: {reason}{place}", a.name));
+                return self.is_over_with(1, format!("{} crashed: {}{place}", a.name, log::plain(&reason)));
             }
             _ => {}
         }
@@ -4492,7 +4492,7 @@ impl World {
         let sup = supervises(b);
         b.recent.retain(|t| t.elapsed() < Duration::from_millis(sup.per));
         let verb = if failed { "crashed: " } else { "stopped" };
-        let what = format!("{verb}{}", if failed { &news[0].1 } else { "" });
+        let what = format!("{verb}{}", if failed { log::plain(&news[0].1) } else { String::new() });
         if b.recent.len() >= sup.count {
             let line = format!("[{} {what}. {} gives up]{place}", a.name, b.name);
             self.say(line, trace);
@@ -4520,7 +4520,7 @@ impl World {
     }
 
     fn report(&mut self, id: usize, reason: &str, place: &str, trace: Option<(u128, u64)>) {
-        self.say(format!("[{} crashed: {reason}. Stopped]{place}", actor(id).unwrap().name), trace);
+        self.say(format!("[{} crashed: {}. Stopped]{place}", actor(id).unwrap().name, log::plain(reason)), trace);
     }
 
     /// Ends an actor from outside. What it put off still runs, unless that takes too long.

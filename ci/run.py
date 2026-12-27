@@ -62,6 +62,7 @@ def main():
     strict = {'RUSTFLAGS': '-D warnings'}
     builds = [of('build, and the tests', 'cargo', 'test', '--locked', '--release', '--no-run', **strict)]
     if not a.quick: builds.append(of('build for stress', 'cargo', 'build', '--locked', '--release', '--features', 'scatter', CARGO_TARGET_DIR=os.path.join(OUT, 'scatter'), **strict))
+    if not a.quick: builds.append(of('build for broken input', sys.executable, 'tests/fuzz.py', '--build', CARGO_TARGET_DIR=os.path.join(OUT, 'fuzz')))
     if together(*builds):
         swarm = os.path.join(OUT, 'release', 'swarm')
         examples = sorted(e for e in os.listdir(os.path.join(folder, 'examples')) if os.path.exists(os.path.join(folder, 'examples', e, 'swarm.toml')))

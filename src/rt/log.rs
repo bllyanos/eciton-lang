@@ -79,11 +79,11 @@ pub fn write(level: Level, message: &str, fields: Fields, module: &str, of: Opti
     if let Some(export) = &SETTINGS.export { export.add(Record { fields: record.fields.into_iter().map(|(k, v)| (k, v.owned())).collect(), ..record }) }
 }
 
-/// What swarm itself says when something crashed: `line` as people know it, and a collector
+/// What swarm itself says when something crashed: `line` as people know it, with what the program said made `plain`, and a collector
 /// gets it as well.
 pub fn crash(line: &str, of: Option<(u128, u64)>) {
     let record = || Record { time: system::now(), level: Level::Error, module: "swarm".into(), message: line.into(), fields: vec![], of };
-    if SETTINGS.is_json { show(&record()) } else { put(NODE.get().map_or(plain(line), |n| plain(&format!("{line} @{n}")))) }
+    if SETTINGS.is_json { show(&record()) } else { put(NODE.get().map_or(line.into(), |n| format!("{line} @{n}"))) }
     if let Some(export) = &SETTINGS.export { export.add(record()) }
 }
 
@@ -115,7 +115,7 @@ fn as_json(record: &Record, service: &str) -> String {
 }
 
 /// A message that has lines or colors of its own must not look like another one.
-fn plain(s: &str) -> String { s.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.into() }).collect() }
+pub fn plain(s: &str) -> String { s.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.into() }).collect() }
 
 fn as_text(record: &Record, has_colors: bool) -> String {
     let (dim, color, end) = if !has_colors { ("", "", "") } else {

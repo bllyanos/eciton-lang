@@ -432,9 +432,12 @@ fn topics_come_back_with_a_connection() {
     let mut a = Node::start("a", pa, &[]);
     let mut b = Node::start("b", pb, &[way.port]);
     b.waits_for("nodes", "= b a");
+    // Each of them learns on its own that the other is there or gone, and both have to know before it goes on.
+    a.hears("up b");
     a.asks("listen");
     way.cut();
     a.hears("down b");
+    b.waits_for("nodes", "= b");
     b.asks("count 0 10");
     way.mend();
     a.hears("up b");

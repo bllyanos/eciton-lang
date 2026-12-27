@@ -84,6 +84,9 @@ def look():
     lines = inside.splitlines()
     out = {k: int(v) for k, v in values.items()}
     if len(lines) >= 7: out |= {'fds': int(lines[4]), 'cpu': sum(map(int, lines[5].rpartition(')')[2].split()[11:13])) / 100, 'data_kb': int(lines[6])}
+    # The customers live as long as the bank, and open connections instead of taking them.
+    theirs = docker('exec', WHO, 'sh', '-c', 'grep RssAnon /proc/$(pidof soak | tr " " "\\n" | sort -n | tail -1)/status', check=False)
+    if found := re.search(r'(\d+) kB', theirs): out['customers_anon'] = int(found[1])
     for name in [DB, WHO]:
         out[name.removeprefix(A)] = docker('stats', '--no-stream', '--format', '{{.MemUsage}}', name, check=False).split('/')[0].strip()
     out['db_size'] = docker('exec', DB, 'psql', '-U', 'postgres', '-Atc', 'select pg_database_size(current_database())', check=False)
@@ -181,10 +184,10 @@ def part(after, before):
     for r, n in sorted(reasons.items(), key=lambda x: -x[1])[:12]: print(f'    {n:>8}  {r}')
     sizes = [s for s in notes('sizes.jsonl') if 'RssAnon' in s and after <= s['at'] < before]
     if sizes:
-        print('\n                       memory (MB)  files open  threads   database (MB)')
+        print('\n                       memory (MB)  of customers  files open  threads   database (MB)')
         step = max(1, len(sizes) // 12)
         for s in sizes[::step] + ([sizes[-1]] if (len(sizes) - 1) % step else []):
-            print(f'{s["at"]}   {s["RssAnon"] / 1024:>11.1f}  {s.get("fds", 0):>10}  {s["Threads"]:>7}   {int(s["db_size"] or 0) / 1e6:>13.1f}')
+            print(f'{s["at"]}   {s["RssAnon"] / 1024:>11.1f}  {s.get("customers_anon", 0) / 1024:>12.1f}  {s.get("fds", 0):>10}  {s["Threads"]:>7}   {int(s["db_size"] or 0) / 1e6:>13.1f}')
         print(f'restarts by themselves: {sizes[-1]["restarts"]}')
     broken = {}
     for f in notes('faults.jsonl'):

@@ -108,6 +108,7 @@ end
   `start` is asked once a connection is secure. The files can change [as for a web
   server](web.md#https).
 - Both listen at all addresses of the machine.
+- `tcp.limit_connections(all, from_one)` says [how many there can be](production.md#connections).
 
 A longer example is in `programs/tcp.swr`.
 

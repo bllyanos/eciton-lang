@@ -6,6 +6,7 @@ use crate::rt::heap::*;
 use crate::rt::rules::Rule;
 use crate::rt::{bytes, list, map, table, text};
 use std::cmp::Ordering;
+use std::sync::LazyLock;
 use std::fmt::Write;
 use std::sync::atomic::{self, AtomicPtr, AtomicUsize};
 
@@ -312,29 +313,38 @@ pub fn compare(a: i64, b: i64, t: usize) -> Option<Ordering> {
     }
 }
 
-pub fn mix(a: u64, b: u64) -> u64 {
-    let m = (a ^ 0x9e37_79b9_7f4a_7c15) as u128 * (b ^ 0xe703_7ed1_a0b4_28db) as u128;
+/// The same everywhere, so nodes agree about it.
+pub fn mix(a: u64, b: u64) -> u64 { mix_with((0x9e37_79b9_7f4a_7c15, 0xe703_7ed1_a0b4_28db), a, b) }
+
+fn mix_with(keys: (u64, u64), a: u64, b: u64) -> u64 {
+    let m = (a ^ keys.0) as u128 * (b ^ keys.1) as u128;
     (m >> 64) as u64 ^ m as u64
+}
+
+/// For the reason that stands at `text::hash`.
+fn mix_own(a: u64, b: u64) -> u64 {
+    static KEYS: LazyLock<(u64, u64)> = LazyLock::new(|| (text::hash(b"one"), text::hash(b"another")));
+    mix_with(*KEYS, a, b)
 }
 
 pub fn hash(w: i64, t: usize) -> u64 {
     match &ty(t).form {
         Form::Unit => 1,
-        Form::Float => mix((f64::from_bits(w as u64) + 0.0).to_bits(), 3), // -0.0 equals 0.0
-        Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } | Form::Pointer(_) => mix(w as u64, 7),
+        Form::Float => mix_own((f64::from_bits(w as u64) + 0.0).to_bits(), 3), // -0.0 equals 0.0
+        Form::Int | Form::Infinity | Form::Bool | Form::Sized { .. } | Form::Pointer(_) => mix_own(w as u64, 7),
         Form::New(_, inner, _) => hash(w, *inner),
         Form::Text => text::hash(text::raw(w)),
         Form::Bytes => text::hash(bytes::data(w)),
         Form::Decimal => text::hash(Decimal::read(w).trimmed().show().as_bytes()),
-        Form::List(item) => list::items(w).iter().fold(11, |h, x| mix(h, hash(*x, *item))),
+        Form::List(item) => list::items(w).iter().fold(11, |h, x| mix_own(h, hash(*x, *item))),
         // The order does not count.
-        Form::Map(key, value) => map::entries(w).fold(13, |h, (k, v)| h.wrapping_add(mix(hash(k, *key), hash(v, *value)))),
+        Form::Map(key, value) => map::entries(w).fold(13, |h, (k, v)| h.wrapping_add(mix_own(hash(k, *key), hash(v, *value)))),
         Form::Shapes { shapes, .. } => {
             let which = tag(w);
-            with_room(|| shapes[which].fields.iter().enumerate().fold(which as u64 + 17, |h, (i, (_, t))| mix(h, hash(word(w, i), *t))))
+            with_room(|| shapes[which].fields.iter().enumerate().fold(which as u64 + 17, |h, (i, (_, t))| mix_own(h, hash(word(w, i), *t))))
         }
-        Form::Address => if word(w, 0) < 0 { mix(word(w, 1) as u64, 19) } else { mix(word(w, 0) as u64, text::hash(text::raw(word(w, 2)))) },
-        Form::Table(_) | Form::Caller(_) => mix(table::place(w) as u64, 23),
+        Form::Address => if word(w, 0) < 0 { mix_own(word(w, 1) as u64, 19) } else { mix_own(word(w, 0) as u64, text::hash(text::raw(word(w, 2)))) },
+        Form::Table(_) | Form::Caller(_) => mix_own(table::place(w) as u64, 23),
         Form::Function => w as u64,
     }
 }

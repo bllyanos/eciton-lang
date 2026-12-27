@@ -123,6 +123,9 @@ It uses all cores.
   net between them, and `tests/cluster_stress.py` kills, freezes and splits five nodes under load.
 - `topics`: publish and subscribe with types, on one node or all of them (`src/library/topics.swr`, `src/rt/actors/topics.rs`)
 - `tests/leaks/run.py` lets actors end in the middle of everything and looks what stays behind, by where it was made. It is a part of `ci/run.py`
+- [x] What strangers send: a review of everything that reads it, with 13 mistakes that are fixed, `tests/hostile/run.py`, which does all of it again, and `tests/fuzz.py`, which throws broken input at 12 parts of swarm and learns from where it comes by. Both belong to `ci/run.py`
+- [x] Limits for connections, at all and from one address
+- [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
 
 ## Next
 
@@ -150,7 +153,7 @@ To choose from:
 - The script that made `tests/oracle.json` is not in this repository, so the file cannot be made again without writing it anew.
 - A name whose search hangs leaves a thread behind until the system gives up, at most 256 of them.
 - A server that does not know `expect: 100-continue` costs a second for each large body.
-- One certificate for each server, and none asked of clients. No compression, no priorities of HTTP/2, and no end to how many connections there can be. The client only speaks HTTP/1.1.
+- One certificate for each server, and none asked of clients. No priorities of HTTP/2. The client only speaks HTTP/1.1.
 - ARM is only tested in emulation, which does not show mistakes in the order of memory. `tests/stress.py` with a scatter build belongs on a real one first.
 - A static build with musl works, but starts of actors are five times slower, so there is none. Programs do not run on Alpine.
 - `--profile` cannot see functions that ended with a tail call, helper threads and waiting, and `swarm top` cannot start it.
@@ -248,6 +251,9 @@ To choose from:
   mailboxes stay small on both sides, and nobody asks for each message.
 - **Topics are a module and no syntax**, like `cluster`: few programs need them, and a type for the topic is all that the checker has to know. `watch` takes a function and no address, so each actor gets a message of the kind that it likes, and there is no message that all have to share.
 - **Whoever publishes never waits.** With the mailboxes of servers one page that hangs would hold back all others. So each listener has a row of its own, and loses the oldest when it is full: the newest says more about how things are.
+- **An address in a private network has no limit of its own unless the program says so.** It is often a proxy, and a limit would hit everybody behind it.
+- **Slow work has two pools of threads**: 512 for what mostly waits, and one for each core for hashes of passwords. The first is large, as readers and writers of pipes can wait for each other.
+- **The hash of map keys has a secret that is made anew at each start.** `judge_of` in `far.rs` uses `mix`, which stays the same everywhere, as nodes have to agree.
 
 ## Numbers
 

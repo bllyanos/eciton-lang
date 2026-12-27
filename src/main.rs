@@ -6,6 +6,8 @@ mod check;
 mod compile;
 mod coverage;
 mod docs;
+#[cfg(feature = "fuzz")]
+mod fuzz;
 mod lsp;
 mod names;
 mod new;
@@ -154,6 +156,8 @@ fn run() -> i32 {
     let has = |flag: &str| flags.iter().any(|f| f == flag);
     let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
+    #[cfg(feature = "fuzz")]
+    if command == "fuzz" { return fuzz::run(&args) }
     match command.as_str() {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
         "format" | "fmt" => return format(args, has("--check")),

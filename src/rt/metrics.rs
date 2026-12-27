@@ -4,7 +4,7 @@
 
 use crate::rt::data::Data;
 use crate::rt::otlp::{self, attributes, map, text, written, Complaints, Fields, Target};
-use crate::rt::{actors, system};
+use crate::rt::{actors, guests, system};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
@@ -185,6 +185,7 @@ fn everything() -> Vec<Series> {
     add("swarm.mailbox.longest", "{message}", "Messages that wait for the one that has the most", of(&|k| Value::Gauge(k.longest as f64)));
     add("swarm.ready", "{actor}", "Actors that could run, and wait for a thread", one(look.ready as f64));
     add("swarm.threads", "{thread}", "Threads that run actors", one(look.threads as f64));
+    add("swarm.connections.refused", "{connection}", "Connections for which there was no room", vec![(vec![], Value::Count(guests::refused() as f64))]);
     add("swarm.connections", "{connection}", "Connections and ports that are open", one(look.connections as f64));
     let (listeners, published, lost) = actors::topics::numbers();
     if listeners > 0 || published > 0 {

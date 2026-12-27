@@ -110,8 +110,9 @@ impl Url {
         };
         let (path, query) = target.split_at(target.find('?').unwrap_or(target.len()));
         let mut parts: Vec<&str> = vec![];
+        let last = path.matches('/').count();
         for (i, part) in path.split('/').enumerate().skip(1) {
-            let is_last = i == path.matches('/').count();
+            let is_last = i == last;
             match part {
                 "." => if is_last { parts.push("") },
                 ".." => { parts.pop(); if is_last { parts.push("") } }
@@ -1007,6 +1008,26 @@ fn open_with(asked: Asked, trust: Trust) -> Result<Socket, String> {
     };
     stream.set_nonblocking(true).map_err(|e| failed(told(e)))?;
     Ok(Socket { stream: stream.into(), tls, came })
+}
+
+/// The first line is an address and what a page there leads to, or it is an answer.
+#[cfg(feature = "fuzz")]
+pub fn fuzz(data: &[u8]) {
+    let Some((how, data)) = data.split_first() else { return };
+    let text = readable(data);
+    if let Some((from, to)) = text.split_once('\n') && let Ok(url) = Url::parse(from) {
+        assert_eq!(Url::parse(&url.shown()).as_ref(), Ok(&url));
+        if let Ok(next) = url.join(to) { assert!(!next.target.contains([' ', '\r', '\n'])) }
+    }
+    let base = Url::parse("http://a.b/c/d").unwrap();
+    let read = |room: usize| {
+        let mut from = BufReader::with_capacity(room, data);
+        let head = read_head(&mut from)?;
+        if let Some((_, to)) = head.headers.iter().find(|h| h.0 == "location") { base.join(to).ok(); }
+        let body = Rest::of("GET", &head)?.all(&mut from)?;
+        Ok::<_, String>((head.status, head.headers, head.stays, body))
+    };
+    assert_eq!(read(8192), read(1 + *how as usize));
 }
 
 #[cfg(test)]

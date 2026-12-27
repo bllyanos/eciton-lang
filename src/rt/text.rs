@@ -1,7 +1,9 @@
 //! Texts: their length in bytes, how many bytes there is room for, and the bytes.
 
 use crate::rt::heap::*;
-use crate::rt::values::{mix, release};
+use crate::rt::values::release;
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::LazyLock;
 
 pub const SPACE: usize = 16;
 
@@ -73,11 +75,11 @@ pub extern "C" fn concat(a: i64, b: i64) -> i64 {
     w
 }
 
+/// Another one in every program that runs. Otherwise somebody could find out at home which keys of a map share
+/// a place, and with some thousands of them in one request keep a thread busy for minutes.
 pub fn hash(s: &[u8]) -> u64 {
-    let mut h = s.len() as u64;
-    let mut chunks = s.chunks_exact(8);
-    for c in &mut chunks { h = mix(h, u64::from_le_bytes(c.try_into().unwrap())) }
-    let mut last = [0; 8];
-    last[..chunks.remainder().len()].copy_from_slice(chunks.remainder());
-    mix(h, u64::from_le_bytes(last))
+    static KIND: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    let mut h = KIND.build_hasher();
+    h.write(s);
+    h.finish()
 }

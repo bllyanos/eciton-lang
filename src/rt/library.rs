@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, c, client, crypto, data, database, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, c, client, crypto, data, database, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -357,7 +357,7 @@ fn matched(r: &regex::Regex, text: &str, found: &[usize], t: usize) -> i64 {
 }
 
 fn pattern(p: i64, whole: bool) -> std::rc::Rc<regex::Regex> {
-    or_crash(regex::kept(text::str(p), whole))
+    or_crash(careful(|| regex::kept(text::str(p), whole)))
 }
 
 /// The zone of a `time.Zone`.
@@ -531,10 +531,16 @@ fn about(v: i64, t: i64) -> otlp::Fields {
 }
 
 /// Reads a text and makes a Result of it.
+/// For what works on data of strangers. A mistake of swarm itself there should end one actor, and not everything.
+fn careful<T>(f: impl FnOnce() -> T) -> T {
+    // Whoever crashes in there never comes back, so this only sees such mistakes. The hook said already where.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| crash("swarm itself made a mistake with this data"))
+}
+
 fn parsed(s: i64, r: i64, make: impl Fn(&str, usize) -> Result<i64, String>) -> i64 {
     let s = text::str(s);
     let plain = if s.contains('\r') { s.replace("\r\n", "\n").replace('\r', "\n").into() } else { std::borrow::Cow::Borrowed(s) };
-    result(actors::with_room(|| make(&plain, shapes(r as usize)[0].fields[0].1)), r)
+    result(actors::with_room(|| careful(|| make(&plain, shapes(r as usize)[0].fields[0].1))), r)
 }
 
 fn only_document(s: &str) -> Result<data::Data<'_>, String> {
@@ -919,16 +925,16 @@ library! {
     "crypto_is_same" (a, b, _, _, _) { crypto::is_same(bytes::data(a), bytes::data(b)) as i64 }
     "crypto_hash_password" (password, _, _, _, _) {
         let password = text::str(password).to_string();
-        text::make(&actors::elsewhere("a hash", move || crypto::hash_password(&password)))
+        text::make(&actors::hashing("a hash", move || crypto::hash_password(&password)))
     }
     "crypto_derive_key" (password, salt, rounds, _, _) {
         let rounds = or_crash(crypto::rounds(rounds));
         let (password, salt) = (text::str(password).to_string(), bytes::data(salt).to_vec());
-        bytes::make(&actors::elsewhere("a key", move || crypto::derived(&password, &salt, rounds)))
+        bytes::make(&actors::hashing("a key", move || crypto::derived(&password, &salt, rounds)))
     }
     "crypto_is_password" (password, hash, _, _, _) {
         let (password, hash) = (text::str(password).to_string(), text::str(hash).to_string());
-        actors::elsewhere("a hash", move || crypto::is_password(&password, &hash)) as i64
+        actors::hashing("a hash", move || crypto::is_password(&password, &hash)) as i64
     }
     "crypto_is_outdated" (hash, _, _, _, _) { crypto::is_outdated(text::str(hash)) as i64 }
     "crypto_public_key" (secret, _, _, r, _) { result(crypto::public_key(bytes::data(secret)).map(|b| bytes::make(&b)), r) }
@@ -958,10 +964,10 @@ library! {
     "validations_read" (s, _, _, r, _) {
         let all = &shapes(r as usize);
         let (s, t) = (text::str(s), all[0].fields[0].1);
-        let read = actors::with_room(|| json::read_value(s, t, true).map_or_else(|| match json::parse_exactly(s) {
+        let read = actors::with_room(|| careful(|| json::read_value(s, t, true).map_or_else(|| match json::parse_exactly(s) {
             Ok(d) => data::fit_or_all(&d, t, data::JSON),
             Err(e) => Err(vec![(String::new(), e.shown(s))]),
-        }, Ok));
+        }, Ok)));
         let (tag, v) = match read { Ok(w) => (0, w), Err(e) => (1, problems(&e, all[1].fields[0].1)) };
         let w = make(1, r, tag);
         set(w, 0, v);
@@ -970,7 +976,7 @@ library! {
     "validations_read_form" (s, _, _, r, _) {
         let all = &shapes(r as usize);
         let t = all[0].fields[0].1;
-        let read = match http::form(text::str(s)) {
+        let read = match careful(|| http::form(text::str(s))) {
             Ok(fields) => data::fit_or_all(&data::of_form(fields, t), t, data::TEXTS),
             Err(why) => Err(vec![(String::new(), why)]),
         };
@@ -1074,15 +1080,15 @@ library! {
     "http_begin" (fd, _, _, _, _) { actors::begin_http(fd as i32); 0 }
     "http_read" (fd, _, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1;
-        option(actors::read_request(fd as i32).map(|q| request(fd as i32, &q, actors::upload_of(fd as i32, &q), t)), r)
+        option(careful(|| actors::read_request(fd as i32)).map(|q| request(fd as i32, &q, actors::upload_of(fd as i32, &q), t)), r)
     }
     "http_is_many" (fd, _, _, _, _) { actors::is_many(fd as i32) as i64 }
-    "http_begin_many" (fd, _, _, _, _) { actors::begin_many(fd as i32); 0 }
-    "http_hear_many" (fd, _, _, _, _) { actors::hear_many(fd as i32); 0 }
+    "http_begin_many" (fd, _, _, _, _) { careful(|| actors::begin_many(fd as i32)); 0 }
+    "http_hear_many" (fd, _, _, _, _) { careful(|| actors::hear_many(fd as i32)); 0 }
     "http_await_many" (fd, _, _, _, _) { actors::await_many(fd as i32); 0 }
     "http_next_of_many" (fd, _, _, r, _) {
         let t = shapes(r as usize)[0].fields[0].1;
-        option(actors::next_of_many(fd as i32).map(|(number, q)| {
+        option(careful(|| actors::next_of_many(fd as i32)).map(|(number, q)| {
             let w = make(2, t as i64, 0);
             set(w, 0, number);
             set(w, 1, request(fd as i32, &q, if q.has_more { number } else { 0 }, shapes(t)[0].fields[1].1));
@@ -1172,13 +1178,15 @@ library! {
     "http_end_pieces" (fd, maker, _, _, _) { actors::end_pieces(fd as i32, maker); 0 }
     "http_listen_for_end" (fd, maker, _, _, _) { actors::listen_for_end(fd as i32, maker) as i64 }
     "http_take_over" (fd, _, _, _, _) { actors::take_over(fd as i32); 0 }
-    "http_hear" (fd, owner, _, r, _) { option(actors::read_socket(fd as i32, owner).map(|s| text::make(&s)), r) }
+    "http_hear" (fd, owner, _, r, _) { option(careful(|| actors::read_socket(fd as i32, owner)).map(|s| text::make(&s)), r) }
     "http_send_text" (fd, s, owner, _, _) { actors::write_socket(fd as i32, websocket::text(text::str(s)), owner, false); 0 }
     "http_ping" (fd, owner, _, _, _) { actors::write_socket(fd as i32, websocket::ping(), owner, false); 0 }
     "http_close" (fd, code, owner, _, _) { actors::write_socket(fd as i32, websocket::close(code as u16, ""), owner, true); 0 }
     "http_is_over" (fd, _, _, _, _) { actors::is_done(fd as i32) as i64 }
     "tcp_bind" (port, _, _, _, _) { or_crash(net::bind(port)) as i64 }
-    "tcp_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32).map(i64::from), r) }
+    "tcp_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32, false).map(i64::from), r) }
+    "http_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32, true).map(i64::from), r) }
+    "limit_connections" (all, each, _, _, _) { or_crash(guests::limit(all, each)); 0 }
     "tcp_dial" (host, port, _, r, _) { result(actors::dial(text::str(host), port).map(i64::from), r) }
     "tcp_own" (fd, _, _, _, _) { actors::own_connection(fd as i32); 0 }
     "tcp_await" (fd, _, _, _, _) { actors::await_connection(fd as i32); 0 }
@@ -1292,7 +1300,7 @@ library! {
         w
     }
     "regex_escape" (s, _, _, _, _) { text::make(&regex::escaped(text::str(s))) }
-    "regex_check" (p, _, _, r, _) { done(regex::kept(text::str(p), false).map(|_| ()), r) }
+    "regex_check" (p, _, _, r, _) { done(careful(|| regex::kept(text::str(p), false)).map(|_| ()), r) }
     "time_now" (_, _, _, _, _) { system::now() }
     "time_ticks" (_, _, _, _, _) { system::ticks() }
     "time_date" (ms, _, _, r, _) {

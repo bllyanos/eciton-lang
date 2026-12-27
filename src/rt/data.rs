@@ -190,7 +190,13 @@ fn no_form(what: &str) -> String {
     format!("{what} is no data, so it cannot be written")
 }
 
-/// Everything where data does not fit a type. There is at least one.
+/// More than anybody counts with.
+const MOST_DIGITS: usize = 1000;
+
+/// So many places where data does not fit are enough to know. Each of them takes more memory than what is wrong there.
+const MOST_MISSES: usize = 100;
+
+/// Where data does not fit a type. There is at least one.
 struct Unfit(Vec<Miss>);
 
 /// Why something does not fit, and where.
@@ -227,7 +233,7 @@ pub fn fit(d: &Data, t: usize, format: usize) -> Result<i64, String> {
 
 /// The same, with everything that does not fit: where, and why.
 pub fn fit_or_all(d: &Data, t: usize, format: usize) -> Result<i64, Vec<(String, String)>> {
-    fit_in(d, base(t), format).map_err(|e| e.0.into_iter().map(|mut m| match m.missing.take() {
+    fit_in(d, base(t), format).map_err(|e| e.0.into_iter().take(MOST_MISSES).map(|mut m| match m.missing.take() {
         Some(name) => {
             m.path.insert(0, format!(".{name}"));
             (m.place(), "is missing".into())
@@ -342,6 +348,8 @@ impl Parts {
         }
     }
 
+    fn is_enough(&self) -> bool { self.wrong.len() >= MOST_MISSES }
+
     fn take(mut self) -> Result<Vec<i64>, Unfit> {
         if !self.wrong.is_empty() { return Err(Unfit(std::mem::take(&mut self.wrong))) }
         Ok(std::mem::take(&mut self.made).into_iter().map(|p| p.0).collect())
@@ -390,6 +398,8 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
             _ => unfit(format!("{s} does not fit in a Float")),
         },
         (Form::Float, _) => wanted("a number"),
+        // To multiply or divide takes the square of that, and strangers write as many as they like.
+        (Form::Decimal, Data::Digits(s)) if format != SQLITE && s.len() > MOST_DIGITS => unfit(format!("a Decimal from outside has at most {MOST_DIGITS} digits")),
         (Form::Decimal, Data::Int(_) | Data::Float(_) | Data::Digits(_)) => match Decimal::parse(&seen(d)) {
             Some(n) => Ok(n.write()),
             None => wanted("a number without an exponent"),
@@ -406,7 +416,10 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
         (Form::Bytes, _) => wanted(if format == SQLITE { "bytes" } else { "bytes in base64" }),
         (Form::List(item), Data::List(all)) => {
             let mut parts = Parts::new(all.len());
-            for (i, x) in all.iter().enumerate() { parts.add(inner(x, *item, &|| format!("[{i}]")), *item) }
+            for (i, x) in all.iter().enumerate() {
+                parts.add(inner(x, *item, &|| format!("[{i}]")), *item);
+                if parts.is_enough() { break }
+            }
             Ok(list::make(t, &parts.take()?))
         }
         (Form::List(_), _) => wanted("a list"),
@@ -425,6 +438,7 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
                     Ok((k, v)) => m = map::put(m, k, v),
                     Err(e) => wrong.extend(e.0),
                 }
+                if wrong.len() >= MOST_MISSES { break }
             }
             if wrong.is_empty() { return Ok(m) }
             release(m);

@@ -79,7 +79,7 @@ pub fn write(level: Level, message: &str, fields: Fields, module: &str, of: Opti
     if let Some(export) = &SETTINGS.export { export.add(Record { fields: record.fields.into_iter().map(|(k, v)| (k, v.owned())).collect(), ..record }) }
 }
 
-/// What swarm itself says when something crashed: `line` as people know it, and a collector
+/// What swarm itself says when something crashed: `line` as people know it, with what the program said made `plain`, and a collector
 /// gets it as well.
 pub fn crash(line: &str, of: Option<(u128, u64)>) {
     let record = || Record { time: system::now(), level: Level::Error, module: "swarm".into(), message: line.into(), fields: vec![], of };
@@ -89,7 +89,7 @@ pub fn crash(line: &str, of: Option<(u128, u64)>) {
 
 /// What swarm says about the way to the collector. It does not go there.
 pub fn complain(message: &str, fields: Fields) {
-    show(&Record { time: system::now(), level: Level::Warn, module: "log".into(), message: message.into(), fields, of: None });
+    show(&Record { time: system::now(), level: Level::Warn, module: "swarm".into(), message: message.into(), fields, of: None });
 }
 
 fn show(record: &Record) {
@@ -114,12 +114,13 @@ fn as_json(record: &Record, service: &str) -> String {
     written(&map(all))
 }
 
+/// A message that has lines or colors of its own must not look like another one.
+pub fn plain(s: &str) -> String { s.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.into() }).collect() }
+
 fn as_text(record: &Record, has_colors: bool) -> String {
     let (dim, color, end) = if !has_colors { ("", "", "") } else {
         ("\x1b[2m", ["\x1b[2m", "\x1b[32m", "\x1b[33m", "\x1b[31m"][record.level as usize], "\x1b[0m")
     };
-    // A message that has lines or colors of its own must not look like another one.
-    let plain = |s: &str| s.chars().map(|c| if c.is_control() { c.escape_default().to_string() } else { c.into() }).collect::<String>();
     let message = plain(&record.message);
     let mut out = format!("{dim}{}{end} {color}{:<5}{end} {message}", system::to_iso(record.time), record.level.name());
     for (name, value) in &record.fields {

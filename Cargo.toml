@@ -21,6 +21,7 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [features]
 scatter = [] # for tests/stress.py: see src/rt/actors.rs
+fuzz = [] # for tests/fuzz.py: see src/fuzz.rs
 
 [profile.release]
 debug = 1

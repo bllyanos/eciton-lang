@@ -24,7 +24,7 @@ use crate::rt::heap::*;
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
-use crate::rt::{c, client, data::Data, database, http, http2, log, metrics, net, otlp, system, text, websocket, world, table, tls};
+use crate::rt::{c, client, data::Data, database, guests, http, http2, log, metrics, net, otlp, system, text, websocket, world, table, tls};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -565,6 +565,7 @@ impl Lines {
 
     /// Before it is closed, as somebody else may get the number then.
     fn remove(&self, fd: RawFd) {
+        guests::leave(fd);
         if self.all.get(fd as usize).is_some_and(bury) { CONNECTIONS.fetch_sub(1, Ordering::SeqCst); }
     }
 }
@@ -1224,10 +1225,13 @@ fn in_large<T>(f: impl FnOnce() -> T) -> T {
     let large = mine.large.get_or_insert_with(|| Box::new(Own::new(&LARGE)));
     let small = std::mem::replace(&mut mine.ctx.stack_limit, large.limit());
     mine.is_large = true;
-    let out = on_stack(large.lend(), f);
-    mine.ctx.stack_limit = small;
-    mine.is_large = false;
-    out
+    /// Also after a panic, see `careful` in `library.rs`.
+    struct Back(usize);
+    impl Drop for Back {
+        fn drop(&mut self) { (me().ctx.stack_limit, me().is_large) = (self.0, false) }
+    }
+    let _back = Back(small);
+    on_stack(large.lend(), f)
 }
 
 /// For functions of the runtime that go deep into a value.
@@ -2097,11 +2101,82 @@ pub fn with_file<T: Send + 'static>(i: i64, is_large: bool, f: impl FnOnce() -> 
     if world::is_slow(i) || is_large { elsewhere("a file", f) } else { f() }
 }
 
-/// Does something that takes long in a thread of its own, so the other actors go on.
+/// Does something that takes long in another thread, so the other actors go on.
 pub fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
-    handed_in(what, |give| {
-        std::thread::spawn(move || give(f()));
-    })
+    static HELPERS: Pool = Pool::new("swarm-waits");
+    // They mostly wait. If all of them wait for each other, as at pipes, nothing would go on, so there are many.
+    in_pool(&HELPERS, 512, what, f)
+}
+
+/// The same for the hash of a password, which keeps a core busy and needs much memory. More at the same time than
+/// there are cores would not be faster.
+pub fn hashing<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    static HASHERS: Pool = Pool::new("swarm-hashes");
+    in_pool(&HASHERS, std::thread::available_parallelism().map_or(1, |n| n.get()), what, f)
+}
+
+fn in_pool<T: Send + 'static>(pool: &'static Pool, most: usize, what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let done = handed_in(what, |give| pool.run(most, Box::new(move |can_run| {
+        give(if can_run { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "swarm itself made a mistake") } else { Err("the system has no thread for this") })
+    })));
+    done.unwrap_or_else(|why| crash(format!("cannot wait for {what}: {why}")))
+}
+
+/// Gets whether it has a thread to run in.
+type Work = Box<dyn FnOnce(bool) + Send>;
+
+/// Threads for work that would stop an actor and with it others. They stay a while for the next piece of it.
+struct Pool {
+    name: &'static str,
+    todo: Mutex<Todo>,
+    more: Condvar,
+}
+
+struct Todo {
+    waiting: VecDeque<Work>,
+    threads: usize,
+    idle: usize,
+}
+
+impl Pool {
+    const fn new(name: &'static str) -> Pool {
+        Pool { name, todo: Mutex::new(Todo { waiting: VecDeque::new(), threads: 0, idle: 0 }), more: Condvar::new() }
+    }
+
+    fn run(&'static self, most: usize, work: Work) {
+        let mut todo = open(&self.todo);
+        todo.waiting.push_back(work);
+        if todo.idle >= todo.waiting.len() { return self.more.notify_one() }
+        if todo.threads >= most { return }
+        todo.threads += 1;
+        if std::thread::Builder::new().name(self.name.into()).spawn(move || self.work()).is_ok() { return }
+        todo.threads -= 1;
+        // The threads that are there will come to it, if there are any.
+        if todo.threads > 0 { return }
+        let work = todo.waiting.pop_back();
+        drop(todo);
+        if let Some(work) = work { work(false) }
+    }
+
+    fn work(&self) {
+        let mut todo = open(&self.todo);
+        loop {
+            if let Some(work) = todo.waiting.pop_front() {
+                drop(todo);
+                work(true);
+                todo = open(&self.todo);
+                continue;
+            }
+            todo.idle += 1;
+            let (back, waited) = self.more.wait_timeout(todo, Duration::from_secs(5)).unwrap_or_else(|e| e.into_inner());
+            todo = back;
+            todo.idle -= 1;
+            if waited.timed_out() && todo.waiting.is_empty() {
+                todo.threads -= 1;
+                return;
+            }
+        }
+    }
 }
 
 /// Waits for something that another thread makes. `begin` starts that, and gets what hands it in.
@@ -2423,13 +2498,25 @@ pub fn show_papers(fd: RawFd, certificate: &str, key: &str, protocols: &'static 
 }
 
 /// The next connection. If there can be no more now, that may pass.
-pub fn accept(fd: RawFd) -> Option<RawFd> {
+pub fn accept(fd: RawFd, is_http: bool) -> Option<RawFd> {
     if !may_come(fd) { return None }
-    let next = net::accept(fd);
-    if !matches!(next, Ok(None)) { may_be_more(fd) }
     let port = shared(|| line(fd));
+    let is_secret = unsafe { &(*port).papers }.is_some();
+    let mut left = guests::AT_ONCE;
+    let next = loop {
+        match net::accept(fd) {
+            Ok(Some(new)) if !guests::come(new) => {
+                guests::refuse(new, is_http && !is_secret);
+                left -= 1;
+                if left == 0 { may_be_more(fd); return None }
+            }
+            other => break other,
+        }
+    };
+    if !matches!(next, Ok(None)) { may_be_more(fd) }
     if let Ok(Some(new)) = next && let Some(papers) = unsafe { &mut (*port).papers } {
         let Some(tls) = papers.greet() else {
+            guests::leave(new);
             net::close(new);
             return None;
         };
@@ -2948,7 +3035,7 @@ fn unsent(fd: RawFd) -> &'static mut Vec<u8> {
 /// Takes what came in, but only once, so nobody can keep this actor from everything else.
 pub fn hear_many(fd: RawFd) {
     // Whoever does not read the answers cannot ask for more of them.
-    if unsent(fd).len() > http2::OUT { return }
+    if is_full(fd) { return }
     match read_piece(fd) {
         Ok(net::Read::Later) => {}
         Ok(net::Read::Some(data)) => with_many(fd, |s| s.add(&data)),
@@ -2956,9 +3043,12 @@ pub fn hear_many(fd: RawFd) {
     }
 }
 
+/// Whether too much waits for the other side, sealed or not.
+fn is_full(fd: RawFd) -> bool { unsent(fd).len() + with_many(fd, |s| s.ready_to_go()) > http2::OUT }
+
 /// `Ready` comes when there is more. If it has to wait for room, it comes with that.
 pub fn await_many(fd: RawFd) {
-    if unsent(fd).len() <= http2::OUT && !with_many(fd, |s| s.is_gone) { await_connection(fd) }
+    if !is_full(fd) && !with_many(fd, |s| s.is_gone) { await_connection(fd) }
 }
 
 /// The next request, and the number of its stream.
@@ -3032,8 +3122,8 @@ pub fn part_of(fd: RawFd, stream: i64) -> Option<Result<Option<Vec<u8>>, String>
 pub fn flush_many(fd: RawFd) {
     // Whatever comes next has something to add, and ends here too.
     if !grip_me().mailbox.is_empty() || with_many(fd, |s| s.is_gone) { return }
+    let was_full = is_full(fd);
     let unsent = unsent(fd);
-    let was_full = unsent.len() > http2::OUT;
     loop {
         if unsent.is_empty() {
             *unsent = sealed(fd, with_many(fd, |s| s.take_out()));
@@ -3488,6 +3578,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     *open(&TIMERS) = Timers { all: BTreeMap::new(), count: 0 };
     far::forget_names();
     topics::forget();
+    guests::forget();
     DUE.store(u64::MAX, Ordering::SeqCst);
     open(&SLEEPERS).clear();
     for n in [&NAPPING, &ASLEEP, &CONNECTIONS] { n.store(0, Ordering::SeqCst) }
@@ -4376,13 +4467,13 @@ impl World {
             // Only what somebody typed is over, and the next line needs somebody who runs it.
             Job::Main(_) if talks() => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
-                self.say(format!("crashed: {reason}{place}"), trace);
+                self.say(format!("crashed: {}{place}", log::plain(&reason)), trace);
                 self.finish(vec![(id, reason, true)], &[]);
                 return self.start(id);
             }
             Job::Main(_) | Job::Task if failed && !talks() => {
                 let place = if place.is_empty() { place } else { format!("\n  at {place}") };
-                return self.is_over_with(1, format!("{} crashed: {reason}{place}", a.name));
+                return self.is_over_with(1, format!("{} crashed: {}{place}", a.name, log::plain(&reason)));
             }
             _ => {}
         }
@@ -4401,7 +4492,7 @@ impl World {
         let sup = supervises(b);
         b.recent.retain(|t| t.elapsed() < Duration::from_millis(sup.per));
         let verb = if failed { "crashed: " } else { "stopped" };
-        let what = format!("{verb}{}", if failed { &news[0].1 } else { "" });
+        let what = format!("{verb}{}", if failed { log::plain(&news[0].1) } else { String::new() });
         if b.recent.len() >= sup.count {
             let line = format!("[{} {what}. {} gives up]{place}", a.name, b.name);
             self.say(line, trace);
@@ -4429,7 +4520,7 @@ impl World {
     }
 
     fn report(&mut self, id: usize, reason: &str, place: &str, trace: Option<(u128, u64)>) {
-        self.say(format!("[{} crashed: {reason}. Stopped]{place}", actor(id).unwrap().name), trace);
+        self.say(format!("[{} crashed: {}. Stopped]{place}", actor(id).unwrap().name, log::plain(reason)), trace);
     }
 
     /// Ends an actor from outside. What it put off still runs, unless that takes too long.

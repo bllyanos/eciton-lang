@@ -111,7 +111,7 @@ Always use `--release`, for tests too.
 - The lock of `SWEEP` is taken inside of `shared`, never around it: whoever is alone with the world may want it too.
 - After a change in `src/library`: `npm run library -- compare ../swarmlang` in PL Studio, then `update`, then export the spec. A new `extern` function needs a counterpart in `public/js/core/library/`, and so does new SQL in `kv` or `jobs`.
 - `ci/dist.py --install` makes swarm for other systems in Docker, from the last commit. Without it `swarm build --for` finds nothing.
-- `tests/soak/` is a bank that has to stay right for days, with customers and faults, in Docker: `soak.py`. `alone 24 24` runs it without anybody looking after it. It needs the image `swarm:0.2` from `ci/image.py`.
+- `tests/soak/` is a bank that has to stay right for days, with customers and faults, in Docker: `soak.py`. `alone 24 24` runs it without anybody looking after it. It needs the image `swarm:0.4` from `ci/image.py`.
 - **`Ready` can come once more than expected**, also while a request is worked on: when an actor takes over a connection, when the server closes. So a handler of `Ready` looks at the state first. `programs/after_stream.swr` holds that for HTTP/1.1.
 - **Every call that leaves compiled code needs `leads_to(name)` before it** (`src/compile/code.rs`; `rt()` does that itself). Otherwise `--profile` can crash. While compiled code runs, `Ctx.top` may be out of date and must not be read.
 - **With `--watch`, the parent forks copies**: one compiles, reports what it looked at, and waits until the old one is gone.

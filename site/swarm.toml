@@ -1,0 +1,4 @@
+[package]
+name = "site"
+version = "0.1.0"
+description = "Shows the documentation and the page in front of it"

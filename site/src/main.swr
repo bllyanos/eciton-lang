@@ -1,0 +1,44 @@
+# The pages that `swarm docs` writes, on two ports: the page in front, and the documentation. Each can
+# have a name of its own, and then HOME_URL and DOCS_URL lead from one to the other. Without them, the
+# page in front has the documentation behind it as well.
+
+import assets
+import http
+import lists
+import options
+import strings
+import system
+import tasks
+
+PAGES = assets.folder("pages")
+
+pub struct Names do
+  home: String
+  docs: String
+end
+
+pub fn home(request: Request, names: Names) Response
+pub fn home(Request(path: [], ..) as request, _), do: page(request, ["index.html"])
+pub fn home(Request(path: [part, _ | _], ..) as request, Names(docs:, ..)) when docs != "" and is_part(part), do: http.redirect(docs + there(request))
+pub fn home(request, _), do: page(request, request.path)
+
+pub fn docs(request: Request, names: Names) Response
+pub fn docs(Request(path: [], ..), _), do: http.redirect("/guide/index.html")
+pub fn docs(Request(path: ["index.html"], ..), Names(home:, ..)), do: http.redirect(if home == "" do "/guide/index.html" else home + "/" end)
+pub fn docs(request, _), do: page(request, request.path)
+
+fn is_part(name: String) Bool, do: lists.contains(["guide", "reference", "library", "examples"], name)
+fn there(request: Request) String, do: "/" + lists.join(request.path, "/")
+
+fn page(request: Request, path: List[String]) Response do
+  response = http.asset(request, PAGES, path)
+  response with (headers: response.headers + [("x-content-type-options", "nosniff"), ("referrer-policy", "strict-origin-when-cross-origin")])
+end
+
+fn main() do
+  env = name -> options.unwrap_or(system.env(name), "")
+  port = (name, other) -> options.unwrap_or(strings.parse_int(env(name)), other)
+  names = Names(home: env("HOME_URL"), docs: env("DOCS_URL"))
+  tasks.async(() -> http.serve(port("DOCS_PORT", 8791), request -> docs(request, names)))
+  http.serve(port("HOME_PORT", 8792), request -> home(request, names))
+end

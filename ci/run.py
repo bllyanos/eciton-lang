@@ -71,6 +71,8 @@ def main():
             of('tests of whole programs', 'cargo', 'test', '--locked', '--release', '--test', 'run', **strict),
             of('tests of several nodes', 'cargo', 'test', '--locked', '--release', '--test', 'cluster', **strict),
             of('documentation', swarm, 'docs', '--check', '.'),
+            *[of(f'memory that stays, {i} of 4', sys.executable, 'tests/leaks/run.py', swarm, f'{i}/4') for i in range(1, 5)],
+            of('memory that stays, with TLS', sys.executable, 'tests/leaks/run.py', swarm, 'ws_bye,ws_cut,stream_cut,events_cut,big_cut,body_cut,bad_request,hello', TLS='1'),
             of('style', swarm, 'format', '--check', 'src', 'examples', 'programs'),
             *[of(f'example {e}', swarm, 'test', f'examples/{e}') for e in examples],
         )

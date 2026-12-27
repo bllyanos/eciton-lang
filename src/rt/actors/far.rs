@@ -865,7 +865,7 @@ pub fn claim(place: &Place) -> bool {
                 let mut body = vec![];
                 put_bytes(across.as_bytes(), &mut body);
                 put_bytes(place.1.as_bytes(), &mut body);
-                exchange(&link, 0, moment(PATIENCE), ("a name from ", "another node"), CLAIM, &body).map_or(LATER, |v| v.words[0])
+                exchange(link, 0, moment(PATIENCE), ("a name from ", "another node"), CLAIM, body).map_or(LATER, |v| v.words[0])
             }
         };
         if verdict == GRANTED { return true }
@@ -1085,8 +1085,8 @@ fn cast_frame(link: &Link, id: usize, m: &Message, is_inside: bool) -> Option<Ve
 
 /// Sends a message, and waits while too much is on its way there. Whoever is gone does not get it.
 pub(super) fn cast(id: usize, m: &Message) {
-    let Some(link) = link_of(id) else { return };
-    let Some(frame) = cast_frame(&link, id, m, false) else { return };
+    let Some(mut link) = link_of(id) else { return };
+    let Some(mut frame) = cast_frame(&link, id, m, false) else { return };
     let (target, now) = (there_of(id), me().id);
     let has_receipt = m.caller.is_some_and(|c| c.1 == RECEIPT);
     let wait = ("room in the mailbox of ", "an actor on another node");
@@ -1105,7 +1105,9 @@ pub(super) fn cast(id: usize, m: &Message) {
             try_it(true) || open(&link.out).is_over
         });
         if has_room { break }
+        hold((link, frame));
         pause(Pause::Wait);
+        (link, frame) = let_loose();
     }
     loop {
         let is_done = shared(|| {
@@ -1119,7 +1121,9 @@ pub(super) fn cast(id: usize, m: &Message) {
             false
         });
         if is_done { return }
+        hold((link, frame));
         pause(Pause::Wait);
+        (link, frame) = let_loose();
     }
 }
 
@@ -1132,7 +1136,7 @@ pub(super) fn cast_now(id: usize, m: &Message) {
 }
 
 /// Sends something to which the other node answers, and waits for that.
-fn exchange(link: &Arc<Link>, ret: usize, until: Option<Instant>, what: Wait, kind: u8, body: &[u8]) -> Result<Parcel, String> {
+fn exchange(link: Arc<Link>, ret: usize, until: Option<Instant>, what: Wait, kind: u8, body: Vec<u8>) -> Result<Parcel, String> {
     let now = me().id;
     let call = shared(|| {
         let mut a = grip_me();
@@ -1146,8 +1150,12 @@ fn exchange(link: &Arc<Link>, ret: usize, until: Option<Instant>, what: Wait, ki
     let mut frame = vec![];
     put_number(now as u64, &mut frame);
     put_number(call, &mut frame);
-    frame.extend_from_slice(body);
-    let reply = if link.push(kind, &frame) { wait_for_reply(until, what) } else { Reply::Failed(format!("the node {} is gone", link.node.name)) };
+    frame.extend(body);
+    let is_sent = link.push(kind, &frame);
+    drop(frame);
+    let link = hold(link);
+    let reply = if is_sent { wait_for_reply(until, what) } else { Reply::Failed(format!("the node {} is gone", link.node.name)) };
+    let link: Arc<Link> = let_loose();
     open(&link.pending).remove(&(now, call));
     match reply { Reply::Value(v) => Ok(v), Reply::Failed(why) => Err(why), Reply::Written(_) => unreachable!("this is for others") }
 }
@@ -1179,7 +1187,8 @@ pub(super) fn call(id: usize, to: i64, m: Message, until: Option<Instant>, limit
     let mut out = vec![];
     put_number(there_of(id), &mut out);
     write_message(&m, &link, &mut out, false);
-    let found = exchange(&link, h.ret, until, ("an answer from ", name), CALL, &out);
+    drop(m);
+    let found = exchange(link, h.ret, until, ("an answer from ", name), CALL, out);
     match found {
         Ok(v) => Ok(v.open(&[h.ret])[0]),
         Err(why) if why.is_empty() => Err(format!("{name}{} did not answer within {limit} ms", suffix(id))),
@@ -1192,10 +1201,10 @@ pub fn kind_there(id: usize) -> Option<u32> {
     let link = link_of(id)?;
     let mut out = vec![];
     put_number(there_of(id), &mut out);
-    match exchange(&link, 0, moment(PATIENCE), ("an answer from ", "another node"), KIND, &out).map_or(0, |v| v.words[0]) {
+    match exchange(link, 0, moment(PATIENCE), ("an answer from ", "another node"), KIND, out).map_or(0, |v| v.words[0]) {
         0 => None,
         1 => Some(NO_KIND),
-        kind => Some(link.fits.kinds.get(kind as usize - 2).copied().unwrap_or(NO_KIND)),
+        kind => Some(link_of(id)?.fits.kinds.get(kind as usize - 2).copied().unwrap_or(NO_KIND)),
     }
 }
 
@@ -1299,6 +1308,8 @@ fn take(link: &Arc<Link>, data: &[u8]) -> Res<bool> {
                 PLAIN => Reply::Value(Parcel { words: [r.number()? as i64].into(), _heap: None }),
                 _ => return Err(Bad("no such reply")),
             };
+            // Whoever asked may be gone, and then nobody else forgets it.
+            open(&link.pending).remove(&caller);
             shared(|| answer(caller, reply));
         }
         ROOM => {

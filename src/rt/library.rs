@@ -36,15 +36,21 @@ fn whole(w: i64, t: usize) -> i128 {
     if let Form::Sized { signed: false, .. } = ty(t).form { w as u64 as i128 } else { w as i128 }
 }
 
-fn too_big(n: &str, t: usize) -> ! {
-    let Form::Sized { name, bits, .. } = &ty(t).form else { crash(format!("{n} does not fit in an Int, which has 64 bits")) };
-    let (low, high) = limits(t);
-    crash(format!("{n} does not fit in {} {name}, which goes from {low} to {high}", if *bits == 8 { "a" } else { "an" }))
+fn too_big(n: String, t: usize) -> ! {
+    let why = match &ty(t).form {
+        Form::Sized { name, bits, .. } => {
+            let (low, high) = limits(t);
+            format!("{n} does not fit in {} {name}, which goes from {low} to {high}", if *bits == 8 { "a" } else { "an" })
+        }
+        _ => format!("{n} does not fit in an Int, which has 64 bits"),
+    };
+    drop(n);
+    crash(why)
 }
 
 fn fit(n: i128, t: usize) -> i64 {
     let (low, high) = limits(t);
-    if n < low || n > high { too_big(&n.to_string(), t) }
+    if n < low || n > high { too_big(n.to_string(), t) }
     n as i64
 }
 
@@ -57,7 +63,7 @@ extern "C" fn bad_number(op: i64, a: i64, b: i64, t: i64) -> i64 {
         b'-' => x - y,
         b'*' => match x.checked_mul(y) {
             Some(n) => n,
-            None => too_big(&(x as u128 * y as u128).to_string(), t),
+            None => too_big((x as u128 * y as u128).to_string(), t),
         },
         _ if y == 0 => crash("division by zero"),
         b'/' => x / y,
@@ -91,13 +97,13 @@ extern "C" fn decimal_of(w: i64, t: i64) -> i64 {
 fn to_int(x: f64) -> i64 {
     if !x.is_finite() { crash(format!("{} has no whole number", { let mut s = String::new(); values::show_float(x, &mut s); s })) }
     let x = x.trunc();
-    if !(-9223372036854775808.0..9223372036854775808.0).contains(&x) { too_big(&format!("{x:.0}"), 0) }
+    if !(-9223372036854775808.0..9223372036854775808.0).contains(&x) { too_big(format!("{x:.0}"), 0) }
     x as i64
 }
 
 fn decimal_to_int(d: Decimal) -> i64 {
     let s = d.whole().show();
-    s.parse().unwrap_or_else(|_| too_big(&s, 0))
+    match s.parse() { Ok(n) => n, Err(_) => too_big(s, 0) }
 }
 
 fn code(o: Option<Ordering>) -> i64 {
@@ -1102,7 +1108,8 @@ library! {
     "http_drain_many" (fd, _, _, _, _) { actors::drain_many(fd as i32); 0 }
     "http_look_at_many" (fd, _, _, _, _) { actors::look_at_many(fd as i32); 0 }
     "http_check" (response, _, _, _, _) {
-        if let Some(why) = http::mistake(word(response, 0), &headers_of(response)) { crash(why) }
+        let mistake = http::mistake(word(response, 0), &headers_of(response));
+        if let Some(why) = mistake { crash(why) }
         if size_of(response).is_some_and(|n| n > i64::MAX as u64) { crash("a body cannot have less than no bytes") }
         0
     }
@@ -1166,9 +1173,9 @@ library! {
     "http_listen_for_end" (fd, maker, _, _, _) { actors::listen_for_end(fd as i32, maker) as i64 }
     "http_take_over" (fd, _, _, _, _) { actors::take_over(fd as i32); 0 }
     "http_hear" (fd, owner, _, r, _) { option(actors::read_socket(fd as i32, owner).map(|s| text::make(&s)), r) }
-    "http_send_text" (fd, s, owner, _, _) { actors::write_socket(fd as i32, &websocket::text(text::str(s)), owner, false); 0 }
-    "http_ping" (fd, owner, _, _, _) { actors::write_socket(fd as i32, &websocket::ping(), owner, false); 0 }
-    "http_close" (fd, code, owner, _, _) { actors::write_socket(fd as i32, &websocket::close(code as u16, ""), owner, true); 0 }
+    "http_send_text" (fd, s, owner, _, _) { actors::write_socket(fd as i32, websocket::text(text::str(s)), owner, false); 0 }
+    "http_ping" (fd, owner, _, _, _) { actors::write_socket(fd as i32, websocket::ping(), owner, false); 0 }
+    "http_close" (fd, code, owner, _, _) { actors::write_socket(fd as i32, websocket::close(code as u16, ""), owner, true); 0 }
     "http_is_over" (fd, _, _, _, _) { actors::is_done(fd as i32) as i64 }
     "tcp_bind" (port, _, _, _, _) { or_crash(net::bind(port)) as i64 }
     "tcp_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32).map(i64::from), r) }

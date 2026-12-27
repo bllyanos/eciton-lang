@@ -14,6 +14,10 @@ to do about it stands under **Changed**.
 
 - Nodes of this version and of 0.4 do not make one cluster, and say so in the log.
 
+### Fixed
+
+- **Memory that stayed behind** when a connection ended in the middle of something: two pieces of every `http.stream` that the other side broke off, 32 bytes of each WebSocket that said goodbye, and about 100 of each connection to an HTTPS port that does not speak TLS. Also a message whose sender was stopped while it waited for room.
+
 ## 0.4.0 - 2026-12-26
 
 ### New

@@ -105,13 +105,23 @@ pub(super) fn tell_all(link: &far::Link) {
 }
 
 pub fn publish(name: &str, is_across: bool, value: i64, t: usize) {
+    // Whoever pauses or crashes may not come back, so nothing is left to free by then.
+    match put_out(name, is_across, value, t) {
+        Ok(true) => turn(),
+        Ok(false) => {}
+        Err(why) => crash(why),
+    }
+}
+
+/// Gives whether it is good to let others run now.
+fn put_out(name: &str, is_across: bool, value: i64, t: usize) -> Result<bool, String> {
     PUBLISHED.fetch_add(1, Ordering::Relaxed);
     let key = (is_across, name.to_string());
     let mut topics = open(&TOPICS);
     let form = topics.form(t);
     let has_listeners = topics.all.contains_key(&key);
     drop(topics);
-    if !has_listeners && !(is_across && far::is_wanted(name)) { return }
+    if !has_listeners && !(is_across && far::is_wanted(name)) { return Ok(false) }
     // Addresses in it ask for the world, so nobody may hold a lock here.
     let mut data = vec![];
     wire::write(value, t, &mut data, &|w, out| far::write_address_for_all(w, !is_across, out));
@@ -121,10 +131,7 @@ pub fn publish(name: &str, is_across: bool, value: i64, t: usize) {
     // With the lock, so all of what this node says about a topic goes out in one order.
     if is_across { LOST.fetch_add(far::publish(name, &form.form, form.hash, &data), Ordering::Relaxed); }
     drop(topics);
-    match found {
-        Ok(news) => if news.tell(name) { turn() },
-        Err(shown) => crash(format!("the topic \"{name}\" has values of the type {shown}, and not {}", form.shown)),
-    }
+    found.map(|news| news.tell(name)).map_err(|shown| format!("the topic \"{name}\" has values of the type {shown}, and not {}", form.shown))
 }
 
 /// A value came from another node. If the topic has another type by now, nobody here can read it.
@@ -201,7 +208,9 @@ pub fn next(t: usize) -> Option<i64> {
         data
     };
     // Another node is not to be trusted with this, but its value never ends more than this listener.
-    match wire::read(t, &mut Reader(&data), 0, &far::read_address_for_all) {
+    let found = wire::read(t, &mut Reader(&data), 0, &far::read_address_for_all);
+    drop(data);
+    match found {
         Ok(w) => Some(w),
         Err(wire::Bad(why)) => crash(format!("a value of a topic makes no sense: {why}")),
     }

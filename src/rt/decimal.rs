@@ -55,6 +55,7 @@ fn sub(a: &Digits, b: &Digits) -> Digits {
 fn mul(a: &Digits, b: &Digits) -> Digits {
     let mut out = vec![0u32; a.len() + b.len() + 1];
     for (i, x) in a.iter().enumerate() {
+        if *x == 0 { continue } // nearly all of `ten_to`
         let mut carry = 0;
         for j in 0..b.len() + 1 {
             let n = out[i + j] as u64 + *x as u64 * *b.get(j).unwrap_or(&0) as u64 + carry;
@@ -143,7 +144,7 @@ impl Decimal {
     }
 
     fn scaled(&self, scale: usize) -> Digits {
-        mul(&self.digits, &ten_to(scale - self.scale))
+        mul(&ten_to(scale - self.scale), &self.digits)
     }
 
     pub fn neg(&self) -> Decimal {
@@ -197,9 +198,20 @@ impl Decimal {
         Decimal { minus: self.minus, digits: from_text(&s), scale }
     }
 
+    /// The digits before the point. A division would look at all of them for every nine.
+    fn above(&self) -> Digits {
+        let mut out = self.digits.get(self.scale / 9..).unwrap_or_default().to_vec();
+        let (by, mut rest) = (10u64.pow(self.scale as u32 % 9), 0);
+        for d in out.iter_mut().rev() {
+            let n = rest * BASE + *d as u64;
+            (*d, rest) = ((n / by) as u32, n % by);
+        }
+        trim(out)
+    }
+
     /// Drops everything after the point.
     pub fn whole(&self) -> Decimal {
-        Decimal { minus: self.minus, digits: divide(&self.digits, &ten_to(self.scale)).0, scale: 0 }.tidy()
+        Decimal { minus: self.minus, digits: self.above(), scale: 0 }.tidy()
     }
 
     /// The nearest whole number. Halves go up.
@@ -232,6 +244,28 @@ impl Decimal {
             (false, true) => Ordering::Greater,
             (true, true) => order.reverse(),
             (false, false) => order,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn very_long_ones_take_no_longer_than_they_have_to() {
+        let long = Decimal::parse(&format!("12.{}", "8000000".repeat(100_000))).unwrap();
+        let begun = std::time::Instant::now();
+        assert_eq!(long.round().show(), "13");
+        assert_eq!(long.whole().show(), "12");
+        assert_eq!(long.cmp(&Decimal::parse("12.9").unwrap()), Ordering::Less);
+        assert!(begun.elapsed().as_secs() < 10);
+    }
+
+    #[test]
+    fn drops_what_is_after_the_point() {
+        for (n, whole) in [("0", "0"), ("0.5", "0"), ("-0.5", "0"), ("7", "7"), ("123456789.123456789", "123456789"), ("9999999999.9999999999", "9999999999"), ("-1234567890123456789012.00000000001", "-1234567890123456789012"), ("1000000000.000000001", "1000000000"), ("0.0000000000000000001", "0")] {
+            assert_eq!(Decimal::parse(n).unwrap().whole().show(), whole, "{n}");
         }
     }
 }

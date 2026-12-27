@@ -80,6 +80,12 @@ def json(s):
     least('memory', s.most_memory, before + 500)
 
 
+def prices(s):
+    out, took = s.ask('/price', b'0.' + b'8000000' * 1_000_000)
+    assert b'refused' in out, out
+    least('time', took, 5)
+
+
 def patterns(s):
     for p in [b'(?:(?:(?:(?:(?:(?i){1000}){1000}){1000}){1000}){1000}){1000}', b'(((((a{1000}){1000}){1000}){1000}){1000}){1000}', b'(?:(?:(?:(?i){1000}){1000}){1000}){1000}', b'(?:(?:(?:(?:){1000}){1000}){1000}){1000}', b'\\x{', b'\\u{12']:
         out, took = s.ask('/regex', p)
@@ -208,7 +214,7 @@ def strangers(s):
     assert not ss, f'{len(ss)} are still there after 7 seconds'
 
 
-ALL = {f.__name__: (f, env) for f, env in [(yaml, {}), (json, {}), (patterns, {}), (logins, {}), (log, {}), (chunks, {}), (pieces, {}), (opened, {}), (ranges, {}), (silent_reader, {}), (crowd, {'LIMIT': '1'}), (strangers, {'CLUSTER': '1'})]}
+ALL = {f.__name__: (f, env) for f, env in [(yaml, {}), (json, {}), (prices, {}), (patterns, {}), (logins, {}), (log, {}), (chunks, {}), (pieces, {}), (opened, {}), (ranges, {}), (silent_reader, {}), (crowd, {'LIMIT': '1'}), (strangers, {'CLUSTER': '1'})]}
 
 
 def run(name):

@@ -190,6 +190,9 @@ fn no_form(what: &str) -> String {
     format!("{what} is no data, so it cannot be written")
 }
 
+/// More than anybody counts with.
+const MOST_DIGITS: usize = 1000;
+
 /// So many places where data does not fit are enough to know. Each of them takes more memory than what is wrong there.
 const MOST_MISSES: usize = 100;
 
@@ -395,6 +398,8 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
             _ => unfit(format!("{s} does not fit in a Float")),
         },
         (Form::Float, _) => wanted("a number"),
+        // To multiply or divide takes the square of that, and strangers write as many as they like.
+        (Form::Decimal, Data::Digits(s)) if format != SQLITE && s.len() > MOST_DIGITS => unfit(format!("a Decimal from outside has at most {MOST_DIGITS} digits")),
         (Form::Decimal, Data::Int(_) | Data::Float(_) | Data::Digits(_)) => match Decimal::parse(&seen(d)) {
             Some(n) => Ok(n.write()),
             None => wanted("a number without an exponent"),

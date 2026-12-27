@@ -222,11 +222,11 @@ mod tests {
         let at = door.local_addr().unwrap();
         let key = Key::new("a secret of enough letters").unwrap();
         let (server, provider) = (key.server.clone(), key.client.crypto_provider().clone());
-        let called = std::thread::spawn(move || Meeting { tls: Connection::from(ServerConnection::new(server).unwrap()), socket: door.accept().unwrap().0 }.hear());
+        let called = std::thread::spawn(move || Meeting { tls: Connection::from(ServerConnection::new(server).unwrap()), socket: door.accept().unwrap().0, until: Instant::now() + GREETING }.hear());
         // This one takes any key and shows none.
         let shown = Same { key: public_of("a secret of enough letters"), provider: provider.clone() };
         let config = ClientConfig::builder_with_provider(provider).with_protocol_versions(&[&rustls::version::TLS13]).unwrap().dangerous().with_custom_certificate_verifier(Arc::new(shown)).with_no_client_auth();
-        let mut m = Meeting { tls: ClientConnection::new(Arc::new(config), ServerName::try_from("swarm").unwrap()).unwrap().into(), socket: TcpStream::connect(at).unwrap() };
+        let mut m = Meeting { tls: ClientConnection::new(Arc::new(config), ServerName::try_from("swarm").unwrap()).unwrap().into(), socket: TcpStream::connect(at).unwrap(), until: Instant::now() + GREETING };
         let _ = m.say(b"let me in");
         assert!(called.join().unwrap().is_err());
     }

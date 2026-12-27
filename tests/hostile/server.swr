@@ -3,6 +3,7 @@ import crypto
 import files
 import http
 import json
+import math
 import lists
 import regex
 import results
@@ -27,6 +28,10 @@ fn route(Request(path: ["json"], ..) as request), do: said(json.parse(text_of(re
 fn route(Request(path: ["rows"], ..) as request) do
   got: Result[List[Row], String] = json.read(text_of(request))
   said(got)
+end
+fn route(Request(path: ["price"], ..) as request) do
+  got: Result[Decimal, String] = json.read(text_of(request))
+  said(results.map(got, d -> math.round(d * d)))
 end
 fn route(Request(path: ["regex"], ..) as request), do: said(regex.check(text_of(request)))
 fn route(Request(path: ["crash"], ..) as request), do: panic(text_of(request))

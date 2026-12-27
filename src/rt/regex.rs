@@ -425,6 +425,9 @@ impl Regex {
         Ok(Regex { steps: maker.steps, groups: p.groups, start })
     }
 
+    #[cfg(feature = "fuzz")]
+    pub fn length(&self) -> usize { self.steps.len() }
+
     /// One that has to fit all of a text.
     pub fn whole(pattern: &str) -> Result<Regex, Mistake> {
         Regex::new(pattern)?;

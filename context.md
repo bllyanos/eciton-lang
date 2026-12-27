@@ -123,7 +123,7 @@ It uses all cores.
   net between them, and `tests/cluster_stress.py` kills, freezes and splits five nodes under load.
 - `topics`: publish and subscribe with types, on one node or all of them (`src/library/topics.swr`, `src/rt/actors/topics.rs`)
 - `tests/leaks/run.py` lets actors end in the middle of everything and looks what stays behind, by where it was made. It is a part of `ci/run.py`
-- [x] What strangers send: a review of everything that reads it, with 12 mistakes that are fixed, `tests/hostile/run.py`, which does all of it again, and `tests/fuzz.py`, which throws broken input at 12 parts of swarm and learns from where it comes by. Both belong to `ci/run.py`
+- [x] What strangers send: a review of everything that reads it, with 13 mistakes that are fixed, `tests/hostile/run.py`, which does all of it again, and `tests/fuzz.py`, which throws broken input at 12 parts of swarm and learns from where it comes by. Both belong to `ci/run.py`
 - [x] Limits for connections, at all and from one address
 - [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
 

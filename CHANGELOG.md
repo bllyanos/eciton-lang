@@ -33,6 +33,7 @@ to do about it stands under **Changed**.
   - In a body in chunks, a line could have an end that others see and swarm did not. That is a 400 now, and so are headers after the body that are none.
   - Many empty lines and very small chunks in one packet took far more time than others.
   - `range: bytes=0-9223372036854775807` was a 500.
+- Decimals with very many digits took minutes to round, and long to compare and add. Now a million of them take a moment. JSON, YAML and forms refuse more than 1,000 digits for a `Decimal`, as to multiply them takes the square of that.
 - Every file that a program opened as an actor left about 200 bytes behind.
 - A `location` of 200 KB from another server kept a thread busy.
 

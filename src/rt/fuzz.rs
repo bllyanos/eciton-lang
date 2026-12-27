@@ -203,6 +203,8 @@ fn socket(data: &[u8]) {
 fn unpack(data: &[u8]) {
     const MOST: usize = 1 << 20;
     let Some((how, data)) = data.split_first() else { return };
+    // Byte by byte, much more would take long here and nowhere else.
+    let data = &data[..data.len().min(50_000)];
     let whole = gzip::unpack(data, MOST);
     let mut u = gzip::Unpacker::new();
     let mut out = vec![];
@@ -324,9 +326,10 @@ fn depth(d: &Data) -> usize {
 fn find_all(data: &[u8]) {
     let Ok(s) = std::str::from_utf8(data) else { return };
     let (pattern, text) = s.split_once('\n').unwrap_or((s, "aab"));
-    // The program writes the pattern, and others the text.
+    // The program writes the pattern, and others the text. One with thousands of steps is as slow as it looks.
     let pattern: String = pattern.chars().take(60).collect();
     let Ok(r) = regex::Regex::new(&pattern) else { return };
+    let text = if r.length() > 500 { text.get(..200).unwrap_or("") } else { text };
     let least = r.find(text, 0, true).is_some();
     let first = r.find(text, 0, false);
     assert_eq!(least, first.is_some());
@@ -357,7 +360,8 @@ fn numbers(data: &[u8]) {
     types();
     if let Some(d) = std::str::from_utf8(data).ok().and_then(Decimal::parse) {
         assert_eq!(Decimal::parse(&d.show()).expect("what it shows").cmp(&d), std::cmp::Ordering::Equal);
-        d.round().show();
+        assert!(!d.round().show().contains('.'));
+        d.whole().show();
         d.trimmed().show();
     }
     for t in 0..11 {

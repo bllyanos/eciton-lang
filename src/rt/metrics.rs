@@ -319,7 +319,17 @@ pub fn close(until: Instant) {
 // ---- for `swarm top`
 
 /// What it wants to know, as JSON.
-fn snapshot() -> String {
+fn snapshot() -> String { written(&map(numbers())) }
+
+/// The same for other nodes, which know this one by more than its name.
+pub fn report() -> String {
+    let mut all = numbers();
+    all.retain(|(k, _)| *k != "node");
+    if let Some((name, id)) = actors::far::nodes().first() { all.push(("node", map(vec![("name", text(name)), ("id", text(id))]))) }
+    written(&map(all))
+}
+
+fn numbers() -> Vec<(&'static str, Data<'static>)> {
     let look = actors::look();
     let (memory, cpu) = process();
     let int = |n: u64| Data::Int(n as i64);
@@ -336,12 +346,13 @@ fn snapshot() -> String {
     }
     let nodes = if actors::far::is_joined() { actors::far::traffic() } else { vec![] };
     let nodes = nodes.iter().map(|n| map(vec![("name", text(&n.node)), ("latency", int(n.latency)), ("sent", int(n.sent)), ("received", int(n.received)), ("unsent", int(n.unsent))])).collect();
-    written(&map(vec![
+    vec![
         ("pid", int(std::process::id().into())), ("name", text(&otlp::RESOURCE[0].1)), ("uptime", int(BEGAN.1.elapsed().as_nanos() as u64)), ("cpu", int((cpu * 1e9) as u64)), ("memory", int(memory)),
         ("threads", int(look.threads as u64)), ("ready", int(look.ready as u64)), ("connections", int(look.connections as u64)), ("kinds", Data::List(kinds)),
         ("requests", Data::List(parts.into_iter().map(int).collect())), ("bounds", Data::List(SECONDS.iter().map(|b| Data::Float(*b)).collect())), ("errors", int(errors)),
         ("node", actors::far::name().map_or(Data::Null, text)), ("nodes", Data::List(nodes)),
-    ]))
+        ("refused", int(guests::refused())),
+    ]
 }
 
 /// A folder that nobody else can read or write, for what `swarm top` asks for.

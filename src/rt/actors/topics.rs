@@ -53,6 +53,11 @@ static LOST: AtomicU64 = AtomicU64::new(0);
 /// How many listen, how many values somebody published, and how many got lost.
 pub fn numbers() -> (usize, u64, u64) { (open(&TOPICS).of.len(), PUBLISHED.load(Ordering::Relaxed), LOST.load(Ordering::Relaxed)) }
 
+/// Whether a value would reach anybody.
+pub fn has_listeners(name: &str, is_across: bool) -> bool {
+    open(&TOPICS).all.contains_key(&(is_across, name.to_string())) || is_across && far::is_wanted(name)
+}
+
 /// A new world begins.
 pub fn forget() { *open(&TOPICS) = Topics::default() }
 

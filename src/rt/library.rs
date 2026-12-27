@@ -1328,7 +1328,7 @@ library! {
     "time_iso_in_zone" (ms, z, _, _, _) { text::make(&system::to_iso_ahead(ms, zone_of(z).ahead(ms.div_euclid(1000)))) }
     "cluster_begin" (settings, _, _, r, _) {
         let part = |i| text::str(word(settings, i)).to_string();
-        done(actors::far::join(part(3), word(settings, 2), part(1), word(settings, 4) != 0), r)
+        done(actors::far::join(part(3), word(settings, 2), part(1), word(settings, 4) != 0, word(settings, 5) != 0), r)
     }
     "cluster_become_hub" (_, _, _, _, _) { actors::far::become_hub(); 0 }
     "cluster_hub" (_, _, _, r, _) { option(actors::far::hub(), r) }
@@ -1338,6 +1338,8 @@ library! {
     }
     "cluster_all_nodes" (_, _, _, r, _) { list::make(r as usize, &actors::far::nodes().iter().map(|n| node(n, list::item_type(r as usize))).collect::<Vec<_>>()) }
     "cluster_home" (w, _, _, r, _) { option(actors::far::home_of(w).map(|n| node(&n, shapes(r as usize)[0].fields[0].1)), r) }
+    "cluster_is_heard" (topic, _, _, _, _) { actors::topics::has_listeners(text::str(topic), true) as i64 }
+    "cluster_numbers" (_, _, _, _, _) { text::make(&metrics::report()) }
     "topics_opener" (_, _, _, _, _) { own_address() }
     "topics_begin" (topic, _, _, r, _) {
         let none = shapes(r as usize)[0].fields[0].1;

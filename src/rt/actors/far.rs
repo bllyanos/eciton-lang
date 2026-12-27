@@ -85,6 +85,7 @@ struct Here {
     name: String,
     port: u16,
     strict: bool,
+    observes: bool, // it only looks, so nobody counts it
     key: Key,
     shapes: Vec<Shapes>, // by spec
 }
@@ -175,7 +176,7 @@ fn hello(here: &Here) -> Vec<u8> {
     put_number(VERSION, &mut out);
     out.extend(uid().to_le_bytes());
     put_bytes(here.name.as_bytes(), &mut out);
-    out.push(here.strict as u8);
+    out.push(here.strict as u8 | (here.observes as u8) << 1);
     put_number(here.shapes.len() as u64, &mut out);
     for s in &here.shapes {
         put_bytes(s.home.as_bytes(), &mut out);
@@ -192,6 +193,7 @@ struct Hello {
     uid: u128,
     name: String,
     strict: bool,
+    observes: bool,
     shapes: Vec<Shapes>,
 }
 
@@ -200,14 +202,14 @@ fn heard(data: &[u8]) -> Result<Hello, String> {
         let mut r = Reader(data);
         let version = r.number()?;
         if version != VERSION { return Ok(Err(version)) }
-        let (uid, name, strict) = (r.id()?, r.text()?.to_string(), r.byte()? == 1);
+        let (uid, name, how) = (r.id()?, r.text()?.to_string(), r.byte()?);
         let shapes = (0..r.count()?).map(|_| {
             Ok(Shapes { home: r.text()?.into(), of: (0..r.count()?).map(|_| {
                 let name = r.text()?.to_string();
                 Ok(if name.is_empty() { None } else { Some(Shape { name, form: r.text()?.into(), shown: r.text()?.into(), stays: None }) })
             }).collect::<Res<_>>()? })
         }).collect::<Res<_>>()?;
-        Ok(Ok(Hello { uid, name, strict, shapes }))
+        Ok(Ok(Hello { uid, name, strict: how & 1 != 0, observes: how & 2 != 0, shapes }))
     };
     match read() {
         Ok(Ok(h)) => Ok(h),
@@ -320,9 +322,13 @@ pub(super) struct Link {
     wanted: Mutex<topics::Wanted>,
     told: Mutex<HashSet<(u32, u32)>>, // messages that did not fit, and somebody said so
     is_ready: AtomicBool, // its names are all here
+    observes: bool,
 }
 
 impl Link {
+    /// Whether it counts among the nodes of the cluster by now.
+    fn is_member(&self) -> bool { !self.observes && self.is_ready.load(Ordering::SeqCst) }
+
     /// Puts something behind what goes out. Gives false if nothing does any more.
     fn push(&self, kind: u8, body: &[u8]) -> bool { self.push_to(&mut open(&self.out), kind, body) }
 
@@ -507,7 +513,7 @@ struct Sought {
 static SOUGHT: Mutex<BTreeMap<String, Sought>> = Mutex::new(BTreeMap::new());
 
 /// Opens the door, and from here on this node belongs to a cluster.
-pub fn join(name: String, port: i64, secret: String, strict: bool) -> Result<(), String> {
+pub fn join(name: String, port: i64, secret: String, strict: bool, observes: bool) -> Result<(), String> {
     if shared(|| seen().is_test) { return Err("a test runs alone. A registry `across nodes` works in it as any other".into()) }
     if HERE.get().is_some() { return Err("this program belongs to a cluster already".into()) }
     let port = u16::try_from(port).map_err(|_| format!("{port} is no port"))?;
@@ -521,7 +527,7 @@ pub fn join(name: String, port: i64, secret: String, strict: bool) -> Result<(),
     let port = door.local_addr().map_or(port, |a| a.port());
     let name = if name.is_empty() { hostname() } else { name };
     log::set_node(&name);
-    if HERE.set(Here { name, port, strict, key, shapes }).is_err() { return Err("this program belongs to a cluster already".into()) }
+    if HERE.set(Here { name, port, strict, observes, key, shapes }).is_err() { return Err("this program belongs to a cluster already".into()) }
     JOINED.store(true, Ordering::Release);
     std::thread::Builder::new().name("swarm-cluster".into()).spawn(move || {
         for socket in door.incoming() {
@@ -654,7 +660,7 @@ fn live_with(m: Meeting, hello: Hello, fits: Fits, address: String) {
     let _ = m.socket.set_write_timeout(Some(LOST));
     for (message, own, there) in &fits.differs { say(log::Level::Error, "a message differs between nodes", vec![("message", message), ("node", &node.name), ("here", own), ("there", there)]) }
     let link = Arc::new(Link {
-        node, socket: m.socket, fits, tls: Mutex::new(m.tls), sent: AtomicU64::new(0), received: AtomicU64::new(0), latency: AtomicU64::new(0), out: Mutex::default(), bell: Condvar::new(), windows: Mutex::default(), pending: Mutex::default(), watched: Mutex::default(), wanted: Mutex::default(), told: Mutex::default(), is_ready: AtomicBool::new(false),
+        node, socket: m.socket, fits, tls: Mutex::new(m.tls), sent: AtomicU64::new(0), received: AtomicU64::new(0), latency: AtomicU64::new(0), out: Mutex::default(), bell: Condvar::new(), windows: Mutex::default(), pending: Mutex::default(), watched: Mutex::default(), wanted: Mutex::default(), told: Mutex::default(), is_ready: AtomicBool::new(false), observes: hello.observes,
     });
     *open(&node.link) = Some(link.clone());
     {
@@ -720,10 +726,10 @@ pub fn hub() -> Option<i64> {
 
 pub fn become_hub() { HUB.store(me().id, Ordering::SeqCst) }
 
-/// The name and the number of each node, and this one is the first.
+/// The name and the number of each node, and this one is the first. Those that only observe are not among them.
 pub fn nodes() -> Vec<(String, String)> {
     let Some(here) = HERE.get() else { return vec![] };
-    let mut all: Vec<_> = links().into_iter().filter(|l| l.is_ready.load(Ordering::SeqCst)).map(|l| (l.node.name.clone(), format!("{:032x}", l.node.uid))).collect();
+    let mut all: Vec<_> = links().into_iter().filter(|l| l.is_member()).map(|l| (l.node.name.clone(), format!("{:032x}", l.node.uid))).collect();
     all.sort();
     all.insert(0, (here.name.clone(), format!("{:032x}", uid())));
     all
@@ -851,8 +857,9 @@ fn kind_name(kind: u32) -> &'static str { program().specs.get(kind as usize).map
 fn judge_of(across: &str, name: &str) -> Option<Arc<Link>> {
     let key = across.bytes().chain([0]).chain(name.bytes()).fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     let weight = |uid: u128| (values::mix(key, values::mix(uid as u64, (uid >> 64) as u64)), uid);
-    let best = links().into_iter().filter(|l| l.is_ready.load(Ordering::SeqCst)).max_by_key(|l| weight(l.node.uid))?;
-    (weight(best.node.uid) > weight(uid())).then_some(best)
+    let best = links().into_iter().filter(|l| l.is_member()).max_by_key(|l| weight(l.node.uid))?;
+    // One that only observes comes and goes, and the others do not ask it.
+    (HERE.get().is_some_and(|h| h.observes) || weight(best.node.uid) > weight(uid())).then_some(best)
 }
 
 /// Whether a node may take a name now. If so, nobody else gets it for a moment.
@@ -1383,7 +1390,7 @@ fn take(link: &Arc<Link>, data: &[u8]) -> Res<bool> {
         }
         READY => {
             link.is_ready.store(true, Ordering::SeqCst);
-            say(log::Level::Info, "a node is here", vec![("node", &node.name)]);
+            say(log::Level::Info, if link.observes { "a node observes this one" } else { "a node is here" }, vec![("node", &node.name)]);
             changed();
         }
         LISTENS => {

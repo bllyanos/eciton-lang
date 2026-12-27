@@ -1320,8 +1320,8 @@
       "about": "Several programs on several machines that work as one, like in Erlang: actors send messages to each\nother wherever they run, and share names. Nodes find each other on their own, so one more is only one\nmore that starts.\n\n```swarm\nregistry rooms: Room across nodes\n\nfn main() do\n  cluster.join(cluster.Settings(\n    find: cluster.dns(\"chat:7000\"),\n    secret: options.unwrap(system.env(\"CLUSTER_SECRET\")),\n  ))\n  spawn Room(\"lobby\") as rooms(\"lobby\") unless taken\n  cast Say(\"hi\") on rooms(\"lobby\")\n  time.sleep(time.infinity)\nend\n```",
       "types": [
         {
-          "text": "pub struct Settings do\n  find: fn() List[String]\n  secret: String\n  port: Int = 7000\n  name: String = \"\"\n  strict: Bool = false\nend",
-          "about": "How nodes find each other. A node is a program that belongs to a cluster, and all of them run the\nsame program, or versions of it.\n- `find`: Where other nodes are, as `host:port`. It is asked again every 5 seconds, so nodes can come and\ngo. The own address may be among them. See `dns` and `fixed`.\n- `secret`: Only nodes with the same secret meet. At least 16 letters, as `openssl rand -hex 32` makes them.\n- `port`: Where this node waits for others.\n- `name`: What people see in logs. Without one it is the name of the machine.\n- `strict`: Turns nodes away whose messages differ from those of this one. Without this only the messages\nthat differ cannot be sent there."
+          "text": "pub struct Settings do\n  find: fn() List[String]\n  secret: String\n  port: Int = 7000\n  name: String = \"\"\n  strict: Bool = false\n  observer: Bool = false\nend",
+          "about": "How nodes find each other. A node is a program that belongs to a cluster, and all of them run the\nsame program, or versions of it.\n- `find`: Where other nodes are, as `host:port`. It is asked again every 5 seconds, so nodes can come and\ngo. The own address may be among them. See `dns` and `fixed`.\n- `secret`: Only nodes with the same secret meet. At least 16 letters, as `openssl rand -hex 32` makes them.\n- `port`: Where this node waits for others.\n- `name`: What people see in logs. Without one it is the name of the machine.\n- `strict`: Turns nodes away whose messages differ from those of this one. Without this only the messages\nthat differ cannot be sent there.\n- `observer`: For a program that only looks at the others, like a dashboard. It can be another program than\ntheirs, and may come and go: they do not count it in `nodes`, `watch` and `wait_for`."
         },
         {
           "text": "pub struct Node do\n  name: String\n  id: String\nend",
@@ -1330,6 +1330,18 @@
         {
           "text": "pub protocol Watcher do\n  on NodeUp(node: Node)\n  on NodeDown(node: Node)\nend",
           "about": "Who wants to hear when nodes come and go. `cluster.watch(self)` asks for it."
+        },
+        {
+          "text": "pub struct Report do\n  node: Node\n  name: String\n  pid: Int\n  uptime: Int\n  cpu: Int\n  memory: Int\n  threads: Int\n  ready: Int\n  connections: Int\n  refused: Int\n  requests: List[Int]\n  bounds: List[Float]\n  errors: Int\n  kinds: List[Kind]\n  nodes: List[Way]\nend",
+          "about": "What a node is at, as `swarm top` shows it. Whatever counts goes on from the start of the program,\nso the difference between two reports is what happened in between. Times are in nanoseconds, and\nmemory in bytes.\n- `name`: What the program is called.\n- `cpu`: How long all cores together worked for it.\n- `threads`: How many threads run actors, and how many actors wait for one.\n- `connections`: Connections that are open, and those for which there was no room.\n- `requests`: How many requests of HTTP took up to so many seconds as stand in `bounds` at the same place. The\nlast ones took longer than all of them.\n- `errors`: How many requests ended with a status of 500 or more.\n- `kinds`: Actors by what they are.\n- `nodes`: The way to each other node."
+        },
+        {
+          "text": "pub struct Kind do\n  name: String\n  alive: Int\n  started: Int\n  crashed: Int\n  handled: Int\n  busy: Int\n  waiting: Int\n  longest: Int\n  memory: Int\n  largest: Int\nend",
+          "about": "All actors of a node that are the same server, or tasks, in a `Report`.\n- `handled`: Messages that are done.\n- `busy`: How long they ran.\n- `waiting`: Messages that wait, for all of them and for the one with the most.\n- `memory`: Memory of their own values, for all of them and for the one with the most."
+        },
+        {
+          "text": "pub struct Way do\n  name: String\n  latency: Int\n  sent: Int\n  received: Int\n  unsent: Int\nend",
+          "about": "How it goes between a node and another one, in a `Report`.\n- `latency`: There and back. 0 if nobody knows yet.\n- `sent`: Bytes that went there, came from there, and still wait to go."
         }
       ],
       "rows": [
@@ -1364,6 +1376,10 @@
         {
           "text": "fn watch(watcher: Address[Watcher])",
           "about": "Sends `NodeUp` and `NodeDown` to a server from now on. It gets `NodeUp` at once for each node that\nis there already, but not for its own."
+        },
+        {
+          "text": "fn watch_reports(tell: fn(Report)) Address[topics.Watch]",
+          "about": "Hears once a second what each node is at, also this one, until the actor that called this ends or\nsomebody sends `Close` to what this gives. Nodes that nobody watches like this do nothing for it.\nAn `observer` reports nothing about itself.\n\n`cluster.watch_reports(report -> board |> cast Arrived(report))`"
         }
       ]
     },

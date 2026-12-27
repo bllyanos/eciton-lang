@@ -11,6 +11,8 @@ to do about it stands under **Changed**.
 - Metrics about topics: `swarm.topics.listeners`, `.published` and `.lost`.
 - `http.limit_connections(all, from_one)` and `tcp.limit_connections` say how many connections may be open: at all, and from one address. Without them there are limits too, by files and memory. Whoever comes when it is full hears 503. `swarm.connections.refused` counts them, and the log says so once a minute.
 - [When something goes wrong](docs/guide/trouble.md) in the guide: copies of the data and how they come back, the way back to the version before, rules for alarms, and what belongs to a program that is open to everybody.
+- `cluster.Settings(..., observer: true)` lets a program look at a cluster without being a part of it, like a dashboard. The other nodes do not count it, and it needs none of their code.
+- `cluster.watch_reports(report -> ...)` hears once a second what each node is at, with all that `swarm top` shows. Nodes do nothing for it while nobody listens. The [guide](docs/guide/cluster.md) has more.
 
 ### Changed
 

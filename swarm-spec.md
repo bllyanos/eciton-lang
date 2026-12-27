@@ -416,6 +416,7 @@ pub struct Settings do
   port: Int = 7000
   name: String = ""
   strict: Bool = false
+  observer: Bool = false
 end
 ```
 
@@ -428,6 +429,8 @@ go. The own address may be among them. See `dns` and `fixed`.
 - `name`: What people see in logs. Without one it is the name of the machine.
 - `strict`: Turns nodes away whose messages differ from those of this one. Without this only the messages
 that differ cannot be sent there.
+- `observer`: For a program that only looks at the others, like a dashboard. It can be another program than
+theirs, and may come and go: they do not count it in `nodes`, `watch` and `wait_for`.
 
 ```swr
 pub struct Node do
@@ -448,6 +451,74 @@ end
 
 Who wants to hear when nodes come and go. `cluster.watch(self)` asks for it.
 
+```swr
+pub struct Report do
+  node: Node
+  name: String
+  pid: Int
+  uptime: Int
+  cpu: Int
+  memory: Int
+  threads: Int
+  ready: Int
+  connections: Int
+  refused: Int
+  requests: List[Int]
+  bounds: List[Float]
+  errors: Int
+  kinds: List[Kind]
+  nodes: List[Way]
+end
+```
+
+What a node is at, as `swarm top` shows it. Whatever counts goes on from the start of the program,
+so the difference between two reports is what happened in between. Times are in nanoseconds, and
+memory in bytes.
+- `name`: What the program is called.
+- `cpu`: How long all cores together worked for it.
+- `threads`: How many threads run actors, and how many actors wait for one.
+- `connections`: Connections that are open, and those for which there was no room.
+- `requests`: How many requests of HTTP took up to so many seconds as stand in `bounds` at the same place. The
+last ones took longer than all of them.
+- `errors`: How many requests ended with a status of 500 or more.
+- `kinds`: Actors by what they are.
+- `nodes`: The way to each other node.
+
+```swr
+pub struct Kind do
+  name: String
+  alive: Int
+  started: Int
+  crashed: Int
+  handled: Int
+  busy: Int
+  waiting: Int
+  longest: Int
+  memory: Int
+  largest: Int
+end
+```
+
+All actors of a node that are the same server, or tasks, in a `Report`.
+- `handled`: Messages that are done.
+- `busy`: How long they ran.
+- `waiting`: Messages that wait, for all of them and for the one with the most.
+- `memory`: Memory of their own values, for all of them and for the one with the most.
+
+```swr
+pub struct Way do
+  name: String
+  latency: Int
+  sent: Int
+  received: Int
+  unsent: Int
+end
+```
+
+How it goes between a node and another one, in a `Report`.
+- `latency`: There and back. 0 if nobody knows yet.
+- `sent`: Bytes that went there, came from there, and still wait to go.
+
 | Function | What it does |
 | --- | --- |
 | `fn join(settings: Settings)` | Makes this program a node of a cluster. It does not wait for others: alone it works like any program, and goes on looking for them. From here on registries `across nodes` are the same on all nodes, and addresses lead to actors wherever they are. |
@@ -458,6 +529,7 @@ Who wants to hear when nodes come and go. `cluster.watch(self)` asks for it.
 | `fn node_of(address: Address) Option[Node]` | The node on which an actor runs. `None` if nobody is there, or without a cluster. |
 | `fn wait_for(count: Int, limit: Int) Result[Void, String]` | Waits until there are so many nodes, with this one, and gives up after a time in milliseconds. For programs that should not begin alone. |
 | `fn watch(watcher: Address[Watcher])` | Sends `NodeUp` and `NodeDown` to a server from now on. It gets `NodeUp` at once for each node that is there already, but not for its own. |
+| `fn watch_reports(tell: fn(Report)) Address[topics.Watch]` | Hears once a second what each node is at, also this one, until the actor that called this ends or somebody sends `Close` to what this gives. Nodes that nobody watches like this do nothing for it. An `observer` reports nothing about itself. `cluster.watch_reports(report -> board \|> cast Arrived(report))` |
 
 ### crypto
 

@@ -117,3 +117,44 @@ end
 
 `[T: Ord]` says what the function needs: something with an order. `Num` is what one can calculate
 with, and `T: Num + Ord` asks for both. [Traits](protocols-and-traits.md#traits) add more of them.
+
+## An example: an order that cannot be wrong
+
+An order is new, then paid, then sent. A first try has a field for all that might be known:
+
+```swarm
+struct Order do
+  is_paid: Bool = false
+  is_sent: Bool = false
+  parcel: String = ""
+end
+
+fn main() do
+  strange = Order(is_sent: true)      # sent, not paid, and nobody knows the parcel
+  io.print(strange.parcel == "")      # => true
+end
+```
+
+That compiles, so one day it will happen. With shapes there is no way to write it down:
+
+```swarm
+type Order =
+  | New
+  | Paid(at: String)
+  | Sent(paid_at: String, parcel: String)
+
+fn send(order: Order, parcel: String) Result[Order, String]
+fn send(Paid(at), parcel), do: Ok(Sent(paid_at: at, parcel:))
+fn send(New, _), do: Err("it is not paid")
+fn send(Sent(_, old), _), do: Err("it is on its way already, as #{old}")
+
+fn main() do
+  io.print(send(New, "P7"))                                   # => Err("it is not paid")
+  io.print(send(Paid("monday"), "P7"))                        # => Ok(Sent("monday", "P7"))
+end
+```
+
+Only a paid order can become a sent one, and a sent one always has its parcel. Nobody has to check that anywhere else. If you
+find yourself writing "this field is only set if that one is `true`", it is time for a `type`.
+
+The seats of [the ticket shop](../learn/ten-minutes.md) go the same way.

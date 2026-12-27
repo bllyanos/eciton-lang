@@ -10,6 +10,7 @@ import options
 import random
 import results
 import strings
+import time
 
 fn route(request: Request, folder: String) Response
 fn route(Request(method: "GET", path: ["files", name], ..) as request, folder), do: http.file(request, "#{folder}/#{name}")
@@ -89,6 +90,8 @@ fn main() do
   # Also if it is packed on its way, which only happens to what is large.
   for size in [8, 10, 2000] do
     io.print(http.get(at + "/sized/#{size}") |> results.is_err)
+    # Whoever asked can hear of it before the log does, and the program must not end or go on until then.
+    time.sleep(100)
   end
   for name in results.unwrap(files.list(folder)) do
     results.unwrap(files.delete("#{folder}/#{name}"))

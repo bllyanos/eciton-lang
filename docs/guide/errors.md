@@ -120,3 +120,56 @@ end
 
 A crash cannot be caught. It ends the actor it happens in, and whoever is
 [responsible for that](supervision.md) decides what comes next.
+
+## An example: reading what people type
+
+A booking comes as a text, like `ada, 2026-05-01, 3`. Much can be wrong with it, and whoever typed it wants to know what:
+
+```swarm
+struct Booking do
+  name: String
+  day: String
+  people: Int
+end
+
+fn read(line: String) Result[Booking, String] do
+  match lists.map(strings.split(line, ","), strings.trim) do
+    [name, day, people] -> do
+      count = people_in(people)?
+      if name == "" do
+        return Err("the name is missing")
+      end
+      Ok(Booking(name:, day:, people: count))
+    end
+    parts -> Err("I need 3 things, and not #{lists.length(parts)}")
+  end
+end
+
+fn people_in(text: String) Result[Int, String] do
+  match strings.parse_int(text) do
+    Some(n) when n > 0 -> Ok(n)
+    Some(n) -> Err("a table for #{n}?")
+    None -> Err("`#{text}` is not a number")
+  end
+end
+
+fn main() do
+  lines = ["ada, 2026-05-01, 3", "bob, 2026-05-01", "eve, 2026-05-01, two", ", 2026-05-01, 2"]
+  for line in lines do
+    match read(line) do
+      Ok(booking) -> io.print("a table for", booking.people)
+      Err(why) -> io.print("sorry:", why)
+    end
+  end
+end
+```
+
+```output
+a table for 3
+sorry: I need 3 things, and not 2
+sorry: `two` is not a number
+sorry: the name is missing
+```
+
+Nothing in here crashes, because nothing in here is a surprise. People make typing mistakes every day. A
+[crash](supervision.md) is for what *you* did not expect.

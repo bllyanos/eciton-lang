@@ -1,0 +1,166 @@
+# Everybody watches
+
+> *"I clicked on eleven seats. All eleven were taken. Your map is a lie."*
+
+The map is not a lie, it is only old. It was right when Kim opened the page, and in the first minute of the sale that is a long
+time ago. It is the lesson of the [first chapter](one-seat.md) again: an answer is about the moment when it was given.
+
+There it was enough to refuse her. Here we can do better, and tell her before she clicks.
+
+## Asking again and again
+
+The page could simply ask for the map every second. Let us count. 500 people watch, so that is 500 requests in a second, and
+nearly all of them hear that nothing has changed. Somebody who is unlucky still looks at an old map for a whole second.
+
+It is not even a bad solution: for a page that changes once in a while, it is the best one. But here it has to be the other way
+round. Whoever *knows* that something changed says so.
+
+## The hall should not know them
+
+The hall knows. So it could keep a list of all browsers, and send each change to all of them:
+
+- It has to add everybody who comes, and take out everybody who goes.
+- With each new kind of listener, a big screen in the foyer or a counter for the band, the hall changes.
+- And selling seats, which must never go wrong, now stands right next to all of that.
+
+A [topic](../guide/tasks.md) sits in between. The hall tells the topic, and does not know if anybody listens. Whoever wants to
+hear it listens, and does not know who tells:
+
+```swarm
+struct Change do
+  seat: String
+  now: String
+end
+
+CHANGES: Topic[Change] = topics.topic("seats")
+
+server Hall do
+  state sold: Map[String, String] = {}
+
+  on Sell(seat: String, who: String) Result[Void, String] do
+    if maps.has_key(sold, seat) do
+      return Err("#{seat} is taken")
+    end
+    topics.publish(CHANGES, Change(seat:, now: "sold"))
+    reply Ok() with (sold: maps.put(sold, seat, who))
+  end
+end
+
+server Screen do
+  state lines: List[String] = []
+
+  on Start do
+    me = self
+    topics.watch(CHANGES, change -> me |> cast Show(change))
+  end
+
+  on Show(change: Change) do
+    next with (lines: lines + ["#{change.seat}: #{change.now}"])
+  end
+
+  on Lines List[String], do: lines
+end
+
+fn main() do
+  hall = spawn Hall()
+  foyer = spawn Screen()
+  time.sleep(20)
+  _ = call Sell("A1", "ada") on hall
+  _ = call Sell("A1", "bob") on hall
+  _ = call Sell("B2", "eve") on hall
+  time.sleep(20)
+  io.print(call Lines on foyer)      # => ["A1: sold", "B2: sold"]
+end
+```
+
+`CHANGES` has a type, so nobody can tell it anything but a `Change`. If the screen in the foyer crashes, the topic
+forgets it. The hall never knew that there was one.
+
+## From the hall to the browser
+
+A browser can keep a line open, a WebSocket. In swarm each of them has a server of its own, and we have just written it: it is
+the `Screen`, only that it sends its lines out.
+
+```swarm
+#| struct Change do
+#|   seat: String
+#|   now: String
+#| end
+#| 
+#| CHANGES: Topic[Change] = topics.topic("seats")
+#| registry halls: Hall
+#| server Hall do
+#|   on Look Map[String, String], do: {"A1": "free"}
+#| end
+#| 
+#| fn main(), do: io.print(route(http.Request(method: "GET", path: [], query: {}, headers: {}, peer: "")).status)
+#| 
+server Watcher(socket: Address[WebSocket]) do
+  on Start do
+    topics.watch(CHANGES, change -> socket |> cast Send(json.write(change)))
+    cast Send(json.write(call Look on halls("blue room"))) on socket
+  end
+
+  on Received(_: String), do: None      # the page only listens
+end
+
+fn route(request: Request) Response
+fn route(Request(method: "GET", path: ["live"], ..)) do
+  http.websocket(socket -> spawn Watcher(socket))
+end
+fn route(_), do: http.status(404)
+```
+
+And in the page:
+
+```js
+const socket = new WebSocket(`ws://${location.host}/live`);
+socket.onmessage = ({ data }) => paint(JSON.parse(data));
+```
+
+The two lines of `on Start` are in an order that matters. What if they were the other way round?
+
+1. Kim gets the map. A1 is free.
+2. A1 is sold. Nobody tells Kim, as she does not listen yet.
+3. Kim listens.
+
+She would look at a free A1 until she goes home. **Listen first, and ask for the whole after that.** Then it can happen that she
+hears of a change twice, and that does no harm: a seat that is sold twice over is sold.
+
+## The one with the bad connection
+
+One guest sits in a train, and the train is in a tunnel. What is sent to that phone piles up. Who has to stand still for it?
+
+- Not the hall. It only told the topic.
+- Not the others. Each has their own `Watcher`, and their own row of messages.
+- Only for the one in the tunnel do messages wait, and not without an end: a topic keeps up to 1,000 of them for
+  somebody slow, and then lets go of the oldest.
+
+Nobody had to plan for the tunnel. It follows from who has which actor. Ask of any design: *if this part gets slow, who
+notices?* If the answer is "only that part", it is a good one.
+
+## The sale is over
+
+Six chapters ago there was one map in one server. Let us walk once more through what became of it:
+
+```text
+Browser ── a request ──┐
+Browser ── a request ──┼── Hall ──┬── SQLite
+   (asks the bank) ────┘          └── topic "seats" ──┬── Watcher ── Browser
+                                                      ├── Watcher ── Browser
+                                                      └── Screen in the foyer
+```
+
+- `Hall` decides, and does nothing that takes long.
+- What takes long runs in actors that have to wait anyway.
+- What must not be lost is written down before anybody hears "yes".
+- What everybody wants to know goes through a topic.
+
+None of that is about tickets. A booking of rooms, an auction or a game has the same picture.
+
+## Where to go from here
+
+- **More than one computer.** With `registry halls: Hall across nodes` there is one hall for several machines, and topics can
+  reach all of them: [Several machines](../guide/cluster.md).
+- **A real program to read.** [chat](../examples/chat.md) has rooms, a database and a page, with tests.
+- **Your own idea.** Before you begin: [Do you need a server?](need-a-server.md)

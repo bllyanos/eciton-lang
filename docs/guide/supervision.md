@@ -1,5 +1,8 @@
 # When something crashes
 
+Every program has a mistake that nobody has found yet. One can try to catch it everywhere, or see to it that it does little harm
+when it comes. swarm is made for the second.
+
 A crash ends one actor, and nothing else. What comes next is the business of a supervisor.
 
 ## Supervisors
@@ -100,3 +103,5 @@ finds out what it was.
 
 `stop` ends an actor in good order. `link` ties two of them together, so when one ends, the other does
 too.
+
+What a restart forgets, and what to do about it, is the story of [the night it crashed](../learn/the-crash.md).

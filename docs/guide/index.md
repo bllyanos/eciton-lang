@@ -33,6 +33,8 @@ swarm is an experiment, and still changes. What works today can be written in an
 ## Where to go
 
 - **[Getting started](start.md)** New here? Install it, write a first program, and read on from there.
+- **[Learn by building](../learn/index.md)** Rather a story than rules? A ticket shop in six chapters, with everything that goes wrong on
+  the way.
 - **[The library](../library/index.md)** Looking for a function? Every module, by what you want to do.
 - **[The reference](../reference/lexical.md)** What exactly does it do? Every rule of the language.
 - **[Examples](../examples/users_api.md)** Whole programs with tests, to read from top to bottom.

@@ -14,7 +14,7 @@
 <div class="go">
 
 [Get started](guide/start.md)
-[Read the guide](guide/index.md)
+[Learn by building](learn/index.md)
 
 </div>
 </div>

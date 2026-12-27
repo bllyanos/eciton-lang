@@ -137,3 +137,30 @@ end
 working
 cleaned up
 ```
+
+## An example: what does the parcel cost?
+
+The rules of a post office, as they hang on the wall: letters cost 1. Parcels up to 2 kg cost 5, up to 10 kg they cost 9, and
+heavier ones are not taken. Whoever sends more than ten things pays a tenth less.
+
+```swarm
+fn price(kind: String, kilos: Int) Option[Int]
+fn price("letter", _), do: Some(1)
+fn price("parcel", kilos) when kilos <= 2, do: Some(5)
+fn price("parcel", kilos) when kilos <= 10, do: Some(9)
+fn price(_, _), do: None
+
+fn total(prices: List[Int]) Int do
+  sum = lists.sum(prices)
+  if lists.length(prices) > 10 do sum * 9 / 10 else sum end
+end
+
+fn main() do
+  things = [("letter", 0), ("parcel", 2), ("parcel", 7), ("parcel", 40)]
+  prices = lists.filter_map(things, (kind, kilos) -> price(kind, kilos))
+  io.print(prices, total(prices))      # => [1, 5, 9] 15
+end
+```
+
+Each rule on the wall is one line in the program, in the same order. If a rule changes, one line changes. That is what versions of a
+function are good for.

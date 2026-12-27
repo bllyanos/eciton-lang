@@ -7,6 +7,7 @@ to do about it stands under **Changed**.
 
 ### New
 
+- **[Learn by building](docs/learn/index.md)**, a new part of the documentation: a ticket shop in six chapters that goes wrong first, and three pages about which actors a program should have. The guide has more worked examples.
 - **Topics**: `topics.watch(ORDERS, order -> page |> cast Changed(order))` listens, and `topics.publish(ORDERS, order)` tells everybody who does. `ORDERS: Topic[Order]` has one type, whoever ends is forgotten, and a slow listener holds back nobody. `topics.across_nodes` reaches the listeners of all nodes of a cluster. The [guide](docs/guide/tasks.md) has more.
 - Metrics about topics: `swarm.topics.listeners`, `.published` and `.lost`.
 - `http.limit_connections(all, from_one)` and `tcp.limit_connections` say how many connections may be open: at all, and from one address. Without them there are limits too, by files and memory. Whoever comes when it is full hears 503. `swarm.connections.refused` counts them, and the log says so once a minute.

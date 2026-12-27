@@ -1,5 +1,26 @@
 # swarm
 
+## Learn
+
+### First of all
+
+- [Learn by building](learn/index.md)
+
+### The ticket shop
+
+- [Two people, one seat](learn/one-seat.md)
+- [Ten minutes to pay](learn/ten-minutes.md)
+- [The bank is slow](learn/slow-bank.md)
+- [The night it crashed](learn/the-crash.md)
+- [Opening the doors](learn/opening.md)
+- [Everybody watches](learn/watching.md)
+
+### Thinking in actors
+
+- [Do you need a server?](learn/need-a-server.md)
+- [Designing a chat](learn/designing-a-chat.md)
+- [A dashboard that never waits](learn/dashboard.md)
+
 ## Guide
 
 ### First steps

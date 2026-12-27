@@ -1,5 +1,8 @@
 # Servers and messages
 
+Two people click on the last ticket in the same moment. Who gets it? Somewhere there has to be one who decides, and does one
+thing after the other. In swarm that is a server. ([The whole story](../learn/one-seat.md) of the ticket is a page of its own.)
+
 Nothing in swarm changes, but for the state of a server. A server is an actor: it runs by itself, has
 its own memory, and does one thing after the other. The only way to it is a message.
 
@@ -242,3 +245,5 @@ An actor knows its own address as `self`, and `rooms("lobby").name` gives the na
   server does everything one after the other.
 - **Not for calculating.** A function is enough, and a [task](tasks.md) if it should run on the side.
 - **Not for what everybody reads all the time.** That is what [tables](tasks.md#tables) are for.
+
+[Do you need a server?](../learn/need-a-server.md) shows five programs where the answer was no, and what they became.

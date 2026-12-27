@@ -178,3 +178,32 @@ io.print("sorted:", sorted)
 before: [3, 1, 2]
 sorted: [1, 2, 3]
 ```
+
+## An example: who drinks the most coffee?
+
+Somebody has kept a list in the kitchen. Each line is a name and a number of cups, and not everybody wrote neatly:
+
+```swarm
+LIST = "ada 3\nbob 1\n\neve two\nada 2\nbob 1"
+
+fn cups(line: String) Option[(String, Int)] do
+  match strings.split_once(line, " ")? do
+    (name, count) -> Some((name, strings.parse_int(count)?))
+  end
+end
+
+fn main() do
+  LIST
+    |> strings.split("\n")
+    |> lists.filter_map(cups)                       # leaves out what cannot be read
+    |> lists.group_by((name, _) -> name)
+    |> maps.map_values(all -> lists.sum(lists.map(all, (_, n) -> n)))
+    |> io.print                                    # => {"ada": 5, "bob": 2}
+end
+```
+
+Read it from top to bottom, and each step is one sentence: cut it into lines, read each, put those of one name together, and add
+them up. To see what is on the way, put a `|> io.inspect` between two steps.
+
+The empty line and the "two" of Eve are silently left out. Whether that is right is a question for the kitchen. [Errors](errors.md)
+shows how to say what was wrong instead.

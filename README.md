@@ -28,6 +28,7 @@ It has a guide, a reference of the language, and every function of the library. 
 the tests, so it stays right.
 
 - [Getting started](docs/guide/start.md), and [the rest of the guide](docs/contents.md)
+- [Learn by building](docs/learn/index.md): a ticket shop in six chapters, and how to find the right actors
 - [Servers and messages](docs/guide/servers.md): what is special about swarm
 - [Comments and documentation](docs/reference/comments.md): pages for a project of your own
 

@@ -72,3 +72,9 @@ which can have a reason behind it:
 prices = [3, 4]
 total = lists.sum(prices) # --ignore: shown in the next version
 ```
+
+## And now?
+
+- **You like to see things grow:** [Two people, one seat](../learn/one-seat.md) sells the same ticket twice, and then never again. It
+  is the first of six chapters about one program.
+- **You like to know the parts first:** go on with [Values](values.md).

@@ -1,5 +1,8 @@
 # Tasks, tables and topics
 
+Not everything is a server. Three smaller tools are for three questions: how do I do several things at once? How can very many read the
+same? And how do I tell something to whoever wants to know?
+
 ## Tasks
 
 A task runs a function in an actor of its own, and gives back what comes out:

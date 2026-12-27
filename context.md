@@ -224,6 +224,7 @@ To choose from:
 - **HTTP is read strictly**, so what could be read in two ways is refused. It follows RFC 9110 and RFC 9112. Still missing: TLS and HTTP/2 (RFC 9113), in this order. A request runs in a server and not in a function, as a function that crashes ends the program.
 - **The color of swarm is sage green** (`#64906c`, on dark `#a3c4a4`). In charts Go has its own light blue, Elixir purple and Rust orange.
 - **`examples/` holds whole projects only**, each like a real program and with tests. What shows or tries out one thing goes to `programs/`. A test runs those of every example.
+- **Three ways to read.** `docs/learn` tells stories: a problem, a first try that really fails, what happened, a better way. `docs/guide` explains one thing after the other, with an example at the end of a page. `docs/reference` has the rules. Stories about real programs only say what really happened.
 - **Documentation has one source for every fact.** Signatures come from the checker, descriptions from comments, choices and grammar from the spec of PL Studio, and only the guide and the explanations are written by hand. Crate `pulldown-cmark` reads the Markdown.
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.

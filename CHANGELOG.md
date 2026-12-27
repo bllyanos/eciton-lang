@@ -22,6 +22,7 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- A request with chunks was refused if the line with a size had exactly 1,024 bytes and arrived without its last one.
 - **Memory that stayed behind** when a connection ended in the middle of something: two pieces of every `http.stream` that the other side broke off, 32 bytes of each WebSocket that said goodbye, and about 100 of each connection to an HTTPS port that does not speak TLS. Also a message whose sender was stopped while it waited for room. And an actor that lives long and opens many connections with `http.connect` kept a note about each of those that were over.
 - When `main` ended while its tasks still ran on other threads, one of them could be taken apart in the middle of its work, and the program ended with a panic of the runtime. Now they stop first.
 - **What somebody could do to a server from outside**, found by going through everything that reads what others send:

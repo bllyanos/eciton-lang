@@ -237,8 +237,10 @@ fn act(n: Int) do
     source = random.int(1, bank.ACCOUNTS)
     target = random.int(1, bank.ACCOUNTS)
     deal(Deal(key: crypto.token(), source:, target:, amount: random.int(1, 500)), 0)
-  elsif n <= 90 do
+  elsif n <= 88 do
     timed("account", () -> ask("GET", "/accounts/#{random.int(1, bank.ACCOUNTS)}", ""))
+  elsif n <= 90 do
+    timed("broken off", broken_off)
   elsif n <= 94 do
     timed("upload", upload)
   elsif n <= 97 do
@@ -295,6 +297,16 @@ end
 fn pieces() Result[Void, String] do
   _, size = http.fold_answer(http.Outgoing(url: address() + "/pieces", timeout: 30_000), 0, (sum, part) -> Ok(sum + bytes.length(part)))?
   same("pieces", "#{size}", "2000000")
+end
+
+# Has enough in the middle of a download, as people who close a page do.
+fn broken_off() Result[Void, String] do
+  enough = "that is enough"
+  most = random.int(1, 500_000)
+  match http.fold_answer(http.Outgoing(url: address() + "/pieces", timeout: 30_000), 0, (sum, part) -> if sum > most do Err(enough) else Ok(sum + bytes.length(part)) end) do
+    Ok((_, size)) -> same("broken off", "#{size}", "less than all of it")
+    Err(why) -> if why == enough do Ok() else Err(why) end
+  end
 end
 
 server Ear(heard: Address[Echoes]) do

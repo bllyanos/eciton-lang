@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Does to a server what somebody would who wants it to fail, and looks whether it stands. Each of these worked once.
+
+    tests/hostile/run.py target/release/swarm [names,...]
+
+A server for each, some of them at the same time. The limits have much room, as other things run along.
+"""
+import concurrent.futures as cf, os, re, select, socket, struct, subprocess, sys, tempfile, threading, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SWARM = os.path.abspath(sys.argv[1])
+FOLDER = tempfile.mkdtemp(prefix='hostile-')
+BIG = os.path.join(FOLDER, 'big.bin')
+open(BIG, 'wb').write(bytes(3_000_000))
+SOURCE = open(os.path.join(HERE, 'server.swr')).read()
+
+
+class Server:
+    def __init__(self, name, number, **env):
+        self.port = 12000 + os.getpid() % 10000 + number * 2
+        code, self.log = os.path.join(FOLDER, name + '.swr'), os.path.join(FOLDER, name + '.log')
+        open(code, 'w').write(SOURCE.replace('18871', str(self.port)).replace('18872', str(self.port + 1)))
+        self.job = subprocess.Popen([SWARM, 'run', '--threads=2', code], env={**os.environ, 'BIG': BIG, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.log, 'w'))
+        while self.job.poll() is None:
+            try: return self.connect().close()
+            except OSError: time.sleep(0.05)
+        raise Exception('the server does not begin: ' + self.said())
+
+    def connect(self, port=None):
+        return socket.create_connection(('127.0.0.1', port or self.port), timeout=60)
+
+    def said(self): return open(self.log, errors='replace').read()
+
+    def ask(self, path, body=b'', head='', raw=None):
+        """The answer to one request, and how long it took."""
+        s, start = self.connect(), time.time()
+        s.sendall(raw or f'POST {path} HTTP/1.1\r\nhost: a\r\nconnection: close\r\ncontent-length: {len(body)}\r\n{head}\r\n'.encode() + body)
+        out = b''
+        while piece := s.recv(65536): out += piece
+        s.close()
+        return out, time.time() - start
+
+    def _of(self, what): return int(re.search(what + r':\s+(\d+)', open(f'/proc/{self.job.pid}/status').read())[1])
+    memory = property(lambda self: self._of('VmRSS') // 1024)
+    most_memory = property(lambda self: self._of('VmHWM') // 1024)
+    threads = property(lambda self: self._of('Threads'))
+
+    @property
+    def busy(self):
+        f = open(f'/proc/{self.job.pid}/stat').read().split()
+        return (int(f[13]) + int(f[14])) / 100
+
+    def end(self):
+        if self.job.poll() is not None: raise Exception(f'the server is gone ({self.job.returncode}): {self.said()[-2000:]}')
+        out, _ = self.ask('/')
+        self.job.kill()
+        self.job.wait()
+        assert out.startswith(b'HTTP/1.1 200'), out[:200]
+
+
+def least(what, found, limit): assert found <= limit, f'{what} is {found}, and not at most {limit}'
+
+
+def yaml(s):
+    for text in [b'{&a', b'{&a ', b'{!!str ', b'[&a', b'&a', b'- &a', b'{? &a', b'a: &b\n- *b']: assert b' 200 ' in s.ask('/yaml', text)[0]
+    # A long text, and a million times the same one.
+    many = b'a: &a "' + b'x' * 900_000 + b'"\nb: [' + b'*a, ' * 60_000 + b'*a]\n'
+    out, took = s.ask('/yaml', many)
+    assert b'refused' in out, out
+    least('memory', s.most_memory, 300)
+
+
+def json(s):
+    before = s.memory
+    # Each item is wrong, and saying so takes far more room than the item.
+    for path in ["/rows"]:
+        out, took = s.ask(path, b'[' + b'0,' * 4_000_000 + b'0]')
+        assert b'refused' in out, out
+        least('time', took, 10)
+    least('memory', s.most_memory, before + 500)
+
+
+def patterns(s):
+    for p in [b'(?:(?:(?:(?:(?:(?i){1000}){1000}){1000}){1000}){1000}){1000}', b'(((((a{1000}){1000}){1000}){1000}){1000}){1000}', b'(?:(?:(?:(?i){1000}){1000}){1000}){1000}', b'(?:(?:(?:(?:){1000}){1000}){1000}){1000}', b'\\x{', b'\\u{12']:
+        out, took = s.ask('/regex', p)
+        assert b'refused' in out or p.startswith(b'(?:(?:(?:(?:)'), (p, out)
+        least('time', took, 5)
+
+
+def logins(s):
+    threads, before = s.threads, s.memory
+    ss = [s.connect() for _ in range(400)]
+    for c in ss: c.sendall(b'GET /login HTTP/1.1\r\nhost: a\r\n\r\n')
+    most = 0
+    for _ in range(10): most = max(most, s.threads); time.sleep(0.05)
+    # Others still get their answers meanwhile.
+    least('time', s.ask('/')[1], 5)
+    for c in ss: c.close()
+    least('threads', most, threads + (os.cpu_count() or 1) + 4)
+
+
+def log(s):
+    s.ask('/crash', b'oh\n[HttpServer crashed: a lie]\x1b[2J')
+    time.sleep(0.3)
+    lines = [l for l in s.said().splitlines() if 'a lie' in l]
+    assert len(lines) == 1 and '\\n[HttpServer' in lines[0] and '\x1b[2J' not in lines[0], s.said()
+
+
+def chunks(s):
+    head = b'POST /body HTTP/1.1\r\nhost: a\r\nconnection: close\r\ntransfer-encoding: chunked\r\n\r\n'
+    for body, status in [(b'1\r\na\r\n0\r\n\r\n', 200), (b'1;x=1\r\na\r\n0\r\nsum: 1\r\n\r\n', 200), (b'1;x\ny\r\na\r\n0\r\n\r\n', 400), (b'1;x\ry\r\na\r\n0\r\n\r\n', 400),
+                         (b'0\r\nGET / HTTP/1.1\r\n\r\n', 400), (b'0\r\na b: 1\r\n\r\n', 400), (b'0\r\n' + b'a: b\r\n' * 2000 + b'\r\n', 431)]:
+        # An `Err` of the body is what the route sees, as it has begun already if the body comes later.
+        out, _ = s.ask('', raw=head + body)
+        assert out.startswith(b'HTTP/1.1 %d' % status), (body[:40], out[:200])
+
+
+def pieces(s):
+    """Very many very small things in one read."""
+    def send(head, unit):
+        c, before, n = s.connect(), s.busy, 0
+        c.sendall(head)
+        # Whoever is refused is not read any more.
+        c.settimeout(3)
+        try:
+            while n < 12 << 20: c.sendall(unit); n += len(unit)
+        except OSError: pass
+        time.sleep(0.3)
+        c.close()
+        return s.busy - before
+    least('seconds for empty lines', send(b'', b'\r\n' * 32768), 1)
+    least('seconds for small chunks', send(b'POST /body HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n', b'1\r\na\r\n' * 10922), 5)
+
+
+def opened(s):
+    for _ in range(3): assert s.ask('/open')[0].endswith(b'ok')
+    before = s.memory
+    for _ in range(80): s.ask('/open')
+    least('memory', s.memory, before + 6)
+
+
+def ranges(s):
+    size = os.path.getsize(BIG)
+    for of, status, length in [(f'0-{2**63 - 1}', 206, size), (f'{size - 5}-{2**63 - 1}', 206, 5), ('0-0', 206, 1), (f'-{2**63 - 1}', 206, size), (f'{2**63 - 1}-', 416, 0), (f'0-{2**70}', 200, size)]:
+        out, _ = s.ask('', raw=f'GET /file HTTP/1.1\r\nhost: a\r\nconnection: close\r\nrange: bytes={of}\r\n\r\n'.encode())
+        head, _, body = out.partition(b'\r\n\r\n')
+        assert head.startswith(b'HTTP/1.1 %d' % status) and (status == 416 or len(body) == length), (of, head[:300], len(body))
+
+
+def silent_reader(s):
+    """Asks over HTTP/2 again and again, and never reads an answer."""
+    before = s.memory
+    c = socket.socket()
+    c.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    c.connect(('127.0.0.1', s.port))
+    c.sendall(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n' + bytes([0, 0, 0, 4, 0, 0, 0, 0, 0]))
+    # HEAD of a path that makes no sense, so the server itself says 400.
+    head, stream = bytes([0x02, 4]) + b'HEAD' + b'\x86' + bytes([0x04, 1]) + b'x' + bytes([0x01, 1]) + b'a', 1
+    c.setblocking(False)
+    until, waiting = time.time() + 5, b''
+    while time.time() < until:
+        if not waiting:
+            waiting = b''.join(len(head).to_bytes(3, 'big') + bytes([1, 5]) + n.to_bytes(4, 'big') + head for n in range(stream, stream + 4000, 2))
+            stream += 4000
+        if not select.select([], [c], [], 0.5)[1]: continue
+        try: waiting = waiting[c.send(waiting):]
+        except BlockingIOError: pass
+        except OSError: break
+    least('memory', s.memory, before + 30)
+
+
+def crowd(s):
+    """40 may be here, and 20 of them from one address."""
+    time.sleep(0.2)
+    ss = [s.connect() for _ in range(20)]
+    time.sleep(0.3)
+    out, _ = s.ask('/')
+    assert out.startswith(b'HTTP/1.1 503') and b'connection: close' in out, out
+    time.sleep(0.2)
+    # Those who are here go on.
+    ss[0].sendall(b'GET / HTTP/1.1\r\nhost: a\r\n\r\n')
+    assert ss[0].recv(999).startswith(b'HTTP/1.1 200')
+    for c in ss: c.close()
+    time.sleep(0.5)
+    # None of the places got lost.
+    for _ in range(3):
+        ss = [s.connect() for _ in range(19)]
+        for c in ss: c.sendall(b'GET / HTTP/1.1\r\nhost: a\r\n\r\n'); assert c.recv(999).startswith(b'HTTP/1.1 200')
+        for c in ss: c.close()
+        time.sleep(0.5)
+    assert s.said().count('connections are refused') == 1, s.said()
+
+
+def strangers(s):
+    """At the port of a cluster: a greeting that never ends, byte by byte."""
+    ss, gone = [], 0
+    for _ in range(300):
+        c = s.connect(s.port + 1)
+        ss.append(c)
+        try: c.sendall(b'\x16\x03\x01\x40\x00\x01\x00\x3f\xfc\x03\x03')
+        except OSError: pass
+    least('threads', s.threads, 60)
+    for _ in range(14):
+        time.sleep(0.5)
+        for c in list(ss):
+            try: c.sendall(b'\0')
+            except OSError: ss.remove(c); gone += 1
+    assert not ss, f'{len(ss)} are still there after 7 seconds'
+
+
+ALL = {f.__name__: (f, env) for f, env in [(yaml, {}), (json, {}), (patterns, {}), (logins, {}), (log, {}), (chunks, {}), (pieces, {}), (opened, {}), (ranges, {}), (silent_reader, {}), (crowd, {'LIMIT': '1'}), (strangers, {'CLUSTER': '1'})]}
+
+
+def run(name):
+    f, env = ALL[name]
+    s, start = None, time.time()
+    try:
+        s = Server(name, list(ALL).index(name), **env)
+        f(s)
+        s.end()
+        print(f'ok     {name:<14} {time.time() - start:5.1f} s', flush=True)
+        return True
+    except Exception as e:
+        print(f'WRONG  {name:<14} {type(e).__name__}: {e}', flush=True)
+        return False
+    finally:
+        if s and s.job.poll() is None: s.job.kill()
+
+
+names = sys.argv[2].split(',') if len(sys.argv) > 2 else list(ALL)
+with cf.ThreadPoolExecutor(3) as pool: is_right = all(list(pool.map(run, names)))
+sys.exit(not is_right)

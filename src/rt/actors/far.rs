@@ -493,6 +493,9 @@ pub fn name() -> Option<&'static str> { HERE.get().map(|h| &*h.name) }
 /// The nodes that this one is connected with, or about to be.
 static MET: Mutex<BTreeMap<u128, bool>> = Mutex::new(BTreeMap::new());
 
+/// So many can greet at the same time from one address. Several nodes may share one, but not very many.
+const MOST_FROM_ONE: usize = 32;
+
 /// An address where there should be a node.
 #[derive(Default)]
 struct Sought {
@@ -524,8 +527,18 @@ pub fn join(name: String, port: i64, secret: String, strict: bool) -> Result<(),
         for socket in door.incoming() {
             let Ok(socket) = socket else { std::thread::sleep(Duration::from_millis(50)); continue };
             // So many strangers at once are none that want to join.
-            static GUESTS: AtomicUsize = AtomicUsize::new(0);
-            if GUESTS.fetch_add(1, Ordering::SeqCst) < 256 { in_thread(move || { let _ = meet(socket, false); GUESTS.fetch_sub(1, Ordering::SeqCst); }) } else { GUESTS.fetch_sub(1, Ordering::SeqCst); }
+            static GUESTS: Mutex<Vec<IpAddr>> = Mutex::new(vec![]);
+            let Ok(from) = socket.peer_addr().map(|a| a.ip().to_canonical()) else { continue };
+            {
+                let mut guests = open(&GUESTS);
+                if guests.len() >= 256 || guests.iter().filter(|g| **g == from).count() >= MOST_FROM_ONE { continue }
+                guests.push(from);
+            }
+            in_thread(move || {
+                let _ = meet(socket, false);
+                let mut guests = open(&GUESTS);
+                if let Some(i) = guests.iter().position(|g| *g == from) { guests.swap_remove(i); }
+            });
         }
     }).map_err(|e| net::reason(&e))?;
     Ok(())

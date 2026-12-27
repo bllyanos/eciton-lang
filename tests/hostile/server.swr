@@ -1,0 +1,57 @@
+import cluster
+import crypto
+import files
+import http
+import json
+import lists
+import regex
+import results
+import strings
+import system
+import yaml
+
+struct Row do
+  name: String
+  age: Int
+end
+
+fn said[A](got: Result[A, String]) Response, do: http.text(if results.is_ok(got) do "read" else "refused" end)
+
+fn text_of(request: Request) String, do: http.body_text(request) |> results.unwrap_or("")
+
+fn route(request: Request) Response
+fn route(Request(path: ["file"], ..) as request), do: http.file(request, system.env("BIG") |> options_or("nothing"))
+fn route(Request(path: ["login"], ..)), do: http.text(crypto.hash_password("a password"))
+fn route(Request(path: ["yaml"], ..) as request), do: said(yaml.parse(text_of(request)))
+fn route(Request(path: ["json"], ..) as request), do: said(json.parse(text_of(request)))
+fn route(Request(path: ["rows"], ..) as request) do
+  got: Result[List[Row], String] = json.read(text_of(request))
+  said(got)
+end
+fn route(Request(path: ["regex"], ..) as request), do: said(regex.check(text_of(request)))
+fn route(Request(path: ["crash"], ..) as request), do: panic(text_of(request))
+fn route(Request(path: ["open"], ..)) do
+  lists.for_each(1..1000, _ -> do
+    _ = files.open("/dev/null", files.Reading)
+  end)
+  http.text("ok")
+end
+fn route(Request(path: ["body"], ..) as request), do: said(http.body(request))
+fn route(_), do: http.text("ok")
+
+fn options_or(o: Option[String], other: String) String do
+  match o do
+    Some(s) -> s
+    None -> other
+  end
+end
+
+fn main() do
+  if system.env("LIMIT") != None do
+    http.limit_connections(40, 20)
+  end
+  if system.env("CLUSTER") != None do
+    cluster.join(cluster.Settings(find: cluster.fixed([]), secret: "a secret of enough length", port: 18872))
+  end
+  http.serve(18871, route)
+end

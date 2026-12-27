@@ -20,6 +20,11 @@ extern fn dial(host: String, port: Int) Result[Int, String]
 extern fn own(handle: Int)
 extern fn await(handle: Int)
 extern fn let_go(handle: Int)
+
+## Sets how many connections may be open that came to the ports of this program: all together, and from one
+## address. Whoever comes when it is full is closed at once. It is the same limit as `http.limit_connections`.
+pub extern fn limit_connections(all: Int, from_one: Int)
+
 extern fn port_of(handle: Int) Int
 extern fn peer(handle: Int) String
 extern fn read(handle: Int, owner: Address) Option[Bytes]

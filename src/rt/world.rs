@@ -3,7 +3,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::os::fd::FromRawFd;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 struct Open {
     path: String,
@@ -16,14 +16,20 @@ struct Open {
 
 type Failing<T> = Result<T, String>;
 
-static FILES: Mutex<Vec<&'static Open>> = Mutex::new(Vec::new());
-
-fn opened(i: i64) -> &'static Open {
-    FILES.lock().unwrap()[i as usize]
+/// The files that are open. A place is used again, so a number also says for the how manieth time it was: somebody
+/// may still be at a file whose actor is gone, and must not get to another one.
+struct Files {
+    all: Vec<(u32, Option<Arc<Open>>)>,
+    free: Vec<u32>,
 }
 
-fn path_of(i: i64) -> &'static str {
-    &opened(i).path
+static FILES: Mutex<Files> = Mutex::new(Files { all: Vec::new(), free: Vec::new() });
+
+fn files() -> MutexGuard<'static, Files> { FILES.lock().unwrap_or_else(|e| e.into_inner()) }
+
+fn opened(i: i64) -> Failing<Arc<Open>> {
+    let found = files().all.get(i as u32 as usize).filter(|f| f.0 == (i >> 32) as u32).and_then(|f| f.1.clone());
+    found.ok_or("this file is already closed".into())
 }
 
 fn reason(path: &str, e: std::io::Error) -> String {
@@ -35,9 +41,15 @@ fn reason(path: &str, e: std::io::Error) -> String {
 fn keep(path: &str, file: File, writes: bool, adds: bool) -> Failing<i64> {
     let kind = file.metadata().map_err(|e| reason(path, e))?;
     if kind.is_dir() { return Err(format!("{path} is a folder")) }
-    let mut files = FILES.lock().unwrap();
-    files.push(Box::leak(Box::new(Open { path: path.into(), file: Mutex::new(Some(BufReader::new(file))), writes, adds, is_special: !kind.is_file() })));
-    Ok(files.len() as i64 - 1)
+    let new = Arc::new(Open { path: path.into(), file: Mutex::new(Some(BufReader::new(file))), writes, adds, is_special: !kind.is_file() });
+    let mut files = files();
+    let at = files.free.pop().unwrap_or_else(|| {
+        files.all.push((0, None));
+        files.all.len() as u32 - 1
+    });
+    let place = &mut files.all[at as usize];
+    place.1 = Some(new);
+    Ok((place.0 as i64) << 32 | at as i64)
 }
 
 /// Opens a file for an actor: to read, to write anew, to add, or to change.
@@ -56,7 +68,7 @@ pub fn attach(path: &str, access: i64) -> Failing<i64> {
 
 /// Whether using it can take a while.
 pub fn is_slow(i: i64) -> bool {
-    opened(i).is_special
+    opened(i).is_ok_and(|f| f.is_special)
 }
 
 /// The next line, if it is a text.
@@ -65,7 +77,7 @@ pub fn next_line(i: i64) -> Failing<Option<String>> {
     if using(i, |r| r.read_until(b'\n', &mut line))? == 0 { return Ok(None) }
     if line.ends_with(b"\n") { line.pop(); }
     if line.ends_with(b"\r") { line.pop(); }
-    String::from_utf8(line).map(Some).map_err(|_| format!("{} is no text in UTF-8", path_of(i)))
+    String::from_utf8(line).map(Some).map_err(|_| format!("{} is no text in UTF-8", opened(i).map_or_else(|_| "this file".into(), |f| f.path.clone())))
 }
 
 pub fn next_bytes(i: i64, most: usize) -> Failing<Option<Vec<u8>>> {
@@ -87,7 +99,7 @@ pub fn next_bytes(i: i64, most: usize) -> Failing<Option<Vec<u8>>> {
 
 /// Writes where it stands, or at the end if it is there to add.
 pub fn put(i: i64, data: &[u8]) -> Failing<()> {
-    let open = opened(i);
+    let open = opened(i)?;
     if !open.writes { return Err(format!("{} can only be read", open.path)) }
     using(i, |r| {
         if open.is_special { return r.get_mut().write_all(data) }
@@ -195,8 +207,9 @@ pub fn read_input() -> Failing<String> {
 }
 
 fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>) -> std::io::Result<T>) -> Failing<T> {
-    let open = opened(i);
-    match &mut *open.file.lock().unwrap() {
+    let open = opened(i)?;
+    let mut file = open.file.lock().unwrap_or_else(|e| e.into_inner());
+    match &mut *file {
         Some(file) => f(file).map_err(|e| reason(&open.path, e)),
         None => Err(format!("{} is already closed", open.path)),
     }
@@ -204,5 +217,12 @@ fn using<T>(i: i64, f: impl FnOnce(&mut BufReader<File>) -> std::io::Result<T>) 
 
 /// Closes what an actor left open.
 pub fn forget(i: i64) {
-    *opened(i).file.lock().unwrap() = None;
+    let Ok(open) = opened(i) else { return };
+    let mut files = files();
+    let place = &mut files.all[i as u32 as usize];
+    (place.0, place.1) = ((place.0 + 1) & 0x7fff_ffff, None);
+    files.free.push(i as u32);
+    drop(files);
+    // Somebody may still be at it, and is the last one then.
+    *open.file.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }

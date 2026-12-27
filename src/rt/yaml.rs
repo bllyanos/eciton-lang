@@ -11,7 +11,7 @@ use std::fmt::Write;
 type Node = Data<'static>;
 type Read<T> = Result<T, Bad>;
 
-/// How many values aliases may add. A few lines could stand for billions otherwise.
+/// How many values aliases may add, where a long text counts as several. A few lines could stand for billions otherwise.
 const MOST_COPIES: usize = 1_000_000;
 
 struct Parser<'a> {
@@ -770,7 +770,8 @@ impl<'a> Parser<'a> {
 
     /// Reads a text without quotes, which can go on in the next lines.
     fn plain(&mut self, indent: isize, in_flow: bool) -> Read<String> {
-        let c = self.rest().chars().next().unwrap();
+        // After an anchor or a tag there may be nothing more.
+        let Some(c) = self.rest().chars().next() else { return self.bad(if in_flow { "a bracket is not closed" } else { "a value is missing" }) };
         let next = self.byte(self.at + 1);
         let is_text = match c {
             '-' | '?' | ':' => !(is_blank(next) || in_flow && self.ends_plain(self.at + 1)),
@@ -925,9 +926,12 @@ fn with_merged(mut all: Vec<(String, Node)>, merged: Vec<(String, Node)>, seen: 
 }
 
 fn size(v: &Node) -> usize {
+    /// So many bytes of a text count as one value.
+    const TEXT: usize = 32;
     1 + match v {
         Data::List(all) => all.iter().map(size).sum(),
-        Data::Map(all) => all.iter().map(|x| size(&x.1)).sum(),
+        Data::Map(all) => all.iter().map(|x| x.0.len() / TEXT + size(&x.1)).sum(),
+        Data::Text(s) => s.len() / TEXT,
         _ => 0,
     }
 }

@@ -33,7 +33,7 @@ pub const OUT: usize = 64 * 1024;
 const MOST_WAITING: usize = 16 << 20;
 /// Whoever makes a body in pieces waits while so much of it is here.
 const PIECES: usize = 64 * 1024;
-/// Of an answer that is not wanted faster, so much has to go out between two looks.
+/// So much of a body has to come between two looks, or of an answer to go out.
 const LEAST: usize = 1024;
 /// So many looks something may stand still.
 const LOOKS: u32 = 2;
@@ -111,6 +111,7 @@ struct Stream {
     body: Vec<u8>,
     length: Option<u64>, // as the headers say
     got: u64,
+    fresh: usize, // since it was looked at with patience
     is_whole: bool,
     room: usize, // so much more may come
     owed: usize, // and so much was used up, but the other side does not know yet
@@ -382,7 +383,10 @@ impl Session {
         }
         s.room -= size;
         s.got += data.len() as u64;
-        s.checks = 0;
+        s.fresh += size;
+        // Byte by byte it would never come to its end.
+        // But who reads one that is small and never ends may want just that.
+        if s.fresh >= LEAST || s.is_given { (s.fresh, s.checks) = (0, 0) }
         let ends = flags & END_STREAM != 0;
         if s.length.is_some_and(|n| s.got > n || ends && s.got < n) {
             self.use_up(size);
@@ -458,6 +462,7 @@ impl Session {
         let is_large = s.length.is_some_and(|n| n > self.small as u64);
         self.streams.insert(stream, s);
         if let Some(Refusal(status, why)) = refusal {
+            if self.resets.ends() { return Err(Fatal(CALM, "too many requests make no sense")) }
             self.streams.get_mut(&stream).unwrap().head = None;
             self.refused.push(status);
             self.answer(stream, status, &[], why.as_bytes());
@@ -668,6 +673,9 @@ impl Session {
     pub fn makers(&self) -> Vec<usize> { self.actors.iter().filter(|a| a.1.1).map(|a| *a.0).collect() }
 
     // ---- what goes out
+
+    /// So much is ready, and waits for its turn.
+    pub fn ready_to_go(&self) -> usize { self.out.len() }
 
     /// What can go out now, but not much more than `OUT`. Every stream gets its turn.
     pub fn take_out(&mut self) -> Vec<u8> {

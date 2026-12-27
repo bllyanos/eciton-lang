@@ -14,6 +14,7 @@ const MOST_HEAD: usize = 64 * 1024;
 const MOST_HEADERS: usize = 100;
 /// A chunk says how long it is, and may say more, which nobody reads.
 const MOST_SIZE_LINE: usize = 1024;
+const MOST_BLANK: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
@@ -57,9 +58,42 @@ pub const TOO_LATE: &str = "this request has its answer, so nobody reads its bod
 /// The number of the method, since when, and the step in a trace.
 pub type Asked = (usize, std::time::Instant, Option<Box<crate::rt::traces::Open>>);
 
+/// What came and was not read yet. Many small things in it cost no more than one large one.
+#[derive(Default)]
+struct Came {
+    data: Vec<u8>,
+    at: usize, // what is before has been read
+}
+
+impl Came {
+    fn add(&mut self, more: &[u8]) {
+        self.data.drain(..std::mem::take(&mut self.at));
+        self.data.extend(more);
+    }
+
+    fn skip(&mut self, n: usize) {
+        self.at += n;
+        if self.at == self.data.len() { self.data.clear(); self.at = 0; }
+    }
+
+    fn take(&mut self, n: usize) -> Vec<u8> {
+        if self.at == 0 && n == self.data.len() { return std::mem::take(&mut self.data) }
+        let out = self[..n].to_vec();
+        self.skip(n);
+        out
+    }
+}
+
+impl std::ops::Deref for Came {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] { &self.data[self.at..] }
+}
+
 /// What one connection sent so far, and what has to be known for the answer.
 pub struct Reader {
-    came: Vec<u8>,
+    came: Came,
+    blank: usize, // empty lines before a request
+    trailers: usize,
     seen: usize, // where the search for the end of a line or head goes on
     stage: Stage,
     head: Option<Request>,
@@ -190,14 +224,14 @@ impl Reader {
     /// Bodies with more than so many bytes are given in pieces.
     pub fn new(small: usize) -> Self {
         Reader {
-            came: vec![], seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, has_chunks: false, key: None,
+            came: Came::default(), blank: 0, trailers: 0, seen: 0, stage: Stage::Head, head: None, body: vec![], small, is_pulled: false, count: 0, greets: false, is_head: false, stays: true, is_old: false, has_chunks: false, key: None,
             has_news: true, checks: 0, is_other: false, is_over: false, is_last: false, peer: String::new(), asked: None,
         }
     }
 
     pub fn add(&mut self, data: &[u8]) {
         self.has_news = true;
-        if !self.is_over { self.came.extend(data) }
+        if !self.is_over { self.came.add(data) }
     }
 
     /// The next request, if all of it is there.
@@ -214,8 +248,10 @@ impl Reader {
                 Stage::Head => {
                     // Some send an empty line after a body.
                     while self.came.starts_with(b"\r\n") {
-                        self.came.drain(..2);
+                        self.came.skip(2);
                         self.seen = 0;
+                        self.blank += 1;
+                        if self.blank > MOST_BLANK { return bad("there is nothing but empty lines") }
                     }
                     let end = find(&self.came, b"\r\n\r\n", self.seen);
                     if end.unwrap_or(self.came.len()) > MOST_HEAD {
@@ -231,14 +267,14 @@ impl Reader {
                         self.is_other = true;
                         return Ok(None);
                     }
-                    let head: Vec<u8> = self.came.drain(..end + 4).collect();
-                    self.seen = 0;
+                    let head = self.came.take(end + 4);
+                    (self.seen, self.blank, self.trailers) = (0, 0, 0);
                     self.begin(&head[..end])?;
                 }
                 Stage::Body(n) => {
                     if n > self.small { return Ok(self.give_early()) }
                     if self.came.len() < n { return Ok(None) }
-                    self.body = self.came.drain(..n).collect();
+                    self.body = self.came.take(n);
                     return self.done();
                 }
                 Stage::Size => {
@@ -254,13 +290,17 @@ impl Reader {
                     if self.came.len() < n + 2 { return Ok(None) }
                     if &self.came[n..n + 2] != b"\r\n" { return bad("a chunk is longer than it says") }
                     self.body.extend(&self.came[..n]);
-                    self.came.drain(..n + 2);
+                    self.came.skip(n + 2);
                     self.stage = Stage::Size;
                 }
                 Stage::Trailer => match self.line()? {
                     None => return Ok(None),
                     Some(line) if line.is_empty() => return self.done(),
-                    Some(_) => {}
+                    Some(line) => {
+                        self.trailers += 1;
+                        if self.trailers > MOST_HEADERS { return Err(Refusal(431, "there are too many headers")) }
+                        if !line.split_once(':').is_some_and(|(name, _)| is_token(name)) { return bad("a header after the body makes no sense") }
+                    }
                 },
             }
         }
@@ -288,7 +328,7 @@ impl Reader {
         let n = self.came.len().min(*left);
         if n == 0 { return Ok(Pulled::Later) }
         *left -= n;
-        let piece = self.came.drain(..n).collect();
+        let piece = self.came.take(n);
         if let Stage::Body(0) = self.stage { self.done()?; }
         Ok(Pulled::Some(piece))
     }
@@ -301,8 +341,10 @@ impl Reader {
             return Ok(None);
         };
         self.seen = 0;
-        let line = self.came.drain(..end + 2).take(end).collect();
-        String::from_utf8(line).map(Some).or_else(|_| bad("a line between the chunks is no text"))
+        let line = std::str::from_utf8(&self.came[..end]).ok().filter(|l| is_plain(l)).map(String::from);
+        self.came.skip(end + 2);
+        // Others might see the end of a line in what this one takes for a part of it.
+        line.map(Some).ok_or(Refusal(400, "a line between the chunks has a character that cannot be there"))
     }
 
     fn done(&mut self) -> Res<Option<Request>> {
@@ -489,12 +531,12 @@ impl Reader {
             if !is_own(name) && !is_said { out += &format!("{name}: {value}\r\n") }
         }
         out += "\r\n";
-        Some((out.into_bytes(), std::mem::take(&mut self.came)))
+        Some((out.into_bytes(), self.take_rest()))
     }
 
     /// What came, for whoever goes on with it.
     pub fn take_rest(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.came)
+        self.came.take(self.came.len())
     }
 
     /// Whether nothing of a request is here.

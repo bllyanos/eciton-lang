@@ -7,7 +7,6 @@ use argon2::{Algorithm, Argon2, Block, Params, Version};
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use ring::{digest, hmac, pbkdf2};
 use std::num::NonZeroU32;
-use std::sync::{Condvar, Mutex};
 
 /// How Argon2id works on a password: with so many KiB of memory, so many times, in so many lanes.
 /// It is what OWASP asks for. A hash says its own numbers, so these can grow.
@@ -57,27 +56,6 @@ pub fn derived(password: &str, salt: &[u8], rounds: NonZeroU32) -> [u8; 32] {
     out
 }
 
-/// Lets only as many hashes of passwords go on at the same time as there are cores. More would not be
-/// faster, and each holds its memory.
-struct Turn;
-
-static HASHING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
-
-impl Turn {
-    fn take() -> Turn {
-        let most = std::thread::available_parallelism().map_or(1, |n| n.get());
-        *HASHING.1.wait_while(HASHING.0.lock().unwrap(), |n| *n >= most).unwrap() += 1;
-        Turn
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        *HASHING.0.lock().unwrap() -= 1;
-        HASHING.1.notify_one();
-    }
-}
-
 /// Memory for one hash, right from the system and right back to it. `malloc` would keep some of it for
 /// each thread, which is hundreds of MB after many hashes.
 struct Room(*mut libc::c_void, usize);
@@ -106,7 +84,6 @@ impl Drop for Room {
 pub fn argon2id(password: &str, salt: &[u8], (memory, rounds, lanes): (u32, u32, u32), size: usize) -> Option<Vec<u8>> {
     if memory > MOST_MEMORY || memory as u64 * rounds as u64 > MOST_WORK { return None }
     let params = Params::new(memory, rounds, lanes, Some(size)).ok()?;
-    let _turn = Turn::take();
     let mut room = Room::new(params.block_count());
     let mut out = vec![0; size];
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password_into_with_memory(password.as_bytes(), salt, &mut out, room.blocks()).ok()?;

@@ -111,6 +111,7 @@ the same. Without TLS it is for whoever knows that it is there, like a proxy, or
   pieces work too. A WebSocket needs HTTP/1.1, and browsers know that.
 - When the program has to end, the other side is told to ask somebody else, and what it has begun is
   answered.
+- **A connection counts once**, however many requests it has. [Limits](production.md#connections) are about those.
 - **Nobody can wear it down for free.** Whoever begins requests only to give them up, sends frames that bring
   nothing, or headers that never end, is cut off. An answer that nobody takes for a minute is given up, and
   while 16 MB of answers wait, no other request of that connection begins.

@@ -6,10 +6,13 @@ pub mod bytes;
 pub mod c;
 mod data;
 mod database;
+#[cfg(feature = "fuzz")]
+pub mod fuzz;
 pub mod decimal;
 mod dial;
 pub mod heap;
 mod client;
+mod guests;
 mod gzip;
 pub mod crypto;
 mod http;

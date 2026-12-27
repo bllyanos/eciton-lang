@@ -43,6 +43,14 @@ fn poll() -> (RawFd, RawFd) {
     })
 }
 
+/// So many files the program can have open.
+pub fn most_files() -> usize {
+    poll(); // this made it as large as it can be
+    let mut limit = libc::rlimit { rlim_cur: 1024, rlim_max: 1024 };
+    unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) };
+    limit.rlim_cur.min(1 << 30) as usize
+}
+
 const BELL: u64 = u64::MAX;
 
 /// Something happened to a connection.

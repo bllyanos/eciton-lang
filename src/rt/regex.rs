@@ -275,8 +275,8 @@ impl Parser {
             'x' | 'u' => {
                 let digits: String = if self.take('{') {
                     let digits = self.all[self.at..].iter().take_while(|c| **c != '}').collect::<String>();
-                    self.at += digits.chars().count() + 1;
-                    digits
+                    self.at += digits.chars().count();
+                    if self.take('}') { digits } else { String::new() }
                 } else {
                     let n = if c == 'x' { 2 } else { 4 };
                     let digits = self.all[self.at..].iter().take(n).collect::<String>();
@@ -321,11 +321,16 @@ impl Parser {
     }
 }
 
-struct Maker { steps: Vec<Step> }
+struct Maker {
+    steps: Vec<Step>,
+    /// Also those parts that make no step, as they can be repeated too.
+    parts: usize,
+}
 
 impl Maker {
     fn add(&mut self, node: &Node) -> Result<(), String> {
-        if self.steps.len() > MOST_STEPS { return Err("this pattern is too large".into()) }
+        self.parts += 1;
+        if self.steps.len() > MOST_STEPS || self.parts > 10 * MOST_STEPS { return Err("this pattern is too large".into()) }
         match node {
             Node::Empty => {}
             Node::One(c, folds) => self.steps.push(if *folds { Step::Folded(fold(*c)) } else { Step::One(*c) }),
@@ -412,7 +417,7 @@ impl Regex {
         let mut p = Parser { all: pattern.chars().collect(), at: 0, groups: vec![None], folds: false, lines: false, dots: false };
         let node = p.either(0)?;
         if p.at < p.all.len() { return p.fail(p.at, "this `)` closes nothing. The character itself is `\\)`") }
-        let mut maker = Maker { steps: vec![] };
+        let mut maker = Maker { steps: vec![], parts: 0 };
         maker.add(&node).map_err(|why| (1, why))?;
         maker.steps.push(Step::Done);
         let mut start = String::new();

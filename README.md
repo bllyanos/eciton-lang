@@ -57,4 +57,5 @@ the tests, so it stays right.
 ## What is missing
 
 [How it runs](docs/reference/runtime.md) tells about memory and threads, and
-[Running it for real](docs/guide/production.md) what to know before others depend on it.
+[Running it for real](docs/guide/production.md) what to know before others depend on it. [When something goes
+wrong](docs/guide/trouble.md) is about copies of the data, the way back and alarms.

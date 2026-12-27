@@ -15,7 +15,7 @@ use rustls::{CertificateError, ClientConfig, ClientConnection, Connection, Digit
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Whoever may try as often as they like should still not find it.
 pub const SHORTEST: usize = 16;
@@ -107,6 +107,32 @@ impl Key {
 pub struct Meeting {
     pub tls: Connection,
     pub socket: TcpStream,
+    until: Instant,
+}
+
+/// A connection until some moment. A limit for each piece alone would let somebody go on for ever, byte by byte.
+struct Timed<'a>(&'a TcpStream, Instant);
+
+impl Timed<'_> {
+    fn left(&self) -> std::io::Result<Option<Duration>> {
+        let left = self.1.saturating_duration_since(Instant::now());
+        if left.is_zero() { Err(std::io::ErrorKind::TimedOut.into()) } else { Ok(Some(left)) }
+    }
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        self.0.set_read_timeout(self.left()?)?;
+        self.0.read(to)
+    }
+}
+
+impl Write for Timed<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.set_write_timeout(self.left()?)?;
+        self.0.write(data)
+    }
+    fn flush(&mut self) -> std::io::Result<()> { self.0.flush() }
 }
 
 impl Meeting {
@@ -114,13 +140,11 @@ impl Meeting {
     pub fn new(socket: TcpStream, key: &Key, calls: bool) -> Result<Meeting, Problem> {
         let other = |e: std::io::Error| Problem::Other(net::reason(&e));
         socket.set_nodelay(true).map_err(other)?;
-        socket.set_read_timeout(Some(GREETING)).map_err(other)?;
-        socket.set_write_timeout(Some(GREETING)).map_err(other)?;
         let general = |e: Error| Problem::Other(e.to_string());
         let mut tls = if calls { ClientConnection::new(key.client.clone(), ServerName::try_from("swarm").unwrap()).map_err(general)?.into() } else { Connection::from(ServerConnection::new(key.server.clone()).map_err(general)?) };
         // Whoever writes decides how much waits.
         tls.set_buffer_limit(None);
-        Ok(Meeting { tls, socket })
+        Ok(Meeting { tls, socket, until: Instant::now() + GREETING })
     }
 
     fn problem(e: std::io::Error) -> Problem {
@@ -135,10 +159,11 @@ impl Meeting {
     }
 
     pub fn say(&mut self, data: &[u8]) -> Result<(), Problem> {
+        let mut line = Timed(&self.socket, self.until);
         let mut write = || {
             self.tls.writer().write_all(&(data.len() as u32).to_le_bytes())?;
             self.tls.writer().write_all(data)?;
-            while self.tls.is_handshaking() || self.tls.wants_write() { self.tls.complete_io(&mut self.socket)?; }
+            while self.tls.is_handshaking() || self.tls.wants_write() { self.tls.complete_io(&mut line)?; }
             Ok(())
         };
         write().map_err(Self::problem)
@@ -159,7 +184,7 @@ impl Meeting {
             match self.tls.reader().read(data) {
                 Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
                 Ok(n) => data = &mut data[n..],
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => if self.tls.complete_io(&mut self.socket)? == (0, 0) { return Err(std::io::ErrorKind::UnexpectedEof.into()) },
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => if self.tls.complete_io(&mut Timed(&self.socket, self.until))? == (0, 0) { return Err(std::io::ErrorKind::UnexpectedEof.into()) },
                 Err(e) => return Err(e),
             }
         }

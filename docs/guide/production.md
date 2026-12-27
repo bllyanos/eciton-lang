@@ -120,6 +120,27 @@ fn route(_), do: http.status(404)
 - A single function of the library is not stopped halfway, so it can go beyond for a moment.
 - Messages that wait and what a `Table` holds do not count.
 
+### Connections
+
+Connections that come in have two limits: how many there are at all, and how many from one address.
+
+```swarm
+#| fn main() do
+http.limit_connections(10_000, 200)
+#| end
+```
+
+- **Whoever comes when it is full** hears 503, or is closed at once over TLS and at a `Listener`. Those who are
+  there already notice nothing, and the log says once a minute that connections are refused.
+- **Without a word** there can be as many as the system allows for files and memory, up to about 130,000 for each
+  GB. One address gets a quarter of them. Addresses in private networks have no limit of their own then, as a proxy
+  often has one of these.
+- **Behind a proxy** all connections come from its address, so set both numbers to the same, and let the proxy count.
+- An IPv6 address counts by its first half, as one place has all of the second.
+- systemd allows 524,288 files, and Docker mostly more. `LimitNOFILE=` and `--ulimit nofile=` change that.
+- It counts for all ports of the program together. `tcp.limit_connections` is the same one.
+- `swarm.connections.refused` counts them.
+
 ## Logs
 
 What a program says about its work goes to the error output, with the time and the module:

@@ -73,9 +73,11 @@ def main():
             of('documentation', swarm, 'docs', '--check', '.'),
             *[of(f'memory that stays, {i} of 4', sys.executable, 'tests/leaks/run.py', swarm, f'{i}/4') for i in range(1, 5)],
             of('memory that stays, with TLS', sys.executable, 'tests/leaks/run.py', swarm, 'ws_bye,ws_cut,stream_cut,events_cut,big_cut,body_cut,bad_request,hello', TLS='1'),
+            of('what others would do to it', sys.executable, 'tests/hostile/run.py', swarm),
             of('style', swarm, 'format', '--check', 'src', 'examples', 'programs'),
             *[of(f'example {e}', swarm, 'test', f'examples/{e}') for e in examples],
         )
+        if not a.quick: step('broken input', sys.executable, 'tests/fuzz.py', '--jobs', '4', '12', CARGO_TARGET_DIR=os.path.join(OUT, 'fuzz'))
         # Alone, as it is about time.
         if not a.quick: step('stress', sys.executable, 'tests/stress.py', os.path.join(OUT, 'scatter', 'release', 'swarm'), str(a.stress))
         if not a.quick: step('stress of a cluster', sys.executable, 'tests/cluster_stress.py', os.path.join(OUT, 'scatter', 'release', 'swarm'), str(a.stress / 2))

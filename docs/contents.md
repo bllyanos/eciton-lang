@@ -37,6 +37,7 @@
 
 - [Running it for real](guide/production.md)
 - [Several machines](guide/cluster.md)
+- [When something goes wrong](guide/trouble.md)
 
 ## Reference
 

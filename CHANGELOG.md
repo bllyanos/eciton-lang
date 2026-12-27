@@ -9,15 +9,32 @@ to do about it stands under **Changed**.
 
 - **Topics**: `topics.watch(ORDERS, order -> page |> cast Changed(order))` listens, and `topics.publish(ORDERS, order)` tells everybody who does. `ORDERS: Topic[Order]` has one type, whoever ends is forgotten, and a slow listener holds back nobody. `topics.across_nodes` reaches the listeners of all nodes of a cluster. The [guide](docs/guide/tasks.md) has more.
 - Metrics about topics: `swarm.topics.listeners`, `.published` and `.lost`.
+- `http.limit_connections(all, from_one)` and `tcp.limit_connections` say how many connections may be open: at all, and from one address. Without them there are limits too, by files and memory. Whoever comes when it is full hears 503. `swarm.connections.refused` counts them, and the log says so once a minute.
+- [When something goes wrong](docs/guide/trouble.md) in the guide: copies of the data and how they come back, the way back to the version before, rules for alarms, and what belongs to a program that is open to everybody.
 
 ### Changed
 
 - Nodes of this version and of 0.4 do not make one cluster, and say so in the log.
+- `\x{` and `\u{` without a `}` in a regular expression are mistakes. The end of the pattern counted as one before.
 
 ### Fixed
 
 - **Memory that stayed behind** when a connection ended in the middle of something: two pieces of every `http.stream` that the other side broke off, 32 bytes of each WebSocket that said goodbye, and about 100 of each connection to an HTTPS port that does not speak TLS. Also a message whose sender was stopped while it waited for room. And an actor that lives long and opens many connections with `http.connect` kept a note about each of those that were over.
 - When `main` ended while its tasks still ran on other threads, one of them could be taken apart in the middle of its work, and the program ended with a panic of the runtime. Now they stop first.
+- **What somebody could do to a server from outside**, found by going through everything that reads what others send:
+  - `{&a` as YAML ended the whole program. A mistake of swarm itself with such data now ends one actor.
+  - Many log-ins at once started a thread for each, until the system had none left. Now there are as many hashes at the same time as cores, and the others wait.
+  - Somebody who asked over HTTP/2 and never read an answer could fill the memory.
+  - Keys of JSON that were made for it kept a core busy for seconds or minutes.
+  - YAML with aliases of a long text, and JSON with millions of wrong items, needed gigabytes. `validations.read` tells the first 100 mistakes now.
+  - 256 strangers who never finished their greeting kept nodes out of a cluster. All of it has 5 seconds now, and one address gets 32 at a time.
+  - `(?:(?i){1000}){1000}` and more of that in a regular expression never came to an end, in `regex.check` too.
+  - The message of a crash could look like other lines of the log.
+  - In a body in chunks, a line could have an end that others see and swarm did not. That is a 400 now, and so are headers after the body that are none.
+  - Many empty lines and very small chunks in one packet took far more time than others.
+  - `range: bytes=0-9223372036854775807` was a 500.
+- Every file that a program opened as an actor left about 200 bytes behind.
+- A `location` of 200 KB from another server kept a thread busy.
 
 ## 0.4.0 - 2026-12-26
 

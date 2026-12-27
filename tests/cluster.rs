@@ -446,6 +446,15 @@ fn is_observed_by_another_program() {
     // Each way has a line, also that to the observer.
     eye.hears("report of a: 40 rooms, 1 messages, 2 ways, true");
     eye.hears("report of b: 1 rooms, 0 messages, 2 ways, true");
+    a.asks("echo x");
+    for _ in 0..2 {
+        b.waits_for("at_echo x", "= a");
+        assert!(b.asks("crash x").contains("on purpose"));
+        a.waits_for("at_echo x", "= nowhere");
+        a.asks("echo x");
+    }
+    let line = eye.hears("Echo of a crashed 2 times at ");
+    assert!(line.contains("node.swr:") && line.ends_with(": on purpose"), "{line}");
     // It may come and go.
     drop(eye);
     a.hears("a node is gone node=eye");

@@ -25,6 +25,9 @@ fn main() do
 end
 
 fn show(report: Report) do
+  for crash in report.crashes do
+    io.print("#{crash.name} of #{report.node.name} crashed #{crash.count} times at #{crash.place}: #{crash.reason}")
+  end
   for kind in report.kinds do
     if kind.name == "Room" do
       io.print("report of #{report.node.name}: #{kind.alive} rooms, #{kind.handled} messages, #{lists.length(report.nodes)} ways, #{report.uptime > 0 and report.memory > 0 and report.pid > 0}")

@@ -468,6 +468,7 @@ pub struct Report do
   errors: Int
   kinds: List[Kind]
   nodes: List[Way]
+  crashes: List[Crash]
 end
 ```
 
@@ -483,6 +484,22 @@ last ones took longer than all of them.
 - `errors`: How many requests ended with a status of 500 or more.
 - `kinds`: Actors by what they are.
 - `nodes`: The way to each other node.
+- `crashes`: Why actors crashed, for the last 100 places where that happened.
+
+```swr
+pub struct Crash do
+  name: String
+  place: String
+  reason: String
+  count: Int
+  last: Int
+end
+```
+
+All crashes of the same kind of actor at the same place in the program, in a `Report`.
+- `place`: Where in the source it was, like `src/shop.swr:45`. Empty if nobody knows.
+- `reason`: What the last one said. A reason can hold what somebody sent, and only its beginning is here.
+- `last`: When the last one was, in milliseconds since 1970.
 
 ```swr
 pub struct Kind do

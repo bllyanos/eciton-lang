@@ -127,6 +127,7 @@ It uses all cores.
 - [x] Limits for connections, at all and from one address
 - [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
 - [x] `observer` and `cluster.watch_reports`: the numbers of `swarm top` for other nodes, over a topic of all nodes (`Reporter` in `src/library/cluster.swr`, `report` in `src/rt/metrics.rs`)
+- [x] Why actors crashed, by place (`note_crash` in `src/rt/metrics.rs`), for reports and `swarm top --json`
 
 ## Next
 

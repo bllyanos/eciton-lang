@@ -694,6 +694,11 @@ pub struct Sort {
     pub largest: u64,
 }
 
+/// The name of a sort, as `look` gives it.
+pub fn name_of_sort(sort: usize) -> &'static str {
+    OTHERS.get(sort).copied().unwrap_or_else(|| program().specs.get(sort - OTHERS.len()).map_or("an actor", |s| &*s.name))
+}
+
 pub struct Look {
     pub kinds: Vec<Sort>,
     pub threads: usize,
@@ -3934,7 +3939,10 @@ fn work(number: usize) {
                 let mine = unsafe { &mut *mine };
                 mine.is_done = true;
                 let trace = stop_following(&mut mine.trace, failed.then_some(&reason));
-                if failed { tally(d, sort_of(mine.job), |t| &t.crashed, 1) }
+                if failed {
+                    tally(d, sort_of(mine.job), |t| &t.crashed, 1);
+                    metrics::note_crash(sort_of(mine.job), &reason, &place);
+                }
                 let lines = mine.connections.take();
                 if !lines.is_empty() { shared(|| lines.iter().for_each(|fd| seen().connections.remove(*fd))) }
                 lines.into_iter().for_each(net::close);

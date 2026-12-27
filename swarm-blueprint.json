@@ -1776,6 +1776,10 @@
         {
           "text": "fn serve(port: Int, route: fn(Request) Response, certificate: Certificate)",
           "about": "The same over TLS, for addresses with `https://` and `wss://`:\n\n```swarm\nfolder = \"/etc/letsencrypt/live/example.com\"\nhttp.serve(443, route, http.Certificate(chain: folder + \"/fullchain.pem\", key: folder + \"/privkey.pem\"))\n```"
+        },
+        {
+          "text": "fn limit_connections(all: Int, from_one: Int)",
+          "about": "Sets how many connections may be open that came to the ports of this program: all together, and from one\naddress. Whoever comes when it is full hears 503, or nothing over TLS. Without this it is what the system\nallows for files and memory, and a quarter of that for one address that is not in a private network.\n\nBehind a proxy all connections come from its address, so there the second limit has to be as large as the first."
         }
       ]
     },
@@ -2993,6 +2997,10 @@
         }
       ],
       "rows": [
+        {
+          "text": "fn limit_connections(all: Int, from_one: Int)",
+          "about": "Sets how many connections may be open that came to the ports of this program: all together, and from one\naddress. Whoever comes when it is full is closed at once. It is the same limit as `http.limit_connections`."
+        },
         {
           "text": "fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String]",
           "about": "Connects to a port of another machine, or of this one. When this is done, the server\nthat `start` gives is there. After 10 seconds without a connection it is an `Err`."

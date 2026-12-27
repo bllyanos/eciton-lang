@@ -852,6 +852,7 @@ by itself. The reason is "normal" if nothing went wrong.
 | `fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]` | The same with headers or another `timeout`, which is for the time until it is connected. Nothing else in the request counts: `http.Outgoing(url:, headers: [("authorization", token)])`. |
 | `fn serve(port: Int, route: fn(Request) Response)` | Answers requests at a port, for as long as the program runs. |
 | `fn serve(port: Int, route: fn(Request) Response, certificate: Certificate)` | The same over TLS, for addresses with `https://` and `wss://`: |
+| `fn limit_connections(all: Int, from_one: Int)` | Sets how many connections may be open that came to the ports of this program: all together, and from one address. Whoever comes when it is full hears 503, or nothing over TLS. Without this it is what the system allows for files and memory, and a quarter of that for one address that is not in a private network. Behind a proxy all connections come from its address, so there the second limit has to be as large as the first. |
 
 ### io
 
@@ -1910,6 +1911,7 @@ can be used again after a while.
 
 | Function | What it does |
 | --- | --- |
+| `fn limit_connections(all: Int, from_one: Int)` | Sets how many connections may be open that came to the ports of this program: all together, and from one address. Whoever comes when it is full is closed at once. It is the same limit as `http.limit_connections`. |
 | `fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String]` | Connects to a port of another machine, or of this one. When this is done, the server that `start` gives is there. After 10 seconds without a connection it is an `Err`. |
 | `fn open(host: String, port: Int) Result[Address[OpenConnection], String]` | Connects to a port of another machine, or of this one, to read by asking. After 10 seconds without a connection it is an `Err`. |
 

@@ -315,6 +315,7 @@ struct Mine {
     databases: Rare<Vec<i64>>,
     connections: Rare<Vec<RawFd>>,
     exchanges: Rare<Vec<(i64, Exchange)>>, // with other servers, that go on
+    held: Rare<Vec<Box<dyn Any + Send>>>, // see `hold`
     receipt: bool, // for the next message it sends
     listens: bool, // to a topic
     serving: Option<(usize, u64)>,
@@ -1096,6 +1097,26 @@ pub fn ctx() -> &'static mut Ctx {
 
 // ---- what a running actor does
 
+/// Keeps something while the running actor waits or may end. Nobody clears a stack that is thrown away, so what
+/// only stood there would never be freed. `let_loose` gives it back, and the last one comes first.
+fn hold<T: Any + Send>(it: T) -> &'static mut T {
+    let mut it = Box::new(it);
+    let at: *mut T = &mut *it;
+    me().held.push(it);
+    unsafe { &mut *at }
+}
+
+fn let_loose<T: Any>() -> T {
+    *me().held.pop().unwrap().downcast().unwrap()
+}
+
+/// Does something with data that may take until the other side has read it.
+fn holding<T>(data: Vec<u8>, f: impl FnOnce(&[u8]) -> T) -> T {
+    let out = f(hold(data));
+    let_loose::<Vec<u8>>();
+    out
+}
+
 fn pause(why: Pause) {
     let mine = me();
     // Whoever waits may do so for long.
@@ -1455,7 +1476,9 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
             Some(Delivered::Yes)
         });
         if let Some(sent) = sent { return sent }
+        hold(message);
         pause(Pause::Wait);
+        message = let_loose();
         waited = true;
     }
 }
@@ -1752,9 +1775,9 @@ impl Asking {
 }
 
 fn asking<T>(mut asked: client::Asked, status: impl Fn(&T) -> i64, f: impl FnOnce(client::Asked) -> Result<T, String>) -> Result<T, String> {
-    let asking = Asking::begin(&mut asked);
+    hold(Asking::begin(&mut asked));
     let answer = f(asked);
-    asking.end(answer.as_ref().map(status).map_err(String::as_str));
+    let_loose::<Asking>().end(answer.as_ref().map(status).map_err(String::as_str));
     answer
 }
 
@@ -2197,8 +2220,10 @@ pub fn close_answer(number: i64) {
 
 /// Begins a request whose body comes in pieces. It is over when the running actor ends.
 pub fn begin_request(mut asked: client::Asked) -> Result<i64, String> {
-    let asking = Asking::begin(&mut asked);
-    match elsewhere(PAGE_ELSEWHERE, move || client::Going::begin(asked)) {
+    hold(Asking::begin(&mut asked));
+    let going = elsewhere(PAGE_ELSEWHERE, move || client::Going::begin(asked));
+    let asking: Asking = let_loose();
+    match going {
         Ok(going) => {
             let number = next_exchange();
             open(&SENDING).insert(number, Some(Box::new(Sending { going, asking, maker: None })));
@@ -2262,7 +2287,10 @@ pub fn end_request(number: i64, why: &str, is_whole: bool) -> Result<Option<(i64
             asking.end(Err(why));
             return (None, Err(why.to_string()));
         }
-        match elsewhere(PAGE_ELSEWHERE, move || going.finish(is_whole)) {
+        hold(asking);
+        let next = elsewhere(PAGE_ELSEWHERE, move || going.finish(is_whole));
+        let asking: Asking = let_loose();
+        match next {
             Ok(client::Next::Again(going)) => (Some(Box::new(Sending { going: *going, asking, maker: None })), Ok(None)),
             Ok(client::Next::Answer(answer)) => {
                 asking.end(Ok(answer.0.status));
@@ -2571,7 +2599,7 @@ fn write_sealed(fd: RawFd) -> std::io::Result<()> {
     with_tls(fd, |s| while s.tls.wants_write() && s.tls.write_tls(&mut out).is_ok() {});
     if out.is_empty() { return Ok(()) }
     let c = shared(|| line(fd));
-    if unsafe { (*c).many.is_none() } { return write_plain(fd, &out) }
+    if unsafe { (*c).many.is_none() } { return holding(out, |out| write_plain(fd, out)) }
     unsafe { (*c).unsent.extend(out) }
     Ok(())
 }
@@ -2586,14 +2614,17 @@ pub fn read(fd: RawFd, owner: i64) -> Option<Vec<u8>> {
             Ok(net::Read::Some(data)) if data.is_empty() => {}
             Ok(net::Read::Some(data)) => return Some(data),
             Ok(net::Read::End) => leave(owner, "normal".into()),
-            Err(e) => leave(owner, net::reason(&e)),
+            Err(e) => leave(owner, why(e)),
         }
     }
 }
 
+/// Why something did not work. Whoever ends right after must not have the mistake any more.
+fn why(e: std::io::Error) -> String { net::reason(&e) }
+
 /// Waits until all of it is on its way.
 pub fn write(fd: RawFd, data: &[u8], owner: i64) {
-    if let Err(e) = write_all(fd, data) { leave(owner, net::reason(&e)) }
+    if let Err(e) = write_all(fd, data) { leave(owner, why(e)) }
 }
 
 fn write_all(fd: RawFd, mut data: &[u8]) -> std::io::Result<()> {
@@ -2716,7 +2747,7 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
             Err(http::Refusal(status, why)) => if !write_response(fd, status, &[], why.as_bytes()) { hang_up() },
         }
         if with_http(fd, |r| r.take_greeting()) && write_all(fd, b"HTTP/1.1 100 Continue\r\n\r\n").is_err() { hang_up() }
-        match read_piece(fd) {
+        match read_piece(fd).map_err(|e| e.kind()) {
             Ok(net::Read::Later) => return None,
             // Something about the secrets, or a part of what cannot be read yet.
             Ok(net::Read::Some(data)) if data.is_empty() => {}
@@ -2727,10 +2758,10 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
                     r.add(&data);
                 })
             }
-            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+            Err(std::io::ErrorKind::Unsupported) => {
                 is_last(fd);
                 let answer = with_http(fd, |r| r.answer(400, &[], b"this port speaks TLS, so the address begins with https://"));
-                let _ = write_plain(fd, &answer);
+                let _ = holding(answer, |answer| write_plain(fd, answer));
                 hang_up();
             }
             Ok(net::Read::End) | Err(_) => hang_up(),
@@ -2811,9 +2842,9 @@ fn answered(asked: Option<http::Asked>, status: u16) {
 
 /// False if the other side is gone.
 pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[u8]) -> bool {
-    let (bytes, is_over, asked) = with_http(fd, |r| (r.answer(status, headers, body), r.is_over, r.asked.take()));
-    let is_there = write_all(fd, &bytes).is_ok();
-    answered(asked, status);
+    let (bytes, is_over) = with_http(fd, |r| (r.answer(status, headers, body), r.is_over));
+    let is_there = holding(bytes, |bytes| write_all(fd, bytes)).is_ok();
+    answered(with_http(fd, |r| r.asked.take()), status);
     if !is_there { return false }
     // Closed at once, the answer could be lost with what was not read yet. So the other
     // side hears the end, and closes.
@@ -2826,7 +2857,7 @@ pub fn write_response(fd: RawFd, status: u16, headers: &[(&str, &str)], body: &[
 pub fn begin_pieces(fd: RawFd, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> bool {
     let (head, has_body) = with_http(fd, |r| r.begin_pieces(status, headers, size));
     answered(with_http(fd, |r| r.asked.take()), status);
-    if write_all(fd, &head).is_err() { hang_up() }
+    if holding(head, |head| write_all(fd, head)).is_err() { hang_up() }
     if has_body { hand_on(fd) } else if with_http(fd, |r| r.is_over) { say_end(fd) }
     has_body
 }
@@ -2839,7 +2870,7 @@ fn hand_on(fd: RawFd) {
 /// Sends a piece. If the other side is gone, so is `maker`, who makes them.
 pub fn write_piece(fd: RawFd, data: &[u8], maker: i64) {
     let piece = with_http(fd, |r| r.piece(data));
-    if write_all(fd, &piece).is_err() { abandon(maker) }
+    if holding(piece, |piece| write_all(fd, piece)).is_err() { abandon(maker) }
 }
 
 pub fn end_pieces(fd: RawFd, maker: i64) {
@@ -2854,10 +2885,10 @@ pub fn end_pieces(fd: RawFd, maker: i64) {
 /// already, and then nobody listens any more.
 pub fn listen_for_end(fd: RawFd, maker: i64) -> bool {
     while with_http(fd, |r| r.has_room()) {
-        match read_piece(fd) {
+        match read_piece(fd).map_err(drop) {
             Ok(net::Read::Later) => return true,
             Ok(net::Read::Some(data)) => with_http(fd, |r| r.add(&data)),
-            Ok(net::Read::End) | Err(_) => abandon(maker),
+            Ok(net::Read::End) | Err(()) => abandon(maker),
         }
     }
     false
@@ -3086,8 +3117,10 @@ pub fn upgrade(fd: RawFd, headers: &[(&str, &str)]) -> bool {
         return false;
     };
     answered(with_http(fd, |r| r.asked.take()), 101);
-    if write_all(fd, &hello).is_err() { hang_up() }
     let reader = Box::new(websocket::Reader::new(came, websocket::MOST, false));
+    hold(reader);
+    if holding(hello, |hello| write_all(fd, hello)).is_err() { hang_up() }
+    let reader = let_loose();
     shared(|| {
         let mut c = grip_line(fd);
         (c.http, c.socket) = (None, Some(reader));
@@ -3115,21 +3148,21 @@ fn with_socket<T>(fd: RawFd, f: impl FnOnce(&mut websocket::Reader) -> T) -> T {
 /// ends too.
 pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
     use websocket::News::*;
-    let send = |data: &[u8]| if let Err(e) = write_frame(fd, data) { leave(owner, net::reason(&e)) };
+    let send = |data| if let Err(e) = write_frame(fd, data) { leave(owner, why(e)) };
     loop {
         match with_socket(fd, |r| r.next()) {
             Some(Text(text)) => return Some(text),
             Some(Reply(data)) => {
-                send(&data);
+                send(data);
                 continue;
             }
             Some(Goodbye(data)) => {
-                send(&data);
+                send(data);
                 leave(owner, "normal".into())
             }
             // Closed at once, this could be lost with what was not read yet.
             Some(Mistake(data)) => {
-                send(&data);
+                send(data);
                 say_end(fd);
             }
             None => {}
@@ -3138,13 +3171,14 @@ pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
             Ok(net::Read::Later) => return None,
             Ok(net::Read::Some(data)) => with_socket(fd, |r| r.add(&data)),
             Ok(net::Read::End) => leave(owner, "normal".into()),
-            Err(e) => leave(owner, net::reason(&e)),
+            Err(e) => leave(owner, why(e)),
         }
     }
 }
 
-fn write_frame(fd: RawFd, frame: &[u8]) -> std::io::Result<()> {
-    if with_socket(fd, |r| r.is_client) { write_all(fd, &websocket::masked(frame)) } else { write_all(fd, frame) }
+fn write_frame(fd: RawFd, frame: Vec<u8>) -> std::io::Result<()> {
+    let frame = if with_socket(fd, |r| r.is_client) { websocket::masked(&frame) } else { frame };
+    holding(frame, |frame| write_all(fd, frame))
 }
 
 /// Says that nothing more will be sent.
@@ -3155,13 +3189,13 @@ pub fn say_end(fd: RawFd) {
 }
 
 /// Sends something over a WebSocket. After the last word nothing goes out any more.
-pub fn write_socket(fd: RawFd, data: &[u8], owner: i64, is_last: bool) {
+pub fn write_socket(fd: RawFd, data: Vec<u8>, owner: i64, is_last: bool) {
     if with_socket(fd, |r| {
         let was_over = r.is_over;
         r.is_over |= is_last;
         was_over
     }) { return }
-    if let Err(e) = write_frame(fd, data) { leave(owner, net::reason(&e)) }
+    if let Err(e) = write_frame(fd, data) { leave(owner, why(e)) }
     if is_last { say_end(fd) }
 }
 
@@ -3185,7 +3219,7 @@ pub fn tell_end(owner: i64) {
         let Job::Server(spec) = a.mine.job else { return };
         let hears = program().specs[spec].handlers.iter().any(|h| h.name == "Down");
         let mut boss = grip_me();
-        if hears && boss.watchers.iter().all(|w| w.0 != id) { boss.watchers.push((id, Who::Id(now))) }
+        if hears && boss.watchers.iter().all(|w| w.0 != id) { add_watcher(&mut boss, id, Who::Id(now)) }
     })
 }
 
@@ -4148,6 +4182,7 @@ fn let_go(mine: &mut Mine) {
     (mine.large, mine.is_large) = (None, false);
     mine.files.take().into_iter().for_each(world::forget);
     mine.exchanges.take();
+    mine.held.take();
     mine.databases.take().into_iter().for_each(database::forget);
     mine.receipt = false;
     if std::mem::take(&mut mine.listens) { topics::leave(mine.id) }
@@ -4296,7 +4331,8 @@ impl World {
     /// Whether this end is also that of others.
     fn takes_others_along(&self, id: usize, failed: bool) -> bool {
         let a = actor(id).unwrap();
-        if !talks() && (matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task)) { return false } // the program is over
+        // The program is over. Its tasks are stopped first, and one of them may run on another thread right now.
+        if !talks() && (matches!(a.mine.job, Job::Main(_)) || failed && matches!(a.mine.job, Job::Task)) { return a.has_tasks() }
         if !a.links.is_empty() || a.has_tasks() { return true }
         let Some(b) = a.parent.and_then(actor).filter(|_| starts_again(a.restart, failed)) else { return false };
         let sup = supervises(b);
@@ -4508,7 +4544,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, taken: Rare::default(), unread: AtomicUsize::new(0), given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0, top: NO_TOP, link: null() }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), receipt: false, listens: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), held: Rare::default(), receipt: false, listens: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, is_drowsy: false, dormant: false, waits: None, asleep: false,

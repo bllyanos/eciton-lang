@@ -118,6 +118,7 @@ Always use `--release`, for tests too.
 - **The REPL is one module that grows.** Forms, functions, globals and actors keep their numbers, so `set_program`, `set_types` and `c::load` can be called again with more behind the same.
 - **A map inside of a struct in the state of a server is copied at each change**, as two hold it for a moment. `Limiter` has its maps as states of their own: 0.8 µs instead of 145.
 - **An actor has one alarm at most, and takes it along when it ends** (`look_at`, `forget_alarm` in `src/rt/actors.rs`). `forgets_limits_that_nobody_needs` in `tests/run.rs` holds that.
+- **Nothing that has to be freed may stand on the stack of an actor where it can pause or end** (`leave`, `hang_up`, `crash`, `end`, `pause`, `elsewhere`): stacks are thrown away without clearing them. Free it before, or give it to `hold`. `tests/leaks/run.py` finds what was forgotten.
 - What belongs to the program (literals, constants) has a count below zero, and is never written to.
 - A new function of the library goes into its file in `src/library/`, with a comment in `##` above it, which editors show. `extern fn` means that the code is in `rt/library.rs`. One that calls a function of the program is written in swarm, so it can be interrupted.
 - The shapes of `Json` in `src/library/json.swr` have numbers in `rt/data.rs`: keep them in the same order.

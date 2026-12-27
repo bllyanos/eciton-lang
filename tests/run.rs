@@ -73,6 +73,7 @@ programs! {
     messages "programs/messages.swr" 0
     kinds "programs/kinds.swr" 0
     tasks "programs/tasks.swr" 0
+    left_tasks "programs/left_tasks.swr" 0
     data "programs/data.swr" 1
     reading "programs/reading.swr" 0
     next_state "programs/next.swr" 0

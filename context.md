@@ -122,6 +122,7 @@ It uses all cores.
   (`src/rt/wire.rs`), and the rest is in `src/rt/actors/far.rs`. `tests/cluster.rs` runs several processes and cuts the
   net between them, and `tests/cluster_stress.py` kills, freezes and splits five nodes under load.
 - `topics`: publish and subscribe with types, on one node or all of them (`src/library/topics.swr`, `src/rt/actors/topics.rs`)
+- `tests/leaks/run.py` lets actors end in the middle of everything and looks what stays behind, by where it was made. It is a part of `ci/run.py`
 
 ## Next
 

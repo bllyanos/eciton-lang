@@ -1,0 +1,16 @@
+# Tasks that nobody waited for are stopped when main ends, also those that run or end right then.
+import io
+import tasks
+import time
+
+fn busy(n: Int) Int
+fn busy(0), do: 0
+fn busy(n), do: busy(n - 1)
+
+fn main() do
+  for n in 1..400 do
+    tasks.async(() -> busy(n * 1000))
+  end
+  time.sleep(3)
+  io.print("done")
+end

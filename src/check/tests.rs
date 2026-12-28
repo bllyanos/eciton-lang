@@ -154,6 +154,11 @@ fn finds_mistakes() {
         ("db = results.unwrap(sqlite.open(\"a\"))\n x: Result[Option[Address], String] = call First(\"\") on db\n io.print(x)", "Address cannot be read from data"),
         ("tcp.listen(80)", "`listen` is private to module `tcp`"),
         ("for _ in 1..2 do\n defer break\n end", "`break` only works inside a loop"),
+        // Something else is wrong already, and nobody knows what could be left out.
+        ("match nothing() do\n Some(a) -> io.print(a)\n None -> io.print(1)\n end", "`nothing` is not defined"),
+        ("a, b = nothing()\n io.print(a + 1, b.c)", "`nothing` is not defined"),
+        ("match panic(\"a\") do\n [1 | _] -> io.print(1)\n _ -> io.print(2)\n end", fine),
+        ("x = []\n io.print(x[0].b)", "the type of this value is not known here. Give it a name with a type first"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
         let found = mistakes(&i.to_string(), code);

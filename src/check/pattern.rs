@@ -50,7 +50,7 @@ impl Checker<'_> {
                 Pattern::Packed(parts, rest.as_ref().map(|p| Box::new(self.pattern(p, own))))
             }
             PatternKind::Tuple(items) => {
-                let types: Vec<Ty> = items.iter().map(|_| self.fresh()).collect();
+                let types: Vec<Ty> = items.iter().map(|_| self.part_of(t)).collect();
                 let mut whole = t.now();
                 if t.is(Head::Tuple) && whole.args.len() != types.len() {
                     whole = self.report(loc, format!("this holds {} values, not {}", whole.args.len(), types.len())).ty;
@@ -60,7 +60,7 @@ impl Checker<'_> {
                 Pattern::Tuple(whole.now(), items.iter().zip(types).map(|(p, t)| self.pattern(p, t)).collect())
             }
             PatternKind::List(items, rest) => {
-                let (mut item, mut whole) = (self.fresh(), t);
+                let (mut item, mut whole) = (self.part_of(t), t);
                 if !fits(t, list_of(item)) {
                     whole = never(self, "a list");
                     item = whole;
@@ -74,6 +74,11 @@ impl Checker<'_> {
                 _ => self.shape(p, t, name),
             },
         }
+    }
+
+    /// The type of something in a value of the type t, which is not known yet.
+    fn part_of(&mut self, t: Ty) -> Ty {
+        if t.is_silent() { invalid() } else { self.fresh() }
     }
 
     /// The size of a part, which can use the names of the parts before it.
@@ -136,8 +141,8 @@ impl Checker<'_> {
         let loc = p.loc;
         let whole = match name {
             "Down" => basic(Head::Down),
-            "Some" | "None" => of(Head::Option, vec![self.fresh()]),
-            _ => of(Head::Result, vec![self.fresh(), self.fresh()]),
+            "Some" | "None" => of(Head::Option, vec![self.part_of(t)]),
+            _ => of(Head::Result, vec![self.part_of(t), self.part_of(t)]),
         };
         let mut types = parts_of(name, whole);
         if !fits(t, whole) {
@@ -200,7 +205,7 @@ impl Checker<'_> {
         };
         self.mark(loc, name, Thing::Shape(shape));
         let def = shape.def;
-        let types: Vec<Ty> = def.params.iter().map(|_| self.fresh()).collect();
+        let types: Vec<Ty> = def.params.iter().map(|_| self.part_of(t)).collect();
         let mut ty = of(Head::Def(def), types.clone());
         if !fits(t, ty) {
             ty = match t.def() {
@@ -251,6 +256,8 @@ impl Checker<'_> {
 
     /// Reports branches that can never run, and gives examples of what no branch covers.
     pub fn left_out(&mut self, arms: &[Arm], types: &[Ty]) -> Vec<Row> {
+        // Nobody knows what such a value could be.
+        if types.iter().any(|t| t.is_silent()) { return vec![] }
         let mut rows: Vec<Row> = vec![];
         for a in arms {
             if !a.patterns.is_empty() && !is_reachable(&rows, &a.patterns, types) {

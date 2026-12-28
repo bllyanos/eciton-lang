@@ -55,6 +55,7 @@ programs! {
     control_flow "programs/control_flow.amt" 0
     user_service "programs/user_service.amt" 0
     crashes "programs/crashes.amt" 0
+    never "programs/never.amt" 0
     project "programs/project" 0
     assets "programs/assets" 0
     shapes "programs/shapes" 0

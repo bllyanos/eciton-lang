@@ -37,7 +37,9 @@ impl Checker<'_> {
                     if let Some(hint) = hint { widen(&mut e, hint) }
                     e
                 }).collect();
-                Expr { loc, ty: of(Head::Tuple, items.iter().map(|e| e.ty).collect()), kind: Kind::Tuple(items) }
+                // What never comes, as with `panic`, goes with every type.
+                let types = items.iter().map(|e| if e.ty.is(Head::Never) { invalid() } else { e.ty }).collect();
+                Expr { loc, ty: of(Head::Tuple, types), kind: Kind::Tuple(items) }
             }
             Syntax::Packed(parts, rest) => self.packed(parts, *rest, loc),
             Syntax::If(_, _, other) => self.if_else(n, other.is_some(), want),
@@ -198,7 +200,7 @@ impl Checker<'_> {
                 Head::Text => { self.report(over.loc, NO_POSITIONS); }
                 Head::Bytes => { self.report(over.loc, "Bytes are no list: `bytes.to_list` gives them as one"); }
                 Head::Invalid | Head::Never => {}
-                _ => { self.report(over.loc, format!("cannot loop over {t}")); }
+                _ => { self.report(over.loc, builtins::unknown_or(t, format!("cannot loop over {t}"))); }
             }
             Over::Value(Box::new(e))
         };
@@ -399,7 +401,7 @@ impl Checker<'_> {
         let t = e.ty.now();
         if t.is_silent() { return e }
         let is_result = t.head == Head::Result;
-        if !is_result && t.head != Head::Option { return self.report(loc, format!("`?` needs a Result or Option, got {t}")) }
+        if !is_result && t.head != Head::Option { return self.report(loc, builtins::unknown_or(t, format!("`?` needs a Result or Option, got {t}"))) }
         if self.is_line() {
             let way = if is_result { "results" } else { "options" };
             return self.report(loc, format!("there is nothing around this line that `?` could leave. `{way}.unwrap` gives the value, or crashes"));
@@ -446,7 +448,7 @@ impl Checker<'_> {
             }
             Head::Text => return self.report(loc, NO_POSITIONS),
             Head::Bytes => return self.report(loc, "Bytes have no `[...]`: `bytes.at` gives the byte at a position, if there is one"),
-            _ => return self.report(loc, format!("cannot index {t}")),
+            _ => return self.report(loc, builtins::unknown_or(t, format!("cannot index {t}"))),
         };
         Expr { loc, ty, kind: Kind::Builtin("index", vec![object, i]) }
     }
@@ -471,7 +473,7 @@ impl Checker<'_> {
                     return self.report(loc, format!("only {} {verb} `{name}`, so look first which {} it is", some.join(", "), def.name));
                 }
             },
-            _ => return self.report(loc, format!("{t} has no field `{name}`")),
+            _ => return self.report(loc, builtins::unknown_or(t, format!("{t} has no field `{name}`"))),
         };
         Expr { loc, ty, kind: Kind::Field(Box::new(object), name) }
     }

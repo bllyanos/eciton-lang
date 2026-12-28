@@ -208,6 +208,7 @@ fn has_one_style() {
         ("x=r\"\\d #{ \"+r", "x = r\"\\d #{ \" + r\n"),
         ("x = \"#{ a&&b }\"", "x = \"#{ a&&b }\"\n"),
         ("import b\nimport a\nfn f() do\n1\nend\nx = 1", "import a\nimport b\n\nfn f() do\n  1\nend\n\nx = 1\n"),
+        ("fn f(l) do\nmatch l do\n[a]when a -> 1\nend\nend", "fn f(l) do\n  match l do\n    [a] when a -> 1\n  end\nend\n"),
         ("# only\n\n\n# comments", "# only\n\n# comments\n"),
         ("", ""),
     ] {

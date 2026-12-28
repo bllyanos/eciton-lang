@@ -566,3 +566,8 @@ pub fn riddle(e: &Expr) -> Option<String> {
     let Kind::Var(v) = e.kind else { return None };
     e.ty.is_unknown().then(|| format!("the type of `{}` is not known here. Write the function where it is used, or give the value a type", v.name))
 }
+
+/// The same where something of the value is used right away. It is said instead of `other`, which would show a type `_`.
+pub fn unknown_or(t: Ty, other: String) -> String {
+    if t.is_unknown() { "the type of this value is not known here. Give it a name with a type first, as in `users: List[User] = []`".into() } else { other }
+}

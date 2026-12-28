@@ -472,7 +472,7 @@ impl Lowerer {
         let ty = self.ty(e.ty);
         let op = match &e.kind {
             Kind::If(cond, then, Some(other)) => Op::If(self.part(cond), Box::new(self.tail_block(then)), Some(Box::new(self.tail_block(other)))),
-            Kind::Match(subjects, arms) => Op::Match(self.all(subjects), self.arms_with(arms, |l, b| l.tail_block(b))),
+            Kind::Match(subjects, arms) if !subjects.iter().any(|s| self.never_comes(s)) => Op::Match(self.all(subjects), self.arms_with(arms, |l, b| l.tail_block(b))),
             Kind::List(items, Some(rest)) if self.is_itself(rest) => {
                 let mut list = if gathers.is_some() { Op::Var(0, false) } else { Op::List(self.all(items), None) };
                 if gathers.is_some() {
@@ -959,6 +959,7 @@ impl Lowerer {
                 let (cond, then) = (self.part(cond), Box::new(self.block(then)));
                 Op::If(cond, then, other.as_ref().map(|b| Box::new(self.block(b))))
             }
+            Kind::Match(subjects, _) if subjects.iter().any(|s| self.never_comes(s)) => Op::Block(self.all(subjects)),
             Kind::Match(subjects, arms) => Op::Match(self.all(subjects), self.arms(arms)),
             Kind::Lambda(params, ret, body) => {
                 let name = self.top().name;
@@ -1015,8 +1016,9 @@ impl Lowerer {
                 Op::Let(self.variable(*v), value)
             }
             Kind::Take(pattern, value) => {
+                let never = self.never_comes(value);
                 let value = self.part(value);
-                Op::Take(self.pattern(pattern), value)
+                Op::Take(if never { self.only_names(pattern) } else { self.pattern(pattern) }, value)
             }
             Kind::Return(Some(value)) if self.top().source.is_some() => Op::Return(Some(Box::new(self.tail(value)))),
             Kind::Return(value) => Op::Return(self.maybe(value)),
@@ -1044,6 +1046,7 @@ impl Lowerer {
                 let (index, item) = (self.variable(*index), self.variable(*item));
                 Op::Range { index, item, from, to, body: Box::new(self.block(body)) }
             }
+            Kind::For { over: Over::Value(over), .. } if self.never_comes(over) => Op::Block(vec![self.expr(over)]),
             Kind::For { index, item, over: Over::Value(over), body } => {
                 let over = self.part(over);
                 let (index, item) = (self.variable(*index), self.variable(*item));
@@ -1075,6 +1078,19 @@ impl Lowerer {
             when: a.when.as_ref().map(|w| self.expr(w)),
             body: body(self, &a.body),
         }).collect()
+    }
+
+    /// Whether there never is such a value, as after `panic`. Then nobody knows its type, and what
+    /// would be done with it is left out.
+    fn never_comes(&self, e: &check::Expr) -> bool {
+        matches!(self.filled(e.ty).head, Head::Never | Head::Invalid)
+    }
+
+    /// The names of a pattern, for code that stands below and never runs.
+    fn only_names(&mut self, p: &check::Pattern) -> tree::Pattern {
+        let mut out = tree::Pattern::Any;
+        p.each_name(&mut |v| out = tree::Pattern::Whole(Box::new(std::mem::replace(&mut out, tree::Pattern::Any)), self.declare(Key::Var(v), v.ty)));
+        out
     }
 
     fn pattern(&mut self, p: &check::Pattern) -> tree::Pattern {

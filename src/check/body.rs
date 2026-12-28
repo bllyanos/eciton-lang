@@ -167,7 +167,10 @@ impl Checker<'_> {
                 b.ty = basic(Head::Never);
                 if let Some(next) = nodes.get(i + 1) {
                     self.warn(next.loc, "this never runs".into());
-                    for rest in &nodes[i + 1..] { self.discard(rest); }
+                    for (j, rest) in nodes.iter().enumerate().skip(i + 1) {
+                        // The last one is still the value of the block, so nobody ignores it.
+                        if has_value && j == nodes.len() - 1 { self.value(rest, want) } else { self.discard(rest) };
+                    }
                 }
                 break;
             }
@@ -304,7 +307,7 @@ impl Checker<'_> {
     pub fn match_on(&mut self, n: N, has_value: bool, want: Option<Ty>) -> Expr {
         let Syntax::Match(subject, list) = &n.kind else { unreachable!() };
         let subject = self.value(subject, None);
-        let types = [subject.ty];
+        let types = [if subject.ty.is(Head::Never) { invalid() } else { subject.ty }];
         let mut arms: Vec<Arm> = list.iter().map(|a| self.arm(&[&a.pattern], &types, a.when, &a.body, has_value, want, "", false)).collect();
         let mut ty = self.meet(arms.iter_mut().map(|a| &mut a.body).collect(), has_value, want, n.loc);
         let left = self.left_out(&arms, &types);
@@ -360,7 +363,7 @@ impl Checker<'_> {
             let value = self.value(l.value, None);
             value.ty.fix();
             let before = self.errors.len();
-            let q = self.pattern(p, value.ty);
+            let q = self.pattern(p, if value.ty.is(Head::Never) { invalid() } else { value.ty });
             if self.errors.len() == before {
                 let arm = Arm { loc, patterns: vec![q.clone()], when: None, body: Block { loc, ty: value.ty, body: vec![], points: vec![] } };
                 if let Some(row) = self.left_out(&[arm], &[value.ty]).first() {

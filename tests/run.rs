@@ -2364,11 +2364,11 @@ fn docs_find_mistakes() {
     put("swarm.toml", "[package]\nname = \"shop\"\n");
     put("src/main.swr", "import shop.prices\nimport io\nfn main() do\n  io.print(prices.total(1, 2))\nend\n");
     put("src/prices.swr", "# What things cost.\n\n## All of it.\n##\n## ```swarm\n## #| import shop.prices\n## prices.total(2, 3)  # => 6\n## prices.total(2, 3)  # => 7\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\nfn hidden() Int, do: 1 # --ignore\n");
-    put("README.md", "# Shop\n\n[there](nowhere.md) and [here](#shop), `lists.map`, `prices`\n\n```swarm\nx = 1 + \"a\"\n```\n\n```swarm\nio.print(1 + y)  # error: `y` is not defined\n```\n\n```swarm\nio.print(\"a\")\n```\n\n```output\na\n```\n\n```\nnot looked at\n```\n");
+    put("README.md", "# Shop\n\n```swarm shop.swr \"One line\"\nio.print(\"b\")      # => b\n```\n\n[there](nowhere.md) and [here](#shop), `lists.map`, `prices`\n\n```swarm\nx = 1 + \"a\"\n```\n\n```swarm\nio.print(1 + y)  # error: `y` is not defined\n```\n\n```swarm\nio.print(\"a\")\n```\n\n```output\na\n```\n\n```\nnot looked at\n```\n");
     let to = root.join("site");
     let ran = swarm(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
     let read = |file: &str| std::fs::read_to_string(to.join(file)).unwrap();
-    let (index, module) = (read("index.html"), read("modules/prices.html"));
+    let (index, module, code) = (read("index.html"), read("modules/prices.html"), read("source/modules/prices.html"));
     // It can be written again, but not over something else.
     let again = swarm(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
     let other = swarm(&["docs", root.to_str().unwrap(), root.join("src").to_str().unwrap()]);
@@ -2376,11 +2376,13 @@ fn docs_find_mistakes() {
     let lines: Vec<&str> = ran.err.lines().filter(|l| l.contains(": ")).collect();
     assert_eq!(ran.code, 1);
     assert_eq!(lines.len(), 3, "{}", ran.err);
-    assert!(lines[0].starts_with("README.md:6: "), "{}", ran.err);
-    assert!(ran.err.contains("### total {#total} on the page modules/prices: this prints\n6\n6\nand not\n6\n7"), "{}", ran.err);
-    assert!(ran.err.contains("README.md:3: nothing is at nowhere"), "{}", ran.err);
+    assert!(lines[0].starts_with("README.md:10: "), "{}", ran.err);
+    assert!(ran.err.contains("### total(price, count) {#total} on the page modules/prices: this prints\n6\n6\nand not\n6\n7"), "{}", ran.err);
+    assert!(ran.err.contains("README.md:7: nothing is at nowhere"), "{}", ran.err);
     assert!(index.contains("<a href=\"library/lists.html#map\"><code>lists.map</code></a>"), "{index}");
     assert!(module.contains("href=\"../library/builtins.html#Int\"") && module.contains("href=\"#total\"") && !module.contains("fn hidden") && !module.contains("#| "), "{module}");
+    assert!(index.contains("<div class=\"file\">shop.swr</div>") && index.contains("<figcaption>Listing 1: One line</figcaption>"), "{index}");
+    assert!(module.contains("href=\"../source/modules/prices.html#L10\"") && code.contains("id=\"L10\""), "{module}");
     assert_eq!(again.err, ran.err);
     assert!(other.err.contains("something else is in there"), "{}", other.err);
 }

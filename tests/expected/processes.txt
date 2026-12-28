@@ -1,0 +1,43 @@
+Ok(Finished { code: 0, output: b"two words ; rm x $HOME \n", errors: b"" })
+Ok(Finished { code: 3, output: b"out\n", errors: b"err\n" })
+137
+Ok("a") Ok("")
+Err("sh ended with exit code 1: why not") Err("false ended with exit code 1")
+Err("the output of printf: these bytes are no text in UTF-8, from position 0 on")
+Ok("/usr")
+Ok("hi")
+Ok("A=1\nB=x = y")
+true 1600000
+Ok(Finished { code: 0, output: b"", errors: b"" })
+Ok("end")
+300000 300000
+Err("cannot run amerta-is-no-program: there is no such program")
+Err("cannot run programs/files/prices.txt: permission denied")
+Err("there is no name of a program to run")
+Err("cannot run a\u0000b: nul byte found in provided data")
+Err("cannot run sh: there is no folder /nowhere")
+Err("cannot run sh: `a=b` cannot be the name of a variable")
+Err("sh took longer than 20 ms")
+Err("yes wrote more than 100000 bytes")
+5050
+Ok()
+the background is gone
+Ok(true)
+and so is that
+Ok()
+true
+it ended with its actor
+Ok()
+true
+4
+b"start\ngot zero\ngot one\ngot two\n" b"bye\n"
+0 2000000
+7 b"ready\nstopping\n"
+137
+137
+Ok()
+before
+attached
+Ok(5)
+--- errors
+[Ends crashed: asked to. Stopped] processes.amt:115

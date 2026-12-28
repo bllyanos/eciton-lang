@@ -1,0 +1,42 @@
+- lines
+Ok(Some("hello ada"))
+Ok(Some("hello grace"))
+Ok(Some("hello "))
+Ok(None)
+["ok", "end: the connection ended in the middle of a line"]
+["ok", "end: a line is no text in UTF-8"]
+["ok", "end: a line is longer than 65536 bytes"]
+["ok", "end: normal"]
+[Ok("one"), Ok("two"), Err("the connection ended in the middle of a line")]
+[Err("this line is no text in UTF-8")]
+[Err("a line is longer than 65536 bytes")]
+[Ok("one")]
+Err("no line came for 0 ms")
+- one address
+true true
+- unix
+true
+true
+Other
+Ok(Some("hello unix"))
+the file is gone
+- short ones
+- udp
+Ok(b"hello") Ok(b"")
+true
+Err("message too long")
+Err("no answer comes within 0 ms") Err("a port goes from 0 to 65535, and this is 70000")
+Ok(b"all")
+- names
+Ok(["127.0.0.1"]) Ok(["::1"])
+Ok([MailServer { host: "m1.mail.test", preference: 10 }, MailServer { host: "m2.mail.test", preference: 20 }])
+Ok(["one two"]) Ok(["one two"])
+none.test Ok([])
+gone.test Err("gone.test: there is no such name")
+loop.test Err("loop.test: the name server sent something that makes no sense")
+short.test Err("short.test: the name server sent something that makes no sense")
+other.test Err("other.test: the name server refused with code 2")
+junk.test Err("junk.test: the name server sent something that makes no sense")
+a..b Err("`a..b` cannot be a name in the domain name system")
+ Err("`` cannot be a name in the domain name system")
+--- errors

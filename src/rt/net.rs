@@ -110,7 +110,7 @@ fn borrowed(fd: RawFd) -> BorrowedFd<'static> {
     unsafe { BorrowedFd::borrow_raw(fd) }
 }
 
-fn port_number(port: i64) -> Result<u16, String> {
+pub fn port_number(port: i64) -> Result<u16, String> {
     port.try_into().map_err(|_| format!("a port goes from 0 to 65535, and this is {port}"))
 }
 
@@ -184,10 +184,15 @@ pub enum Read {
     End,
 }
 
+/// Whether the last call did not work because this is a pipe of another program. Then it takes a second one, so
+/// connections pay nothing for that.
+fn is_pipe() -> bool { io::Error::last_os_error().raw_os_error() == Some(libc::ENOTSOCK) }
+
 pub fn read(fd: RawFd) -> io::Result<Read> {
     let mut data: Vec<u8> = Vec::with_capacity(PIECE);
     loop {
-        let n = unsafe { libc::recv(fd, data.as_mut_ptr().cast(), PIECE, 0) };
+        let mut n = unsafe { libc::recv(fd, data.as_mut_ptr().cast(), PIECE, 0) };
+        if n < 0 && is_pipe() { n = unsafe { libc::read(fd, data.as_mut_ptr().cast(), PIECE) } }
         if n > 0 {
             unsafe { data.set_len(n as usize) }
             return Ok(Read::Some(data));
@@ -207,7 +212,8 @@ pub fn write(fd: RawFd, data: &[u8]) -> io::Result<usize> {
     let mut done = 0;
     while done < data.len() {
         let rest = &data[done..];
-        let n = unsafe { libc::send(fd, rest.as_ptr().cast(), rest.len(), libc::MSG_NOSIGNAL) };
+        let mut n = unsafe { libc::send(fd, rest.as_ptr().cast(), rest.len(), libc::MSG_NOSIGNAL) };
+        if n < 0 && is_pipe() { n = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len()) } }
         if n >= 0 {
             done += n as usize;
             continue;

@@ -25,6 +25,7 @@ end
   `amerta run --time notes.amt add milk`.
 - `system.env("PORT")` reads an environment variable, as an `Option`. `io.read_line()` returns the next line
   of standard input, and `None` at the end.
+- `system.current_folder()`, `system.host_name()` and `system.cores()` describe where the program runs.
 - `time.now()` is a timestamp: milliseconds since 1970. `time.date` makes a `Date` of it, in UTC or in a
   [zone](#time-zones), and `time.moment` converts back. `time.ticks()` measures how long something takes.
 - `random.int(1, 6)`, `random.pick(list)` and the others cannot be predicted, so they are good for
@@ -129,6 +130,50 @@ call WriteLine("ready") on log?
 - The file is closed when the actor that opened it ends. `defer cast Close on log` closes it when a
   function ends.
 
+### Finding files
+
+`files.glob` takes a pattern as in a shell, and `files.walk` returns everything in a folder, recursively, with size,
+time and permissions:
+
+```amerta
+files.glob("docs/guide/w*.md")  # => ["docs/guide/web-apps.md", "docs/guide/web.md"]
+
+sources = files.walk("programs")? |> lists.filter(one -> paths.extension(one.path) == "amt")
+io.print(lists.sum(lists.map(sources, one -> one.size)) > 0)  # => true
+```
+
+- `*` is any part of a name, `**` any number of folders, and `{jpg,png}` one of several texts. All of it is at
+  `paths.matches`, which needs no disk.
+- Hidden files are only found if the pattern has the dot too.
+- `files.walk(folder, enters)` only enters the folders for which the function returns `true`, for example not `.git`.
+
+The module `paths` takes paths apart and puts them together. **A path that comes from outside belongs into
+`paths.join_inside`**, so nobody gets out of a folder with `../`:
+
+```amerta
+paths.join_inside("/srv/films", "new/alien.mp4")  # => Ok("/srv/films/new/alien.mp4")
+paths.join_inside("/srv/films", "../../etc/passwd") |> results.is_ok  # => false
+"/srv/films/alien.mp4" |> paths.with_extension("srt")  # => "/srv/films/alien.srt"
+```
+
+### Changing files
+
+```amerta
+folder = files.temp_folder()?
+files.write("#{folder}/draft.txt", "hello")?
+files.copy("#{folder}/draft.txt", "#{folder}/final.txt")?
+files.write_atomic("#{folder}/final.txt", "hello world")?
+files.read("#{folder}/final.txt")  # => Ok("hello world")
+```
+
+- **`files.temp_folder` is deleted when its actor ends**, with everything in it, also after a crash and when the whole
+  program ends. Only `kill -9` leaves it behind. `files.temp_file` does the same for one file.
+- **`files.write_atomic` never leaves half a file behind.** Use it for whatever must not break when the power fails: a
+  configuration, or a list that others read at the same time.
+- `files.copy` and `files.rename` replace an existing file. `files.copy_all` copies a folder with everything in it.
+- **`files.delete_all` deletes a folder with everything in it.** It never follows a symbolic link out of it, and
+  refuses `/` and paths that end with `..`.
+
 ## Embedded files
 
 Templates, migrations and images belong to a program like its code. The module `assets` embeds them at
@@ -159,6 +204,96 @@ end
 
 [`http.asset`](web.md#static-files) sends them to a browser.
 
+## Zip and tar archives
+
+`archives.pack` packs a folder, and the end of the name says into what. `archives.unpack` looks at the content:
+
+```amerta
+archives.pack("site", "site.tar.gz")?        # or .zip, .tar and .tgz
+archives.unpack("upload.zip", "films")?
+archives.unpack("upload.zip", "films", 50_000_000)?  # at most 50 MB
+```
+
+`archives.zip` and `archives.unzip` do the same in memory, for example for a download:
+
+```amerta
+report = archives.zip({"films.csv": b"title\nMetropolis\n", "about.txt": b"All films"})?
+archives.unzip(report, 1_000)?["about.txt"]  # => b"All films"
+```
+
+**An archive from somebody else is safe to unpack.** Names like `../../.ssh/authorized_keys` and links that lead out of the
+folder are an `Err`, and nothing is written through a link. There can be 100,000 files, and 1 GB if there is no other limit,
+so a small file that expands to very much does no harm either.
+
+- What was unpacked before an `Err` stays. Unpack into a `files.temp_folder` if that matters.
+- Encrypted zips cannot be read.
+
+## Running other programs
+
+`processes.output` runs a program and returns what it wrote. If it fails, the `Err` has its error message:
+
+```amerta
+processes.output("echo", ["two words"])  # => Ok("two words")
+processes.output("sh", ["-c", "echo no such branch >&2; exit 1"])  # => Err("sh ended with exit code 1: no such branch")
+```
+
+**The arguments are a list, and no shell reads them.** So `processes.output("git", ["log", branch])` is safe, whatever
+stands in `branch`. Nothing expands `*` and `~` either: `files.glob` finds files.
+
+`processes.run` returns the exit code and both outputs as `Bytes`, whatever the exit code is. Both take a `Command`
+too, with everything else that a program needs:
+
+```amerta
+sort = processes.Command(
+  program: "sort",
+  args: ["-r"],
+  folder: Some("programs"),
+  variables: {"LC_ALL": "C"},
+  input: b"ada\ngrace\n",
+  timeout: Some(60_000),
+)
+done = processes.run(sort)?
+io.print(done.code, done.output)  # => 0 b"grace\nada\n"
+```
+
+- **A program ends with its actor.** If the actor that waits for it crashes or its task is stopped, the program is
+  killed, together with everything that it started. The same happens when the whole program ends.
+- That is also why nothing stays in the background: `sh -c "server &"` ends the server as soon as the shell is done.
+  What should live longer is a job for systemd or a container.
+- After the timeout it is killed, and the result is an `Err`. Without one, the caller waits as long as it takes.
+- Each output can have 100 MB, or `most` bytes.
+- `processes.attach("vim", ["notes.txt"])` gives the terminal to another program and returns its exit code.
+
+### Programs that run for long
+
+`processes.start` sends the output to an actor while the program runs. This one shows how a build goes on:
+
+```amerta
+actor Shows do
+  on Output(data: Bytes), do: io.write(results.unwrap_or(strings.from_bytes(data), "?"))
+  on Errors(data: Bytes), do: io.write(results.unwrap_or(strings.from_bytes(data), "?"))
+  on Exit(code: Int) do
+    io.print("ended with", code)
+    stop
+  end
+end
+
+fn build() Result[Address[Process], String] do
+  processes.start(processes.Command(program: "make", folder: Some("site")), _ -> spawn Shows())
+end
+#| fn main() do
+#|   _ = build
+#| end
+```
+
+- The actor implements the protocol `Receiver`. Data comes in pieces of any size, and `Exit` is the last message.
+- **When the actor ends, the program is killed.** So a supervisor that restarts the actor also restarts the program,
+  if the actor starts it `on Start`.
+- The next piece is read when the last one has been handled, so a program cannot flood its actor.
+- `cast Stop(5_000) on process` asks it to end with SIGTERM, and kills it if it still runs after 5 seconds.
+- With `takes_input: true`, `call Input on process` returns the actor for its standard input. `call Write(data) on input`
+  waits until the program can take it, and `cast Close on input` ends it.
+
 ## Time zones
 
 A timestamp is the same everywhere, so programs store and send timestamps. A time zone is only needed to
@@ -178,6 +313,9 @@ install its package `tzdata`.
 
 - `system.args()` is a list, and patterns destructure it. `args` parses options into a struct, and `clib` is for subcommands.
 - Everything about files is a `Result`. `files.read` and `files.write` are for whole files, and `files.open` for reading and writing piece by piece.
+- `files.glob` and `files.walk` find files, and `paths` works with their names.
+- `archives` packs and unpacks zip and tar, with limits.
+- `processes` runs other programs, without a shell, and never leaves one behind.
 - `assets` embeds files in the program at compile time.
 - Store timestamps, and use time zones only to format them.
 

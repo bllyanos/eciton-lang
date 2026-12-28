@@ -25,7 +25,7 @@ use crate::rt::sort::{self, Sorting};
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
-use crate::rt::{c, client, data::Data, database, guests, http, http2, log, metrics, net, otlp, system, text, websocket, world, table, tls};
+use crate::rt::{c, client, data::Data, database, folders, guests, http, http2, log, metrics, net, otlp, system, text, websocket, world, table, tls};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -42,6 +42,8 @@ use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 pub mod far;
+pub mod processes;
+pub mod sockets;
 pub mod topics;
 
 /// How many calls and loop turns an actor gets before the next one runs.
@@ -1121,6 +1123,14 @@ fn let_loose<T: Any>() -> T {
     *me().held.pop().unwrap().downcast().unwrap()
 }
 
+/// Keeps something until the running actor ends.
+pub fn hold_on<T: Any + Send>(it: T) { me().held.push(Box::new(it)) }
+
+/// Lets go of what `hold_on` keeps, where it is of no use any more.
+pub fn forget_held<T: Any>(is_over: impl Fn(&T) -> bool) {
+    if !me().held.is_empty() { me().held.retain(|h| !h.downcast_ref::<T>().is_some_and(&is_over)) }
+}
+
 /// Does something with data that may take until the other side has read it.
 fn holding<T>(data: Vec<u8>, f: impl FnOnce(&[u8]) -> T) -> T {
     let out = f(hold(data));
@@ -2094,6 +2104,15 @@ pub fn watch(at: i64, link: bool) {
     }))
 }
 
+/// Like `monitor`, for an actor of the library whose owner can be gone before it begins. Then the news come at once.
+pub fn watch_owner(at: i64) {
+    let now = me().id;
+    let (who, kind) = (who(at), if word(at, 0) < 0 { (-1 - word(at, 0)) as u32 } else { NO_KIND });
+    shared(|| {
+        if let Some(mut a) = find(at).and_then(grip) { return add_watcher(&mut a, now, who) }
+        put(now, News::Down { who, kind, reason: "it has ended already".into() });
+    })
+}
 
 pub fn own_database(i: i64) {
     me().databases.push(i);
@@ -2121,11 +2140,18 @@ pub fn with_file<T: Send + 'static>(i: i64, is_large: bool, f: impl FnOnce() -> 
     if world::is_slow(i) || is_large { elsewhere("a file", f) } else { f() }
 }
 
+static HELPERS: Pool = Pool::new("amerta-waits");
+/// They mostly wait. If all of them wait for each other, as at pipes, nothing would go on, so there are many.
+const MOST_HELPERS: usize = 512;
+
 /// Does something that takes long in another thread, so the other actors go on.
 pub fn elsewhere<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
-    static HELPERS: Pool = Pool::new("amerta-waits");
-    // They mostly wait. If all of them wait for each other, as at pipes, nothing would go on, so there are many.
-    in_pool(&HELPERS, 512, what, f)
+    in_pool(&HELPERS, MOST_HELPERS, what, f)
+}
+
+/// The same for what nobody waits for.
+pub fn aside(f: impl FnOnce() + Send + 'static) {
+    HELPERS.run(MOST_HELPERS, Box::new(|_| f()));
 }
 
 /// The same for the hash of a password, which keeps a core busy and needs much memory. More at the same time than
@@ -2749,16 +2775,21 @@ fn write_plain(fd: RawFd, mut rest: &[u8]) -> std::io::Result<()> {
     loop {
         rest = &rest[net::write(fd, rest)?..];
         if rest.is_empty() { return Ok(()) }
-        let waits = shared(|| {
-            will_wait(None, ("the other side of a connection to read", ""));
-            let mut c = grip_line(fd);
-            if std::mem::take(&mut c.room) { return false }
-            c.writes = true;
-            c.watch(fd);
-            true
-        });
-        if waits { pause(Pause::Wait) }
+        wait_for_room(fd);
     }
+}
+
+/// Waits until there may be room to write.
+fn wait_for_room(fd: RawFd) {
+    let waits = shared(|| {
+        will_wait(None, ("the other side of a connection to read", ""));
+        let mut c = grip_line(fd);
+        if std::mem::take(&mut c.room) { return false }
+        c.writes = true;
+        c.watch(fd);
+        true
+    });
+    if waits { pause(Pause::Wait) }
 }
 
 /// From here on a connection speaks HTTP.
@@ -3524,6 +3555,8 @@ fn heed_signals() {
         profile::report();
         let signal = CAME.load(Ordering::SeqCst);
         far::leave();
+        processes::end_all();
+        folders::forget_all();
         unsafe {
             libc::signal(signal, libc::SIG_DFL);
             libc::raise(signal);
@@ -3632,6 +3665,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     far::forget_names();
     topics::forget();
     guests::forget();
+    processes::forget();
     DUE.store(u64::MAX, Ordering::SeqCst);
     open(&SLEEPERS).clear();
     for n in [&NAPPING, &ASLEEP, &CONNECTIONS, &HELD] { n.store(0, Ordering::SeqCst) }
@@ -3652,6 +3686,8 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     }
     if !is_test { far::leave() }
     database::close_all();
+    processes::end_all();
+    folders::forget_all();
     if !is_test { return over }
     let _held = lock();
     let mut w = unsafe { Box::from_raw(std::mem::replace(&mut *(&raw mut WORLD), std::ptr::null_mut())) };

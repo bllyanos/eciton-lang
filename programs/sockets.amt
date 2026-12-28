@@ -1,0 +1,235 @@
+# Sockets beyond a plain TCP port: whole lines, one address, Unix sockets, UDP and names. Everything stays on this machine.
+
+import bytes
+import dns
+import files
+import io
+import lists
+import results
+import strings
+import tcp
+import time
+import udp
+
+# Answers each line.
+actor Greets(lines: Address[LineSocket]) do
+  on Line(text: String) do
+    match text do
+      "bye" -> cast Close on lines
+      _ -> cast Send("hello #{text}") on lines
+    end
+  end
+end
+
+# Keeps what a line socket says, for the test.
+actor Keeps(to: Address[Notes]) do
+  on Line(text: String), do: cast Add(text) on to
+  on Down(_, reason) do
+    cast Add("end: #{reason}") on to
+    stop
+  end
+end
+
+actor Notes do
+  state all: List[String] = []
+  on Add(text: String), do: next with (all: all + [text])
+  on All List[String], do: all
+end
+
+actor Echo(socket: Address[UdpSocket]) do
+  on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
+end
+
+# A name server with a few answers, also wrong ones.
+actor Names(socket: Address[UdpSocket]) do
+  on Received(data: Bytes, from: Peer) do
+    match data do
+      <<id: U16, _: Bytes(10) | question>> -> cast Send(answer(id, question), from) on socket
+      _ -> None
+    end
+  end
+end
+
+fn answer(id: U16, question: Bytes) Bytes do
+  name = match question do
+    <<size: U8, name: Bytes(size) | _>> -> name
+    _ -> b""
+  end
+  asked = bytes.slice(question, 0, bytes.length(question) - 11)
+  head = <<id: U16, 0x8180: U16, 1: U16>>
+  match name do
+    b"mail" -> do
+      # The second name leads back to the first one.
+      one = <<20: U16, 2: U8, b"m2", 0xc00c: U16>>
+      two = <<10: U16, 2: U8, b"m1", 0xc00c: U16>>
+      head + <<2: U16, 0: U32, asked: Bytes>> + record(15, one) + record(15, two)
+    end
+    b"text" -> head + <<2: U16, 0: U32, asked: Bytes>> + record(16, b"\x03one\x04 two") + record(5, b"\x00")
+    b"none" -> head + <<0: U16, 0: U32, asked: Bytes>>
+    b"gone" -> <<id: U16, 0x8183: U16, 1: U16, 0: U16, 0: U32, asked: Bytes>>
+    b"loop" -> do
+      # A name that leads to itself.
+      at = 12 + bytes.length(asked) + 12
+      head + <<1: U16, 0: U32, asked: Bytes>> + record(15, <<1: U16, 1: U8, b"a", 0xc000 + at + 2: U16>>)
+    end
+    b"short" -> head + <<9: U16, 0: U32, asked: Bytes>>
+    b"other" -> <<id: U16, 0x8182: U16, 1: U16, 0: U16, 0: U32, asked: Bytes>>
+    _ -> b"?"
+  end
+end
+
+fn record(kind: Int, data: Bytes) Bytes do
+  <<0xc00c: U16, kind: U16, 1: U16, 60: U32, bytes.length(data): U16, data: Bytes>>
+end
+
+fn main() do
+  results.unwrap(shows())
+end
+
+fn shows() Result[Void, String] do
+  lines()?
+  one_address()?
+  unix()?
+  short_ones()?
+  packets()?
+  names()
+  Ok()
+end
+
+fn lines() Result[Void, String] do
+  io.print("- lines")
+  server = spawn ListenerAt("127.0.0.1", 0, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+  port = call Port on server
+  guest = tcp.open("127.0.0.1", port)?
+  # Pieces are no lines.
+  call Write(b"a") on guest?
+  call Write(b"da\ngrace\r\n\nb") on guest?
+  call Write(b"ye\n") on guest?
+  for _ in 1..4 do
+    io.print(call ReadLine(60_000) on guest within time.infinity)
+  end
+
+  for data in [b"ok\nhalf", b"ok\n\xff\n", b"ok\n" + xs(70_000), b"ok\r\n"] do
+    notes = spawn Notes()
+    ends = spawn ListenerAt("127.0.0.1", 0, socket -> spawn LineSocket(socket, _ -> spawn Keeps(notes)))
+    one = tcp.open("127.0.0.1", call Port on ends)?
+    _ = call Write(data) on one
+    cast Close on one
+    until(() -> lists.length(call All on notes) == 2)
+    io.print(call All on notes)
+  end
+
+  # The same when reading on demand.
+  for data in [b"one\ntwo\r\nhalf", b"\xff\n", xs(70_000), b"one\n"] do
+    sends = spawn ListenerAt("127.0.0.1", 0, socket -> spawn Sends(socket, data))
+    one = tcp.open("127.0.0.1", call Port on sends)?
+    io.print(read_all(one, []))
+    cast Close on one
+  end
+  silent = spawn ListenerAt("127.0.0.1", 0, socket -> spawn Sends(socket, b"no end"))
+  one = tcp.open("127.0.0.1", call Port on silent)?
+  io.print(call ReadLine(0) on one within time.infinity)
+  Ok()
+end
+
+actor Sends(socket: Address[Socket], data: Bytes) do
+  on Start do
+    cast Send(data) on socket
+    if data != b"no end" do cast Close on socket end
+  end
+  on Received(_: Bytes), do: None
+end
+
+fn read_all(one: Address[OpenConnection], found: List[Result[String, String]]) List[Result[String, String]] do
+  match call ReadLine(60_000) on one within time.infinity do
+    Ok(Some(line)) -> read_all(one, found + [Ok(line)])
+    Ok(None) -> found
+    Err(why) -> found + [Err(why)]
+  end
+end
+
+fn one_address() Result[Void, String] do
+  io.print("- one address")
+  server = spawn ListenerAt("127.0.0.1", 0, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+  port = call Port on server
+  # All of 127.x.x.x is this machine, and nobody listens at the others.
+  io.print(tcp.open("127.0.0.2", port) |> results.is_err, tcp.open("127.0.0.1", port) |> results.is_ok)
+  Ok()
+end
+
+fn unix() Result[Void, String] do
+  io.print("- unix")
+  folder = files.temp_folder()?
+  path = "#{folder}/socket"
+  io.print(tcp.open_unix(path) |> results.is_err)
+  listener = spawn UnixListener(path, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+  io.print(call Path on listener == path)
+  io.print(files.info(path)?.kind)
+  one = tcp.open_unix(path)?
+  call Write(b"unix\n") on one?
+  io.print(call ReadLine(60_000) on one within time.infinity)
+  cast Close on listener
+  until(() -> not files.exists(path))
+  io.print("the file is gone")
+  Ok()
+end
+
+# Its actor ends before the connection knows of it, and that is nothing special.
+actor Gone(socket: Address[Socket]) do
+  on Start do
+    cast Close on socket
+    stop
+  end
+  on Received(_: Bytes), do: None
+end
+
+actor Quiet do
+  on Received(_: Bytes), do: None
+end
+
+fn short_ones() Result[Void, String] do
+  io.print("- short ones")
+  server = spawn ListenerAt("127.0.0.1", 0, socket -> spawn Gone(socket))
+  port = call Port on server
+  for _ in 1..300 do
+    _ = tcp.connect("127.0.0.1", port, _ -> spawn Quiet())?
+  end
+  Ok()
+end
+
+fn packets() Result[Void, String] do
+  io.print("- udp")
+  echo = spawn UdpSocket("127.0.0.1", 0, socket -> spawn Echo(socket))
+  port = call Port on echo
+  io.print(udp.ask("127.0.0.1", port, b"hello", 60_000), udp.ask("127.0.0.1", port, b"", 60_000))
+  big = xs(60_000)
+  io.print(udp.ask("127.0.0.1", port, big, 60_000)? == big)
+  io.print(call Send(bytes.join([big, big]), udp.peer("127.0.0.1", port)?) on echo)
+  io.print(udp.ask("127.0.0.1", port, b"hello", 0), udp.ask("127.0.0.1", 70_000, b"hello", 5))
+  # Through a socket for all addresses.
+  every = spawn UdpSocket("::", 0, socket -> spawn Echo(socket))
+  io.print(udp.ask("127.0.0.1", call Port on every, b"all", 60_000))
+  cast Close on echo
+  Ok()
+end
+
+fn names() do
+  io.print("- names")
+  server = spawn UdpSocket("127.0.0.1", 0, socket -> spawn Names(socket))
+  at = udp.Peer(address: "127.0.0.1", port: call Port on server)
+  io.print(dns.addresses("127.0.0.1"), dns.addresses("::1"))
+  io.print(dns.mail_servers("mail.test", at))
+  io.print(dns.texts("text.test", at), dns.texts("text.test.", at))
+  for name in ["none.test", "gone.test", "loop.test", "short.test", "other.test", "junk.test", "a..b", ""] do
+    io.print(name, dns.mail_servers(name, at))
+  end
+end
+
+fn xs(n: Int) Bytes, do: strings.repeat("x", n) |> strings.bytes
+
+fn until(is_done: fn() Bool) do
+  if not is_done() do
+    time.sleep(1)
+    until(is_done)
+  end
+end

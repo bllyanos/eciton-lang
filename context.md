@@ -131,6 +131,10 @@ It uses all cores.
 - [x] Modules `sets`, `queues`, `ids`, all in Amerta. `lists.put` changes a list in place if nobody else has it, and the heap of `queues` rests on that
 - [x] Module `csv`: the parser is Amerta, and cells become structs in `fit_cells` in `src/rt/data.rs`, with CSV as a fourth format of names
 - [x] Module `urls`: one parser for programs and the HTTP client (`src/rt/url.rs`), with the fuzz target `address`
+- [x] What the system has: `paths`, more of `files` (`src/rt/folders.rs`), `processes` (`src/rt/actors/processes.rs`), `udp`, `dns` and Unix sockets (`src/rt/actors/sockets.rs`), `archives` (`src/rt/archive.rs`, with the fuzz target `archive`) and `cron`
+  - An actor of the library watches its owner with `watch(owner)` and not with `monitor`, as the owner can be gone already. `http.amt` still uses `monitor` for that
+  - Other programs are signalled and asked for their end only with the lock of `CHILDREN`, so a number is never used after another process has it
+  - The `Drop` of what an actor holds must not wait, as somebody may have the whole world for itself: use `aside`
 
 ## Next
 

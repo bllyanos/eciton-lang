@@ -4,6 +4,7 @@ import bytes
 import files
 import io
 import lists
+import maps
 import random
 import results
 import strings
@@ -90,6 +91,8 @@ fn main() do
   clocks()
   chance()
   io.print(system.args(), system.env("AMERTA_NOBODY_HAS_THIS"), system.env("a=b"), system.env("PATH") != None)
+  io.print(maps.get(system.environment(), "PATH") == system.env("PATH"), files.exists(system.current_folder() + "/programs/system.amt"))
+  io.print(system.cores() > 0, system.host_name() != "", files.exists("/proc/#{system.process_id()}"))
   io.write("no end")
   io.write(", then one\n")
   cast Say on (spawn Late())

@@ -7,6 +7,13 @@ to do about it stands under **Changed**.
 
 ### New
 
+- **Other programs**: `processes.output("git", ["log"])` runs one, with a list of arguments and never a shell, and `processes.start` sends its output to an actor. A program ends with its actor, and leaves nothing behind.
+- **Zip and tar**: `archives.pack` and `archives.unpack` for folders, `archives.zip` and `archives.unzip` in memory. Nothing in an archive can lead out of its folder, and there are limits for its size.
+- **Schedules**: the actor `Cron` runs a function at times like `0 3 * * *`, in any time zone.
+- **Files**: `files.glob`, `walk`, `info`, `copy_all`, `rename`, `delete_all`, `write_atomic`, links, and temporary files that go with their actor. The module `paths` joins, splits and compares paths.
+- **TCP**: `LineSocket` and `ReadLine` for whole lines, `ListenerAt` for one address only, `UnixListener` and `tcp.connect_unix` for Unix sockets.
+- `udp` and `dns`: single packets, and the addresses, mail servers and TXT records of a name.
+- `system.host_name`, `cores`, `process_id`, `current_folder` and `environment`.
 - **`csv`**: `csv.read` turns rows into structs by the names in the header, `csv.write` does the reverse, and `csv.fold` goes row by row through large files.
 - **`urls`**: `urls.parse`, `write`, `join`, and query parameters. It reads addresses exactly like the HTTP client.
 - **`sets`**, **`queues`** for what has a priority, and **`ids`** for UUIDs of version 4 and 7.
@@ -46,6 +53,7 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- A connection whose actor ends at once no longer crashes with "nobody is registered as ...".
 - An actor that crashed when it divided a `Decimal` by zero left memory behind.
 - NaN in `lists.sort` could end the whole program.
 - NaN and infinity in the values of a log message cut off the line. They are written as texts now.

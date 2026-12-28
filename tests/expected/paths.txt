@@ -1,0 +1,98 @@
+``               . .. [] [] [] 
+`.`              . .. [.] [.] [] .
+`/`              / / [] [] [] /
+`a`              a . [a] [a] [] a.md
+`a/`             a . [a] [a] [] a.md
+`/a`             /a / [a] [a] [] /a.md
+`a/b.txt`        a/b.txt a [b.txt] [b] [txt] a/b.md
+`a//b/./../c/`   a/c a [c] [c] [] a/c.md
+`../a`           ../a .. [a] [a] [] ../a.md
+`/../a`          /a / [a] [a] [] /a.md
+`a/../..`        .. ../.. [..] [..] [] a/../..
+`.bashrc`        .bashrc . [.bashrc] [.bashrc] [] .bashrc.md
+`a.tar.gz`       a.tar.gz . [a.tar.gz] [a.tar] [gz] a.tar.md
+`a.`             a. . [a.] [a.] [] a..md
+`..`             .. ../.. [..] [..] [] ..
+join a b = a/b Ok("a/b")
+join  b = b Ok("b")
+join a  = a Ok("a")
+join /a /b = /a/b Err("/b is an absolute path")
+join a ../b = b Err("../b leads out of the folder")
+join / b = /b Ok("/b")
+join a/b ../../../c = ../c Err("../../../c leads out of the folder")
+Err("b/../../c leads out of the folder") Err("a path cannot contain a zero byte") Ok("/a/..c")
+relative /a/b /a = Some("b") true
+relative /a /a/b = Some("..") false
+relative /a /a = Some(".") true
+relative a /a = None false
+relative a/b . = Some("a/b") true
+relative ../a .. = Some("a") true
+relative a .. = None false
+relative /ab /a = Some("../ab") false
+relative a b/c = Some("../../a") false
+/b true a
+a.txt *.txt true
+a.txt *.{md,txt} true
+a.txt ?.t[a-z]t true
+a.txt ?.t[!a-z]t false
+a.txt * true
+.a.txt *.txt false
+.a.txt .*.txt true
+a/b.txt *.txt false
+a/b.txt **/*.txt true
+b.txt **/*.txt true
+a/b/c/d a/**/d true
+a/b/c/d **/b/** true
+a/x/b/x/c **/x/c true
+a/.git/b **/b false
+a/.git/b a/.git/* true
+a ** true
+/a/b a/b false
+/a/b /*/b true
+a+b a+b true
+a*b a\*b true
+axb a\*b false
+a[b a[b true
+a{b a{b true
+a,b a,b true
+Zoë Zo? true
+~/.git:Folder ~/.git/x.txt:File ~/a:Folder ~/a/1.txt:File ~/a/b:Folder ~/a/b/2.txt:File ~/a/b/c:Folder ~/a/b/c/3.md:File ~/a/loop:Link ~/a/up:Link ~/top.txt:File
+~/.git:Folder ~/.git/x.txt:File ~/a:Folder ~/top.txt:File
+* ["~/a", "~/top.txt"]
+*.txt ["~/top.txt"]
+**/*.txt ["~/a/1.txt", "~/a/b/2.txt", "~/top.txt"]
+a/*/*.txt ["~/a/b/2.txt", "~/a/loop/top.txt"]
+a/** ["~/a/1.txt", "~/a/b", "~/a/b/2.txt", "~/a/b/c", "~/a/b/c/3.md", "~/a/loop", "~/a/up"]
+.git/* ["~/.git/x.txt"]
+a/b ["~/a/b"]
+none/* []
+a/loop/*.txt ["~/a/loop/top.txt"]
+a/{b,loop} ["~/a/b", "~/a/loop"]
+["programs/files/empty.txt", "programs/files/latin.txt", "programs/files/prices.txt"] ["programs/fields.amt", "programs/files.amt"]
+File 7 true
+755 Err("`rwx` is no mode. Three digits from 0 to 7 say what the owner, the group and all others may do, like `644`")
+File Link Other
+Ok("../top.txt") Err("~/a is no link")
+true
+Ok("a/1.txt") 755
+~/z/1.txt:File ~/z/b:Folder ~/z/b/2.txt:File ~/z/b/c:Folder ~/z/b/c/3.md:File ~/z/loop:Link ~/z/up:Link
+Err("~/a is a folder, and `files.copy_all` copies those")
+Err("~/copy and ~/copy are the same file")
+Err("~/a is a folder")
+Err("there is no folder for ~/none/x")
+Err("there is no file ~/none")
+Err("/dev/null is no file but a socket, a pipe or a device")
+Err("~/a/b/new is inside of ~/a, so copying it would never end")
+Err("~/a is inside of ~/a, so copying it would never end")
+Err("there is no file ~/none")
+Err("there is no folder for ~/none/y")
+Err("~/copy: file exists")
+Err("~/a is a folder")
+Err("there is no folder for ~/none/x")
+Err("there is no file ~/none") Err("~/copy is no folder")
+Ok("new") 755 Link Ok(b"\x00\xff")
+[".git", "a", "current", "fresh", "top.txt", "z"] true
+Ok()
+true Ok("") ["700", "600"]
+both are gone
+--- errors

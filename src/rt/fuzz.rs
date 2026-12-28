@@ -3,7 +3,7 @@
 use super::data::Data;
 use super::http::{self, Pulled};
 use super::values::{Form, Shape};
-use super::{decimal::Decimal, gzip, hpack, http2, json, key, regex, text, url, values, websocket, wire, yaml};
+use super::{archive, decimal::Decimal, gzip, hpack, http2, json, key, regex, text, url, values, websocket, wire, yaml};
 use crate::fuzz::{Random, Target};
 use std::sync::Once;
 
@@ -23,6 +23,10 @@ pub fn targets() -> Vec<Target> {
         ("hpack", hpack, &[b"\x82\x86\x84\x41\x0f\x77\x77\x77\x2e\x65\x78\x61\x6d\x70\x6c\x65\x2e\x63\x6f\x6d", b"\x82\x86\x84\x41\x8c\xf1\xe3\xc2\xe5\xf2\x3a\x6b\xa0\xab\x90\xf4\xff", b"\x3f\xe1\x1f\x40\x01a\x01b\xbe"], &[b"\xbe", b"\xff\xff\xff\xff\x0f", b"\x20", b"\x3f\xe1\x1f"]),
         ("websocket", socket, &[b"\x00\x81\x05hello\x89\0\x01\x01a\x80\x01b\x88\x02\x03\xe8", b"\x01\x81\x83\x01\x02\x03\x04\x60\x60\x60\x88\x82\0\0\0\0\x03\xe8", b"\x02\x81\x7e\0\x80", b"\x02\x82\x7f\0\0\0\0\0\0\0\x05hello"], &[b"\x81\x7f\xff\xff\xff\xff\xff\xff\xff\xff", b"\x88\x02\x03\xe8", b"\x80\x80\0\0\0\0"]),
         ("gzip", unpack, &[b"\x03\x1f\x8b\x08\0\0\0\0\0\0\x03\x4b\x4c\x4c\x04\0\x45\xe5\x98\x0b\x03\0\0\0\0\0", b"\x01\x1f\x8b\x08\x1e\0\0\0\0\0\x03\x02\0ab name\0say\0\0\0\x4b\x4c\x4c\x04\0", b"\x07aaaaaaaaaaaaabcabcabcabc"], &[b"\x1f\x8b\x08", b"\0\0\xff\xff"]),
+        ("archive", open_archive, &[
+            b"\x00PK\x03\x04\x14\0\0\x08\0\0\0\0\x21\0\x83\x16\xdc\x8c\x01\0\0\0\x01\0\0\0\x01\0\0\0axPK\x01\x02\x14\x03\x14\0\0\x08\0\0\0\0\x21\0\x83\x16\xdc\x8c\x01\0\0\0\x01\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\xa4\x81\0\0\0\0aPK\x05\x06\0\0\0\0\x01\0\x01\0\x2f\0\0\0\x20\0\0\0\0\0",
+            b"\x03a:0:some data", b"\x07a/b:x:12 path=../c\n",
+        ], &[b"PK\x01\x02", b"PK\x03\x04", b"PK\x05\x06", b"PK\x06\x06", b"PK\x06\x07", b"\xff\xff\xff\xff", b"../", b"/", b":0:", b":1:", b":2:", b":5:", b":x:", b":L:", b":K:", b"11 size=99\n", b"12 path=a/b\n"]),
         ("json", read_json, &[br#"{"a": [1, -2.5e+3, true, null], "b\u00e9\ud83d\ude00": {"c": "x\ny"}, "d": [], "e": {}}"#, br#"{"n":1,"x":2.5,"s":"a","all":[1,2],"map":{"a":{"n":1,"x":1,"s":"","all":[],"map":{},"d":1.50}},"d":12345678901234567890.1}"#], &[b"\\u", b"\\ud800", b"1e999", b"-0", b"9223372036854775808", b"null", b"\"", b"[[[[", b"]]]]", b"{\"\":", b"\"n\":", b"\"map\":"]),
         ("yaml", read_yaml, &[b"# c\n--- &a\nx: &b [1, 'it''s', {k: v}]\ny: *b\nz:\n- |+2\n   t\n\n- >-\n  a\n  b\n- ? k\n  : \"q\\x41\\\n   r\"\n<<: {m: !!str 1}\n...\n%YAML 1.2\n---\nplain\n more\n"], &[b"- ", b": ", b"? ", b"&a ", b"*a", b"|", b">", b"\n", b"  ", b"---\n", b"...\n", b"<<: ", b"!!str ", b"{", b"}", b"[", b"]", b"\"", b"'", b"\\", b"#"]),
         ("regex", find_all, &[b"(a|b)*c?[^x-z\\d]{2,5}$\nabacus 12", b"(?i)(\\w+)@(\\w+)\\.com\nana@example.com", b"^(a+)+$\naaaaaaaaaaaaaaaaaaaaaaaaaaaa!"], &[b"(", b")", b"*", b"+", b"?", b"{1000}", b"{0,1000}", b"[^", b"]", b"\\b", b"(?i)", b"(?:", b"|", b"\\p", b"\\x{", b"\n"]),
@@ -224,6 +228,27 @@ fn unmasked(mut pongs: &[u8]) -> Vec<u8> {
     }
     assert!(pongs.is_empty(), "this is no pong: {pongs:?}");
     out
+}
+
+/// A zip as it is, or a tar whose blocks have the right sums: each has a name, a kind and data.
+fn open_archive(data: &[u8]) {
+    const MOST: u64 = 1 << 20;
+    let Some((how, data)) = data.split_first() else { return };
+    let found = if how & 1 == 0 {
+        archive::unzip(data, MOST)
+    } else {
+        let mut parts = data.splitn(3, |b| *b == b':');
+        let (name, kind, data) = (parts.next().unwrap_or(b""), parts.next().and_then(|k| k.first()).unwrap_or(&b'0'), parts.next().unwrap_or(b""));
+        let mut all = archive::block(name, *kind, data);
+        if how & 2 != 0 { all.extend(archive::block(b"next", if how & 4 != 0 { b'0' } else { b'1' }, name)) }
+        archive::untar(&all, MOST)
+    };
+    let Ok(found) = found else { return };
+    assert!(found.values().map(|v| v.len() as u64).sum::<u64>() <= MOST);
+    assert!(found.keys().all(|k| !k.starts_with('/') && !k.split('/').any(|p| p == "..")), "{:?}", found.keys());
+    let files: Vec<_> = found.clone().into_iter().collect();
+    assert!(archive::unzip(&archive::zip(&files).unwrap(), MOST).unwrap() == found);
+    assert!(archive::untar(&archive::tar(&files).unwrap(), MOST).unwrap() == found);
 }
 
 fn unpack(data: &[u8]) {

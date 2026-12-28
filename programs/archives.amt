@@ -1,0 +1,57 @@
+# Zip and tar archives, in memory and of folders.
+
+import archives
+import bytes
+import files
+import io
+import lists
+import maps
+import results
+import strings
+
+fn main() do
+  results.unwrap(shows())
+end
+
+fn shows() Result[Void, String] do
+  all = {"a.txt": b"one", "folder/b.txt": strings.repeat("two ", 1_000) |> strings.bytes, "empty": b""}
+  zipped = archives.zip(all)?
+  tarred = archives.tar(all)?
+  io.print(archives.unzip(zipped, 10_000)? == all, archives.untar(tarred, 10_000)? == all)
+  io.print(archives.zip(all)? == zipped, bytes.length(zipped) < 1_000, bytes.length(tarred))
+  packed = bytes.gzip(tarred)
+  io.print(bytes.gunzip(packed, 100_000)? |> archives.untar(10_000) |> results.map(maps.keys))
+  io.print(archives.unzip(archives.zip({})?, 0), archives.untar(archives.tar({})?, 0))
+
+  # Too much, wrong names and no archive at all.
+  io.print(archives.unzip(zipped, 1_000), archives.untar(tarred, 1_000))
+  for name in ["../x", "/x", "a/../b", "a//b", "a/", "", "."] do
+    io.print(archives.zip({name: b"x"}))
+  end
+  io.print(archives.unzip(b"no zip", 10), archives.untar(b"no tar", 10), archives.unzip(zipped, -1))
+
+  folder = files.temp_folder()?
+  site = "#{folder}/site"
+  files.make_folder("#{site}/films")?
+  files.make_folder("#{site}/nothing")?
+  files.write("#{site}/index.html", "<h1>Films</h1>")?
+  files.write("#{site}/films/run.sh", "echo film")?
+  files.set_mode("#{site}/films/run.sh", "755")?
+  files.link("#{site}/films/first", "../index.html")?
+  for ending in ["zip", "tar", "tar.gz", "tgz"] do
+    # The archive itself is not packed, even if it is in there.
+    path = "#{site}/all.#{ending}"
+    archives.pack(site, path)?
+    to = "#{folder}/#{ending}"
+    archives.unpack(path, to)?
+    files.delete(path)?
+    io.print(ending, files.walk(to)? |> lists.map(info -> (strings.replace(info.path, to, ""), info.kind)))
+    io.print(files.read("#{to}/films/first"), files.info("#{to}/films/run.sh")?.mode)
+  end
+  files.write("#{folder}/x.zip", "no zip")?
+  for (from, to) in [("x.zip", "to"), ("no.zip", "to")] do
+    io.print(archives.unpack("#{folder}/#{from}", "#{folder}/#{to}") |> results.is_err)
+  end
+  io.print(archives.pack(site, "#{folder}/x.rar") |> results.is_err, files.exists("#{folder}/x.rar"))
+  Ok()
+end

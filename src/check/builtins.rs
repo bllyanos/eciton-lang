@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in Amerta.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "cluster" "crypto" "csv" "files" "html" "http" "ids" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "urls" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "archives" "args" "assert" "assets" "bytes" "clib" "cluster" "cron" "crypto" "csv" "dns" "files" "html" "http" "ids" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "paths" "processes" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "udp" "urls" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -37,7 +37,11 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
-        ("assets" | "cluster" | "crypto" | "csv" | "kv" | "random" | "reflection" | "regex" | "system" | "args" | "metrics" | "openapi" | "topics" | "traces" | "urls", _) => syntax::keep(format!("{module}_{name}")),
+        ("archives" | "args" | "assets" | "cluster" | "crypto" | "csv" | "kv" | "metrics" | "openapi" | "random" | "reflection" | "regex" | "system" | "topics" | "traces" | "urls", _) => syntax::keep(format!("{module}_{name}")),
+        ("udp", "own" | "await" | "watch" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
+        ("dns" | "udp", _) => syntax::keep(format!("{module}_{name}")),
+        ("processes", "push" | "watch" | "with_receipt" | "opener") => syntax::keep(format!("tcp_{name}")),
+        ("processes", _) => syntax::keep(format!("processes_{name}")),
         ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
         ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",

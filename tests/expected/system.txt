@@ -22,5 +22,7 @@ true
 true true
 Some("a") None
 [] None None true
+true true
+true true true
 no end, then one
 --- errors

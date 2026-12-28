@@ -86,6 +86,11 @@ programs! {
     reading "programs/reading.amt" 0
     next_state "programs/next.amt" 0
     files "programs/files.amt" 0
+    paths "programs/paths.amt" 0
+    processes "programs/processes.amt" 0
+    sockets "programs/sockets.amt" 0
+    archives "programs/archives.amt" 0
+    cron "programs/cron.amt" 0
     protocols "programs/protocols.amt" 0
     traits "programs/traits.amt" 0
     calls "programs/calls.amt" 0
@@ -127,6 +132,157 @@ programs! {
     queue "programs/queue.amt" 0
     said "programs/said.amt" 0
     limits "programs/limits.amt" 0
+}
+
+/// What it started never outlives it, however it ends but for SIGKILL.
+#[test]
+fn takes_other_programs_along() {
+    use std::io::BufRead;
+    let file = std::env::temp_dir().join(format!("amerta-children-{}.amt", std::process::id()));
+    std::fs::write(&file, r#"
+import io
+import processes
+import results
+import strings
+import system
+import time
+actor Shows do
+  on Output(data: Bytes), do: io.write(strings.from_bytes(data) |> results.unwrap)
+  on Errors(_: Bytes), do: None
+  on Exit(_: Int), do: stop
+end
+fn main() do
+  script = "sleep 1000 & echo $! $$; wait"
+  processes.start(processes.Command(program: "sh", args: ["-c", script]), _ -> spawn Shows()) |> results.unwrap
+  match system.args() do
+    ["wait"] -> time.sleep(time.infinity)
+    _ -> do
+      io.read_line()
+      system.exit(3)
+    end
+  end
+end
+"#).unwrap();
+    for how in ["exit", "wait"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").arg(&file).arg(how).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let pids: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(pids.len(), 2, "{line}");
+        if how == "wait" { assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success()) }
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        for pid in pids {
+            // Whoever has it now may not ask how it ended for a while.
+            while std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z ")) {
+                assert!(std::time::Instant::now() < until, "{pid} still runs after {how}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+/// A program that was killed leaves its socket behind, and the next one takes the place. Nothing else is replaced.
+#[test]
+fn listens_at_a_path() {
+    use std::io::BufRead;
+    let folder = std::env::temp_dir().join(format!("amerta-sockets-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("main.amt");
+    std::fs::write(&file, r#"
+import io
+import system
+import tcp
+import time
+actor Quiet do
+  on Received(_: Bytes), do: None
+end
+fn main() do
+  match system.args() do
+    ["path", path] -> do
+      listener = spawn UnixListener(path, _ -> spawn Quiet())
+      io.print(call Path on listener)
+      time.sleep(time.infinity)
+    end
+    ["address", address] -> io.print(call Port on (spawn ListenerAt(address, 0, _ -> spawn Quiet())))
+    _ -> None
+  end
+end
+"#).unwrap();
+    let run = |kind: &str, at: &str| Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").arg(&file).args([kind, at]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    // It either listens or ends with an error.
+    let first_line = |child: &mut std::process::Child| {
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        line.trim().to_string()
+    };
+    let path = folder.join("socket");
+    let at = path.to_str().unwrap();
+    let mut killed = run("path", at);
+    assert_eq!(first_line(&mut killed), at);
+    let fails = |kind: &str, at: &str, why: &str| {
+        let out = run(kind, at).wait_with_output().unwrap();
+        let errors = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success() && errors.contains(why), "{at}: {errors}");
+    };
+    fails("path", at, "address already in use");
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    assert!(path.exists());
+    let mut next = run("path", at);
+    assert_eq!(first_line(&mut next), at);
+    assert!(Command::new("kill").arg(next.id().to_string()).status().unwrap().success());
+    next.wait().unwrap();
+    assert!(!path.exists());
+
+    let mine = folder.join("mine");
+    std::fs::write(&mine, "mine").unwrap();
+    fails("path", mine.to_str().unwrap(), "address already in use");
+    assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine");
+    for address in ["localhost", "1.2.3", ""] { fails("address", address, "is no address") }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// However it ends, but for SIGKILL.
+#[test]
+fn takes_temporary_files_along() {
+    let dir = std::env::temp_dir().join(format!("amerta-temp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("temp.amt");
+    std::fs::write(&file, r#"
+import files
+import io
+import results
+import system
+import time
+fn main() do
+  folder = files.temp_folder() |> results.unwrap
+  files.write(folder + "/a", "x") |> results.unwrap
+  files.temp_file() |> results.unwrap |> io.print
+  match system.args() do
+    ["exit"] -> system.exit(3)
+    ["crash"] -> panic("now")
+    ["wait"] -> time.sleep(time.infinity)
+    _ -> io.print("done")
+  end
+end
+"#).unwrap();
+    for how in ["end", "exit", "crash", "wait"] {
+        use std::io::BufRead;
+        let temp = dir.join(how);
+        std::fs::create_dir(&temp).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").arg(&file).arg(how).env("TMPDIR", &temp).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let mut line = String::new();
+        let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+        out.read_line(&mut line).unwrap();
+        assert!(line.starts_with(temp.to_str().unwrap()), "{line}");
+        if how == "wait" { assert!(Command::new("kill").arg(child.id().to_string()).status().unwrap().success()) }
+        child.wait().unwrap();
+        assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0, "{how}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

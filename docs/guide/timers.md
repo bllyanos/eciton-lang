@@ -34,6 +34,28 @@ Every `Tick` schedules the next one, which makes a periodic timer. Between two o
 Why not a loop with `time.sleep` in it? Because then the handler would never return, and block the actor. A caller that asks for `Ticks` would never get a reply. That is a mistake that
 nearly everybody makes once.
 
+## Schedules
+
+"Every night at three" is no interval, as some days have 23 hours. The module `cron` knows calendars and time zones, with the
+expressions that cron has:
+
+```amerta
+supervisor App do
+  restart one
+  child Cron(nightly(), time.local_zone(), () -> io.print("cleaning up"))
+end
+
+fn nightly() Schedule, do: cron.parse("0 3 * * *") |> results.unwrap
+```
+
+- The five fields are minute, hour, day of the month, month and day of the week: `*/15 9-17 * * mon-fri` is every quarter
+  of an hour, while people work.
+- Each run has its own actor, so a crash does not affect the next one. If a run is still going when the next one is due,
+  that one is skipped.
+- `cron.next_after(schedule, moment, zone)` only computes when it is due.
+- Times that pass while the program is down are lost. A job that must not be missed belongs into a
+  [queue](storage.md#jobs), with `jobs.repeat`.
+
 ## Initialization
 
 You have seen a new message there: `on Start`. Nobody sends it. It is the *initialization* of the actor: it runs once, before the first message, and it is the place to start timers, to tell others that the actor is

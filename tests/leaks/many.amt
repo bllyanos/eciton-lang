@@ -1,16 +1,22 @@
 # What an actor can be in the middle of when it ends, for `tests/leaks/run.py`: `/go/<name>/<n>` does it so many times.
 import actors
+import archives
 import bytes
+import files
 import http
 import io
 import lists
 import math
 import options
+import processes
+import results
 import strings
 import system
 import tasks
+import tcp
 import time
 import topics
+import udp
 
 NEWS: Topic[String] = topics.topic("news")
 
@@ -123,7 +129,7 @@ fn go(name: String, n: Int) do
     "call_late" -> each(n, _ -> do
       io.print(call Work(BIG) on bound() within 1)
     end)
-    "fetch" -> each(n, _ -> io.print(results(http.get("http://localhost:18741/big"))))
+    "fetch" -> each(n, _ -> io.print(size_in(http.get("http://localhost:18741/big"))))
     "fetch_refused" -> for _ in 1..n do
       _ = http.get("http://localhost:1/")
     end
@@ -144,8 +150,85 @@ fn go(name: String, n: Int) do
       topics.watch(NEWS, text -> io.print(text))
       time.sleep(0)
     end)
+    "process" -> each(n, _ -> io.print(length_of(processes.run("echo", [BIG]))))
+    "process_none" -> for _ in 1..n do
+      _ = processes.run("/nowhere/at/all", [BIG])
+    end
+    "process_cut" -> for _ in 1..n do
+      _ = tasks.await(tasks.async(() -> processes.run(processes.Command(program: "sleep", args: ["100"], input: strings.bytes(BIG)))), 3)
+    end
+    "temp" -> each(n, _ -> io.print(files.temp_folder(), files.temp_file()))
+    "temp_long" -> for _ in 1..n do
+      _ = made_and_deleted()
+    end
+    "lines" -> do
+      port = call Port on lasting_lines()
+      each(n, _ -> do
+        one = tcp.open("127.0.0.1", port) |> results_of_open
+        _ = call Write(strings.bytes(BIG + "\n")) on one
+        io.print(call ReadLine(5_000) on one)
+      end)
+    end
+    "lines_bad" -> do
+      port = call Port on lasting_lines()
+      each(n, _ -> do
+        one = tcp.open("127.0.0.1", port) |> results_of_open
+        _ = call Write(b"\xff\n") on one
+        io.print(call Read(5_000) on one)
+      end)
+    end
+    "listeners" -> each(n, _ -> do
+      listener = lasting_lines()
+      io.print(call Port on listener)
+      cast Close on listener
+    end)
+    "unix" -> each(n, i -> do
+      path = "/tmp/amerta-leaks-#{system.process_id()}-#{i}"
+      listener = spawn UnixListener(path, socket -> spawn LineSocket(socket, lines -> spawn Says(lines)))
+      _ = call Path on listener
+      one = tcp.open_unix(path) |> results_of_open
+      _ = call Write(strings.bytes(BIG + "\n")) on one
+      io.print(call ReadLine(5_000) on one)
+      cast Close on listener
+    end)
+    "udp" -> each(n, _ -> do
+      socket = spawn UdpSocket("127.0.0.1", 0, socket -> spawn Returns(socket))
+      io.print(udp.ask("127.0.0.1", call Port on socket, strings.bytes(BIG), 5_000))
+      cast Close on socket
+    end)
+    "archives" -> each(n, _ -> do
+      all = {"a": strings.bytes(BIG), "b/c": b"x"}
+      _ = archives.zip(all) |> results.then(data -> archives.unzip(data, 10_000))
+      _ = archives.tar(all) |> results.then(data -> archives.untar(data, 1))
+      _ = archives.unzip(strings.bytes(BIG), 10)
+      _ = archives.unpack("/nowhere", "/nowhere/at/all")
+    end)
     _ -> io.print("what is #{name}?")
   end
+end
+
+fn length_of(r: Result[processes.Finished, String]) Int, do: match r do
+  Ok(a) -> bytes.length(a.output)
+  Err(_) -> 0
+end
+
+fn made_and_deleted() Result[Void, String] do
+  files.delete(files.temp_file()?)
+end
+
+actor Says(lines: Address[LineSocket]) do
+  on Line(text: String), do: cast Send(text) on lines
+end
+
+actor Returns(socket: Address[UdpSocket]) do
+  on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
+end
+
+fn lasting_lines() Address[ListenerAt], do: spawn ListenerAt("127.0.0.1", 0, socket -> spawn LineSocket(socket, lines -> spawn Says(lines)))
+
+fn results_of_open(r: Result[Address[OpenConnection], String]) Address[OpenConnection], do: match r do
+  Ok(one) -> one
+  Err(why) -> panic(why)
 end
 
 fn bound() Address[Slow] do
@@ -160,7 +243,7 @@ fn fill(s: Address[Slow]) do
   end
 end
 
-fn results(r: Result[http.Response, String]) Int, do: match r do
+fn size_in(r: Result[http.Response, String]) Int, do: match r do
   Ok(a) -> bytes.length(a.body)
   Err(_) -> 0
 end

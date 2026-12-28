@@ -1,74 +1,27 @@
-<section class="hero night"><div class="wide">
-<div class="pitch">
-<p class="pill">An experiment, and still changing</p>
+<section class="sky night"><canvas id="rain" aria-hidden="true"></canvas><div class="wide">
 
-# Actors that talk, crash and carry on
+# A programming language for servers that stay up
 
-<ul>
-<li>Static, strong types, and most of them are inferred</li>
-<li>Messages are typed too, so no actor gets one it cannot handle</li>
-<li>A crash ends one actor, and the rest carry on</li>
-<li>From a single file to a cluster, with the same syntax</li>
-</ul>
+Amerta is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
+program crashes, that part is restarted, and everything else keeps running.
 
-<div class="go">
+<p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.4</a></p>
 
-[Read the book](guide/index.md)
-[Install it](guide/start.md)
+<p class="count">Each drop is an actor. It ends, and the rain goes on.</p>
+</div></section>
 
-</div>
-</div>
+<section class="word"><div class="wide">
 
-<div class="tries">
-<input type="radio" name="try" id="try-1" checked>
-<label for="try-1">Values</label>
-<input type="radio" name="try" id="try-2">
-<label for="try-2">Types</label>
-<input type="radio" name="try" id="try-3">
-<label for="try-3">Actors</label>
-<input type="radio" name="try" id="try-4">
-<label for="try-4">Crashes</label>
+**amerta** /a·mer·ta/ *adjective, Indonesian.* That cannot die. From Sanskrit *amṛta*: *a-*, not, and *mṛta*, dead. Actors die, the system lives on.
 
-<div class="try">
+</div></section>
 
-```amerta
-"To be, or not to be"
-|> strings.lower
-|> strings.replace(",", "")
-|> strings.split(" ")
-|> lists.group_by(word -> word)
-|> maps.map_values(lists.length)
-|> io.print
-```
+<section><div class="wide">
 
-```output
-{"to": 2, "be": 2, "or": 1, "not": 1}
-```
+## What it looks like
 
-</div>
-<div class="try">
-
-```amerta
-#| actor Counter do
-#|   on Add(n: Int), do: io.print(n)
-#| end
-#| 
-#| fn main() do
-#|   counter = spawn Counter()
-age = 36
-"Age: " + age             # error: cannot apply `+`
-
-cast Add("2") on counter  # error: `n` in `Add` expects Int
-
-cast Reset on counter     # error: does not accept Reset
-
-name = lists.first(["Ada", "Bob"])
-strings.upper(name)       # error: expects String
-#| end
-```
-
-</div>
-<div class="try">
+An *actor* is a small process with memory of its own. Others can only send it messages: `cast` sends one and goes on,
+`call` waits for the answer. So there are no locks, and no data races.
 
 ```amerta
 actor Counter do
@@ -90,8 +43,16 @@ end
 5
 ```
 
-</div>
-<div class="try">
+[Actors and message passing](guide/actors.md)
+
+</div></section>
+
+<section><div class="wide">
+
+## Crashes are isolated, and repaired
+
+A *supervisor* starts actors, and starts them again when they crash. Here a till crashes on a negative amount.
+It gets a payment of -1, and then one of 5:
 
 ```amerta
 #| registry tills: Till
@@ -129,168 +90,48 @@ till is down: negative amount
 till is back
 ```
 
-</div>
-</div>
+The second payment went to a new till, with the same name and a clean state. No other actor was affected.
+
+[Supervision and fault tolerance](guide/supervision.md)
+
 </div></section>
 
-<section class="Amerta night"><div class="wide">
-<div class="said">
+<section><div class="wide">
 
-## Go on, crash one
+## Everything is typed, messages too
 
-Every dot is an actor with its own memory, and they send each other messages. Click one: its
-supervisor restarts it, and the others never notice.
-
-<button type="button" id="crash">Crash one for me</button>
-</div>
-<canvas id="field" aria-hidden="true"></canvas>
-</div></section>
-
-<section class="why"><div class="wide">
-
-## Why Amerta?
-
-<div class="cells">
-<div>
-
-### Static typing
-
-Every type is known at compile time, and a string is never converted to a number implicitly. There is no
-`null`: a value that can be absent is an `Option`, and an operation that can fail returns a `Result`.
-
-</div>
-<div>
-
-### Lightweight actors
-
-An actor is small, and has its own heap. Scheduling is preemptive, on all cores, so a busy one
-never holds up the rest.
-
-</div>
-<div class="night">
-
-### Let it crash
-
-A crash is isolated to one actor, and its [supervisor](guide/supervision.md) restarts it. So code
-says what should happen, and not everything that could go wrong.
-
-</div>
-<div>
-
-### Batteries included
-
-Formatter, test runner, documentation generator, a web server, SQLite and background jobs are built in.
-`amerta build` makes [a single executable](guide/production.md#building-an-executable) that runs without Amerta.
-
-</div>
-</div>
-</div></section>
-
-<section class="uses night"><div class="wide">
-
-## Use Amerta for
-
-<div class="use">
-<div>
-
-### Web services
-
-Routing is pattern matching, and a request that crashes is a 500 for one client only. HTTP/2, TLS, cookies,
-sessions and OpenAPI are there.
-
-[Web servers](guide/web.md) [Web applications](guide/web-apps.md)
-
-</div>
-<div>
+The compiler knows every type, and infers most of them. It rejects a message that an actor does not handle.
+There is no `null`: a value that can be absent is an `Option`, and an operation that can fail returns a `Result`.
 
 ```amerta
-struct User do
-  name: String
-end
-
-fn route(request: Request) Response
-fn route(Request(path: ["users", name], ..)), do: http.json(User(name:))
-fn route(_), do: http.status(404)
-
-fn main(), do: http.serve(8080, route)
-```
-
-</div>
-</div>
-<div class="use">
-<div>
-
-### Real-time applications
-
-Chats, games, dashboards. Every WebSocket connection is an actor of its own, with its own state.
-
-[WebSockets](guide/web.md#websockets) [A whole chat](examples/chat.md)
-
-</div>
-<div>
-
-```amerta
-actor Guest(socket: Address[WebSocket]) do
-  state heard: Int = 0
-
-  on Received(text: String) do
-    cast Send("#{heard + 1}: #{text}") on socket
-    next with (heard: heard + 1)
-  end
-end
-```
-
-</div>
-</div>
-<div class="use">
-<div>
-
-### Background jobs
-
-Mails, invoices, reports. The job queue is persistent in SQLite, survives a restart, and retries what fails.
-
-[Databases and background jobs](guide/storage.md) [Reminders](examples/reminders.md)
-
-</div>
-<div>
-
-```amerta
-#| struct Email do
-#|   to: String
+#| actor Counter do
+#|   on Add(n: Int), do: io.print(n)
 #| end
 #| 
-#| fn send(email: Email) Result[Void, String] do
-#|   http.post_json("https://mail.example.com", email)?
-#|   Ok()
-#| end
-#| 
-supervisor App(work: Work) do
-  restart one
-  child jobs.Worker(work, 4)      # at most 4 jobs at once
-end
+#| fn main() do
+#|   counter = spawn Counter()
+age = 36
+"Age: " + age             # error: cannot apply `+`
 
-fn start(db: Address[Database]) Result[Void, String] do
-  emails: Queue[Email] = jobs.queue(db, "emails")?
-  spawn App(jobs.work(emails, send))
-  jobs.add(emails, Email(to: "ada@example.com"))?
-  Ok()
-end
+cast Add("2") on counter  # error: `n` in `Add` expects Int
+
+cast Reset on counter     # error: does not accept Reset
+
+name = lists.first(["Ada", "Bob"])
+strings.upper(name)       # error: expects String
+#| end
 ```
 
-</div>
-</div>
-<div class="use">
-<div>
+[The type system](guide/types.md)
 
-### Clusters
+</div></section>
 
-Nodes discover each other, and a distributed registry finds the same actor from all of them. When a node
-fails, the others go on.
+<section><div class="wide">
 
-[Clustering](guide/cluster.md) [A chat on three nodes](examples/chat_cluster.md)
+## From one machine to a cluster
 
-</div>
-<div>
+Nodes discover each other, and a registry `across nodes` finds an actor by its name on any of them. The code that
+sends the message stays the same.
 
 ```amerta
 #| actor Room(name: String) do
@@ -305,15 +146,32 @@ fn say(room: String, text: String) do
 end
 ```
 
-</div>
-</div>
+[Clustering](guide/cluster.md), and [a chat on three nodes](examples/chat_cluster.md) as a whole program
+
 </div></section>
 
-<section class="start"><div class="wide">
+<section><div class="wide">
 
-## Try it
+## What is included
 
-<div class="shell">
+All of this comes with `amerta`, which is a single file. Nothing else has to be installed.
+
+| | |
+|---|---|
+| Web | [HTTP/1.1 and HTTP/2](guide/web.md), [TLS](guide/web.md#https), [WebSockets](guide/web.md#websockets), [templates](guide/web.md#html-templates), [sessions](guide/web-apps.md) |
+| Data | [SQLite](guide/storage.md#sql), [a key-value store](guide/storage.md#key-value-store), [persistent jobs](guide/storage.md#jobs), JSON, YAML |
+| Production | [a single executable](guide/production.md#building-an-executable), [logs](guide/production.md#logs), [metrics and traces](guide/production.md#observability), [rolling upgrades](guide/cluster.md#rolling-upgrades) |
+| Tools | [formatter, tests, documentation, language server](guide/tools.md), [packages](guide/packages.md) |
+
+</div></section>
+
+<section><div class="wide">
+
+## Getting started
+
+**Amerta is experimental.** The language still changes with every version. It runs on Linux, on x86-64 and ARM64.
+
+This creates a web server, and restarts it whenever you save a file:
 
 ```sh
 amerta new --web shop
@@ -321,15 +179,6 @@ cd shop
 amerta run --watch      # http://localhost:8080
 ```
 
-</div>
-
-<div class="go">
-
-[Install Amerta](guide/start.md)
-[See whole programs](examples/users_api.md)
-
-</div>
-
-Every code block on this page was compiled when the page was built, and its output is what the program printed.
+<p class="next"><a href="guide/start.html">Install it</a> <a href="guide/index.html">Read the book</a> <a href="examples/users_api.html">Look at a whole program</a></p>
 
 </div></section>

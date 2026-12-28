@@ -74,7 +74,7 @@ pub fn report(project: &Project, points: Vec<Point>, wanted: &[String]) -> Resul
             let f = files.entry(p.file).or_default();
             if !f.is_used { f.points.push((p, false)) }
         },
-        Err(_) => eprintln!("some files that no test imports have mistakes, so they are not in here. `swarm check` shows them"),
+        Err(_) => eprintln!("some files that no test imports have mistakes, so they are not in here. `amerta check` shows them"),
     }
     let (to_write, to_show): (Vec<&String>, Vec<&String>) = wanted.iter().partition(|w| w.ends_with(".info"));
     for path in to_write { std::fs::write(path, lcov(project, &files)).map_err(|e| format!("cannot write {path}: {e}"))? }

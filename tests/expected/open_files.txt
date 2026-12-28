@@ -11,10 +11,10 @@ Ok(Some("TWO"))
 203 200
 Ok()
 Ok(Some(b"one")) Ok() Ok(Some("TWO")) Ok(Some("three"))
-Err("there is no file /tmp/swarm-is-not-here.txt")
-Err("there is no folder for /tmp/swarm-is-not-here/a.txt")
+Err("there is no file /tmp/amerta-is-not-here.txt")
+Err("there is no folder for /tmp/amerta-is-not-here/a.txt")
 Err("/tmp is a folder") Err("/tmp is a folder")
-Err("/tmp/swarm-open-files.txt can only be read")
+Err("/tmp/amerta-open-files.txt can only be read")
 Err("programs/files/latin.txt is no text in UTF-8")
 Ok() Ok(None)
 Ok(Some("one!TWO")) true

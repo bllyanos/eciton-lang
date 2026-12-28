@@ -1,7 +1,7 @@
-# One image has swarm and builds the program, and another one only has the program.
-FROM swarm:0.0 AS build
+# One image has Amerta and builds the program, and another one only has the program.
+FROM amerta:0.0 AS build
 COPY . .
-RUN swarm build . /app_name
+RUN amerta build . /app_name
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*

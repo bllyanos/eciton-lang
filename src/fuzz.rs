@@ -2,8 +2,8 @@
 //! place nobody was at before are kept, and changed further. Only with the feature `fuzz`, and only of use
 //! with the flags of the compiler that stand in that script: they count where the program comes by.
 //!
-//!     swarm fuzz <what> <seconds> <folder> [<seed>]      a folder with inputs, which gets the new ones
-//!     swarm fuzz <what> <file>                           only this one, to look at a mistake
+//!     Amerta fuzz <what> <seconds> <folder> [<seed>]      a folder with inputs, which gets the new ones
+//!     Amerta fuzz <what> <file>                           only this one, to look at a mistake
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::{HashMap, HashSet};

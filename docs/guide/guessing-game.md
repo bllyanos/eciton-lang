@@ -11,17 +11,17 @@ big, and when you have it, how long it took you.
 You know how that goes:
 
 ```sh
-$ swarm new guessing
+$ amerta new guessing
 $ cd guessing
 ```
 
-We do not need the greetings, so delete `src/greetings.swr` and `tests/greetings_test.swr`. What is in `src/main.swr` we write anew.
+We do not need the greetings, so delete `src/greetings.amt` and `tests/greetings_test.amt`. What is in `src/main.amt` we write anew.
 
 ## Reading a guess
 
 The first part asks for a guess, and shows it again, to see that it arrived:
 
-```swarm src/main.swr "Asks for a guess, and prints it"
+```amerta src/main.amt "Asks for a guess, and prints it"
 import io
 
 fn main() do
@@ -34,7 +34,7 @@ end
 `io.read_line()` waits for a line that somebody types. Run it, and type a number:
 
 ```sh
-$ swarm run
+$ amerta run
 Guess the number!
 50
 You guessed: Some("50")
@@ -43,10 +43,10 @@ You guessed: Some("50")
 It works, nearly. But what is that `Some` doing there?
 
 There may be no next line. Somebody can press Ctrl-D, or the input is a file that has ended. Other languages give you an empty string
-then, or `null`, and hope that you think of it. In swarm it is a part of the type. `io.read_line` returns an `Option[String]`, and that is either
+then, or `null`, and hope that you think of it. In Amerta it is a part of the type. `io.read_line` returns an `Option[String]`, and that is either
 `Some("50")`, a string that is there, or `None`. Before we can use the string, we have to handle both cases:
 
-```swarm src/main.swr "Both cases: a line, or none"
+```amerta src/main.amt "Both cases: a line, or none"
 import io
 
 fn main() do
@@ -62,8 +62,8 @@ end
 the variable `line`. What if we had forgotten the other case? Let us take it out:
 
 ```sh
-$ swarm check
-src/main.swr:8:3: match is not exhaustive: `None` not covered
+$ amerta check
+src/main.amt:8:3: match is not exhaustive: `None` not covered
  8 |   match io.read_line() do
    |   ^
 ```
@@ -75,13 +75,13 @@ This is a message you will come to like. A `match` has to be *exhaustive*, which
 Now the program needs something to guess. The module `random` has a function that picks an integer from a range, and both ends are
 included:
 
-```swarm
+```amerta
 secret = random.int(1, 100)
 ```
 
 And now we compare them. This is what one would write first:
 
-```swarm src/main.swr "This does not compile"
+```amerta src/main.amt "This does not compile"
 import io
 import random
 
@@ -101,17 +101,17 @@ compares them anyway, and is always false. Then you search for an hour.
 So we have to parse the string into an integer. That can fail as well, as somebody may type `fifty`. And so `strings.parse_int` returns an
 `Option` too:
 
-```swarm
+```amerta
 strings.parse_int("50")        # => Some(50)
 strings.parse_int("fifty")     # => None
 ```
 
 ## Too small, too big
 
-Every guess has one of four outcomes. It is too small, too big, right, or no number at all. In swarm we can write
+Every guess has one of four outcomes. It is too small, too big, right, or no number at all. In Amerta we can write
 down exactly that, as a type with four *variants*:
 
-```swarm
+```amerta
 type Answer =
   | TooSmall
   | TooBig
@@ -120,9 +120,9 @@ type Answer =
 ```
 
 A value of the type `Answer` is one of these four variants, and nothing else. Now we need a function that takes a line and the secret, and
-returns the right one. We put it into a module of its own, `src/game.swr`:
+returns the right one. We put it into a module of its own, `src/game.amt`:
 
-```swarm src/game.swr "The rules of the game"
+```amerta src/game.amt "The rules of the game"
 import strings
 
 pub type Answer =
@@ -163,10 +163,10 @@ moment.
 ## Once more, please
 
 One guess is a short game. The program should ask again until the number is found. In other languages you would now write a loop,
-with a variable that counts the guesses. In swarm variables are immutable, so there is nothing to count up. Instead we use *recursion*: a function calls
+with a variable that counts the guesses. In Amerta variables are immutable, so there is nothing to count up. Instead we use *recursion*: a function calls
 itself with other arguments:
 
-```shown src/main.swr "The whole game"
+```shown src/main.amt "The whole game"
 import guessing.game
 import io
 import random
@@ -203,7 +203,7 @@ over.
 Let us play:
 
 ```sh
-$ swarm run
+$ amerta run
 Guess the number! It is between 1 and 100.
 > 50
 Too small!
@@ -221,7 +221,7 @@ It took you 3 guesses.
 How do you test a program that thinks of another number every time? You do not. You test the part that decides, and that part takes the
 secret as a parameter:
 
-```shown tests/game_test.swr "The rules, tested"
+```shown tests/game_test.amt "The rules, tested"
 import assert
 import guessing.game
 
@@ -238,8 +238,8 @@ end
 ```
 
 ```sh
-$ swarm test
-tests/game_test.swr
+$ amerta test
+tests/game_test.amt
   ok      says how a guess compares
   ok      takes spaces, but no words
 2 passed, 0 failed

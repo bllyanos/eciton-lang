@@ -45,7 +45,7 @@ d: Address[Counter] = Counter#2
 repl:76:6: `fallback` is private to module `users`
  76 | users.fallback()
     |      ^
-repl:77:1: cannot find `hello.nobody`. Looked for src/nobody.swr
+repl:77:1: cannot find `hello.nobody`. Looked for src/nobody.amt
  77 | import hello.nobody
     | ^
 "Linus" : String

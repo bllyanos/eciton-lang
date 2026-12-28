@@ -1,6 +1,6 @@
 # Types
 
-swarm is statically typed: the type of every value is known at compile time. Type annotations are mandatory for
+Amerta is statically typed: the type of every value is known at compile time. Type annotations are mandatory for
 parameters, return values, fields and messages. Everywhere else types are inferred, and can be annotated
 as `name: Type = value`.
 
@@ -37,7 +37,7 @@ Semantics, performance and best practices of each are in [Built-in types](../typ
 - A `Decimal` is constructed from a string or an integer. Only the result of a non-terminating division is
   truncated, after 28 digits.
 
-```swarm
+```amerta
 -7 / 2                      # => -3
 -7 % 2                      # => -1
 1 + 0.5                     # => 1.5
@@ -63,7 +63,7 @@ string. There is no character type: `strings.chars` returns a list of strings.
 
 A product type with named fields. The constructor takes them by name, in any order:
 
-```swarm
+```amerta
 struct Point do
   x: Int
   y: Int = 0
@@ -87,7 +87,7 @@ end
 
 A sum type (tagged union) with several variants. Each has a name, and may have fields:
 
-```swarm
+```amerta
 type Payment =
   | Cash(amount: Int)
   | Card(amount: Int, number: String)
@@ -117,7 +117,7 @@ has no cost at runtime.
 
 They are predefined generic sum types with two variants each:
 
-```swarm
+```amerta
 type Maybe[A] = Just(value: A) | Nothing            # what Option looks like
 type Outcome[A, E] = Good(value: A) | Bad(why: E)   # what Result looks like
 ```

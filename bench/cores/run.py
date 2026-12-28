@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """What more cores bring: messages between actors, starts and ends, echoes over WebSockets and HTTP, with 1, 2 and 4
-threads. Needs `swarm`, `go` and `bombardier`. The client has cores of its own.
+threads. Needs `amerta`, `go` and `bombardier`. The client has cores of its own.
 
-    bench/cores/run.py                                 the `swarm` in PATH
-    bench/cores/run.py old=path/to/swarm new=swarm     several, one after the other in every round
+    bench/cores/run.py                                 the `amerta` in PATH
+    bench/cores/run.py old=path/to/amerta new=amerta     several, one after the other in every round
     bench/cores/run.py --save ...                      writes bench/cores/results.csv, which report.html shows
 """
 import argparse, csv, json, os, re, signal, statistics, subprocess, tempfile, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
-a.add_argument('versions', nargs='*', default=['swarm=swarm'])
+a.add_argument('versions', nargs='*', default=['amerta=amerta'])
 a.add_argument('--threads', default='1,2,4')
 a.add_argument('--client-cpus', default='4,5,10,11')
 a.add_argument('--seconds', type=int, default=2)
@@ -51,12 +51,12 @@ def http(port, count):
 
 for _ in range(a.rounds):
     for threads in map(int, a.threads.split(',')):
-        for name, swarm in versions.items():
-            start = lambda file, **more: subprocess.Popen(['taskset', '-c', cores(threads), swarm, 'run', f'--threads={threads}', f'{here}/../{file}'], text=True, **more)
-            for line in ''.join(start(f, stdout=subprocess.PIPE).communicate()[0] for f in ('messages.swr', 'starts.swr')).splitlines():
+        for name, amerta in versions.items():
+            start = lambda file, **more: subprocess.Popen(['taskset', '-c', cores(threads), amerta, 'run', f'--threads={threads}', f'{here}/../{file}'], text=True, **more)
+            for line in ''.join(start(f, stdout=subprocess.PIPE).communicate()[0] for f in ('messages.amt', 'starts.amt')).splitlines():
                 m = re.match(r'(.+?) +(\d+) k/s', line)
                 note(name, threads, m[1], per_s=int(m[2]) * 1000)
-            for file, port, asks in ('websocket/server.swr', 18210, [('WebSocket, 100 connections', websocket, 100), ('WebSocket, 1000 connections', websocket, 1000)]), ('http/server.swr', 18201, [('HTTP and JSON, 100 connections', http, 100)]):
+            for file, port, asks in ('websocket/server.amt', 18210, [('WebSocket, 100 connections', websocket, 100), ('WebSocket, 1000 connections', websocket, 1000)]), ('http/server.amt', 18201, [('HTTP and JSON, 100 connections', http, 100)]):
                 server = start(file, stdout=subprocess.DEVNULL)
                 time.sleep(0.6)
                 for case, ask, count in asks:

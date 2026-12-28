@@ -8,7 +8,7 @@ It sends a message to itself.
 
 `cast ... after` sends a message with a delay, in milliseconds. And `self` is the actor's own address:
 
-```swarm clock.swr "Ticks by itself"
+```amerta clock.amt "Ticks by itself"
 actor Clock do
   state ticks: Int = 0
 
@@ -46,7 +46,7 @@ supervisor restarts [after a crash](supervision.md) runs `on Start` again.
 
 A `call` waits. What if nothing ever comes back?
 
-```swarm
+```amerta
 #| actor Counter do
 #|   state count: Int = 0
 #|   on Add(n: Int), do: next with (count: count + n)

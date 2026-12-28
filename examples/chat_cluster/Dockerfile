@@ -1,8 +1,8 @@
-# `ci/image.py --install` in the sources of swarm makes the image `swarm:0.4`.
-ARG SWARM=swarm:0.4
-FROM ${SWARM} AS build
+# `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.4`.
+ARG AMERTA=amerta:0.4
+FROM ${AMERTA} AS build
 COPY . .
-RUN swarm build . /server
+RUN amerta build . /server
 
 FROM debian:trixie-slim
 COPY --from=build /server /usr/local/bin/server

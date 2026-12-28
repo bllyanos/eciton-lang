@@ -2,17 +2,17 @@
 """Nodes under load that are killed, asked to stop, frozen and torn apart, and afterwards have to agree
 about every name.
 
-    tests/cluster_stress.py target/release/swarm 60 [seed]      so many seconds of trouble
+    tests/cluster_stress.py target/release/amerta 60 [seed]      so many seconds of trouble
 """
 import os, random, signal, socket, subprocess, sys, tempfile, threading, time
 
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-swarm, seconds = os.path.abspath(sys.argv[1]), float(sys.argv[2])
+amerta, seconds = os.path.abspath(sys.argv[1]), float(sys.argv[2])
 seed = int(sys.argv[3]) if len(sys.argv) > 3 else random.randrange(1 << 30)
 r, N = random.Random(seed), 5
-folder = tempfile.mkdtemp(prefix='swarm-crowd-')
-code = os.path.join(folder, 'crowd.swr')
-with open(code, 'w') as f: f.write(open('tests/cluster/crowd.swr').read())
+folder = tempfile.mkdtemp(prefix='amerta-crowd-')
+code = os.path.join(folder, 'crowd.amt')
+with open(code, 'w') as f: f.write(open('tests/cluster/crowd.amt').read())
 print('seed', seed, flush=True)
 
 
@@ -72,7 +72,7 @@ class Node:
         self.said, self.ready = [], threading.Event()
         find = ','.join(f'127.0.0.1:{ways[self.i, j].port}' for j in range(N) if j != self.i)
         env = {**os.environ, 'NODE': f'n{self.i}.{self.runs}', 'PORT': str(self.port), 'FIND': find}
-        self.child = subprocess.Popen([swarm, 'run', f'--threads={r.choice([1, 2, 4])}', code], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.path.join(folder, f'{self.i}.log'), 'a'), text=True)
+        self.child = subprocess.Popen([amerta, 'run', f'--threads={r.choice([1, 2, 4])}', code], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(os.path.join(folder, f'{self.i}.log'), 'a'), text=True)
         threading.Thread(target=self.listen, args=(self.child, self.said), daemon=True).start()
 
     def listen(self, child, said):

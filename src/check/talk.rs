@@ -1,4 +1,4 @@
-//! What `swarm repl` reads, step by step. Everything goes into one module, which grows. A step is checked
+//! What `amerta repl` reads, step by step. Everything goes into one module, which grows. A step is checked
 //! once and keeps what its names stand for then: a function goes on with the ones it was written with, also
 //! if somebody writes others with the same names later.
 

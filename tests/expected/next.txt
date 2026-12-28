@@ -9,4 +9,4 @@ Err("only 8 left") Ok(5) (5, 7)
 Pair { left: 5, right: 2 } (5, 2)
 (0, 1)
 --- errors
-[Counter crashed: boom. Top restarted it] next.swr:60
+[Counter crashed: boom. Top restarted it] next.amt:60

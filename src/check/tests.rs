@@ -11,10 +11,10 @@ fn mistakes(name: &str, code: &str) -> Vec<Problem> {
 }
 
 fn mistakes_in(name: &str, code: &str) -> Vec<Problem> {
-    let root = std::env::temp_dir().join(format!("swarm-check-{}-{name}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("amerta-check-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("a.swr"), with_imports(code)).unwrap();
-    let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("a.swr".into()), ..Default::default() });
+    std::fs::write(root.join("a.amt"), with_imports(code)).unwrap();
+    let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("a.amt".into()), ..Default::default() });
     std::fs::remove_dir_all(root).unwrap();
     out.err().unwrap_or_default()
 }
@@ -78,7 +78,7 @@ fn finds_mistakes() {
         ("x: Result[Void, String] = Ok()\n io.inspect(x == Ok())", fine),
         ("x: Result[Int, String] = Ok()\n io.inspect(x)", "`Ok()` carries nothing, and this result has to carry Int"),
         ("x: Result[Int, String] = Ok(1)\n match x do\n Ok() -> io.print(1)\n Err(_) -> io.print(2)\n end", "this Ok carries Int: write `Ok(_)` if it does not matter"),
-        ("x: Option[Unit] = None\n io.inspect(x)", "swarm calls it `Void`"),
+        ("x: Option[Unit] = None\n io.inspect(x)", "Amerta calls it `Void`"),
         ("match \"a\" do\n \"GET \" + _ -> 1\n \"GET /\" + x -> strings.length(x)\n _ -> 2\n end", "this never runs"),
         ("match \"a\" do\n \"GET \" + _ -> 1\n \"GET me\" -> 3\n _ -> 2\n end", "this never runs"),
         ("match \"a\" do\n \"GET \" + _ -> 1\n end", "match is not exhaustive: `_` not covered"),
@@ -98,7 +98,7 @@ fn finds_mistakes() {
         ("match 1 do\n _ -> io.print(1)\n 1 -> io.print(2)\n end", "this never runs, because what stands above covers it already"),
         ("x = if true do\n 1\n else\n \"a\"\n end\n io.print(x)", "this value is Int or String, depending on the branch. It needs one type"),
         ("io.print(let_me)", "`let_me` is not defined"),
-        ("io.print(\"abc\"[0])", "a String has no positions in swarm"),
+        ("io.print(\"abc\"[0])", "a String has no positions in Amerta"),
         ("x = []\n io.print(lists.length(lists.append(x, 1)))", fine),
         ("io.print(lists.sort_by([\"b\", \"a\"], strings.length))", fine),
         ("io.print(sort_with([1], [2]))", "`sort_with` is not defined"),
@@ -169,7 +169,7 @@ fn knows_what_stays_on_a_node() {
         (room("on Do(all: List[Work]), do: io.print(1)"), "Room is in `rooms`, which is `across nodes`, and fn() Int cannot leave its node"),
         (room("on Table() Table[Int, Int], do: tables.new()"), "Room is in `rooms`, which is `across nodes`, and Table[Int, Int] cannot leave its node"),
         ("fn main(), do: spawn Other() unless taken\n".into(), "`unless taken` is about a name"),
-        ("fn main(), do: spawn Other() as own(\"a\") unless free\n".into(), "`unless` is not a word in swarm"),
+        ("fn main(), do: spawn Other() as own(\"a\") unless free\n".into(), "`unless` is not a word in Amerta"),
         ("registry more: Other across all\nfn main(), do: io.print(1)\n".into(), "expected `nodes`"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
@@ -247,14 +247,14 @@ fn checks_traits() {
         (other(&format!("impl Shape for Option do\n {whole}\nend")), "`Option` takes 1 type, not 0"),
         (other(&format!("impl Shape for Void do\n {whole}\nend")), "`Void` cannot have a trait"),
         (other(&format!("alias Spot = Dot\nimpl Shape for Spot do\n {whole}\nend")), "`Spot` is another name for a type. Write the impl for the type itself"),
-        (other(&format!("impl Dot do\n {whole}\nend")), "a function of one type stands on its own in swarm. An impl belongs to a trait: `impl Trait for Dot`"),
+        (other(&format!("impl Dot do\n {whole}\nend")), "a function of one type stands on its own in Amerta. An impl belongs to a trait: `impl Trait for Dot`"),
         (other("trait A do\n fn a(n: Int) Int\nend"), "`A.a` needs a parameter of type `Self`: that is what decides which impl runs"),
-        (other("trait A do\n fn a(self) Int\nend"), "values have no methods in swarm. Give this parameter a name, and the type `Self`"),
+        (other("trait A do\n fn a(self) Int\nend"), "values have no methods in Amerta. Give this parameter a name, and the type `Self`"),
         (other("trait A do\n fn a(n) Int\nend"), "`n` in `a` needs a type"),
         (other("trait A do\n fn a[U](n: Self, u: U) Int\nend"), "`A.a` has no type parameters"),
         (other("trait A do\n fn a(n: Self)\n fn a(n: Self)\nend"), "`A` lists `a` twice"),
         (other("trait A do\n fn a(n: Self), do: 1\nend"), "a trait only lists its functions. What they do stands in an impl"),
-        (other("trait Ord do\n fn a(n: Self)\nend"), "`Ord` is built into swarm"),
+        (other("trait Ord do\n fn a(n: Self)\nend"), "`Ord` is built into amerta"),
         (other("trait Dot do\n fn a(n: Self)\nend"), "`Dot` is declared twice"),
         (main("io.print(Shape.area(Dot(x: 1)))"), "`Shape.area` does not work with Dot: there is no `impl Shape for Dot`"),
         (main("io.print(describe([Dot(x: 1)]))"), "`describe` does not work with List[Dot]: there is no `impl Shape for Dot`"),
@@ -320,7 +320,7 @@ fn checks_how_handlers_end() {
         ("on Max(n: Int) Int, do: reply if n > count do n else count end with (count: n)", ""),
         ("on Bad() Int do\n if count > 1 do\n reply 1 with (count: 1)\n end\n 2\n end", ""),
         ("on Add(n: Int) do\n next count = count + n\n end", "the next state is said at the end of a handler: write `next with (count: ...)`, or `reply ... with (count: ...)` in a call"),
-        ("on Add(n: Int) do\n count = count + n\n end", "state is never reassigned in swarm: write `next with (count: ...)`"),
+        ("on Add(n: Int) do\n count = count + n\n end", "state is never reassigned in Amerta: write `next with (count: ...)`"),
         ("on Add(n: Int), do: reply n with (count: n)", "Add says no type for its reply"),
         ("on Take() Int, do: next with (count: 1)", "Take has to reply with Int: write `reply ... with (...)`"),
         ("on Take(), do: reply 1 with (count: 1)", "Take says no type for its reply"),
@@ -432,11 +432,11 @@ fn checks_messages_of_functions() {
 #[test]
 fn keeps_constants_private() {
     for (i, (limits, want)) in [("pub MOST: Int = 3\npub A, B = (1, 2)\n", ""), ("MOST = 3\npub A, B = (1, 2)\n", "`MOST` is private to module `limits`")].iter().enumerate() {
-        let root = std::env::temp_dir().join(format!("swarm-constants-{}-{i}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("amerta-constants-{}-{i}", std::process::id()));
         std::fs::create_dir_all(root.join("src")).unwrap();
         let main = "import io\nimport a.limits\nfn main() do\n io.print(limits.MOST, limits.A, limits.B)\nend\n";
-        for (file, text) in [("limits", *limits), ("main", main)] { std::fs::write(root.join(format!("src/{file}.swr")), text).unwrap() }
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        for (file, text) in [("limits", *limits), ("main", main)] { std::fs::write(root.join(format!("src/{file}.amt")), text).unwrap() }
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.amt".into()), ..Default::default() });
         std::fs::remove_dir_all(root).unwrap();
         let found = out.err().unwrap_or_default();
         assert!(if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message == *want }, "{limits}: {found:?}");
@@ -456,11 +456,11 @@ fn finds_traits_in_other_files() {
         ("import a.rooms\nfn main() do\n io.print(Shape.area(rooms.Room(n: 1)))\nend\n".into(), "`Shape` belongs to module `shapes` and is not imported here"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
-        let root = std::env::temp_dir().join(format!("swarm-traits-{}-{i}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("amerta-traits-{}-{i}", std::process::id()));
         std::fs::create_dir_all(root.join("src")).unwrap();
         // Not all of the library: a module that is imported has its own `Shape`.
-        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.swr")), format!("import io\n{text}")).unwrap() }
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.amt")), format!("import io\n{text}")).unwrap() }
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.amt".into()), ..Default::default() });
         std::fs::remove_dir_all(root).unwrap();
         let found = out.err().unwrap_or_default();
         let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
@@ -472,23 +472,23 @@ fn finds_traits_in_other_files() {
 fn accepts_the_examples() {
     let project = |root: &str, name: &str, main: String, tests| Project { root: root.into(), name: name.into(), main: Some(main), tests, ..Default::default() };
     for name in ["values", "data_types", "control_flow", "user_service", "crashes", "json_data", "errors", "anagram", "accounts"] {
-        match check(&project("programs", name, format!("{name}.swr"), vec![])) {
+        match check(&project("programs", name, format!("{name}.amt"), vec![])) {
             Ok(p) => assert_eq!(p.warnings, [], "{name}"),
             Err(e) => panic!("{name}: {e:?}"),
         }
     }
-    let found = check(&project("programs/project", "hello", "src/main.swr".into(), vec!["tests/users_test.swr".into()]));
+    let found = check(&project("programs/project", "hello", "src/main.amt".into(), vec!["tests/users_test.amt".into()]));
     assert_eq!(found.ok().unwrap().tests.len(), 1);
 }
 
 #[test]
 fn supervises_servers_of_other_files() {
-    let root = std::env::temp_dir().join(format!("swarm-children-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("amerta-children-{}", std::process::id()));
     std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(root.join("src/shop.swr"), "registry shops: Shop\npub actor Shop(n: Int) do\n on Total Int, do: n\nend\npub fn open() Int, do: 1\n").unwrap();
+    std::fs::write(root.join("src/shop.amt"), "registry shops: Shop\npub actor Shop(n: Int) do\n on Total Int, do: n\nend\npub fn open() Int, do: 1\n").unwrap();
     for (child, want) in [("shop.Shop(1) as shops(\"a\")", ""), ("shop.Shop(\"x\")", "expects Int"), ("shop.open()", "`child` needs a call, like child Worker()"), ("shop.Shop", "`child` needs a call")] {
-        std::fs::write(root.join("src/main.swr"), format!("import a.shop\nsupervisor App do\n restart one\n child {child}\nend\nfn main() do\n spawn App()\nend\n")).unwrap();
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        std::fs::write(root.join("src/main.amt"), format!("import a.shop\nsupervisor App do\n restart one\n child {child}\nend\nfn main() do\n spawn App()\nend\n")).unwrap();
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.amt".into()), ..Default::default() });
         let found = out.err().unwrap_or_default();
         assert!(if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.contains(want) }, "{child}: {found:?}");
     }
@@ -497,7 +497,7 @@ fn supervises_servers_of_other_files() {
 
 #[test]
 fn looks_after_assets() {
-    let root = std::env::temp_dir().join(format!("swarm-assets-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("amerta-assets-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for dir in ["app/src", "app/public/deep", "app/empty", "app/packages/hats/public", "outside"] { std::fs::create_dir_all(root.join(dir)).unwrap() }
     let put = |file: &str, data: &[u8]| std::fs::write(root.join(file), data).unwrap();
@@ -512,8 +512,8 @@ fn looks_after_assets() {
     std::fs::create_dir(root.join("app/loop")).unwrap();
     link("app/loop", "app/loop/again");
     let found = |call: &str| {
-        put("app/src/main.swr", format!("import assets\nimport io\nimport lists\nfn main() do\n  _ = [1] |> lists.first\n  io.print({call})\nend\n").as_bytes());
-        let out = check(&Project { root: root.join("app"), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        put("app/src/main.amt", format!("import assets\nimport io\nimport lists\nfn main() do\n  _ = [1] |> lists.first\n  io.print({call})\nend\n").as_bytes());
+        let out = check(&Project { root: root.join("app"), name: "a".into(), main: Some("src/main.amt".into()), ..Default::default() });
         out.map(|p| p.assets.into_keys().collect::<Vec<_>>()).map_err(|all| all[0].error.message.clone())
     };
     // What is used is what a built program gets.
@@ -538,26 +538,26 @@ fn looks_after_assets() {
 /// What a package names inside does not get in the way of whoever uses it, nor of other packages.
 #[test]
 fn keeps_registries_apart() {
-    let root = std::env::temp_dir().join(format!("swarm-registries-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("amerta-registries-{}", std::process::id()));
     let put = |file: &str, code: &str| {
         let file = root.join(file);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, code).unwrap();
     };
     let hats = "registry rooms: Hat\nactor Hat do\n on Size Int, do: 1\nend\nfn notes() Int, do: 1\npub fn all() Int do\n spawn Hat() as rooms(\"a\")\n notes() + call Size on rooms(\"a\")\nend\n";
-    put("packages/hats/hats.swr", hats);
-    put("packages/caps/caps.swr", hats);
-    put("src/other.swr", "import io\npub fn tell(), do: io.print(call Name on rooms(\"b\"), notes(\"c\") == notes(\"d\"))\n");
+    put("packages/hats/hats.amt", hats);
+    put("packages/caps/caps.amt", hats);
+    put("src/other.amt", "import io\npub fn tell(), do: io.print(call Name on rooms(\"b\"), notes(\"c\") == notes(\"d\"))\n");
     let start = "import a.other\nimport caps\nimport hats\nimport io\nregistry rooms: Room\nregistry notes: Room\nactor Room do\n on Name String, do: self.name\nend\nfn main() do\n spawn Room() as rooms(\"b\")\n other.tell()\n io.print(hats.all() + caps.all())\nend\n";
     let found = |code: &str| {
-        put("src/main.swr", code);
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        put("src/main.amt", code);
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.amt".into()), ..Default::default() });
         out.err().unwrap_or_default().into_iter().map(|p| p.error.message).collect::<Vec<_>>()
     };
     let none: [&str; 0] = [];
     assert_eq!(found(start), none);
     // Inside of one project it is still one name for all.
-    put("src/other.swr", "pub fn tell(), do: None\nfn notes() Int, do: 1\npub fn count() Int, do: notes()\n");
+    put("src/other.amt", "pub fn tell(), do: None\nfn notes() Int, do: 1\npub fn count() Int, do: notes()\n");
     let out = found(start);
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(out, ["`notes` is a registry and something else as well"]);
@@ -565,14 +565,14 @@ fn keeps_registries_apart() {
 
 #[test]
 fn asks_for_imports() {
-    let root = std::env::temp_dir().join(format!("swarm-imports-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("amerta-imports-{}", std::process::id()));
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("packages/hats")).unwrap();
-    std::fs::write(root.join("src/users.swr"), "pub fn all() Int, do: 1\npub struct User do\n n: Int\nend\n").unwrap();
-    std::fs::write(root.join("packages/hats/hats.swr"), "pub fn all() Int, do: 1\n").unwrap();
+    std::fs::write(root.join("src/users.amt"), "pub fn all() Int, do: 1\npub struct User do\n n: Int\nend\n").unwrap();
+    std::fs::write(root.join("packages/hats/hats.amt"), "pub fn all() Int, do: 1\n").unwrap();
     let found = |code: &str| {
-        std::fs::write(root.join("src/main.swr"), code).unwrap();
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
+        std::fs::write(root.join("src/main.amt"), code).unwrap();
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.amt".into()), ..Default::default() });
         out.err().unwrap_or_default().into_iter().map(|p| format!("{}: {}", p.error.loc.line, p.error.message)).collect::<Vec<_>>()
     };
     let none: [&str; 0] = [];

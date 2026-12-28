@@ -4,7 +4,7 @@ use super::body::{widen, OfActor};
 use super::call::{nodes, Arg};
 use super::*;
 
-pub const NO_POSITIONS: &str = "a String has no positions in swarm. strings.chars(text) makes a list of its characters";
+pub const NO_POSITIONS: &str = "a String has no positions in Amerta. strings.chars(text) makes a list of its characters";
 
 impl Checker<'_> {
     /// Checks an expression or a statement. want is only a hint: it says what a function
@@ -93,7 +93,7 @@ impl Checker<'_> {
             Syntax::Let(l) => self.let_be(l, loc),
             Syntax::Assign(_, value) => {
                 self.value(value, None);
-                self.report(loc, "nothing can be changed in swarm. `with` makes a new value with another field, and `maps.put` a new map")
+                self.report(loc, "nothing can be changed in Amerta. `with` makes a new value with another field, and `maps.put` a new map")
             }
             Syntax::Return(value) => self.leaves(*value, loc),
             Syntax::Defer(value) => {
@@ -652,7 +652,7 @@ impl Checker<'_> {
         } else if let Some(hint) = self.moved_to(name) {
             hint
         } else if let Some(hint) = syntax::foreign_hint(name) {
-            format!("`{name}` is not a word in swarm: {hint}")
+            format!("`{name}` is not a word in Amerta: {hint}")
         } else {
             format!("`{name}` is not defined")
         };

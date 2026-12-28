@@ -3,23 +3,23 @@
 The first programs of this book were one file. The shop of the last chapter had several parts already. In this chapter you learn how to split a program into modules, test it, measure the test coverage, and use what others
 have written.
 
-A program of several files is a folder with a `swarm.toml`:
+A program of several files is a folder with an `amerta.toml`:
 
 ```text
 hello/
-  swarm.toml            [package], and name = "hello"
-  src/main.swr          where it starts
-  src/users.swr         a module
-  tests/users_test.swr  its tests
+  amerta.toml            [package], and name = "hello"
+  src/main.amt          where it starts
+  src/users.amt         a module
+  tests/users_test.amt  its tests
 ```
 
-`swarm run hello` runs it, `swarm test hello` tests it, and inside of the folder you can leave out the name.
+`amerta run hello` runs it, `amerta test hello` tests it, and inside of the folder you can leave out the name.
 
 ## Modules
 
 Every file is a module, and has the name of its file. There is nothing to declare. But not everything in a file is meant for others, so only what is `pub` is visible from outside. That is the *public API* of the module:
 
-```swarm src/users.swr "A module, and what it shows"
+```amerta src/users.amt "A module, and what it shows"
 pub LIMIT = 3
 
 pub struct User do
@@ -49,9 +49,9 @@ A binding at the top level of a file is a constant. It is evaluated once, before
 
 ## Tests
 
-Tests are in `tests/`, in files that end in `_test.swr`. The name of a test is a sentence that says what should be true:
+Tests are in `tests/`, in files that end in `_test.amt`. The name of a test is a sentence that says what should be true:
 
-```swarm
+```amerta
 import assert
 import strings
 
@@ -67,19 +67,19 @@ If the assertion `assert.equal` fails, it shows both values. `assert.is_true` ca
 
 ### Test coverage
 
-`swarm test --coverage` reports how much of each file the tests executed, and `--coverage=src/users.swr`, or a
+`amerta test --coverage` reports how much of each file the tests executed, and `--coverage=src/users.amt`, or a
 folder, shows what they missed:
 
 ```
-src/users.swr: no test came to
+src/users.amt: no test came to
   14 |     Err(why) -> log.error("cannot load", {"why": why})
      |
   21 |   if age > 17 do "adult" else "child" end
      |                                ^
 
 what the tests came to
-  src/main.swr     0 %  0 of 4 lines, 0 of 2 branches, and no test imports it
-  src/users.swr   86 %  12 of 14 lines, 5 of 7 branches
+  src/main.amt     0 %  0 of 4 lines, 0 of 2 branches, and no test imports it
+  src/users.amt   86 %  12 of 14 lines, 5 of 7 branches
   together        66 %  12 of 18 lines, 5 of 9 branches
 ```
 
@@ -92,23 +92,23 @@ what the tests came to
 - `--coverage=lcov.info` writes a report that editors and services read. It says whether a line was executed,
   and not how often.
 
-## Pinning the swarm version
+## Pinning the Amerta version
 
-`swarm = "0.1"` in `swarm.toml` says which version of swarm a project is written for. Until 1.0, the minor version
-changes with every breaking change. Another version of swarm then does not guess, but says so. If the right
-one is installed in `~/.local/share/swarm/<version>/swarm`, that one takes over by itself.
+`amerta = "0.1"` in `amerta.toml` says which version of Amerta a project is written for. Until 1.0, the minor version
+changes with every breaking change. Another version of Amerta then does not guess, but says so. If the right
+one is installed in `~/.local/share/amerta/<version>/amerta`, that one takes over by itself.
 
-`swarm version` says which one you have, and the `CHANGELOG.md` of swarm what is new.
+`amerta version` says which one you have, and the `CHANGELOG.md` of Amerta what is new.
 
 ## Documentation
 
-A comment with `##` is a *doc comment*: it documents the declaration below it. Editors show it, and `swarm docs` generates pages for the public API. This book and the pages of [the library](../library/index.md) are made that way. If there is code in such a comment, it is run,
+A comment with `##` is a *doc comment*: it documents the declaration below it. Editors show it, and `amerta docs` generates pages for the public API. This book and the pages of [the library](../library/index.md) are made that way. If there is code in such a comment, it is run,
 so examples cannot get out of date. See [Comments and documentation](../reference/comments.md).
 
 ## Summary
 
 - A file is a module. `pub` exports something, and every use says which module it comes from.
 - Split a program where things change for different reasons.
-- `swarm test` runs what is in `tests/`, and `--coverage` shows what the tests did not execute.
+- `amerta test` runs what is in `tests/`, and `--coverage` shows what the tests did not execute.
 
 The next page is about [using what others wrote](packages.md), and the one after it about [working faster](tools.md).

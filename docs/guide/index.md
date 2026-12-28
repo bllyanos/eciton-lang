@@ -1,11 +1,11 @@
 # Introduction
 
-Welcome! This book teaches swarm, a small language for programs that have to stay up. It starts with one line on a screen, and
+Welcome! This book teaches Amerta, a small language for programs that have to stay up. It starts with one line on a screen, and
 ends with a web server that sells tickets, survives its own crashes, and runs on several machines.
 
-Here is a whole swarm program. Do not worry about the details yet, only look at the structure:
+Here is a whole Amerta program. Do not worry about the details yet, only look at the structure:
 
-```swarm
+```amerta
 actor Counter do
   state count: Int = 0
 
@@ -24,7 +24,9 @@ end
 There is an *actor* that holds a number as its state, and a `main` that sends it messages. Nearly everything you will build is made like this:
 small actors that own something, and talk to each other. If one of them crashes, the others go on.
 
-## What swarm is about
+> **About the name:** *amerta* is Indonesian, from Sanskrit *amṛta*: *a-*, not, and *mṛta*, dead. Actors may crash. The system lives on.
+
+## What Amerta is about
 
 Four ideas come back in every chapter:
 
@@ -35,7 +37,7 @@ Four ideas come back in every chapter:
 - **One crash is not the end.** Actors are isolated: every one has its own memory. When one crashes, its supervisor restarts it.
 - **Nobody has to wait for a busy actor.** Scheduling is preemptive: a busy actor is interrupted so that others can run, on all cores.
 
-The idea of actors and supervisors comes from Erlang and Elixir. What swarm adds to it is static typing: every type is known at
+The idea of actors and supervisors comes from Erlang and Elixir. What Amerta adds to it is static typing: every type is known at
 compile time.
 
 ## Who this book is for
@@ -50,7 +52,7 @@ Read it from front to back: each chapter builds on those before it. There are tw
 idea, with small programs that show it. In two of them we build something together: a [guessing game](guessing-game.md) in
 chapter 2, and a [ticket shop](../learn/index.md) in chapter 10.
 
-- **Chapter 1** installs swarm and runs a first program.
+- **Chapter 1** installs Amerta and runs a first program.
 - **Chapter 2** jumps right in. If you would rather learn each part before you use it, skip it and come back.
 - **Chapters 3 to 5** are about values, functions, types and errors. That is the part that other languages have too.
 - **Chapters 6 to 9** are the heart of the book: actors, message passing, crashes and supervisors.
@@ -63,7 +65,7 @@ Mistakes are a part of learning a language, so this book makes many of them on p
 show it together with the compiler error. A red comment marks such a line.
 
 > Every program in this book is compiled and run whenever the book is made. What stands behind `# =>` is the actual output.
-> The button in the corner of a listing copies it. Imports of the library are left out in most of them, and `swarm check` says which
+> The button in the corner of a listing copies it. Imports of the library are left out in most of them, and `amerta check` says which
 > ones it wants.
 
 If you want to look something up, there are faster places: [the library](../library/index.md) has every function, and [the
@@ -71,7 +73,7 @@ reference](../reference/lexical.md) every rule.
 
 ## A word of warning
 
-swarm is an experiment, and still changes. What works today can be written in another way tomorrow. The `CHANGELOG.md` lists the changes,
-and a project says [which swarm it is made for](projects.md#pinning-the-swarm-version).
+Amerta is an experiment, and still changes. What works today can be written in another way tomorrow. The `CHANGELOG.md` lists the changes,
+and a project says [which Amerta it is made for](projects.md#pinning-the-amerta-version).
 
 Ready? Then let us [get started](start.md).

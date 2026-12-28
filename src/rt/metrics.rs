@@ -1,6 +1,6 @@
-//! Numbers about a running program: what swarm knows itself about actors, requests and memory, and
+//! Numbers about a running program: what Amerta knows itself about actors, requests and memory, and
 //! what the program counts. They go to a collector now and then, or out as a text for Prometheus,
-//! and `swarm top` shows some of them.
+//! and `amerta top` shows some of them.
 
 use crate::rt::data::Data;
 use crate::rt::otlp::{self, attributes, map, text, written, Complaints, Fields, Target};
@@ -174,34 +174,34 @@ fn everything() -> Vec<Series> {
     let mut add = |name: &str, unit, help, points: Vec<(Labels, Value)>| if !points.is_empty() { out.push(Series { name: name.into(), unit, help, points }) };
     let of = |f: &dyn Fn(&actors::Sort) -> Value| look.kinds.iter().map(|k| (vec![("actor".into(), k.name.clone())], f(k))).collect::<Vec<_>>();
     let one = |v: f64| vec![(vec![], Value::Gauge(v))];
-    add("swarm.actors", "{actor}", "Actors that are there now", of(&|k| Value::Gauge(k.alive as f64)));
-    add("swarm.actor.starts", "{start}", "Actors that started, also again after a crash", of(&|k| Value::Count(k.started as f64)));
-    add("swarm.actor.crashes", "{crash}", "Actors that crashed", of(&|k| Value::Count(k.crashed as f64)));
-    add("swarm.actor.messages", "{message}", "Messages that actors have done", of(&|k| Value::Count(k.handled as f64)));
-    add("swarm.actor.busy", "s", "How long actors ran", of(&|k| Value::Count(k.busy as f64 / 1e9)));
-    add("swarm.actor.memory", "By", "Memory of the actors for their own values", of(&|k| Value::Gauge(k.memory as f64)));
-    add("swarm.actor.memory.largest", "By", "Memory of the one that has the most", of(&|k| Value::Gauge(k.largest as f64)));
-    add("swarm.mailbox.messages", "{message}", "Messages that wait", of(&|k| Value::Gauge(k.waiting as f64)));
-    add("swarm.mailbox.longest", "{message}", "Messages that wait for the one that has the most", of(&|k| Value::Gauge(k.longest as f64)));
-    add("swarm.ready", "{actor}", "Actors that could run, and wait for a thread", one(look.ready as f64));
-    add("swarm.threads", "{thread}", "Threads that run actors", one(look.threads as f64));
-    add("swarm.connections.refused", "{connection}", "Connections for which there was no room", vec![(vec![], Value::Count(guests::refused() as f64))]);
-    add("swarm.connections", "{connection}", "Connections and ports that are open", one(look.connections as f64));
+    add("amerta.actors", "{actor}", "Actors that are there now", of(&|k| Value::Gauge(k.alive as f64)));
+    add("amerta.actor.starts", "{start}", "Actors that started, also again after a crash", of(&|k| Value::Count(k.started as f64)));
+    add("amerta.actor.crashes", "{crash}", "Actors that crashed", of(&|k| Value::Count(k.crashed as f64)));
+    add("amerta.actor.messages", "{message}", "Messages that actors have done", of(&|k| Value::Count(k.handled as f64)));
+    add("amerta.actor.busy", "s", "How long actors ran", of(&|k| Value::Count(k.busy as f64 / 1e9)));
+    add("amerta.actor.memory", "By", "Memory of the actors for their own values", of(&|k| Value::Gauge(k.memory as f64)));
+    add("amerta.actor.memory.largest", "By", "Memory of the one that has the most", of(&|k| Value::Gauge(k.largest as f64)));
+    add("amerta.mailbox.messages", "{message}", "Messages that wait", of(&|k| Value::Gauge(k.waiting as f64)));
+    add("amerta.mailbox.longest", "{message}", "Messages that wait for the one that has the most", of(&|k| Value::Gauge(k.longest as f64)));
+    add("amerta.ready", "{actor}", "Actors that could run, and wait for a thread", one(look.ready as f64));
+    add("amerta.threads", "{thread}", "Threads that run actors", one(look.threads as f64));
+    add("amerta.connections.refused", "{connection}", "Connections for which there was no room", vec![(vec![], Value::Count(guests::refused() as f64))]);
+    add("amerta.connections", "{connection}", "Connections and ports that are open", one(look.connections as f64));
     let (listeners, published, lost) = actors::topics::numbers();
     if listeners > 0 || published > 0 {
-        add("swarm.topics.listeners", "{listener}", "Who listens to topics now", one(listeners as f64));
-        add("swarm.topics.published", "{value}", "Values that somebody published here", vec![(vec![], Value::Count(published as f64))]);
-        add("swarm.topics.lost", "{value}", "Values that a listener or another node was too slow for", vec![(vec![], Value::Count(lost as f64))]);
+        add("amerta.topics.listeners", "{listener}", "Who listens to topics now", one(listeners as f64));
+        add("amerta.topics.published", "{value}", "Values that somebody published here", vec![(vec![], Value::Count(published as f64))]);
+        add("amerta.topics.lost", "{value}", "Values that a listener or another node was too slow for", vec![(vec![], Value::Count(lost as f64))]);
     }
     if actors::far::is_joined() {
         let nodes = actors::far::traffic();
         let to = |f: &dyn Fn(&actors::far::Traffic) -> Value| nodes.iter().map(|n| (vec![("node".into(), n.node.clone())], f(n))).collect::<Vec<_>>();
-        add("swarm.cluster.nodes", "{node}", "Nodes of the cluster, with this one", one(actors::far::nodes().len() as f64));
-        add("swarm.cluster.sent", "By", "What went to other nodes, before it was encrypted", to(&|n| Value::Count(n.sent as f64)));
-        add("swarm.cluster.received", "By", "What came from other nodes", to(&|n| Value::Count(n.received as f64)));
-        add("swarm.cluster.unsent", "By", "What waits to go to other nodes", to(&|n| Value::Gauge(n.unsent as f64)));
+        add("amerta.cluster.nodes", "{node}", "Nodes of the cluster, with this one", one(actors::far::nodes().len() as f64));
+        add("amerta.cluster.sent", "By", "What went to other nodes, before it was encrypted", to(&|n| Value::Count(n.sent as f64)));
+        add("amerta.cluster.received", "By", "What came from other nodes", to(&|n| Value::Count(n.received as f64)));
+        add("amerta.cluster.unsent", "By", "What waits to go to other nodes", to(&|n| Value::Gauge(n.unsent as f64)));
         let known = nodes.iter().filter(|n| n.latency > 0).map(|n| (vec![("node".into(), n.node.clone())], Value::Gauge(n.latency as f64 / 1e9))).collect();
-        add("swarm.cluster.latency", "s", "How long it took to another node and back, looked at every 5 seconds", known);
+        add("amerta.cluster.latency", "s", "How long it took to another node and back, looked at every 5 seconds", known);
     }
     add("process.memory.usage", "By", "Memory of the whole program", one(memory as f64));
     add("process.cpu.time", "s", "How long the cores worked for this program", vec![(vec![], Value::Count(cpu))]);
@@ -276,7 +276,7 @@ fn as_otlp(all: &[Series], start: i64, now: i64) -> String {
         };
         map(vec![("name", text(&s.name)), ("description", text(s.help)), ("unit", text(s.unit)), (kind, map(about))])
     }).collect();
-    otlp::whole(&otlp::RESOURCE, "resourceMetrics", "scopeMetrics", vec![otlp::scope("swarm", "metrics", metrics)])
+    otlp::whole(&otlp::RESOURCE, "resourceMetrics", "scopeMetrics", vec![otlp::scope("amerta", "metrics", metrics)])
 }
 
 // ---- to a collector
@@ -347,7 +347,7 @@ pub fn note_crash(sort: usize, reason: &str, place: &str) {
     all.push(Crash { sort, place: place.into(), reason, count: 1, last: now });
 }
 
-// ---- for `swarm top`
+// ---- for `amerta top`
 
 /// What it wants to know, as JSON.
 fn snapshot() -> String { written(&map(numbers())) }
@@ -389,11 +389,11 @@ fn numbers() -> Vec<(&'static str, Data<'static>)> {
     ]
 }
 
-/// A folder that nobody else can read or write, for what `swarm top` asks for.
+/// A folder that nobody else can read or write, for what `amerta top` asks for.
 pub fn folder() -> Option<std::path::PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     let user = unsafe { libc::getuid() };
-    let dir = match system::env("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()) { Some(d) => std::path::Path::new(&d).join("swarm"), None => format!("/tmp/swarm-{user}").into() };
+    let dir = match system::env("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()) { Some(d) => std::path::Path::new(&d).join("amerta"), None => format!("/tmp/amerta-{user}").into() };
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
     // In /tmp, somebody else could have been there first.
     let about = std::fs::symlink_metadata(&dir).ok()?;
@@ -426,17 +426,17 @@ mod tests {
 
     #[test]
     fn keeps_why_actors_crashed() {
-        for i in 0..3 { note_crash(1, &format!("no {i}"), "a.swr:1") }
-        note_crash(1, &"é".repeat(LONGEST_REASON * 2), "a.swr:2");
-        for i in 0..PLACES * 2 { note_crash(0, "x", &format!("b.swr:{i}")) }
-        note_crash(0, &"y".repeat(LONGEST_REASON), "a.swr:3");
+        for i in 0..3 { note_crash(1, &format!("no {i}"), "a.amt:1") }
+        note_crash(1, &"é".repeat(LONGEST_REASON * 2), "a.amt:2");
+        for i in 0..PLACES * 2 { note_crash(0, "x", &format!("b.amt:{i}")) }
+        note_crash(0, &"y".repeat(LONGEST_REASON), "a.amt:3");
         let all = CRASHES.lock().unwrap();
         assert_eq!(all.len(), PLACES);
         assert_eq!(all.last().unwrap().reason.len(), LONGEST_REASON);
         drop(all);
         CRASHES.lock().unwrap().clear();
-        for i in 0..3 { note_crash(1, &format!("no {i}"), "a.swr:1") }
-        note_crash(1, &"é".repeat(LONGEST_REASON * 2), "a.swr:2");
+        for i in 0..3 { note_crash(1, &format!("no {i}"), "a.amt:1") }
+        note_crash(1, &"é".repeat(LONGEST_REASON * 2), "a.amt:2");
         let all = CRASHES.lock().unwrap();
         assert_eq!((all.len(), all[0].count, &*all[0].reason), (2, 3, "no 2"));
         assert_eq!((all[1].reason.chars().count(), all[1].reason.ends_with('…')), (LONGEST_REASON + 1, true));

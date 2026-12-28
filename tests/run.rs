@@ -11,26 +11,26 @@ struct Ran {
     err: String,
 }
 
-fn swarm(args: &[&str]) -> Ran {
-    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").output().unwrap();
+fn amerta(args: &[&str]) -> Ran {
+    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
 }
 
 /// Runs code that has no file yet.
 fn run_code(name: &str, code: &str) -> Ran {
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-{name}.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-{name}.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let ran = swarm(&["run", "--time", file.to_str().unwrap()]);
+    let ran = amerta(&["run", "--time", file.to_str().unwrap()]);
     std::fs::remove_file(file).unwrap();
     ran
 }
 
 fn prints(path: &str, code: i32) {
-    let name = path.rsplit('/').next().unwrap().trim_end_matches(".swr");
+    let name = path.rsplit('/').next().unwrap().trim_end_matches(".amt");
     let want = std::fs::read_to_string(format!("{}/tests/expected/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
     for threads in ["--threads=1", "--threads=4"] {
-        let ran = swarm(&["run", threads, path]);
+        let ran = amerta(&["run", threads, path]);
         assert_eq!(format!("{}--- errors\n{}", ran.out, ran.err), want, "{path} {threads}");
         assert_eq!(ran.code, code, "{path} {threads}");
     }
@@ -41,84 +41,84 @@ macro_rules! programs {
 }
 
 programs! {
-    values "programs/values.swr" 0
-    data_types "programs/data_types.swr" 0
-    tuples "programs/tuples.swr" 0
-    crypto "programs/crypto.swr" 0
-    data_bytes "programs/data_bytes.swr" 0
-    asking "programs/asking.swr" 0
-    clib "programs/clib.swr" 0
-    packed "programs/packed.swr" 1
-    kv "programs/kv.swr" 0
-    watch "programs/watch.swr" 0
-    jobs "programs/jobs.swr" 0
-    control_flow "programs/control_flow.swr" 0
-    user_service "programs/user_service.swr" 0
-    crashes "programs/crashes.swr" 0
+    values "programs/values.amt" 0
+    data_types "programs/data_types.amt" 0
+    tuples "programs/tuples.amt" 0
+    crypto "programs/crypto.amt" 0
+    data_bytes "programs/data_bytes.amt" 0
+    asking "programs/asking.amt" 0
+    clib "programs/clib.amt" 0
+    packed "programs/packed.amt" 1
+    kv "programs/kv.amt" 0
+    watch "programs/watch.amt" 0
+    jobs "programs/jobs.amt" 0
+    control_flow "programs/control_flow.amt" 0
+    user_service "programs/user_service.amt" 0
+    crashes "programs/crashes.amt" 0
     project "programs/project" 0
     assets "programs/assets" 0
     shapes "programs/shapes" 0
-    lists "programs/lists.swr" 0
-    collections "programs/collections.swr" 0
-    starting "programs/starting.swr" 0
-    websocket_client "programs/websocket_client.swr" 0
-    library "programs/library.swr" 0
-    actors "programs/actors.swr" 1
-    isolation "programs/isolation.swr" 0
-    tail "programs/tail.swr" 0
-    topics "programs/topics.swr" 0
-    fib "programs/fib.swr" 0
-    gather "programs/gather.swr" 0
-    deep "programs/deep.swr" 0
-    messages "programs/messages.swr" 0
-    kinds "programs/kinds.swr" 0
-    tasks "programs/tasks.swr" 0
-    left_tasks "programs/left_tasks.swr" 0
-    data "programs/data.swr" 1
-    reading "programs/reading.swr" 0
-    next_state "programs/next.swr" 0
-    files "programs/files.swr" 0
-    protocols "programs/protocols.swr" 0
-    traits "programs/traits.swr" 0
-    calls "programs/calls.swr" 0
-    inspect "programs/inspect.swr" 0
-    bytes "programs/bytes.swr" 0
-    patterns "programs/patterns.swr" 0
-    anagram "programs/anagram.swr" 0
-    accounts "programs/accounts.swr" 0
-    errors "programs/errors.swr" 0
-    json_data "programs/json_data.swr" 0
-    tcp "programs/tcp.swr" 0
-    pieces "programs/pieces.swr" 0
-    uploads "programs/uploads.swr" 0
-    regex "programs/regex.swr" 1
-    zones "programs/zones.swr" 0
-    http "programs/http.swr" 0
-    secure "programs/secure.swr" 0
-    after_stream "programs/after_stream.swr" 0
-    packing "programs/packing.swr" 0
-    parts "programs/parts.swr" 0
-    around "programs/around.swr" 1
-    pages "programs/pages.swr" 0
-    mail "programs/mail.swr" 0
-    openapi "programs/openapi.swr" 0
-    system "programs/system.swr" 3
-    sqlite "programs/sqlite.swr" 0
-    tables "programs/tables.swr" 0
-    validations "programs/validations.swr" 0
-    own_rules "programs/own_rules.swr" 0
-    forms "programs/forms.swr" 0
-    reflection "programs/reflection.swr" 0
-    fields "programs/fields.swr" 0
-    args "programs/args.swr" 0
-    open_files "programs/open_files.swr" 0
-    delegate "programs/delegate.swr" 1
-    replies "programs/replies.swr" 0
-    caller "programs/caller.swr" 0
-    crowd "programs/crowd.swr" 0
-    queue "programs/queue.swr" 0
-    said "programs/said.swr" 0
-    limits "programs/limits.swr" 0
+    lists "programs/lists.amt" 0
+    collections "programs/collections.amt" 0
+    starting "programs/starting.amt" 0
+    websocket_client "programs/websocket_client.amt" 0
+    library "programs/library.amt" 0
+    actors "programs/actors.amt" 1
+    isolation "programs/isolation.amt" 0
+    tail "programs/tail.amt" 0
+    topics "programs/topics.amt" 0
+    fib "programs/fib.amt" 0
+    gather "programs/gather.amt" 0
+    deep "programs/deep.amt" 0
+    messages "programs/messages.amt" 0
+    kinds "programs/kinds.amt" 0
+    tasks "programs/tasks.amt" 0
+    left_tasks "programs/left_tasks.amt" 0
+    data "programs/data.amt" 1
+    reading "programs/reading.amt" 0
+    next_state "programs/next.amt" 0
+    files "programs/files.amt" 0
+    protocols "programs/protocols.amt" 0
+    traits "programs/traits.amt" 0
+    calls "programs/calls.amt" 0
+    inspect "programs/inspect.amt" 0
+    bytes "programs/bytes.amt" 0
+    patterns "programs/patterns.amt" 0
+    anagram "programs/anagram.amt" 0
+    accounts "programs/accounts.amt" 0
+    errors "programs/errors.amt" 0
+    json_data "programs/json_data.amt" 0
+    tcp "programs/tcp.amt" 0
+    pieces "programs/pieces.amt" 0
+    uploads "programs/uploads.amt" 0
+    regex "programs/regex.amt" 1
+    zones "programs/zones.amt" 0
+    http "programs/http.amt" 0
+    secure "programs/secure.amt" 0
+    after_stream "programs/after_stream.amt" 0
+    packing "programs/packing.amt" 0
+    parts "programs/parts.amt" 0
+    around "programs/around.amt" 1
+    pages "programs/pages.amt" 0
+    mail "programs/mail.amt" 0
+    openapi "programs/openapi.amt" 0
+    system "programs/system.amt" 3
+    sqlite "programs/sqlite.amt" 0
+    tables "programs/tables.amt" 0
+    validations "programs/validations.amt" 0
+    own_rules "programs/own_rules.amt" 0
+    forms "programs/forms.amt" 0
+    reflection "programs/reflection.amt" 0
+    fields "programs/fields.amt" 0
+    args "programs/args.amt" 0
+    open_files "programs/open_files.amt" 0
+    delegate "programs/delegate.amt" 1
+    replies "programs/replies.amt" 0
+    caller "programs/caller.amt" 0
+    crowd "programs/crowd.amt" 0
+    queue "programs/queue.amt" 0
+    said "programs/said.amt" 0
+    limits "programs/limits.amt" 0
 }
 
 #[test]
@@ -145,15 +145,15 @@ fn main() do
   io.print(count(0), io.read_line())
 end
 "#;
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-input.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-input.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
     let run = |flags: &[&str], args: &[&str], input: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").args(flags).arg(&file).args(args)
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").args(flags).arg(&file).args(args)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
-    // What follows the file is for the program, also if it looks like something for swarm.
+    // What follows the file is for the program, also if it looks like something for Amerta.
     assert_eq!(run(&["--threads=1"], &["add", "--time", "-x", ""], "ada\r\n\nend"), "[\"add\", \"--time\", \"-x\", \"\"]\nname? [ada]\n[]\n[end]\n3 None\n");
     assert_eq!(run(&[], &[], "a\nrest\nb\nc\n"), "[]\nname? [a]\n\"b\\nc\\n\"\n1 None\n");
     std::fs::remove_file(file).unwrap();
@@ -161,9 +161,9 @@ end
 
 /// The lines without the time, which is at the start of each.
 fn logged(settings: &[(&str, &str)]) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_swarm"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_amerta"));
     for name in ["LOG_LEVEL", "LOG_FORMAT", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "CRASHES"] { command.env_remove(name); }
-    let out = command.args(["run", "programs/logs.swr"]).envs(settings.iter().copied()).output().unwrap();
+    let out = command.args(["run", "programs/logs.amt"]).envs(settings.iter().copied()).output().unwrap();
     assert!(out.stdout.is_empty());
     String::from_utf8(out.stderr).unwrap().lines().map(|l| {
         let start = if l.starts_with('{') { "{\"time\":\"" } else { "" };
@@ -177,11 +177,11 @@ fn writes_logs() {
     assert_eq!(logged(&[]), usual);
     assert_eq!(logged(&[("LOG_LEVEL", "debug")]), format!(" debug only with LOG_LEVEL=debug a=1 [logs]\n{usual}"));
     assert_eq!(logged(&[("LOG_LEVEL", "loud")]), format!("LOG_LEVEL is `loud`, and has to be debug, info, warn or error\n{usual}"));
-    // What swarm says about a crash is a line like the others.
+    // What Amerta says about a crash is a line like the others.
     let crash = logged(&[("LOG_LEVEL", "ERROR"), ("LOG_FORMAT", "json"), ("OTEL_SERVICE_NAME", "shop"), ("CRASHES", "yes")]);
     let lines: Vec<&str> = crash.lines().collect();
     assert_eq!(lines[0], "\",\"level\":\"error\",\"severity\":17,\"message\":\"one\\ntwo\",\"service\":\"shop\",\"module\":\"logs\"}");
-    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed: no work today") && lines[1].ends_with("\"service\":\"shop\",\"module\":\"swarm\"}"), "{crash}");
+    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed: no work today") && lines[1].ends_with("\"service\":\"shop\",\"module\":\"amerta\"}"), "{crash}");
 }
 
 /// A collector that is busy at first gets everything a moment later, also at the end of a program.
@@ -213,7 +213,7 @@ fn sends_logs_to_a_collector() {
 /// The values of a message are gone by the time that it goes out.
 #[test]
 fn logs_keep_their_values() {
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-values.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-values.amt", std::process::id()));
     std::fs::write(&file, "import log\n\nfn main() do\n  for i in 1..300 do\n    log.info(\"m\", {\"which one it is\": \"value #{i} and #{i * 7919}\"})\n  end\nend\n").unwrap();
     let c = Collector::new();
     c.run(file.to_str().unwrap(), &[]);
@@ -225,8 +225,8 @@ fn logs_keep_their_values() {
 #[test]
 fn follows_requests() {
     let c = Collector::new();
-    let wanted = "200 3 true\n404 Not Found\n200 swarm_actor_crashes_total{actor=\"Stock\"} 1\n200 swarm_actor_messages_total{actor=\"Stock\"} 2\n200 orders_total{kind=\"new\"} 1\n";
-    assert_eq!(c.run("programs/traces.swr", &[]), wanted);
+    let wanted = "200 3 true\n404 Not Found\n200 amerta_actor_crashes_total{actor=\"Stock\"} 1\n200 amerta_actor_messages_total{actor=\"Stock\"} 2\n200 orders_total{kind=\"new\"} 1\n";
+    assert_eq!(c.run("programs/traces.amt", &[]), wanted);
 
     const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
     let spans = c.all("/v1/traces", ["resourceSpans", "scopeSpans", "spans"]);
@@ -258,21 +258,21 @@ fn follows_requests() {
 
     // Nobody has to have all of it. Requests that belong to a trace of others stay with that.
     let c = Collector::new();
-    c.run("programs/traces.swr", &[("OTEL_TRACES_SAMPLER", "always_off"), ("OTEL_METRICS_EXPORTER", "none")]);
+    c.run("programs/traces.amt", &[("OTEL_TRACES_SAMPLER", "always_off"), ("OTEL_METRICS_EXPORTER", "none")]);
     assert!(c.came.lock().unwrap().iter().all(|r| r.0 == "/v1/logs"));
 }
 
-/// `swarm top` asks a running program, and never one that would not know what to do.
+/// `amerta top` asks a running program, and never one that would not know what to do.
 #[test]
 fn looks_into_a_program() {
-    let dir = std::env::temp_dir().join(format!("swarm-run-{}-top", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("amerta-run-{}-top", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("many.swr");
+    let file = dir.join("many.amt");
     std::fs::write(&file, "import io\nimport time\n\nactor Idle do\n  on Get() Int, do: 1\n  on Slow(), do: time.sleep(60_000)\nend\n\nfn main() do\n  for _ in 1..20_000 do\n    some = spawn Idle()\n    _ = call Get on some\n  end\n  one = spawn Idle()\n  for _ in 1..8 do\n    cast Slow on one\n  end\n  time.sleep(50)\n  io.print(\"ready\")\n  time.sleep(time.infinity)\nend\n").unwrap();
-    let mut program = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut program = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(program.stdout.take().unwrap()), &mut String::new()).unwrap();
     let top = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("top").args(args).env("XDG_RUNTIME_DIR", &dir).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("top").args(args).env("XDG_RUNTIME_DIR", &dir).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap())
     };
     let pid = program.id().to_string();
@@ -288,7 +288,7 @@ fn looks_into_a_program() {
 
     let mut other = Command::new("sleep").arg("60").spawn().unwrap();
     let (code, out) = top(&[&other.id().to_string()]);
-    assert!(code == 1 && out.contains("is no running program of swarm"), "{out}");
+    assert!(code == 1 && out.contains("is no running program of Amerta"), "{out}");
     assert!(other.try_wait().unwrap().is_none(), "it ended by the signal");
     other.kill().unwrap();
     other.wait().unwrap();
@@ -297,9 +297,9 @@ fn looks_into_a_program() {
 
 /// A folder with a C library made of tests/c/pieces.c, if there is a compiler for it.
 fn library_of_c(name: &str) -> Option<std::path::PathBuf> {
-    let dir = std::env::temp_dir().join(format!("swarm-run-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("amerta-run-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let made = Command::new("cc").args(["-shared", "-fPIC", "-pthread", "-o"]).arg(dir.join("libswarmpieces.so")).arg("tests/c/pieces.c").current_dir(env!("CARGO_MANIFEST_DIR")).output();
+    let made = Command::new("cc").args(["-shared", "-fPIC", "-pthread", "-o"]).arg(dir.join("libamertapieces.so")).arg("tests/c/pieces.c").current_dir(env!("CARGO_MANIFEST_DIR")).output();
     match made {
         Ok(out) => {
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -317,16 +317,16 @@ fn library_of_c(name: &str) -> Option<std::path::PathBuf> {
 fn calls_c() {
     let Some(dir) = library_of_c("c") else { return };
     let want = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/expected/c.txt")).unwrap();
-    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).env("LD_LIBRARY_PATH", &dir).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).env("LD_LIBRARY_PATH", &dir).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
     for threads in ["--threads=1", "--threads=4"] {
-        let ran = run(&["run", threads, "programs/c.swr"]);
+        let ran = run(&["run", threads, "programs/c.amt"]);
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         assert_eq!(format!("{}--- errors\n{}", text(&ran.stdout), text(&ran.stderr)), want, "{threads}");
         assert_eq!(ran.status.code(), Some(0));
     }
     // What goes wrong in C takes the program along.
-    let file = dir.join("crash.swr");
-    std::fs::write(&file, "extern \"libswarmpieces.so\" do\n  fn crash()\nend\n\nfn main(), do: crash()\n").unwrap();
+    let file = dir.join("crash.amt");
+    std::fs::write(&file, "extern \"libamertapieces.so\" do\n  fn crash()\nend\n\nfn main(), do: crash()\n").unwrap();
     let ran = run(&["run", file.to_str().unwrap()]);
     assert_eq!(std::os::unix::process::ExitStatusExt::signal(&ran.status), Some(11), "{ran:?}");
     std::fs::remove_dir_all(dir).unwrap();
@@ -363,34 +363,34 @@ end
 
 #[test]
 fn says_what_is_missing_of_c() {
-    let code = |library: &str| format!("import io\n\nextern \"{library}\" do\n  fn nope(n: I32) I32 as \"nope_of_swarm\"\nend\n\nX = io.print(\"not yet\")\n\nfn main(), do: io.print(X, nope(1))\n");
-    let ran = run_code("no-library", &code("libnope_of_swarm.so.1"));
-    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".swr:4: cannot load the C library `libnope_of_swarm.so.1`, which `nope` is in. The system says: libnope_of_swarm.so.1: "), "{}{}", ran.out, ran.err);
+    let code = |library: &str| format!("import io\n\nextern \"{library}\" do\n  fn nope(n: I32) I32 as \"nope_of_amerta\"\nend\n\nX = io.print(\"not yet\")\n\nfn main(), do: io.print(X, nope(1))\n");
+    let ran = run_code("no-library", &code("libnope_of_amerta.so.1"));
+    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".amt:4: cannot load the C library `libnope_of_amerta.so.1`, which `nope` is in. The system says: libnope_of_amerta.so.1: "), "{}{}", ran.out, ran.err);
     // Nothing is looked for that nobody uses.
-    let ran = run_code("unused-library", &code("libnope_of_swarm.so.1").replace("io.print(X, nope(1))", "io.print(X)"));
+    let ran = run_code("unused-library", &code("libnope_of_amerta.so.1").replace("io.print(X, nope(1))", "io.print(X)"));
     assert_eq!((ran.out.as_str(), ran.code), ("not yet\n()\n", 0), "{}", ran.err);
     let ran = run_code("no-function", &code("libc.so.6"));
     if ran.err.contains("cannot load") { return eprintln!("skipped, as there is no libc.so.6") }
-    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".swr:4: the C library `libc.so.6` has no function `nope_of_swarm`"), "{}{}", ran.out, ran.err);
+    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".amt:4: the C library `libc.so.6` has no function `nope_of_amerta`"), "{}{}", ran.out, ran.err);
 }
 
 #[test]
 fn asks_before_a_package_calls_c() {
-    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-calls-c", std::process::id())) };
-    y.release("inner", "1.0.0", &[], "extern \"libnope_of_swarm.so.1\" do\n  fn nope()\nend\n\npub fn risky(), do: nope()\n\npub fn say() String, do: \"inner\"\n");
+    let y = Yard { root: std::env::temp_dir().join(format!("amerta-run-{}-calls-c", std::process::id())) };
+    y.release("inner", "1.0.0", &[], "extern \"libnope_of_amerta.so.1\" do\n  fn nope()\nend\n\npub fn risky(), do: nope()\n\npub fn say() String, do: \"inner\"\n");
     y.release("outer", "1.0.0", &[("inner", "1.0.0")], "import inner\n\npub fn say() String, do: inner.say()\n");
-    y.put("app/swarm.toml", "[package]\nname = \"app\"\n");
-    y.put("app/src/main.swr", "import io\nimport outer\n\nfn main(), do: io.print(outer.say())\n");
-    let ran = y.swarm(&["add", &format!("file://{}/outer", y.root.display())]);
-    assert!(ran.code == 0 && ran.err.contains("  inner calls functions of C, in libnope_of_swarm.so.1. It only may if `calls_c` in swarm.toml has its name") && !ran.err.contains("outer calls"), "{}", ran.err);
-    let ran = y.swarm(&["run"]);
-    assert!(ran.code == 1 && ran.err.starts_with("packages/inner/src/inner.swr:1:1: the package `inner` calls functions of C") && ran.err.contains("write `calls_c = [\"inner\"]`"), "{}", ran.err);
-    let allowed = y.read("app/swarm.toml").replace("name = \"app\"\n", "name = \"app\"\ncalls_c = [\"inner\"]\n");
-    y.put("app/swarm.toml", &allowed);
-    let ran = y.swarm(&["run"]);
+    y.put("app/amerta.toml", "[package]\nname = \"app\"\n");
+    y.put("app/src/main.amt", "import io\nimport outer\n\nfn main(), do: io.print(outer.say())\n");
+    let ran = y.amerta(&["add", &format!("file://{}/outer", y.root.display())]);
+    assert!(ran.code == 0 && ran.err.contains("  inner calls functions of C, in libnope_of_amerta.so.1. It only may if `calls_c` in amerta.toml has its name") && !ran.err.contains("outer calls"), "{}", ran.err);
+    let ran = y.amerta(&["run"]);
+    assert!(ran.code == 1 && ran.err.starts_with("packages/inner/src/inner.amt:1:1: the package `inner` calls functions of C") && ran.err.contains("write `calls_c = [\"inner\"]`"), "{}", ran.err);
+    let allowed = y.read("app/amerta.toml").replace("name = \"app\"\n", "name = \"app\"\ncalls_c = [\"inner\"]\n");
+    y.put("app/amerta.toml", &allowed);
+    let ran = y.amerta(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("inner\n", ""));
     // It was allowed when it was built.
-    assert_eq!(y.swarm(&["build", ".", "one"]).code, 0);
+    assert_eq!(y.amerta(&["build", ".", "one"]).code, 0);
     assert_eq!(Command::new(y.root.join("app/one")).output().unwrap().stdout, b"inner\n");
     std::fs::remove_dir_all(&y.root).unwrap();
 }
@@ -415,9 +415,9 @@ impl Yard {
     /// A new version of a package, with what it needs and what it says.
     fn release(&self, name: &str, version: &str, needs: &[(&str, &str)], code: &str) {
         let needs: String = needs.iter().map(|(n, v)| self.need(n, v)).collect();
-        self.put(&format!("{name}/swarm.toml"), &format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n\n[dependencies]\n{needs}"));
-        self.put(&format!("{name}/src/{name}.swr"), code);
-        self.put(&format!("{name}/tests/{name}_test.swr"), "import assert\n\ntest \"counts\" do\n  assert.is_true(true)\nend\n");
+        self.put(&format!("{name}/amerta.toml"), &format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n\n[dependencies]\n{needs}"));
+        self.put(&format!("{name}/src/{name}.amt"), code);
+        self.put(&format!("{name}/tests/{name}_test.amt"), "import assert\n\ntest \"counts\" do\n  assert.is_true(true)\nend\n");
         if !self.root.join(name).join(".git").exists() { self.git(&["init", "-q", name]) }
         self.git(&["-C", name, "add", "-A"]);
         self.git(&["-C", name, "commit", "-q", "-m", version]);
@@ -428,8 +428,8 @@ impl Yard {
         format!("{name} = {{ git = \"file://{}/{name}\", version = \"{version}\" }}\n", self.root.display())
     }
 
-    fn swarm(&self, args: &[&str]) -> Ran {
-        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(self.root.join("app")).env("XDG_CACHE_HOME", self.root.join("cache")).env("XDG_DATA_HOME", self.root.join("data")).output().unwrap();
+    fn amerta(&self, args: &[&str]) -> Ran {
+        let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).current_dir(self.root.join("app")).env("XDG_CACHE_HOME", self.root.join("cache")).env("XDG_DATA_HOME", self.root.join("data")).output().unwrap();
         Ran { code: out.status.code().unwrap(), out: String::from_utf8(out.stdout).unwrap(), err: String::from_utf8(out.stderr).unwrap() }
     }
 
@@ -438,72 +438,72 @@ impl Yard {
 
 #[test]
 fn takes_packages_from_git() {
-    let root = std::env::temp_dir().join(format!("swarm-run-{}-packages", std::process::id()));
+    let root = std::env::temp_dir().join(format!("amerta-run-{}-packages", std::process::id()));
     let y = Yard { root };
     let says = |text: &str| format!("pub fn say() String, do: \"{text}\"\n");
     y.release("loud", "1.0.0", &[], &says("loud 1.0"));
     y.release("loud", "1.1.0", &[], &says("loud 1.1"));
     y.release("loud", "2.0.0", &[], &says("loud 2"));
-    y.put("greet/src/words.swr", "import loud\n\npub fn all() String, do: \"greet with \" + loud.say()\n");
+    y.put("greet/src/words.amt", "import loud\n\npub fn all() String, do: \"greet with \" + loud.say()\n");
     y.release("greet", "0.3.0", &[("loud", "1.0.0")], "import greet.words\n\npub fn say() String, do: words.all()\n");
-    y.put("app/swarm.toml", "[package]\nname = \"app\" # mine\n");
-    y.put("app/src/main.swr", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
+    y.put("app/amerta.toml", "[package]\nname = \"app\" # mine\n");
+    y.put("app/src/main.amt", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
     let at = |name: &str| format!("file://{}/{name}", y.root.display());
 
     // One line of versions for everybody, or two if they do not fit together.
-    let ran = y.swarm(&["add", &at("greet")]);
+    let ran = y.amerta(&["add", &at("greet")]);
     assert_eq!((ran.code, ran.err.contains("+ greet 0.3.0") && ran.err.contains("+ loud 1.1.0")), (0, true), "{}", ran.err);
     assert!(y.root.join("app/packages/loud").is_dir() && !y.root.join("app/packages/greet/tests").exists());
-    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.1 and loud 1.1\n");
-    assert_eq!(y.swarm(&["add", &at("loud")]).code, 0);
-    let ran = y.swarm(&["run"]);
+    assert_eq!(y.amerta(&["run"]).out, "greet with loud 1.1 and loud 1.1\n");
+    assert_eq!(y.amerta(&["add", &at("loud")]).code, 0);
+    let ran = y.amerta(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("greet with loud 1.1 and loud 2\n", ""));
-    assert!(y.root.join("app/packages/greet/packages/loud").is_dir() && y.read("app/swarm.toml").starts_with("[package]\nname = \"app\" # mine\n\n[dependencies]\ngreet = "));
+    assert!(y.root.join("app/packages/greet/packages/loud").is_dir() && y.read("app/amerta.toml").starts_with("[package]\nname = \"app\" # mine\n\n[dependencies]\ngreet = "));
 
     // A new version comes only when somebody asks, and a copy of the project gets the same as here.
     y.release("loud", "2.1.0", &[], &says("loud 2.1"));
     std::fs::remove_dir_all(y.root.join("app/packages")).unwrap();
     std::fs::remove_dir_all(y.root.join("cache")).unwrap();
-    let ran = y.swarm(&["run"]);
+    let ran = y.amerta(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.contains("fetching")), ("greet with loud 1.1 and loud 2\n", true));
-    let ran = y.swarm(&["update", "loud"]);
+    let ran = y.amerta(&["update", "loud"]);
     assert!(ran.err.contains("loud 1.1.0 and 2.0.0 -> 1.1.0 and 2.1.0"), "{}", ran.err);
-    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
+    assert_eq!(y.amerta(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
     // Nothing of it needs the net any more.
     std::fs::rename(y.root.join("loud"), y.root.join("away")).unwrap();
     std::fs::remove_dir_all(y.root.join("app/packages/loud")).unwrap();
-    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
+    assert_eq!(y.amerta(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
     std::fs::rename(y.root.join("away"), y.root.join("loud")).unwrap();
 
     // Work of people does not get lost, and what was changed on the way is not taken.
-    y.put("app/packages/loud/src/loud.swr", &says("mine"));
-    assert!(y.swarm(&["fetch"]).err.contains("somebody changed files in packages/loud"));
-    assert_eq!(y.read("app/packages/loud/src/loud.swr"), says("mine"));
+    y.put("app/packages/loud/src/loud.amt", &says("mine"));
+    assert!(y.amerta(&["fetch"]).err.contains("somebody changed files in packages/loud"));
+    assert_eq!(y.read("app/packages/loud/src/loud.amt"), says("mine"));
     std::fs::remove_dir_all(y.root.join("app/packages/loud")).unwrap();
-    assert_eq!(y.swarm(&["fetch"]).out, "3 packages are as swarm.lock says\n");
-    let lock = y.read("app/swarm.lock");
-    y.put("app/swarm.lock", &lock.replace("sha256:", "sha256:0"));
-    assert!(y.swarm(&["run"]).err.contains("is not what swarm.lock says it is"));
-    y.put("app/swarm.lock", &lock);
+    assert_eq!(y.amerta(&["fetch"]).out, "3 packages are as amerta.lock says\n");
+    let lock = y.read("app/amerta.lock");
+    y.put("app/amerta.lock", &lock.replace("sha256:", "sha256:0"));
+    assert!(y.amerta(&["run"]).err.contains("is not what amerta.lock says it is"));
+    y.put("app/amerta.lock", &lock);
 
     // What does not work leaves everything as it was.
-    let before = y.read("app/swarm.toml");
+    let before = y.read("app/amerta.toml");
     y.release("bad", "1.0.0", &[("loud", "3.0.0")], &says("bad"));
-    assert!(y.swarm(&["add", &at("bad")]).err.contains("has no version that is compatible with 3.0.0, which bad 1.0.0 needs. The newest are 2.1.0"));
-    assert!(y.swarm(&["add", &at("nobody")]).err.contains("cannot fetch"));
-    assert!(y.swarm(&["add", &format!("{}@4", at("loud"))]).err.contains("no version like 4.0.0"));
-    y.put("app/packages/own/own.swr", &says("own"));
+    assert!(y.amerta(&["add", &at("bad")]).err.contains("has no version that is compatible with 3.0.0, which bad 1.0.0 needs. The newest are 2.1.0"));
+    assert!(y.amerta(&["add", &at("nobody")]).err.contains("cannot fetch"));
+    assert!(y.amerta(&["add", &format!("{}@4", at("loud"))]).err.contains("no version like 4.0.0"));
+    y.put("app/packages/own/own.amt", &says("own"));
     y.release("own", "1.0.0", &[], &says("not own"));
-    assert!(y.swarm(&["add", &at("own")]).err.contains("packages/own is there already, and not from Git"));
-    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), (before, lock));
+    assert!(y.amerta(&["add", &at("own")]).err.contains("packages/own is there already, and not from Git"));
+    assert_eq!((y.read("app/amerta.toml"), y.read("app/amerta.lock")), (before, lock));
 
-    assert_eq!(y.swarm(&["remove", "greet"]).code, 0);
-    assert!(!y.root.join("app/packages/greet").exists() && y.root.join("app/packages/own/own.swr").is_file());
-    assert_eq!(y.swarm(&["remove", "loud"]).code, 0);
-    assert_eq!((y.read("app/packages/own/own.swr"), y.root.join("app/packages/loud").exists()), (says("own"), false));
+    assert_eq!(y.amerta(&["remove", "greet"]).code, 0);
+    assert!(!y.root.join("app/packages/greet").exists() && y.root.join("app/packages/own/own.amt").is_file());
+    assert_eq!(y.amerta(&["remove", "loud"]).code, 0);
+    assert_eq!((y.read("app/packages/own/own.amt"), y.root.join("app/packages/loud").exists()), (says("own"), false));
 
     // A package is a project too, without a main.
-    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["check", "greet"]).current_dir(&y.root).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["check", "greet"]).current_dir(&y.root).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     std::fs::remove_dir_all(&y.root).unwrap();
 }
@@ -511,139 +511,139 @@ fn takes_packages_from_git() {
 /// A package can be a folder that somebody works on, for everybody or only here.
 #[test]
 fn takes_packages_from_folders() {
-    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-folders", std::process::id())) };
+    let y = Yard { root: std::env::temp_dir().join(format!("amerta-run-{}-folders", std::process::id())) };
     let says = |text: &str| format!("pub fn say() String, do: \"{text}\"\n");
     let package = |name: &str, needs: &str, code: &str| {
-        y.put(&format!("{name}/swarm.toml"), &format!("[package]\nname = \"{name}\"\n\n[dependencies]\n{needs}"));
-        y.put(&format!("{name}/src/{name}.swr"), code);
+        y.put(&format!("{name}/amerta.toml"), &format!("[package]\nname = \"{name}\"\n\n[dependencies]\n{needs}"));
+        y.put(&format!("{name}/src/{name}.amt"), code);
     };
     for v in ["1.0.0", "2.0.0"] { y.release("loud", v, &[], &says(&format!("loud {v}"))) }
     y.release("greet", "0.3.0", &[("loud", "1.0.0")], "import loud\n\npub fn say() String, do: \"greet with \" + loud.say()\n");
     package("app", "", "");
-    y.put("app/src/main.swr", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
+    y.put("app/src/main.amt", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
     let at = |name: &str| format!("file://{}/{name}", y.root.display());
 
     // With everything from Git, and then with one folder in place of what two of them need.
-    assert_eq!(y.swarm(&["add", &at("greet")]).code, 0);
-    assert_eq!(y.swarm(&["add", &at("loud")]).code, 0);
-    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
-    let committed = (y.read("app/swarm.toml"), y.read("app/swarm.lock"));
-    y.put("work/loud/swarm.toml", "[package]\nname = \"loud\"\n");
-    y.put("work/loud/src/loud.swr", &says("my loud"));
-    assert!(y.swarm(&["add", "--local", "../work"]).err.contains("../work has no swarm.toml"));
-    assert!(y.swarm(&["add", "../work/loud"]).err.contains("`loud` is in swarm.toml already"));
-    let ran = y.swarm(&["add", "--local", "../work/loud"]);
+    assert_eq!(y.amerta(&["add", &at("greet")]).code, 0);
+    assert_eq!(y.amerta(&["add", &at("loud")]).code, 0);
+    assert_eq!(y.amerta(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
+    let committed = (y.read("app/amerta.toml"), y.read("app/amerta.lock"));
+    y.put("work/loud/amerta.toml", "[package]\nname = \"loud\"\n");
+    y.put("work/loud/src/loud.amt", &says("my loud"));
+    assert!(y.amerta(&["add", "--local", "../work"]).err.contains("../work has no amerta.toml"));
+    assert!(y.amerta(&["add", "../work/loud"]).err.contains("`loud` is in amerta.toml already"));
+    let ran = y.amerta(&["add", "--local", "../work/loud"]);
     assert_eq!((ran.code, ran.err.contains("write it into .gitignore")), (0, true), "{}", ran.err);
-    assert_eq!(y.swarm(&["run"]).out, "greet with my loud and my loud\n");
+    assert_eq!(y.amerta(&["run"]).out, "greet with my loud and my loud\n");
     assert!(!y.root.join("app/packages/loud").exists() && !y.root.join("app/packages/greet/packages").exists());
     // A change there counts at once, and a mistake is shown where it is.
-    y.put("work/loud/src/loud.swr", &says("louder"));
-    assert_eq!(y.swarm(&["run"]).out, "greet with louder and louder\n");
-    y.put("work/loud/src/loud.swr", "pub fn say() String, do: 1\n");
-    let ran = y.swarm(&["run"]);
-    assert!(ran.code == 1 && ran.err.contains("../work/loud/src/loud.swr:1:"), "{}", ran.err);
-    y.put("work/loud/src/loud.swr", "pub fn say() String, do: panic(\"too loud\")\n");
-    let ran = y.swarm(&["run"]);
-    assert!(ran.err.contains("too loud") && ran.err.contains("../work/loud/src/loud.swr:1"), "{}", ran.err);
+    y.put("work/loud/src/loud.amt", &says("louder"));
+    assert_eq!(y.amerta(&["run"]).out, "greet with louder and louder\n");
+    y.put("work/loud/src/loud.amt", "pub fn say() String, do: 1\n");
+    let ran = y.amerta(&["run"]);
+    assert!(ran.code == 1 && ran.err.contains("../work/loud/src/loud.amt:1:"), "{}", ran.err);
+    y.put("work/loud/src/loud.amt", "pub fn say() String, do: panic(\"too loud\")\n");
+    let ran = y.amerta(&["run"]);
+    assert!(ran.err.contains("too loud") && ran.err.contains("../work/loud/src/loud.amt:1"), "{}", ran.err);
 
     // It can need more than the project does, also another version of what is there, and nothing of
     // that gets into what is committed.
     y.release("extra", "1.0.0", &[], &says("extra"));
     y.release("greet", "0.4.0", &[], &says("greet 0.4"));
-    y.put("work/loud/swarm.toml", &format!("[package]\nname = \"loud\"\n\n[dependencies]\n{}{}", y.need("extra", "1.0.0"), y.need("greet", "0.4.0")));
-    y.put("work/loud/src/loud.swr", "import extra\nimport greet\n\npub fn say() String, do: \"loud with \" + extra.say() + \", \" + greet.say()\n");
-    let ran = y.swarm(&["run"]);
+    y.put("work/loud/amerta.toml", &format!("[package]\nname = \"loud\"\n\n[dependencies]\n{}{}", y.need("extra", "1.0.0"), y.need("greet", "0.4.0")));
+    y.put("work/loud/src/loud.amt", "import extra\nimport greet\n\npub fn say() String, do: \"loud with \" + extra.say() + \", \" + greet.say()\n");
+    let ran = y.amerta(&["run"]);
     assert_eq!(ran.out, "greet with loud with extra, greet 0.4 and loud with extra, greet 0.4\n", "{}", ran.err);
     assert!(y.root.join("app/packages/loud/packages/greet").is_dir());
-    assert_eq!(y.swarm(&["run"]).err, "");
-    let ran = y.swarm(&["fetch"]);
+    assert_eq!(y.amerta(&["run"]).err, "");
+    let ran = y.amerta(&["fetch"]);
     assert_eq!((ran.code, ran.out.contains("loud is the folder ../work/loud")), (0, true), "{} {}", ran.out, ran.err);
-    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), committed);
+    assert_eq!((y.read("app/amerta.toml"), y.read("app/amerta.lock")), committed);
     // `add` writes what others get, as if the folder was not there.
     y.release("more", "1.0.0", &[], &says("more"));
-    assert_eq!(y.swarm(&["add", &at("more")]).code, 0);
-    let lock = y.read("app/swarm.lock");
+    assert_eq!(y.amerta(&["add", &at("more")]).code, 0);
+    let lock = y.read("app/amerta.lock");
     assert!(lock.contains("more 1.0.0 ") && lock.contains("loud 2.0.0 ") && !lock.contains("extra") && !lock.contains("greet 0.4"), "{lock}");
-    assert_eq!(y.swarm(&["remove", "more"]).code, 0);
+    assert_eq!(y.amerta(&["remove", "more"]).code, 0);
 
     // A built program has it inside, and says so.
-    let ran = y.swarm(&["build", ".", "../program"]);
+    let ran = y.amerta(&["build", ".", "../program"]);
     assert!(ran.code == 0 && ran.err.contains("`loud` in there is the folder ../work/loud"), "{}", ran.err);
     std::fs::rename(y.root.join("work"), y.root.join("away")).unwrap();
     let out = start_built(&y.root.join("program"), &[], &y.root);
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "greet with loud with extra, greet 0.4 and loud with extra, greet 0.4\n");
-    let ran = y.swarm(&["run"]);
+    let ran = y.amerta(&["run"]);
     assert!(ran.err.contains("there is no folder ../work/loud, where the package `loud` should be"), "{}", ran.err);
-    assert_eq!(y.swarm(&["remove", "--local", "loud"]).code, 0);
-    assert_eq!(y.swarm(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
-    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), committed);
-    assert!(!y.root.join("app/swarm.local.toml").exists() && !y.root.join("app/packages/.local.lock").exists());
+    assert_eq!(y.amerta(&["remove", "--local", "loud"]).code, 0);
+    assert_eq!(y.amerta(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
+    assert_eq!((y.read("app/amerta.toml"), y.read("app/amerta.lock")), committed);
+    assert!(!y.root.join("app/amerta.local.toml").exists() && !y.root.join("app/packages/.local.lock").exists());
     std::fs::rename(y.root.join("away"), y.root.join("work")).unwrap();
 
-    // For everybody: a folder in swarm.toml, which can need others beside it.
+    // For everybody: a folder in amerta.toml, which can need others beside it.
     package("words", "", &says("words"));
     package("pages", "words = { path = \"../words\" }\n", "import words\n\npub fn say() String, do: \"pages of \" + words.say()\n");
     package("site", "", "");
-    y.put("site/src/main.swr", "import io\nimport pages\n\nfn main(), do: io.print(pages.say())\n");
+    y.put("site/src/main.amt", "import io\nimport pages\n\nfn main(), do: io.print(pages.say())\n");
     let site = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(args).current_dir(y.root.join("site/src")).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).current_dir(y.root.join("site/src")).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
         (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
     assert!(site(&["add", "../../nobody"]).1.contains("there is no folder ../../nobody"));
     assert!(site(&["add", "../../site"]).1.contains("this project is called `site` too"));
     assert!(site(&["add", "--local", "../../pages"]).1.contains("nobody here needs `pages`"));
     assert_eq!(site(&["add", "../../pages"]).1, "");
-    assert!(y.read("site/swarm.toml").contains("pages = { path = \"../pages\" }"));
+    assert!(y.read("site/amerta.toml").contains("pages = { path = \"../pages\" }"));
     assert_eq!(site(&["run", ".."]), ("pages of words\n".into(), String::new()));
     // Nothing had to be fetched, so there is nothing to keep.
-    assert!(!y.root.join("site/packages").exists() && !y.root.join("site/swarm.lock").exists());
+    assert!(!y.root.join("site/packages").exists() && !y.root.join("site/amerta.lock").exists());
     assert_eq!(site(&["fetch"]).0, "pages is the folder ../pages\nwords is the folder ../words\n");
 
     // Whoever gets a package from Git does not have the folders of its author.
     for args in [&["init", "-q", "pages"][..], &["-C", "pages", "add", "-A"], &["-C", "pages", "commit", "-q", "-m", "1"], &["-C", "pages", "tag", "v1.0.0"]] { y.git(args) }
-    let ran = y.swarm(&["add", &at("pages")]);
+    let ran = y.amerta(&["add", &at("pages")]);
     assert!(ran.err.contains("pages 1.0.0 takes `words` from the folder ../words, which only its author has"), "{}", ran.err);
-    assert_eq!((y.read("app/swarm.toml"), y.read("app/swarm.lock")), committed);
+    assert_eq!((y.read("app/amerta.toml"), y.read("app/amerta.lock")), committed);
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
 #[test]
-fn knows_which_swarm_a_project_needs() {
-    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-needs", std::process::id())) };
-    y.put("app/src/main.swr", "import io\n\nfn main(), do: io.print(1)\n");
+fn knows_which_amerta_a_project_needs() {
+    let y = Yard { root: std::env::temp_dir().join(format!("amerta-run-{}-needs", std::process::id())) };
+    y.put("app/src/main.amt", "import io\n\nfn main(), do: io.print(1)\n");
     let own = env!("CARGO_PKG_VERSION");
-    y.put("app/swarm.toml", &format!("[package]\nname = \"app\"\nswarm = \"{own}\"\n"));
-    assert_eq!((y.swarm(&["run"]).out.as_str(), y.swarm(&["version"]).out.starts_with(&format!("swarm {own}"))), ("1\n", true));
+    y.put("app/amerta.toml", &format!("[package]\nname = \"app\"\namerta = \"{own}\"\n"));
+    assert_eq!((y.amerta(&["run"]).out.as_str(), y.amerta(&["version"]).out.starts_with(&format!("amerta {own}"))), ("1\n", true));
     // A package that is too old, and then one that has a newer version.
-    let hats = |version: &str, swarm: &str| {
-        y.put("hats/swarm.toml", &format!("[package]\nname = \"hats\"\nversion = \"{version}\"\nswarm = \"{swarm}\"\n"));
-        y.put("hats/src/hats.swr", "pub fn all() Int, do: 1\n");
+    let hats = |version: &str, amerta: &str| {
+        y.put("hats/amerta.toml", &format!("[package]\nname = \"hats\"\nversion = \"{version}\"\namerta = \"{amerta}\"\n"));
+        y.put("hats/src/hats.amt", "pub fn all() Int, do: 1\n");
         y.git(&["init", "-q", "hats"]);
         y.git(&["-C", "hats", "add", "."]);
         y.git(&["-C", "hats", "commit", "-q", "-m", version]);
         y.git(&["-C", "hats", "tag", &format!("v{version}")]);
     };
     hats("1.0.0", "0.0.7");
-    y.put("app/swarm.toml", &format!("[package]\nname = \"app\"\nswarm = \"{own}\"\n\n[dependencies]\nhats = {{ git = \"file://{}/hats\", version = \"1.0.0\" }}\n", y.root.display()));
-    let ran = y.swarm(&["update"]);
-    assert!(ran.code == 1 && ran.err.contains(&format!("hats 1.0.0 is written for swarm 0.0, and this is {own}. None of its versions is for this one yet")), "{}", ran.err);
+    y.put("app/amerta.toml", &format!("[package]\nname = \"app\"\namerta = \"{own}\"\n\n[dependencies]\nhats = {{ git = \"file://{}/hats\", version = \"1.0.0\" }}\n", y.root.display()));
+    let ran = y.amerta(&["update"]);
+    assert!(ran.code == 1 && ran.err.contains(&format!("hats 1.0.0 is written for Amerta 0.0, and this is {own}. None of its versions is for this one yet")), "{}", ran.err);
     hats("2.0.0", own);
-    let ran = y.swarm(&["update"]);
-    assert!(ran.code == 1 && ran.err.contains("hats 2.0.0 is for this one: write `version = \"2.0.0\"` for it in swarm.toml"), "{}", ran.err);
-    y.put("app/swarm.toml", "[package]\nname = \"app\"\nswarm = \"0.0.7\"\n");
-    let ran = y.swarm(&["run"]);
-    assert!(ran.code == 1 && ran.err.starts_with(&format!("this is written for swarm 0.0, and this is {own}")), "{}", ran.err);
+    let ran = y.amerta(&["update"]);
+    assert!(ran.code == 1 && ran.err.contains("hats 2.0.0 is for this one: write `version = \"2.0.0\"` for it in amerta.toml"), "{}", ran.err);
+    y.put("app/amerta.toml", "[package]\nname = \"app\"\namerta = \"0.0.7\"\n");
+    let ran = y.amerta(&["run"]);
+    assert!(ran.code == 1 && ran.err.starts_with(&format!("this is written for Amerta 0.0, and this is {own}")), "{}", ran.err);
     // If the right one is there, it takes over.
-    y.put("data/swarm/0.0.9/swarm", "#!/bin/sh\necho old \"$@\"\n");
-    Command::new("chmod").arg("+x").arg(y.root.join("data/swarm/0.0.9/swarm")).status().unwrap();
-    assert_eq!(y.swarm(&["run", ".", "x"]).out, "old run . x\n");
+    y.put("data/amerta/0.0.9/amerta", "#!/bin/sh\necho old \"$@\"\n");
+    Command::new("chmod").arg("+x").arg(y.root.join("data/amerta/0.0.9/amerta")).status().unwrap();
+    assert_eq!(y.amerta(&["run", ".", "x"]).out, "old run . x\n");
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
 /// Whoever reads what a program prints can go away. The program goes on.
 #[test]
 fn goes_on_when_nobody_reads() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/crashes.swr"]).current_dir(env!("CARGO_MANIFEST_DIR"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", "programs/crashes.amt"]).current_dir(env!("CARGO_MANIFEST_DIR"))
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     drop((child.stdout.take(), child.stderr.take()));
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -656,7 +656,7 @@ fn goes_on_when_nobody_reads() {
     assert_eq!(status.expect("it hangs").code(), Some(0));
 }
 
-/// A built program needs neither swarm nor its sources, and takes nothing from where it starts.
+/// A built program needs neither Amerta nor its sources, and takes nothing from where it starts.
 /// Runs a program that was just built. Another test that starts one at the same moment holds the new
 /// file open for a while.
 fn start_built(file: &std::path::Path, args: &[&str], folder: &std::path::Path) -> std::process::Output {
@@ -670,30 +670,30 @@ fn start_built(file: &std::path::Path, args: &[&str], folder: &std::path::Path) 
 
 #[test]
 fn builds_programs() {
-    let swarm = || Command::new(env!("CARGO_BIN_EXE_swarm"));
-    let folder = std::env::temp_dir().join(format!("swarm-run-{}-build", std::process::id()));
+    let amerta = || Command::new(env!("CARGO_BIN_EXE_amerta"));
+    let folder = std::env::temp_dir().join(format!("amerta-run-{}-build", std::process::id()));
     let elsewhere = folder.join("elsewhere");
     std::fs::create_dir_all(elsewhere.join("src")).unwrap();
     let file = folder.join("project");
-    let build = |from: &str| swarm().args(["build", from]).arg(&file).output().unwrap();
+    let build = |from: &str| amerta().args(["build", from]).arg(&file).output().unwrap();
     let run = |args: &[&str]| start_built(&file, args, &elsewhere);
     // The second one has files that are no code, and nobody has them where it runs.
     for from in ["programs/project", "programs/assets"] {
         let out = build(from);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let wanted = swarm().args(["run", from]).output().unwrap();
+        let wanted = amerta().args(["run", from]).output().unwrap();
         let own = run(&[]);
         assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
     }
 
-    // Over an older one, with words that swarm itself would take, and a crash with its place.
+    // Over an older one, with words that Amerta itself would take, and a crash with its place.
     let code = "import io\nimport system\n\nfn main() do\n  io.print(system.args())\n  panic(\"no\")\nend\n";
-    std::fs::write(folder.join("words.swr"), code).unwrap();
-    assert!(build(folder.join("words.swr").to_str().unwrap()).status.success());
+    std::fs::write(folder.join("words.amt"), code).unwrap();
+    assert!(build(folder.join("words.amt").to_str().unwrap()).status.success());
     let own = run(&["run", "--time", "x"]);
     assert_eq!(String::from_utf8_lossy(&own.stdout), "[\"run\", \"--time\", \"x\"]\n");
     assert_eq!(own.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&own.stderr).contains("words.swr:6"), "{}", String::from_utf8_lossy(&own.stderr));
+    assert!(String::from_utf8_lossy(&own.stderr).contains("words.amt:6"), "{}", String::from_utf8_lossy(&own.stderr));
 
     // What it did not make itself stays as it is.
     std::fs::remove_file(&file).unwrap();
@@ -704,14 +704,14 @@ fn builds_programs() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// With the swarm of the other system, which only this version of it can be.
+/// With the Amerta of the other system, which only this version of it can be.
 #[test]
 fn builds_for_other_systems() {
-    let folder = std::env::temp_dir().join(format!("swarm-run-{}-for", std::process::id()));
-    let shelf = folder.join("swarm").join(env!("CARGO_PKG_VERSION"));
+    let folder = std::env::temp_dir().join(format!("amerta-run-{}-for", std::process::id()));
+    let shelf = folder.join("amerta").join(env!("CARGO_PKG_VERSION"));
     std::fs::create_dir_all(&shelf).unwrap();
     let build = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("build").args(args).arg("programs/fib.swr").arg(folder.join("fib")).current_dir(env!("CARGO_MANIFEST_DIR")).env("XDG_DATA_HOME", &folder).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("build").args(args).arg("programs/fib.amt").arg(folder.join("fib")).current_dir(env!("CARGO_MANIFEST_DIR")).env("XDG_DATA_HOME", &folder).output().unwrap();
         (out.status.success(), String::from_utf8(out.stderr).unwrap())
     };
     let own = std::env::consts::ARCH;
@@ -720,25 +720,25 @@ fn builds_for_other_systems() {
         let (is_right, said) = build(args);
         assert!(!is_right && said.contains(why), "{args:?}: {said}");
     };
-    refuses(&["--for", "windows"], "swarm cannot build for `windows`, only for x86_64-linux and aarch64-linux");
+    refuses(&["--for", "windows"], "Amerta cannot build for `windows`, only for x86_64-linux and aarch64-linux");
     refuses(&["--for", other], &format!("ci/dist.py --install {other}` makes it"));
     // Its own system needs nothing else.
     assert!(build(&[&format!("--for={own}-linux")]).0);
     assert!(start_built(&folder.join("fib"), &[], &folder).status.success());
 
-    let swarm = std::fs::read(env!("CARGO_BIN_EXE_swarm")).unwrap();
-    let there = shelf.join(format!("swarm-{other}"));
-    std::fs::write(&there, &swarm).unwrap();
+    let amerta = std::fs::read(env!("CARGO_BIN_EXE_amerta")).unwrap();
+    let there = shelf.join(format!("amerta-{other}"));
+    std::fs::write(&there, &amerta).unwrap();
     refuses(&["--for", other], &format!("is no program for {other}"));
     // The number of the other processor stands here. Nobody can run this, but it is put together.
-    let mut foreign = swarm;
+    let mut foreign = amerta;
     foreign[18] = if own == "x86_64" { 183 } else { 62 };
     std::fs::write(&there, &foreign[..100_000]).unwrap();
-    refuses(&["--for", other], "is not swarm");
+    refuses(&["--for", other], "is not Amerta");
     std::fs::write(&there, &foreign).unwrap();
     assert_eq!(build(&["--for", other]), (true, String::new()));
     let made = std::fs::read(folder.join("fib")).unwrap();
-    assert!(made[18] == foreign[18] && made.ends_with(b"swarm program 2\n"));
+    assert!(made[18] == foreign[18] && made.ends_with(b"amerta bundle 2\n"));
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -790,11 +790,11 @@ fn wait(queue: Queue[String]) Result[Void, String] do
 end
 "#;
     use std::io::{BufRead, BufReader};
-    let folder = std::env::temp_dir().join(format!("swarm-run-{}-jobs", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("amerta-run-{}-jobs", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let (file, db) = (folder.join("jobs.swr"), folder.join("jobs.db"));
+    let (file, db) = (folder.join("jobs.amt"), folder.join("jobs.db"));
     std::fs::write(&file, code).unwrap();
-    let start = |mode: &str| { let mut c = Command::new(env!("CARGO_BIN_EXE_swarm")); c.arg("run").args([&file, &db]).arg(mode).env_remove("LOG_FORMAT").env_remove("LOG_LEVEL"); c };
+    let start = |mode: &str| { let mut c = Command::new(env!("CARGO_BIN_EXE_amerta")); c.arg("run").args([&file, &db]).arg(mode).env_remove("LOG_FORMAT").env_remove("LOG_LEVEL"); c };
     let mut child = start("first").stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -811,7 +811,7 @@ end
 #[test]
 fn runs_the_tests_of_a_project() {
     for path in ["programs/project", "programs/shapes"] {
-        let ran = swarm(&["test", path]);
+        let ran = amerta(&["test", path]);
         assert!(ran.code == 0 && ran.out.ends_with("1 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
     }
 }
@@ -822,20 +822,20 @@ fn runs_the_tests_of_the_examples() {
     let mut seen = 0;
     for folder in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples")).unwrap() {
         let path = format!("examples/{}", folder.unwrap().file_name().into_string().unwrap());
-        let ran = swarm(&["test", &path]);
+        let ran = amerta(&["test", &path]);
         assert!(ran.code == 0 && ran.out.ends_with(" passed, 0 failed\n") && !ran.out.ends_with("\n0 passed, 0 failed\n"), "{path}: {}{}", ran.out, ran.err);
-        let ran = swarm(&["check", &path]);
+        let ran = amerta(&["check", &path]);
         assert!(ran.code == 0 && ran.out.is_empty() && ran.err.is_empty(), "{path}: {}{}", ran.out, ran.err);
         seen += 1;
     }
     assert!(seen >= 5);
-    let ran = swarm(&["run", "examples/log_report", "examples/log_report/samples/a.log", "examples/log_report/samples/b.log"]);
+    let ran = amerta(&["run", "examples/log_report", "examples/log_report/samples/a.log", "examples/log_report/samples/b.log"]);
     assert!(ran.code == 0 && ran.out.starts_with("100 requests, "), "{}{}", ran.out, ran.err);
 }
 
 #[test]
 fn gives_memory_back() {
-    let ran = swarm(&["run", "--time", "programs/memory.swr"]);
+    let ran = amerta(&["run", "--time", "programs/memory.amt"]);
     let used: usize = ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse().unwrap();
     assert!(ran.code == 0 && used < 80, "{}", ran.err);
 }
@@ -845,9 +845,9 @@ fn gives_memory_back() {
 #[test]
 fn deadlock() {
     let want = std::fs::read_to_string(format!("{}/tests/expected/deadlock.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
-    let alone = swarm(&["run", "--threads=1", "programs/deadlock.swr"]);
+    let alone = amerta(&["run", "--threads=1", "programs/deadlock.amt"]);
     assert_eq!((alone.code, format!("{}--- errors\n{}", alone.out, alone.err)), (1, want));
-    let ran = swarm(&["run", "--threads=4", "programs/deadlock.swr"]);
+    let ran = amerta(&["run", "--threads=4", "programs/deadlock.amt"]);
     assert!(ran.code == 1 && ran.err.contains("Pair did not answer within 5000 ms"), "{}", ran.err);
 }
 
@@ -855,14 +855,14 @@ fn deadlock() {
 #[test]
 fn survives_chaos() {
     for threads in 1..=8 {
-        let ran = swarm(&["run", &format!("--threads={threads}"), "programs/chaos.swr"]);
+        let ran = amerta(&["run", &format!("--threads={threads}"), "programs/chaos.amt"]);
         assert_eq!((ran.code, ran.out.as_str()), (0, "all 260 are done\n"), "{threads} threads: {}", ran.err);
     }
 }
 
 #[test]
 fn shares_work_between_threads() {
-    let ran = swarm(&["run", "--threads=4", "programs/parallel.swr"]);
+    let ran = amerta(&["run", "--threads=4", "programs/parallel.amt"]);
     assert_eq!((ran.code, ran.out.as_str()), (0, "230209 primes\n"), "{}", ran.err);
 }
 
@@ -1019,19 +1019,19 @@ fn sees_that_types_never_end() {
 /// Files are only written if they change, and those with a mistake never.
 #[test]
 fn formats_files() {
-    let dir = std::env::temp_dir().join(format!("swarm-format-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("amerta-format-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("packages")).unwrap();
-    for (name, code) in [("a.swr", "x=1"), ("b.swr", "x = 1\n"), ("c.swr", "x = = 1"), ("packages/d.swr", "x=1"), ("e.txt", "x=1")] { std::fs::write(dir.join(name), code).unwrap() }
+    for (name, code) in [("a.amt", "x=1"), ("b.amt", "x = 1\n"), ("c.amt", "x = = 1"), ("packages/d.amt", "x=1"), ("e.txt", "x=1")] { std::fs::write(dir.join(name), code).unwrap() }
     let run = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_swarm")).arg("format").args(args).current_dir(&dir).output().unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_amerta")).arg("format").args(args).current_dir(&dir).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap())
     };
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
-    assert_eq!(run(&["--check"]), (1, "a.swr\n1 of 3 files need formatting\n".into()));
-    assert_eq!(read("a.swr"), "x=1");
-    assert_eq!(run(&[]), (1, "a.swr\n1 of 3 files changed\n".into()));
-    assert_eq!((read("a.swr"), read("c.swr"), read("packages/d.swr")), ("x = 1\n".into(), "x = = 1".into(), "x=1".into()));
-    assert_eq!(run(&["--check", "a.swr", "b.swr"]), (0, "0 of 2 files need formatting\n".into()));
+    assert_eq!(run(&["--check"]), (1, "a.amt\n1 of 3 files need formatting\n".into()));
+    assert_eq!(read("a.amt"), "x=1");
+    assert_eq!(run(&[]), (1, "a.amt\n1 of 3 files changed\n".into()));
+    assert_eq!((read("a.amt"), read("c.amt"), read("packages/d.amt")), ("x = 1\n".into(), "x = = 1".into(), "x=1".into()));
+    assert_eq!(run(&["--check", "a.amt", "b.amt"]), (0, "0 of 2 files need formatting\n".into()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1039,7 +1039,7 @@ fn formats_files() {
 #[test]
 fn websocket() {
     use std::io::{BufRead, BufReader, Read, Write};
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/websocket.swr"])
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", "programs/websocket.amt"])
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut port = String::new();
     let mut out = BufReader::new(child.stdout.take().unwrap());
@@ -1251,12 +1251,12 @@ end
     assert_eq!(next().last().unwrap(), "--");
 }
 
-/// A server with TLS in front of the one in `programs/websocket.swr`.
+/// A server with TLS in front of the one in `programs/websocket.amt`.
 #[test]
 fn websocket_over_tls() {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
     use std::io::{BufRead, BufReader, Read, Write};
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/websocket.swr"])
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", "programs/websocket.amt"])
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut port = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
@@ -1344,10 +1344,10 @@ fn wait() do
   end
 end
 "#.replace("PORT", &front.to_string());
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-wss.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-wss.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
     let ran = |trusted: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file.to_str().unwrap()]).env("SSL_CERT_FILE", format!("{folder}/{trusted}.pem")).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", file.to_str().unwrap()]).env("SSL_CERT_FILE", format!("{folder}/{trusted}.pem")).output().unwrap();
         String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
     };
     // After the long text comes its echo, then `close` is answered with `bye`.
@@ -1402,10 +1402,10 @@ fn main() do
   time.sleep(time.infinity)
 end
 "##;
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-news.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-news.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
     for threads in ["--threads=1", "--threads=3"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", threads, file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", threads, file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut port = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
         let open = || {
@@ -1461,14 +1461,14 @@ fn renews_certificates() {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::time::{Duration, Instant};
     let from = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
-    let dir = std::env::temp_dir().join(format!("swarm-run-{}-papers", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("amerta-run-{}-papers", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let put = |name: &str| for kind in ["pem", "key"] { std::fs::copy(format!("{from}/{name}.{kind}"), dir.join(format!("at.{kind}"))).unwrap(); };
     put("server");
-    let file = dir.join("papers.swr");
+    let file = dir.join("papers.amt");
     let code = "import http\nimport io\nimport time\n\nfn route(_: Request) Response do\n  time.sleep(300)\n  http.text(\"hello\")\nend\n\nfn main() do\n  web = spawn HttpsServer(0, route, http.Certificate(chain: \"DIR/at.pem\", key: \"DIR/at.key\"))\n  io.print(call Port on web)\n  time.sleep(time.infinity)\nend\n";
     std::fs::write(&file, code.replace("DIR", dir.to_str().unwrap())).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     let mut log = BufReader::new(child.stderr.take().unwrap());
     let mut port = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
@@ -1689,9 +1689,9 @@ fn main() do
   time.sleep(time.infinity)
 end
 "##;
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-http2.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-http2.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).current_dir(env!("CARGO_MANIFEST_DIR")).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").arg(&file).current_dir(env!("CARGO_MANIFEST_DIR")).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap()).lines().map(|l| l.unwrap().parse::<u16>());
     let (plain, secret) = (out.next().unwrap().unwrap(), out.next().unwrap().unwrap());
     let open = |port: u16| {
@@ -1857,9 +1857,9 @@ fn main() do
   io.print(if more < 8_000 do "fine" else "#{more} kB more" end)
 end
 "##;
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-limits.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-limits.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "--threads=2", file.to_str().unwrap()]).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", "--threads=2", file.to_str().unwrap()]).output().unwrap();
     std::fs::remove_file(file).unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "fine\n", "{}", String::from_utf8_lossy(&out.stderr));
 }
@@ -1894,12 +1894,12 @@ fn main() do
 end
 "##;
     use std::io::{BufRead, BufReader};
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-quiet.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-quiet.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
-    // Without the file of swarm itself, which the system can drop whenever it likes.
+    // Without the file of Amerta itself, which the system can drop whenever it likes.
     let held = || {
         let all = std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
         let kb = all.lines().find_map(|l| l.strip_prefix("RssAnon:")).unwrap();
@@ -1939,9 +1939,9 @@ fn main() do
   io.print(all |> lists.map(t -> results.unwrap(tasks.await(t, 60_000))) |> lists.sum())
 end
 "##.replace("import strings\n", "import results\nimport strings\n");
-    let file = std::env::temp_dir().join(format!("swarm-run-{}-sleep.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-run-{}-sleep.amt", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
     assert_eq!(lines.next().unwrap(), "they sleep");
     let held = || std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap().lines().find_map(|l| l.strip_prefix("RssAnon:")?.trim().trim_end_matches(" kB").parse::<usize>().ok()).unwrap() / 1024;
@@ -1963,7 +1963,7 @@ end
 fn ends_well() {
     use std::io::{BufRead, BufReader, Read, Write};
     let start = |args: &[&str], patience: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "programs/ending.swr"]).args(args).env("SWARM_SHUTDOWN_TIMEOUT", patience)
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", "programs/ending.amt"]).args(args).env("AMERTA_SHUTDOWN_TIMEOUT", patience)
             .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let mut port = String::new();
@@ -2037,29 +2037,29 @@ impl Lines {
 
 #[test]
 fn makes_projects() {
-    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-new", std::process::id())) };
+    let y = Yard { root: std::env::temp_dir().join(format!("amerta-run-{}-new", std::process::id())) };
     y.put("app/there/own.txt", "mine");
     for (flags, name, tests) in [(&[][..], "hello", 1), (&["--web"], "deep/shop", 2)] {
-        let made = y.swarm(&[&["new"], flags, &[name]].concat());
+        let made = y.amerta(&[&["new"], flags, &[name]].concat());
         assert!(made.code == 0 && made.err.is_empty() && made.out.contains(&format!("  cd {name}\n")), "{}{}", made.out, made.err);
-        let ran = y.swarm(&["test", name]);
+        let ran = y.amerta(&["test", name]);
         assert!(ran.code == 0 && ran.out.ends_with(&format!("{tests} passed, 0 failed\n")), "{}{}", ran.out, ran.err);
-        assert_eq!(y.swarm(&["check", name]).err, "");
-        assert_eq!(y.swarm(&["format", "--check", name]).code, 0);
-        for file in ["Dockerfile", ".dockerignore", ".gitignore", "swarm.toml"] {
+        assert_eq!(y.amerta(&["check", name]).err, "");
+        assert_eq!(y.amerta(&["format", "--check", name]).code, 0);
+        for file in ["Dockerfile", ".dockerignore", ".gitignore", "amerta.toml"] {
             let text = y.read(&format!("app/{name}/{file}"));
             assert!(!text.contains("app_name") && !text.contains("0.0"), "{text}");
         }
     }
-    assert_eq!(y.swarm(&["run", "hello"]).out, "Hello, world!\n");
-    assert_eq!(y.swarm(&["run", "hello", "Ada"]).out, "Hello, Ada!\n");
+    assert_eq!(y.amerta(&["run", "hello"]).out, "Hello, world!\n");
+    assert_eq!(y.amerta(&["run", "hello", "Ada"]).out, "Hello, Ada!\n");
     // Nothing gets written over, and an import has to be able to say the name.
     for (name, why) in [
-        ("there", "there is there already, and swarm writes over nothing. Give another name\n"),
+        ("there", "there is there already, and Amerta writes over nothing. Give another name\n"),
         ("My-Shop", "a project cannot be called `My-Shop`, as imports start with its name: it has small letters, digits and _, and starts with a letter. `my_shop` would do\n"),
-        ("http", "`http` is a module of swarm itself, so a project needs another name\n"),
+        ("http", "`http` is a module of Amerta itself, so a project needs another name\n"),
     ] {
-        let ran = y.swarm(&["new", name]);
+        let ran = y.amerta(&["new", name]);
         assert_eq!((ran.code, ran.err.as_str()), (1, why));
     }
     assert_eq!(std::fs::read_dir(y.root.join("app/there")).unwrap().count(), 1);
@@ -2070,7 +2070,7 @@ fn makes_projects() {
 fn typed(text: &str, args: &[&str]) -> (i32, String) {
     use std::io::{Read, Write};
     let (mut from, to) = std::io::pipe().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
         .stdin(std::process::Stdio::piped()).stdout(to.try_clone().unwrap()).stderr(to).spawn().unwrap();
     child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
     let mut out = String::new();
@@ -2094,7 +2094,7 @@ fn edits_lines_in_a_terminal() {
     let (mut ours, mut theirs) = (0, 0);
     assert_eq!(unsafe { libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
     let (mut ours, theirs) = unsafe { (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
     let (mut seen, mut is_asked) = (String::new(), false);
     let mut some = [0; 1000];
     // Reading fails when nobody has the other side any more.
@@ -2113,12 +2113,12 @@ fn edits_lines_in_a_terminal() {
 
 #[test]
 fn says_what_the_tests_came_to() {
-    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-coverage", std::process::id())) };
-    y.put("app/swarm.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
-    y.put("greet/swarm.toml", "[package]\nname = \"greet\"\n");
-    y.put("greet/src/greet.swr", "pub fn name() String, do: \"dear\"\n\npub fn other() Int, do: 1\n");
-    y.put("app/src/main.swr", "import app.sizes\nimport io\n\nfn main() do\n  io.print(sizes.of(3))\nend\n");
-    y.put("app/src/sizes.swr", r#"import greet
+    let y = Yard { root: std::env::temp_dir().join(format!("amerta-run-{}-coverage", std::process::id())) };
+    y.put("app/amerta.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("greet/amerta.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.amt", "pub fn name() String, do: \"dear\"\n\npub fn other() Int, do: 1\n");
+    y.put("app/src/main.amt", "import app.sizes\nimport io\n\nfn main() do\n  io.print(sizes.of(3))\nend\n");
+    y.put("app/src/sizes.amt", r#"import greet
 import lists
 
 LIMIT = lists.length([1, 2])
@@ -2160,7 +2160,7 @@ pub actor Counter do
   end
 end
 "#);
-    y.put("app/tests/sizes_test.swr", r#"import app.sizes
+    y.put("app/tests/sizes_test.amt", r#"import app.sizes
 import assert
 
 test "sizes" do
@@ -2176,10 +2176,10 @@ test "ends early" do
   sizes.all_of([1])
 end
 "#);
-    let ran = y.swarm(&["test", "--coverage=src/sizes.swr", "--coverage=lcov.info"]);
+    let ran = y.amerta(&["test", "--coverage=src/sizes.amt", "--coverage=lcov.info"]);
     let shown = ran.out.split_once("1 failed\n").unwrap_or_else(|| panic!("{}{}", ran.out, ran.err)).1;
     assert_eq!((ran.code, shown), (1, r#"
-src/sizes.swr: no test came to
+src/sizes.amt: no test came to
    9 |   early = if n > 100 do "huge" else "large" end
      |                         ^
      |
@@ -2194,21 +2194,21 @@ src/sizes.swr: no test came to
   37 |       panic("é #{nobody()}")
 
 what the tests came to
-  src/main.swr     0 %  0 of 1 lines, and no test imports it
-  src/sizes.swr   60 %  9 of 15 lines, 4 of 8 branches
+  src/main.amt     0 %  0 of 1 lines, and no test imports it
+  src/sizes.amt   60 %  9 of 15 lines, 4 of 8 branches
   together        56 %  9 of 16 lines, 4 of 8 branches
 "#), "{}", ran.err);
     let lcov = std::fs::read_to_string(y.root.join("app/lcov.info")).unwrap();
-    assert!(lcov.contains("app/src/sizes.swr\nDA:7,1\nDA:9,0\nDA:10,1\n") && lcov.ends_with("BRF:8\nBRH:4\nLF:15\nLH:9\nend_of_record\n"), "{lcov}");
-    let ran = y.swarm(&["test", "--coverage=src/size.swr"]);
-    assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), "there is no src/size.swr in this project. `--coverage=src` shows the lines of all files\n".into()));
+    assert!(lcov.contains("app/src/sizes.amt\nDA:7,1\nDA:9,0\nDA:10,1\n") && lcov.ends_with("BRF:8\nBRH:4\nLF:15\nLH:9\nend_of_record\n"), "{lcov}");
+    let ran = y.amerta(&["test", "--coverage=src/size.amt"]);
+    assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), "there is no src/size.amt in this project. `--coverage=src` shows the lines of all files\n".into()));
 }
 
 #[test]
 fn says_where_the_time_goes() {
     use std::io::Read;
-    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-profile", std::process::id())) };
-    y.put("busy.swr", r#"import io
+    let y = Yard { root: std::env::temp_dir().join(format!("amerta-run-{}-profile", std::process::id())) };
+    y.put("busy.amt", r#"import io
 import lists
 import time
 
@@ -2230,7 +2230,7 @@ fn main() do
   time.sleep(time.infinity)
 end
 "#);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "--profile=busy.folded", "busy.swr"]).current_dir(&y.root)
+    let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", "--profile=busy.folded", "busy.amt"]).current_dir(&y.root)
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     Lines::of(child.stdout.take().unwrap()).until("2");
     assert!(Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap().success());
@@ -2243,11 +2243,11 @@ end
         let shares: Vec<f64> = line.split_whitespace().collect::<Vec<_>>().windows(2).filter(|w| w[1] == "%").map(|w| w[0].parse().unwrap()).collect();
         (shares[0], shares[1])
     };
-    let (fib, below, handler) = (row("  fib  busy.swr:5"), row("  below  busy.swr:9"), row("  Worker.Work  busy.swr:15"));
+    let (fib, below, handler) = (row("  fib  busy.amt:5"), row("  below  busy.amt:9"), row("  Worker.Work  busy.amt:15"));
     assert!(fib.0 > 50.0 && fib.1 >= fib.0 && below.0 < 10.0 && below.1 > 50.0 && handler.0 < 10.0 && handler.1 >= below.1, "{err}");
     let stacks = std::fs::read_to_string(y.root.join("busy.folded")).unwrap();
     // Through the library, and a function value that is called from there.
-    assert!(stacks.lines().any(|l| l.starts_with("Worker;Worker.Work busy.swr:15;below busy.swr:9;lists.map") && l.contains(";below -> busy.swr:10;fib busy.swr:5;fib busy.swr:5")), "{stacks}");
+    assert!(stacks.lines().any(|l| l.starts_with("Worker;Worker.Work busy.amt:15;below busy.amt:9;lists.map") && l.contains(";below -> busy.amt:10;fib busy.amt:5;fib busy.amt:5")), "{stacks}");
 }
 
 #[test]
@@ -2258,9 +2258,9 @@ fn starts_again_when_a_file_changes() {
     impl Drop for Watching {
         fn drop(&mut self) { let _ = Command::new("kill").arg(self.0.id().to_string()).stderr(Stdio::null()).status(); }
     }
-    let y = Yard { root: std::env::temp_dir().join(format!("swarm-run-{}-watch", std::process::id())) };
+    let y = Yard { root: std::env::temp_dir().join(format!("amerta-run-{}-watch", std::process::id())) };
     let start = |command: &str| -> (Watching, Lines, Lines) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let (out, err) = (Lines::of(child.stdout.take().unwrap()), Lines::of(child.stderr.take().unwrap()));
         (Watching(child), out, err)
     };
@@ -2270,8 +2270,8 @@ fn starts_again_when_a_file_changes() {
     };
     // The port shows that the one before is gone. It takes its time.
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    y.put("app/swarm.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
-    y.put("app/src/main.swr", &format!(r#"import app.words
+    y.put("app/amerta.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("app/src/main.amt", &format!(r#"import app.words
 import assets
 import files
 import greet
@@ -2296,30 +2296,30 @@ fn main() do
   time.sleep(time.infinity)
 end
 "#).replace("import time\n", "import maps\nimport results\nimport time\n"));
-    y.put("app/src/words.swr", "pub fn hello() String, do: \"hello\"\n");
-    y.put("app/src/nobody.swr", "");
+    y.put("app/src/words.amt", "pub fn hello() String, do: \"hello\"\n");
+    y.put("app/src/nobody.amt", "");
     y.put("app/name.txt", "you");
     y.put("app/pages/a.html", "");
-    y.put("greet/swarm.toml", "[package]\nname = \"greet\"\n");
-    y.put("greet/src/greet.swr", "pub fn name() String, do: \"dear\"\n");
+    y.put("greet/amerta.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.amt", "pub fn name() String, do: \"dear\"\n");
     let (child, out, err) = start("run");
     out.until("hello dear you [\"a.html\"]");
-    y.put("app/src/nobody.swr", "no");
+    y.put("app/src/nobody.amt", "no");
     // Many editors write another file and give it the name.
     y.put("app/src/.words.new", "pub fn hello() String, do: \"hi\"\n");
-    std::fs::rename(y.root.join("app/src/.words.new"), y.root.join("app/src/words.swr")).unwrap();
+    std::fs::rename(y.root.join("app/src/.words.new"), y.root.join("app/src/words.amt")).unwrap();
     assert_eq!(out.until("hi dear you [\"a.html\"]").len(), 2);
-    assert_eq!(err.until("watch: src/words.swr has changed, so the program starts again").len(), 1);
+    assert_eq!(err.until("watch: src/words.amt has changed, so the program starts again").len(), 1);
     // With mistakes the old one goes on, whether they are in a file or because it is gone.
-    y.put("app/src/words.swr", "pub fn hello() String, do: 1\n");
-    err.until("watch: src/words.swr has changed, but there are mistakes. The program from before goes on");
-    std::fs::remove_file(y.root.join("app/src/words.swr")).unwrap();
-    err.until("watch: src/words.swr has changed, but there are mistakes. The program from before goes on");
+    y.put("app/src/words.amt", "pub fn hello() String, do: 1\n");
+    err.until("watch: src/words.amt has changed, but there are mistakes. The program from before goes on");
+    std::fs::remove_file(y.root.join("app/src/words.amt")).unwrap();
+    err.until("watch: src/words.amt has changed, but there are mistakes. The program from before goes on");
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok());
-    y.put("app/src/words.swr", "pub fn hello() String, do: \"hey\"\n");
+    y.put("app/src/words.amt", "pub fn hello() String, do: \"hey\"\n");
     assert_eq!(out.until("hey dear you [\"a.html\"]"), ["bye", "hey dear you [\"a.html\"]"]);
     // Packages in folders, and files that are a part of the program.
-    y.put("greet/src/greet.swr", "pub fn name() String, do: \"old\"\n");
+    y.put("greet/src/greet.amt", "pub fn name() String, do: \"old\"\n");
     out.until("hey old you [\"a.html\"]");
     y.put("app/name.txt", "friend");
     out.until("hey old friend [\"a.html\"]");
@@ -2330,17 +2330,17 @@ end
     out.until("bye");
 
     // Tests run again, also for a new one. A program can end, and one can begin with mistakes.
-    y.put("app/tests/words_test.swr", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n");
+    y.put("app/tests/words_test.amt", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n");
     let (child, out, err) = start("test");
     out.until("1 passed, 0 failed");
     err.until("watch: the tests run again when a file changes");
-    y.put("app/tests/more/new_test.swr", "test \"nothing\" do\nend\n");
+    y.put("app/tests/more/new_test.amt", "test \"nothing\" do\nend\n");
     out.until("2 passed, 0 failed");
     end(child);
-    y.put("app/src/main.swr", "fn main(), do: missing()\n");
+    y.put("app/src/main.amt", "fn main(), do: missing()\n");
     let (child, out, err) = start("run");
     err.until("watch: this has mistakes, and starts when a file changes");
-    y.put("app/src/main.swr", "import io\n\nfn main(), do: io.print(1)\n");
+    y.put("app/src/main.amt", "import io\n\nfn main(), do: io.print(1)\n");
     out.until("1");
     err.until("watch: the program ended with 0, and starts again when a file changes");
     end(child);
@@ -2350,28 +2350,28 @@ end
 /// Every piece of code in docs/ and in the comments of the library is right, and no link is dead.
 #[test]
 fn docs_are_right() {
-    let ran = swarm(&["docs", "--check", "."]);
+    let ran = amerta(&["docs", "--check", "."]);
     assert_eq!((ran.code, ran.err.as_str()), (0, ""));
 }
 
 #[test]
 fn docs_find_mistakes() {
-    let root = std::env::temp_dir().join(format!("swarm-docs-test-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("amerta-docs-test-{}", std::process::id()));
     let put = |file: &str, text: &str| {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::write(root.join(file), text).unwrap();
     };
-    put("swarm.toml", "[package]\nname = \"shop\"\n");
-    put("src/main.swr", "import shop.prices\nimport io\nfn main() do\n  io.print(prices.total(1, 2))\nend\n");
-    put("src/prices.swr", "# What things cost.\n\n## All of it.\n##\n## ```swarm\n## #| import shop.prices\n## prices.total(2, 3)  # => 6\n## prices.total(2, 3)  # => 7\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\nfn hidden() Int, do: 1 # --ignore\n");
-    put("README.md", "# Shop\n\n```swarm shop.swr \"One line\"\nio.print(\"b\")      # => b\n```\n\n[there](nowhere.md) and [here](#shop), `lists.map`, `prices`\n\n```swarm\nx = 1 + \"a\"\n```\n\n```swarm\nio.print(1 + y)  # error: `y` is not defined\n```\n\n```swarm\nio.print(\"a\")\n```\n\n```output\na\n```\n\n```\nnot looked at\n```\n");
+    put("amerta.toml", "[package]\nname = \"shop\"\n");
+    put("src/main.amt", "import shop.prices\nimport io\nfn main() do\n  io.print(prices.total(1, 2))\nend\n");
+    put("src/prices.amt", "# What things cost.\n\n## All of it.\n##\n## ```amerta\n## #| import shop.prices\n## prices.total(2, 3)  # => 6\n## prices.total(2, 3)  # => 7\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\nfn hidden() Int, do: 1 # --ignore\n");
+    put("README.md", "# Shop\n\n```amerta shop.amt \"One line\"\nio.print(\"b\")      # => b\n```\n\n[there](nowhere.md) and [here](#shop), `lists.map`, `prices`\n\n```amerta\nx = 1 + \"a\"\n```\n\n```amerta\nio.print(1 + y)  # error: `y` is not defined\n```\n\n```amerta\nio.print(\"a\")\n```\n\n```output\na\n```\n\n```\nnot looked at\n```\n");
     let to = root.join("site");
-    let ran = swarm(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
+    let ran = amerta(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
     let read = |file: &str| std::fs::read_to_string(to.join(file)).unwrap();
     let (index, module, code) = (read("index.html"), read("modules/prices.html"), read("source/modules/prices.html"));
     // It can be written again, but not over something else.
-    let again = swarm(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
-    let other = swarm(&["docs", root.to_str().unwrap(), root.join("src").to_str().unwrap()]);
+    let again = amerta(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
+    let other = amerta(&["docs", root.to_str().unwrap(), root.join("src").to_str().unwrap()]);
     std::fs::remove_dir_all(&root).unwrap();
     let lines: Vec<&str> = ran.err.lines().filter(|l| l.contains(": ")).collect();
     assert_eq!(ran.code, 1);
@@ -2381,7 +2381,7 @@ fn docs_find_mistakes() {
     assert!(ran.err.contains("README.md:7: nothing is at nowhere"), "{}", ran.err);
     assert!(index.contains("<a href=\"library/lists.html#map\"><code>lists.map</code></a>"), "{index}");
     assert!(module.contains("href=\"../library/builtins.html#Int\"") && module.contains("href=\"#total\"") && !module.contains("fn hidden") && !module.contains("#| "), "{module}");
-    assert!(index.contains("<div class=\"file\">shop.swr</div>") && index.contains("<figcaption>Listing 1: One line</figcaption>"), "{index}");
+    assert!(index.contains("<div class=\"file\">shop.amt</div>") && index.contains("<figcaption>Listing 1: One line</figcaption>"), "{index}");
     assert!(module.contains("href=\"../source/modules/prices.html#L10\"") && code.contains("id=\"L10\""), "{module}");
     assert_eq!(again.err, ran.err);
     assert!(other.err.contains("something else is in there"), "{}", other.err);

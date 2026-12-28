@@ -1,0 +1,9 @@
+[package]
+name = "soak"
+version = "0.1.0"
+amerta = "0.4"
+description = "A bank that has to stay right for days, and customers that keep it busy"
+
+[dependencies]
+pg = { git = "git@github.com:bllyanos/amerta-pg.git", version = "0.5.0" }
+orm = { git = "git@github.com:bllyanos/amerta-orm.git", version = "0.5.0" }

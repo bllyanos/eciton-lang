@@ -1,22 +1,22 @@
 {
-  "name": "swarm",
-  "displayName": "swarm",
-  "description": "Mistakes, types, definitions and completion for the swarm language",
+  "name": "amerta",
+  "displayName": "amerta",
+  "description": "Mistakes, types, definitions and completion for the Amerta language",
   "version": "0.0.1",
   "publisher": "bllyanos",
   "private": true,
-  "repository": "https://github.com/bllyanos/swarmlang",
+  "repository": "https://github.com/bllyanos/amerta-lang",
   "engines": { "vscode": "^1.82.0" },
   "main": "extension.js",
-  "activationEvents": ["onLanguage:swarm"],
+  "activationEvents": ["onLanguage:amerta"],
   "contributes": {
-    "languages": [{ "id": "swarm", "extensions": [".swr"], "configuration": "language.json" }],
-    "grammars": [{ "language": "swarm", "scopeName": "source.swarm", "path": "grammar.json" }],
-    "configurationDefaults": { "[swarm]": { "editor.formatOnSave": true } },
+    "languages": [{ "id": "amerta", "extensions": [".amt"], "configuration": "language.json" }],
+    "grammars": [{ "language": "amerta", "scopeName": "source.amerta", "path": "grammar.json" }],
+    "configurationDefaults": { "[amerta]": { "editor.formatOnSave": true } },
     "configuration": {
-      "title": "swarm",
+      "title": "amerta",
       "properties": {
-        "swarm.path": { "type": "string", "default": "swarm", "description": "Where the swarm program is", "scope": "machine" }
+        "amerta.path": { "type": "string", "default": "amerta", "description": "Where the Amerta program is", "scope": "machine" }
       }
     }
   },

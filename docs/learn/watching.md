@@ -27,7 +27,7 @@ The hall knows. So it could keep a list of all browsers, and send each change to
 A [topic](../guide/tasks.md#topics) sits in between, and decouples the two. This is *publish/subscribe*: the hall publishes to
 the topic, and does not know if anybody listens. A subscriber gets the changes, and does not know who published it:
 
-```swarm "The hall tells a topic"
+```amerta "The hall tells a topic"
 struct Change do
   seat: String
   now: String
@@ -79,10 +79,10 @@ subscription. The hall never knew that there was one.
 
 ## From the hall to the browser
 
-A browser can keep a connection open on which both sides can send at any time, a WebSocket. In swarm each of them has an actor
+A browser can keep a connection open on which both sides can send at any time, a WebSocket. In Amerta each of them has an actor
 of its own, and we have just written it: it is the `Screen`, only that it sends its lines out.
 
-```swarm "An actor for each browser"
+```amerta "An actor for each browser"
 #| struct Change do
 #|   seat: String
 #|   now: String

@@ -2,7 +2,7 @@
 
 `<<...>>` (bit syntax) constructs `Bytes` from segments of a known size, and as a pattern it destructures them:
 
-```swarm
+```amerta
 fn packed(name: Bytes) Bytes, do: <<1: U8, bytes.length(name): U16, name: Bytes>>
 
 fn name_in(message: Bytes) Option[Bytes]
@@ -31,4 +31,4 @@ end
 - Input that is too short or too long does not match, and is no crash.
 - In construction, an integer that overflows its segment is a crash.
 
-A fixed prefix or suffix is simpler as `b"\x89PNG" + rest`. `programs/packed.swr` shows all of this.
+A fixed prefix or suffix is simpler as `b"\x89PNG" + rest`. `programs/packed.amt` shows all of this.

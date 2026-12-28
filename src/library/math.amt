@@ -1,0 +1,50 @@
+# Mathematical functions: conversion, rounding and comparison of numbers.
+
+## Converts a number to a `Float`.
+##
+## ```amerta
+## math.to_float(3)  # => 3.0
+## ```
+pub extern fn to_float[A: Num](number: A) Float
+
+## Converts a number to an `Int`, and truncates the fractional part.
+##
+## ```amerta
+## math.to_int(2.7)  # => 2
+## ```
+pub extern fn to_int[A: Num](number: A) Int
+
+## Rounds to the nearest integer. Halves are rounded up.
+##
+## ```amerta
+## math.round(2.7)  # => 3
+## ```
+pub extern fn round[A: Num](number: A) Int
+
+## Returns the square root.
+##
+## ```amerta
+## math.sqrt(9.0)  # => 3.0
+## ```
+pub extern fn sqrt(number: Float) Float
+
+## Returns the absolute value.
+##
+## ```amerta
+## math.abs(-3)  # => 3
+## ```
+pub extern fn abs[A: Num](number: A) A
+
+## Returns the smaller of two values.
+##
+## ```amerta
+## math.min(3, 5)  # => 3
+## ```
+pub extern fn min[A: Ord](a: A, b: A) A
+
+## Returns the larger of two values.
+##
+## ```amerta
+## math.max(3, 5)  # => 5
+## ```
+pub extern fn max[A: Ord](a: A, b: A) A

@@ -8,21 +8,21 @@ On the way there you learn how to read and write files, how to parse command-lin
 
 What somebody types after the name of your program are its *command-line arguments*. `system.args()` returns them as a list of strings, and a list can be destructured with patterns:
 
-```swarm
+```amerta
 #| fn add(text: String), do: io.print("added", text)
 fn main() do
   match system.args() do
     ["add", text] -> add(text)
     _ -> do
-      io.print("usage: swarm run notes.swr add <text>")
+      io.print("usage: amerta run notes.amt add <text>")
       system.exit(2)
     end
   end
 end
 ```
 
-- Everything after the file goes to the program, so a flag for swarm itself, like `--time`, stands before it:
-  `swarm run --time notes.swr add milk`.
+- Everything after the file goes to the program, so a flag for Amerta itself, like `--time`, stands before it:
+  `amerta run --time notes.amt add milk`.
 - `system.env("PORT")` reads an environment variable, as an `Option`. `io.read_line()` returns the next line
   of standard input, and `None` at the end.
 - `time.now()` is a timestamp: milliseconds since 1970. `time.date` makes a `Date` of it, in UTC or in a
@@ -37,7 +37,7 @@ That is all you need for one or two arguments. When there are flags and numbers,
 `args` parses the command line into a struct. The type of a field says which values are valid, and its doc
 comment is the help text:
 
-```swarm
+```amerta
 ## Greets people.
 struct Options do
   ## Who to greet.
@@ -70,7 +70,7 @@ Ok(Options { names: ["ada", "grace"], times: 2, loud: true })
 
 `clib` is for programs with subcommands, like `git add` and `git log`. Each command has a struct for its options:
 
-```swarm notes.swr "A program that keeps notes"
+```amerta notes.amt "A program that keeps notes"
 ## Adds a note.
 struct Add do
   @args.Positional
@@ -101,7 +101,7 @@ This is a whole program, and it is really useful. Try to add a command `clear` t
 
 A file may not be there, so everything about files is a [`Result`](errors.md):
 
-```swarm
+```amerta
 fn main() do
   match files.lines("orders.txt") do
     Ok(lines) -> lines |> lists.for_each(io.print)
@@ -117,7 +117,7 @@ creates a file or overwrites it, and `files.append` adds to its end. Nothing has
 an actor for the file, and every operation is a message. So many actors can use one file concurrently, and
 their lines never mix:
 
-```swarm
+```amerta
 log = files.open("app.log", Adding)?
 call WriteLine("ready") on log?
 ```
@@ -134,7 +134,7 @@ call WriteLine("ready") on log?
 Templates, migrations and images belong to a program like its code. The module `assets` embeds them at
 compile time:
 
-```swarm
+```amerta
 PAGE = assets.text("templates/page.html")
 LOGO = assets.bytes("public/logo.png")
 MIGRATIONS = assets.folder("migrations")
@@ -146,9 +146,9 @@ fn main() do
 end
 ```
 
-- **It is the same with `swarm run` and in a file from `swarm build`**, which has them inside. Nothing is
+- **It is the same with `amerta run` and in a file from `amerta build`**, which has them inside. Nothing is
   read from the disk at runtime, so a change there needs a restart.
-- **A path is a literal**, relative to the folder with the `swarm.toml`. A file that does not exist is a
+- **A path is a literal**, relative to the folder with the `amerta.toml`. A file that does not exist is a
   compile error. In a package the path is relative to the folder of the package.
 - **Nothing outside of the project gets in**, not even through a symbolic link. Hidden files, which start with
   a dot, stay out of `assets.folder`.
@@ -164,7 +164,7 @@ end
 A timestamp is the same everywhere, so programs store and send timestamps. A time zone is only needed to
 format one, or to parse what a person wrote:
 
-```swarm
+```amerta
 jakarta = results.unwrap(time.zone("Asia/Jakarta"))
 moment = options.unwrap(time.parse_iso("2026-12-24T18:00:00Z"))
 time.to_iso(moment, jakarta)          # => "2026-12-25T01:00:00.000+07:00"

@@ -1,5 +1,5 @@
 //! Several nodes at once, each a process of its own, that do what a test tells them. See
-//! `tests/cluster/node.swr` for what they understand. The way between two nodes can be cut.
+//! `tests/cluster/node.amt` for what they understand. The way between two nodes can be cut.
 
 mod collector;
 
@@ -32,19 +32,19 @@ fn free_port() -> u16 {
     }
 }
 
-fn program() -> String { std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cluster/node.swr")).unwrap() }
+fn program() -> String { std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cluster/node.amt")).unwrap() }
 
 impl Node {
     fn start(name: &str, port: u16, find: &[u16]) -> Node { Node::start_with(name, port, find, &program(), &[]) }
 
     fn start_with(name: &str, port: u16, find: &[u16], code: &str, env: &[(&str, &str)]) -> Node {
         // Nodes know a registry by its module too, so the file has the same name everywhere.
-        let folder = std::env::temp_dir().join(format!("swarm-cluster-{}-{name}-{port}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("amerta-cluster-{}-{name}-{port}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("node.swr");
+        let file = folder.join("node.amt");
         std::fs::write(&file, code).unwrap();
         let find: Vec<String> = find.iter().map(|p| format!("127.0.0.1:{p}")).collect();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["run", "--threads=2"]).arg(&file)
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", "--threads=2"]).arg(&file)
             .env("NODE", name).env("PORT", port.to_string()).env("FIND", find.join(",")).env("SECRET", SECRET).envs(env.iter().copied())
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let (send, lines) = channel();
@@ -308,9 +308,9 @@ fn lets_nobody_in_without_the_secret() {
     let mut c = Node::start("c", free_port(), &[pa]);
     assert_eq!(c.asks("wait 2"), "= Ok()");
 
-    let file = std::env::temp_dir().join(format!("swarm-cluster-{}-short.swr", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amerta-cluster-{}-short.amt", std::process::id()));
     std::fs::write(&file, "import cluster\n\nfn main(), do: cluster.join(cluster.Settings(find: cluster.fixed([]), secret: \"short\"))\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).arg("run").arg(&file).output().unwrap();
     std::fs::remove_file(file).unwrap();
     assert!(String::from_utf8_lossy(&out.stderr).contains("the secret of a cluster has at least 16 letters"), "{out:?}");
 }
@@ -333,7 +333,7 @@ fn a_slow_actor_holds_back_who_sends() {
 #[test]
 fn shows_what_happens() {
     let c = Collector::new();
-    let folder = std::env::temp_dir().join(format!("swarm-cluster-{}-top", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("amerta-cluster-{}-top", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let ports = [free_port(), free_port()];
     let env = [("OTEL_EXPORTER_OTLP_ENDPOINT", &*c.at), ("XDG_RUNTIME_DIR", folder.to_str().unwrap())];
@@ -354,7 +354,7 @@ fn shows_what_happens() {
     for there in ["Echo.Name", "Echo.Tell"] { assert_eq!((&one(there)["traceId"], &one(there)["parentSpanId"]), (&one("ask there")["traceId"], &one("ask there")["spanId"])) }
 
     let top = |more: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_swarm")).args(["top", &a.child.id().to_string(), more]).env("XDG_RUNTIME_DIR", &folder).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["top", &a.child.id().to_string(), more]).env("XDG_RUNTIME_DIR", &folder).output().unwrap();
         String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap()
     };
     let seen: serde_json::Value = serde_json::from_str(&top("--json")).unwrap();
@@ -431,7 +431,7 @@ fn publish_to_all_nodes() {
 fn is_observed_by_another_program() {
     let ports = [free_port(), free_port()];
     let [mut a, mut b] = [0, 1].map(|i| Node::start(["a", "b"][i], ports[i], &ports));
-    let code = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cluster/observer.swr")).unwrap();
+    let code = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cluster/observer.amt")).unwrap();
     let mut eye = Node::start_with("eye", free_port(), &ports, &code, &[]);
     eye.hears("sees Ok()");
     for n in [&mut a, &mut b] { n.hears("a node observes this one node=eye"); }
@@ -455,7 +455,7 @@ fn is_observed_by_another_program() {
         a.asks("echo x");
     }
     let line = eye.hears("Echo of a crashed 2 times at ");
-    assert!(line.contains("node.swr:") && line.ends_with(": on purpose"), "{line}");
+    assert!(line.contains("node.amt:") && line.ends_with(": on purpose"), "{line}");
     // It may come and go.
     drop(eye);
     a.hears("a node is gone node=eye");

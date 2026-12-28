@@ -64,7 +64,7 @@ pub fn serve() -> i32 {
             write(match answer {
                 Some(result) if result[PROBLEM].is_string() => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": result[PROBLEM] } }),
                 Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("swarm does not know {method}") } }),
+                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Amerta does not know {method}") } }),
             });
         }
     }
@@ -207,7 +207,7 @@ impl Server {
                     "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
                     "completionProvider": { "triggerCharacters": [".", "@"] },
                 },
-                "serverInfo": { "name": "swarm" },
+                "serverInfo": { "name": "amerta" },
             }),
             "shutdown" => Value::Null,
             "textDocument/didOpen" => {
@@ -234,7 +234,7 @@ impl Server {
                 Value::Null
             }
             "textDocument/hover" => self.mark_at(params).map_or(Value::Null, |m| {
-                let mut text = format!("```swarm\n{}\n```", m["show"].as_str().unwrap_or(""));
+                let mut text = format!("```amerta\n{}\n```", m["show"].as_str().unwrap_or(""));
                 if let Some(from) = m["from"].as_str() { text += &format!("\n\nfrom `{from}`") }
                 if let Some(about) = m["about"].as_str().filter(|a| !a.is_empty()) { text += &format!("\n\n{}", without_hidden(about)) }
                 json!({ "contents": { "kind": "markdown", "value": text }, "range": m["range"] })
@@ -289,7 +289,7 @@ impl Server {
             problems.entry(doc.uri.clone()).or_default();
             let (mut lacks, mut unused) = (vec![], vec![]);
             let Some(mut found) = apart(|| look(path, &open)) else {
-                eprintln!("swarm lsp: could not check {}", path.display());
+                eprintln!("amerta lsp: could not check {}", path.display());
                 continue;
             };
             for p in found["problems"].as_array_mut().map(std::mem::take).unwrap_or_default() {
@@ -361,7 +361,7 @@ impl Server {
         is_same.then(|| m.clone())
     }
 
-    /// The lines that look different in the style of swarm. A file with a mistake in it
+    /// The lines that look different in the style of Amerta. A file with a mistake in it
     /// stays as it is: the mistake is shown anyway.
     fn format(&mut self, params: &Value) -> Option<Value> {
         let path = path_of(params["textDocument"]["uri"].as_str()?)?;
@@ -428,7 +428,7 @@ impl Server {
         let start = before.trim_end_matches(is_part);
         let word = &before[start.len()..];
         if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
-        // A message that is declared gets a name of its own, except for those that swarm sends.
+        // A message that is declared gets a name of its own, except for those that Amerta sends.
         if start.trim() == "on" && declares(&lines, line as usize) {
             let news = check::NEWS.iter().map(|(name, how, about)| json!({ "label": name, "kind": 23, "detail": format!("on {how}"), "insertText": how, "documentation": about }));
             return Some(news.collect::<Vec<_>>().into());
@@ -685,7 +685,7 @@ fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     json!({ "list": list, "words": words, "lacks": lacks, "is_library": own.is_some_and(|m| m.is_library) })
 }
 
-/// Pieces of code can have lines that only `swarm docs` needs, to check them.
+/// Pieces of code can have lines that only `amerta docs` needs, to check them.
 fn without_hidden(about: &str) -> String {
     about.lines().filter(|l| !l.starts_with("#| ")).collect::<Vec<_>>().join("\n")
 }
@@ -702,7 +702,7 @@ fn source_of(thing: &Thing, used_in: Ref<Module>, project: &str) -> Option<Strin
         _ => None,
     });
     // A field can have a type from a module that is not imported here.
-    said.or_else(|| Some(if home.is_library { home.name.into() } else { home.file.trim_end_matches(".swr").replacen("src/", &format!("{project}/"), 1).replace('/', ".") }))
+    said.or_else(|| Some(if home.is_library { home.name.into() } else { home.file.trim_end_matches(".amt").replacen("src/", &format!("{project}/"), 1).replace('/', ".") }))
 }
 
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
@@ -712,7 +712,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     let text = |file: &str| p.open.get(file).cloned().unwrap_or_else(|| std::fs::read_to_string(p.place(file)).unwrap_or_default());
     let problems: Vec<Value> = errors.iter().map(|e| (e, 1)).chain(warnings.iter().map(|w| (w, 2))).map(|(p, severity)| {
         let range = word_range(&text(p.file), p.error.loc);
-        json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "swarm", "message": p.error.message } })
+        json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "amerta", "message": p.error.message } })
     }).collect();
     let own = p.main.as_ref().or(p.tests.first()).unwrap();
     let Some(m) = modules.iter().copied().find(|m| m.file == own) else { return json!({ "problems": problems, "is_read": false }) };

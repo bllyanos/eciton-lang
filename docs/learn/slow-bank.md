@@ -7,7 +7,7 @@ a tenth of a second. On this Friday, it does not.
 
 The hall knows which seats are held, so it seems natural that it also takes the money:
 
-```swarm "The hall talks to the bank"
+```amerta "The hall talks to the bank"
 fn charge(who: String) Result[Void, String] do
   time.sleep(100)                       # the bank
   if who == "eve" do Err("the card of #{who} is refused") else Ok() end
@@ -47,7 +47,7 @@ an actor of her own already, the one that asked, which has nothing better to do 
 
 So it does the slow part itself, and the hall only hears how it went:
 
-```swarm "Whoever buys talks to the bank"
+```amerta "Whoever buys talks to the bank"
 #| fn charge(who: String) Result[Void, String] do
 #|   time.sleep(100)
 #|   if who == "eve" do Err("the card of #{who} is refused") else Ok() end
@@ -90,7 +90,7 @@ There is a gap now. Ada holds a seat, talks to the bank, and in the middle of it
 Her alarm from the last part frees the seat after ten minutes, so nothing is lost for good. But the hall can know sooner. It can
 `monitor` her actor, which means that it gets a message when that one ends:
 
-```swarm "The hall hears when a buyer is gone"
+```amerta "The hall hears when a buyer is gone"
 actor Hall do
   state holds: Map[String, Address] = {}
 

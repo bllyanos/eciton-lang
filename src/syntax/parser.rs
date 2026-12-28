@@ -151,7 +151,7 @@ impl Parser {
     pub fn fail_at<T>(&self, t: Token, message: impl Into<String>) -> Res<T> {
         for near in self.prev().into_iter().chain([t]) {
             if let Some(hint) = foreign_hint(near.value).filter(|_| near.is_name()) {
-                return fail(t.loc, format!("`{}` is not a word in swarm: {hint}", near.value));
+                return fail(t.loc, format!("`{}` is not a word in Amerta: {hint}", near.value));
             }
         }
         fail(t.loc, message)
@@ -279,7 +279,7 @@ impl Parser {
         let t = self.tok();
         let made = |kind| Ok(node(t.loc, kind));
         if t.is_name() && self.peek(1).is(":") && self.peek(2).kind == Tok::Keyword && self.peek(2).is_one(&["for", "while", "loop"]) {
-            return self.fail("loops in swarm have no labels");
+            return self.fail("loops in Amerta have no labels");
         }
         if t.is("@") { return self.declaration() }
         if t.kind == Tok::Keyword {
@@ -299,7 +299,7 @@ impl Parser {
                 }
                 "break" | "continue" => {
                     self.next();
-                    if self.tok().is_name() && self.tok().loc.line == t.loc.line { return self.fail("loops in swarm have no labels") }
+                    if self.tok().is_name() && self.tok().loc.line == t.loc.line { return self.fail("loops in Amerta have no labels") }
                     return made(if t.value == "break" { Kind::Break } else { Kind::Continue });
                 }
                 "loop" => {
@@ -393,7 +393,7 @@ impl Parser {
         if let Some(n) = self.typed_let()? { return Ok(n) }
         let target = self.expression()?;
         if self.at_one(ASSIGNS) {
-            if !self.at("=") { return self.fail(format!("swarm assigns with `=`, not `{}`", self.tok().value)) }
+            if !self.at("=") { return self.fail(format!("amerta assigns with `=`, not `{}`", self.tok().value)) }
             return match target.kind {
                 Kind::Name(name) => {
                     self.next();
@@ -503,7 +503,7 @@ impl Parser {
             let mut other = None;
             if p.eat_word("else") {
                 if p.at_word("if") && p.prev().is_some_and(|e| e.loc.line == p.tok().loc.line) {
-                    return p.fail("swarm writes `elsif` instead of `else if`");
+                    return p.fail("Amerta writes `elsif` instead of `else if`");
                 }
                 other = Some(p.statements()?);
             }
@@ -557,7 +557,7 @@ impl Parser {
 
     /// `when n > 0` after a pattern
     fn guard(&mut self) -> Res<Option<N>> {
-        if self.at_word("if") { return self.fail("conditions on a pattern start with `when` in swarm") }
+        if self.at_word("if") { return self.fail("conditions on a pattern start with `when` in Amerta") }
         if !self.eat("when") { return Ok(None) }
         Ok(Some(self.binary(0)?))
     }
@@ -615,7 +615,7 @@ impl Parser {
         let whole = |bits: u32, loc: Loc| if bits % 8 == 0 { Ok(()) } else { fail(loc, format!("the bits before this make {bits}, and a byte has 8")) };
         self.skip_lines();
         while !self.at(">") {
-            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in swarm") }
+            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in Amerta") }
             let t = self.tok();
             let item = read(self)?;
             let kind = look(&item);
@@ -746,7 +746,7 @@ impl Parser {
     pub fn items<T>(&mut self, read: fn(&mut Self) -> Res<T>) -> Res<(Vec<T>, Option<T>)> {
         let mut items = vec![];
         while !self.at("]") {
-            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in swarm") }
+            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in Amerta") }
             items.push(read(self)?);
             if self.eat("|") { return Ok((items, Some(read(self)?))) }
             if !self.eat(",") { break }
@@ -935,7 +935,7 @@ impl Parser {
         let loc = self.tok().loc;
         let notes = self.notes()?;
         let t = self.tok();
-        if self.eat_word("pub") { return self.fail_at(t, "fields in swarm have no visibility of their own") }
+        if self.eat_word("pub") { return self.fail_at(t, "fields in Amerta have no visibility of their own") }
         let (name, ann) = self.annotated("a field name")?;
         let mut default = None;
         if self.at_one(ASSIGNS) {
@@ -1035,7 +1035,7 @@ impl Parser {
     fn impl_of(&mut self, t: Token, of: Str, is_pub: bool) -> Res<N> {
         if is_pub { return fail(t.loc, "an impl can be used wherever its trait and its type can, so it does not say who sees it") }
         if !self.eat_word("for") {
-            return self.fail(format!("a function of one type stands on its own in swarm. An impl belongs to a trait: `impl Trait for {of}`"));
+            return self.fail(format!("a function of one type stands on its own in Amerta. An impl belongs to a trait: `impl Trait for {of}`"));
         }
         let target = self.name("a type name")?.value;
         let params = self.type_params()?;
@@ -1136,7 +1136,7 @@ impl Parser {
             f.body = vec![self.statement()?];
             self.unclosed = Some(f.loc);
         } else if self.at("=>") || self.at_one(ASSIGNS) {
-            return self.fail("functions in swarm fit on one line as `fn double(n), do: n * 2`");
+            return self.fail("functions in Amerta fit on one line as `fn double(n), do: n * 2`");
         } else if matches!(self.tok().kind, Tok::NewLine | Tok::End) || self.at(";") {
             f.no_body = true;
             self.unclosed = Some(f.loc);
@@ -1150,7 +1150,7 @@ impl Parser {
         self.expect("(", "before the parameters")?;
         self.list(")", "to close the parameters", |p| {
             let t = p.tok();
-            if p.at("..") { return p.fail("`...` stands for any number of values, and swarm cannot hand those to C: they can go another way than others. Take a function without it, or write a small one in C around it") }
+            if p.at("..") { return p.fail("`...` stands for any number of values, and Amerta cannot hand those to C: they can go another way than others. Take a function without it, or write a small one in C around it") }
             if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
             if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is("+")) {
                 let pattern = Some(p.pattern()?);
@@ -1158,7 +1158,7 @@ impl Parser {
                 return Ok(Param { loc: Some(t.loc), name: "", ann: None, pattern });
             }
             let (name, ann) = p.annotated("a parameter name")?;
-            if p.at_one(ASSIGNS) { return p.fail("parameters in swarm have no default values") }
+            if p.at_one(ASSIGNS) { return p.fail("parameters in Amerta have no default values") }
             Ok(Param { loc: Some(t.loc), name: name.value, ann, pattern: None })
         })
     }

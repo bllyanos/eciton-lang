@@ -2,11 +2,11 @@
 
 The state of an actor is only in memory. It is gone when the program ends, and also when the actor crashes. Persistent data needs another place. For most programs that is a database.
 
-SQLite is embedded in `swarm`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
+SQLite is embedded in `amerta`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
 
 ## SQL
 
-```swarm
+```amerta
 struct User do
   id: Int
   name: String
@@ -56,7 +56,7 @@ end
 A transaction is a function. It is committed if the function returns an `Ok`. After an `Err` or a crash
 it is rolled back, and other actors never see partial changes:
 
-```swarm
+```amerta
 fn move(db: Address[Database], from: Int, to: Int) Result[Int, String] do
   sqlite.transaction(db, tx -> do
     call Run("update accounts set sum = sum - ? where id = ?", (10, from)) on tx?
@@ -73,7 +73,7 @@ can be rolled back on its own.
 `kv` is a persistent key-value store for data that needs no tables of its own: settings, sessions, carts,
 counters. The values are stored in a database of `sqlite`, and are typed:
 
-```swarm
+```amerta
 struct Cart do
   items: List[String]
 end
@@ -113,7 +113,7 @@ end
 
 `kv.watch` notifies an actor of changes, in the whole store, below a prefix of the key, or at one key:
 
-```swarm
+```amerta
 actor Page(visits: Store[String, Int]) do
   state watch: Result[Address[Watch], String] = follow(visits, self)
 
@@ -159,7 +159,7 @@ end
 
 `jobs` is a persistent queue for background work that must not get lost: mails, invoices, calls to other servers.
 
-```swarm
+```amerta
 struct Email do
   to: String
   text: String
@@ -209,7 +209,7 @@ emails: Queue[Email] = jobs.queue(db, "emails")?
 
 ## Passwords and secrets
 
-```swarm
+```amerta
 stored = crypto.hash_password("correct horse")
 crypto.is_password("correct horse", stored)      # => true
 crypto.is_password("wrong", stored)              # => false
@@ -220,7 +220,7 @@ crypto.is_password("wrong", stored)              # => false
 - `crypto.is_outdated(stored)` says whether the hash was made with weaker parameters than those of today. Then
   store a new one when the user logs in, as only then the password is known:
 
-```swarm
+```amerta
 struct User do
   id: Int
   password: String
@@ -246,7 +246,7 @@ An HMAC has one shared key, so everybody who can verify a code can also create o
 pair**: the secret key signs, and with the public key anybody can verify it, like an app that checks whether an
 update is ours.
 
-```swarm
+```amerta
 keys = crypto.new_keys()                                # once, and `keys.secret` stays with us
 signature = results.unwrap(crypto.sign(keys.secret, b"version 2"))
 crypto.is_signed(keys.public, b"version 2", signature)  # => true
@@ -255,5 +255,5 @@ crypto.is_signed(keys.public, b"version 3", signature)  # => false
 
 Both keys are `Bytes`. In a file or an environment variable, store them as `bytes.to_base64(keys.secret)`.
 
-swarm implements none of this cryptography itself. Passwords use Argon2id with the parameters of OWASP, from the
+Amerta implements none of this cryptography itself. Passwords use Argon2id with the parameters of OWASP, from the
 crate `argon2`. The rest is the crate `ring`: signatures are Ed25519, and `seal` is AES-256-GCM.

@@ -57,4 +57,4 @@ kept Some(500500)
 Err("this database is closed")
 true
 --- errors
-[a task crashed: in the middle. Stopped] sqlite.swr:153
+[a task crashed: in the middle. Stopped] sqlite.amt:153

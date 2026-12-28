@@ -1,4 +1,4 @@
-//! `swarm docs`: pages about a project and the library. Each one is Markdown first, whether
+//! `amerta docs`: pages about a project and the library. Each one is Markdown first, whether
 //! somebody wrote it or it was made from comments, and then goes the same way: its code is
 //! checked, its links have to lead somewhere, and it becomes HTML.
 
@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Lies in a folder that was written by this, so it can be written again.
-const MARK: &str = ".swarm-docs";
+const MARK: &str = ".amerta-docs";
 const STYLE: &str = include_str!("style.css");
 const SCRIPT: &str = include_str!("script.js");
 /// The letters of headings, made of `font/serif.woff2`. It stands in the text, so all files of a site are texts.
@@ -150,10 +150,10 @@ fn slug(title: &str) -> String {
     words.join("-")
 }
 
-/// What stands behind the three backticks: `swarm src/main.swr "What it shows"` is a listing with the name of a file
+/// What stands behind the three backticks: `amerta src/main.amt "What it shows"` is a listing with the name of a file
 /// and a number, and both can be left out.
 fn listing(info: &str) -> (&str, &str, &str) {
-    if info == "swarm signature" { return (info, "", "") }
+    if info == "amerta signature" { return (info, "", "") }
     let (info, caption) = info.split_once('"').map_or((info, ""), |(i, c)| (i, c.trim_end().trim_end_matches('"')));
     let (kind, file) = info.trim().split_once(' ').unwrap_or((info.trim(), ""));
     (kind, file.trim(), caption)
@@ -181,7 +181,7 @@ fn section_of(text: &str, title: &str) -> Option<String> {
 impl Site {
     fn new(root: PathBuf) -> Site {
         let name = crate::name_of(&root);
-        let is_project = root.join("swarm.toml").is_file();
+        let is_project = root.join("amerta.toml").is_file();
         let home = if is_project { Home { root: root.clone(), name: name.clone() } } else { Home::default() };
         let mut site = Site {
             name, root, home, pages: vec![], menu: vec![], library: library_modules(), own: HashMap::new(),
@@ -189,7 +189,7 @@ impl Site {
         };
         site.written();
         if is_project { site.project() }
-        let mut list = "# The library\n\nWhat comes with swarm. A file imports the modules it uses, like `import io`.\n\nWhat is there in every file stands under [Without a module](builtins.md).\n".to_string();
+        let mut list = "# The library\n\nWhat comes with Amerta. A file imports the modules it uses, like `import io`.\n\nWhat is there in every file stands under [Without a module](builtins.md).\n".to_string();
         let mut all = vec![Entry::page("Overview", "library/index"), Entry::page("Without a module", "library/builtins")];
         for (group, names) in GROUPS {
             all.push(Entry::group(group));
@@ -288,7 +288,7 @@ impl Site {
         for p in &look.errors { self.problems.push(format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)) }
         let mut pages = vec![];
         for m in look.modules.iter().filter(|m| m.file.starts_with("src/")) {
-            let inner = m.file.trim_start_matches("src/").trim_end_matches(".swr");
+            let inner = m.file.trim_start_matches("src/").trim_end_matches(".amt");
             let name = inner.replace('/', ".");
             let path = format!("modules/{inner}");
             let text = library::markdown(*m, &name, &path);
@@ -306,25 +306,25 @@ impl Site {
     fn source_page(&mut self, m: Ref<Module>, path: &str) {
         let lines: Vec<String> = paint(m.code.trim_end(), &[]).into_iter().enumerate().map(|(i, l)| format!("<span id=\"L{}\">{l}</span>", i + 1)).collect();
         let name = path.split_once('/').map_or(path, |p| p.1);
-        let text = format!("# {name}.swr\n\n[What it is for]({}{path}.md)\n\n<pre class=\"code numbered\"><code>{}</code></pre>\n", "../".repeat(path.matches('/').count() + 1), lines.join("\n").replace("\n\n", "\n&#8203;\n"));
-        self.pages.push(Page { path: format!("source/{path}"), title: format!("{name}.swr"), text, file: None });
+        let text = format!("# {name}.amt\n\n[What it is for]({}{path}.md)\n\n<pre class=\"code numbered\"><code>{}</code></pre>\n", "../".repeat(path.matches('/').count() + 1), lines.join("\n").replace("\n\n", "\n&#8203;\n"));
+        self.pages.push(Page { path: format!("source/{path}"), title: format!("{name}.amt"), text, file: None });
     }
 
     fn files_of(&self, root: &Path) -> check::Project {
-        crate::names::whole(&root.join("src/main.swr"), &HashMap::new())
+        crate::names::whole(&root.join("src/main.amt"), &HashMap::new())
     }
 
     /// Whole projects in examples/, with all of their code.
     fn examples(&mut self) {
         let mut names: Vec<String> = self.root.join("examples").read_dir().into_iter().flatten().flatten()
-            .filter(|e| e.path().join("swarm.toml").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            .filter(|e| e.path().join("amerta.toml").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         let mut pages = vec![];
         for name in names {
             let look = check::look(&self.files_of(&self.root.join("examples").join(&name)));
             for p in &look.errors { self.problems.push(format!("examples/{name}/{}:{}: {}", p.file, p.error.loc.line, p.error.message)) }
             let mut own: Vec<_> = look.modules.iter().filter(|m| !m.is_library).copied().collect();
-            own.sort_by_key(|m| (m.file != "src/main.swr", m.file.starts_with("tests/"), m.file));
+            own.sort_by_key(|m| (m.file != "src/main.amt", m.file.starts_with("tests/"), m.file));
             let path = format!("examples/{name}");
             let mut text = format!("# {name}\n\n{}\n", own.first().map(|m| m.about()).unwrap_or_default().split("\n\n").next().unwrap());
             for m in &own {
@@ -504,8 +504,8 @@ impl Site {
                     let output = matches!(&all.get(i), Some((Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(k))), _)) if k.as_ref() == "output").then(|| &all[i + 1].0);
                     let output = if let Some(Event::Text(t)) = output { Some(t.to_string()) } else { None };
                     let html = match kind {
-                        "swarm" => self.snippet(at, &code, output.as_deref(), &place, line_of(range.start)),
-                        "swarm signature" => {
+                        "amerta" => self.snippet(at, &code, output.as_deref(), &place, line_of(range.start)),
+                        "amerta signature" => {
                             words.last_mut().unwrap().2 += code.lines().next().unwrap_or("");
                             self.signature(at, code.trim_end())
                         }
@@ -769,8 +769,8 @@ mod tests {
         assert_eq!(relative("library/lists", "library/lists#map"), "#map");
         assert_eq!(relative("index", "style.css"), "style.css");
         assert_eq!(plain("guide/a/../../library/lists.md"), "library/lists.md");
-        assert_eq!(listing("swarm src/main.swr \"What it shows\""), ("swarm", "src/main.swr", "What it shows"));
-        assert_eq!((listing("sh"), listing("toml swarm.toml")), (("sh", "", ""), ("toml", "swarm.toml", "")));
+        assert_eq!(listing("amerta src/main.amt \"What it shows\""), ("amerta", "src/main.amt", "What it shows"));
+        assert_eq!((listing("sh"), listing("toml amerta.toml")), (("sh", "", ""), ("toml", "amerta.toml", "")));
         assert_eq!(slug("Which kind of actor?"), "which-kind-of-actor");
         assert_eq!(section_of("# a\n## 2. Rules\nx\n### y\nz\n## 3. No", "Rules").unwrap(), "x\n### y\nz");
     }

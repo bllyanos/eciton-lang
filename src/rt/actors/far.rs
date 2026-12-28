@@ -213,7 +213,7 @@ fn heard(data: &[u8]) -> Result<Hello, String> {
     };
     match read() {
         Ok(Ok(h)) => Ok(h),
-        Ok(Err(v)) => Err(format!("its version of swarm speaks another language with other nodes ({v}, and this one {VERSION})")),
+        Ok(Err(v)) => Err(format!("its version of Amerta speaks another language with other nodes ({v}, and this one {VERSION})")),
         Err(Bad(why)) => Err(why.into()),
     }
 }
@@ -529,7 +529,7 @@ pub fn join(name: String, port: i64, secret: String, strict: bool, observes: boo
     log::set_node(&name);
     if HERE.set(Here { name, port, strict, observes, key, shapes }).is_err() { return Err("this program belongs to a cluster already".into()) }
     JOINED.store(true, Ordering::Release);
-    std::thread::Builder::new().name("swarm-cluster".into()).spawn(move || {
+    std::thread::Builder::new().name("amerta-cluster".into()).spawn(move || {
         for socket in door.incoming() {
             let Ok(socket) = socket else { std::thread::sleep(Duration::from_millis(50)); continue };
             // So many strangers at once are none that want to join.
@@ -559,7 +559,7 @@ fn hostname() -> String {
 
 fn in_thread(f: impl FnOnce() + Send + 'static) {
     // Values can be deep. This is only room, and what nobody uses costs nothing.
-    let _ = std::thread::Builder::new().name("swarm-node".into()).stack_size(256 << 20).spawn(f);
+    let _ = std::thread::Builder::new().name("amerta-node".into()).stack_size(256 << 20).spawn(f);
 }
 
 /// Tries the addresses where nobody is known to be, and forgets all others.

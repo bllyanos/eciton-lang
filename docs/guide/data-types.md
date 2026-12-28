@@ -8,7 +8,7 @@ There are two ways to do that, and good programs use both. A *struct* is for wha
 
 ## Structs
 
-```swarm
+```amerta
 struct User do
   name: String
   age: Int
@@ -32,7 +32,7 @@ If you already have a variable with the name of the field, `User(name:, age: 36)
 
 Ada has a birthday. Structs are immutable like all values, so we make a new Ada:
 
-```swarm
+```amerta
 #| struct User do
 #|   name: String
 #|   age: Int
@@ -53,7 +53,7 @@ equal if all of their fields are.
 A struct has only data. If you come from a language with classes, you may ask where the methods go. They are plain functions that take the
 struct as their first parameter, and so they work with `|>`:
 
-```swarm rectangles.swr "A struct, and functions for it"
+```amerta rectangles.amt "A struct, and functions for it"
 struct Rectangle do
   width: Int
   height: Int

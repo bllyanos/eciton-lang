@@ -5,7 +5,7 @@ key. A *tuple* groups a fixed number of values that may have different types.
 
 ## Lists
 
-```swarm
+```amerta
 numbers = [3, 1, 2]
 lists.sort(numbers)                # => [1, 2, 3]
 numbers + [4]                      # => [3, 1, 2, 4]
@@ -16,12 +16,12 @@ numbers                            # => [3, 1, 2]
 Look at the last line. After sorting and appending, `numbers` is still what it was. Collections are immutable, so every function returns a *new* list. Other code that
 holds the old one does not notice a thing.
 
-> Is that not slow? A [list in swarm](../types/lists.md) is no linked list, but a *slice*: a view of an array in contiguous memory. The array only has to be copied if something else
-> still references the old list. If it is uniquely referenced, swarm mutates it in place, and you cannot tell the difference.
+> Is that not slow? A [list in Amerta](../types/lists.md) is no linked list, but a *slice*: a view of an array in contiguous memory. The array only has to be copied if something else
+> still references the old list. If it is uniquely referenced, Amerta mutates it in place, and you cannot tell the difference.
 
 There are two ways to access an element:
 
-```swarm
+```amerta
 numbers = [3, 1, 2]
 numbers[0]                         # => 3
 lists.get(numbers, 9)              # => None
@@ -30,9 +30,9 @@ lists.get(numbers, 9)              # => None
 And what is `numbers[9]`? The index is out of range, so the program crashes:
 
 ```sh
-$ swarm run numbers.swr
+$ amerta run numbers.amt
 main crashed: index 9 is out of range (length 3)
-  at numbers.swr:5
+  at numbers.amt:5
 ```
 
 So take `numbers[0]` when you *know* that it is there, and `lists.get` when you do not. The second returns an `Option`, and you decide what
@@ -42,7 +42,7 @@ happens if there is no such element.
 
 Before you write a loop, look into [`lists`](../library/lists.md). What you need is probably in there:
 
-```swarm
+```amerta
 words = ["tea", "jam", "milk", "tea"]
 lists.count(words, w -> w == "tea")          # => 2
 lists.unique(words)                          # => ["tea", "jam", "milk"]
@@ -60,7 +60,7 @@ these in the [next part](functions.md#higher-order-functions).
 
 A map holds key-value pairs, like a dictionary in Python. Any value can be a key:
 
-```swarm
+```amerta
 stock = {"tea": 3, "jam": 0}
 stock["tea"]                       # => 3
 maps.get(stock, "milk")            # => None
@@ -73,7 +73,7 @@ insertion order.
 A common task is to count things. For that you want to say: *if the word is new, start with 1, or else add 1 to what is there.* That is
 `maps.update`:
 
-```swarm
+```amerta
 words = ["tea", "jam", "tea"]
 words |> lists.reduce({}, (counts, word) -> maps.update(counts, word, 1, n -> n + 1))   # => {"tea": 2, "jam": 1}
 ```
@@ -82,7 +82,7 @@ words |> lists.reduce({}, (counts, word) -> maps.update(counts, word, 1, n -> n 
 
 `maps.entries` converts a map to a list of pairs, so that you can use the functions for lists, and `maps.from` converts such a list to a map:
 
-```swarm
+```amerta
 stock = {"tea": 3, "jam": 0}
 maps.filter(stock, (_, count) -> count > 0)                      # => {"tea": 3}
 maps.map_values(stock, count -> count * 2)                       # => {"tea": 6, "jam": 0}
@@ -93,7 +93,7 @@ maps.entries(stock) |> lists.sort_by((name, _) -> name)          # => [("jam", 0
 
 Those pairs are tuples: a few values that belong together, identified by their position and not by a name.
 
-```swarm
+```amerta
 links = [("home", "/"), ("news", "/news")]
 for (title, url) in links do
   io.print(title, "is at", url)
@@ -108,7 +108,7 @@ news is at /news
 Tuples can be compared, too. Their order is *lexicographic*: the first element that differs decides. That gives you a neat way to sort by several
 keys at once. Here the pages with the most visits come first, and those with the same number are sorted by name:
 
-```swarm
+```amerta
 #| struct Page do
 #|   name: String
 #|   count: Int
@@ -125,7 +125,7 @@ If a tuple gets more than two or three elements, or you have to think about whic
 
 Let us put it together. Somebody has kept a list in the kitchen. Each line is a name and a number of cups, and not everybody wrote neatly:
 
-```swarm coffee.swr "Adds up the cups of everybody"
+```amerta coffee.amt "Adds up the cups of everybody"
 LIST = "ada 3\nbob 1\n\neve two\nada 2\nbob 1"
 
 fn cups(line: String) Option[(String, Int)] do

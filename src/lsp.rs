@@ -484,12 +484,12 @@ impl Server {
     }
 }
 
-/// Whether a line stands right in a server or a protocol, where `on` declares a message.
+/// Whether a line stands right in an actor or a protocol, where `on` declares a message.
 fn declares(lines: &[impl AsRef<str>], at: usize) -> bool {
     let depth = |l: &str| l.len() - l.trim_start().len();
     let Some(own) = lines.get(at).map(|l| depth(l.as_ref())) else { return false };
     let around = lines[..at].iter().map(|l| l.as_ref()).rev().find(|l| !l.trim().is_empty() && depth(l) < own);
-    around.is_some_and(|l| ["server ", "protocol "].iter().any(|w| l.trim_start().trim_start_matches("pub ").starts_with(w)))
+    around.is_some_and(|l| ["actor ", "protocol "].iter().any(|w| l.trim_start().trim_start_matches("pub ").starts_with(w)))
 }
 
 // ---- imports
@@ -576,7 +576,7 @@ fn call_around(text: &str) -> Option<((String, bool), usize)> {
     let name = &text[start.len()..at];
     // A declaration names what it takes itself.
     let word = start.trim_end().rsplit(|c| !is_part(c)).next()?;
-    if name.is_empty() || ["fn", "server", "supervisor"].contains(&word) { return None }
+    if name.is_empty() || ["fn", "actor", "supervisor"].contains(&word) { return None }
     Some(((name.into(), start.trim_end().ends_with("|>")), commas))
 }
 

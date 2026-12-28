@@ -1,4 +1,4 @@
-# What happens when somebody asks a program to end: the servers that have `on Shutdown` finish what
+# What happens when somebody asks a program to end: the actors that have `on Shutdown` finish what
 # they are at, the last that started first.
 
 import http
@@ -9,18 +9,18 @@ import sqlite
 import system
 import time
 
-server Diary do
+actor Diary do
   state pages: Int = 0
 
   on Wrote(), do: next with (pages: pages + 1)
   on Shutdown(), do: io.print("diary: #{pages} pages")
 end
 
-server Hearer(socket: Address[WebSocket], diary: Address[Diary]) do
+actor Hearer(socket: Address[WebSocket], diary: Address[Diary]) do
   on Received(_: String), do: cast Wrote on diary
 end
 
-server Slow do
+actor Slow do
   on Shutdown(), do: time.sleep(60_000)
 end
 

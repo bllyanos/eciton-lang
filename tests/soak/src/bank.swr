@@ -233,6 +233,6 @@ end
 
 PIECE = strings.bytes(lists.join(lists.map(1..1_000, _ -> "0123456789"), ""))
 
-server Echo(socket: Address[WebSocket]) do
+actor Echo(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send(text) on socket
 end

@@ -6,12 +6,12 @@ Exactly one of them may get it. That is all we want here, and it is harder than 
 
 ## A first try
 
-All values in swarm are immutable. The only thing that changes is the state of a [server](../guide/servers.md), and who sits
-where does change. So the hall is a server. It keeps a map from seats to people, says whether a seat is free, and writes down
+All values in swarm are immutable. The only thing that changes is the state of a [actor](../guide/actors.md), and who sits
+where does change. So the hall is an actor. It keeps a map from seats to people, says whether a seat is free, and writes down
 who takes one:
 
 ```swarm "A hall that asks first"
-server Hall do
+actor Hall do
   state taken: Map[String, String] = {}
 
   on IsFree(seat: String) Bool, do: not maps.has_key(taken, seat)
@@ -45,7 +45,7 @@ But Ada and Bob do not come one after the other. Each of them has a browser of t
 looking and clicking. Let us give them ten milliseconds, and let both come concurrently with `tasks.map`:
 
 ```swarm "Two people at once"
-#| server Hall do
+#| actor Hall do
 #|   state taken: Map[String, String] = {}
 #| 
 #|   on IsFree(seat: String) Bool, do: not maps.has_key(taken, seat)
@@ -85,10 +85,10 @@ actors happen to arrive. This kind is called *check-then-act*.
 
 ## Ask and act at once
 
-A server handles its messages sequentially, and nothing comes in between. So a change of the state is *atomic*: no other message ever sees half of it. Whatever has to be decided together belongs into **one** message. Nobody asks whether the seat is free any more. They ask *for the seat*, and hear how that went:
+An actor handles its messages sequentially, and nothing comes in between. So a change of the state is *atomic*: no other message ever sees half of it. Whatever has to be decided together belongs into **one** message. Nobody asks whether the seat is free any more. They ask *for the seat*, and hear how that went:
 
 ```swarm "One message instead of two"
-server Hall do
+actor Hall do
   state taken: Map[String, String] = {}
 
   on Take(seat: String, who: String) Result[String, String] do
@@ -111,7 +111,7 @@ end
 Four people, one seat, one ticket. It does not matter who comes first, or how many cores the computer has: whichever
 `Take` arrives first is done to its end, and the next one sees a seat that is taken.
 
-There is no lock in this program, and nobody could forget one. The *mailbox*, the queue of messages in front of the server, does
+There is no lock in this program, and nobody could forget one. The *mailbox*, the queue of messages in front of the actor, does
 the work of a mutex.
 
 `IsFree` can still be there, to draw a map of the hall. It just must not decide anything.

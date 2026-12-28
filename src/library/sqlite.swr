@@ -50,7 +50,7 @@ extern fn next_news(door: Int, watch: Int, limit: Int) Result[Bool, String]
 
 ## An open database, for every actor that has its address. It is closed along with the actor
 ## that opened it.
-pub server Database(door: Door, owner: Address) do
+pub actor Database(door: Door, owner: Address) do
   state number: Int = enter(door.number, owner)
 
   ## Executes statements that return no rows, one or several separated by `;`, and returns the number of

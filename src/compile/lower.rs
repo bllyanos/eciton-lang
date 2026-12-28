@@ -39,7 +39,7 @@ struct Context {
     vars: HashMap<Key, usize>,
     kinds: Vec<usize>,
     params: usize,
-    state: HashMap<Key, usize>, // of the server around it
+    state: HashMap<Key, usize>, // of the actor around it
     is_inner: bool,             // it stands inside of the one before it
     captures: Vec<Expr>,        // what comes from outside, as it is called out there
     taken: Vec<usize>,          // and in here
@@ -260,7 +260,7 @@ impl Expr {
     }
 }
 
-/// Where a server keeps what it was started with, and its state behind that.
+/// Where an actor keeps what it was started with, and its state behind that.
 fn slots(a: Ref<check::Actor>) -> HashMap<Key, usize> {
     let given = a.params.all().iter().map(|p| Key::Var(*p));
     given.chain(a.state.all().iter().map(|s| Key::State(*s))).enumerate().map(|(i, k)| (k, i)).collect()

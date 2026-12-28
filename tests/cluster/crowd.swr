@@ -17,7 +17,7 @@ registry counters: Counter across nodes
 
 NAMES = 40
 
-server Counter(name: String) do
+actor Counter(name: String) do
   state n: Int = 0
   on Add(k: Int, text: String) Int, do: reply n + k with (n: n + k)
   on Note(text: String), do: next with (n: n + 1)
@@ -25,7 +25,7 @@ server Counter(name: String) do
 end
 
 # Watches one after the other, and hears of each exactly once.
-server Guard() do
+actor Guard() do
   state waits: Int = 0
   on Look(name: String) do
     monitor counters(name)
@@ -35,7 +35,7 @@ server Guard() do
   on Waits Int, do: waits
 end
 
-server Load(guard: Address[Guard]) do
+actor Load(guard: Address[Guard]) do
   state busy: Bool = true
   state done: Int = 0
 

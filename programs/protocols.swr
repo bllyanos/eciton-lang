@@ -1,4 +1,4 @@
-# Protocols: one address type for every server that accepts the same messages.
+# Protocols: one address type for every actor that accepts the same messages.
 
 import io
 import lists
@@ -20,7 +20,7 @@ registry receivers: Receiver
 registry printers: Printer
 
 # Has more than the protocol asks for, and in another order.
-server Printer(name: String) do
+actor Printer(name: String) do
   state seen: Int = 0
 
   on Rename(to: String), do: io.print(name, "is called", to)
@@ -33,7 +33,7 @@ server Printer(name: String) do
   end
 end
 
-server Counter do
+actor Counter do
   state letters: Int = 0
 
   on Received(data: String) do
@@ -43,7 +43,7 @@ server Counter do
   on Seen() Int, do: letters
 end
 
-server Player(name: String) do
+actor Player(name: String) do
   on Hit(from: Address[Ball], left: Int) do
     io.print(name, left)
     if left > 0 do

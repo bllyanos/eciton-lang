@@ -76,10 +76,10 @@ swarm then lets it finish its open work:
 
 1. An `HttpServer` accepts no more connections, finishes open requests, and closes WebSockets with 1001.
 2. A `jobs.Worker` begins no more jobs, and finishes those it has.
-3. Every server of yours that has `on Shutdown` gets that message, and can persist what it only has in memory:
+3. Every actor of yours that has `on Shutdown` gets that message, and can persist what it only has in memory:
 
 ```swarm
-server Clicks(file: String) do
+actor Clicks(file: String) do
   state waiting: Map[String, Int] = {}
 
   on Clicked(code: String), do: next with (waiting: maps.update(waiting, code, 1, n -> n + 1))
@@ -92,8 +92,8 @@ server Clicks(file: String) do
 end
 ```
 
-- **Servers shut down in reverse order of their start**, so start dependencies first, as in a
-  supervisor: first the store, then the web server. Servers of the same kind get it together.
+- **Actors shut down in reverse order of their start**, so start dependencies first, as in a
+  supervisor: first the store, then the web server. Actors of the same kind get it together.
 - **The timeout for all of them together is 9 seconds**, as Docker waits for 10. `SWARM_SHUTDOWN_TIMEOUT` sets
   another one in milliseconds. If that is not enough, the log says who was not done, and the exit code is 1
   instead of 0.
@@ -109,7 +109,7 @@ One faulty actor should not affect the others, so there are limits to the resour
 | Time of a request to an `HttpServer` | 60 seconds | `actors.limit_time(300_000)` |
 | Time of any other actor | no limit | `actors.limit_time(5_000)` |
 
-An actor that exceeds a limit crashes: a request gets a 500, a supervisor restarts a server, and
+An actor that exceeds a limit crashes: a request gets a 500, a supervisor restarts an actor, and
 `tasks.await` returns an `Err`. A route is run by the actor of its request, so it can set its own:
 
 ```swarm
@@ -291,6 +291,6 @@ makes it 25% slower, and one of a hundred 10%.
 
 - An `HttpsServer` can be exposed directly [with a certificate](web.md#https).
 - Put everything under a [supervisor](supervision.md), so a crash is only a line in the log.
-- Keep what must not get lost in a [database](storage.md). Everything in the state of a server or in a
+- Keep what must not get lost in a [database](storage.md). Everything in the state of an actor or in a
   table is gone after a restart.
 - Pass passwords and keys in environment variables, and read them with `system.env`.

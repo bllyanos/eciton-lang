@@ -8,7 +8,7 @@ import options
 import strings
 import time
 
-server Echo(socket: Address[WebSocket]) do
+actor Echo(socket: Address[WebSocket]) do
   on Received(text: String) do
     match text do
       "bye" -> cast Close on socket
@@ -34,14 +34,14 @@ fn greet(socket: Address[WebSocket], name: String) Address[Echo] do
 end
 
 # What was heard, and how it ended.
-server Notes() do
+actor Notes() do
   state all: List[String] = []
 
   on Add(text: String), do: next with (all: lists.append(all, text))
   on All() List[String], do: all
 end
 
-server Client(notes: Address[Notes]) do
+actor Client(notes: Address[Notes]) do
   on Received(text: String), do: cast Add(text) on notes
 
   on Down(_, reason) do

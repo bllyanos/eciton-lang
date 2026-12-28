@@ -177,7 +177,7 @@ PATIENCE = 60_000
 ## #| struct Cart do
 ## #|   items: List[String]
 ## #| end
-## server Page(carts: Store[String, Cart]) do
+## actor Page(carts: Store[String, Cart]) do
 ##   state watch: Result[Address[Watch], String] = follow(carts, self)
 ##
 ##   on Changed(cart: Change[String, Cart]) do
@@ -209,11 +209,11 @@ pub fn watch[K, V, P](store: Store[K, V], prefix: P, tell: fn(Change[K, V])) Res
 end
 
 ## A subscription, as returned by `watch`.
-pub server Watch(db: Address[Database], owner: Address, run: fn()) do
+pub actor Watch(db: Address[Database], owner: Address, run: fn()) do
   on Start do
     monitor owner
     monitor db
-    # The task ends along with this server.
+    # The task ends along with this actor.
     _ = tasks.async(() -> work(self, db, run))
   end
 
@@ -251,7 +251,7 @@ fn work(watch: Address[Watch], db: Address[Database], run: fn()) do
 end
 
 # However a watch ends, its changes are no longer collected.
-server Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
+actor Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
   on Start, do: monitor watch
 
   on Down(_, _) do

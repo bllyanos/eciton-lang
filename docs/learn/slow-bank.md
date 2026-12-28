@@ -13,7 +13,7 @@ fn charge(who: String) Result[Void, String] do
   if who == "eve" do Err("the card of #{who} is refused") else Ok() end
 end
 
-server Hall do
+actor Hall do
   state sold: List[String] = []
 
   on Pay(who: String) Result[Void, String] do
@@ -33,7 +33,7 @@ fn main() do
 end
 ```
 
-A server handles one message at a time. That saved us in the first part, and here it hurts. The call to the bank is *blocking*:
+An actor handles one message at a time. That saved us in the first part, and here it hurts. The call to the bank is *blocking*:
 the handler cannot go on until the answer is there. While the bank thinks about Ada, nobody else can pay. Nobody can even *look*
 at a seat. With 200 people and a slow bank, the last one waits for 20 seconds, or rather does not, as a `call` has a timeout of
 five.
@@ -53,7 +53,7 @@ So it does the slow part itself, and the hall only hears how it went:
 #|   if who == "eve" do Err("the card of #{who} is refused") else Ok() end
 #| end
 #| 
-server Hall do
+actor Hall do
   state sold: List[String] = []
 
   on Paid(who: String), do: next with (sold: sold + [who])
@@ -79,9 +79,9 @@ end
 ```
 
 The function `pay` looks like something that belongs to the hall, but it runs where it is called. That is the whole trick: **a
-function runs in the actor that calls it, and a handler in its server.**
+function runs in the actor that calls it, and a handler in the actor that declares it.**
 
-If the caller should not do the work, a server can also hand it to another actor with
+If the caller should not do the work, an actor can also hand it to another actor with
 [`delegate`](../guide/later-replies.md#delegating-a-call).
 
 ## When the buyer is gone
@@ -91,7 +91,7 @@ Her alarm from the last part frees the seat after ten minutes, so nothing is los
 `monitor` her actor, which means that it gets a message when that one ends:
 
 ```swarm "The hall hears when a buyer is gone"
-server Hall do
+actor Hall do
   state holds: Map[String, Address] = {}
 
   on Hold(seat: String) from caller do
@@ -130,14 +130,14 @@ answer, so there the alarm has to do it alone.
 
 ## What to take along
 
-- **A server that blocks makes everybody wait.** Blocking work like networks, disks and sleeping belongs somewhere else.
+- **An actor that blocks makes everybody wait.** Blocking work like networks, disks and sleeping belongs somewhere else.
 - **Look for the actor that has to wait anyway**, and let it do the slow part.
-- **A server that hands out something monitors who got it.** A `monitor` costs one line.
+- **An actor that hands out something monitors who got it.** A `monitor` costs one line.
 
 ## Try it yourself
 
 Ada pays, the bank says yes, and exactly then her ten minutes are over and Bob holds the seat. What should `Paid` do? The
 number of the last part tells you *that* it happened. What to do about Ada's money, no language can tell you.
 
-All of this lives in the memory of one server, by the way. You may have seen that coming.
+All of this lives in the memory of one actor, by the way. You may have seen that coming.
 [The night it crashed](the-crash.md)

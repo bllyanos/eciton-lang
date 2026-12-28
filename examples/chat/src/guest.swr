@@ -1,4 +1,4 @@
-# One server for each window that is open. It ends together with its WebSocket, and the room
+# One actor for each window that is open. It ends together with its WebSocket, and the room
 # notices that.
 
 import chat.messages
@@ -11,7 +11,7 @@ type Event =
   | Said(message: Message)
   | Refused(reason: String)
 
-pub server Guest(socket: Address[WebSocket], name: String, room: Address[Room]) do
+pub actor Guest(socket: Address[WebSocket], name: String, room: Address[Room]) do
   on Start, do: cast Join(self, name) on room
 
   on Received(text: String) do

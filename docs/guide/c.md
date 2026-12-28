@@ -125,8 +125,8 @@ fn main(), do: io.print(write_it())      # => Some(true)
 
 ### Long-lived handles
 
-A handle that stays open for longer belongs in the state of a server, so only one actor uses it at a time. If that
-server crashes, another actor has to close it, which monitors the server and does nothing else:
+A handle that stays open for longer belongs in the state of an actor, so only one actor uses it at a time. If that
+actor crashes, another one has to close it, which monitors the first and does nothing else:
 
 ```swarm
 extern "libc.so.6" do
@@ -137,14 +137,14 @@ extern "libc.so.6" do
   fn fclose(stream: Stream) I32
 end
 
-pub server Notes(stream: Stream) do
+pub actor Notes(stream: Stream) do
   on Write(text: String) Bool, do: fputs(text, stream) >= 0
   on Close do
     stop
   end
 end
 
-server Keeper(stream: Stream) do
+actor Keeper(stream: Stream) do
   on Watch(notes: Address[Notes]) do
     monitor notes
   end
@@ -170,7 +170,7 @@ fn main() do
 end
 ```
 
-`Stream` is not `pub`, so no other module can get it out of its server.
+`Stream` is not `pub`, so no other module can get it out of its actor.
 
 ## Blocking calls
 

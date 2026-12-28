@@ -16,18 +16,18 @@ another one:
 | Noun | Does it change? | Does something happen while others wait? | So it is |
 | --- | --- | --- | --- |
 | A message | no. What is said is said | no | a struct |
-| A room | yes, people come and go | yes, somebody writes while others read | a server |
+| A room | yes, people come and go | yes, somebody writes while others read | an actor |
 | A person | hardly | their connection does | see below |
 
-A message is an immutable value, and that settles it. A *room* has state that changes while others use it, the clear case for a
-server. The person is the interesting one.
+A message is an immutable value, and that settles it. A *room* has state that changes while others use it, the clear case for an
+actor. The person is the interesting one.
 
-## One server for all rooms?
+## One actor for all rooms?
 
 The first sketch often looks like this: a `Chat` that has a map of all rooms.
 
 ```swarm
-server Chat do
+actor Chat do
   state rooms: Map[String, List[String]] = {}
 
   on Say(room: String, text: String) do
@@ -47,22 +47,22 @@ fn main() do
 end
 ```
 
-It works. Now try the two questions of [the last page](need-a-server.md#a-short-test):
+It works. Now try the two questions of [the last page](need-an-actor.md#a-short-test):
 
 - *While it is busy, who has to wait?* Everybody. A big quarrel among the dogs holds up the cats.
 - *If it crashes, who loses something?* Everybody again.
 
-The cats and the dogs have nothing to do with each other. **Independent state should not share a server**, or it shares the
+The cats and the dogs have nothing to do with each other. **Independent state should not share an actor**, or it shares the
 queue and the crashes too.
 
-## One server for each room
+## One actor for each room
 
-Then the map with the rooms goes away, and it does not go into another server. It is what a `registry` is:
+Then the map with the rooms goes away, and it does not go into another actor. It is what a `registry` is:
 
 ```swarm
 registry rooms: Room
 
-server Room(name: String) do
+actor Room(name: String) do
   state said: List[String] = []
 
   on Say(text: String), do: next with (said: said + [text])
@@ -88,10 +88,10 @@ The code got shorter, by the way. A `Room` does not have to say *which* room it 
 
 ## And a person?
 
-Is there a server `Person`? Let us ask what it would look after. The name? That does not change. The connection? That
-exists already: every WebSocket has a server of its own, because somebody has to hear what comes in.
+Is there an actor `Person`? Let us ask what it would look after. The name? That does not change. The connection? That
+exists already: every WebSocket has an actor of its own, because somebody has to hear what comes in.
 
-So it is not the *person* who is a server but the *visit*. Somebody with two open tabs is there twice, and if one tab
+So it is not the *person* who is an actor but the *visit*. Somebody with two open tabs is there twice, and if one tab
 closes, exactly one visit ends. A `Person` would have to count tabs, and one day it would count wrong.
 
 > Look for what has a beginning and an end of its own. That makes a better actor than what has a name.
@@ -124,7 +124,7 @@ makes it wrong.
 
 ## Quiet rooms
 
-"There will be many rooms, and most of them are quiet." An idle server needs a few kilobytes, so ten thousand quiet rooms take
+"There will be many rooms, and most of them are quiet." An idle actor needs a few kilobytes, so ten thousand quiet rooms take
 as much memory as a photo. For most programs the work ends here.
 
 If it does not for yours, a room can end when its last visitor leaves. All that is worth keeping is in the database, and `unless
@@ -154,7 +154,7 @@ The last line shows where to look first if it ever gets slow. It is good to know
 1. Write down what it should do, in sentences and not in classes.
 2. For each noun: does it change? If not, it is a struct.
 3. For what changes: who should not have to wait for whom? There you cut.
-4. For each server: what would you miss after a crash? Only that is persisted.
+4. For each actor: what would you miss after a crash? Only that is persisted.
 5. Draw the arrows. Those of `call` must not make a cycle, or there can be a deadlock.
 6. For each part: who notices if it is slow?
 

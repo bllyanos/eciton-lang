@@ -2,7 +2,7 @@ import io
 
 registry counters: Counter
 
-pub server Counter do
+pub actor Counter do
   state count: Int = 0
 
   on Add(n: Int) do

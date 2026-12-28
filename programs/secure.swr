@@ -14,11 +14,11 @@ import time
 registry servers: HttpsServer
 registry guests: Guest
 
-server Echo(socket: Address[WebSocket]) do
+actor Echo(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send("you said " + text) on socket
 end
 
-server Guest(socket: Address[WebSocket]) do
+actor Guest(socket: Address[WebSocket]) do
   state heard: List[String] = []
 
   on Received(text: String), do: next with (heard: heard + [text])
@@ -27,7 +27,7 @@ server Guest(socket: Address[WebSocket]) do
   on Down(_, _), do: stop
 end
 
-server Shout(socket: Address[Socket]) do
+actor Shout(socket: Address[Socket]) do
   on Received(data: Bytes)
   on Received(b"quit"), do: cast Close on socket
   on Received(data), do: cast Send(data + b"!") on socket

@@ -130,7 +130,7 @@ fn route(_), do: http.status(404)
 | Symptom | Where to look first |
 | --- | --- |
 | Everything is slow | `swarm top`: a `LONGEST` that grows is the actor that all others wait for |
-| One core is busy, the others are not | the same one. [Split it](servers.md), or let others read from a `Table` |
+| One core is busy, the others are not | the same one. [Split it](actors.md), or let others read from a `Table` |
 | Responses with 500 | the log. Each crash has the reason and the line of the program, and the trace shows what led there |
 | Memory grows | `swarm top`: `ALIVE` that grows is actors that nobody ends, `LARGEST` one that keeps too much |
 | Connections are refused | `ss -tn state established` says from where. Then the [limits](production.md#connections) |

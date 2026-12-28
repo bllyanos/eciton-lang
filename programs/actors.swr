@@ -13,7 +13,7 @@ struct Job do
   tags: List[String]
 end
 
-server Log do
+actor Log do
   state lines: List[String] = []
 
   on Add(line: String) do
@@ -23,7 +23,7 @@ server Log do
   on All() List[String], do: lines
 end
 
-server Worker(name: String, factor: Int) do
+actor Worker(name: String, factor: Int) do
   state done: Map[Int, Job] = {}
   state last: Option[Job] = None
 

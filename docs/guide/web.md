@@ -245,7 +245,7 @@ end
 It is simpler than a WebSocket if only the server has something to say:
 
 ```swarm
-server News do
+actor News do
   state readers: List[Address[Stream]] = []
 
   on Subscribe(reader: Address[Stream]) do
@@ -364,11 +364,11 @@ end
 
 ## WebSockets
 
-A WebSocket is another response to a request, at the same port. Every connection gets a server of the
+A WebSocket is another response to a request, at the same port. Every connection gets an actor of the
 program, which receives `Received` and sends with `Send`:
 
 ```swarm
-server Guest(socket: Address[WebSocket]) do
+actor Guest(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send("You said #{text}") on socket
 end
 
@@ -387,10 +387,10 @@ fn route(_), do: http.status(404)
 
 ### WebSocket clients
 
-`http.connect` opens a WebSocket to another server, with the same kind of server to receive the messages:
+`http.connect` opens a WebSocket to another server, with the same kind of actor to receive the messages:
 
 ```swarm
-server Listener(socket: Address[WebSocket]) do
+actor Listener(socket: Address[WebSocket]) do
   on Received(text: String), do: io.print(text)
 end
 
@@ -403,6 +403,6 @@ end
 ```
 
 `wss://` is with TLS, and `http.connect_with` takes headers too, such as `authorization`. There is no
-automatic reconnect: a server with `on Down` is notified of the end, and can do that.
+automatic reconnect: an actor with `on Down` is notified of the end, and can do that.
 
 The examples *chat*, *links*, *reminders* and *users_api* are whole programs with a web server.

@@ -29,7 +29,7 @@ watch: src/users.swr has changed, so the program starts again
   [packages in folders](packages.md#local-packages), `swarm.toml` and `swarm.lock`, and everything in
   [`assets`](command-line.md#embedded-files). What it only reads or writes at runtime with `files` does not count. With `test`, new
   files in `tests/` count too.
-- **The old one ends as with [SIGTERM](production.md#graceful-shutdown)**, so servers get `on Shutdown`. The new one
+- **The old one ends as with [SIGTERM](production.md#graceful-shutdown)**, so actors get `on Shutdown`. The new one
   is ready by then, and starts once the old one is gone, so its ports are free. What only was in memory
   is lost.
 - **A compile error ends nothing.** The errors are shown, and the old program goes on until they are fixed.
@@ -55,7 +55,7 @@ crashed: division by zero
   at repl:7
 ```
 
-- **Everything can be declared**: functions, types, traits, servers and registries. The modules of the library are there
+- **Everything can be declared**: functions, types, traits, actors and registries. The modules of the library are there
   without an import. In a project, or with `swarm repl <folder>`, `import shop.users` brings in a file of it.
 - **Every line runs once.** A variable keeps its value, and a second binding with the same name shadows the
   first. Functions keep the definitions that they were compiled with: if `total` is defined again, a function

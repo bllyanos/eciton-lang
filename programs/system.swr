@@ -77,7 +77,7 @@ fn chance() do
   io.print(random.pick(["a"]), random.pick(nothing))
 end
 
-server Late do
+actor Late do
   on Say() do
     time.sleep(50)
     io.print("too late")

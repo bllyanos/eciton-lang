@@ -76,13 +76,13 @@ http.Outgoing(method: "POST", url:)
 
 ## TCP
 
-A connection is a server like any other: a `Listener` accepts connections, and each gets a `Socket` and
-a server of the program.
+A connection is an actor like any other: a `Listener` accepts connections, and each gets a `Socket` and
+an actor of the program.
 
 ```swarm
 registry listeners: Listener
 
-server Echo(socket: Address[Socket]) do
+actor Echo(socket: Address[Socket]) do
   on Received(data: Bytes), do: cast Send(data) on socket
 end
 
@@ -97,9 +97,9 @@ fn main() do
 end
 ```
 
-- The server of the program has to implement the protocol `Connection`: `on Received(data: Bytes)`.
+- The actor of the program has to implement the protocol `Connection`: `on Received(data: Bytes)`.
 - Port 0 is any free one, and `call Port on listener` says which.
-- If one of the two ends, so does the other. With an `on Down(who, reason)` the server is notified that its
+- If one of the two ends, so does the other. With an `on Down(who, reason)` the actor is notified that its
   connection is closed, and calls `stop` by itself.
 - The next chunk is read when `Received` is done. That is backpressure, so data cannot pile up.
 - TCP is a stream of bytes, so data comes in chunks of any size: a line can come in two of them, or two lines in one.

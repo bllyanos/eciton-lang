@@ -46,7 +46,7 @@ fn route(Request(path: ["odd"], ..)), do: http.status(1000)
 fn route(_), do: http.status(404)
 
 # Sends bytes as they are, and keeps what comes back.
-server Visitor(socket: Address[Socket]) do
+actor Visitor(socket: Address[Socket]) do
   state got: Bytes = b""
   state is_over: Bool = false
 

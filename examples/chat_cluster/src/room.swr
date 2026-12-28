@@ -1,4 +1,4 @@
-# One server for each room. It knows who is there, and tells everybody what is said, wherever they are.
+# One actor for each room. It knows who is there, and tells everybody what is said, wherever they are.
 
 import actors
 import cluster
@@ -22,7 +22,7 @@ end
 
 HISTORY = 50
 
-pub server Room(name: String) do
+pub actor Room(name: String) do
   state members: Map[Address[Member], String] = {}
   state said: List[Message] = []
 

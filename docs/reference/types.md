@@ -24,7 +24,7 @@ Semantics, performance and best practices of each are in [Built-in types](../typ
 | `Option[A]` | a value that may be absent |
 | `Result[A, E]` | a success value or an error |
 | `fn(A, B) C` | a function |
-| `Address[S]` | the address of a server, or of any that conforms to a protocol |
+| `Address[S]` | the address of an actor, or of any that conforms to a protocol |
 | `Type[A]` | a type as a value, for `reflection` |
 
 ## Numbers

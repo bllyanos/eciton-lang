@@ -83,13 +83,13 @@ jam 0
 | searching by *value* | O(n) | |
 | sending it to another actor | O(n), a deep copy | |
 
-Unlike the maps of Elixir or Clojure, this is not a persistent data structure with structural sharing: an update is either in place, or a full copy. The state of a server is the first case: in `next with (stock: maps.put(stock, item, n))`, the map is uniquely referenced, and nothing is copied.
+Unlike the maps of Elixir or Clojure, this is not a persistent data structure with structural sharing: an update is either in place, or a full copy. The state of an actor is the first case: in `next with (stock: maps.put(stock, item, n))`, the map is uniquely referenced, and nothing is copied.
 
 ## Best practices
 
 - **Use it as an index.** A list of users that is searched by id should be a `Map[UserId, User]`.
 - **For counting and grouping**, use `maps.update` and `lists.group_by`.
-- **An unbounded map in the state of a server is a memory leak.** If keys come from user input, define when they expire.
+- **An unbounded map in the state of an actor is a memory leak.** If keys come from user input, define when they expire.
 - **The order is guaranteed only within swarm.** Other JSON parsers and databases need not preserve it.
 
 All functions are in [`maps`](../library/maps.md).

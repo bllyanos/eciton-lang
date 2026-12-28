@@ -66,7 +66,7 @@ extern fn size(file: Int) Result[Int, String]
 
 ## An open file. It processes one message after the other, so lines of several actors never interleave. It ends,
 ## and closes the file, along with the actor that started it.
-pub server OpenFile(handle: Handle, owner: Address) do
+pub actor OpenFile(handle: Handle, owner: Address) do
   state file: Int = begin(handle.number, owner)
 
   ## Reads the next line, without its line break. Returns `None` at the end of the file.

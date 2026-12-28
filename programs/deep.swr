@@ -13,7 +13,7 @@ type Tree =
 
 registry sums: Sum
 
-server Sum do
+actor Sum do
   state total: Int = 0
   state trees: List[Tree] = []
 
@@ -98,7 +98,7 @@ fn walker(i: Int, to: Address[Sum]) do
   assert.is_true(strings.length(strings.from(tree)) > 1000 * i)
 end
 
-server Endless do
+actor Endless do
   on Go() do
     io.print(endless(0))
   end

@@ -14,7 +14,7 @@
 #   cast Say("hi") on rooms("lobby")
 #   time.sleep(time.infinity)
 # end
-# #| server Room(name: String) do
+# #| actor Room(name: String) do
 # #|   on Say(text: String), do: io.print("#{name}: #{text}")
 # #| end
 # ```
@@ -56,7 +56,7 @@ pub struct Node do
   id: String
 end
 
-## A server that is notified when nodes join and leave. `cluster.watch(self)` subscribes it.
+## An actor that is notified when nodes join and leave. `cluster.watch(self)` subscribes it.
 pub protocol Watcher do
   on NodeUp(node: Node)
   on NodeDown(node: Node)
@@ -116,7 +116,7 @@ pub struct Crash do
   last: Int
 end
 
-## All actors of a node that run the same server, or are tasks, in a `Report`.
+## All actors of a node that run the same actor, or are tasks, in a `Report`.
 pub struct Kind do
   name: String
   alive: Int
@@ -208,7 +208,7 @@ fn wait_until(count: Int, limit: Int, since: Int) Result[Void, String] do
   wait_until(count, limit, since)
 end
 
-## Subscribes a server to `NodeUp` and `NodeDown`. It gets `NodeUp` at once for each node that
+## Subscribes an actor to `NodeUp` and `NodeDown`. It gets `NodeUp` at once for each node that
 ## is connected already, but not for its own.
 pub fn watch(watcher: Address[Watcher]) do
   hub = options.then(hub(), hub -> actors.as(hub, Hub))
@@ -226,7 +226,7 @@ end
 pub fn watch_reports(tell: fn(Report)) Address[topics.Watch], do: topics.watch(REPORTS, tell)
 
 # Notifies all watchers about nodes. The runtime sends `Changed`.
-server Hub do
+actor Hub do
   state watchers: List[Address[Watcher]] = []
   state known: List[Node] = []
 
@@ -265,7 +265,7 @@ fn gone(before: List[Node], now: List[Node]) List[Node], do: lists.filter(before
 
 # Looks for nodes periodically. The function of the program runs in a task, so nothing else ends if
 # it crashes.
-server Seeker(find: fn() List[String]) do
+actor Seeker(find: fn() List[String]) do
   state problem: String = ""
 
   on Start, do: cast Look on self
@@ -288,7 +288,7 @@ server Seeker(find: fn() List[String]) do
 end
 
 # Publishes the report of this node, if anybody subscribed to it.
-server Reporter do
+actor Reporter do
   on Start, do: cast Look on self
 
   on Look() do

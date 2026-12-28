@@ -3,11 +3,11 @@
 A shop tells people when their parcel is on the way. Some want a mail, some a message on their phone, and in a test it should only be written down somewhere. The part that says *your parcel is on the way* does
 not want to know which one it is.
 
-swarm has two kinds of interfaces for that. A *protocol* is an interface for the messages of servers, and a *trait* is one for functions on data.
+swarm has two kinds of interfaces for that. A *protocol* is an interface for the messages of actors, and a *trait* is one for functions on data.
 
 ## Protocols
 
-A protocol declares messages. Every server that accepts all of them implements it. It does not have to say so, or even know that the protocol exists. This is called *structural typing*, and it works like an interface in TypeScript:
+A protocol declares messages. Every actor that accepts all of them implements it. It does not have to say so, or even know that the protocol exists. This is called *structural typing*, and it works like an interface in TypeScript:
 
 ```swarm
 protocol Receiver do
@@ -15,7 +15,7 @@ protocol Receiver do
   on Seen Int
 end
 
-server Printer do
+actor Printer do
   state seen: Int = 0
 
   on Received(data: String) do
@@ -41,9 +41,9 @@ got hello
 1
 ```
 
-`greet` takes the address of any server that implements `Receiver`. The printer can do more than that, but not through the protocol: `greet` cannot send `Clear`. A registry can hold a protocol too, as in `registry receivers: Receiver`.
+`greet` takes the address of any actor that implements `Receiver`. The printer can do more than that, but not through the protocol: `greet` cannot send `Clear`. A registry can hold a protocol too, as in `registry receivers: Receiver`.
 
-This is most useful for tests. Give the shop a *mock*, a server that only records the messages it gets, and then ask it what there was. No mail has to be sent for that.
+This is most useful for tests. Give the shop a *mock*, an actor that only records the messages it gets, and then ask it what there was. No mail has to be sent for that.
 
 ## Traits
 
@@ -94,7 +94,7 @@ to add more.
 
 ## Summary
 
-- A protocol declares messages, and every server that accepts them all implements it by itself.
+- A protocol declares messages, and every actor that accepts them all implements it by itself.
 - A trait declares functions, and an `impl` implements them for a type.
 - `[T: Shape]` is a bound: it asks for a type that implements the trait.
 - If you know all cases, use a sum type.

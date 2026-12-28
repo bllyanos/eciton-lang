@@ -12,7 +12,7 @@ struct LinkAdded do
   tags: List[String]
 end
 
-server Worker() do
+actor Worker() do
   on Work() do
     panic("no work today")
   end

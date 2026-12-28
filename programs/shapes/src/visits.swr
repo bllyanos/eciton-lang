@@ -10,6 +10,6 @@ pub struct Row do
   code: Int
 end
 
-pub server Keeper(row: Row) do
+pub actor Keeper(row: Row) do
   on Get() Row, do: row
 end

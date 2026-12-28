@@ -13,21 +13,21 @@ import topics
 
 NEWS: Topic[String] = topics.topic("news")
 
-server Echo(socket: Address[WebSocket]) do
+actor Echo(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send(text) on socket
 end
 
-server Hears(socket: Address[WebSocket]) do
+actor Hears(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send(text) on socket
   on Down(_, _), do: stop
 end
 
-server Quiet() do
+actor Quiet() do
   on Received(text: String), do: io.print(text)
   on Down(_, _), do: stop
 end
 
-server Slow() do
+actor Slow() do
   on Work(data: String) String do
     time.sleep(60_000)
     data
@@ -37,14 +37,14 @@ server Slow() do
   on Close, do: stop
 end
 
-server Lasting() do
+actor Lasting() do
   on Hi Int, do: 1
 end
 
 # It stays, while those who watch it come and go.
 registry lasting: Caller
 
-server Caller() do
+actor Caller() do
   on Connect(n: Int) Int do
     for _ in 1..n do
       match http.connect("ws://localhost:18741/ws", _ -> spawn Quiet()) do
@@ -56,7 +56,7 @@ server Caller() do
   end
 end
 
-server Looks(at: Address) do
+actor Looks(at: Address) do
   on Start do
     monitor at
     cast Bye on self

@@ -11,7 +11,7 @@ import time
 
 registry counters: Counter
 
-server Counter do
+actor Counter do
   state count: Int = 0
 
   on Add(n: Int) do
@@ -20,13 +20,13 @@ server Counter do
 
   on Total() Int, do: count
 
-  # The task of a server that crashes goes with it.
+  # The task of an actor that crashes goes with it.
   on Fail() do
     late(self, 50)
     panic("failed")
   end
 
-  # And so does the one of a server that is done.
+  # And so does the one of an actor that is done.
   on Finish() do
     late(self, 50)
     stop

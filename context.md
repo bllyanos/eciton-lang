@@ -14,7 +14,7 @@ It uses all cores.
 - [x] Type checker: generics, exhaustive matches, typed messages and registries, modules
 - [x] Machine code with Cranelift, compiled in memory
 - [x] Memory: counted values, reuse in place, a heap for each actor
-- [x] Actors: preemptive scheduler, servers, supervisors, registries, links, monitors, timers, bounded mailboxes, deadlock reports
+- [x] Actors: preemptive scheduler, actors with state, supervisors, registries, links, monitors, timers, bounded mailboxes, deadlock reports
 - [x] Library: numbers, Decimal, text, lists, maps, bytes, files
 - [x] `json` and `yaml`: one type for both, reading, looking inside, and writing any value. The YAML test suite passes, except for the cases about unknown tags, which are mistakes here
 - [x] `swarm run`, `test`, `check`, `parse`
@@ -24,13 +24,13 @@ It uses all cores.
 - [x] `io.inspect`: writes a value with the names of its fields, on several lines if it is wide, and gives it back
 - [x] `actors.cast` and `actors.call`, beside `!` and `!?`, so messages stand in a chain of `|>`
 - [x] `trait` and `impl`: functions that many types have, called as `Shape.area(x)`, in PL Studio, the spec and here
-- [x] `protocol`: one address type for every server that accepts the same messages, in PL Studio, the spec and here
+- [x] `protocol`: one address type for every actor that accepts the same messages, in PL Studio, the spec and here
 - [x] `tcp`: `Listener`, `Socket` and `tcp.connect`, with epoll. 2,000 connections at once and 3,000 short ones leave nothing behind
 - [x] The library has to be imported, in PL Studio, the spec and here. Editors add what is missing: a code action, all at once, or with a completion
 - [x] `actors.as(who, Guest)`: an `Option` of the address with its kind
 - [x] `files.read` and `files.lines`, which take a path
 - [x] Tasks: `tasks.async`, `await` and `map`, after those of Elixir. 300,000 of them take 0.7 s
-- [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is a server like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
+- [x] WebSocket: `http.websocket(start)` as the answer to a request. `WebSocket` is an actor like `Socket`, and `rt/websocket.rs` knows the protocol. Tried with the client of Node. About 70,000 echoes per second on one core, shared with that client
 - [x] Formatter: `swarm format`, `--check`, `-` for stdin, and in the language server. It works on tokens and keeps line breaks, like gofmt, so long lines stay long. It compares the tokens before and after, and refuses if they differ
 - [x] `files.open(path, access)`: an open file as an actor, which is read and written by messages
 - [x] Language server: only what fits is offered in annotations, types and patterns, and first elsewhere. Definitions lead into the library: its files in this repo, or a copy in the cache
@@ -50,17 +50,17 @@ It uses all cores.
 - [x] The compiler to Go removed (`19734e9`). What is left in Go is in `bench`
 - [x] Several threads: actors move freely between cores, `--threads=N`
 - [x] `bench/languages/run.py`, with 2 cores and 1 GB each: as fast as Go at WebSockets, 1.2 to 1.4 times at HTTP and 2.7 times at a JSON echo. 2.9 to 3.5 times as fast as Elixir with Bandit at HTTP, and 2.1 to 2.6 times at WebSockets. axum does 1.3 times as many JSON echoes, 1.4 to 1.5 times as much other HTTP, and with small buffers 1.2 to 1.3 times as many WebSocket echoes. WebSockets held: axum with small buffers 120,000, swarm 100,000, Bandit 30,000 to 50,000, Go 40,000, axum as it comes less than 10,000
-- [x] A program that is asked to end (SIGTERM, Ctrl-C) finishes first: servers with `on Shutdown` hear it, the last that started first. `HttpServer` answers what it has begun, `jobs.Worker` finishes its jobs. Under load no request got lost
+- [x] A program that is asked to end (SIGTERM, Ctrl-C) finishes first: actors with `on Shutdown` hear it, the last that started first. `HttpServer` answers what it has begun, `jobs.Worker` finishes its jobs. Under load no request got lost
 - [x] Limits for each actor: `actors.limit_memory`, by default a quarter of what the program may have, and `actors.limit_time`, by default 60 s for a request. Before, one request could take the whole server along
 - [x] JSON goes right from text to values and back (`read_value` and `write_value` in `rt/json.rs`), 2 to 6 times as fast. A request no longer asks the system who sent it, and writes the date once a second
 - [x] Starts, ends, monitors, tasks and connections no longer stop the other threads: with 4 threads 2.7 million starts and ends a second and not 0.5 (`bench/starts.swr`). The table of actors no longer grows with all that ever were
 - [x] A queue for each thread, which others help with, and a lock for each actor, instead of one for all. `bench/cores/run.py` compares versions, and `tests/stress.py` looks for mistakes that are rare
 - [x] Stacks no longer take 2 MB each (huge pages are off for them)
-- [x] Small actors: idle servers have no stack, heaps start empty, stacks start small and grow
+- [x] Small actors: idle actors have no stack, heaps start empty, stacks start small and grow
 - [x] Module `args`: a struct from the command line, written in swarm on top of `reflection`. Kept small on purpose
 - [x] Module `reflection`: fields, shapes, annotations, comments and defaults of a type, and `build`. A type goes in as `Type[A]`
 - [x] Module `validations`: rules as annotations (`Min`, `Max`, `Email`, `Url`), with numbers from a function, and every mistake at once
-- [x] `delegate work(n)`: another process works out the reply, and the server goes on
+- [x] `delegate work(n)`: another process works out the reply, and the actor goes on
 - [x] Messages with open types: `on First[A](of: List[A]) A`. Every use gets a handler of its own, also behind a protocol
 - [x] A message with another number of values is another message, as with functions: `Query(sql)` and `Query(sql, values)`
 - [x] SQLite in the module `sqlite`, with the crate `rusqlite`: values in places, rows right into types, transactions as functions
@@ -99,7 +99,7 @@ It uses all cores.
 - [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
 
 - [x] `tcp.open`: a connection that is read by asking (`pull` in `src/rt/actors.rs`), and TLS for it. The client for Postgres stands on it, `bllyanos/swarm-pg`, which is written in swarm alone
-- [x] `on Take Item from caller`: a server keeps who waits and replies later with `actors.reply`. A `Caller` is an object that leads outside of the heap, like a table (`Door` in `src/rt/table.rs`): when the last one goes, whoever waits hears it in the next round of the thread (`FORSAKEN` in `src/rt/actors.rs`). Every `call` takes only the first answer
+- [x] `on Take Item from caller`: an actor keeps who waits and replies later with `actors.reply`. A `Caller` is an object that leads outside of the heap, like a table (`Door` in `src/rt/table.rs`): when the last one goes, whoever waits hears it in the next round of the thread (`FORSAKEN` in `src/rt/actors.rs`). Every `call` takes only the first answer
 - [x] `swarm top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
 
 199 tests pass. About 5,000 programs with random mistakes did not crash the compiler.
@@ -147,7 +147,7 @@ To choose from:
 
 - Packages: only versions that are tags, no branches or commits. No versions like `1.0.0-beta`. A package cannot say that it does not work with a newer version of another.
 
-- One server that very many others ask at once is its own limit: 32 actors that do nothing else ask it 2.0 million times a second with 1 thread, 3.6 million with 4 and 1.8 million with 8, where the threads mostly wait for its mailbox. If each does 1 µs of its own work between, more threads help up to 8.
+- One actor that very many others ask at once is its own limit: 32 actors that do nothing else ask it 2.0 million times a second with 1 thread, 3.6 million with 4 and 1.8 million with 8, where the threads mostly wait for its mailbox. If each does 1 µs of its own work between, more threads help up to 8.
 - A start with a name or under a supervisor, a link and a crash still need the world for themselves for a moment. A program that mostly does those gains little from more cores.
 - A function of the library, like `sort` on a very long list, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
@@ -173,7 +173,7 @@ To choose from:
 - **Cranelift, not Go.** The spec was exported while Go was the target and still says so. It should be changed in PL Studio and exported again.
 - **Own scheduler**, preemptive, so one busy actor cannot stop the others.
 - **Whoever has nothing to do waits for news about connections**, instead of a thread that only does that and hands everything on. The system tells each change once (`EPOLLET`), so what is known about a connection is forgotten before somebody tries to read or write, and never after.
-- **What is begun gets done first.** News about connections waits until no actor is ready, at most 0.2 ms, so a server with 1,000 connections works on few at a time, whose memory is still in the cache.
+- **What is begun gets done first.** News about connections waits until no actor is ready, at most 0.2 ms, so an actor with 1,000 connections works on few at a time, whose memory is still in the cache.
 - **`on Shutdown` is only a message with a name that swarm knows**, like `Down`. No new keyword, nobody has to register, and a test can send it. The order is that of the numbers of actors, backwards, which is that of a supervisor.
 - **Too much memory is noticed by the heap, and the crash comes at the next step** (`look_soon` takes the fuel away). In the middle of the runtime an actor may hold a lock. So a single function of the library can go beyond the limit.
 - **An actor sets its own limits**, as with `process_flag` in Erlang. A route runs in the actor of its request, so it needs no settings of the server for that. `main` has none, as a program can be only that.
@@ -197,13 +197,13 @@ To choose from:
 - **A statement never leaves a transaction open.** `begin` by hand is a mistake, so a crash can always undo it.
 - **A struct is made by name, and a shape of a type also in order**, like a message. So a struct is easy to tell from a shape, and `Config("port")` stays short.
 - **Messages are said with words**: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. `!` and `!?` stay as short forms, and in a chain the address comes from `|>`: `counter |> cast Add(1) |> call Total()`. `on` is only a keyword after a message. One that carries nothing is only its name, also where it is declared: `on Total Int, do: count`.
-- **A server only says `on Total Int`**, and whoever sends the message picks `call` or `cast`. A reply to a cast is dropped, and a call without a reply waits until the message was handled.
+- **An actor only says `on Total Int`**, and whoever sends the message picks `call` or `cast`. A reply to a cast is dropped, and a call without a reply waits until the message was handled.
 - **`?` right after a message is about its reply**: `log !? Size()?` is `(log !? Size())?`, as with a step of `|>`. A message is never a Result, so nothing else could be meant.
 - **Rules of a program's own are a trait, and not an annotation with a function.** Annotations stay data that is written out. `validations` looks for an `impl Rules` of every type in a value, and all rules are asked each time. What a database knows is no rule: whoever saves finds out, and gives a `Problem` too.
 - **`json.read` only looks at types, and never at rules.** It is the low level, and `validations.json` stands on top of it. The same goes for `yaml.read`.
 - **A moment is an Int**, milliseconds since 1970, and `Date` is only for its parts. Everything is in UTC. All chance comes from the system, so there is no weak one to take by mistake.
 - **Traits are said, not guessed**: a type has one through an `impl`, in the file of the trait or of the type. Their functions are called by the name of the trait, so nobody has to guess where `area` comes from. There is no `module` keyword: a file is a module, which already gives the struct + module of Elixir.
-- **Protocols go by shape**, so a server does not name them. What leads to an actor stays `Address[X]`, for servers and protocols alike.
+- **Protocols go by shape**, so an actor does not name them. What leads to an actor stays `Address[X]`, for actors and protocols alike.
 - **Comments in `##` describe what follows**, as the spec says. Editors show those and no others.
 - **JSON and YAML give the same type, `Json`**, and have parsers of our own. What would lose something silently is a mistake: too big whole numbers, unknown tags, a key that is there twice in YAML.
 - **Tasks belong to who started them.** Unlike in Elixir a crash does not take that actor along: `tasks.await` gives a `Result`. The module is `tasks`, so a variable can be called `task`.
@@ -213,7 +213,7 @@ To choose from:
 - **A moment has no zone.** Only what shows or reads a date takes one, so nobody can compare two moments wrongly. Zones come from `/usr/share/zoneinfo`, as they change several times a year and a program would keep old ones.
 - **A body is `Here` or `Coming`**, and not always bytes, so nobody can take a large one that did not come yet for an empty one. The functions of `http` take both, and most routes only use `http.body_text`.
 - **A body is pulled, and not pushed.** The connection reads only when the route asks for the next piece, so whoever sends faster than it is used has to wait, by the means of TCP. `Pull` carries the number of the request, so nobody can read the body of the next one.
-- **An answer in pieces has an actor for the connection (`Stream`) and one for what makes it.** So a server like a chat can send to a `Stream` too, and a stray `Send` after the end reaches nobody. The connection goes on with a new `HttpConnection`. `cut` in `src/rt/actors.rs` ends the maker when the other side is gone.
+- **An answer in pieces has an actor for the connection (`Stream`) and one for what makes it.** So an actor like a chat can send to a `Stream` too, and a stray `Send` after the end reaches nobody. The connection goes on with a new `HttpConnection`. `cut` in `src/rt/actors.rs` ends the maker when the other side is gone.
 - **No port for looking in.** `swarm top` asks with SIGUSR1, and the answer is a file of mode 0700. It first looks for the thread `swarm-signals`, as that signal ends other programs. A port would be one more thing to protect.
 - **A `call` has its step at the one who asks, and a `cast` at the one who does it.** So waiting in the mailbox is in the time of a call, and there is one step for each message. Actors of the library, but `Database` and `OpenFile`, have none (`Spec::is_quiet`).
 - **Packages are read out of Git and never checked out.** `git cat-file` gives the files, so no hook, filter or link of a stranger does anything. Git does the net and the keys, and so there is no new dependency.
@@ -229,8 +229,8 @@ To choose from:
 - **One Rust program.** No JSON between the stages, and no second process.
 - **Constants cannot be declared twice** at the top level, though the PL Studio simulator allows it. Inside a function a name can get a new value anywhere, also in an inner block.
 - **C stands in a block with the name of its library, and nothing of it is `pub`.** So whoever looks for what can break a program only looks into files with an `extern`, and a project has to trust each package that does it. Functions with `...` are refused where we know them, as they are called in another way on some computers.
-- **A body that goes out is made like one of `http.stream`.** `Stream` is a protocol, with one server for responses and one for requests. The function can run twice, as a redirect may need the body again.
-- **A server takes all of its mailbox at once.** It needs the lock for that, and all who send want the same one. So up to 16 more can be on their way than `MAILBOX` says. A `call` finds room up to 1,024, as whoever calls waits anyway. Tried and given up: servers that stay at one thread (no difference), and threads that leave each other alone while many wait for a lock (good if actors only ask, but it halved those that also work).
+- **A body that goes out is made like one of `http.stream`.** `Stream` is a protocol, with one actor for responses and one for requests. The function can run twice, as a redirect may need the body again.
+- **An actor takes all of its mailbox at once.** It needs the lock for that, and all who send want the same one. So up to 16 more can be on their way than `MAILBOX` says. A `call` finds room up to 1,024, as whoever calls waits anyway. Tried and given up: actors that stay at one thread (no difference), and threads that leave each other alone while many wait for a lock (good if actors only ask, but it halved those that also work).
 - **The system looks up names, in a thread that can be left behind.** A resolver of our own would not know `nsswitch.conf`.
 - **Only who sleeps for long gives its stack back.** `Sweep` goes through all actors, a page of them each millisecond, and packs those that slept since it came by the last time. It comes less often while it finds nothing, down to every 32 seconds, and not at all while nothing happens. What was on the stack goes back to the same addresses, so pointers in there stay right. With `--features scatter` every pause does it.
 - **A package from a folder is no link in `packages/`.** Only what opens a file or shows its name knows about it, so editors go to the real one. `swarm.local.toml` never changes `swarm.lock`, so nobody commits what only works on one computer.
@@ -253,7 +253,7 @@ To choose from:
 - Casts to another node have a window of 256 for each actor, and its node gives room back as they are handled. So
   mailboxes stay small on both sides, and nobody asks for each message.
 - **Topics are a module and no syntax**, like `cluster`: few programs need them, and a type for the topic is all that the checker has to know. `watch` takes a function and no address, so each actor gets a message of the kind that it likes, and there is no message that all have to share.
-- **Whoever publishes never waits.** With the mailboxes of servers one page that hangs would hold back all others. So each listener has a row of its own, and loses the oldest when it is full: the newest says more about how things are.
+- **Whoever publishes never waits.** With the mailboxes of actors one page that hangs would hold back all others. So each listener has a row of its own, and loses the oldest when it is full: the newest says more about how things are.
 - **An address in a private network has no limit of its own unless the program says so.** It is often a proxy, and a limit would hit everybody behind it.
 - **Slow work has two pools of threads**: 512 for what mostly waits, and one for each core for hashes of passwords. The first is large, as readers and writers of pipes can wait for each other.
 - **The hash of map keys has a secret that is made anew at each start.** `judge_of` in `far.rs` uses `mix`, which stays the same everywhere, as nodes have to agree.
@@ -279,6 +279,6 @@ Memory for each actor, measured with 100,000 of them, page tables included:
 
 | | swarm | Erlang |
 | --- | --- | --- |
-| Server that waits for work, state of one Int | 0.7 KB | 3.0 KB (`gen_server`) |
-| Server after some messages, with a struct and a list | about 2 KB | not measured |
+| Actor that waits for work, state of one Int | 0.7 KB | 3.0 KB (`gen_server`) |
+| Actor after some messages, with a struct and a list | about 2 KB | not measured |
 | Function that waits in the middle | 5.5 KB, and 2.8 KB after a second or two | 2.8 KB |

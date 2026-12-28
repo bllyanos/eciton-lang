@@ -49,7 +49,7 @@ end
 
 ## A clock for each seat
 
-A server can send itself a delayed message, which makes a timer: `cast ... on self after`. So the hall sets an alarm for every
+An actor can send itself a delayed message, which makes a timer: `cast ... on self after`. So the hall sets an alarm for every
 seat that it holds. Ten minutes are a long time for an example, so here they are 50 milliseconds:
 
 ```swarm "An alarm for every seat"
@@ -60,7 +60,7 @@ seat that it holds. Ten minutes are a long time for an example, so here they are
 #| 
 HOLD = 50      # 600_000 on Friday
 
-server Hall do
+actor Hall do
   state seats: Map[String, Seat] = {}
 
   on Hold(seat: String, who: String) Result[String, String] do
@@ -113,7 +113,7 @@ nobody told her alarm. Two minutes later it rang, and the hall did what it alway
 #| 
 #| HOLD = 50
 #| 
-#| server Hall do
+#| actor Hall do
 #|   state seats: Map[String, Seat] = {}
 #| 
 #|   on Hold(seat: String, who: String) Result[String, String] do
@@ -160,7 +160,7 @@ type Seat =
 
 #| HOLD = 50
 #| 
-server Hall do
+actor Hall do
   state seats: Map[String, Seat] = {}
   state count: Int = 0
 
@@ -212,7 +212,7 @@ There is a bonus. The number is also a receipt: only who has it can give the sea
 - **Give each case its own variant**, with only what that case knows.
 - **A message to yourself is a letter to the future.** Write into it what it is about, so that you can tell when it is
   no longer true.
-- **Do not cancel timers, outdate them.** The server decides when the message arrives, and by then it knows more.
+- **Do not cancel timers, outdate them.** The actor decides when the message arrives, and by then it knows more.
 
 ## Try it yourself
 

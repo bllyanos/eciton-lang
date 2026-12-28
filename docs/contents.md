@@ -26,9 +26,9 @@
 
 ### [Error handling](guide/errors.md)
 
-### [Servers and message passing](guide/servers.md)
+### [Actors and message passing](guide/actors.md)
 
-- [Timers and timeouts](guide/server-time.md)
+- [Timers and timeouts](guide/timers.md)
 - [Deferred replies](guide/later-replies.md)
 - [Registries](guide/registries.md)
 
@@ -66,7 +66,7 @@
 
 ### [Thinking in actors](learn/thinking.md)
 
-- [Do you need a server?](learn/need-a-server.md)
+- [Do you need an actor?](learn/need-an-actor.md)
 - [Designing a chat](learn/designing-a-chat.md)
 - [A dashboard that never waits](learn/dashboard.md)
 

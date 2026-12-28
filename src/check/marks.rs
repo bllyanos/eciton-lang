@@ -97,7 +97,7 @@ impl Thing {
             Thing::Actor(a) => {
                 let lines = a.handlers.all().iter().filter(|h| !h.is_news || !a.module.is_library).map(|h| format!("\n  {}", Thing::Handler(*h).show())).collect::<String>();
                 if a.is_protocol() { return format!("protocol {}{lines}", a.name) }
-                format!("{} {}{}{lines}", if a.is_supervisor() { "supervisor" } else { "server" }, a.name, in_parens(a.params.all()))
+                format!("{} {}{}{lines}", if a.is_supervisor() { "supervisor" } else { "actor" }, a.name, in_parens(a.params.all()))
             }
             Thing::Handler(h) => format!("on {}{}", signature(&h.func), h.func.from().map_or(String::new(), |f| format!(" from {}", f.0))),
             Thing::Registry(r) => format!("registry {}: {}{}", r.name, r.holds.map_or("?", |a| a.name), if r.across { " across nodes" } else { "" }),

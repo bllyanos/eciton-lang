@@ -13,8 +13,8 @@
 
 | | Memory |
 | --- | --- |
-| an idle server, with an `Int` as its state | 0.7 KB |
-| a server after some messages, with a struct and a list | about 2 KB |
+| an idle actor, with an `Int` as its state | 0.7 KB |
+| an actor after some messages, with a struct and a list | about 2 KB |
 | a function that is suspended halfway | 5.5 KB, and 2.8 KB after a second or two |
 
 ## Scheduling
@@ -27,8 +27,8 @@
 - Actors that wait for a timer, a message or a connection use no CPU time.
 - Every thread has its own run queue. The receiver of a message is queued on the thread of the sender, and idle
   threads steal work from busy ones (work stealing).
-- One server is one actor, so it never uses more than one core. If it becomes a bottleneck, shard it into several
-  servers, or use a [table](../guide/tasks.md#tables).
+- An actor never uses more than one core. If it becomes a bottleneck, shard it into several
+  actors, or use a [table](../guide/tasks.md#tables).
 
 ## Limits
 

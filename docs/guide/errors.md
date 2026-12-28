@@ -231,4 +231,4 @@ Nothing in here crashes, because invalid input is an expected error.
 - If a program has to decide something because of an error, define an error type.
 
 That was the last chapter about things that other languages have as well. You can write useful programs now. But they are sequential, doing one thing after the other, and they
-forget everything when they end. Now for what swarm was made for: [servers](servers.md).
+forget everything when they end. Now for what swarm was made for: [actors](actors.md).

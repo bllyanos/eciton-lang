@@ -11,7 +11,7 @@ registry counters: Clicks
 
 EVERY = 2000
 
-pub server Clicks(store: Store) do
+pub actor Clicks(store: Store) do
   state waiting: Map[String, Int] = {}
   state is_planned: Bool = false
 

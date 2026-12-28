@@ -6,7 +6,7 @@ use crate::syntax::{Number, PatternKind};
 /// What the checker knows while it is inside of one function.
 pub struct Body {
     pub f: Ref<Func>,
-    pub actor: Option<Ref<Actor>>, // the server whose handler this is
+    pub actor: Option<Ref<Actor>>, // the actor whose handler this is
     pub around: Option<Ref<Actor>>, // the supervisor
     pub scopes: Vec<HashMap<Str, Ref<Var>>>,
     hiding: Vec<Ref<Var>>, // names that mean something else outside of their block
@@ -32,7 +32,7 @@ impl Body {
 /// How an editor finds these mistakes again.
 pub const UNUSED: &str = "is never used";
 
-/// A name that belongs to the server or supervisor around.
+/// A name that belongs to the actor or supervisor around.
 pub enum OfActor {
     Param(Ref<Var>),
     State(Ref<State>),

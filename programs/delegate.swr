@@ -1,13 +1,13 @@
-# A server that lets other processes work out its replies, and messages with open types.
+# An actor that lets other processes work out its replies, and messages with open types.
 import io
 import lists
 import options
 import time
 
-server Reports do
+actor Reports do
   state started: Int = 0
 
-  # Takes long, so another process does it, while this server takes the next message.
+  # Takes long, so another process does it, while this actor takes the next message.
   on Report(id: Int) String, do: delegate build(id, started) with (started: started + 1)
 
   on Started() Int, do: started
@@ -17,7 +17,7 @@ server Reports do
 
   on Broken() Int, do: delegate panic("no paper")
 
-  # It can even ask the server that it works for.
+  # It can even ask the actor that it works for.
   on Twice() Int, do: delegate (call Started on self) * 2
 
   on Log(text: String), do: delegate io.print("log:", text)
@@ -33,7 +33,7 @@ protocol Shelf do
   on First[X](of: List[X], other: X) X
 end
 
-server Library do
+actor Library do
   state asked: Int = 0
 
   on First[A](of: List[A], other: A) A, do: reply options.unwrap_or(lists.get(of, 0), other) with (asked: asked + 1)
@@ -49,7 +49,7 @@ fn ask(shelf: Address[Shelf]) (Float, String) do
   (call First([], 1.5) on shelf, call First(["map"], "none") on shelf)
 end
 
-server Asker(to: Address[Reports]) do
+actor Asker(to: Address[Reports]) do
   on Get(id: Int), do: io.print(call Report(id) on to)
 end
 

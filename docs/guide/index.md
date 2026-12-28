@@ -6,7 +6,7 @@ ends with a web server that sells tickets, survives its own crashes, and runs on
 Here is a whole swarm program. Do not worry about the details yet, only look at the structure:
 
 ```swarm
-server Counter do
+actor Counter do
   state count: Int = 0
 
   on Add(n: Int), do: next with (count: count + n)
@@ -21,14 +21,14 @@ fn main() do
 end
 ```
 
-There is a *server* that holds a number as its state, and a `main` that sends it messages. Nearly everything you will build is made like this:
-small servers that own something, and talk to each other. If one of them crashes, the others go on.
+There is an *actor* that holds a number as its state, and a `main` that sends it messages. Nearly everything you will build is made like this:
+small actors that own something, and talk to each other. If one of them crashes, the others go on.
 
 ## What swarm is about
 
 Four ideas come back in every chapter:
 
-- **Values are immutable.** Once made, a value never changes. Only a server has mutable state, and that is updated at the end of a
+- **Values are immutable.** Once made, a value never changes. Only an actor has mutable state, and that is updated at the end of a
   message. So when you read a function, you never have to ask who else is changing its data.
 - **Nothing is missing by surprise.** There is no `null`. What can be absent is an `Option`, what can fail is a `Result`, and the
   compiler does not let you forget either.
@@ -41,7 +41,7 @@ compile time.
 ## Who this book is for
 
 You should have written programs before, in any language. We do not explain what a function is, but we do explain everything that
-is different here. If you know Elixir, the servers will look familiar and the types will be new. If you know Rust or TypeScript, it
+is different here. If you know Elixir, the actors will look familiar and the types will be new. If you know Rust or TypeScript, it
 is the other way round.
 
 ## How to use it
@@ -53,10 +53,10 @@ chapter 2, and a [ticket shop](../learn/index.md) in chapter 10.
 - **Chapter 1** installs swarm and runs a first program.
 - **Chapter 2** jumps right in. If you would rather learn each part before you use it, skip it and come back.
 - **Chapters 3 to 5** are about values, functions, types and errors. That is the part that other languages have too.
-- **Chapters 6 to 9** are the heart of the book: servers, message passing, crashes and supervisors.
+- **Chapters 6 to 9** are the heart of the book: actors, message passing, crashes and supervisors.
 - **Chapter 10** uses all of it for one real program.
 - **Chapters 11 to 14** cover what programs need around that: tests, packages, files, databases, the web.
-- **Chapter 15** asks which servers there should be at all.
+- **Chapter 15** asks which actors there should be at all.
 - **Chapters 16 and 17** deploy it, and call C libraries.
 
 Mistakes are a part of learning a language, so this book makes many of them on purpose. When a program does not compile, we

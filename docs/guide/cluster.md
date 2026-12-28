@@ -13,7 +13,7 @@ once: a chat room with guests on all machines, a game, a document that several p
 ```swarm
 registry rooms: Room across nodes
 
-server Room(name: String) do
+actor Room(name: String) do
   state said: List[String] = []
   on Say(text: String), do: next with (said: said + [text])
   on Said List[String], do: said
@@ -58,7 +58,7 @@ A registry `across nodes` is the same on every node: `rooms("lobby")` refers to 
   their address.
 
 A message to another node is serialized, so it has to mean something there. Functions, callers, tables and pointers
-from C cannot be in a message of a server that is `across nodes`, and the compiler says so. Addresses can.
+from C cannot be in a message of an actor that is `across nodes`, and the compiler says so. Addresses can.
 
 ## Node failure
 
@@ -75,10 +75,10 @@ data in a database. The actors that need the lost one start it again:
 #| protocol Member do
 #|   on Hear(text: String)
 #| end
-#| server Room(name: String) do
+#| actor Room(name: String) do
 #|   on Join(who: Address[Member]), do: cast Hear("welcome") on who
 #| end
-server Guest(name: String) do
+actor Guest(name: String) do
   on Start, do: cast Enter on self
 
   on Enter do
@@ -108,7 +108,7 @@ end
 ## Listing nodes
 
 ```swarm
-server Watcher do
+actor Watcher do
   on Start, do: cluster.watch(self)
   on NodeUp(node: cluster.Node), do: log.info("node joined", {"node": node.name})
   on NodeDown(node: cluster.Node), do: log.warn("node left", {"node": node.name})
@@ -123,7 +123,7 @@ end
 ```
 
 - `cluster.nodes()` lists all nodes, this one first, and `cluster.node()` is this one.
-- To run something on a certain node, start a server on each, `spawn Worker() as workers(cluster.node().name)`, and send
+- To run something on a certain node, start an actor on each, `spawn Worker() as workers(cluster.node().name)`, and send
   it a message.
 
 ## Monitoring
@@ -189,7 +189,7 @@ the log says which node wrote it, as in `[main@web-1]`.
 
 Nodes can run different versions of a program for a while, so they can be replaced one after the other. When two
 connect, they compare the signatures of their messages: names, parameters, replies, and the types inside of them. The
-code of a handler and the state of a server do not matter.
+code of a handler and the state of an actor do not matter.
 
 - A message that is not the same on both cannot go there. The log says so at once, for the registries `across nodes`:
   `a message differs between nodes message=Room.Say node=web-2 here=Say(String) there=Say(String, Int)`.
@@ -197,7 +197,7 @@ code of a handler and the state of a server do not matter.
 - So to stay backward compatible, give a changed message a new name, and keep the old one until all nodes know the new one.
 - `strict: true` in the settings rejects a node with other messages.
 
-Registries and servers are identified by their module and name, so both programs need the same modules for what they share.
+Registries and actors are identified by their module and name, so both programs need the same modules for what they share.
 
 ## Distributed topics
 

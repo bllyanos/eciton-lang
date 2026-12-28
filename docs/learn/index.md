@@ -20,9 +20,9 @@ We do not start with the right solution. Each part begins with one that looks fi
 
 | Part | What goes wrong first | What helps |
 | --- | --- | --- |
-| [Two people, one seat](one-seat.md) | a race condition: a seat is sold twice | a server, and one atomic message instead of two |
+| [Two people, one seat](one-seat.md) | a race condition: a seat is sold twice | an actor, and one atomic message instead of two |
 | [Ten minutes to pay](ten-minutes.md) | a stale timer takes the seat from somebody else | variants, timers, unique numbers |
-| [The bank is slow](slow-bank.md) | one buyer blocks the whole hall | moving blocking work out of the server, `monitor` |
+| [The bank is slow](slow-bank.md) | one buyer blocks the whole hall | moving blocking work out of the actor, `monitor` |
 | [The night it crashed](the-crash.md) | a restart loses the state, and sold seats are free again | a supervisor, and persistence in SQLite |
 | [Opening the doors](opening.md) | nobody can reach it | routing with pattern matching, tests without a network |
 | [Everybody watches](watching.md) | people see stale data, and click on seats that are long gone | publish/subscribe with topics, and WebSockets |

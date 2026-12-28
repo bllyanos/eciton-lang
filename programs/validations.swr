@@ -50,7 +50,7 @@ struct Small do
   n: Int
 end
 
-server Settings(all: Map[String, Int]) do
+actor Settings(all: Map[String, Int]) do
   state asked: Int = 0
 
   on Get(key: String) Option[Int], do: reply maps.get(all, key) with (asked: asked + 1)

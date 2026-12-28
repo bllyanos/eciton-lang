@@ -86,7 +86,7 @@ pub fn foreign_hint(word: &str) -> Option<&'static str> {
         "throw" | "raise" => "errors are values: return `Err(...)`",
         "async" => "use actors",
         "await" => "use actors: `actor !? Message()` waits for an answer",
-        "actor" => "write `server`",
+        "server" => "write `actor`",
         "class" => "write `struct`",
         "enum" => "write `type`",
         "trait" | "interface" | "implements" | "extends" => "a type holds only data",

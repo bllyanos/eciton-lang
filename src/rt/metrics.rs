@@ -177,7 +177,7 @@ fn everything() -> Vec<Series> {
     add("swarm.actors", "{actor}", "Actors that are there now", of(&|k| Value::Gauge(k.alive as f64)));
     add("swarm.actor.starts", "{start}", "Actors that started, also again after a crash", of(&|k| Value::Count(k.started as f64)));
     add("swarm.actor.crashes", "{crash}", "Actors that crashed", of(&|k| Value::Count(k.crashed as f64)));
-    add("swarm.actor.messages", "{message}", "Messages that servers have done", of(&|k| Value::Count(k.handled as f64)));
+    add("swarm.actor.messages", "{message}", "Messages that actors have done", of(&|k| Value::Count(k.handled as f64)));
     add("swarm.actor.busy", "s", "How long actors ran", of(&|k| Value::Count(k.busy as f64 / 1e9)));
     add("swarm.actor.memory", "By", "Memory of the actors for their own values", of(&|k| Value::Gauge(k.memory as f64)));
     add("swarm.actor.memory.largest", "By", "Memory of the one that has the most", of(&|k| Value::Gauge(k.largest as f64)));

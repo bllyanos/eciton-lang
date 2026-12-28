@@ -1,4 +1,4 @@
-# `from caller`: a server keeps who waits, and replies later.
+# `from caller`: an actor keeps who waits, and replies later.
 
 import actors
 import io
@@ -12,7 +12,7 @@ struct Item do
 end
 
 # Lends its items to one at a time each. Whoever comes when there are none waits in a row.
-server Pool(items: List[Item]) do
+actor Pool(items: List[Item]) do
   state free: List[Item] = items
   state waiting: List[Caller[Item]] = []
   state gone: Int = 0
@@ -40,7 +40,7 @@ fn hand_over(_, []), do: None
 fn hand_over(item, [first | rest]), do: if actors.reply(first, item) do Some(rest) else hand_over(item, rest) end
 
 # Several versions, and messages without a value to reply with.
-server Gate do
+actor Gate do
   state open: Bool = false
   state waiting: List[Caller[Void]] = []
 
@@ -79,7 +79,7 @@ fn later(caller: Caller[Float], n: Int) do
   io.print("first", first, "second", second)
 end
 
-server Careless do
+actor Careless do
   state kept: List[Caller[Int]] = []
 
   on Lose Int from caller do

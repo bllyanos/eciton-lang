@@ -10,7 +10,7 @@ fn apply(balance, Deposit(amount:)), do: balance + amount
 fn apply(balance, Withdraw(amount:)) when amount <= balance, do: balance - amount
 fn apply(balance, _), do: balance
 
-server Account() do
+actor Account() do
   state balance: Int = 0
 
   on Record(event: Event) do

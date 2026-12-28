@@ -103,9 +103,9 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Address", "type Address[A]", "A typed reference to an actor, to which messages are sent."),
 ];
 
-/// What swarm itself tells a server: the name, how the handler is written, and when it comes.
+/// What swarm itself tells an actor: the name, how the handler is written, and when it comes.
 pub const NEWS: &[(&str, &str, &str)] = &[
-    ("Start", "Start", "Runs once when the server starts, before its first message, and again after every restart. Nobody can send it."),
+    ("Start", "Start", "Runs once when the actor starts, before its first message, and again after every restart. Nobody can send it."),
     ("Down", "Down(who, reason)", "A monitored actor has terminated."),
     ("Shutdown", "Shutdown", "The program was asked to shut down. It waits for this handler, up to a time limit."),
 ];

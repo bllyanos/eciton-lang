@@ -51,7 +51,7 @@ struct Receipt do
   number: Int
 end
 
-server Hall(names: List[String]) do
+actor Hall(names: List[String]) do
   state seats: Map[String, Seat] = maps.from(lists.map(names, name -> (name, Free)))
   state count: Int = 0
 
@@ -191,7 +191,7 @@ end
 And the most important test of this shop is the race condition of the first part, once more. Fifty people, one seat:
 
 ```swarm
-#| server Hall do
+#| actor Hall do
 #|   state taken: Bool = false
 #|   on Hold(who: String) Result[String, String] do
 #|     if taken do return Err("taken") end

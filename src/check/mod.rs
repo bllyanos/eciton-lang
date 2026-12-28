@@ -647,7 +647,7 @@ impl<'a> Checker<'a> {
         for h in &s.handlers {
             let is_down = h.f.name == "Down";
             let is_start = h.f.name == "Start";
-            // The servers of the library keep to themselves how they work inside.
+            // The actors of the library keep to themselves how they work inside.
             let is_news = is_down || is_start || self.m.is_library && ["Ready", "Look", "Begin", "Finish", "Leave", "Drain", "Shutdown"].contains(&h.f.name);
             let func = if is_down {
                 if h.f.ret.is_some() || h.f.params.len() != 2 || h.f.params.iter().any(|p| p.ann.is_some()) {
@@ -667,14 +667,14 @@ impl<'a> Checker<'a> {
                     self.report(h.f.loc, "`on Shutdown` takes nothing, as swarm sends it when the program is asked to end");
                 }
                 if is_start && (!h.f.params.is_empty() || h.f.ret.is_some()) {
-                    self.report(h.f.loc, "`on Start` takes nothing and replies nothing, as nobody sends it: it runs once when the server starts. Give it another name if it is a message");
+                    self.report(h.f.loc, "`on Start` takes nothing and replies nothing, as nobody sends it: it runs once when the actor starts. Give it another name if it is a message");
                     continue;
                 }
                 self.signature(&h.f)
             };
             if let Some((name, loc)) = h.f.from {
                 if is_news || h.f.name == "Shutdown" { self.report(loc, format!("nobody waits for a reply to {}", h.f.name)); }
-                if !h.f.type_params.is_empty() { self.report(loc, format!("{} leaves types open, so its server cannot keep who waits: a state has one type", h.f.name)); }
+                if !h.f.type_params.is_empty() { self.report(loc, format!("{} leaves types open, so its actor cannot keep who waits: a state has one type", h.f.name)); }
                 if func.params.iter().any(|p| p.name == name) { self.report(loc, format!("`{name}` is a value of the message already")); }
             }
             if handlers.iter().any(|o| o.func.is_same_message(&func)) {
@@ -696,7 +696,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             if h.f.name == "Start" {
-                self.report(h.f.loc, "Start runs by itself when a server starts, and nobody sends it. So no protocol lists it");
+                self.report(h.f.loc, "Start runs by itself when an actor starts, and nobody sends it. So no protocol lists it");
                 continue;
             }
             if messages.iter().any(|o| o.func.name == h.f.name && o.func.params.len() == h.f.params.len()) {
@@ -977,7 +977,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    // ---- servers and supervisors
+    // ---- actors and supervisors
 
     fn server(&mut self, a: Ref<Actor>, s: &'static syntax::Server) {
         for (v, state) in s.state.iter().zip(a.state.all()) {

@@ -52,7 +52,7 @@ pub fn outline(p: &Program) -> Vec<String> {
             Kind::Annotation(a) => format!("annotation {}", signature(a.name, &a.params, &None)),
             Kind::Registry(name, ann, across) => format!("registry {}{}", typed(name, ann), if *across { " across nodes" } else { "" }),
             Kind::Server(s) => {
-                add(n.loc, format!("server {}", signature(s.name, &s.params, &None)));
+                add(n.loc, format!("actor {}", signature(s.name, &s.params, &None)));
                 for v in &s.state { add(v.loc, format!("  state {}", typed(v.name, &v.ann))) }
                 for h in &s.handlers { add(h.f.loc, format!("  on {}", whole(&h.f))) }
                 continue;

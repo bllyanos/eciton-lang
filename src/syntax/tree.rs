@@ -235,7 +235,7 @@ pub struct Handler {
     pub f: Fn,
 }
 
-/// Messages that a server has to accept, whatever else it does.
+/// Messages that an actor has to accept, whatever else it does.
 pub struct Protocol {
     pub name: Str,
     pub is_pub: bool,

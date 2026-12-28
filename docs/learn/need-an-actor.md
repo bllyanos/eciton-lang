@@ -1,17 +1,17 @@
-# Do you need a server?
+# Do you need an actor?
 
-Whoever has a new hammer sees nails. After a week with actors, everything looks like a server: the settings, the prices, the
+Whoever has a new hammer sees nails. After a week with actors, everything looks like an actor: the settings, the prices, the
 function that adds VAT.
 
 All programs on this page compile, and give the right result. They still are not a good idea, and each one shows another
 reason. None of them is always wrong, so it also says when it would be right.
 
-## A server that only calculates
+## An actor that only calculates
 
 ### What it looks like
 
 ```swarm
-server Prices do
+actor Prices do
   on WithTax(cents: Int) Int, do: cents * 119 / 100
 end
 
@@ -41,16 +41,16 @@ end
 A pure function, one whose result only depends on its arguments, runs in the actor that calls it, and many can run in parallel.
 If it should run in the background, give it to a [task](../guide/tasks.md).
 
-**When a server is right:** as soon as there is state to keep, or if the number of concurrent calls has to be limited.
+**When an actor is right:** as soon as there is state to keep, or if the number of concurrent calls has to be limited.
 
-## A server that everybody asks
+## An actor that everybody asks
 
 ### What it looks like
 
 The settings of the shop are loaded once. After that, every request reads them:
 
 ```swarm
-server Settings do
+actor Settings do
   state all: Map[String, String] = {"currency": "EUR", "hall": "Blue Room"}
 
   on Get(name: String) Option[String], do: maps.get(all, name)
@@ -68,17 +68,17 @@ end
 ### What is wrong with it
 
 It has a state, and one that changes. But it changes twice a year, and is read 10,000 times in a second. All those readers wait
-in one mailbox, for the case that somebody might write. The server is a bottleneck.
+in one mailbox, for the case that somebody might write. The actor is a bottleneck.
 
 ### Better
 
 If it never changes at runtime, it is a value. Read it in `main`, and pass it on. If it does change, a
 [table](../guide/tasks.md#tables) allows concurrent reads.
 
-**When a server is right:** if the reader acts on what it read, so that reading and writing have to be atomic. Think of the
+**When an actor is right:** if the reader acts on what it read, so that reading and writing have to be atomic. Think of the
 [seat](one-seat.md) that was free a moment ago.
 
-## Two servers that ask each other
+## Two actors that ask each other
 
 ### What it looks like
 
@@ -88,12 +88,12 @@ The kitchen asks the storeroom for eggs. The storeroom has none left, and wants 
 registry kitchens: Kitchen
 registry stores: Store
 
-server Kitchen do
+actor Kitchen do
   on Cook String, do: "omelette with #{call Eggs on stores("main") within 200} eggs"
   on Plan Int, do: 12
 end
 
-server Store do
+actor Store do
   on Eggs Int, do: call Plan on kitchens("main") within 100
 end
 
@@ -115,15 +115,15 @@ some days.
 
 ### Better
 
-Draw an arrow for each `call`, from the caller to the server. **The arrows must only go down**, so that the graph has no cycle.
-A server further down never calls up, but gets what it needs as an argument:
+Draw an arrow for each `call`, from the caller to the actor. **The arrows must only go down**, so that the graph has no cycle.
+An actor further down never calls up, but gets what it needs as an argument:
 
 ```swarm
-server Store do
+actor Store do
   on Eggs(planned: Int) Int, do: planned
 end
 
-server Kitchen(store: Address[Store]) do
+actor Kitchen(store: Address[Store]) do
   on Cook String, do: "omelette with #{call Eggs(12) on store} eggs"
 end
 
@@ -135,7 +135,7 @@ end
 
 If something has to go up, `cast` it. A `cast` is asynchronous, nobody waits for it, so it cannot close a cycle.
 
-## A server that gets everything
+## An actor that gets everything
 
 ### What it looks like
 
@@ -147,7 +147,7 @@ struct Order do
   items: List[String]
 end
 
-server Log do
+actor Log do
   state lines: List[String] = []
 
   on Ordered(order: Order), do: next with (lines: lines + [order.who])
@@ -174,12 +174,12 @@ coupled to the structure of an order.
 **When it is right to send all of it:** if the receiver really uses it, or if it is small. Do not count bytes for an address and
 three numbers.
 
-## A server that nobody looks after
+## An actor that nobody looks after
 
 ### What it looks like
 
 ```swarm
-server Newsletter do
+actor Newsletter do
   state sent: Int = 0
 
   on Send(to: String) do
@@ -215,7 +215,7 @@ care.
 
 ## A short test
 
-Before you write `server`, try to finish this sentence:
+Before you write `actor`, try to finish this sentence:
 
 > *This one looks after* ____ *, and while it is busy,* ____ *has to wait.*
 

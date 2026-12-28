@@ -2,7 +2,7 @@ import io
 
 registry pairs: Pair
 
-server Pair(other: String) do
+actor Pair(other: String) do
   state n: Int = 0
 
   on Ask() Int, do: call Ask on pairs(other)

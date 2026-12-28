@@ -112,19 +112,20 @@ Files end in `.swr`. Generated with PL Studio.
 | Error handling | Result\<T, E\> + ? | Errors are values, propagated with ?. |
 | Unused results | Compile error | Assign it to \_ to ignore it on purpose. Zig, close to Rust. |
 | Concurrency model | Actors | Isolated state, communicating only through messages. |
-| Form of an actor | A server | State plus message handlers; the receive loop is built in. This is GenServer as syntax. |
-| Message handlers | One kind: on | The server only declares a handler, and the sender decides whether to wait for the reply. Akka. |
+| Form of an actor | An actor | State plus message handlers; the receive loop is built in. This is GenServer as syntax. |
+| Keyword | actor Counter | The word of the actor model. Akka, Pony, Swift. |
+| Message handlers | One kind: on | The actor only declares a handler, and the sender decides whether to wait for the reply. Akka. |
 | State updates | Together with the reply | reply left with (count: left). One place ends the handler, and all changes are applied at once. Akka, gen\_server in Erlang. |
-| Delegated replies | delegate work(n) | A separate process computes the reply and sends it to the caller, while the server handles the next message. If it crashes, the server does not. GenServer.reply from a Task, in one keyword. |
-| Deferred replies | on Take Item from caller | The handler names the caller, the server keeps it in its state, and \`actors.reply(caller, item)\` replies later. It returns whether the caller was still waiting. The \`from\` of handle\_call and GenServer.reply, with types. |
+| Delegated replies | delegate work(n) | A separate process computes the reply and sends it to the caller, while the actor handles the next message. If it crashes, the actor does not. GenServer.reply from a Task, in one keyword. |
+| Deferred replies | on Take Item from caller | The handler names the caller, the actor keeps it in its state, and \`actors.reply(caller, item)\` replies later. It returns whether the caller was still waiting. The \`from\` of handle\_call and GenServer.reply, with types. |
 | Initialization | on Start | A handler that runs once before the first message, and again after every restart. It can schedule messages to itself, load what takes a while and set the state. Nobody can send \`Start\`. The \`handle\_continue\` of GenServer. |
 | Actor addresses | Name in a registry | Registries are global, and each is its own namespace. Names are plain strings, so programs can build them. Elixir Registry. |
 | Address syntax | users("user:1") | The registry maps a name to an address, so it always shows which actor is meant. |
 | Name conflicts | unless taken | \`spawn Room(name) as rooms(name) unless taken\` starts an actor if the name is free, and returns the registered address either way. The \`whereis\_or\_start\` that many write by hand in Erlang. |
 | Distributed registries | across nodes | \`registry rooms: Room across nodes\` has the same names on all nodes of a cluster, and messages are routed to the node of the actor. The \`global\` of Erlang, and Horde in Elixir. Here a program that joins runs as three nodes. |
 | Message typing | Statically checked | Every message, address and registry has a type, and receive has to be exhaustive. Gleam, Akka Typed. |
-| Protocols | protocol | A protocol lists messages. Every server that accepts them conforms, without declaring it. TypeScript interfaces, for messages. |
-| Generic messages | on Query\[A\](text: String) List\[A\] | The sender determines the type arguments, as with a generic function. The same server replies with users here and with orders there. |
+| Protocols | protocol | A protocol lists messages. Every actor that accepts them conforms, without declaring it. TypeScript interfaces, for messages. |
+| Generic messages | on Query\[A\](text: String) List\[A\] | The sender determines the type arguments, as with a generic function. The same actor replies with users here and with orders there. |
 | Downcasting an address | actors.as(who, Guest) | Returns the address with its type, if it is one of those. Also for an actor that has ended. |
 | Message syntax | Operators | ! sends without waiting, !? waits for the reply. Erlang, Scala. |
 | Keywords for messages | call Total() on counter | Reads like a sentence. The operators stay as shorthand. |
@@ -212,17 +213,17 @@ end
 ```
 
 A caller that waits for a reply of type `R`, for deferred replies. `on Take() R from caller do` binds it, and
-the server stores it to reply later. Any actor that has it can reply, and only the first reply counts. When
+the actor stores it to reply later. Any actor that has it can reply, and only the first reply counts. When
 nobody holds a reference to it any more, the caller is told that no reply will come.
 
 | Function | What it does |
 | --- | --- |
 | `fn cast[M](to: Address, message: M) Address`<br>`fn cast[M](to: Address, message: M, delay: Int) Address` | Sends a message without waiting, and returns the address, for use in a pipeline. `to ! Message()` is the short form. With `delay`, the message is sent after that many milliseconds. |
 | `fn call[M, R](to: Address, message: M) R`<br>`fn call[M, R](to: Address, message: M, limit: Int) R` | Sends a message and waits for the reply. `to !? Message()` is the short form. `limit` is the timeout in milliseconds, by default 5 seconds. |
-| `fn alive(actor: Address) Bool` | Returns `true` if the actor is still running. |
-| `fn as(address: Address, kind: Address) Option[Address]` | Returns the same address, typed as `kind`, if it belongs to this kind of server, or to one that implements this protocol. This also works for an actor that has ended, so `Down` can use it: `actors.as(who, Guest)`. |
+| `fn alive(address: Address) Bool` | Returns `true` if the actor is still running. |
+| `fn as(address: Address, kind: Address) Option[Address]` | Returns the same address, typed as `kind`, if it belongs to this kind of actor, or to one that implements this protocol. This also works for an actor that has ended, so `Down` can use it: `actors.as(who, Guest)`. |
 | `fn limit_memory(bytes: Int)` | Sets the memory limit of the current actor, in bytes. Above it the actor crashes, and the others keep running. The default is a quarter of the memory limit of the program. Only `main` has no limit. |
-| `fn limit_time(milliseconds: Int)` | Sets a time limit for the current actor, in milliseconds from now. After that it crashes. In a server the limit applies to the current message, and not to the next one. A request to an `HttpServer` starts with 60 seconds, and its route can set another limit. |
+| `fn limit_time(milliseconds: Int)` | Sets a time limit for the current actor, in milliseconds from now. After that it crashes. In an actor the limit applies to the current message, and not to the next one. A request to an `HttpServer` starts with 60 seconds, and its route can set another limit. |
 | `fn registered(names: fn(String) Address) List[Address]` | Returns the addresses in a registry. |
 | `fn reply[R](to: Caller[R], value: R) Bool`<br>`fn reply(to: Caller[Void]) Bool` | Sends a deferred reply. Returns `true` if the caller was still waiting: not after another reply, not after its timeout, not when it has ended, and not after a `cast`. For a message without a return type, leave out `value`. |
 | `fn address[R](caller: Caller[R]) Address` | Returns the address of the waiting caller, to `monitor` it. |
@@ -449,7 +450,7 @@ pub protocol Watcher do
 end
 ```
 
-A server that is notified when nodes join and leave. `cluster.watch(self)` subscribes it.
+An actor that is notified when nodes join and leave. `cluster.watch(self)` subscribes it.
 
 ```swr
 pub struct Report do
@@ -516,7 +517,7 @@ pub struct Kind do
 end
 ```
 
-All actors of a node that run the same server, or are tasks, in a `Report`.
+All actors of a node that run the same actor, or are tasks, in a `Report`.
 - `handled`: The number of processed messages.
 - `busy`: How long they ran.
 - `waiting`: Messages in the mailboxes: of all these actors, and of the one with the most.
@@ -545,7 +546,7 @@ The connection between a node and another one, in a `Report`.
 | `fn nodes() List[Node]` | Returns all connected nodes, with this one as the first. |
 | `fn node_of(address: Address) Option[Node]` | Returns the node on which an actor runs, or `None` if that node is gone, or without a cluster. |
 | `fn wait_for(count: Int, limit: Int) Result[Void, String]` | Waits until the cluster has `count` nodes, including this one. `limit` is the timeout in milliseconds. For programs that should not start alone. |
-| `fn watch(watcher: Address[Watcher])` | Subscribes a server to `NodeUp` and `NodeDown`. It gets `NodeUp` at once for each node that is connected already, but not for its own. |
+| `fn watch(watcher: Address[Watcher])` | Subscribes an actor to `NodeUp` and `NodeDown`. It gets `NodeUp` at once for each node that is connected already, but not for its own. |
 | `fn watch_reports(tell: fn(Report)) Address[topics.Watch]` | Calls `tell` once a second with the report of each node, including this one, until the calling actor ends or the returned address gets a `Close`. Nodes that nobody watches like this do no work for it. An `observer` sends no reports about itself. `cluster.watch_reports(report -> board \|> cast Arrived(report))` |
 
 ### crypto
@@ -612,7 +613,7 @@ The mode in which a file is opened.
 - `Changing`: Keeps the contents, and reads and writes at one position.
 
 ```swr
-pub server OpenFile(handle: Handle, owner: Address)
+pub actor OpenFile(handle: Handle, owner: Address)
   on ReadLine Result[Option[String], String]
   on Read(most: Int) Result[Option[Bytes], String]
   on Write(data: Bytes) Result[Void, String]
@@ -745,7 +746,7 @@ pub protocol Receiver do
 end
 ```
 
-The program has a server for each WebSocket, which implements this protocol to receive messages. Every text
+The program has an actor for each WebSocket, which implements this protocol to receive messages. Every text
 message arrives as a whole.
 
 ```swr
@@ -798,7 +799,7 @@ every form could, and `content-type`. It can read the usual response headers, an
 Cookies are only sent `with_cookies`. A browser caches these permissions for `lifetime` milliseconds.
 
 ```swr
-pub server Limiter(most: Int, each: Int)
+pub actor Limiter(most: Int, each: Int)
   on Take(key: String) Result[Void, Int]
 ```
 
@@ -839,7 +840,7 @@ the private key. When the files are replaced, new connections use the new ones, 
 no restart is needed.
 
 ```swr
-pub server HttpServer(port: Int, route: fn(Request) Response)
+pub actor HttpServer(port: Int, route: fn(Request) Response)
   on Port Int
   on Close
 ```
@@ -855,7 +856,7 @@ that it has begun, and closes WebSockets.
 - `Close`: Stops accepting connections. Open ones continue.
 
 ```swr
-pub server HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate)
+pub actor HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate)
   on Port Int
   on Close
 ```
@@ -878,14 +879,14 @@ A streaming body while it is produced, see `http.stream`, `http.events` and `htt
 - `Close`: Ends the body, after all messages that were sent before.
 
 ```swr
-pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver])
+pub actor WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver])
   on Send(text: String)
   on Close
   on Peer String
 ```
 
 A WebSocket connection, on which both sides can send messages at any time. It ends when the
-other side closes it, or when the server of the program ends. That server ends along with
+other side closes it, or when the actor of the program ends. That actor ends along with
 it, unless it handles `on Down(who, reason)`: then it is notified, and has to `stop`
 by itself. The reason is "normal" if there was no error.
 - `Send`: Sends a text message. If the other side reads more slowly, the sender has to wait (backpressure).
@@ -924,7 +925,7 @@ by itself. The reason is "normal" if there was no error.
 | `fn without_cookie(response: Response, name: String) Response` | Returns the response with an instruction to delete a cookie. |
 | `fn stream(kind: String, make: fn(Address[Stream])) Response` | Returns a response with a streaming body, which is produced piece by piece, so it can be larger than the memory, and its first part is sent before the last one is known. `make` runs in its own actor, without a time limit, and the body ends when it returns. Resources that it opened, like a file, are closed then. If the client disconnects, `make` is stopped, and its `defer` still runs. If it crashes, the connection is aborted, so the client never takes a partial body for a complete one. |
 | `fn stream(kind: String, size: Int, make: fn(Address[Stream])) Response` | The same for a body of known size, in bytes, so the client can show the progress. If `make` sends more or less than that, the connection is aborted. |
-| `fn events(make: fn(Address[Stream])) Response` | Returns a response that pushes events to a browser (server-sent events). The browser receives them with `new EventSource("/news")`, which reconnects if the connection breaks. Every event is created with `http.event`. If other actors send the events, `make` passes them the stream, and waits: A server with a list of streams can `monitor` them, to be notified when a browser disconnects. |
+| `fn events(make: fn(Address[Stream])) Response` | Returns a response that pushes events to a browser (server-sent events). The browser receives them with `new EventSource("/news")`, which reconnects if the connection breaks. Every event is created with `http.event`. If other actors send the events, `make` passes them the stream, and waits: An actor with a list of streams can `monitor` them, to be notified when a browser disconnects. |
 | `fn event(data: String) Bytes` | Returns an event with data, for a `Stream` of `http.events`: `cast Send(http.event("hello")) on out`. |
 | `fn event(data: String, name: String) Bytes` | The same with an event name, for `addEventListener(name, ...)` in the browser. |
 | `fn event(data: String, name: String, id: String) Bytes` | The same with an `id`. A browser that reconnects sends the last one it received in the header `last-event-id`. For an event without a name, pass `""`. |
@@ -936,8 +937,8 @@ by itself. The reason is "normal" if there was no error.
 | `fn behind_proxy(route: fn(Request) Response) fn(Request) Response` | Returns the route for use behind a reverse proxy, like Caddy or nginx: `peer` becomes the client of the proxy, from the last entry of `x-forwarded-for`. Only for programs that are not reachable without the proxy, as any other client can forge this header. |
 | `fn limit(route: fn(Request) Response, limiter: Address[Limiter], key: fn(Request) String) fn(Request) Response` | Returns the route with rate limiting: `key` returns the key of a request for the limiter. Above the limit, a client gets a 429, which says when to retry: |
 | `fn too_many(milliseconds: Int) Response` | Returns a response with the status 429 (Too Many Requests), which tells the client to retry after `milliseconds`. |
-| `fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response` | Upgrades the connection to a WebSocket, so both sides can send messages at any time. `start` returns the server that receives them. A browser lets every website connect, cookies included: where that matters, check `origin` in the headers of the request first. |
-| `fn connect(url: String, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]` | Opens a WebSocket connection as a client, to a URL like `wss://example.com/chat`. `start` returns the server that receives the messages, and it is running when this function returns: |
+| `fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response` | Upgrades the connection to a WebSocket, so both sides can send messages at any time. `start` returns the actor that receives them. A browser lets every website connect, cookies included: where that matters, check `origin` in the headers of the request first. |
+| `fn connect(url: String, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]` | Opens a WebSocket connection as a client, to a URL like `wss://example.com/chat`. `start` returns the actor that receives the messages, and it is running when this function returns: |
 | `fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String]` | The same with headers or another `timeout`, which applies until the connection is established. All other fields of the request are ignored: `http.Outgoing(url:, headers: [("authorization", token)])`. |
 | `fn serve(port: Int, route: fn(Request) Response)` | Runs an HTTP server on a port, for as long as the program runs. |
 | `fn serve(port: Int, route: fn(Request) Response, certificate: Certificate)` | The same over TLS, for `https://` and `wss://`: |
@@ -1027,7 +1028,7 @@ end
 The configuration of a `Worker`: which jobs it runs, and how. `jobs.work` creates it.
 
 ```swr
-pub server Worker(work: Work, at_once: Int)
+pub actor Worker(work: Work, at_once: Int)
   on Running Int
 ```
 
@@ -1130,7 +1131,7 @@ end
 A change that `watch` reports: the current value of a key, or `None` if it was removed or has expired.
 
 ```swr
-pub server Watch(db: Address[Database], owner: Address, run: fn())
+pub actor Watch(db: Address[Database], owner: Address, run: fn())
   on Close
 ```
 
@@ -1768,7 +1769,7 @@ Sets the name of a field or a variant in tables, if it differs there:
 `@sqlite.Name("created_at")` is written before it.
 
 ```swr
-pub server Database(door: Door, owner: Address)
+pub actor Database(door: Door, owner: Address)
   on Run(sql: String) Result[Int, String]
   on Run[A](sql: String, values: A) Result[Int, String]
   on Query[A](sql: String) Result[List[A], String]
@@ -1850,12 +1851,12 @@ tables.put(rates, "USD", 16_500.0)
 tables.get(rates, "USD")               # => Some(16500.0)
 ```
 
-A `View` is read-only, so it is clear who writes: mostly one server. A table is
+A `View` is read-only, so it is clear who writes: mostly one actor. A table is
 there as long as any actor has a reference to it, also after the one that created it has ended. It is only
 in memory: persistent data belongs in a database.
 
 Every single call is atomic. Between two calls others can change the table, so to update a value
-depending on the previous one, use one server, or `tables.add`.
+depending on the previous one, use one actor, or `tables.add`.
 
 ```swr
 pub struct Table[K, V] do
@@ -1915,22 +1916,22 @@ pub protocol Connection do
 end
 ```
 
-The program has a server for each connection, which implements this protocol to receive data.
+The program has an actor for each connection, which implements this protocol to receive data.
 Bytes arrive in pieces of any size, so a line can be split across two of them, and so can a character.
 
 ```swr
-pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection])
+pub actor Listener(port: Int, start: fn(Address[Socket]) Address[Connection])
   on Port Int
   on Close
 ```
 
-Listens on a port and accepts connections. Each one gets a Socket and a server of the program,
+Listens on a port and accepts connections. Each one gets a Socket and an actor of the program,
 which `start` returns for it. Port 0 picks any free port, and `Port()` returns it.
 - `Port`: Returns the port on which it listens.
 - `Close`: Stops accepting connections. Open ones continue.
 
 ```swr
-pub server TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate)
+pub actor TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate)
   on Port Int
   on Close
 ```
@@ -1952,14 +1953,14 @@ intermediate certificates up to a trusted certificate authority. `key` is the pr
 When the files are replaced, new connections use the new ones, so no restart is needed.
 
 ```swr
-pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection])
+pub actor Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection])
   on Send(data: Bytes)
   on Close
   on Peer String
 ```
 
-A TCP connection. It ends when the other side closes it, or when the server of the
-program ends. That server ends along with it, unless it handles `on Down(who, reason)`:
+A TCP connection. It ends when the other side closes it, or when the actor of the
+program ends. That actor ends along with it, unless it handles `on Down(who, reason)`:
 then it is notified, and has to `stop` by itself. The reason is "normal" if
 there was no error.
 - `Send`: Sends bytes. If the other side reads more slowly, the sender has to wait (backpressure).
@@ -1967,7 +1968,7 @@ there was no error.
 - `Peer`: Returns the address of the other side, like `127.0.0.1:50312`.
 
 ```swr
-pub server OpenConnection(handle: Handle, owner: Address)
+pub actor OpenConnection(handle: Handle, owner: Address)
   on Read Result[Option[Bytes], String]
   on Read(limit: Int) Result[Option[Bytes], String]
   on Write(data: Bytes) Result[Void, String]
@@ -2058,7 +2059,7 @@ to keep a list: a page shows an order as soon as it changes, a cache invalidates
 ```swarm
 ORDERS: Topic[Order] = topics.topic("orders")
 
-server Page do
+actor Page do
   on Start, do: follow(self)
   on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
 end
@@ -2086,7 +2087,7 @@ A topic with messages of type `T`. The same name always means the same topic, so
 constant is a good place for it.
 
 ```swr
-pub server Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool)
+pub actor Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool)
   on Close
 ```
 
@@ -2345,15 +2346,15 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - State that is not named there stays the same. If nothing changes, the value alone is the reply.
 - The reply and all changes are evaluated with the old state, and applied at once. An error propagated in there, or a crash, changes nothing.
 - `reply` and `next` only stand in a handler, and not in an anonymous function or a `defer` inside of it.
-- A message can have type parameters, like a generic function. They are inferred from its arguments, or from how the reply is used. A server cannot keep a value of a type parameter in its state.
-- `delegate work(n)` ends a handler: a separate process computes the reply, and the server handles the next message. It sees the old state, and `with` changes the state at once, as in `delegate work(n) with (started: started + 1)`.
+- A message can have type parameters, like a generic function. They are inferred from its arguments, or from how the reply is used. An actor cannot keep a value of a type parameter in its state.
+- `delegate work(n)` ends a handler: a separate process computes the reply, and the actor handles the next message. It sees the old state, and `with` changes the state at once, as in `delegate work(n) with (started: started + 1)`.
 - A handler with `from caller` after its reply type has the caller as a value, a `Caller` of that type. It can end with `next`, with or without changes, and then the reply is deferred: `actors.reply(caller, value)` sends it, from any actor that has the `Caller`. A value or `reply` still replies at once.
 - `actors.reply` returns whether the caller was still waiting: not after another reply, not after the timeout of the call, not when the caller has ended, and not after a cast. The first reply counts.
 - A message without a reply type has a `Caller` without a value, and the caller waits until `actors.reply(caller)`, also when the handler just ends.
-- If the server ends, or nobody has the `Caller` any more, the call fails. `from` cannot be combined with `delegate`, nor with a generic message. With multiple clauses, it stands in the line with the types.
-- `on Start` of a server is no message but its initialization: it runs once, before the first message. It has no parameters and no reply, and can do what other handlers can, like `next with`, `stop` or sending the server itself a message for later. Nobody can send `Start`, and no protocol lists it.
-- `spawn` does not wait for `on Start`. Messages that arrive meanwhile wait in the mailbox. A crash in there is a crash of the server, and after a restart it runs again.
-- If a delegated call crashes, the call fails for the caller, and the server keeps running. Delegated replies are sent in the order in which they finish.
+- If the actor ends, or nobody has the `Caller` any more, the call fails. `from` cannot be combined with `delegate`, nor with a generic message. With multiple clauses, it stands in the line with the types.
+- `on Start` of an actor is no message but its initialization: it runs once, before the first message. It has no parameters and no reply, and can do what other handlers can, like `next with`, `stop` or sending the actor itself a message for later. Nobody can send `Start`, and no protocol lists it.
+- `spawn` does not wait for `on Start`. Messages that arrive meanwhile wait in the mailbox. A crash in there is a crash of the actor, and after a restart it runs again.
+- If a delegated call crashes, the call fails for the caller, and the actor keeps running. Delegated replies are sent in the order in which they finish.
 - The sender of a message decides whether to wait for its reply. If it does not, the reply is dropped, also an error. A call without a reply type waits until the message was handled.
 - A message without arguments is only its name: `Total` is `Total()`, where it is declared and where it is sent.
 - `call Total() on counter` is `counter !? Total()`, and `cast Add(1) on counter` is `counter ! Add(1)`. The timeout or delay comes last: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. A `?` at the end applies to the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses. What follows applies to the reply too, so `call Total() on counter + 1` adds to it. In a pipeline the address comes from `|>`, so there is no `on`, and `cast` returns it: `counter |> cast Add(1) |> call Total()`.
@@ -2361,12 +2362,12 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A task is an actor that runs one function. If it crashed, `tasks.await` returns an `Err` with the reason, and the same goes for one that takes more than 5 seconds. A second argument is another timeout in milliseconds. A task that is not done yet can be awaited again. `tasks.map` has no timeout.
 - Only the actor that started a task can await it, and once. When that actor ends, its tasks end too. A task that crashes does not crash that actor.
 - A table lives outside of all actors, and every actor that has it can access it concurrently, without a message. Values are copied in and out. It lives as long as there is a reference to it, also when the actor that created it has ended, and only in memory.
-- Every operation on a table is atomic. Between two of them other actors can change it, so read-modify-write belongs to one server, or to `tables.add`.
+- Every operation on a table is atomic. Between two of them other actors can change it, so read-modify-write belongs to one actor, or to `tables.add`.
 - A `Table` is a subtype of the `View` with the same types, and never the other way. A program cannot construct either directly, and they cannot be serialized.
-- `actors.as(who, Guest)` returns the typed address if it points to a Guest, and else no value. That also works for an actor that has ended. An unregistered name has the type of its registry. With a protocol, it accepts every server that conforms to it.
+- `actors.as(who, Guest)` returns the typed address if it points to a Guest, and else no value. That also works for an actor that has ended. An unregistered name has the type of its registry. With a protocol, it accepts every actor that conforms to it.
 - A message is type-checked where it is sent: the actor has to accept it, with arguments of the right types. An address of an unknown type can be compared and monitored, but not sent to.
-- A server accepts exactly the messages it has handlers for, so there are no unhandled messages.
-- A protocol lists messages, with their parameters and replies. Protocols are structural: every server that accepts all of them conforms, without declaring it, and it may accept more. Its address is then accepted wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may have a protocol as its type as well, and then takes every server that conforms to it.
+- An actor accepts exactly the messages it has handlers for, so there are no unhandled messages.
+- A protocol lists messages, with their parameters and replies. Protocols are structural: every actor that accepts all of them conforms, without declaring it, and it may accept more. Its address is then accepted wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may have a protocol as its type as well, and then takes every actor that conforms to it.
 - A protocol cannot be started and has no state. It is no type of a value either: only addresses have it.
 - A registry is a function from names to addresses, and works wherever a function does. `address.name` returns the name. Two addresses are equal if registry and name are.
 - With `unless taken`, an actor only starts if its name is free. The address points to the actor registered under the name, so there is no race between looking a room up and starting it. The arguments of the call are evaluated either way.
@@ -2379,7 +2380,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A supervisor starts its actors in the order they are listed, and stops them in reverse.
 - By default, it gives up after more than 3 restarts in 5 seconds, and always restarts its actors.
 - An address belongs to one actor at a time. Taking one that is in use is a crash.
-- For a graceful shutdown, every server that handles `Shutdown` gets this message when the system asks the program to end, in reverse start order. The program waits until they are done, but not forever. It has no arguments, and a program can send it too.
+- For a graceful shutdown, every actor that handles `Shutdown` gets this message when the system asks the program to end, in reverse start order. The program waits until they are done, but not forever. It has no arguments, and a program can send it too.
 - When every task waits for another one, the program stops and reports a deadlock.
 - `time.sleep(time.infinity)` never returns. At the end of `main` it keeps a service running until somebody stops the program.
 - `time.infinity` is accepted wherever a number of milliseconds is, so it also disables the timeout of a call. It is no number, so there is no arithmetic with it.
@@ -2430,18 +2431,18 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 ### The library for services
 
-- The modules are written in the language itself, as anybody could write them, on top of a few `extern` functions for system calls. So their servers and types follow every rule here, and their signatures are their whole API.
+- The modules are written in the language itself, as anybody could write them, on top of a few `extern` functions for system calls. So their actors and types follow every rule here, and their signatures are their whole API.
 - Tail calls are optimized: they need no more stack, so tail recursion can run forever, also between several functions. That does not hold while the function has a pending `defer`.
 - External input is never trusted. Invalid input is an Err, but it cannot crash the program, and memory for each connection is bounded.
 - A web server takes 64 KB of headers and 100 of them. A body with more than 1 MB is streamed, and a route has a timeout of 60 seconds, without the time it waits for the body. A WebSocket message has at most 10 MB, and a response from another server at most 100 MB.
 - JSON and YAML can be nested 128 levels deep. More is an Err.
-- A connection belongs to one server, and is closed when that server ends, however it ends.
+- A connection belongs to one actor, and is closed when that actor ends, however it ends.
 - A message about a connection is only sent when the last one was handled. This backpressure slows the other side down instead of filling the memory.
 
 ## 9. Design Notes
 
 - **Note: Dangling addresses.** The checker knows the registries, but not their entries. Whether "user:7" is registered only shows at runtime.
-- **Note: Full mailboxes can deadlock.** Two servers that send to each other while both mailboxes are full wait forever. The simulator reports it as a deadlock.
+- **Note: Full mailboxes can deadlock.** Two actors that send to each other while both mailboxes are full wait forever. The simulator reports it as a deadlock.
 - **Note: A goroutine cannot be killed from outside.** Stopping an actor has to wait until it has handled its message.
 - **Note: A stack overflow ends everything.** A stack overflow in Go ends the whole program, and no supervisor can help. The output has to count the call depth.
 - **Note: C goes through cgo.** Such calls are slower, and cross-compiling needs a C compiler for the target.
@@ -2745,7 +2746,7 @@ import time
 
 registry checkers: HealthChecker
 
-pub server HealthChecker do
+pub actor HealthChecker do
   state watched: List[String] = []
 
   on Watch(url: String) do
@@ -2789,7 +2790,7 @@ import io
 
 registry counters: Counter
 
-pub server Counter do
+pub actor Counter do
   state count: Int = 0
 
   on Add(n: Int) do
@@ -2877,7 +2878,7 @@ compound      = if | match | loop | receive ;
 
 (* Declarations *)
 declaration   = function | extern | struct | variants | alias | newtype | annotation |
-                trait | impl | server | protocol | supervisor | registry ;
+                trait | impl | actor | protocol | supervisor | registry ;
 visibility    = "pub" ;
 signature     = [ visibility ] , "fn" , identifier , [ type_params ] , "(" , [ params ] ,
                 ")" , [ type ] ;
@@ -2919,7 +2920,7 @@ trait         = [ visibility ] , "trait" , type_name , "do" , { signature , ( ",
                 NEWLINE ) } , "end" ;
 impl          = "impl" , type_name , "for" , type_name , [ type_params ] , "do" , {
                 function } , "end" ;
-server        = [ visibility ] , "server" , type_name , [ "(" , [ params ] , ")" ] , "do" ,
+actor         = [ visibility ] , "actor" , type_name , [ "(" , [ params ] , ")" ] , "do" ,
                 { state } , { handler } , "end" ;
 state         = "state" , typed_name , "=" , expression , terminator ;
 handler       = accepts , body
@@ -3073,7 +3074,7 @@ Closest real-world cousins: Gleam (65%), F# (60%), Elixir (60%), OCaml (58%).
 1. **Lexer and parser** (Weeks 1–3). Turn the exported EBNF into a Pratt parser. Use the sample programs as golden tests.
 2. **Semantics** (Weeks 4–9). Add a bidirectional type checker with exhaustiveness checking for match, and Result with ? propagation.
 3. **Execution** (Weeks 8–16). Build a Go emitter. Prototype with a tree-walk evaluator first, so semantics settle before code generation.
-4. **Runtime** (After that). Add servers with mailboxes, then supervisors, in a small Go library that every program uses. Call one small C library early, as it tests the memory layout of values.
+4. **Runtime** (After that). Add actors with mailboxes, then supervisors, in a small Go library that every program uses. Call one small C library early, as it tests the memory layout of values.
 5. **Standard library** (Along the way). Start with strings, lists and maps. Then files and the network, which people will expect from the first day.
 6. **Modules and packages** (Before others use it). Resolve imports from the project root and fetch packages from Git. Write the lockfile from the first version on.
 7. **Tooling** (Before 1.0). Ship a test runner, a formatter, a documentation generator and a language server, all behind one command.

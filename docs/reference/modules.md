@@ -21,7 +21,7 @@ used with a qualified name:
 
 ## Visibility
 
-Declarations are private to their module unless they are `pub`: functions, types, servers, protocols, traits,
+Declarations are private to their module unless they are `pub`: functions, types, actors, protocols, traits,
 annotations and constants. The fields and variants of a visible type are all visible. A registry is visible in all
 files of its project, or of its package, and nowhere else.
 

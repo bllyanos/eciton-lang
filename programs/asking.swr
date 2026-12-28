@@ -10,7 +10,7 @@ import time
 
 registry listeners: Listener
 
-server Shop(socket: Address[Socket]) do
+actor Shop(socket: Address[Socket]) do
   on Received(data: Bytes)
   on Received(b"slow") do
     cast Send(b"one ") on socket

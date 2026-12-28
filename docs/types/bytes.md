@@ -44,7 +44,7 @@ To match only a prefix, use the same pattern as for strings: `b"\x89PNG" + rest`
 | `a + b` | appended in place if `a` is uniquely referenced, otherwise a copy |
 | sending them to another actor | copies the bytes of the slice, not the whole buffer |
 
-So a recursive parser that continues with `rest` is zero-copy. There is one pitfall, which Erlang has too: a small slice keeps the *whole* buffer alive. If you slice 20 bytes out of a 100 MB file, and keep them in the state of a server, the 100 MB
+So a recursive parser that continues with `rest` is zero-copy. There is one pitfall, which Erlang has too: a small slice keeps the *whole* buffer alive. If you slice 20 bytes out of a 100 MB file, and keep them in the state of an actor, the 100 MB
 are retained. Sending the slice to another actor copies only the 20 bytes.
 
 ## Best practices

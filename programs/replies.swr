@@ -2,7 +2,7 @@
 
 import io
 
-server Shop do
+actor Shop do
   state n: Int = 0
 
   on Price(n: Int) Result[Int, String] do

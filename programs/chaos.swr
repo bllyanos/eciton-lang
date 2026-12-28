@@ -10,7 +10,7 @@ registry nodes: Node
 registry teams: Team
 registry tallies: Tally
 
-server Tally do
+actor Tally do
   state done: Int = 0
   state failed: Int = 0
 
@@ -25,7 +25,7 @@ server Tally do
   on Both() (Int, Int), do: (done, failed)
 end
 
-server Node(name: String) do
+actor Node(name: String) do
   state seen: List[String] = []
 
   on Note(text: String) do
@@ -73,7 +73,7 @@ fn name_of(n: Int) String do
   "#{letter}#{n % 8}"
 end
 
-server Partner(id: Int) do
+actor Partner(id: Int) do
   on Join(other: Address[Partner]) do
     link other
   end

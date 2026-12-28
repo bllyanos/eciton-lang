@@ -31,7 +31,7 @@ pub fn targets() -> Vec<Target> {
         ("numbers", numbers, &[b"12.50", b"-1e-20", b"\x82\x04\x06", b"\x02a\0\xff\0\0"], &[b"e", b".", b"-", b"e999999999", b"0000000000", b"\0\xff", b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"]),
         ("source", source, &[
             b"import io\n\nstruct A do\n  x: Int = 1\nend\n\nfn main() do\n  a = [1, 2] |> lists.map(x -> x * 2)\n  io.print(\"a #{a} b\", A(x: 1) with (x: 2))\nend\n",
-            b"server Counter(start: Int) do\n  state n: Int = start\n  on Add(by: Int) Int, do: reply n + by with (n: n + by)\n  on Down(_, why), do: stop\nend\n",
+            b"actor Counter(start: Int) do\n  state n: Int = start\n  on Add(by: Int) Int, do: reply n + by with (n: n + by)\n  on Down(_, why), do: stop\nend\n",
             b"fn f(n: Int) Int\nfn f(0), do: 1\nfn f(n) when n > 1 do\n  match n do\n    2 -> if true do 1 else 2 end\n    _ -> do\n      n\n    end\n  end\nend\n",
         ], &[b"do\n", b"end\n", b"fn ", b"\"", b"\"\"\"", b"#{", b"}", b"(", b")", b"[", b"|>", b"->", b", do: ", b"with (", b"\n", b"  ", b"match ", b"if ", b"else ", b"#", b"0x", b"1_000", b"on ", b"server ", b"import ", b"html\"\"\"", b"<div>"]),
     ]

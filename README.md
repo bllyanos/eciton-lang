@@ -73,7 +73,7 @@ the tests, so it stays correct.
   - `chat`: rooms over WebSockets, with an actor for each room and each guest, and the history in a database
   - `chat_cluster`: the same rooms on several machines, with Docker Compose
   - `uptime`: monitors web sites, with a supervisor for each, configuration in YAML, and a status page
-  - `guessing`: the game of the second chapter of the book, in two small files
+  - `deploy`: the state machine of the second chapter of the book, a deploy pipeline in two small files
   - `log_report`: a command-line tool that summarizes logs, with a task for each file
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests

@@ -125,7 +125,7 @@ end
 ```
 
 Every call has its own `size` and its own `times`. Instead of mutating two variables, we call the function with two new arguments. You did the same in
-the guessing game, with `turn`.
+the [deploy pipeline](deploy-pipeline.md#making-it-run), with its state.
 
 If you have been burnt by a stack overflow in other languages: a *tail call*, a call that is the very last thing in a function, takes no room on the stack
 here. It can go on for a million iterations, or for ever.

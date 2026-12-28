@@ -1,0 +1,20 @@
+import assert
+import deploy.pipeline
+
+test "a version that passes everything goes live" do
+  building = pipeline.Building(version: "v2", live: "v1")
+  testing = pipeline.Testing(version: "v2", live: "v1")
+  assert.equal(pipeline.step(pipeline.Idle(live: "v1"), pipeline.Push("v2")), Ok(building))
+  assert.equal(pipeline.step(building, pipeline.Pass), Ok(testing))
+  assert.equal(pipeline.step(testing, pipeline.Pass), Ok(pipeline.Idle(live: "v2")))
+end
+
+test "a version that fails its tests never goes live" do
+  testing = pipeline.Testing(version: "v2", live: "v1")
+  assert.equal(pipeline.step(testing, pipeline.Fail), Ok(pipeline.Idle(live: "v1")))
+end
+
+test "only one version at a time" do
+  building = pipeline.Building(version: "v2", live: "v1")
+  assert.equal(pipeline.step(building, pipeline.Push("v3")), Err("still building v2"))
+end

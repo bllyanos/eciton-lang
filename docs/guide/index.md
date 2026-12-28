@@ -49,7 +49,7 @@ is the other way round.
 ## How to use it
 
 Read it from front to back: each chapter builds on those before it. There are two kinds of chapters. Most of them are about an
-idea, with small programs that show it. In two of them we build something together: a [guessing game](guessing-game.md) in
+idea, with small programs that show it. In two of them we build something together: a [deploy pipeline](deploy-pipeline.md) in
 chapter 2, and a [ticket shop](../learn/index.md) in chapter 10.
 
 - **Chapter 1** installs Amerta and runs a first program.

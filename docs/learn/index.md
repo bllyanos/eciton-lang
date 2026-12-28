@@ -1,6 +1,6 @@
 # Project: a ticket shop
 
-You know enough now to build something real. This chapter is one long project, like the guessing game, only that this time there are people, money, and a bank that does not answer.
+You know enough now to build something real. This chapter is one long project, like the deploy pipeline, only that this time there are people, money, and a bank that does not answer.
 
 On Friday at ten, the Blue Room sells tickets for a concert. It is a small hall, and a well-known band. At one second past ten there will be more people than seats, all of them clicking on the
 same ones.

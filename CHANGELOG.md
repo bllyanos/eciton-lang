@@ -8,7 +8,7 @@ to do about it stands under **Changed**.
 ### New
 
 - Amerta is licensed under MIT or Apache-2.0, whichever you prefer. `THIRD-PARTY-LICENSES.txt` has the licenses of what is in it.
-- **[The book](docs/contents.md)**: the guide is now one book in 17 chapters, from the first line to several machines. It has two projects, a guessing game and a ticket shop, and three pages about which actors a program should have.
+- **[The book](docs/contents.md)**: the guide is now one book in 17 chapters, from the first line to several machines. It has two projects, a deploy pipeline and a ticket shop, and three pages about which actors a program should have.
 - The documentation, the compiler and the editor use the established terms: a `type` has variants, a function has clauses, and messages say `an integer` and `a string`. Only the wording is different, also in what JSON, validations and forms say about wrong input.
 - [The built-in types](docs/types/index.md): a page for each, with what it looks like in memory, how to write it and take it apart, what is cheap, and good habits.
 - `amerta docs` has a new shape: parts with menus at the top, chapters with numbers at the left, what is on the page at the right, listings with the name of a file and a number, and going to another page keeps the menu where it is. On a phone the bar is at the bottom, and the menu comes up from there. Modules begin with a summary, and every name leads to its code. `### [Title](page.md)` in `docs/contents.md` makes a chapter, and [Comments and documentation](docs/reference/comments.md) says how the rest is written.

@@ -9,7 +9,7 @@
 - [Hello, world!](guide/hello.md)
 - [Hello, project!](guide/first-project.md)
 
-### [A guessing game](guide/guessing-game.md)
+### [Project: a deploy pipeline](guide/deploy-pipeline.md)
 
 ### [Common programming concepts](guide/common.md)
 

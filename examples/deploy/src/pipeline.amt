@@ -1,0 +1,37 @@
+import strings
+
+## What the pipeline is doing. `live` is the version that users see.
+pub type State =
+  | Idle(live: String)
+  | Building(version: String, live: String)
+  | Testing(version: String, live: String)
+
+## What can happen to it.
+pub type Event =
+  | Push(version: String)
+  | Pass
+  | Fail
+
+pub fn step(current: State, event: Event) Result[State, String]
+pub fn step(Idle(live), Push(version)), do: Ok(Building(version:, live:))
+pub fn step(Building(version, live), Pass), do: Ok(Testing(version:, live:))
+pub fn step(Testing(version, _), Pass), do: Ok(Idle(live: version))
+pub fn step(Building(_, live), Fail), do: Ok(Idle(live:))
+pub fn step(Testing(_, live), Fail), do: Ok(Idle(live:))
+pub fn step(Idle(_), _), do: Err("nothing is running")
+pub fn step(Building(version, _), Push(_)), do: Err("still building #{version}")
+pub fn step(Testing(version, _), Push(_)), do: Err("still testing #{version}")
+
+pub fn describe(current: State) String
+pub fn describe(Idle(live)), do: "#{live} is live"
+pub fn describe(Building(version, live)), do: "building #{version}, #{live} is live"
+pub fn describe(Testing(version, live)), do: "testing #{version}, #{live} is live"
+
+pub fn parse(line: String) Option[Event] do
+  match line |> strings.trim |> strings.split(" ") do
+    ["push", version] -> Some(Push(version))
+    ["pass"] -> Some(Pass)
+    ["fail"] -> Some(Fail)
+    _ -> None
+  end
+end

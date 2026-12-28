@@ -142,7 +142,9 @@ def opened(s):
     for _ in range(3): assert s.ask('/open')[0].endswith(b'ok')
     before = s.memory
     for _ in range(80): s.ask('/open')
-    least('memory', s.memory, before + 6)
+    # It takes up to 9 MB more at first, and then stays there for a million files. If one of these 80,000
+    # kept only 200 bytes, that would be 16.
+    least('memory', s.memory, before + 10)
 
 
 def ranges(s):

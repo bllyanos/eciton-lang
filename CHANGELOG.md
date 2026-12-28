@@ -22,6 +22,9 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- `lists.sort` and `lists.sort_by` on long lists take a third to a half of the time, and let other actors run meanwhile. NaN comes last.
+- A redirect to another host only takes along headers that describe the request, like `accept`, and none that could be a secret, like `x-api-key`.
+- All connections together hold at most a quarter of the memory for what is not complete. `AMERTA_MEMORY` says how much memory there is, in bytes.
 - The pages of `amerta docs` are in the blue of rain instead of sage green.
 - **swarm is now Amerta.** The name was taken by others, and *amerta*, "what cannot die", says what supervisors are for. For a program:
   - files end in `.amt` instead of `.swr`, and the project has an `amerta.toml` with `amerta = "0.5"`, and an `amerta.lock`
@@ -36,6 +39,10 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- NaN in `lists.sort` could end the whole program.
+- NaN and infinity in the values of a log message cut off the line. They are written as texts now.
+- Many pings or other small things from one client held up all others, and a connection kept the memory of its largest message.
+- An answer with the status 205 has no body, also in pieces. Trailers over HTTP/2 that come too late end only their own stream.
 - A body in very many tiny chunks costs little: those that are there together go on as one piece of up to 64 KB. Before, each was a message of its own, and 12 MB of them could keep a core busy for 15 seconds.
 - In the pages of `amerta docs`, a link to a part of a page went too far down, as the space for the bar was counted twice.
 - The pages of `amerta docs` on a phone: the menu covers the page and shows where one is, what is found stays on the screen, texts are smaller, and an iPhone does not zoom in at the search. Browsers no longer show a new page with an old style.

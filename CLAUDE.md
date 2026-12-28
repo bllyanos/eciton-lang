@@ -121,6 +121,8 @@ Always use `--release`, for tests too.
 - **A map inside of a struct in the state of an actor is copied at each change**, as two hold it for a moment. `Limiter` has its maps as states of their own: 0.8 µs instead of 145.
 - **An actor has one alarm at most, and takes it along when it ends** (`look_at`, `forget_alarm` in `src/rt/actors.rs`). `forgets_limits_that_nobody_needs` in `tests/run.rs` holds that.
 - **Nothing that has to be freed may stand on the stack of an actor where it can pause or end** (`leave`, `hang_up`, `crash`, `end`, `pause`, `elsewhere`): stacks are thrown away without clearing them. Free it before, or give it to `hold`. `tests/leaks/run.py` finds what was forgotten.
+- `src/rt/sort.rs` sorts in parts of 2,048 with a `turn()` in between, and its state is kept with `hold`.
+- **What waits at a connection counts in `HELD`** (`may_hold` in `src/rt/actors.rs`): all together get a quarter of the memory. A new reader needs `held()` and a way to give up.
 - **What reads the data of strangers runs in `careful`** (`rt/library.rs`): a panic there ends one actor. Anywhere else it ends the program.
 - `tests/fuzz.py 600 yaml json` looks for broken input that does harm, for ten minutes each. What it found goes into `tests/fuzz/<what>/` with a name that says what it is. A new part that reads what others send gets a target in `src/rt/fuzz.rs`.
 - `tests/hostile/run.py <amerta>` does to a server what somebody would who wants it to fail. Each new hole gets a function there.

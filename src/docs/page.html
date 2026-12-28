@@ -9,6 +9,7 @@
 <script>for (const k of ["theme", "font"]) document.documentElement.dataset[k] = localStorage.getItem(k) || ""</script>
 </head>
 <body class="{kind}{alone}" data-root="{root}">
+<!--email_off--> <!-- otherwise Cloudflare hides the email addresses in examples -->
 <a class="skip" href="#content">Skip to the text</a>
 <header>
 <a class="name" href="{root}index.html">{name}</a>
@@ -36,5 +37,6 @@
 <script src="{root}search.js" defer></script>
 <script src="{root}script.js?{stamp}" defer></script>
 {moves}
+<!--/email_off-->
 </body>
 </html>

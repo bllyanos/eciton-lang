@@ -58,12 +58,13 @@ fn http1(data: &[u8]) {
     let read = |how: u8| {
         let mut r = http::Reader::new(small);
         let mut said: Vec<String> = vec![];
+        let mut heard = vec![]; // once it is a WebSocket
         let mut body: Option<Vec<u8>> = None;
         let mut socket: Option<websocket::Reader> = None;
         for part in cut(data, how) {
             if let Some(s) = &mut socket {
                 s.add(part);
-                while let Some(news) = s.next() { said.push(format!("{news:?}")) }
+                hear(s, &mut heard);
                 continue;
             }
             r.add(part);
@@ -77,9 +78,9 @@ fn http1(data: &[u8]) {
                             body = None;
                             r.answer(200, &[], b"");
                         }
-                        Err(e) => { said.push(format!("{e:?}")); return said }
+                        Err(e) => { said.push(format!("{e:?}")); return (said, heard) }
                     }
-                    if r.is_over { return said }
+                    if r.is_over { return (said, heard) }
                     continue;
                 }
                 match r.next() {
@@ -94,20 +95,20 @@ fn http1(data: &[u8]) {
                         said.push(format!("{sent:?}"));
                         if let Some((_, rest)) = r.upgrade(&[]) {
                             let mut s = websocket::Reader::new(rest, 1000, false);
-                            while let Some(news) = s.next() { said.push(format!("{news:?}")) }
+                            hear(&mut s, &mut heard);
                             socket = Some(s);
                             break;
                         }
                         r.answer(200, &[], b"");
-                        if r.is_over { return said }
+                        if r.is_over { return (said, heard) }
                     }
                     Ok(None) => break,
-                    Err(e) => { said.push(format!("{e:?}")); return said }
+                    Err(e) => { said.push(format!("{e:?}")); return (said, heard) }
                 }
             }
-            if r.is_other { said.push("h2".into()); return said }
+            if r.is_other { said.push("h2".into()); return (said, heard) }
         }
-        said
+        (said, heard)
     };
     assert_eq!(read(0), read(how | 1), "in pieces it says something else");
 }
@@ -186,6 +187,16 @@ fn hpack(data: &[u8]) {
     }
 }
 
+/// All that is there, with pongs next to each other as one: how many go out together depends on what came together.
+fn hear(s: &mut websocket::Reader, all: &mut Vec<websocket::News>) {
+    while let Some(news) = s.next() {
+        match (all.last_mut(), news) {
+            (Some(websocket::News::Reply(before)), websocket::News::Reply(more)) => before.extend(more),
+            (_, news) => all.push(news),
+        }
+    }
+}
+
 fn socket(data: &[u8]) {
     let Some((how, data)) = data.split_first() else { return };
     let read = |cuts: u8| {
@@ -193,11 +204,26 @@ fn socket(data: &[u8]) {
         let mut said = vec![];
         for part in cut(data, cuts) {
             s.add(part);
-            while let Some(news) = s.next() { said.push(format!("{news:?}")) }
+            hear(&mut s, &mut said);
         }
+        if s.is_client { said.iter_mut().for_each(|news| if let websocket::News::Reply(pongs) = news { *pongs = unmasked(pongs) }) }
         said
     };
     assert_eq!(read(0), read(how | 1));
+}
+
+/// Pongs of a client, without the bytes of chance that each is mixed with.
+fn unmasked(mut pongs: &[u8]) -> Vec<u8> {
+    let mut out = vec![];
+    while let [0x8a, size, a, b, c, d, rest @ ..] = pongs {
+        assert!(*size >= 0x80, "a client has to mask");
+        let (data, more) = rest.split_at((*size & 0x7f) as usize);
+        out.extend([0x8a, size & 0x7f]);
+        out.extend(data.iter().zip([a, b, c, d].into_iter().cycle()).map(|(x, mask)| x ^ mask));
+        pongs = more;
+    }
+    assert!(pongs.is_empty(), "this is no pong: {pongs:?}");
+    out
 }
 
 fn unpack(data: &[u8]) {

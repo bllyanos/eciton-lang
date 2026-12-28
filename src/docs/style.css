@@ -74,31 +74,36 @@ header { position: sticky; top: 0; z-index: 10; display: flex; align-items: stre
 
 /* ---- both sides */
 .columns { display: grid; grid-template-columns: 18rem minmax(0, 1fr) 17rem; }
-.menu { position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow-y: auto; overscroll-behavior: contain; padding: 4.4rem 1rem 4rem 2.1rem; background: var(--side); border-right: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: transparent transparent; view-transition-name: menu; }
+.menu { font-family: var(--plain); position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow-y: auto; overscroll-behavior: contain; padding: 2.6rem 1rem 4rem 1.4rem; background: var(--side); border-right: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: transparent transparent; view-transition-name: menu; }
 .menu:hover { scrollbar-color: var(--line) transparent; }
 .menu details:not([open]), .menu summary { display: none; }
 .menu ul, .parts ul { list-style: none; margin: 0; padding: 0; }
 .menu li { margin: 0; }
-.menu h2, .parts h2 { font: 400 1.45rem/1.2 var(--head); letter-spacing: 0; color: var(--strong); margin: 0 0 .5rem; }
-.menu h2 a { color: inherit; text-decoration: none; }
-.menu h2 a:hover, .menu h2 a[aria-current] { color: var(--accent); }
-.menu h2 b { font-weight: 400; color: var(--faint); font-size: .8em; }
-.menu ul + h2 { margin-top: 2.1rem; }
-.menu ul:empty + h2 { margin-top: 0; }
-.menu ul:empty { margin-bottom: 1.2rem; }
-.menu li a { display: block; padding: .16rem 0; font-size: 1rem; line-height: 1.4; color: var(--ink); text-decoration: none; transition: color .15s, translate .25s var(--ease); }
-.menu li a:hover { color: var(--accent); translate: .2rem; }
-.menu li a[aria-current] { color: var(--accent); text-decoration: underline; }
-.menu li b { font: 400 .85em/1 var(--plain); color: var(--faint); }
+.menu h2, .parts h2 { font: 600 .95rem/1.4 var(--plain); letter-spacing: 0; color: var(--strong); margin: 0; }
+/* A number has a column of its own, so every title begins at the same place, and its second line too. */
+.menu :is(h2, li) a { display: block; padding: .3rem .7rem; border-radius: 4px; line-height: 1.4; text-decoration: none; transition: color .15s, background .15s; }
+.menu a:has(> b) { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); }
+.menu .pages:has(b) a:not(:has(b)) { padding-left: 3.1rem; }
+.menu h2 a { color: inherit; }
+.menu h2 { text-wrap: wrap; }
+.menu h2:not(:has(a)) { padding: .3rem .7rem; }
+.menu :is(h2, li) a:hover { color: var(--accent); }
+.menu :is(h2, li) a[aria-current] { color: var(--accent); background: var(--wash); }
+.menu b { font-weight: 400; font-size: .86em; line-height: 1.63; font-variant-numeric: tabular-nums; color: var(--faint); }
+.menu [aria-current] b { color: inherit; }
+.menu ul + h2 { margin-top: .9rem; }
+.menu ul:empty + h2 { margin-top: .9rem; }
+.menu li a { font-size: .92rem; color: var(--soft); }
 .aside { min-width: 0; }
-.parts { position: sticky; top: var(--bar); max-height: calc(100vh - var(--bar)); overflow-y: auto; padding: 4.4rem 1.6rem 3rem 0; font-size: .97rem; line-height: 1.4; scrollbar-width: none; }
+.parts { position: sticky; top: var(--bar); max-height: calc(100vh - var(--bar)); overflow-y: auto; padding: 2.9rem 1.6rem 3rem 0; font: .9rem/1.4 var(--plain); scrollbar-width: none; }
 .parts li { margin: 0; }
-.parts a { display: block; padding: .16rem 0; color: var(--soft); text-decoration: none; overflow-wrap: anywhere; transition: color .15s; }
+.parts a { display: block; padding: .24rem 0; color: var(--soft); text-decoration: none; overflow-wrap: anywhere; transition: color .15s; }
 .parts a:hover { color: var(--accent); }
-.parts a.now { color: var(--strong); text-decoration: underline; }
+.parts h2 { margin-bottom: .4rem; }
+.parts a.now { color: var(--accent); }
 .parts .h3 a { padding-left: .9rem; }
 .names .parts a:not([href="#content"]) { font: .82rem/1.5 var(--mono); }
-.names .parts .h2 a { font: 1rem/1.4 var(--body); margin-top: .6rem; }
+.names .parts .h2 a { font: .9rem/1.4 var(--plain); margin-top: .5rem; }
 
 /* ---- the text */
 main { width: 100%; max-width: 51rem; margin: 0 auto; padding: 3.7rem 2.5rem 5rem; view-transition-name: text; }
@@ -261,9 +266,10 @@ dialog[open]::backdrop { opacity: 1; }
   .menu summary[aria-current] { color: var(--accent); }
   @supports (interpolate-size: allow-keywords) { .menu details { interpolate-size: allow-keywords; } .menu details::details-content { height: 0; overflow: clip; transition: height .35s var(--ease), content-visibility .35s allow-discrete; } .menu [open]::details-content { height: auto; } }
   .pages { margin: 0 0 .8rem .3rem; padding-left: 1rem; border-left: 1px solid var(--line); }
-  .menu h2 { font: 500 .95rem/1.4 var(--plain); margin-bottom: .2rem; }
+  .menu h2 { font-weight: 500; }
   .menu ul + h2 { margin-top: 1rem; }
-  .menu li a { padding: .32rem 0; font-size: .97rem; }
+  .menu :is(h2, li) a { padding-top: .4rem; padding-bottom: .4rem; }
+  .menu li a { font-size: .95rem; }
   main { padding: 1.7rem 1.1rem 3.5rem; }
   h1 { font-size: 2.15rem; margin-bottom: 1.1rem; }
   .names h1 { font-size: 1.9rem; }

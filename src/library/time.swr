@@ -1,11 +1,11 @@
-# Clocks, dates and waiting. All times are in milliseconds, and a moment is how many of them
-# have passed since 1970. It is the same everywhere, and only a date depends on the place. Without
+# Clocks, dates, time zones and sleeping. All durations are in milliseconds, and a moment is a Unix timestamp: the
+# milliseconds since 1970. It is the same everywhere, and only a date depends on the time zone. Without
 # a `Zone` dates are in UTC.
 
-# `infinity`, a time that never ends, is here as well. No type can be written for
+# `infinity`, a timeout that never expires, is here as well. No type can be written for
 # it, so the checker knows it by name.
 
-## A day and a time. Months and days begin at 1.
+## A calendar date with a time of day. Months and days start at 1.
 pub struct Date do
   year: Int
   month: Int = 1
@@ -16,55 +16,55 @@ pub struct Date do
   millisecond: Int = 0
 end
 
-## Waits this many milliseconds, or forever with `time.infinity`.
+## Suspends the current actor for `ms` milliseconds, or forever with `time.infinity`.
 pub extern fn sleep(ms: Int)
 
-## This moment. The clock can be set, so use `time.ticks` to see how long something takes.
+## Returns the current Unix timestamp in milliseconds. The clock can be set, so measure durations with `time.ticks`.
 pub extern fn now() Int
 
-## Milliseconds that only go up. One alone says nothing, but the difference of two does.
+## Returns the milliseconds of a monotonic clock, which never goes back. Only the difference of two values has a meaning.
 pub extern fn ticks() Int
 
-## The date of a moment.
+## Converts a timestamp to a date in UTC.
 pub extern fn date(moment: Int) Date
 
-## The moment of a date. What is too much goes on, so the 32nd of January is the first of
-## February: `date with (day: date.day + 30)` is 30 days later.
+## Converts a date in UTC to a timestamp. Fields out of range overflow into the next one, so the 32nd of January is
+## the first of February: `date with (day: date.day + 30)` is 30 days later.
 ##
 ## ```swarm
 ## time.moment(time.Date(year: 1970, day: 2))  # => 86400000
 ## ```
 pub extern fn moment(date: Date) Int
 
-## The day of the week, from 1 for Monday to 7 for Sunday.
+## Returns the day of the week, from 1 for Monday to 7 for Sunday.
 ##
 ## ```swarm
 ## time.weekday(0)  # => 4
 ## ```
 pub extern fn weekday(moment: Int) Int
 
-## A moment as other programs write it: `2026-12-24T07:27:35.599Z`.
+## Formats a timestamp as ISO 8601 in UTC: `2026-12-24T07:27:35.599Z`.
 ##
 ## ```swarm
 ## time.to_iso(0)  # => "1970-01-01T00:00:00.000Z"
 ## ```
 pub extern fn to_iso(moment: Int) String
 
-## The moment a text like `2026-12-24` or `2026-12-24T07:27:35+07:00` stands for, if it is
-## one. Without a zone it is UTC.
+## Parses an ISO 8601 string like `2026-12-24` or `2026-12-24T07:27:35+07:00`, or returns `None` if it is
+## invalid. Without an offset it is UTC.
 ##
 ## ```swarm
 ## time.parse_iso("1970-01-02")  # => Some(86400000)
 ## ```
 pub extern fn parse_iso(text: String) Option[Int]
 
-## How the clocks of a place go, and went. `time.zone` gives one.
+## A time zone, with its past and future changes of the clocks. `time.zone` returns one.
 pub struct Zone do
   name: String
 end
 
-## The zone with a name like `Asia/Jakarta` or `UTC`. An `Err` says that there is none. The system
-## knows them, and in a small container the package `tzdata` may be missing.
+## Returns the time zone with a name like `Asia/Jakarta` or `UTC`, or an `Err` if it is unknown. The time zone database
+## comes from the system, and in a small container the package `tzdata` may be missing.
 ##
 ## ```swarm
 ## time.zone("Asia/Jakarta")  # => Ok(Zone(name: "Asia/Jakarta"))
@@ -72,25 +72,25 @@ end
 ## ```
 pub extern fn zone(name: String) Result[Zone, String]
 
-## The zone that this computer is set to, or the variable `TZ`. If that says nothing, it is UTC.
+## Returns the time zone of this computer, or that of the variable `TZ`. If neither is set, it is UTC.
 pub fn local_zone() Zone, do: Zone(name: local_name())
 
 extern fn local_name() String
 extern fn in_zone(shown: Int, zone: Zone) Int
 extern fn iso_in_zone(moment: Int, zone: Zone) String
 
-## How far the clocks of a zone are ahead of UTC at a moment, in milliseconds.
+## Returns the offset of a time zone from UTC at a moment, in milliseconds.
 ##
 ## ```swarm
 ## time.offset(0, results.unwrap(time.zone("Asia/Tokyo"))) / 3_600_000  # => 9
 ## ```
 pub extern fn offset(moment: Int, zone: Zone) Int
 
-## What clocks and calendars in a zone show at a moment.
+## Converts a timestamp to the local date and time in a zone.
 pub fn date(moment: Int, zone: Zone) Date, do: date(moment + offset(moment, zone))
 
-## The moment when they show this in a zone. If clocks are set back, they show some times twice, and
-## the first one counts. If they are set forward, they skip some, and then it is as much later.
+## Converts a local date and time in a zone to a timestamp. When clocks are set back, some times occur twice, and
+## the first one is used. When they are set forward, some times are skipped, and then the result is as much later.
 ##
 ## ```swarm
 ## berlin = results.unwrap(time.zone("Europe/Berlin"))
@@ -98,10 +98,10 @@ pub fn date(moment: Int, zone: Zone) Date, do: date(moment + offset(moment, zone
 ## ```
 pub fn moment(date: Date, zone: Zone) Int, do: in_zone(moment(date), zone)
 
-## The day of the week in a zone, from 1 for Monday to 7 for Sunday.
+## Returns the day of the week in a zone, from 1 for Monday to 7 for Sunday.
 pub fn weekday(moment: Int, zone: Zone) Int, do: weekday(moment + offset(moment, zone))
 
-## A moment as other programs write it, by the clocks of a zone.
+## Formats a timestamp as ISO 8601, with the local time and the offset of a zone.
 ##
 ## ```swarm
 ## time.to_iso(0, results.unwrap(time.zone("Asia/Tokyo")))  # => "1970-01-01T09:00:00.000+09:00"

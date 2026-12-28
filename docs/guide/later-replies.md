@@ -1,11 +1,11 @@
-# Replies that come later
+# Deferred replies
 
-A server answers one message after the other. That is its strength, and it has a price: while it works on one, everybody else waits.
+A server processes one message after the other. That is its strength, and it has a price: while it works on one, all other callers wait.
 
 Imagine a doctor's office with one person at the desk. *"Please send me the report of last year."* If that person now goes to the cellar for half an hour, the phone rings and rings. There are two
-ways out, and they are for two different cases.
+ways to defer a reply, which means to send it after the handler has ended, and they are for two different cases.
 
-## Somebody else does the work
+## Delegating a call
 
 The first is to send somebody else to the cellar. That is `delegate`:
 
@@ -28,20 +28,20 @@ fn main() do
 end
 ```
 
-An actor of its own works out the reply, and gives it to whoever waits. The server takes the next message at once. Whoever called notices nothing of it. For them it is a plain `call`.
+A new actor computes the reply, and sends it to the caller. The server processes the next message at once. The caller notices nothing of it. For them it is a plain `call`.
 
-If that actor crashes, whoever waits hears it, and the server goes on.
+If that actor crashes, the caller is told, and the server goes on.
 
-What is worked out over there gets a *copy* of what it needs, and cannot change the state. So `delegate` is right for work that only reads. If the result has to go into the state, the other actor sends a
+The delegated function gets a *copy* of its arguments, and cannot update the state. So `delegate` is right for work that only reads. If the result has to go into the state, the other actor sends a
 message when it is done. [The bank is slow](../learn/slow-bank.md) shows that way, step by step.
 
-## The answer is not there yet
+## Replying later
 
-The second case is another one: there is nothing to work out. The server just *cannot* answer yet, because something else has to happen first.
+In the second case there is nothing to compute. The server just *cannot* reply yet, because something else has to happen first.
 
 A hotel has three rooms. Five guests come. The first three get a key, and the other two sit down in the lobby. When somebody gives a key back, the first in the lobby gets it.
 
-`from caller` gives a name to whoever waits for the reply. The server puts that into its state, as one would write a name on a list, and replies when it can, with `actors.reply`:
+`from caller` binds the caller, who waits for the reply, to a variable of the type `Caller`. The server puts it into its state, as one would write a name on a waiting list, and replies when it can, with `actors.reply`:
 
 ```swarm hotel.swr "Guests who wait in the lobby"
 server Hotel(rooms: List[Int]) do
@@ -63,7 +63,7 @@ server Hotel(rooms: List[Int]) do
   end
 end
 
-# To the first who still waits. Somebody whose time was over gets nothing, so the next one does.
+# Replies to the first caller who still waits. If a call has timed out, the next one gets the room.
 fn hand_over(room: Int, waiting: List[Caller[Int]]) Option[List[Caller[Int]]]
 fn hand_over(_, []), do: None
 fn hand_over(room, [first | rest]), do: if actors.reply(first, room) do Some(rest) else hand_over(room, rest) end
@@ -83,20 +83,20 @@ fn main() do
 end
 ```
 
-Look at `stay`, which is what a guest does. It is a plain `call Take on hotel`. There is no *if there is no room, try again in a second*. The guest asks, and has a room when the
+Look at `stay`, which is what a guest does. It is a plain `call Take on hotel`. There is no polling, no *if there is no room, try again in a second*. The guest asks, and has a room when the
 answer comes, however long that takes.
 
 Some things are worth a second look:
 
-- `next with (waiting: waiting + [caller])` ends the handler *without* a reply. That is only possible because the handler has kept the caller for later.
-- `actors.reply` says whether anybody was still waiting. A guest whose five seconds were over has left, and the room goes to the next one. Without that, it would be lost.
-- If the hotel crashes, everybody in the lobby hears it at once, and nobody waits for nothing.
+- `next with (waiting: waiting + [caller])` ends the handler *without* a reply. That is only possible because the handler has bound the caller with `from`.
+- `actors.reply` returns whether the caller was still waiting. A guest whose call has timed out, after five seconds, has left, and the room goes to the next one. Without that check, it would be lost.
+- If the hotel crashes, all waiting callers are told at once, and nobody waits for nothing.
 
 ## Which one do I need?
 
 Ask what the reply depends on:
 
-- On **work** that takes long: `delegate`.
-- On **somebody else** who has to do something first: `from`.
+- On **long-running work**: `delegate`.
+- On **another event** that has to happen first: `from`.
 
-The [reference](../reference/actors.md#replying-later) has all the rules for both.
+The [reference](../reference/actors.md#deferred-replies) has all the rules for both.

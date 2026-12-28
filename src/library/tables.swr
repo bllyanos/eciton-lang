@@ -1,5 +1,5 @@
-# Values that many actors look up without asking anybody. A map belongs to one actor, and the
-# others send it a message. A table is there for all who have it, at the same time.
+# Shared in-memory tables, which many actors read concurrently without sending messages. A map belongs to one actor,
+# and others have to ask it. A table is accessible to all actors that have a reference to it.
 #
 # ```swarm
 # rates: Table[String, Float] = tables.new()
@@ -7,43 +7,43 @@
 # tables.get(rates, "USD")               # => Some(16500.0)
 # ```
 #
-# Whoever gets a `View` can only look, so it is clear who writes: mostly one server. A table is
-# there as long as anybody has it, also if the actor that made it is gone. It is only in memory:
-# what has to stay belongs in a database.
+# A `View` is read-only, so it is clear who writes: mostly one server. A table is
+# there as long as any actor has a reference to it, also after the one that created it has ended. It is only
+# in memory: persistent data belongs in a database.
 #
-# Every call does one thing as a whole. Between two calls others can change the table, so a value
-# that depends on the one before is a matter for one server, or for `tables.add`.
+# Every single call is atomic. Between two calls others can change the table, so to update a value
+# depending on the previous one, use one server, or `tables.add`.
 
-## Values that are found by a key, for many actors at once. `tables.new` makes one, and all
-## who have it see the same.
+## A mutable key-value table, shared by many actors. `tables.new` creates one, and all
+## actors with a reference see the same entries.
 pub struct Table[K, V] do
 end
 
-## A table for those who only look. A `Table` can go wherever a `View` is wanted.
+## A read-only view of a table. A `Table` is accepted wherever a `View` is expected.
 pub struct View[K, V] do
 end
 
-## A new table without entries.
+## Creates an empty table.
 pub extern fn new[K, V]() Table[K, V]
 
-## The same table, for somebody who only looks.
+## Returns a read-only view of the same table.
 pub fn view[K, V](table: Table[K, V]) View[K, V], do: table
 
-## The value at a key, if there is one. It is a copy, so a large value takes its time.
+## Returns a copy of the value for `key`, or `None` if the key does not exist. Copying a large value takes time.
 pub extern fn get[K, V](table: View[K, V], key: K) Option[V]
 
-## Whether the key is there.
+## Returns `true` if `key` exists.
 pub extern fn has_key[K, V](table: View[K, V], key: K) Bool
 
-## How many entries there are.
+## Returns the number of entries.
 pub extern fn length[K, V](table: View[K, V]) Int
 
-## Adds an entry, or replaces its value.
+## Stores `value` under `key`. An existing value is replaced.
 pub extern fn put[K, V](table: Table[K, V], key: K, value: V)
 
-## Takes an entry out, if it is there.
+## Removes `key` and its value, if it exists.
 pub extern fn remove[K, V](table: Table[K, V], key: K)
 
-## Adds to a number and gives the sum, in one step, so nobody comes between. A key that is not
-## there counts as 0.
+## Adds `amount` to a number atomically, and returns the sum. A key that does not
+## exist counts as 0.
 pub extern fn add[K, V: Num](table: Table[K, V], key: K, amount: V) V

@@ -80,7 +80,7 @@ impl Checker<'_> {
             } { inner = next.now() }
             let has_text = matches!(inner.head, Head::Text);
             let fits = has_text || inner.is(Head::Invalid) || matches!(name, "Min" | "Max") && (inner.is_whole() || matches!(inner.head, Head::Float | Head::Decimal | Head::List | Head::Map | Head::Bytes));
-            if !fits { self.report(loc, format!("the rule `{name}` looks at {}, not at {t}", if matches!(name, "Min" | "Max") { "numbers, texts, bytes, lists and maps" } else { "texts" })); }
+            if !fits { self.report(loc, format!("the rule `{name}` looks at {}, not at {t}", if matches!(name, "Min" | "Max") { "numbers, strings, bytes, lists and maps" } else { "strings" })); }
         }
     }
 
@@ -148,7 +148,7 @@ impl Checker<'_> {
             for (at, (name, noted)) in list.iter().enumerate() {
                 let own = noted.unwrap_or(name);
                 if i > 0 && def.form == syntax::TypeForm::Shapes && own == "type" {
-                    self.report(def.loc, format!("`{name}` cannot be called `type` in `@{format}.Name`: that is where the name of the shape goes"));
+                    self.report(def.loc, format!("`{name}` cannot be called `type` in `@{format}.Name`: that is where the name of the variant goes"));
                 }
                 if let Some((other, _)) = list[..at].iter().find(|(o, noted)| noted.unwrap_or(o) == own && (*o != *name)) {
                     self.report(def.loc, format!("`{other}` and `{name}` have the same name for `{format}`: `{own}`"));
@@ -171,7 +171,7 @@ impl Checker<'_> {
             let why = match t.now().head {
                 Head::Invalid | Head::Param(_) => return,
                 Head::Def(def) if def.is_struct() => return,
-                Head::Def(def) if !def.is_new() => format!("`{t}` has several shapes, and each has its own fields: use `reflection.shapes`"),
+                Head::Def(def) if !def.is_new() => format!("`{t}` has several variants, and each has its own fields: use `reflection.shapes`"),
                 _ => format!("`{t}` is no struct, so it has no fields"),
             };
             c.report(loc, why);

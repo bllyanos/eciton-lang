@@ -1,6 +1,6 @@
-# One of several shapes
+# Sum types and pattern matching
 
-A `type` lists every shape that a value can have:
+A `type` defines a *sum type*: it lists the *variants* that a value can be:
 
 ```swarm
 type Shape =
@@ -18,15 +18,16 @@ fn main() do
 end
 ```
 
-A `Shape` is a `Rect`, a `Square` or a `Dot`. Each of them has its own parts, and a `Dot` has none at all. Other languages call this an enum with
-data, a sum type or a tagged union.
+A `Shape` is a `Rect`, a `Square` or a `Dot`. Each variant has its own fields, and a `Dot` has none at all. Other languages call this an enum with
+data, an algebraic data type or a tagged union.
 
-You get at the parts with a pattern, and only there. There is no `shape.width`, because a `Dot` does not have one. To ask for the width, you first
-have to find out what it is.
+The only way to access the fields is *pattern matching*: a pattern tests which variant it is, and destructures it. There is no `shape.width`, because a
+`Dot` does not have one. To ask for the width, you first have to find out which variant you have.
 
-## The compiler makes a list for you
+## Exhaustiveness checking
 
-Shapes really shine when a program changes. Your shop took only cash. Now it takes cards too, and so somebody adds a line to the type:
+Sum types really shine when a program changes. A `match` has to be *exhaustive*, which means that it handles every variant. Your shop took only cash. Now it
+takes cards too, and so somebody adds a variant to the type:
 
 ```swarm
 type Payment =
@@ -40,18 +41,18 @@ fn name_of(payment: Payment) String do
 end
 ```
 
-Every place in the program that has not heard of cards yet is now a mistake, with a file and a line. You go through them one by one, and when
+Every `match` in the program that does not handle cards yet is now a compiler error, with a file and a line. You go through them one by one, and when
 the compiler has nothing more to say, you are done. Nobody has to remember where payments were used.
 
-> For this to work, avoid `_ ->` in a `match` on your own types. It says *everything else*, and that includes the shapes that nobody has thought
-> of yet.
+> For this to work, avoid the wildcard `_ ->` in a `match` on your own types. It says *everything else*, and that includes the variants that nobody has
+> thought of yet.
 
-## Option is one of these
+## Option instead of null
 
-You have met `Some` and `None` a few times. There is no magic behind them. `Option` is a type of the library, with two shapes: `Some(value)` and `None`.
+You have met `Some` and `None` a few times. There is no magic behind them. `Option` is a type of the library, with two variants: `Some(value)` and `None`.
 
-What makes it useful is what is *not* there. swarm has no `null`, so a `String` is always a text. If it can be missing, the type says so, and only then
-do you have to look:
+What makes it useful is what is *not* there. swarm has no `null`, so a `String` is always a string. If it can be missing, the type says so, and only then
+do you have to check:
 
 ```swarm
 struct User do
@@ -82,16 +83,16 @@ io.print(maps.get(stock, "tea") + 1)      # error: cannot apply `+` to Option[In
 The compiler does not say that something *is* missing. It says that something *could* be. That is the difference between a message on your screen
 today, and one from a customer next month.
 
-Often there is a good value to go on with, and then it is shorter:
+Often there is a good default value, and then it is shorter:
 
 ```swarm
 stock = {"tea": 3}
 maps.get(stock, "jam") |> options.unwrap_or(0)      # => 0
 ```
 
-## An order that cannot be wrong
+## Making illegal states unrepresentable
 
-Now let us use it to design something. An order is new, then it gets paid, then it is sent. A first try has a field for everything that one might
+Now let us use sum types to design something. An order is new, then it gets paid, then it is sent. A first try has a field for everything that one might
 want to know:
 
 ```swarm "An order with many flags"
@@ -107,12 +108,12 @@ fn main() do
 end
 ```
 
-This compiles, and that is the trouble. An order that was sent, but not paid, and has no parcel, makes no sense. But the type allows it, so one day it will
-happen. Then every function that gets an order has to ask itself whether it is one of the strange ones.
+This compiles, and that is the trouble. An order that was sent, but not paid, and has no parcel, is an illegal state. But the type allows it, so one day it will
+happen. Then every function that takes an order has to check whether it is one of the strange ones.
 
-With shapes, there is no way to write down a strange one:
+With a sum type, an illegal state cannot be represented at all:
 
-```swarm "An order with three shapes"
+```swarm "An order with three variants"
 type Order =
   | New
   | Paid(at: String)

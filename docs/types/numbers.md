@@ -1,11 +1,11 @@
 # Numbers
 
-There are three kinds of numbers, and the question that decides is: *what may never happen?* An [`Int`](#int) is never silently wrong, a [`Float`](#float) is never slow, and a
-[`Decimal`](#decimal) is never rounded behind your back.
+There are three kinds of numbers: [`Int`](#int) for integers, [`Float`](#float) for floating-point arithmetic, and [`Decimal`](#decimal) for exact decimal arithmetic. For binary formats and FFI, there are also
+[sized integers](#sized-integers).
 
 ## Int
 
-**What it is:** a whole number with 64 bits and a sign, from -9,223,372,036,854,775,808 to 9,223,372,036,854,775,807. It is one word, so it needs no memory of its own.
+**Representation:** a signed 64-bit integer, from -9,223,372,036,854,775,808 to 9,223,372,036,854,775,807. It is stored in the variable itself, without an allocation.
 
 ```swarm
 1_000_000           # => 1000000
@@ -16,9 +16,9 @@ There are three kinds of numbers, and the question that decides is: *what may ne
 -7 % 2              # => -1
 ```
 
-`/` drops the rest, towards zero, and `%` is that rest, with the sign of the left side. C, Go and Rust do it this way too, and Python does not.
+`/` on integers truncates towards zero, and `%` is the remainder, with the sign of the dividend. That is as in C, Go and Rust. Python rounds down instead.
 
-**What is special:** it never wraps around. In many languages, the largest number plus one is suddenly the smallest. In Elixir and Python, numbers grow as large as they like. In swarm it is a
+**Overflow** is checked. C and Java wrap around, and Elixir and Python switch to arbitrary precision. In swarm, an overflow is a
 crash:
 
 ```sh
@@ -27,9 +27,9 @@ main crashed: 9223372036854775808 does not fit in an Int, which has 64 bits
   at big.swr:3
 ```
 
-Dividing by zero is one too.
+So is a division by zero.
 
-**Taking it apart:** in a pattern you write the number, and `when` is for ranges:
+**Pattern matching:** a literal matches that value, and a guard with `when` covers ranges:
 
 ```swarm
 fn size(n: Int) String
@@ -40,12 +40,12 @@ fn size(_), do: "many"
 fn main(), do: io.print(size(0), size(7), size(70))      # => none few many
 ```
 
-**Good habits:** count money in cents as an `Int`, or take a `Decimal`. Keep durations in milliseconds, as the library does. If two numbers mean different things, like a price and an id,
-give one of them a [`newtype`](../guide/generics.md#getting-the-number-back).
+**Best practices:** represent money in cents as an `Int`, or use a `Decimal`. Keep durations in milliseconds, as the library does. If two integers mean different things, like a price and an id,
+give one of them a [`newtype`](../guide/generics.md#unwrapping-a-newtype).
 
 ## Float
 
-**What it is:** a number with a decimal point, with 64 bits, as nearly every language has it (IEEE 754). It has about 15 digits that are right. It is one word too.
+**Representation:** a double-precision floating-point number (IEEE 754, 64 bits), with about 15 significant decimal digits. It needs no allocation either.
 
 ```swarm
 7.0 / 2             # => 3.5
@@ -53,9 +53,9 @@ give one of them a [`newtype`](../guide/generics.md#getting-the-number-back).
 0.1 + 0.2 == 0.3    # => false
 ```
 
-The last line is no mistake of swarm. 0.1 cannot be written down exactly with binary digits, just as 1/3 cannot with decimal ones.
+The last line is the usual rounding error: 0.1 has no exact binary representation, just as 1/3 has no exact decimal one.
 
-**With an `Int`:** where they meet, the `Int` becomes a `Float` by itself, as in `7.0 / 2`. The other way loses something, so you say how:
+**Conversion:** in mixed arithmetic, an `Int` is implicitly converted to a `Float`, as in `7.0 / 2`. That is exact up to 2^53, about 9 quadrillion, and rounded beyond. The other direction loses the fraction, so it is explicit:
 
 ```swarm
 math.to_int(-2.7)   # => -2
@@ -63,15 +63,15 @@ math.round(2.5)     # => 3
 math.round(-2.5)    # => -2
 ```
 
-`to_int` cuts off, and `round` goes to the nearest whole number. In the middle it goes up.
+`to_int` truncates, and `round` rounds to the nearest integer. A tie is rounded up.
 
-**What is special:** `1.0 / 0.0` is a crash, and not infinity. There is still a value that is no number, `nan`, for example from `math.sqrt(-1.0)`. It is not equal to anything, not even to itself.
+**Special values:** `1.0 / 0.0` is a crash, and not infinity. `NaN` does exist, for example as the result of `math.sqrt(-1.0)`, and is printed as `nan`. As in every language, it is not equal to anything, not even to itself.
 
-**Good habits:** use it for what is measured: temperatures, positions, shares. Do not compare two of them with `==`. Ask whether they are close: `math.abs(a - b) < 0.001`. And never use it for money.
+**Best practices:** use it for measurements: temperatures, coordinates, ratios. Do not compare floats with `==`, but with a tolerance: `math.abs(a - b) < 0.001`. And never use it for money.
 
 ## Decimal
 
-**What it is:** a whole number of any length, and where its point stands. So `Decimal("0.10")` is 10, with two places. It is an object in memory, and calculating with it takes longer than with the two
+**Representation:** an arbitrary-precision integer and a scale. So `Decimal("0.10")` is 10 with a scale of 2. It is allocated on the heap, and its arithmetic is slower than that of the two
 others.
 
 ```swarm
@@ -81,27 +81,27 @@ Decimal("1") / Decimal("3")            # => 0.3333333333333333333333333333
 Decimal("1.10") == Decimal("1.1")      # => true
 ```
 
-It keeps the places that it was written with, so prices look like prices. It is made from a *text* or a whole number, and not from a `Float`, for a reason: that would already be wrong. Only a division that never ends is cut off,
-after 28 digits.
+It preserves its scale, so prices look like prices. It is constructed from a *string* or an integer, but not from a `Float`, which would already carry a rounding error. Only a non-terminating division is rounded,
+to 28 significant digits.
 
-**With others:** an `Int` can stand next to it. A `Float` cannot, and does not compile. Otherwise exact and nearly exact would be mixed without anybody noticing.
+**Conversion:** an `Int` is implicitly converted. Mixing it with a `Float` is a type error, as the result would silently lose its exactness.
 
-**Good habits:** for money, and for everything that somebody checks with a pocket calculator. When it comes from outside, read it with `strings.parse_decimal`, or have
+**Best practices:** use it for money, taxes and invoices. Parse external input with `strings.parse_decimal`, or have
 [JSON](../guide/data.md) make a field of this type.
 
-## Numbers of a fixed size
+## Sized integers
 
-**What they are:** `U8`, `U16`, `U32` and `U64` have no sign, and `I8`, `I16`, `I32` and `I64` have one. The number behind the letter says how many bits.
+**Representation:** `U8`, `U16`, `U32` and `U64` are unsigned, and `I8`, `I16`, `I32` and `I64` are signed. The number is the width in bits.
 
 ```swarm
 U8(200) + 5                 # => 205
 math.to_int(U8(200)) * 2    # => 400
 ```
 
-In a program, each of them is one word, like an `Int`. They save no memory. They are for *what comes from outside*: a format of a file, a protocol, or a [function of C](../guide/c.md), where
-the size matters.
+In memory, each of them takes a full machine word, like an `Int`, so they save no space. They are for the *boundary* of a program: file formats, network protocols and [FFI](../guide/c.md), where
+the width matters.
 
-**What is special:** what does not fit is a crash, as with an `Int`. So `U8(255) + U8(1)` never becomes 0. They do not mix with each other, and a variable of the type `Int` does not mix with them:
+**Overflow** is a crash, as with an `Int`: `U8(255) + U8(1)` never wraps around to 0. There is no implicit conversion between different sizes:
 
 ```swarm
 a = U8(1)
@@ -109,15 +109,15 @@ b = I32(1)
 io.print(a + b)      # error: U8 and I32 do not mix by themselves
 ```
 
-**Good habits:** take an `Int` everywhere in your program, and these only at its edge. The best way to read and write them is with [bytes in parts](bytes.md#taking-it-apart).
+**Best practices:** use `Int` inside of your program, and sized integers only at the boundary. The best way to read and write them are [binary patterns](bytes.md#binary-pattern-matching).
 
-## Which one?
+## Choosing a number type
 
 | | |
 | --- | --- |
-| counting, ids, cents, milliseconds | `Int` |
-| measuring, statistics, graphics | `Float` |
-| money, taxes, whatever has to be right to the last digit | `Decimal` |
-| a file format, a protocol, C | the one with the right size |
+| counters, ids, cents, milliseconds | `Int` |
+| measurements, statistics, graphics | `Float` |
+| money, taxes, exact arithmetic | `Decimal` |
+| binary formats, protocols, FFI | the sized integer of that width |
 
 All functions for them are in [`math`](../library/math.md).

@@ -1068,7 +1068,7 @@ fn websocket() {
     assert!(has(b"\x8a\x01?") && got.ends_with(b"\x88\x02\x03\xe8"), "{got:?}");
     let (head, got) = ask("/quiet", &[frame(0x81, b"a"), frame(0x82, b"a")]);
     assert!(head.contains("\r\nsec-websocket-protocol: calm\r\n"));
-    assert!(got.windows(4).any(|w| w == b"\x03\xebon"), "only texts: {got:?}");
+    assert!(got.windows(4).any(|w| w == b"\x03\xebon"), "only strings: {got:?}");
     // The program closes, stops and crashes.
     assert_eq!(ask("/echo", &[frame(0x81, b"close")]).1, b"\x81\x03bye\x88\x02\x03\xe8");
     assert_eq!(ask("/echo", &[frame(0x81, b"leave")]).1, b"\x88\x02\x03\xe8");

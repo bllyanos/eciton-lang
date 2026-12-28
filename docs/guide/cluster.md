@@ -1,13 +1,14 @@
-# Several machines
+# Clustering
 
-Programs on several machines can work as one, like in Erlang. An actor sends messages to another wherever
-that one runs, with the same `cast` and `call`, and names are the same on all of them.
+Programs on several machines can form a *cluster*, like in Erlang. Each running program is a *node*. An actor sends
+messages to another on any node, with the same `cast` and `call`, and names in a registry can be the same on all of
+them.
 
-**Most programs do not need this.** Several copies behind a proxy that share a Postgres are simpler, and
-[`jobs`](storage.md#jobs) shares work among them. A cluster is for what lives in actors and has to be there
+**Most programs do not need this.** Several instances behind a load balancer that share a Postgres are simpler, and
+[`jobs`](storage.md#jobs) distributes work among them. A cluster is for what lives in actors and has to be there
 once: a chat room with guests on all machines, a game, a document that several people edit.
 
-## Joining
+## Node discovery
 
 ```swarm
 registry rooms: Room across nodes
@@ -29,45 +30,45 @@ fn main() do
 end
 ```
 
-- **`find` says where other nodes are**, and is asked again every 5 seconds. So a node that starts is found, and
+- **`find` discovers the other nodes**, and is called again every 5 seconds. So a node that starts is found, and
   one that is gone is forgotten.
-  - `cluster.dns("chat:7000")` takes all addresses of a name. In Docker Compose the name of a service leads to
+  - `cluster.dns("chat:7000")` takes all addresses of a DNS name. In Docker Compose the name of a service resolves to
     all its containers, and in Kubernetes that of a headless service to all its pods.
-  - `cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])` is for machines that stay.
+  - `cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])` is a static list.
   - `pg.nodes(db)` of [swarm-pg](https://github.com/bllyanos/swarm-pg) is for programs that share a Postgres anyway: they
     find each other in a table.
-  - Anything else is a function of yours that gives a `List[String]`.
-- **All nodes have the same `secret`**, and nobody gets in without it. `openssl rand -hex 32` makes one. What goes
-  between nodes is always encrypted, and there are no certificates to look after.
-- **`port`** is where a node waits for others, 7000 if nothing is said. It only has to be open among the nodes.
-- **`name`** is for people who read logs, and is the name of the machine if nothing is said.
-- **`join` does not wait.** A node that is alone works, and goes on looking. For a program that should not begin
-  alone there is `cluster.wait_for(2, 30_000)`, which gives an `Err` after 30 seconds.
+    - Anything else is a function of yours that returns a `List[String]`.
+- **All nodes share the same `secret`**, which authenticates them. `openssl rand -hex 32` generates one. The traffic
+  between nodes is always encrypted, and there are no certificates to manage.
+- **`port`** is where a node listens for others, by default 7000. It only has to be open among the nodes.
+- **`name`** is for people who read logs, and is by default the host name of the machine.
+- **`join` does not block.** A node that is alone works, and goes on looking. For a program that should not begin
+  alone there is `cluster.wait_for(2, 30_000)`, which returns an `Err` after 30 seconds.
 
-## Names for all nodes
+## Distributed registries
 
-A registry `across nodes` is the same on every node: `rooms("lobby")` leads to one actor, wherever that is.
+A registry `across nodes` is the same on every node: `rooms("lobby")` refers to one actor, whatever node it runs on.
 
 - An actor runs on the node that started it, and stays there. The others know its name a moment later, usually within
   a millisecond.
-- `spawn Room(name) as rooms(name) unless taken` starts a room, unless some node has it already, and gives the
+- `spawn Room(name) as rooms(name) unless taken` starts a room, unless some node has it already, and returns the
   address either way. If two nodes try at the same moment, one of them gets the name. Without `unless taken` the other
   one crashes, as always when a name is in use.
 - A registry without `across nodes` belongs to its node. Its actors can still get messages from others that have
   their address.
 
-What goes to another node has to mean something there. So functions, callers, tables and what C handed out cannot be
-in a message of a server that is `across nodes`, and the compiler says so. Addresses can.
+A message to another node is serialized, so it has to mean something there. Functions, callers, tables and pointers
+from C cannot be in a message of a server that is `across nodes`, and the compiler says so. Addresses can.
 
-## When a node is gone
+## Node failure
 
-A node that ends says so, and one that is silent for 15 seconds counts as gone as well. Then on all others:
+A node that ends says so, and one that is silent for 15 seconds counts as failed as well. Then on all others:
 
-- whoever monitors an actor there gets `Down`, and a `call` that waits fails,
+- actors that monitor an actor there get `Down`, and a `call` that waits fails,
 - its names are free again.
 
-**Nothing moves on its own.** What was only in the memory of an actor is lost with its node, so keep in a database
-what has to stay. Whoever needs the actor starts it again:
+**There is no automatic failover.** What was only in the memory of an actor is lost with its node, so keep persistent
+data in a database. The actors that need the lost one start it again:
 
 ```swarm
 #| registry rooms: Room across nodes
@@ -93,18 +94,18 @@ server Guest(name: String) do
 end
 ```
 
-- **Messages arrive once or not at all**, and in order between two actors. One that was on its way when a node went
-  away is lost. Whoever has to know uses `call`.
-- **When the net is torn apart, both sides go on**, so for a while a name can lead to two actors. When the nodes see
-  each other again, the actor that has the name for longer keeps it. The other one stops, and whoever monitors it
-  gets `Down` with the reason `another node has its name for longer`.
-- A node that starts again is another one, so an old address never leads to a wrong actor.
-- An actor that gets more messages than it can handle holds back whoever sends them, also from other nodes. So a slow
-  node does not fill the memory of the others.
+- **Messages arrive once or not at all** (*at-most-once delivery*), and in order between two actors. One that was on
+  its way when a node failed is lost. If you have to know, use `call`.
+- **In a network partition, both sides go on** (*split brain*), so for a while a name can refer to two actors. When the
+  nodes see each other again, the actor that has the name for longer keeps it. The other one stops, and its monitors
+  get `Down` with the reason `another node has its name for longer`.
+- A node that restarts is a new one, so an old address never refers to a wrong actor.
+- Backpressure works across nodes: an actor that gets more messages than it can handle slows down its senders, also
+  those on other nodes. So a slow node does not fill the memory of the others.
 
 `examples/chat_cluster` is a whole program for this, with Docker Compose.
 
-## Who is there
+## Listing nodes
 
 ```swarm
 server Watcher do
@@ -125,9 +126,9 @@ end
 - To run something on a certain node, start a server on each, `spawn Worker() as workers(cluster.node().name)`, and send
   it a message.
 
-## Watching it
+## Monitoring
 
-`swarm top` on any of the machines shows its node, and how it goes between that and the others:
+`swarm top` on any of the machines shows its node, and the connections between that and the others:
 
 ```
 NODE  (this is web-1)         LATENCY      SENT/S  RECEIVED/S   UNSENT
@@ -135,17 +136,17 @@ web-2                          0.4 ms      182 KB       96 KB        -
 web-3                         38.0 ms       12 KB      9120 B     2 MB
 ```
 
-The same is in the [metrics](production.md#numbers), with the other node as `node`:
+The same is in the [metrics](production.md#metrics), with the other node as the attribute `node`:
 
 | | |
 | --- | --- |
-| `swarm.cluster.nodes` | how many nodes this one sees, with itself |
-| `swarm.cluster.latency` | seconds to a node and back, looked at every 5 seconds. It counts what waits in front as well |
+| `swarm.cluster.nodes` | how many nodes this one sees, including itself |
+| `swarm.cluster.latency` | round-trip time to a node in seconds, measured every 5 seconds. It includes the time in the send queue |
 | `swarm.cluster.sent`, `swarm.cluster.received` | bytes, before they are encrypted |
-| `swarm.cluster.unsent` | bytes that wait to go there |
+| `swarm.cluster.unsent` | bytes in the send queue to that node |
 
 A program can also look at the whole cluster at once. An `observer` joins like any node, but may be another program than
-the others, which do not count it: it is not in `cluster.nodes()`, nobody hears `NodeUp`, and it decides about no name.
+the others, which do not count it: it is not in `cluster.nodes()`, nobody gets `NodeUp`, and it has no vote about names.
 `cluster.watch_reports` gives it what `swarm top` shows, for each node once a second:
 
 ```swarm
@@ -160,48 +161,48 @@ fn main() do
 end
 ```
 
-- The programs that it looks at need nothing for that, and do nothing for it while nobody watches.
-- What counts in a report goes on from the start of the program. The difference between two is what happened in between, also
-  if one got lost.
-- `report.crashes` says why actors crashed: the place in the source, what the last one said, and how often. A reason can hold
-  what somebody sent, like in the log.
-- **It has the secret, so it is as trusted as any node.** Whoever gets into a dashboard on the internet is next to
+- The observed programs need no code for that, and have no overhead while nobody watches.
+- The counters in a report are cumulative, from the start of the program. The difference between two reports is what
+  happened in between, also if one got lost.
+- `report.crashes` says why actors crashed: the place in the source, the last error message, and how often. A reason can
+  contain user input, like in the log.
+- **It has the secret, so it is as trusted as any node.** An attacker who gets into a dashboard on the internet is next to
   the cluster.
 
-Two alarms are worth having: `nodes` is lower than it should be for a minute, and `unsent` grows. Ask every node: if one
-sees three and another one two, the net between them is broken, and no node is gone.
+Two alerts are worth having: `nodes` is lower than it should be for a minute, and `unsent` grows. Check every node: if one
+sees three and another one two, it is a network partition, and no node has failed.
 
-A [trace](production.md#traces) goes on in the other node, so a slow request shows on which one it waited. Every line of
+A [trace](production.md#traces) continues on the other node, so a slow request shows on which one it waited. Every line of
 the log says which node wrote it, as in `[main@web-1]`.
 
-## When something is wrong
+## Troubleshooting
 
 | What happens | Where to look |
 | --- | --- |
 | A node does not join | The log says `cannot reach a node` with the reason, which is an address or a firewall, or `a node has another secret` |
-| A message does not arrive | `a message differs between nodes`: they run [different versions](#new-versions). `a message cannot go to another node` says why |
+| A message does not arrive | `a message differs between nodes`: they run [different versions](#rolling-upgrades). `a message cannot go to another node` says why |
 | A call takes 5 seconds and fails | Its node may be silent, which counts as gone after 15 seconds. `swarm top` there shows whether the actor has too much to do |
-| An actor ends by itself | `two nodes had the same name`: the net was torn apart, and the older one stayed |
+| An actor ends by itself | `two nodes had the same name`: there was a network partition, and the older one stayed |
 | Where is this actor? | `io.inspect(address)` shows `Room#12@web-3`, and `cluster.node_of(address)` gives the node |
 
-## New versions
+## Rolling upgrades
 
 Nodes can run different versions of a program for a while, so they can be replaced one after the other. When two
-meet, they compare their messages: names, parameters, replies, and the types inside of them. What a handler does and
-what a server keeps does not count.
+connect, they compare the signatures of their messages: names, parameters, replies, and the types inside of them. The
+code of a handler and the state of a server do not matter.
 
 - A message that is not the same on both cannot go there. The log says so at once, for the registries `across nodes`:
   `a message differs between nodes message=Room.Say node=web-2 here=Say(String) there=Say(String, Int)`.
 - A `call` with such a message fails at once and says why. A `cast` is dropped, and the log says that.
-- So a new message gets a new name, and the old one stays until all nodes know the new one.
-- `strict: true` in the settings turns away a node with other messages.
+- So to stay backward compatible, give a changed message a new name, and keep the old one until all nodes know the new one.
+- `strict: true` in the settings rejects a node with other messages.
 
-Registries and servers are known by their module and name, so both programs need the same modules for what they share.
+Registries and servers are identified by their module and name, so both programs need the same modules for what they share.
 
-## Topics on all nodes
+## Distributed topics
 
-What an actor tells whoever wants to hear it is a [topic](tasks.md#topics), and one of `topics.across_nodes` reaches
-the listeners of all nodes:
+A [topic](tasks.md#topics) is for publish/subscribe, and one of `topics.across_nodes` reaches
+the subscribers on all nodes:
 
 ```swarm
 struct Price do
@@ -220,19 +221,19 @@ fn change(item: Int, price: Decimal) do
 end
 ```
 
-- A value goes to each node once, and only to nodes where somebody listens.
-- What one actor publishes comes in that order everywhere.
-- A value can get lost: with the connection to a node, or if more than 16 MB wait for one. A node that joins hears
-  what comes from then on. Whoever cannot live with that looks at the database when `NodeUp` comes, or now and then.
+- A value is sent to each node once, and only to nodes with subscribers.
+- What one actor publishes arrives in that order everywhere.
+- A value can get lost: with the connection to a node, or if more than 16 MB are queued for one. A node that joins gets
+  what is published from then on. If that is not enough, read the database when `NodeUp` comes, or periodically.
 - If two versions of the program have different types for a topic, neither gets values of the other, and the log
   says so once.
 
 ## Limits
 
-- Every node is connected with every other one. That is right for dozens in one data center, and not for hundreds or
-  across continents.
+- Every node is connected with every other one (a *full mesh*). That is right for dozens in one data center, and not for
+  hundreds or across continents.
 - `link` and `under` are only for actors of the same node. Use `monitor` for others.
 - A supervisor that is the same on all nodes cannot start a child with a name `across nodes`, as only the first
   node gets the name.
-- A [trace](production.md) does not go on in those who listen to a topic.
+- A [trace](production.md) does not continue in the subscribers of a topic.
 - In a test there is no cluster, and a registry `across nodes` or a topic of `topics.across_nodes` works as any other.

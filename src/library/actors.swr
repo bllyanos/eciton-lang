@@ -1,46 +1,46 @@
-# Messages between actors, and what is known about them. `call`, `cast`, `!` and
+# Message passing between actors, and functions to inspect and limit them. `call`, `cast`, `!` and
 # `!?` need no import.
 
-## Sends a message, and gives the address back, for the next step. `to ! Message()` is short
-## for it. With a delay, it goes off so many milliseconds later.
+## Sends a message without waiting, and returns the address, for use in a pipeline. `to ! Message()` is the
+## short form. With `delay`, the message is sent after that many milliseconds.
 pub extern fn cast[M](to: Address, message: M) Address
 pub extern fn cast[M](to: Address, message: M, delay: Int) Address
 
-## Sends a message and waits for the reply. `to !? Message()` is short for it. Without a
-## limit, it gives up after 5 seconds.
+## Sends a message and waits for the reply. `to !? Message()` is the short form. `limit` is the
+## timeout in milliseconds, by default 5 seconds.
 pub extern fn call[M, R](to: Address, message: M) R
 pub extern fn call[M, R](to: Address, message: M, limit: Int) R
 
-## Whether an actor still runs.
+## Returns `true` if the actor is still running.
 pub extern fn alive(actor: Address) Bool
 
-## The same address, if it leads to this kind of server, or to one that keeps this protocol. It
-## also knows for an actor that is gone, so `Down` can ask: `actors.as(who, Guest)`.
+## Returns the same address, typed as `kind`, if it belongs to this kind of server, or to one that implements this
+## protocol. This also works for an actor that has ended, so `Down` can use it: `actors.as(who, Guest)`.
 pub extern fn as(address: Address, kind: Address) Option[Address]
 
-## Sets how much memory the running actor may have, in bytes. With more it crashes, and the others go
-## on. Without this it is a quarter of what the program may have. Only `main` has no limit.
+## Sets the memory limit of the current actor, in bytes. Above it the actor crashes, and the others keep
+## running. The default is a quarter of the memory limit of the program. Only `main` has no limit.
 pub extern fn limit_memory(bytes: Int)
 
-## Sets how long the running actor may take from now on, in milliseconds. After that it crashes. A
-## server has this limit for the message it is at, and not for the next one. A request to an
+## Sets a time limit for the current actor, in milliseconds from now. After that it crashes. In a
+## server the limit applies to the current message, and not to the next one. A request to an
 ## `HttpServer` starts with 60 seconds, and its route can set another limit.
 pub extern fn limit_time(milliseconds: Int)
 
-## The addresses in a registry.
+## Returns the addresses in a registry.
 pub extern fn registered(names: fn(String) Address) List[Address]
 
-## Somebody who waits for a reply of type `R`. `on Take() R from caller do` gives it, and the server
-## keeps it to reply later. Any actor that has it can reply, and the first reply counts. When nobody
-## has it any more, whoever waits hears that no reply comes.
+## A caller that waits for a reply of type `R`, for deferred replies. `on Take() R from caller do` binds it, and
+## the server stores it to reply later. Any actor that has it can reply, and only the first reply counts. When
+## nobody holds a reference to it any more, the caller is told that no reply will come.
 pub struct Caller[R] do
 end
 
-## Gives a reply to somebody who waits, and says whether anybody still did: not after another reply,
-## not when its time was over, not when it is gone, and not after a `cast`. For a message without a
-## reply there is no value.
+## Sends a deferred reply. Returns `true` if the caller was still waiting: not after another reply, not
+## after its timeout, not when it has ended, and not after a `cast`. For a message without a
+## return type, leave out `value`.
 pub extern fn reply[R](to: Caller[R], value: R) Bool
 pub extern fn reply(to: Caller[Void]) Bool
 
-## The address of whoever waits, to `monitor` it.
+## Returns the address of the waiting caller, to `monitor` it.
 pub extern fn address[R](caller: Caller[R]) Address

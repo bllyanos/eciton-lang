@@ -1,11 +1,11 @@
-# Web pages: a server that answers requests, and requests to other servers.
+# HTTP server and client, with streaming, server-sent events and WebSockets.
 # `http.serve(8080, route)` is all that a small server needs.
 
-## What somebody asks for. `path` has the parts of the address, so `/users/7` is
-## `["users", "7"]` and `/` is `[]`. Somebody who only wants the headers, with `HEAD`, is asked for as a
-## `GET`, and the body of the answer stays here. The names of the headers are in small letters. If a
-## name is in the query twice, the last one counts. `http.body` gives the body as it was sent,
-## and `http.body_text` as a text. `target` is the address as it was sent.
+## An HTTP request, as a route gets it. `path` has the segments of the path, so `/users/7` is
+## `["users", "7"]` and `/` is `[]`. A `HEAD` request arrives as a
+## `GET`, and the body of the response is not sent. The names of the headers are in lower case. If a
+## parameter is in the query twice, the last one wins. `http.body` returns the body as it was sent,
+## and `http.body_text` as a string. `target` is the request target as it was sent.
 pub struct Request do
   method: String
   path: List[String]
@@ -17,17 +17,17 @@ pub struct Request do
   number: Int = 0
 end
 
-## The body of a request. One with more than 1 MB is still on its way when the route begins, so the
-## route decides what happens to it: `http.body` waits for all of it, `http.save_body` writes it to a
-## file, and `http.fold_body` does anything else with it, piece by piece. In a test it is
+## The body of a request. If it has more than 1 MB, it is still being received when the route begins, so the
+## route decides how to consume it: `http.body` waits for all of it, `http.save_body` streams it to a
+## file, and `http.fold_body` processes it piece by piece. In a test, use
 ## `http.Here(b"...")`.
 pub type Body =
-  ## All of it.
+  ## The complete body.
   | Here(data: Bytes)
-  ## It can be read once, and before the request has its answer.
+  ## A body that is still being received. It can be read once, and only before the response is sent.
   | Coming(from: Upload)
 
-## Where the body of one request comes from.
+## The source of a streamed request body.
 pub struct Upload do
   connection: Address[Uploading]
   number: Int
@@ -37,8 +37,8 @@ protocol Uploading do
   on Pull(request: Int) Result[Option[Bytes], String]
 end
 
-## The answer. `url` is where a page was found in the end, and only an answer from elsewhere has it.
-## `socket` is what `http.websocket` sets, and `make` and `size` are what `http.stream` and `http.events` set.
+## An HTTP response. `url` is the final URL after redirects, and only the response to an `Outgoing` request has it.
+## `socket` is set by `http.websocket`, and `make` and `size` by `http.stream` and `http.events`.
 pub struct Response do
   status: Int = 200
   headers: List[(String, String)] = []
@@ -49,16 +49,16 @@ pub struct Response do
   size: Option[Int] = None
 end
 
-## A program has a server for each WebSocket, and it accepts what comes in. Every text
-## arrives as a whole.
+## The program has a server for each WebSocket, which implements this protocol to receive messages. Every text
+## message arrives as a whole.
 pub protocol Receiver do
   on Received(text: String)
 end
 
-## A request to another server. `http.get` is enough to look at a page, and this is for
-## everything else. `timeout` is in milliseconds, for all of it together. With `follow` an
-## answer that leads to another address is followed there, up to 10 times. `make` and `size` are what
-## `http.with_pieces` sets.
+## A request to another server. `http.get` is enough to fetch a page, and this is for
+## everything else. `timeout` is in milliseconds, for the whole exchange. With `follow`,
+## redirects are followed, up to 10 times. `make` and `size` are set by
+## `http.with_pieces`.
 pub struct Outgoing do
   method: String = "GET"
   url: String
@@ -73,10 +73,10 @@ end
 extern fn exchange(request: Outgoing) Result[Response, String]
 extern fn dial(request: Outgoing) Result[Int, String]
 
-## Fetches a page. An `Err` says why there was no answer. A status like 404 is an answer.
+## Sends a `GET` request. An `Err` says why there was no response. A status like 404 is a response, and no `Err`.
 pub fn get(url: String) Result[Response, String], do: send(Outgoing(url:))
 
-## Sends any request: `http.send(http.Outgoing(method: "DELETE", url:))`.
+## Sends a request with any method: `http.send(http.Outgoing(method: "DELETE", url:))`.
 pub fn send(request: Outgoing) Result[Response, String] do
   match request.make do
     Some(make) -> do
@@ -87,16 +87,16 @@ pub fn send(request: Outgoing) Result[Response, String] do
   end
 end
 
-## Sends a value as JSON with a `POST`.
+## Sends a value as JSON in a `POST` request.
 pub fn post_json[A](url: String, value: A) Result[Response, String] do
   headers = [("content-type", "application/json")]
   send(Outgoing(method: "POST", url:, headers:, body: strings.bytes(as_json(value))))
 end
 
-## Sends a request and goes through the answer piece by piece, as it comes, so it can be larger
-## than the memory, or never end. `f` gets what it made of the pieces before and the next one. With
-## an `Err` it ends at once. Any status but one from 200 to 299 is no answer to go through: then the
-## response has its body, and `f` gets nothing. `timeout` counts for each piece.
+## Sends a request and folds over the response body piece by piece, as it arrives, so it can be larger
+## than the memory, or endless. `f` gets the accumulator, which starts as `first`, and the next piece. An
+## `Err` stops it at once. With a status outside of 200 to 299 nothing is streamed: then the
+## response has its body, and `f` is not called. `timeout` applies to each piece.
 ##
 ## ```swarm
 ## #| import bytes
@@ -123,8 +123,8 @@ fn fold_rest[A](number: Int, so_far: A, f: fn(A, Bytes) Result[A, String]) Resul
   end
 end
 
-## Writes a page of any size into a file, and gives its size. What was in there before is gone. If
-## something goes wrong, the file is deleted.
+## Downloads a response of any size into a file, and returns its size. An existing file is overwritten. On
+## an error the file is deleted.
 pub fn download(url: String, path: String) Result[Int, String] do
   file = files.open(path, Writing)?
   found = fold_answer(Outgoing(url:), 0, (size, piece) -> do
@@ -146,10 +146,10 @@ pub fn download(url: String, path: String) Result[Int, String] do
   size
 end
 
-## The same request with a body that is made piece by piece, so it can be larger than the memory.
-## `make` looks like that of `http.stream`: it runs in an actor of its own, and waits whenever the
-## other side does not read as fast. With an `Err` or a crash the request breaks off, so nobody takes
-## half of a body for all of it, and that is the `Err` of `http.send`.
+## Returns the request with a streaming body, which is produced piece by piece, so it can be larger than the memory.
+## `make` works as in `http.stream`: it runs in its own actor, and is blocked while the
+## server reads more slowly (backpressure). On an `Err` or a crash the request is aborted, so the server never takes
+## a partial body for a complete one, and `http.send` returns that `Err`.
 ##
 ## ```swarm
 ## #| import http
@@ -168,33 +168,33 @@ end
 ## end
 ## ```
 ##
-## `timeout` counts for each piece, and then for the answer. If the server refuses the body, or
-## answers before it has all of it, `make` is stopped, and its `defer` still runs. If the server
-## sends the request on to another address that wants the body too, `make` runs once more.
+## `timeout` applies to each piece, and then to the response. If the server rejects the body, or
+## responds before it has all of it, `make` is stopped, and its `defer` still runs. If the server
+## redirects the request to another URL that needs the body too, `make` runs once more.
 pub fn with_pieces(request: Outgoing, make: fn(Address[Stream]) Result[Void, String]) Outgoing do
   request with (body: b"", make: Some(make), size: None)
 end
 
-## The same for a body whose size is known, in bytes. Some servers want to know it. If `make` sends
-## more or less than that, the request breaks off.
+## The same for a body of known size, in bytes. Some servers require it. If `make` sends
+## more or less than that, the request is aborted.
 pub fn with_pieces(request: Outgoing, size: Int, make: fn(Address[Stream]) Result[Void, String]) Outgoing do
   request with (body: b"", make: Some(make), size: Some(size))
 end
 
-## Sends a file of any size as the body of a request:
-## `http.Outgoing(method: "PUT", url:) |> http.upload("film.mp4")`. `timeout` is as with
+## Uploads a file of any size as the body of a request:
+## `http.Outgoing(method: "PUT", url:) |> http.upload("film.mp4")`. `timeout` works as in
 ## `http.with_pieces`.
 pub fn upload(request: Outgoing, path: String) Result[Response, String] do
   file = files.open(path, Reading)?
   defer cast Close on file
   size = call Size on file?
-  # So nobody takes nothing for all of it.
+  # Otherwise an empty body would pass for the complete file.
   if size == 0 and call Read(1) on file within time.infinity? != None do
     Err("#{path} does not say how large it is, so only `http.with_pieces` can send it")
   else
     request
       |> with_pieces(size, out -> do
-        # The body can be wanted twice.
+        # After a redirect the body can be needed twice.
         call Seek(0) on file?
         copy(file, path, out, size)
       end)
@@ -206,7 +206,7 @@ COPIED = 65_536
 
 fn copy(file: Address[OpenFile], path: String, out: Address[Stream], left: Int) Result[Void, String] do
   if left == 0 do
-    # A file that grows meanwhile ends where it did at first.
+    # If the file grows meanwhile, only its original size is sent.
     Ok()
   else
     match call Read(math.min(left, COPIED)) on file within time.infinity? do
@@ -219,7 +219,7 @@ fn copy(file: Address[OpenFile], path: String, out: Address[Stream], left: Int) 
   end
 end
 
-# The number of the answer and what is there of it, as with `open_answer`.
+# Returns the number of the response and what has arrived of it, as `open_answer` does.
 fn send_pieces(request: Outgoing, make: fn(Address[Stream]) Result[Void, String], is_whole: Bool) Result[(Int, Response), String] do
   size = options.unwrap_or(request.size, -1)
   if request.size != None and size < 0 do
@@ -238,7 +238,7 @@ fn send_body(number: Int, make: fn(Address[Stream]) Result[Void, String], is_who
   end
   match end_request(number, why, is_whole)? do
     Some(answer) -> Ok(answer)
-    # It has to go somewhere else.
+    # A redirect: the body has to be sent again.
     None -> send_body(number, make, is_whole)
   end
 end
@@ -247,7 +247,7 @@ fn make_body(number: Int, make: fn(Address[Stream]) Result[Void, String]) Result
   out = spawn RequestStream(number, opener())
   work = tasks.async(() -> if makes_body(number) do make(out) else Ok() end)
   made = tasks.await(work, time.infinity)
-  # What was sent before is on its way when this is done, and nothing comes after it.
+  # After this reply everything sent before is on its way, and nothing follows it.
   call End on out within time.infinity
   cast Finish on out
   match made do
@@ -280,7 +280,7 @@ server RequestStream(number: Int, owner: Address) do
     next with (is_open: false)
   end
 
-  # The server can hang up or answer while nothing is sent.
+  # The server can close the connection or respond while nothing is being sent.
   on Look() do
     if is_open do
       send_piece(number, b"")
@@ -292,13 +292,13 @@ server RequestStream(number: Int, owner: Address) do
   on Down(_, _), do: stop
 end
 
-## A response with text in it.
+## Returns a response with a plain string as its body.
 pub fn text(body: String) Response, do: Response(body: strings.bytes(body))
 
-## The whole body of a request. An `Err` says why it did not come, or that it has more than 10 MB.
+## Returns the whole body of a request. An `Err` says why it did not arrive, or that it has more than 10 MB.
 pub fn body(request: Request) Result[Bytes, String], do: body(request, 10_000_000)
 
-## The same with another limit, in bytes. All of it is in the memory at once.
+## The same with another limit, in bytes. The whole body is held in memory.
 pub fn body(request: Request, most: Int) Result[Bytes, String] do
   match request.body do
     Here(data) -> if length_of(data) > most do Err(too_long(most)) else Ok(data) end
@@ -317,13 +317,13 @@ end
 
 fn too_long(most: Int) String, do: "the body has more than #{most} bytes"
 
-## The body of a request as a text, with at most 10 MB. An `Err` says where it is none in UTF-8.
+## Returns the body of a request as a string, with at most 10 MB. An `Err` says where it is invalid UTF-8.
 pub fn body_text(request: Request) Result[String, String], do: strings.from_bytes(body(request)?)
 
-## Goes through a body piece by piece, so it can be larger than the memory. `f` gets what it made
-## of the pieces before and the next one. With an `Err` it ends at once. The pieces are as they
-## come, so a line can be in two of them. There is no limit for the size of all of them. Waiting
-## for them does not count for `actors.limit_time`, but if nothing comes for a minute, it is over.
+## Folds over a request body piece by piece, so it can be larger than the memory. `f` gets the
+## accumulator, which starts as `first`, and the next piece. An `Err` stops it at once. Pieces are split at arbitrary
+## positions, so a line can span two of them. The total size is unlimited. Waiting
+## for them does not count towards `actors.limit_time`, but after a minute without data it fails with a timeout.
 ##
 ## ```swarm
 ## #| import bytes
@@ -357,8 +357,8 @@ fn pull(from: Upload) Result[Option[Bytes], String] do
   end
 end
 
-## Writes the body of a request into a file, and gives its size. What was in there before is gone.
-## If something goes wrong, or there are more than `most` bytes, the file is deleted.
+## Streams the body of a request into a file, and returns its size. An existing file is overwritten.
+## On an error, or if there are more than `most` bytes, the file is deleted.
 pub fn save_body(request: Request, path: String, most: Int) Result[Int, String] do
   file = files.open(path, Writing)?
   size = fold_body(request, 0, (size, piece) -> do
@@ -377,13 +377,13 @@ pub fn save_body(request: Request, path: String, most: Int) Result[Int, String] 
   size
 end
 
-## A response with any bytes, like a picture. `kind` says what they are: `image/png`.
+## Returns a response with binary data, like a picture. `kind` is its content type: `image/png`.
 pub fn bytes(body: Bytes, kind: String) Response, do: Response(headers: [("content-type", kind)], body:)
 
-## A file from a folder in `assets`, or a 404 if there is none. `path` is what stands behind the address
-## of the folder, and a folder in there stands for its `index.html`. Its ending says what kind of file it
-## is. Nothing outside of `files` can be reached. Whoever has the file already only hears that it is still
-## the same.
+## Serves a static file from a folder in `assets`, or a 404 if it does not exist. `path` is the path relative to
+## the folder, and a subfolder is served as its `index.html`. The content type follows from the file
+## extension. Nothing outside of `files` can be reached. If the client has the file cached already, the response is
+## a 304 without a body.
 ##
 ## ```swarm
 ## PUBLIC = assets.folder("public")
@@ -417,13 +417,13 @@ fn asset_of(request: Request, data: Bytes, kind: String) Response do
     |> with_part(request, tag_of(data), size)
 end
 
-## A file from the disk, of any size, or a 404 if there is none. Its ending says what kind of file it is.
-## It goes out in pieces, so it does not have to fit into the memory, and the other side can ask for a part
-## of it: players jump to any place in a film that way, and downloads go on where they broke off. Whoever
-## has the file already only hears that it is still the same.
+## Serves a file from the disk, of any size, or a 404 if it does not exist. The content type follows from the file
+## extension. The file is streamed, so it does not have to fit into memory, and range requests are supported:
+## players can seek in a video that way, and interrupted downloads resume. If the client has the file cached
+## already, the response is a 304 without a body.
 ##
-## The path is used as it is, so what comes from outside has to be checked first. Parts of `request.path`
-## never lead out of a folder:
+## The path is used as it is, so validate user input first. Segments of `request.path`
+## never lead out of a folder (path traversal):
 ##
 ## ```swarm
 ## #| import http
@@ -432,7 +432,7 @@ end
 ## fn route(_), do: http.status(404)
 ## ```
 ##
-## If the file changes on its way, the connection breaks, so nobody takes a mixture for one of them.
+## If the file changes while it is sent, the connection is aborted, so the client never gets a mixture of two versions.
 pub fn file(request: Request, path: String) Response do
   match look_at(path) do
     Ok(Some((size, tag))) -> do
@@ -452,7 +452,7 @@ pub fn file(request: Request, path: String) Response do
   end
 end
 
-# Most files are no work for actors of their own.
+# Most files are too small to need an actor for streaming.
 fn small(path: String, size: Int) Option[Bytes] do
   match if size <= COPIED do files.read_bytes(path) else Err("") end do
     Ok(data) when length_of(data) == size -> Some(data)
@@ -474,10 +474,10 @@ fn open_same(path: String, tag: String) Result[Address[OpenFile], String] do
   end
 end
 
-## The same response with an `ETag`, which stands for exactly this body. Whoever has it already says so the
-## next time, and then the answer is only a 304, which means that nothing changed. The page is still made,
-## but it does not go over the line:
-## `http.json(users) |> http.with_etag(request)`. If the response has the header `etag` already, it is that one.
+## Returns the response with an `ETag`, a hash of its body. A client that has it cached sends the tag with its
+## next request, and then the response is only a 304 (Not Modified). The page is still rendered,
+## but not transferred:
+## `http.json(users) |> http.with_etag(request)`. If the response has an `etag` header already, that one is used.
 pub fn with_etag(response: Response, request: Request) Response do
   if response.status != 200 or options.is_some(response.make) or options.is_some(response.socket) do
     return response
@@ -493,7 +493,7 @@ pub fn with_etag(response: Response, request: Request) Response do
   end
 end
 
-# What is wanted of something with a tag and a size. The end of a part does not belong to it.
+# What a conditional or range request asks for. The end of a part is exclusive.
 type Wanted =
   | Whole
   | Part(from: Int, to: Int)
@@ -505,14 +505,14 @@ fn wanted(request: Request, tag: String, size: Int) Wanted do
     return Nothing
   end
   match (maps.get(request.headers, "range"), maps.get(request.headers, "if-range")) do
-    # It has a part of something else.
+    # `if-range`: the client has a part of another version.
     (Some(_), Some(other)) when other != tag -> Whole
     (Some("bytes=" + range), _) when request.method == "GET" -> part_in(strings.split(range, "-"), size)
     _ -> Whole
   end
 end
 
-# What makes no sense, or names several parts, counts as if nobody had said it.
+# Invalid ranges and multiple ranges are ignored.
 fn part_in(range: List[String], size: Int) Wanted
 fn part_in(["", last], size) do
   match strings.parse_int(last) do
@@ -543,7 +543,7 @@ fn with_part(response: Response, request: Request, tag: String, size: Int) Respo
   end
 end
 
-# Whether the other side has this already.
+# Returns `true` if the client has this version cached.
 fn is_known(request: Request, tag: String) Bool do
   match maps.get(request.headers, "if-none-match") do
     Some("*") -> true
@@ -552,7 +552,7 @@ fn is_known(request: Request, tag: String) Bool do
   end
 end
 
-# A `W/` says that it is the same page in other bytes, like one that is packed.
+# The prefix `W/` marks a weak tag: the same page in other bytes, for example compressed.
 fn strip(tag: String) String
 fn strip("W/" + tag), do: tag
 fn strip(tag), do: tag
@@ -560,7 +560,7 @@ fn strip(tag), do: tag
 fn unchanged(response: Response, tag: String) Response do
   about_body = ["content-type", "content-language", "content-disposition"]
   headers = lists.filter(response.headers, (name, _) -> not lists.contains(about_body, strings.lower(name)))
-  # The answer with a body says so too, if it can be packed.
+  # The response with a body has this header too, if it can be compressed.
   Response(status: 304, headers: with_header(headers, "etag", tag) |> lists.append(("vary", "accept-encoding")))
 end
 
@@ -568,7 +568,7 @@ fn with_header(headers: List[(String, String)], name: String, value: String) Lis
   lists.filter(headers, (other, _) -> strings.lower(other) != name) |> lists.append((name, value))
 end
 
-## What kind of file a name stands for, by its ending: `text/css; charset=utf-8` for `style.css`.
+## Returns the content type for a file name, by its extension: `text/css; charset=utf-8` for `style.css`.
 pub fn kind_of(name: String) String do
   ending = strings.split(name, ".") |> lists.last |> options.unwrap_or("") |> strings.lower
   match ending do
@@ -605,25 +605,25 @@ pub fn kind_of(name: String) String do
   end
 end
 
-## A response with a page for a browser: `http.html(html"<h1>Hello #{name}</h1>")`.
+## Returns a response with an HTML page: `http.html(html"<h1>Hello #{name}</h1>")`.
 pub fn html(page: Html) Response do
   Response(headers: [("content-type", "text/html; charset=utf-8")], body: strings.bytes(page.value))
 end
 
-## A response with any value, written as JSON.
+## Returns a response with any value, serialized as JSON.
 pub fn json[A](value: A) Response do
   Response(headers: [("content-type", "application/json")], body: strings.bytes(as_json(value)))
 end
 
-## A response with only a status and what it means, like `Not Found`.
+## Returns a response with only a status code and its reason phrase, like `Not Found`, as the body.
 pub fn status(code: Int) Response, do: Response(status: code, body: strings.bytes(phrase(code)))
 
-## Sends the browser to another address.
+## Redirects the browser to another URL, with the status 303.
 pub fn redirect(to: String) Response, do: Response(status: 303, headers: [("location", to)])
 
-## What a browser keeps, and sends along with every request. Without a `lifetime`, in milliseconds,
-## it is gone when the browser closes. It is only sent over TLS, or to the same computer, and no
-## script can read it, unless this says otherwise. Other sites cannot send it with a form.
+## A cookie, which the browser stores and sends with every request. Without a `lifetime`, in milliseconds,
+## it is deleted when the browser closes. By default it is only sent over TLS, or to the same computer, and
+## scripts cannot read it. Other sites cannot send it with a form.
 pub struct Cookie do
   name: String
   value: String
@@ -633,13 +633,13 @@ pub struct Cookie do
   is_readable: Bool = false
 end
 
-## Text from an address as it was before `http.encode`.
+## Decodes a URL-encoded string, the inverse of `http.encode`.
 pub extern fn decode(text: String) String
 
-## Text as it can stand in any part of an address: `"/search?q=" + http.encode(words)`.
+## URL-encodes a string, so it is safe in any part of a URL: `"/search?q=" + http.encode(words)`.
 pub extern fn encode(text: String) String
 
-## The cookies that came with a request.
+## Returns the cookies of a request, by name.
 pub fn cookies(request: Request) Map[String, String] do
   sent = options.unwrap_or(maps.get(request.headers, "cookie"), "")
   strings.split(sent, ";") |> lists.reduce({}, (found, one) -> match strings.split(strings.trim(one), "=") do
@@ -648,7 +648,7 @@ pub fn cookies(request: Request) Map[String, String] do
   end)
 end
 
-## The same response with a cookie to keep: `http.redirect("/") |> http.with_cookie(cookie)`.
+## Returns the response with a cookie to set: `http.redirect("/") |> http.with_cookie(cookie)`.
 pub fn with_cookie(response: Response, cookie: Cookie) Response do
   age = match cookie.lifetime do
     Some(ms) -> "; Max-Age=#{ms / 1000}"
@@ -660,16 +660,16 @@ pub fn with_cookie(response: Response, cookie: Cookie) Response do
   response with (headers: lists.append(response.headers, ("set-cookie", line)))
 end
 
-## The same response, and the browser forgets a cookie.
+## Returns the response with an instruction to delete a cookie.
 pub fn without_cookie(response: Response, name: String) Response do
   with_cookie(response, Cookie(name:, value: "", lifetime: Some(0)))
 end
 
-## A response whose body is made piece by piece, so it can be larger than the memory, and its
-## first part is there before the last one is known. `make` runs in an actor of its own, without
-## a limit of time, and the body ends when it is done. What it opens, like a file, is closed then.
-## If the other side goes away, it is stopped, and what it said with `defer` still runs. If it
-## crashes, the connection breaks, so nobody takes half of a body for all of it.
+## Returns a response with a streaming body, which is produced piece by piece, so it can be larger than the memory,
+## and its first part is sent before the last one is known. `make` runs in its own actor, without
+## a time limit, and the body ends when it returns. Resources that it opened, like a file, are closed then.
+## If the client disconnects, `make` is stopped, and its `defer` still runs. If it
+## crashes, the connection is aborted, so the client never takes a partial body for a complete one.
 ##
 ## ```swarm
 ## #| import http
@@ -687,15 +687,15 @@ pub fn stream(kind: String, make: fn(Address[Stream]) Void) Response do
   Response(headers: [("content-type", kind)], make: Some(make))
 end
 
-## The same for a body whose size is known, in bytes, so the other side can tell how much is still to come.
-## If `make` sends more or less than that, the connection breaks.
+## The same for a body of known size, in bytes, so the client can show the progress.
+## If `make` sends more or less than that, the connection is aborted.
 pub fn stream(kind: String, size: Int, make: fn(Address[Stream]) Void) Response do
   Response(headers: [("content-type", kind)], make: Some(make), size: Some(size))
 end
 
-## Sends events to a browser, whenever something happens (server-sent events). There they come
-## from `new EventSource("/news")`, which connects again if the connection breaks. Every event is
-## made with `http.event`. If others send them, `make` tells them where to, and waits:
+## Returns a response that pushes events to a browser (server-sent events). The browser receives them
+## with `new EventSource("/news")`, which reconnects if the connection breaks. Every event is
+## created with `http.event`. If other actors send the events, `make` passes them the stream, and waits:
 ##
 ## ```swarm
 ## #| import http
@@ -711,20 +711,20 @@ end
 ## end
 ## ```
 ##
-## Whoever has a list of them can `monitor` them, and hears when a browser goes away.
+## A server with a list of streams can `monitor` them, to be notified when a browser disconnects.
 pub fn events(make: fn(Address[Stream]) Void) Response do
   headers = [("content-type", "text/event-stream"), ("cache-control", "no-cache"), ("x-accel-buffering", "no")]
   Response(headers:, make: Some(make))
 end
 
-## An event with a text, for a `Stream` of `http.events`: `cast Send(http.event("hello")) on out`.
+## Returns an event with data, for a `Stream` of `http.events`: `cast Send(http.event("hello")) on out`.
 pub fn event(data: String) Bytes, do: event(data, "", "")
 
-## The same with a name, for `addEventListener(name, ...)` in the browser.
+## The same with an event name, for `addEventListener(name, ...)` in the browser.
 pub fn event(data: String, name: String) Bytes, do: event(data, name, "")
 
-## The same with an `id`. A browser that connects again sends the last one it got in the header
-## `last-event-id`. Without a name, that is `""`.
+## The same with an `id`. A browser that reconnects sends the last one it received in the header
+## `last-event-id`. For an event without a name, pass `""`.
 pub fn event(data: String, name: String, id: String) Bytes do
   lines = strings.split(one_way(data), "\n") |> lists.map(line -> "data: #{line}\n")
   strings.bytes(field("event", name) + field("id", id) + lists.join(lines, "") + "\n")
@@ -732,7 +732,7 @@ end
 
 fn one_way(text: String) String, do: text |> strings.replace("\r\n", "\n") |> strings.replace("\r", "\n")
 
-# It ends with its line, so nobody can put another field behind it.
+# The line break at the end is always there, so no value can inject another field.
 fn field(name: String, value: String) String
 fn field(_, ""), do: ""
 fn field(name, value) do
@@ -742,19 +742,19 @@ fn field(name, value) do
   end
 end
 
-## The same response, and it goes out as it is. Usually texts, JSON and the like are packed with gzip from
-## 1 KB on, if the other side says that it can read that. Whoever sees how long such answers are, and can
-## have the server repeat a text of theirs in them, finds out letter by letter what else stands there. So
-## this is for answers that have both in them, a secret and something that others choose:
-## `http.json(found) |> http.uncompressed`. It says `cache-control: no-transform`, which proxies respect too.
+## Returns the response, marked to be sent without compression. By default, text, JSON and the like are compressed with
+## gzip from 1 KB on, if the client accepts it. If an attacker can see the size of such responses, and can
+## have the server repeat a string of theirs in them, they can guess other contents letter by letter (BREACH). So
+## use this for responses that contain both a secret and user input:
+## `http.json(found) |> http.uncompressed`. It sets `cache-control: no-transform`, which proxies respect too.
 pub fn uncompressed(response: Response) Response do
   response with (headers: lists.append(response.headers, ("cache-control", "no-transform")))
 end
 
-## Which pages of other sites may use a route, see `http.cors`. An origin is the start of an address, like
-## `https://app.example.com`, and `*` means all of them. Without `headers` a page can only send those that
-## every form could, and `content-type`. Of an answer it reads the usual headers, and those in `readable`.
-## Cookies only come along `with_cookies`. A browser remembers for `lifetime` milliseconds what it may do.
+## The rules for cross-origin requests (CORS), see `http.cors`. An origin is the start of a URL, like
+## `https://app.example.com`, and `*` allows all of them. Without `headers`, a page can only send those that
+## every form could, and `content-type`. It can read the usual response headers, and those in `readable`.
+## Cookies are only sent `with_cookies`. A browser caches these permissions for `lifetime` milliseconds.
 pub struct Cors do
   origins: List[String]
   methods: List[String] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
@@ -764,8 +764,8 @@ pub struct Cors do
   lifetime: Int = 600_000
 end
 
-## The same route, which pages of other sites can use too. A browser asks first whether it may, with
-## `OPTIONS`, and hears the answer from here:
+## Returns the route with cross-origin access for pages of other sites (CORS). It also answers the preflight
+## requests with `OPTIONS`, in which browsers ask for permission:
 ##
 ## ```swarm
 ## #| import http
@@ -773,7 +773,7 @@ end
 ## fn main(), do: http.serve(8080, route |> http.cors(http.Cors(origins: ["https://app.example.com"])))
 ## ```
 ##
-## This is only about what browsers let a page do. Everybody else can send any request, as always.
+## CORS only restricts what browsers let a page do. All other clients can send any request, as always.
 pub fn cors(route: fn(Request) Response, rules: Cors) fn(Request) Response do
   if rules.with_cookies and lists.contains(rules.origins, "*") do
     panic("with cookies, `http.Cors` has to name its origins: a `*` would let every page act as whoever looks at it")
@@ -812,14 +812,14 @@ fn with_rules(response: Response, origin: String, rules: Cors) Response do
   end
 end
 
-# A cache must not give the answer for one origin to another.
+# A cache must not reuse the response for one origin for another.
 fn with_vary(response: Response) Response, do: response with (headers: lists.append(response.headers, ("vary", "origin")))
 
-## The same route, and only our own pages can change something. A browser sends the cookies of a user along,
-## whatever page made it ask, so another site could act in their name (CSRF). What such a page sends is
-## answered with a 403. `GET` and `OPTIONS` always go through, so they must not change anything, but a
-## WebSocket does not. Nothing has to stand in forms for this, as browsers say themselves where a request
-## comes from. Programs that are no browsers do not, and go through.
+## Returns the route with protection against cross-site request forgery (CSRF). A browser sends the cookies of a
+## user with every request, whatever page caused it, so another site could act in their name. A request from such a page
+## gets a 403. `GET` and `OPTIONS` are always allowed, so they must not change anything, but a
+## WebSocket is checked. Forms need no CSRF token for this, as browsers send the origin of a request
+## themselves. Clients that are no browsers do not, and are allowed.
 ##
 ## ```swarm
 ## #| import http
@@ -828,7 +828,7 @@ fn with_vary(response: Response) Response, do: response with (headers: lists.app
 ## ```
 pub fn same_origin(route: fn(Request) Response) fn(Request) Response, do: same_origin(route, [])
 
-## The same, and pages of these origins can do it too: `["https://admin.example.com"]`.
+## The same, with other origins that are trusted too: `["https://admin.example.com"]`.
 pub fn same_origin(route: fn(Request) Response, trusted: List[String]) fn(Request) Response do
   request -> if is_ours(request, trusted) do route(request) else status(403) end
 end
@@ -841,19 +841,19 @@ fn is_ours(request: Request, trusted: List[String]) Bool do
     _ when is_harmless -> true
     (_, Some(origin)) when lists.contains(trusted, origin) -> true
     (Some(site), _) -> site == "same-origin" or site == "none"
-    # An older browser. The name of the host has to do.
+    # An older browser. Comparing the host has to do.
     (None, Some(origin)) -> options.map(strings.split_once(origin, "://"), (_, host) -> host) == header("host")
     (None, None) -> true
   end
 end
 
-## Who asks, for counting: the address without its port. With IPv6 it is the first half, as every home has
-## all addresses that begin so. Behind a proxy that is the proxy, so `http.behind_proxy` comes first.
+## Returns a key for the client of a request, for rate limiting: its IP address without the port. With IPv6 it is the
+## first half (/64), as every home has all addresses in it. Behind a proxy, apply `http.behind_proxy` first.
 pub fn visitor(request: Request) String, do: visitor_of(request.peer)
 
-## The same route behind a proxy, like Caddy or nginx: `peer` is whoever asked that, as it says in the last
-## part of `x-forwarded-for`. Only for programs that nobody can reach without the proxy, as everybody else can
-## write anything there.
+## Returns the route for use behind a reverse proxy, like Caddy or nginx: `peer` becomes the client of the proxy, from
+## the last entry of `x-forwarded-for`. Only for programs that are not reachable without the proxy, as any other client
+## can forge this header.
 pub fn behind_proxy(route: fn(Request) Response) fn(Request) Response do
   request -> match maps.get(request.headers, "x-forwarded-for") do
     Some(all) -> route(request with (peer: strings.split(all, ",") |> lists.last |> options.unwrap_or("") |> strings.trim))
@@ -861,9 +861,9 @@ pub fn behind_proxy(route: fn(Request) Response) fn(Request) Response do
   end
 end
 
-## Counts who does something too often. `most` times are fine at once, and after that one more whenever its
+## A rate limiter. It allows bursts of `most` requests, and then one more whenever its
 ## share of `each` milliseconds is over: with `Limiter(10, 60_000)` every six seconds. So nobody gets more than
-## twice `most` in any such time.
+## twice `most` in any such interval.
 ##
 ## ```swarm
 ## registry limiters: Limiter
@@ -881,11 +881,11 @@ end
 ## end
 ## ```
 ##
-## A key is any text: an address, a user, a token. It remembers 100,000 of them, about 20 MB. If more come within
-## that time, those that were here first are forgotten.
+## A key is any string: an IP address, a user, a token. It stores 100,000 of them, about 20 MB. If there are more within
+## the interval, the oldest ones are evicted.
 pub server Limiter(most: Int, each: Int) do
-  # When each key is even again, for those of this while and those of the one before. Whoever is in neither was
-  # not here for so long that nothing of it counts any more. They are no struct, as a map in one is copied.
+  # The time at which the debt of each key is paid off, for the current interval and the previous one. A key in neither
+  # has no debt left. The two maps are not in a struct, as a map in one is copied.
   state now: Map[String, Int] = {}
   state before: Map[String, Int] = {}
   state since: Int = time.ticks()
@@ -896,12 +896,12 @@ pub server Limiter(most: Int, each: Int) do
     end
   end
 
-  ## Whether one more is fine for this key, which counts then. The `Err` says in how many milliseconds it is.
+  ## Takes one request for this key. `Ok` allows it, and an `Err` has the milliseconds until the next one is allowed.
   on Take(key: String) Result[Void, Int] do
     ticks = time.ticks()
     key = short(key)
     is_over = ticks - since >= each or maps.length(now) >= MOST_SEEN
-    # In parts of a millisecond, `most` of them, so nothing is rounded.
+    # In fractions of a millisecond, `most` of them, so nothing is rounded.
     moment = ticks * most
     found = match maps.get(now, key) do
       None -> maps.get(before, key)
@@ -925,13 +925,13 @@ MOST_SEEN = 50_000
 
 fn waits(parts: Int, most: Int) Int, do: (parts + most - 1) / most
 
-# Nobody fills the memory with keys that never end.
+# Long keys are hashed, so nobody can fill the memory with them.
 fn short(key: String) String do
   if strings.length(key) > 64 do crypto_sum(strings.bytes(key)) else key end
 end
 
-## The same route, for so many requests as the limiter allows for each key. Whoever asks more often gets a 429,
-## which says when to come back:
+## Returns the route with rate limiting: `key` returns the key of a request for the limiter. Above the limit, a client
+## gets a 429, which says when to retry:
 ##
 ## ```swarm
 ## #| import http
@@ -950,21 +950,21 @@ pub fn limit(route: fn(Request) Response, limiter: Address[Limiter], key: fn(Req
   end
 end
 
-## The answer for whoever asks too often, and can come back in so many milliseconds.
+## Returns a response with the status 429 (Too Many Requests), which tells the client to retry after `milliseconds`.
 pub fn too_many(milliseconds: Int) Response do
   status(429) with (headers: [("retry-after", "#{(milliseconds + 999) / 1000}")])
 end
 
-## Goes on as a WebSocket, so both sides can send texts at any time. `start` gives the
-## server that gets them. A browser lets every page in the world connect, cookies
-## included: where that matters, look at `origin` in the headers of the request first.
+## Upgrades the connection to a WebSocket, so both sides can send messages at any time. `start` returns the
+## server that receives them. A browser lets every website connect, cookies
+## included: where that matters, check `origin` in the headers of the request first.
 pub fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response do
   Response(socket: Some(start))
 end
 
-## Connects to a WebSocket of another server, at an address like `wss://example.com/chat`.
-## `start` gives the server of the program that hears what comes, and it is there when this
-## is done:
+## Opens a WebSocket connection as a client, to a URL like `wss://example.com/chat`.
+## `start` returns the server that receives the messages, and it is running when this
+## function returns:
 ##
 ## ```swarm
 ## #| import http
@@ -984,24 +984,24 @@ pub fn connect(url: String, start: fn(Address[WebSocket]) Address[Receiver]) Res
   connect_with(Outgoing(url:), start)
 end
 
-## The same with headers or another `timeout`, which is for the time until it is connected.
-## Nothing else in the request counts: `http.Outgoing(url:, headers: [("authorization", token)])`.
+## The same with headers or another `timeout`, which applies until the connection is established.
+## All other fields of the request are ignored: `http.Outgoing(url:, headers: [("authorization", token)])`.
 pub fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String] do
   number = dial(request)?
   socket = spawn WebSocket(Line(number:), start)
-  # It answers as soon as the server of the program is there.
+  # The reply comes as soon as the server of the program is running.
   _ = call Peer on socket
   Ok(socket)
 end
 
-## Answers requests at a port, for as long as the program runs.
+## Runs an HTTP server on a port, for as long as the program runs.
 pub fn serve(port: Int, route: fn(Request) Response) do
   running = spawn HttpServer(port, route)
   link running
   time.sleep(time.infinity)
 end
 
-## The same over TLS, for addresses with `https://` and `wss://`:
+## The same over TLS, for `https://` and `wss://`:
 ##
 ## ```swarm
 ## #| import http
@@ -1017,10 +1017,10 @@ pub fn serve(port: Int, route: fn(Request) Response, certificate: Certificate) d
   time.sleep(time.infinity)
 end
 
-## What proves to browsers that this is the right server: two files in the format PEM. `chain` is the
-## certificate, and behind it those that lead from there to an authority that everybody knows. `key` is
-## the secret that belongs to it. When new files take their place, new connections get those, so
-## nothing has to start again.
+## A TLS certificate: two files in PEM format. `chain` is the
+## certificate, followed by the intermediate certificates up to a trusted certificate authority. `key` is
+## the private key. When the files are replaced, new connections use the new ones, so
+## no restart is needed.
 pub struct Certificate do
   chain: String
   key: String
@@ -1049,11 +1049,11 @@ extern fn is_stale(handle: Int) Bool
 extern fn look_again(handle: Int)
 extern fn let_go(handle: Int)
 
-## Sets how many connections may be open that came to the ports of this program: all together, and from one
-## address. Whoever comes when it is full hears 503, or nothing over TLS. Without this it is what the system
-## allows for files and memory, and a quarter of that for one address that is not in a private network.
+## Sets the maximum number of open incoming connections of this program: in total, and per client IP
+## address. Above it a client gets a 503, or is disconnected with TLS. The default follows from the limits of the system
+## for open files and memory, and is a quarter of that for one address that is not in a private network.
 ##
-## Behind a proxy all connections come from its address, so there the second limit has to be as large as the first.
+## Behind a proxy all connections come from its address, so there the second limit has to be as high as the first.
 pub extern fn limit_connections(all: Int, from_one: Int)
 
 extern fn drain() Int
@@ -1064,7 +1064,7 @@ extern fn is_idle(handle: Int) Bool
 extern fn upgrade(handle: Int, response: Response) Bool
 extern fn take_over(handle: Int)
 extern fn begin_pieces(handle: Int, response: Response) Bool
-# Here `bytes` is a function.
+# In this module `bytes` is a function.
 extern fn length_of(data: Bytes) Int
 extern fn joined(parts: List[Bytes]) Bytes
 extern fn open_answer(request: Outgoing) Result[(Int, Response), String]
@@ -1112,26 +1112,26 @@ extern fn rest_of_many(handle: Int)
 extern fn drain_many(handle: Int)
 extern fn look_at_many(handle: Int)
 
-# Nobody else can make one, so only this module starts a connection.
+# Private, so only this module can open a connection.
 struct Line do
   number: Int
 end
 
-## Answers requests at a port. Every request runs in an actor of its own, so one that is
-## slow or crashes does not hurt the others. Port 0 is any free one, and `Port()` says
-## which. A request that takes longer than 60 seconds crashes, unless its
+## An HTTP server on a port. Every request runs in its own actor, so one that is
+## slow or crashes does not affect the others. Port 0 picks any free port, and `Port()` returns
+## it. A request that takes longer than 60 seconds crashes, unless its
 ## route sets another limit with `actors.limit_time`.
 ##
-## When the program is asked to end, it takes no more connections, answers what it has begun, and
-## closes WebSockets.
+## It shuts down gracefully: when the program is asked to end, it accepts no more connections, finishes the requests
+## that it has begun, and closes WebSockets.
 pub server HttpServer(port: Int, route: fn(Request) Response) do
   state line: Line = listen(port)
   state is_open: Bool = true
 
-  ## The port it listens at.
+  ## Returns the port on which it listens.
   on Port() Int, do: port_of(line.number)
 
-  ## Takes no more connections. Those that are there go on.
+  ## Stops accepting connections. Open ones continue.
   on Close() do
     stop
   end
@@ -1150,17 +1150,17 @@ pub server HttpServer(port: Int, route: fn(Request) Response) do
   end
 end
 
-## The same over TLS 1.2 and 1.3. If a file of the certificate is missing or wrong, it crashes and says
-## why. Later the old one stays until the new files are right, and a warning in the log says what is wrong
-## with them. A connection has to be secure within 10 seconds.
+## The same over TLS 1.2 and 1.3. If a file of the certificate is missing or invalid, it crashes with the
+## reason. If that happens later, the old certificate stays in use until the new files are valid, and a warning in the
+## log says what is wrong with them. The TLS handshake has a timeout of 10 seconds.
 pub server HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate) do
   state line: Line = listen(port, certificate)
   state is_open: Bool = true
 
-  ## The port it listens at.
+  ## Returns the port on which it listens.
   on Port() Int, do: port_of(line.number)
 
-  ## Takes no more connections. Those that are there go on.
+  ## Stops accepting connections. Open ones continue.
   on Close() do
     stop
   end
@@ -1183,7 +1183,7 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   state worker: Option[Address] = greet(line.number, self, is_new)
 
   on Ready() do
-    # Whoever works on a request is not forgotten for the next one, which is read after the answer.
+    # The actor of a request stays the worker until its response is sent. Only then the next request is read.
     if worker == None do
       now = go_on(line.number, route, self)
       if now == None and is_many(line.number) do
@@ -1210,7 +1210,7 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
       end
       _ -> write(line.number, response)
     end
-    # The next request may be here already.
+    # The next request may be buffered already.
     next with (worker: go_on(line.number, route, self))
   end
 
@@ -1221,12 +1221,12 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
     end
   end
 
-  # Only the actor of the request asks for this, and waits meanwhile.
+  # Only the actor of the request calls this, and waits meanwhile.
   on Pull(request: Int) Result[Option[Bytes], String], do: next_piece(line.number, request)
 
-  # The server closes. What has begun gets its answer, and what is on its way too.
+  # Graceful shutdown: requests that have begun get their response, and so do those already on their way.
   on Drain() do
-    # A client that is about to send something hears with that answer that it was the last.
+    # The next response tells the client that it was the last one on this connection.
     was_last = is_last(line.number)
     now = if worker == None do again(line.number, route, self) else worker end
     if now == None and is_many(line.number) do
@@ -1248,12 +1248,12 @@ server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   end
 end
 
-## A body while it is made, see `http.stream`, `http.events` and `http.with_pieces`.
+## A streaming body while it is produced, see `http.stream`, `http.events` and `http.with_pieces`.
 pub protocol Stream do
-  ## Sends the next piece. Whoever sends faster than the other side reads has to wait.
+  ## Sends the next piece. If the receiver reads more slowly, the sender has to wait (backpressure).
   on Send(data: Bytes)
 
-  ## Ends the body, after everything that was sent before.
+  ## Ends the body, after all messages that were sent before.
   on Close()
 end
 
@@ -1297,7 +1297,7 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
   end
 
   on Down(_, reason) do
-    # Without the end of the body, the other side knows that something is missing.
+    # Without the end of the body, the client knows that it is incomplete.
     if reason != "normal" do
       stop
     end
@@ -1310,7 +1310,7 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
     end
   end
 
-  # Proxies cut off who is silent.
+  # A keep-alive message, as proxies close idle connections.
   on Look() do
     if how.is_events do
       cast Send(b":\n\n") on self
@@ -1318,7 +1318,7 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
     end
   end
 
-  # A browser connects again, and finds the next program. Any other body goes on to its end.
+  # A browser reconnects, and reaches the next program. Any other body continues to its end.
   on Drain() do
     _ = is_last(line.number)
     if how.is_events do
@@ -1327,7 +1327,7 @@ server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stre
   end
 end
 
-# How a stream goes out.
+# How a stream is sent.
 struct How do
   is_events: Bool
   is_packed: Bool
@@ -1338,7 +1338,7 @@ fn how_to(response: Response, is_packed: Bool) How do
   How(is_events: has_events(response), is_packed:, size: response.size)
 end
 
-# A body that is packed on its way has another size, which nobody knows.
+# A body that is compressed while it is streamed has another size, which is unknown.
 fn as_sent(response: Response, is_packed: Bool) Response do
   if is_packed do response with (size: None) else response end
 end
@@ -1350,8 +1350,8 @@ fn not_the_size(how: How, sent: Int) String do
   "the body has #{sent} bytes and not #{options.unwrap_or(how.size, 0)}, as was said"
 end
 
-# What a stream keeps to pack its pieces: what is known of those before, and those that wait, the last one
-# first. All that are here already go out together, as many small ones would not get any smaller.
+# The state for compressing a stream: the previous data as context, and the buffered pieces in reverse order.
+# All pieces that have arrived are compressed together, as many small ones would not get any smaller.
 struct Packing do
   known: Bytes = b""
   pieces: List[Bytes] = []
@@ -1385,7 +1385,7 @@ end
 
 fn begin_maker(make: fn(Address[Stream]) Void, out: Address[Stream]) Address do
   maker = spawn StreamMaker(make, out)
-  # First this, as it can be done before anybody looks.
+  # Before anything else, as `make` can finish at once.
   monitor maker
   cast Work on maker
   maker
@@ -1393,9 +1393,9 @@ end
 
 fn has_events(response: Response) Bool, do: lists.contains(response.headers, ("content-type", "text/event-stream"))
 
-# A connection with HTTP/2, where many requests share it, each with a number. It reads and writes for all
-# of them, and stays until nobody works on one any more, also when the other side is gone. So whoever
-# asks it always gets a reply.
+# An HTTP/2 connection, on which many requests are multiplexed, each with a number. It reads and writes for all
+# of them, and stays until the last one is finished, also when the client has disconnected. So every
+# caller always gets a reply.
 server Http2Connection(line: Line, route: fn(Request) Response) do
   state waiting: Waiting = greet_many(line.number, self)
 
@@ -1426,7 +1426,7 @@ server Http2Connection(line: Line, route: fn(Request) Response) do
     next with (waiting: settle(line.number, waiting))
   end
 
-  # The next piece of an answer, and whether another one is welcome.
+  # Sends the next piece of a response. The reply says whether another one can follow.
   on Part(number: Int, data: Bytes) Bool from caller do
     write_part(line.number, number, data)
     next with (waiting: settle(line.number, waiting with (room: waiting.room + [(number, caller)])))
@@ -1446,7 +1446,7 @@ server Http2Connection(line: Line, route: fn(Request) Response) do
     next with (waiting: settle(line.number, waiting))
   end
 
-  # What has begun gets its answer, and what is on its way too.
+  # Requests that have begun get their response, and so do those already on their way.
   on Drain() do
     look_again(line.number)
     hear_many(line.number)
@@ -1463,7 +1463,7 @@ server Http2Connection(line: Line, route: fn(Request) Response) do
   end
 end
 
-# Those who wait for the next piece of a request, and for room for the next one of an answer.
+# Callers that wait for the next piece of a request body, and for buffer space for the next one of a response.
 struct Waiting do
   pieces: List[(Int, Caller[Result[Option[Bytes], String]])] = []
   room: List[(Int, Caller[Bool])] = []
@@ -1489,7 +1489,7 @@ fn begin_requests(number: Int, route: fn(Request) Response, me: Address[Http2Con
   end
 end
 
-# After everything that happens: sends what can go out, and gives those who are still waiting.
+# After every event: sends what can be sent, and returns the callers that are still waiting.
 fn settle(number: Int, waiting: Waiting) Waiting do
   pieces = lists.filter(waiting.pieces, one -> do
     stream, caller = one
@@ -1573,7 +1573,7 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
   end
 
   on Down(_, reason) do
-    # Without the end of the body, the other side hears that something is missing.
+    # Without the end of the body, the client is told that it is incomplete.
     if reason != "normal" do
       stop
     end
@@ -1592,24 +1592,24 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
   end
 end
 
-## A connection where both sides send texts whenever they like. It ends when the other
-## side closes it, and when the server of the program ends. That server ends along with
-## it, unless it has `on Down(who, reason)`: then it hears about it, and has to `stop`
-## by itself. The reason is "normal" if nothing went wrong.
+## A WebSocket connection, on which both sides can send messages at any time. It ends when the
+## other side closes it, or when the server of the program ends. That server ends along with
+## it, unless it handles `on Down(who, reason)`: then it is notified, and has to `stop`
+## by itself. The reason is "normal" if there was no error.
 pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]) do
   state owner: Address[Receiver] = take_socket(line.number, start, self)
   state is_waiting: Bool = false
 
-  ## Sends a text. Whoever sends faster than the other side reads has to wait.
+  ## Sends a text message. If the other side reads more slowly, the sender has to wait (backpressure).
   on Send(text: String), do: send_text(line.number, text, owner)
 
-  ## Closes the connection, after everything that was sent before.
+  ## Closes the connection, after all messages that were sent before.
   on Close(), do: close(line.number, 1000, owner)
 
-  ## The other side, like `127.0.0.1:50312`.
+  ## Returns the address of the other side, like `127.0.0.1:50312`.
   on Peer() String, do: peer(line.number)
 
-  # There may be something to read, or the owner is done with what it got.
+  # There may be data to read, or the owner has processed the last message.
   on Ready() do
     match hear(line.number, owner) do
       Some(text) -> do
@@ -1620,7 +1620,7 @@ pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]
     end
   end
 
-  # Whoever does not answer the farewell is not waited for.
+  # The closing handshake has a timeout.
   on Drain() do
     if is_over(line.number) do
       leave(owner)
@@ -1633,7 +1633,7 @@ pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]
     close(line.number, if reason == "normal" do 1000 else 1011 end, owner)
   end
 
-  # Proxies cut off who is silent, and only what is sent shows that nobody is there.
+  # A ping, as proxies close idle connections, and only sending detects a dead one.
   on Look() do
     if is_waiting do
       leave(owner)
@@ -1650,7 +1650,7 @@ fn take_socket(number: Int, start: fn(Address[WebSocket]) Address[Receiver], me:
   owner = start(me)
   monitor owner
   tell_end(owner)
-  # Something may have come along with the request.
+  # The first message may have arrived together with the request.
   me |> actors.cast(Ready())
   me |> actors.cast(Look(), 30_000)
   owner
@@ -1669,9 +1669,9 @@ fn listen(port: Int, certificate: Certificate) Line do
   line
 end
 
-# Nobody else gets in.
+# Stops listening.
 fn finish(port: Int, route: fn(Request) Response) do
-  # Those that knocked already come in.
+  # Connections that are waiting already are still accepted.
   look_again(port)
   take(port, route, 10_000)
   let_go(port)
@@ -1685,7 +1685,7 @@ fn wait_for_connections() do
   end
 end
 
-# Now and then the server looks at its messages too.
+# Returns after a number of connections, so the server can process its messages too.
 fn take(port: Int, route: fn(Request) Response, times: Int)
 fn take(port, _, 0), do: await(port)
 fn take(port, route, times) do
@@ -1704,7 +1704,7 @@ fn greet(number: Int, me: Address[HttpConnection], is_new: Bool) Option[Address]
     begin(number)
     await(number)
   else
-    # It comes from a HttpStream, and the next request may be here already.
+    # It comes from an HttpStream, and the next request may be buffered already.
     take_over(number)
     me |> actors.cast(Ready())
   end
@@ -1712,7 +1712,7 @@ fn greet(number: Int, me: Address[HttpConnection], is_new: Bool) Option[Address]
   None
 end
 
-# Nothing more is read while a request is being answered.
+# Nothing more is read while a request is being processed.
 fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) Option[Address] do
   match read(number) do
     Some(request) -> do
@@ -1728,7 +1728,7 @@ fn go_on(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   end
 end
 
-# The answer of a route, and whether the pieces of its body have to be packed on their way.
+# Returns the response of a route, and whether a streaming body has to be compressed.
 fn answer_to(request: Request, route: fn(Request) Response) (Response, Bool) do
   response = route(request)
   check(response)
@@ -1751,7 +1751,7 @@ fn again(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   go_on(number, route, me)
 end
 
-# A server and no function, as a crash in there would end the whole program.
+# A server and not a function, as a crash in a function would end the whole program.
 server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
   on Work(request: Request) do
     actors.limit_time(60_000)

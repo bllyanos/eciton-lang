@@ -7,7 +7,7 @@ a constant: false
 --
 fine: SignUp { name: Username("ada"), password: "secret", repeated: "secret" }
 --
-  password: expected a text, got 1
+  password: expected a string, got 1
   passwordAgain: is missing
 --
   trips[Username("home")].stops[1]: is not on the way

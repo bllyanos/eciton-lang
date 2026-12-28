@@ -1,12 +1,12 @@
-# What a program finds around it, and how it ends.
+# Command-line arguments, environment variables, and the exit code of a program.
 
-## What stands behind the program on the command line: `["add", "milk"]` for
+## Returns the command-line arguments: `["add", "milk"]` for
 ## `swarm run notes.swr add milk`.
 pub extern fn args() List[String]
 
-## What a name stands for in the environment, like `PORT`, if it is there.
+## Returns the value of an environment variable, like `PORT`, or `None` if it is not set.
 pub extern fn env(name: String) Option[String]
 
-## Ends the whole program at once, whatever its actors are at. 0 says that all went well, and
-## anything up to 255 that something did not. What was put off with `defer` does not run.
+## Ends the whole program at once, whatever its actors are doing. The exit code 0 means success, and
+## 1 to 255 an error. Pending `defer` expressions do not run.
 pub extern fn exit(code: Int)

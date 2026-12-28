@@ -1,28 +1,28 @@
 # Patterns
 
-Patterns stand in the branches of a [match](control-flow.md#match), in the
-[versions](functions.md#versions) of a function or a handler, in a `receive`, and before the `=` of a
+Patterns are used in the branches of a [match](control-flow.md#match), in the
+[clauses](functions.md#clauses) of a function or a handler, in a `receive`, and on the left side of a
 binding.
 
-| Pattern | What it fits |
+| Pattern | Matches |
 | --- | --- |
-| `_` | anything |
-| `name` | anything, and names it |
-| `42`, `"GET"`, `true`, `None` | that value |
+| `_` | anything (wildcard) |
+| `name` | anything, and binds it to the variable |
+| `42`, `"GET"`, `true`, `None` | that value (literal) |
 | `Some(x)`, `Ok(x)`, `Err(x)` | an `Option` or a `Result` |
-| `Rect(w, h)` | a shape, with its fields in order |
-| `Rect(width: 3, height:)` | a shape, with its fields by name. `height:` names the value `height` |
-| `Request(path:, ..)` | the same, without looking at the other fields |
-| `users.Failed(x)` | a shape of that module |
+| `Rect(w, h)` | a variant, with positional fields |
+| `Rect(width: 3, height:)` | a variant or a struct, with named fields. `height:` binds the variable `height` |
+| `Request(path:, ..)` | the same, ignoring the other fields |
+| `users.Failed(x)` | a variant from that module |
 | `(a, b)` | a tuple |
-| `[]`, `[a, b]` | a list with exactly so many items |
+| `[]`, `[a, b]` | a list of exactly that length |
 | `[first \| rest]` | a list with at least one item |
-| `"/users/" + id` | a text that starts like this |
-| `id + ".json"` | a text that ends like this |
+| `"/users/" + id` | a string with this prefix |
+| `id + ".json"` | a string with this suffix |
 | `b"\x89PNG" + rest` | the same for `Bytes` |
-| `<<size: U16, data: Bytes(size)>>` | bytes with [parts of a known size](packed.md) |
+| `<<size: U16, data: Bytes(size)>>` | bytes with this layout, see [Binary patterns](packed.md) |
 
-They can stand in each other, as deep as needed:
+Patterns can be nested as deep as needed:
 
 ```swarm
 fn route(path: String, user: Option[String]) String
@@ -39,14 +39,14 @@ fn main() do
 end
 ```
 
-## Conditions
+## Guards
 
-`when` adds a condition, which can use the names of the pattern. Such a branch may not be taken, so it
-covers nothing by itself.
+`when` adds a guard, a condition that can use the variables of the pattern. As the guard may be false, such a branch
+does not count towards exhaustiveness.
 
-## A name for the whole
+## as patterns
 
-`pattern as name` names the whole value too:
+`pattern as name` also binds the whole value:
 
 ```swarm
 fn first_two(list: List[Int]) String
@@ -56,14 +56,14 @@ fn first_two(all), do: "only #{lists.length(all)}"
 fn main(), do: io.print(first_two([1, 2, 3]))      # => 1 and 2 of 3
 ```
 
-## Which shape is meant
+## Variant resolution
 
-The name of a shape is looked for in the type of the value. So two modules can have shapes with the same
-name, and a pattern seldom has to say which one is meant.
+The name of a variant is resolved in the type of the matched value. So two modules can have variants with the same
+name, and a pattern seldom needs a qualified name.
 
-## Taking a value apart
+## Destructuring assignment
 
-If a type has only one shape, a binding can take it apart:
+A binding can destructure a value if the pattern is irrefutable, as for structs and tuples:
 
 ```swarm
 #| struct Point do
@@ -75,7 +75,7 @@ a, b = (3, 4)
 io.print(x, a, b)      # => 1 3 4
 ```
 
-## Texts
+## String patterns
 
-One part of a text is open, and may be empty. There can be known text before it, after it, or both:
+A string pattern has one variable part, which may be empty, with a literal prefix, a literal suffix, or both:
 `"/users/" + id + ".json"`.

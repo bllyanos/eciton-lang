@@ -33,9 +33,10 @@ fn main() do
 end
 ```
 
-A server does one thing after the other. That saved us in the first part, and here it hurts: while the bank thinks about
-Ada, nobody else can pay. Nobody can even *look* at a seat. With 200 people and a slow bank, the last one waits for 20
-seconds, or rather does not, as a `call` gives up after five.
+A server handles one message at a time. That saved us in the first part, and here it hurts. The call to the bank is *blocking*:
+the handler cannot go on until the answer is there. While the bank thinks about Ada, nobody else can pay. Nobody can even *look*
+at a seat. With 200 people and a slow bank, the last one waits for 20 seconds, or rather does not, as a `call` has a timeout of
+five.
 
 > The question is never "is this slow?" but "who has to stand still for it?"
 
@@ -77,17 +78,17 @@ fn main() do
 end
 ```
 
-The function `pay` looks like something that belongs to the hall, but it runs where it is called. That is the whole trick:
-**a function runs in whoever calls it, and a handler in its server.**
+The function `pay` looks like something that belongs to the hall, but it runs where it is called. That is the whole trick: **a
+function runs in the actor that calls it, and a handler in its server.**
 
-If whoever asks should not do the work, a server can also pass it on with
-[`delegate`](../guide/later-replies.md#somebody-else-does-the-work).
+If the caller should not do the work, a server can also hand it to another actor with
+[`delegate`](../guide/later-replies.md#delegating-a-call).
 
 ## When the buyer is gone
 
-There is a gap now. Ada holds a seat, talks to the bank, and in the middle of it her actor crashes. Nobody will ever say
-`Paid`. Her alarm from the last part frees the seat after ten minutes, so nothing is lost for good. But the hall can
-know sooner. It asks to be told, with `monitor`:
+There is a gap now. Ada holds a seat, talks to the bank, and in the middle of it her actor crashes. Nobody will ever say `Paid`.
+Her alarm from the last part frees the seat after ten minutes, so nothing is lost for good. But the hall can know sooner. It can
+`monitor` her actor, which means that it gets a message when that one ends:
 
 ```swarm "The hall hears when a buyer is gone"
 server Hall do
@@ -99,7 +100,7 @@ server Hall do
     next with (holds: maps.put(holds, seat, who))
   end
 
-  # Whoever is gone holds nothing any more.
+  # An actor that has ended holds nothing any more.
   on Down(who, _), do: next with (holds: maps.filter(holds, (_, by) -> by != who))
 
   on Held List[String], do: maps.keys(holds)
@@ -120,7 +121,7 @@ fn main() do
 end
 ```
 
-`from caller` says who sent the message, and `Down` comes when that actor ends, however it ends: done, crashed, or on a
+`from caller` binds the sender of the message, and `Down` comes when that actor ends, however it ends: done, crashed, or on a
 machine whose plug was pulled.
 
 Keep the alarm as well. `Down` is for somebody who is gone, and the alarm for somebody who is there and does nothing. And it
@@ -129,9 +130,9 @@ answer, so there the alarm has to do it alone.
 
 ## What to take along
 
-- **A server that waits for something makes everybody wait.** Networks, disks and sleeping belong somewhere else.
+- **A server that blocks makes everybody wait.** Blocking work like networks, disks and sleeping belongs somewhere else.
 - **Look for the actor that has to wait anyway**, and let it do the slow part.
-- **Whoever hands something out watches who got it.** A `monitor` costs one line.
+- **A server that hands out something monitors who got it.** A `monitor` costs one line.
 
 ## Try it yourself
 

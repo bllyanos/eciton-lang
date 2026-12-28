@@ -1,10 +1,8 @@
 # Address
 
-**What it is:** the way to an actor. An `Address[Room]` leads to a server called `Room`, and the compiler knows from it which messages can be sent there. It has nothing of the server in it: no state, and no way to get at it.
+**Representation:** an opaque reference to an actor, like a *pid* in Erlang and Elixir, but statically typed: an `Address[Room]` refers to a `Room` server, and the compiler checks which messages can be sent to it. It gives no access to the state of the server.
 
-If you come from Erlang or Elixir, it is a *pid* that knows whom it leads to.
-
-## Getting one, and using it
+## Sending messages
 
 ```swarm
 server Room do
@@ -21,26 +19,26 @@ fn main() do
 end
 ```
 
-There are four ways to get one: `spawn` gives it, `self` is your own, a [registry](../guide/registries.md) finds it by name, and somebody can send it to you.
+There are four ways to obtain one: `spawn` returns it, `self` is that of the current actor, a [registry](../guide/registries.md) looks it up by key, and it can be received in a message.
 
-## The kinds
+## Kinds of addresses
 
 | | |
 | --- | --- |
 | `Address[Room]` | a server called `Room` |
-| `Address[Receiver]` | any server that keeps the [protocol](../guide/protocols-and-traits.md#protocols) `Receiver` |
-| `Address` | some actor, and nobody knows which. `Down` has one like that. `actors.as(address, Room)` finds out |
-| `Caller[Int]` | somebody who [waits for a reply](../guide/later-replies.md#the-answer-is-not-there-yet), and wants an `Int` |
+| `Address[Receiver]` | any server that implements the [protocol](../guide/protocols-and-traits.md#protocols) `Receiver` |
+| `Address` | an actor of unknown type, as in `Down`. `actors.as(address, Room)` is a checked downcast |
+| `Caller[Int]` | the caller of a pending `call`, to whom you can send a [deferred reply](../guide/later-replies.md#replying-later) of type `Int` |
 
-## What is special
+## Semantics
 
-- **It is small, and can go everywhere**: into messages, into a state, into a map as a key. Two of them are equal if they lead to the same actor.
-- **It can lead to nobody.** The actor may have ended since you got it. A `cast` then goes nowhere, and says nothing. A `call` crashes whoever asks, and says that nobody is there.
-- **It is not a name.** When a supervisor starts a server again, that is another actor with another address. What should outlive a crash belongs into a registry.
-- **It does not keep the actor alive.** An actor ends when it stops or crashes, and not when nobody has its address any more.
+- **It is a small value**, which can be sent in messages, stored in state, and used as a key of a map. Two addresses are equal if they refer to the same actor.
+- **It can be stale.** The actor may have terminated in the meantime. A `cast` to it is silently dropped, and a `call` crashes the caller.
+- **It does not survive a restart.** When a supervisor restarts a server, the new actor has a new address. For a stable identity, use a registry.
+- **It does not keep the actor alive.** Actors are not garbage collected: an actor terminates when it stops or crashes, and not when its last address is gone.
 
-## Good habits
+## Best practices
 
-- **Keep names, and not addresses, for what lives long.** `rooms("lobby")` is right after a crash too.
-- **If you keep addresses, `monitor` them**, and take them out on `Down`. [When something crashes](../guide/supervision.md#hearing-that-somebody-is-gone) shows how.
-- **Give out the smallest one.** Who only has to tell something gets an `Address[Receiver]`, and can do nothing else with it.
+- **For long-lived references, store the registry key and not the address.** `rooms("lobby")` still resolves after a restart.
+- **If you store addresses, `monitor` them**, and remove them on `Down`. See [monitors](../guide/supervision.md#monitors).
+- **Depend on protocols.** A server that only sends notifications should take an `Address[Receiver]`, and not the concrete server type (interface segregation).

@@ -1,7 +1,7 @@
-# Data as text in JSON. Reading gives a `Json`, and any value can be written. `Bytes` are a text in
-# base64 there.
+# Encoding and decoding of JSON. Parsing returns a `Json`, and any value can be serialized. `Bytes` are encoded
+# as Base64 strings.
 
-## What a text in JSON or YAML can hold.
+## A JSON or YAML value.
 pub type Json =
   | Null
   | Flag(value: Bool)
@@ -11,69 +11,69 @@ pub type Json =
   | Array(items: List[Json])
   | Object(fields: Map[String, Json])
 
-## What a field or a shape is called in JSON, if it has another name there.
+## Sets the name of a field or a variant in JSON, if it differs.
 pub annotation Name(value: String)
 
-## Reads a text in JSON right into a type, which has to be known:
-## `user: Result[User, String] = json.read(text)`. Fields of the text that the type does not
-## have are left out. A missing one is its default value, or None if it is an Option. The
-## error says where something does not fit.
+## Decodes JSON directly into a type, which has to be known from the context:
+## `user: Result[User, String] = json.read(text)`. Unknown fields are
+## ignored. A missing field gets its default value, or None if it is an Option. The
+## error says where the JSON does not match the type.
 pub extern fn read[A](text: String) Result[A, String]
 
-## Reads a text in JSON. The error says where the mistake is.
+## Parses JSON into a `Json`. The error says where the syntax is invalid.
 pub extern fn parse(text: String) Result[Json, String]
 
-## Any value as Json: a struct becomes an Object, a list an Array, and None is Null.
+## Converts any value to `Json`: a struct becomes an Object, a list an Array, and None is Null.
 pub extern fn from[A](value: A) Json
 
-## Any value as a text in JSON, on one line.
+## Serializes any value as JSON, on one line.
 pub extern fn write[A](value: A) String
 
-## Any value as a text in JSON, on many lines for people to read.
+## Serializes any value as JSON, indented on several lines for people to read.
 pub extern fn pretty[A](value: A) String
 
-## What an Object has at a key, if there is something.
+## Returns the value of the field `key` of an Object, or `None`.
 pub fn get(value: Json, key: String) Option[Json]
 pub fn get(Object(fields:), key), do: maps.get(fields, key)
 pub fn get(_, _), do: None
 
-## What an Array has at a position, if there is something.
+## Returns the item at the index `position` of an Array, or `None`.
 pub fn at(value: Json, position: Int) Option[Json]
 pub fn at(Array(items:), position), do: lists.get(items, position)
 pub fn at(_, _), do: None
 
-## Whether this is Null.
+## Returns `true` if `value` is Null.
 pub fn is_null(value: Json) Bool
 pub fn is_null(Null), do: true
 pub fn is_null(_), do: false
 
-## The text, if this is one.
+## Returns the string, or `None` if `value` is something else.
 pub fn as_string(value: Json) Option[String]
 pub fn as_string(Text(value:)), do: Some(value)
 pub fn as_string(_), do: None
 
-## The whole number, if this is one.
+## Returns the integer, or `None` if `value` is something else.
 pub fn as_int(value: Json) Option[Int]
 pub fn as_int(Whole(value:)), do: Some(value)
 pub fn as_int(_), do: None
 
-## The number, if this is one. Whole numbers count too.
+## Returns the number as a `Float`, or `None` if `value` is something else. Integers are converted.
 pub fn as_float(value: Json) Option[Float]
 pub fn as_float(Number(value:)), do: Some(value)
 pub fn as_float(Whole(value:)), do: Some(math.to_float(value))
 pub fn as_float(_), do: None
 
-## The truth value, if this is one.
+## Returns the boolean, or `None` if `value` is something else.
 pub fn as_bool(value: Json) Option[Bool]
 pub fn as_bool(Flag(value:)), do: Some(value)
 pub fn as_bool(_), do: None
 
-## The items, if this is an Array.
+## Returns the items of an Array, or `None` if `value` is something else.
 pub fn as_list(value: Json) Option[List[Json]]
 pub fn as_list(Array(items:)), do: Some(items)
 pub fn as_list(_), do: None
 
-## The fields, if this is an Object.
+## Returns the fields of an Object, or `None` if `value` is something else.
 pub fn as_map(value: Json) Option[Map[String, Json]]
 pub fn as_map(Object(fields:)), do: Some(fields)
 pub fn as_map(_), do: None

@@ -382,7 +382,7 @@ impl Checker<'_> {
             if self.errors.len() > before { return self.nothing(loc) }
             if is_order { return self.report(loc, format!("cannot compare {x} with {y}")) }
             let is_text_and_bytes = [a.head, b.head].contains(&Head::Text) && [a.head, b.head].contains(&Head::Bytes);
-            let hint = if op == "+" && is_text_and_bytes { "; `strings.bytes` turns a text into bytes" } else if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
+            let hint = if op == "+" && is_text_and_bytes { "; `strings.bytes` turns a string into bytes" } else if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
             return self.report(loc, format!("cannot apply `{op}` to {x} and {y}{hint}"));
         }
         let t = left.ty.now();
@@ -601,7 +601,7 @@ impl Checker<'_> {
                 };
                 match all.iter().find(|f| f.params.len() == n) {
                     Some(found) => f = *found,
-                    None => return self.report(loc, format!("no version of `{name}` takes {}", counted(n, "argument"))),
+                    None => return self.report(loc, format!("no clause of `{name}` takes {}", counted(n, "argument"))),
                 }
             }
             if let Some(m) = m.filter(|_| !f.is_pub) { return self.report(loc, format!("`{name}` is private to module `{}`", m.name)) }

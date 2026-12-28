@@ -486,9 +486,9 @@ impl<'a> Checker<'a> {
             let is_type = m.types.borrow().get(name).is_some_and(|t| *t != def) || name != d.name && has_built_in(name);
             if let Some(other) = other {
                 self.report(loc, if other.def == def {
-                    format!("`{}` has two shapes called `{name}`", d.name)
+                    format!("`{}` has two variants called `{name}`", d.name)
                 } else {
-                    format!("`{name}` is the name of a shape of `{}` already", other.def.name)
+                    format!("`{name}` is the name of a variant of `{}` already", other.def.name)
                 });
             } else if is_type {
                 self.report(loc, format!("`{name}` is the name of a type already"));
@@ -511,9 +511,9 @@ impl<'a> Checker<'a> {
         if d.form != syntax::TypeForm::Shapes || d.shapes.iter().any(|s| !s.fields.is_empty() || !is_type(s.name)) { return false }
         let (own, name) = (d.name, d.shapes[0].name);
         self.report(loc, if d.shapes.len() > 1 {
-            format!("these are types, and not shapes of `{own}`. Give each shape a name of its own, with the type inside")
+            format!("these are types, and not variants of `{own}`. Give each variant a name of its own, with the type inside")
         } else {
-            format!("`{name}` is a type, and not a shape of `{own}`. To give it another name, write `alias {own} = {name}` or `newtype {own} = {name}`")
+            format!("`{name}` is a type, and not a variant of `{own}`. To give it another name, write `alias {own} = {name}` or `newtype {own} = {name}`")
         });
         true
     }
@@ -530,7 +530,7 @@ impl<'a> Checker<'a> {
             } else if !has_versions {
                 self.report(at, format!("`{}` in `{name}` needs a type", p.name)).ty
             } else {
-                if !missing { self.report(loc, format!("`{name}` needs its types in a line above its versions")); }
+                if !missing { self.report(loc, format!("`{name}` needs its types in a line above its clauses")); }
                 missing = true;
                 invalid()
             };

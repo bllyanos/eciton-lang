@@ -114,7 +114,7 @@ fn labels(fields: Fields) -> Result<Labels, String> {
         Data::Bool(b) => b.to_string(),
         Data::Int(n) => n.to_string(),
         Data::Null => String::new(),
-        _ => return Err(format!("`{k}` is a list or something else with parts, and a number is only sorted by texts, whole numbers and Bools")),
+        _ => return Err(format!("`{k}` is a list or something else with parts, and a number is only sorted by strings, integers and Bools")),
     }))).collect::<Result<_, String>>()?;
     all.sort();
     Ok(all)

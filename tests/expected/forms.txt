@@ -1,7 +1,7 @@
 Order { name: "Ada Löw", count: 3, price: 2.50, is_gift: true, note: Some("a&b=c"), colors: ["red", "blue"] }
-wrong: count - expected a whole number, got "007"
+wrong: count - expected an integer, got "007"
 Order { name: "12", count: 4, price: 1.5, is_gift: false, note: None, colors: [] }
-wrong: count - expected a whole number, got "many"
+wrong: count - expected an integer, got "many"
 wrong: name - is missing
 wrong: count - is missing
 wrong:  - this is no form as browsers send it

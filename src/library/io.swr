@@ -1,18 +1,18 @@
-# Writing to the terminal, and reading from it.
+# Standard input and output.
 
 ## Writes its arguments on one line, with spaces between them.
 pub extern fn print[A](values: A)
 
-## Writes a text as it is, without ending the line: for a question.
+## Writes a string without a line break, for example for a prompt.
 pub extern fn write(text: String)
 
-## The next line somebody types, or that another program sends. `None` if nothing more comes.
+## Reads the next line from standard input. Returns `None` at the end of the input.
 pub extern fn read_line() Option[String]
 
-## Everything until nothing more comes: `swarm run count.swr < words.txt`.
+## Reads standard input until its end: `swarm run count.swr < words.txt`.
 pub extern fn read_all() String
 
-## Writes a value as it is made in a program, with the names of its fields, and gives it
-## back. So it can stand in the middle of a chain. The label goes in front.
+## Prints a value for debugging, in the syntax of the language with the names of its fields, and returns
+## it unchanged. So it can be used in the middle of a pipeline. `label` is printed in front.
 pub extern fn inspect[A](value: A) A
 pub extern fn inspect[A](value: A, label: String) A

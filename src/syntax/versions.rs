@@ -27,10 +27,10 @@ pub fn join_versions<T>(list: Vec<T>, get: impl std::ops::Fn(&T) -> Option<&Fn>,
             continue;
         };
         if !seen.insert((f.name, f.params.len(), f.takes())) {
-            return fail(f.loc, format!("the versions of `{}` have to stand together", f.name));
+            return fail(f.loc, format!("the clauses of `{}` have to stand together", f.name));
         }
         if !names.insert(f.name) && !counts {
-            return fail(f.loc, format!("every version of `{}` takes the same number of values", f.name));
+            return fail(f.loc, format!("every clause of `{}` takes the same number of values", f.name));
         }
         let mut group = vec![f.clone()];
         while let Some(next) = list.next_if(|n| get(n).is_some_and(|g| g.is_version_of(f))) { group.push(get(&next).unwrap().clone()) }
@@ -49,28 +49,28 @@ fn join(mut group: Vec<Fn>) -> Res<Option<Fn>> {
     if first.no_body {
         group.remove(0);
         if group.is_empty() {
-            return fail(first.loc, format!("`{name}` only has a line with its types. Give it a body, or put its versions below"));
+            return fail(first.loc, format!("`{name}` only has a line with its types. Give it a body, or put its clauses below"));
         }
     } else if group.len() == 1 && first.when.is_none() && first.params.iter().all(|p| p.pattern.is_none()) {
         return Ok(None);
     }
     for v in &group {
-        if v.no_body { return fail(v.loc, format!("the line with the types of `{name}` goes above its first version")) }
+        if v.no_body { return fail(v.loc, format!("the line with the types of `{name}` goes above its first clause")) }
         let typed = v.ret.is_some() || !v.type_params.is_empty() || v.params.iter().any(|p| p.ann.is_some());
         if typed {
             return fail(v.loc, if first.no_body {
-                format!("`{name}` has its types in the line above, so its versions only have patterns")
+                format!("`{name}` has its types in the line above, so its clauses only have patterns")
             } else if group.len() > 1 {
-                format!("`{name}` has several versions, so its types go in a line of their own above")
+                format!("`{name}` has several clauses, so its types go in a line of their own above")
             } else {
                 format!("`{name}` has a pattern, so its types go in a line of their own above")
             });
         }
         if v.from.is_some() && (first.no_body || v.loc != first.loc) {
-            return fail(v.loc, format!("`from` stands once, in the line with the types of `{name}` above its versions"));
+            return fail(v.loc, format!("`from` stands once, in the line with the types of `{name}` above its clauses"));
         }
         if v.is_pub != first.is_pub && !(first.no_body && !v.is_pub) {
-            return fail(v.loc, format!("every version of `{name}` has to start the same way"));
+            return fail(v.loc, format!("every clause of `{name}` has to start the same way"));
         }
     }
     let params = if first.no_body { first.params.clone() } else { common_names(&group) };

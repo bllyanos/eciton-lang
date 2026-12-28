@@ -12,15 +12,15 @@ fine: SignUp { name: "ada", age: 36, score: 0.5, price: 1.5, raw: {}, contacts: 
   home.lines: needs at least 1 item, and has 0
   home.zip: needs at least 5 characters, and has 3
 --
-  userName: expected a text, got 1
+  userName: expected a string, got 1
   age: is missing
   score: expected a number, got "x"
-  raw["a"]: expected a whole number, got "b"
+  raw["a"]: expected an integer, got "b"
   contacts[0]: expected Contact, got 1
   contacts[1].url: is missing
-  contacts[2]: "Who" is no shape of Contact, which has Mail, Page, Nobody
-  home.lines[0]: expected a text, got 1
-  home.lines[2]: expected a text, got null
+  contacts[2]: "Who" is no variant of Contact, which has Mail, Page, Nobody
+  home.lines[0]: expected a string, got 1
+  home.lines[2]: expected a string, got null
 --
   : line 1, column 2: expected a key in double quotes, but the text ends here
 --

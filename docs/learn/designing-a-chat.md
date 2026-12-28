@@ -19,7 +19,8 @@ another one:
 | A room | yes, people come and go | yes, somebody writes while others read | a server |
 | A person | hardly | their connection does | see below |
 
-A message is a value, and that settles it. A *room* is the clear case for a server. The person is the interesting one.
+A message is an immutable value, and that settles it. A *room* has state that changes while others use it, the clear case for a
+server. The person is the interesting one.
 
 ## One server for all rooms?
 
@@ -51,7 +52,8 @@ It works. Now try the two questions of [the last page](need-a-server.md#a-short-
 - *While it is busy, who has to wait?* Everybody. A big quarrel among the dogs holds up the cats.
 - *If it crashes, who loses something?* Everybody again.
 
-The cats and the dogs have nothing to do with each other. **What has nothing to do with each other should not share a server.**
+The cats and the dogs have nothing to do with each other. **Independent state should not share a server**, or it shares the
+queue and the crashes too.
 
 ## One server for each room
 
@@ -79,8 +81,8 @@ fn main() do
 end
 ```
 
-`unless taken` solves a small race on the way. If two people open the same room in the same moment, both ask for it, one makes
-it, and both get the same.
+`unless taken` solves a small race condition on the way. Checking the name and registering it is one atomic step. If two people
+open the same room in the same moment, one `spawn` creates it, and both get the same address.
 
 The code got shorter, by the way. A `Room` does not have to say *which* room it means all the time. That is mostly a good sign.
 
@@ -99,14 +101,14 @@ closes, exactly one visit ends. A `Person` would have to count tabs, and one day
 A visitor writes "hello". The visit sends it to the room, and then there are two ways:
 
 1. **The room knows all visits**, and sends it to each one.
-2. **The room tells a topic**, and each visit listens.
+2. **The room publishes to a topic**, and each visit subscribes.
 
-For [the ticket shop](watching.md) we took the second one, as the hall should not care who listens. Here it is less
-clear, as the room *does* care: people want to see who is there.
+For [the ticket shop](watching.md) we took the second one, publish/subscribe, as the hall should not care who listens. Here it
+is less clear, as the room *does* care: people want to see who is there.
 
-So the room keeps a list of its visits, and gets a `monitor` for each of them. When a tab is closed, a `Down` comes, and the
-others read that Ada has left. This costs a few lines, and it buys an answer to "who is here?" that is always right. The
-example does it this way.
+So the room keeps a list of its visits, and monitors each of them. When a tab is closed, the room gets a `Down`, and the others
+read that Ada has left. This costs a few lines, and it buys an answer to "who is here?" that is always right. The example does
+it this way.
 
 Neither is wrong. What matters is to notice that there was a choice, and what decided it.
 
@@ -117,16 +119,16 @@ As in [the night it crashed](the-crash.md): go through the state, and ask what y
 - *What was said*: yes. It goes into SQLite.
 - *Who is here*: no! After a restart nobody is here, all connections are gone. A saved list would be full of ghosts.
 
-That second one is easily overlooked. Some state is only true as long as the program runs, and saving it makes it
-wrong.
+That second one is easily overlooked. Some state is *transient*: it is only true as long as the program runs, and persisting it
+makes it wrong.
 
 ## Quiet rooms
 
-"There will be many rooms, and most of them are quiet." A server that waits needs a few kilobytes, so ten thousand quiet
-rooms are a photo. For most programs the work ends here.
+"There will be many rooms, and most of them are quiet." An idle server needs a few kilobytes, so ten thousand quiet rooms take
+as much memory as a photo. For most programs the work ends here.
 
-If it does not for yours, a room can end when its last visitor leaves. All that is worth keeping is in the database, and
-`unless taken` makes a new one for the next visitor. Nobody outside notices, as they only ever knew the name.
+If it does not for yours, a room can end when its last visitor leaves. All that is worth keeping is in the database, and `unless
+taken` starts a new one for the next visitor. Nobody outside notices, as they only ever knew the name.
 
 ## The picture
 
@@ -152,8 +154,8 @@ The last line shows where to look first if it ever gets slow. It is good to know
 1. Write down what it should do, in sentences and not in classes.
 2. For each noun: does it change? If not, it is a struct.
 3. For what changes: who should not have to wait for whom? There you cut.
-4. For each server: what would you miss after a crash? Only that is saved.
-5. Draw the arrows. Those of `call` must not make a circle.
+4. For each server: what would you miss after a crash? Only that is persisted.
+5. Draw the arrows. Those of `call` must not make a cycle, or there can be a deadlock.
 6. For each part: who notices if it is slow?
 
 Next is a program where these steps were taken, and where some things still went wrong. [A dashboard that never

@@ -6,8 +6,9 @@ Exactly one of them may get it. That is all we want here, and it is harder than 
 
 ## A first try
 
-Nothing changes in swarm but the state of a [server](../guide/servers.md), and who sits where does change. So the hall is a
-server. It keeps a map from seats to people, says whether a seat is free, and writes down who takes one:
+All values in swarm are immutable. The only thing that changes is the state of a [server](../guide/servers.md), and who sits
+where does change. So the hall is a server. It keeps a map from seats to people, says whether a seat is free, and writes down
+who takes one:
 
 ```swarm "A hall that asks first"
 server Hall do
@@ -40,8 +41,8 @@ It compiles, it runs, and it says the right thing. Many shops went online with e
 
 ## Friday, ten o'clock
 
-But Ada and Bob do not come one after the other. Each of them is a browser of their own, and people take a moment
-between looking and clicking. Let us give them ten milliseconds, and let both come at once with `tasks.map`:
+But Ada and Bob do not come one after the other. Each of them has a browser of their own, and people take a moment between
+looking and clicking. Let us give them ten milliseconds, and let both come concurrently with `tasks.map`:
 
 ```swarm "Two people at once"
 #| server Hall do
@@ -75,16 +76,16 @@ Two tickets, one chair. Here is what the hall heard, in its order:
 3. Ada takes A1.
 4. Bob takes A1, and Ada is gone from the map.
 
-The hall made no mistake. It answered every question truthfully. But an answer is about the moment when it was given, and
-by the time Ada acts on hers, it is old.
+The hall made no mistake. It answered every question truthfully. But an answer is about the moment when it was given, and by the
+time Ada acts on hers, it is stale. This is a *race condition*: the result depends on the order in which the messages of two
+actors happen to arrive. This kind is called *check-then-act*.
 
-> Without the `sleep` it would go well nearly every time. That is worse, not better: the mistake waits for the one Friday
+> Without the `sleep` it would go well nearly every time. That is worse, not better: the bug waits for the one Friday
 > with many people.
 
 ## Ask and act at once
 
-A server does one message after the other, and nothing comes in between. So whatever has to be decided together belongs into
-**one** message. Nobody asks whether the seat is free any more. They ask *for the seat*, and hear how that went:
+A server handles its messages sequentially, and nothing comes in between. So a change of the state is *atomic*: no other message ever sees half of it. Whatever has to be decided together belongs into **one** message. Nobody asks whether the seat is free any more. They ask *for the seat*, and hear how that went:
 
 ```swarm "One message instead of two"
 server Hall do
@@ -110,14 +111,15 @@ end
 Four people, one seat, one ticket. It does not matter who comes first, or how many cores the computer has: whichever
 `Take` arrives first is done to its end, and the next one sees a seat that is taken.
 
-There is no lock in this program, and nobody could forget one. The row of messages in front of the server *is* the lock.
+There is no lock in this program, and nobody could forget one. The *mailbox*, the queue of messages in front of the server, does
+the work of a mutex.
 
 `IsFree` can still be there, to draw a map of the hall. It just must not decide anything.
 
 ## What to take along
 
-- **What changes has one owner.** Here that is `Hall`, and nobody else can touch the map.
-- **An answer is old when it arrives.** If you do something because of it, let the owner do both.
+- **Mutable state has one owner.** Here that is `Hall`, and nobody else can touch the map.
+- **An answer is stale when it arrives.** If you act on it, let the owner check and act in one message.
 - **Name messages after what people want**: `Take`, and not `IsFree` and then `SetOwner`.
 
 ## Try it yourself

@@ -1,7 +1,7 @@
-# What a test expects. A test that crashes has failed.
+# Assertions for tests. A test that crashes has failed.
 
-## Crashes if it is false.
+## Crashes if `ok` is `false`.
 pub extern fn is_true(ok: Bool)
 
-## Crashes if the values differ.
+## Crashes if `got` and `want` are not equal.
 pub extern fn equal[A](got: A, want: A)

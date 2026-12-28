@@ -1,6 +1,6 @@
-# Files that become a part of the program: pages, templates, migrations, pictures. They are read when
-# the program is compiled, so `swarm run` and a file from `swarm build` find the same ones, and nobody
-# has to bring them along.
+# Files embedded into the program at compile time: pages, templates, migrations, pictures. So `swarm run` and
+# an executable from `swarm build` have the same ones, and there are no extra files
+# to deploy.
 #
 # ```swarm
 # PAGE = assets.text("templates/page.html")
@@ -8,21 +8,21 @@
 # fn main(), do: io.print(strings.replace(PAGE, "{name}", "Ada"))  # => <h1>Hello Ada</h1>
 # ```
 #
-# A path starts at the folder with the `swarm.toml`, or at that of the package it is written in. It is
-# written out, and a file that is not there is a mistake before the program runs. What changes on the
-# disk later changes nothing in a program that runs.
+# A path is relative to the folder with the `swarm.toml`, or to that of the package that it is written in. It has
+# to be a literal, and a missing file is a compile-time error. Later changes on the disk
+# do not affect a running program.
 #
-# All of them together can have 64 MB, and they stay in the memory. A constant holds them once for all
-# actors. What is larger, or only known while the program runs, is for the module `files`.
+# The limit is 64 MB for all of them together, and they stay in memory. A constant holds them once for all
+# actors. For larger files, or paths only known at runtime, there is the module `files`.
 
-## The text in a file. It has to be UTF-8.
+## Returns the contents of a file as a string. The file has to be valid UTF-8.
 pub extern fn text(path: String) String
 
-## Everything in a file, also if it is no text.
+## Returns the contents of a file as bytes, for binary files.
 pub extern fn bytes(path: String) Bytes
 
-## All files in a folder and in the folders inside of it, by their paths from there, in the order of
-## their names. Those that start with a dot stay out.
+## Returns all files in a folder, recursively, as a map from relative path to contents, sorted by
+## name. Hidden files, whose names start with a dot, are left out.
 ##
 ## ```swarm
 ## MIGRATIONS = assets.folder("migrations")

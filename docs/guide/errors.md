@@ -1,18 +1,18 @@
-# What can fail
+# Error handling
 
-Files are missing, networks go down, people type *twelve* where you asked for a number. A large part of every program is about what happens then.
+Files are missing, networks go down, people type *twelve* where you asked for a number. A large part of every program is error handling.
 
-swarm knows two kinds of trouble, and keeps them apart:
+swarm has two kinds of errors, and keeps them apart:
 
-- **What you can expect.** The file is not there. That is no mistake in the program, and it has to go on. For this there is `Result`.
-- **What should never happen.** A list has fewer items than you were sure it had. Then the program is wrong, and nobody can say what would be the right way
-  to go on. For this there is a crash.
+- **Recoverable errors**, which you can expect. The file is not there. That is no bug in the program, and it has to go on. For this there is `Result`.
+- **Unrecoverable errors**, which should never happen. A list has fewer items than you were sure it had. Then the program has a bug, and nobody can say what
+  would be the right way to go on. For this there is a crash.
 
-There are no exceptions. Nothing jumps out of a function that you call, unless its type says so.
+There are no exceptions. If a function that you call can fail in an expected way, its return type says so.
 
 ## Result
 
-A `Result` is a type with two shapes, just like `Option`. It is `Ok(value)` if it worked, or `Err(reason)`:
+A `Result` is a sum type with two variants, just like `Option`. It is `Ok(value)` for a success, or `Err(reason)` for a failure:
 
 ```swarm
 fn half(n: Int) Result[Int, String] do
@@ -29,7 +29,7 @@ end
 
 Read `Result[Int, String]` as *an `Int`, or a `String` that says why not*.
 
-Now for the most common mistake of all. You save something, and do not look at whether it worked:
+Now for the most common mistake of all. You save something, and ignore whether it worked:
 
 ```swarm
 files.write("notes.txt", "tea")      # error: this can fail, and nobody looks at the result
@@ -37,9 +37,9 @@ files.write("notes.txt", "tea")      # error: this can fail, and nobody looks at
 
 This does not compile. If you really do not care, say so with `_ = files.write(...)`, and everybody who reads it knows that you thought about it.
 
-## Handing an error on
+## Propagating errors
 
-Often a function cannot do anything about an error, and only wants to tell whoever called it. With `match` that gets long quickly:
+Often a function cannot handle an error itself, and only wants to *propagate* it, which means to return it to its caller. With `match` that gets long quickly:
 
 ```swarm "A lot of text for a simple thing"
 #| fn half(n: Int) Result[Int, String] do
@@ -54,7 +54,7 @@ fn quarter(n: Int) Result[Int, String] do
 end
 ```
 
-And that is with two steps. Imagine ten. As everybody needs this all the time, there is a short way to write it, a `?`:
+And that is with two steps. Imagine ten. As everybody needs this all the time, there is an operator for it, `?`:
 
 ```swarm "The same with a question mark"
 #| fn half(n: Int) Result[Int, String] do
@@ -71,15 +71,15 @@ fn main() do
 end
 ```
 
-`half(n)?` says: *if it is an `Ok`, give me what is inside. If it is an `Err`, leave this function with it.* So the way where everything works reads
-from top to bottom, and you can still see every place where it may end.
+`half(n)?` says: *if it is an `Ok`, unwrap the value. If it is an `Err`, return early with it.* So the happy path reads
+from top to bottom, and you can still see every place where the function may return early.
 
-It works for an `Option` too, and leaves with `None`. In a chain, it is about the whole step: `x |> f(y)?` is `f(x, y)?`.
+It works for an `Option` too, and returns `None` early. In a pipeline, it applies to the whole step: `x |> f(y)?` is `f(x, y)?`.
 
-## Working on what is inside
+## Transforming results
 
-Sometimes you want to do something with a value that may not be there, without unpacking it first. `map` does that, and `then` is for a function that
-can fail itself:
+Sometimes you want to transform a value that may be absent, without unwrapping it first. `map` does that, and `then` is for a function that
+can fail itself (other languages call it `flatMap` or `and_then`):
 
 ```swarm
 fn half(n: Int) Option[Int], do: if n % 2 == 0 do Some(n / 2) else None end
@@ -91,13 +91,13 @@ fn main() do
 end
 ```
 
-[`options`](../library/options.md) and [`results`](../library/results.md) both have them. `options.ok_or` makes a `Result` of an `Option`, `results.ok` goes the other way,
+[`options`](../library/options.md) and [`results`](../library/results.md) both have them. `options.ok_or` converts an `Option` to a `Result`, `results.ok` converts it back,
 and `results.all` turns a list of results into one result with a list.
 
-## Errors that say more
+## Custom error types
 
-A text is fine as an error if a person reads it. It is bad if a *program* has to decide something. Did the payment fail because the number was wrong, or
-because the thing is sold out? You do not want to search in a text for that. So make a type for it:
+A string is fine as an error if a person reads it. It is bad if a *program* has to decide something. Did the payment fail because the number was wrong, or
+because the thing is sold out? You do not want to search in a string for that. So define an error type, with a variant for each case:
 
 ```swarm orders.swr "Errors with a type of their own"
 type OrderError =
@@ -128,10 +128,10 @@ fn main() do
 end
 ```
 
-`pay` is one line, and handles two ways to fail. What the errors *mean* stands in `pay`'s type, and how they *sound* stands in `explain`, once. If the
-functions that you call have errors of another type, `results.map_err` turns them into yours.
+`pay` is one line, and propagates two kinds of errors. What the errors *mean* stands in the return type of `pay`, and how they *sound* stands in `explain`, once. If the
+functions that you call have another error type, `results.map_err` converts their errors into yours.
 
-What if a function can fail, but has nothing to give when it works? Then it is a `Result[Void, String]`, and `Ok()` says that all went well:
+What if a function can fail, but has nothing to return on success? Then its return type is `Result[Void, String]`, and `Ok()` is the success:
 
 ```swarm
 fn save(name: String, text: String) Result[Void, String] do
@@ -141,9 +141,9 @@ fn save(name: String, text: String) Result[Void, String] do
 end
 ```
 
-## When to crash
+## Unrecoverable errors
 
-`panic` ends the actor that it happens in, with a reason:
+`panic` crashes the actor that it is called in, with a reason:
 
 ```swarm
 fn share(total: Int, people: Int) Int do
@@ -154,26 +154,26 @@ fn share(total: Int, people: Int) Int do
 end
 ```
 
-Dividing by zero, or taking `list[9]` from three items, does the same. In your first programs that is the end of `main`, and so of everything.
+Dividing by zero, or accessing `list[9]` of three elements, does the same. In your first programs the only actor is `main`, so a crash ends the whole program.
 
-It sounds harsh. Other languages would have you catch it. But think about what you would do then. Somewhere a value is not what it has to be, and you do
-not know why, or what else is wrong. Going on from there is how data gets ruined.
+It sounds harsh. Other languages would have you catch it. But think about what you would do then. The program is in an invalid state, and you do
+not know why, or what else is wrong. Going on from there is how data gets corrupted.
 
-So nobody can catch a crash in swarm. Instead, a crash is kept *small*: it ends one actor, and the others go on. That only pays off once you have more than
+So nobody can catch a crash in swarm. Instead, a crash is *isolated*: it ends one actor, and the others go on. That only pays off once you have more than
 one actor, so you will see the point of it in [chapter 7](supervision.md).
 
 ## To crash or not to crash?
 
 | | |
 | --- | --- |
-| Somebody typed it, sent it, or it came from a file | `Result`. It *will* be wrong one day |
-| It may be there or not, and both are fine | `Option` |
-| It cannot happen, unless there is a mistake in the program | let it crash |
-| You write a small program for yourself | `results.unwrap` crashes with the error, and that is all right |
+| It is input: somebody typed it, sent it, or it came from a file | `Result`. It *will* be invalid one day |
+| It may be absent, and that is fine | `Option` |
+| It cannot happen, unless there is a bug in the program | let it crash |
+| You write a small script for yourself | `results.unwrap` crashes with the error, and that is all right |
 
-## Reading what people type
+## Parsing user input
 
-Here is all of it in one program. A booking comes as a text, like `ada, 2026-05-01, 3`. Much can be wrong with it, and whoever typed it wants to know what:
+Here is all of it in one program. A booking comes as a string, like `ada, 2026-05-01, 3`. Much can be wrong with it, and the user who typed it wants to know what:
 
 ```swarm bookings.swr "Three ways to be wrong"
 struct Booking do
@@ -221,14 +221,14 @@ sorry: `two` is not a number
 sorry: the name is missing
 ```
 
-Nothing in here crashes, because nothing in here is a surprise.
+Nothing in here crashes, because invalid input is an expected error.
 
 ## Summary
 
-- `Result` is for trouble that you can expect, and a crash for mistakes in the program.
-- A result that nobody looks at does not compile.
-- `?` takes the value out, or leaves the function with the error.
-- If a program has to decide something because of an error, give the error a type.
+- `Result` is for recoverable errors, and a crash for bugs in the program.
+- An unused `Result` does not compile.
+- `?` unwraps the value, or propagates the error to the caller.
+- If a program has to decide something because of an error, define an error type.
 
-That was the last chapter about things that other languages have as well. You can write useful programs now. But they do one thing after the other, and they
+That was the last chapter about things that other languages have as well. You can write useful programs now. But they are sequential, doing one thing after the other, and they
 forget everything when they end. Now for what swarm was made for: [servers](servers.md).

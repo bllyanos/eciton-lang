@@ -1,17 +1,17 @@
 # List
 
-**What it is:** any number of values of *one* type, in an order. In memory, the items stand side by side in one row, and a list is a *window* to such a row: where it begins, and how long it is.
+**Representation:** an ordered, homogeneous collection. Its elements are stored contiguously in a dynamic array, and a list is a *slice* of that array: a reference to it, an offset and a length. Several lists can share one array.
 
 ```text
-numbers = [3, 1, 2, 5]          row:   3   1   2   5
+numbers = [3, 1, 2, 5]          array: 3   1   2   5
 [_, _ | rest] = numbers                └── numbers ──┘
                                                └ rest┘
 ```
 
-It is **no linked list**. If you come from Elixir, Erlang or Haskell, this is the important difference: the last item is as near as the first, and `list[1000]` is one step and not a thousand. If you come from Java, Go or
-Python: it is like an array that grows, only that nobody can change it under your hands.
+It is **not a linked list**. If you come from Elixir, Erlang or Haskell, this is the important difference: access by index, the length and the last element are all O(1). If you come from Go, think of a slice, and in Java or
+Python of an `ArrayList` or a `list`, but immutable.
 
-## Writing it
+## Literals
 
 ```swarm
 [3, 1, 2]
@@ -20,11 +20,11 @@ Python: it is like an array that grows, only that nobody can change it under you
 1..5                     # => [1, 2, 3, 4, 5]
 ```
 
-All items have the same type. `[1, "a"]` does not compile. If you need both, make a [`type`](../guide/variants.md) with two shapes. A range is a list as well, and both ends are in it.
+All elements have the same type, so `[1, "a"]` does not compile. For a heterogeneous list, define a [sum type](../guide/variants.md). `[x | list]` prepends (*cons*). A range is a list too, and is inclusive.
 
-## Taking it apart
+## Destructuring
 
-In a pattern, a list has so many items, or *at least* so many and a rest:
+A pattern matches a list of an exact length, or *at least* that many elements and the rest (head and tail):
 
 ```swarm
 fn describe(list: List[Int]) String
@@ -39,7 +39,7 @@ fn main() do
 end
 ```
 
-`[first | rest]` is what you know from Elixir, and it is just as good here: `rest` is only another window to the same row. So a function that takes a list apart step by step copies nothing:
+`[first | rest]` works as in Elixir, and is just as cheap: `rest` is another slice of the same array, so it is O(1). A recursive function over a list copies nothing:
 
 ```swarm
 fn largest_step(list: List[Int], found: Int) Int
@@ -49,9 +49,9 @@ fn largest_step(_, found), do: found
 fn main(), do: io.print(largest_step([3, 4, 9, 7], 0))      # => 5
 ```
 
-A list can always have another length. So `[a, b] = list` alone does not compile, because nobody could say what happens if there are three. Use `match`, or versions of a function.
+List patterns are refutable, as a list can have any length. So a destructuring assignment like `[a, b] = list` does not compile. Use `match`, or a function with multiple clauses.
 
-## Getting at one item
+## Accessing elements
 
 ```swarm
 list = ["a", "b", "c"]
@@ -62,26 +62,26 @@ lists.last(list)              # => Some("c")
 lists.slice(list, 1, 3)       # => ["b", "c"]
 ```
 
-Positions begin at 0, and there are no negative ones. `list[9]` is a crash, and `lists.get` an `Option`.
+Indices are zero-based, and negative indices are not supported. `list[9]` crashes if it is out of bounds, and `lists.get` returns an `Option`.
 
-## What it costs
+## Performance
 
-| | | A million times |
+| Operation | Complexity | A million times |
 | --- | --- | --- |
-| `list[i]`, `lists.length`, `lists.last` | one step | 4 ms |
-| `[first \| rest]` in a pattern, `lists.slice` | a new window | 15 ms |
-| `[item \| list]`, at the front | cheap, there is room in front | 8 ms |
-| `list + [item]`, at the end | cheap, if nobody else holds the list: then it grows in place | 51 ms |
-| `list + [item]`, when somebody still has the old one | the first may use the free room behind it. The others copy all of it | |
-| `lists.contains`, `find`, `count` | look at every item | |
-| sending it to another actor | copies every item | |
+| `list[i]`, `lists.length`, `lists.last` | O(1) | 4 ms |
+| `[first \| rest]` in a pattern, `lists.slice` | O(1), a new slice | 15 ms |
+| `[item \| list]`, prepend | amortized O(1), as there is spare capacity in front | 8 ms |
+| `list + [item]`, append | amortized O(1) if `list` is uniquely referenced, as it is mutated in place | 51 ms |
+| `list + [item]`, while the old list is still referenced | O(n), a copy. Only the first append may use the spare capacity | |
+| `lists.contains`, `find`, `count` | O(n) | |
+| sending it to another actor | O(n), a deep copy | |
 
-Compare that with the rule of Elixir, *never add at the end, turn it around when you are done*. Here you do not have to. Add where you want it.
+The idiom of Elixir, *prepend, and reverse at the end*, is not needed here. Append where you want to append.
 
-## Good habits
+## Best practices
 
-- **First look into [`lists`](../library/lists.md).** `map`, `filter`, `group_by`, `max_by` or `chunk` say what you mean. With a function that calls itself, whoever reads it has to find out.
-- **Do not search in it all the time.** `lists.contains` in a loop over another list looks at everything again and again. Make a [map](maps.md) of it once.
-- **Ask for what may not be there.** `list[0]` is right if you have just checked it. `lists.first` is right everywhere else.
-- **As a queue it is fine.** Add with `list + [item]`, take with `[first | rest]`. What was taken is given back.
-- **For very long ones in a message**, think of the copy. Several actors that read the same large list want a [table](../guide/tasks.md#tables).
+- **Prefer the higher-order functions of [`lists`](../library/lists.md)** to manual recursion. `map`, `filter`, `group_by`, `max_by` and `chunk` state the intent.
+- **Avoid repeated linear search.** `lists.contains` in a loop over another list is O(n·m). Build a [map](maps.md) once, and look up in that.
+- **Use `lists.get` and `lists.first` if an element may be missing**, and `list[0]` only if you know that the list is not empty.
+- **It works well as a FIFO queue.** Enqueue with `list + [item]`, and dequeue with `[first | rest]`, both in O(1). The memory of dequeued elements is reclaimed.
+- **Avoid sending very long lists in messages**, as they are copied. If several actors read the same large data, use a [table](../guide/tasks.md#tables).

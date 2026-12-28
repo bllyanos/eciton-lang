@@ -1,78 +1,78 @@
-# Values in a row. A list never changes: every function gives a new one.
+# Lists: ordered, immutable collections. Every function that changes a list returns a new one.
 
-# What calls a function of the program is written in swarm, so it takes turns and can
-# crash like the rest. Lists grow in place as long as nobody else holds them.
+# Functions that take a function are written in swarm, so they are preempted and can crash like any
+# other code. A list is mutated in place as long as it is uniquely referenced.
 
-## How many items there are.
+## Returns the number of items in `list`, in constant time.
 ##
 ## ```swarm
 ## lists.length(["a", "b"])  # => 2
 ## ```
 pub extern fn length[A](list: List[A]) Int
 
-## Whether there are no items.
+## Returns `true` if `list` has no items.
 pub extern fn is_empty[A](list: List[A]) Bool
 
-## The item at a position, if there is one.
+## Returns the item at the index `position`, or `None` if it is out of bounds. Takes constant time.
 ##
 ## ```swarm
 ## lists.get(["a", "b"], 1)  # => Some("b")
 ## ```
 pub extern fn get[A](list: List[A], position: Int) Option[A]
 
-## The first item, if there is one.
+## Returns the first item, or `None` if `list` is empty.
 ##
 ## ```swarm
 ## lists.first([3, 1, 2])  # => Some(3)
 ## ```
 pub fn first[A](list: List[A]) Option[A], do: get(list, 0)
 
-## The last item, if there is one.
+## Returns the last item, or `None` if `list` is empty.
 pub fn last[A](list: List[A]) Option[A], do: get(list, length(list) - 1)
 
-## Whether an item is in the list.
+## Returns `true` if `item` is in `list`. Takes linear time.
 ##
 ## ```swarm
 ## lists.contains([1, 2], 2)  # => true
 ## ```
 pub extern fn contains[A](list: List[A], item: A) Bool
 
-## A new list with one more item.
+## Returns `list` with `item` added at the end.
 ##
 ## ```swarm
 ## [1, 2] |> lists.append(3)  # => [1, 2, 3]
 ## ```
 pub extern fn append[A](list: List[A], item: A) List[A]
 
-## The other way round.
+## Returns the items of `list` in reverse order.
 ##
 ## ```swarm
 ## lists.reverse([1, 2, 3])  # => [3, 2, 1]
 ## ```
 pub extern fn reverse[A](list: List[A]) List[A]
 
-## One text from a list, with a separator.
+## Joins the items into one string, with `separator` between them.
 ##
 ## ```swarm
 ## ["a", "b"] |> lists.join(", ")  # => "a, b"
 ## ```
 pub extern fn join[A](list: List[A], separator: String) String
 
-## All items added up.
+## Returns the sum of all items.
 ##
 ## ```swarm
 ## lists.sum([1, 2, 3])  # => 6
 ## ```
 pub extern fn sum[A: Num](list: List[A]) A
 
-## From small to large. Equal items keep their order.
+## Sorts `list` in ascending order. The sort is stable: equal items keep their order.
 ##
 ## ```swarm
 ## lists.sort([3, 1, 2])  # => [1, 2, 3]
 ## ```
 pub extern fn sort[A: Ord](list: List[A]) List[A]
 
-## Sorts by what the function returns for each item.
+## Sorts `list` in ascending order by the key that `f` returns for each item. The sort is stable.
 ##
 ## ```swarm
 ## ["ccc", "a", "bb"] |> lists.sort_by(strings.length)  # => ["a", "bb", "ccc"]
@@ -96,7 +96,7 @@ fn map_from[A, B](list: List[A], f: fn(A) B, i: Int, done: List[B]) List[B] do
   end
 end
 
-## Keeps the items for which the function is true.
+## Returns the items for which `f` returns `true`.
 ##
 ## ```swarm
 ## [1, 2, 3] |> lists.filter(n -> n > 1)  # => [2, 3]
@@ -115,7 +115,7 @@ fn filter_from[A](list: List[A], f: fn(A) Bool, i: Int, done: List[A]) List[A] d
   end
 end
 
-## Applies a function to every item, and keeps what it gives in `Some`.
+## Applies `f` to every item, and keeps the values that it returns in `Some`.
 ##
 ## ```swarm
 ## ["1", "x", "3"] |> lists.filter_map(strings.parse_int)  # => [1, 3]
@@ -132,7 +132,7 @@ fn filter_map_from[A, B](list: List[A], f: fn(A) Option[B], i: Int, done: List[B
   end
 end
 
-## Applies a function that gives a list to every item, and puts all of them into one.
+## Applies `f`, which returns a list, to every item, and concatenates the results.
 ##
 ## ```swarm
 ## ["a b", "c"] |> lists.flat_map(line -> strings.split(line, " "))  # => ["a", "b", "c"]
@@ -147,14 +147,14 @@ fn flat_map_from[A, B](list: List[A], f: fn(A) List[B], i: Int, done: List[B]) L
   end
 end
 
-## One list from several.
+## Concatenates a list of lists into one list.
 ##
 ## ```swarm
 ## lists.flatten([[1, 2], [], [3]])  # => [1, 2, 3]
 ## ```
 pub fn flatten[A](parts: List[List[A]]) List[A], do: flat_map(parts, part -> part)
 
-## Those for which the function is true, and the others.
+## Splits `list` into the items for which `f` returns `true`, and all others.
 ##
 ## ```swarm
 ## [1, 2, 3, 4] |> lists.partition(n -> n % 2 == 0)  # => ([2, 4], [1, 3])
@@ -173,8 +173,8 @@ fn partition_from[A](list: List[A], f: fn(A) Bool, i: Int, yes: List[A], no: Lis
   end
 end
 
-## The items by what the function returns for each. Both the groups and what is in them keep
-## the order of the list.
+## Groups the items by the key that `f` returns for each. Both the groups and the items in them
+## keep the order of `list`.
 ##
 ## ```swarm
 ## ["tea", "jam", "milk"] |> lists.group_by(strings.length)  # => {3: ["tea", "jam"], 4: ["milk"]}
@@ -189,14 +189,14 @@ fn group_from[A, B](list: List[A], f: fn(A) B, i: Int, done: Map[B, List[A]]) Ma
   group_from(list, f, i + 1, maps.update(done, f(item), [item], group -> append(group, item)))
 end
 
-## Every item once, in the order in which they come first.
+## Removes duplicates. The first occurrence of each item stays, in the order of `list`.
 ##
 ## ```swarm
 ## lists.unique([2, 1, 2, 3, 1])  # => [2, 1, 3]
 ## ```
 pub fn unique[A](list: List[A]) List[A], do: maps.keys(maps.from(map(list, item -> (item, true))))
 
-## The first item for which the function is true, if there is one.
+## Returns the first item for which `f` returns `true`, or `None` if there is none.
 ##
 ## ```swarm
 ## [1, 2, 3] |> lists.find(n -> n > 1)  # => Some(2)
@@ -210,7 +210,7 @@ pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
   None
 end
 
-## Whether the function is true for at least one item. It stops at the first one.
+## Returns `true` if `f` returns `true` for at least one item. It stops at the first one.
 ##
 ## ```swarm
 ## [1, 2] |> lists.any(n -> n > 1)  # => true
@@ -224,7 +224,7 @@ pub fn any[A](list: List[A], f: fn(A) Bool) Bool do
   false
 end
 
-## Whether the function is true for every item, which it is if there are none.
+## Returns `true` if `f` returns `true` for every item, and also if `list` is empty.
 ##
 ## ```swarm
 ## [1, 2] |> lists.all(n -> n > 1)  # => false
@@ -238,35 +238,35 @@ pub fn all[A](list: List[A], f: fn(A) Bool) Bool do
   true
 end
 
-## How many items there are for which the function is true.
+## Returns the number of items for which `f` returns `true`.
 ##
 ## ```swarm
 ## [1, 2, 3] |> lists.count(n -> n > 1)  # => 2
 ## ```
 pub fn count[A](list: List[A], f: fn(A) Bool) Int, do: reduce(list, 0, (sum, item) -> if f(item) do sum + 1 else sum end)
 
-## The largest item, if there is one. Of equal ones it is the first.
+## Returns the largest item, or `None` if `list` is empty. Of equal items it is the first.
 ##
 ## ```swarm
 ## lists.max([3, 9, 4])  # => Some(9)
 ## ```
 pub fn max[A: Ord](list: List[A]) Option[A], do: max_by(list, item -> item)
 
-## The smallest item, if there is one. Of equal ones it is the first.
+## Returns the smallest item, or `None` if `list` is empty. Of equal items it is the first.
 ##
 ## ```swarm
 ## lists.min([3, 9, 4])  # => Some(3)
 ## ```
 pub fn min[A: Ord](list: List[A]) Option[A], do: min_by(list, item -> item)
 
-## The item for which the function returns the most, if there is one. Of equal ones it is the first.
+## Returns the item with the largest key returned by `f`, or `None` if `list` is empty. Of equal keys the first wins.
 ##
 ## ```swarm
 ## ["jam", "sugar", "tea"] |> lists.max_by(strings.length)  # => Some("sugar")
 ## ```
 pub fn max_by[A, B: Ord](list: List[A], f: fn(A) B) Option[A], do: best(list, f, (a, b) -> a > b)
 
-## The item for which the function returns the least, if there is one. Of equal ones it is the first.
+## Returns the item with the smallest key returned by `f`, or `None` if `list` is empty. Of equal keys the first wins.
 ##
 ## ```swarm
 ## ["sugar", "jam", "tea"] |> lists.min_by(strings.length)  # => Some("jam")
@@ -292,29 +292,29 @@ fn best_from[A, B](list: List[A], f: fn(A) B, is_better: fn(B, B) Bool, i: Int, 
   end
 end
 
-## The items from one position up to another, which is not part of it. Positions outside count as
-## the ends. Nothing is copied.
+## Returns the slice from the index `from` up to `to`, exclusive. Indices out of bounds are
+## clamped. The slice shares the items with `list`, so nothing is copied.
 ##
 ## ```swarm
 ## lists.slice(["a", "b", "c", "d"], 1, 3)  # => ["b", "c"]
 ## ```
 pub extern fn slice[A](list: List[A], from: Int, to: Int) List[A]
 
-## The first items, at most so many.
+## Returns the first `count` items, or all if there are fewer.
 ##
 ## ```swarm
 ## lists.take([1, 2, 3], 2)  # => [1, 2]
 ## ```
 pub fn take[A](list: List[A], count: Int) List[A], do: slice(list, 0, count)
 
-## What is left without the first items.
+## Returns `list` without its first `count` items.
 ##
 ## ```swarm
 ## lists.drop([1, 2, 3], 2)  # => [3]
 ## ```
 pub fn drop[A](list: List[A], count: Int) List[A], do: slice(list, count, length(list))
 
-## Lists of so many items each. The last one can have fewer.
+## Splits `list` into chunks of `size` items. The last one can have fewer.
 ##
 ## ```swarm
 ## lists.chunk([1, 2, 3, 4, 5], 2)  # => [[1, 2], [3, 4], [5]]
@@ -335,7 +335,7 @@ fn chunk_from[A](list: List[A], size: Int, from: Int, done: List[List[A]]) List[
   end
 end
 
-## Combines all items into one value, starting with the second argument.
+## Reduces `list` to one value: calls `f` with the accumulator, which starts as `first`, and each item.
 ##
 ## ```swarm
 ## [1, 2, 3] |> lists.reduce(10, (sum, n) -> sum + n)  # => 16
@@ -350,14 +350,14 @@ fn reduce_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int) B do
   end
 end
 
-## Calls a function for every item.
+## Calls `f` for every item, for its side effects.
 pub fn for_each[A](list: List[A], f: fn(A)) do
   for item in list do
     f(item)
   end
 end
 
-## Pairs of a position and an item.
+## Returns a list of tuples, each with the index of an item and the item.
 ##
 ## ```swarm
 ## lists.enumerate(["a", "b"])  # => [(0, "a"), (1, "b")]
@@ -372,7 +372,7 @@ fn enumerate_from[A](list: List[A], i: Int, done: List[(Int, A)]) List[(Int, A)]
   end
 end
 
-## Pairs of what stands at the same position in two lists. The shorter one says how many.
+## Returns a list of tuples with the items at the same index in both lists. It is as long as the shorter list.
 ##
 ## ```swarm
 ## lists.zip(["tea", "jam"], [3, 5])  # => [("tea", 3), ("jam", 5)]

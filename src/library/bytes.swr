@@ -1,62 +1,62 @@
-# Bytes, as they are in files and on the wire. They never change: every function gives new
-# ones. `strings.bytes` and `strings.from_bytes` turn a text into them and back.
+# Binary data, as in files and network protocols. `Bytes` are immutable: every function returns new
+# ones. `strings.bytes` and `strings.from_bytes` convert between strings and bytes.
 
-## How many bytes there are.
+## Returns the number of bytes, in constant time.
 pub extern fn length(data: Bytes) Int
 
-## Whether there are no bytes.
+## Returns `true` if there are no bytes.
 pub extern fn is_empty(data: Bytes) Bool
 
-## The byte at a position, from 0 to 255. The first one is at 0.
+## Returns the byte at the index `position`, from 0 to 255, or `None` if it is out of bounds. Indices start at 0.
 ##
 ## ```swarm
 ## bytes.at(b"abc", 0)  # => Some(97)
 ## ```
 pub extern fn at(data: Bytes, position: Int) Option[Int]
 
-## The bytes from one position up to another, which is not part of it. Positions outside
-## count as the ends. Nothing is copied.
+## Returns the slice from the index `from` up to `to`, exclusive. Indices out of bounds are
+## clamped. The slice shares the underlying buffer, so nothing is copied.
 ##
 ## ```swarm
 ## bytes.slice(b"abcd", 1, 3)  # => b"bc"
 ## ```
 pub extern fn slice(data: Bytes, from: Int, to: Int) Bytes
 
-## Where some bytes are in others for the first time.
+## Returns the index of the first occurrence of `part`, or `None` if there is none.
 ##
 ## ```swarm
 ## bytes.find(b"abc", b"c")  # => Some(2)
 ## ```
 pub extern fn find(data: Bytes, part: Bytes) Option[Int]
 
-## Whether bytes begin with others.
+## Returns `true` if `data` starts with the prefix `start`.
 pub extern fn starts_with(data: Bytes, start: Bytes) Bool
 
-## All of them in a row.
+## Concatenates a list of `Bytes`.
 ##
 ## ```swarm
 ## bytes.join([b"a", b"b"])  # => b"ab"
 ## ```
 pub extern fn join(parts: List[Bytes]) Bytes
 
-## Bytes from numbers.
+## Converts a list of numbers to bytes.
 pub extern fn from_list(numbers: List[U8]) Bytes
 
-## Bytes as numbers.
+## Converts bytes to a list of numbers.
 pub extern fn to_list(data: Bytes) List[U8]
 
-## Bytes as letters and digits, four for three bytes. JSON has no other way to hold them.
+## Encodes bytes as Base64, with four characters for three bytes. JSON has no type for binary data, so it needs this.
 ##
 ## ```swarm
 ## bytes.to_base64(b"swarm")  # => "c3dhcm0="
 ## ```
 pub extern fn to_base64(data: Bytes) String
 
-## The bytes that `to_base64` wrote.
+## Decodes Base64. Returns an `Err` if `text` is invalid.
 pub extern fn from_base64(text: String) Result[Bytes, String]
 
-## Bytes in less room, as a `.gz` file has them. What repeats itself gets small, like text and JSON, and
-## pictures and films stay as they are.
+## Compresses bytes with gzip, the format of `.gz` files. Data with repetitions gets small, like text and JSON, while
+## pictures and videos are compressed already.
 ##
 ## ```swarm
 ## packed = bytes.gzip(b"many many many words")
@@ -64,16 +64,16 @@ pub extern fn from_base64(text: String) Result[Bytes, String]
 ## ```
 pub extern fn gzip(data: Bytes) Bytes
 
-## What `gzip` packed, or another program that knows the format. A few bytes can stand for very many, so
-## with more than `most` of them it is an `Err`, and also if something is broken or missing.
+## Decompresses gzip data. A few bytes can expand to very many (a zip bomb), so more than `most` bytes of output
+## are an `Err`, and so is corrupt or truncated data.
 pub extern fn gunzip(data: Bytes, most: Int) Result[Bytes, String]
 
-## Two digits for each byte, like `ff00`.
+## Encodes bytes as hexadecimal, with two digits for each byte, like `ff00`.
 ##
 ## ```swarm
 ## bytes.to_hex(b"az")  # => "617a"
 ## ```
 pub extern fn to_hex(data: Bytes) String
 
-## The bytes that such digits stand for.
+## Decodes hexadecimal digits. Returns an `Err` if `text` is invalid.
 pub extern fn from_hex(text: String) Result[Bytes, String]

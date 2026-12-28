@@ -420,7 +420,7 @@
           "path",
           "message"
         ],
-        "description": "One thing that is wrong, and where: `address.lines[2]`. The path of the whole value is empty."
+        "description": "A validation error, with its path: `address.lines[2]`. The path of the whole value is empty."
       },
       "NewTea": {
         "type": "object",

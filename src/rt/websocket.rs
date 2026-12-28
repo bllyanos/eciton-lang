@@ -111,7 +111,7 @@ impl Reader {
             match code {
                 0 if !self.is_open => return bad("nothing has begun that could go on"),
                 TEXT | 2 if self.is_open => return bad("the last message is not complete"),
-                2 => return Err((1003, "only texts are taken here")),
+                2 => return Err((1003, "only text messages are taken here")),
                 0 | TEXT | CLOSE | PING | PONG => {}
                 _ => return bad("nobody knows this kind of frame"),
             }

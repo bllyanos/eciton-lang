@@ -190,7 +190,7 @@ impl<'a> Parser<'a> {
                     return Ok(Cow::Owned(out));
                 }
                 Some(b'\\') => out.push(self.escape()?),
-                Some(_) => return self.bad("a line break or another control character in a text is written with a backslash, like `\\n`"),
+                Some(_) => return self.bad("a line break or another control character in a string is written with a backslash, like `\\n`"),
                 None => return Err(Bad { at: open, message: "this text has no closing quote".into() }),
             }
             let rest = &self.source[self.at..];

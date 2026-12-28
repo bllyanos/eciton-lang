@@ -17,7 +17,7 @@ swarm is designed in PL Studio, a tool that asks one question after the other an
 
 ## Memory, errors and concurrency
 
-The line about memory is out of date: values are counted, and there is
+The line about memory is out of date: values are reference counted, and there is
 [no garbage collector](runtime.md#memory).
 
 <!-- from ../../swarm-spec.md: Memory, Errors & Concurrency -->

@@ -1,13 +1,13 @@
-# Work that is done at the same time, in an actor of its own, and gives a value back.
-# `tasks.async` starts it, and `tasks.await` waits for what comes out.
+# Concurrent work: a task runs a function in its own actor and returns its result.
+# `tasks.async` starts it, and `tasks.await` waits for the result.
 
-# Nobody else can make one, so every task has been started.
+# Private to this module, so every task has been started.
 struct Number do
   number: Int
 end
 
-## Something that is being worked out, and gives an `A`. Only the actor that started it can
-## wait for it, and once. When that actor ends, the task ends too.
+## A running computation with a result of type `A` (a future). Only the actor that started it can
+## await it, and only once. When that actor ends, the task ends too.
 pub struct Task[A] do
   started: Number
 end
@@ -15,18 +15,18 @@ end
 extern fn start(work: fn() Void) Int
 extern fn done[A](value: A)
 
-## Runs a function in an actor of its own, and goes on at once.
+## Runs a function concurrently in its own actor, and returns at once.
 pub fn async[A](work: fn() A) Task[A], do: Task(started: Number(number: start(() -> done(work()))))
 
-## Waits for a task. If it crashed, or takes longer than the limit, this is an `Err` that says
-## why. Without a limit, it gives up after 5 seconds. A task that is not done yet can be asked
-## again.
+## Waits for the result of a task. If it crashed, or on a timeout, this is an `Err` that says
+## why. `limit` is the timeout in milliseconds, by default 5 seconds. After a timeout the task can be
+## awaited again.
 pub extern fn await[A](task: Task[A]) Result[A, String]
 pub extern fn await[A](task: Task[A], limit: Int) Result[A, String]
 
-## Applies a function to every item, all at the same time, and gives the results in the
-## order of the items, or the `Err` of the first one that crashed. It waits as long as it
-## takes.
+## Applies a function to every item concurrently, and returns the results in the
+## order of the items, or the `Err` of the first one that crashed. There is no
+## timeout.
 pub fn map[A, B](list: List[A], f: fn(A) B) Result[List[B], String] do
   list
     |> lists.map(item -> async(() -> f(item)))

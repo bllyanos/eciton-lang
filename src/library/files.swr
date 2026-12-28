@@ -1,55 +1,55 @@
-# Files and folders. `files.read` and `files.write` take a path and are all it takes for a whole
-# file. An open file is for going through it step by step, and for writing. It is an actor, so
-# many can use it, one message after the other, and it is closed when whoever opened it ends:
+# Files and folders. `files.read` and `files.write` take a path and read or write a whole
+# file. To read or write step by step, open the file with `files.open`. An open file is an actor, so
+# several actors can share it, one message after the other, and it is closed when the actor that opened it ends:
 #
 # ```swarm
 # log = files.open("app.log", Adding)?
 # call WriteLine("ready") on log?
 # ```
 
-## Everything in a file. An `Err` says why it cannot be read.
+## Reads a whole file as a string. An `Err` says why it cannot be read.
 pub extern fn read(path: String) Result[String, String]
 
-## Everything in a file, also if it is no text. An `Err` says why it cannot be read.
+## Reads a whole file as bytes, for binary files. An `Err` says why it cannot be read.
 pub extern fn read_bytes(path: String) Result[Bytes, String]
 
-## The lines of a file, without what ends them. An `Err` says why it cannot be read.
+## Reads the lines of a file, without their line breaks. An `Err` says why it cannot be read.
 pub extern fn lines(path: String) Result[List[String], String]
 
-## Makes a file with this text, or puts it in the place of what was there. An `Err` says why it
+## Writes `text` to a file, which is created or overwritten. An `Err` says why it
 ## cannot be written.
 pub extern fn write(path: String, text: String) Result[Void, String]
 
-## The same with bytes.
+## Writes bytes to a file, which is created or overwritten.
 pub extern fn write_bytes(path: String, data: Bytes) Result[Void, String]
 
-## Adds a text at the end of a file, and makes the file if there is none.
+## Appends `text` to a file, and creates the file if it does not exist.
 pub extern fn append(path: String, text: String) Result[Void, String]
 
-## Whether there is a file or a folder.
+## Returns `true` if a file or folder exists at `path`.
 pub extern fn exists(path: String) Bool
 
-## Deletes a file, or a folder with nothing in it.
+## Deletes a file or an empty folder.
 pub extern fn delete(path: String) Result[Void, String]
 
-## The names of what is in a folder, sorted.
+## Returns the names of the entries of a folder, sorted.
 pub extern fn list(folder: String) Result[List[String], String]
 
-## Makes a folder, and those around it. It is fine if it is there already.
+## Creates a folder and its parent folders. It is no error if it exists already.
 pub extern fn make_folder(path: String) Result[Void, String]
 
-## What an actor with a file is there for.
+## The mode in which a file is opened.
 pub type Access =
-  ## Only reads, from the start. The file has to be there.
+  ## Read only, from the start. The file has to exist.
   | Reading
-  ## Starts with an empty file, also if there was something in it.
+  ## Truncates the file: it starts empty.
   | Writing
-  ## Keeps what is there and writes at the end, wherever it reads.
+  ## Keeps the contents and appends: writes go to the end, wherever it reads.
   | Adding
-  ## Keeps what is there, and reads and writes at one position.
+  ## Keeps the contents, and reads and writes at one position.
   | Changing
 
-# Nobody else can make one, so every OpenFile has a file.
+# Private to this module, so every OpenFile has a file.
 struct Handle do
   number: Int
 end
@@ -64,30 +64,30 @@ extern fn put_line(file: Int, line: String) Result[Void, String]
 extern fn move(file: Int, position: Int) Result[Void, String]
 extern fn size(file: Int) Result[Int, String]
 
-## An open file. It does one thing after the other, so lines of several actors never mix. It ends,
+## An open file. It processes one message after the other, so lines of several actors never interleave. It ends,
 ## and closes the file, along with the actor that started it.
 pub server OpenFile(handle: Handle, owner: Address) do
   state file: Int = begin(handle.number, owner)
 
-  ## The next line, without what ends it. `None` is the end of the file.
+  ## Reads the next line, without its line break. Returns `None` at the end of the file.
   on ReadLine() Result[Option[String], String], do: next_line(file)
 
-  ## The next bytes, at most so many. `None` is the end of the file.
+  ## Reads the next bytes, at most as many as given. Returns `None` at the end of the file.
   on Read(most: Int) Result[Option[Bytes], String], do: next_bytes(file, most)
 
-  ## Writes bytes. When the reply comes, the system has them.
+  ## Writes bytes. When the reply comes, the operating system has them.
   on Write(data: Bytes) Result[Void, String], do: put(file, data)
 
-  ## Writes a text and ends the line.
+  ## Writes a string and a line break.
   on WriteLine(line: String) Result[Void, String], do: put_line(file, line)
 
-  ## Goes on at another position, in bytes from the start.
+  ## Moves to another position, in bytes from the start.
   on Seek(position: Int) Result[Void, String], do: move(file, position)
 
-  ## How many bytes the file has.
+  ## Returns the size of the file in bytes.
   on Size() Result[Int, String], do: size(file)
 
-  ## Closes the file, after everything that was sent before.
+  ## Closes the file, after all messages that were sent before.
   on Close() do
     stop
   end
@@ -97,7 +97,7 @@ pub server OpenFile(handle: Handle, owner: Address) do
   end
 end
 
-## Opens a file as an actor of its own. An `Err` says why it cannot be opened.
+## Opens a file as an actor. An `Err` says why it cannot be opened.
 pub fn open(path: String, access: Access) Result[Address[OpenFile], String] do
   number = attach(path, code(access))?
   Ok(spawn OpenFile(Handle(number:), opener()))

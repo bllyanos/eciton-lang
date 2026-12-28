@@ -1,4 +1,4 @@
-# Rules for the values of a type, noted where the type is declared.
+# Validation rules for the values of a type, as annotations in its declaration.
 #
 # ```swarm
 # struct SignUp do
@@ -10,12 +10,12 @@
 # end
 # ```
 #
-# By themselves they are only notes. `validations.json`, `validations.form` and `validations.check` look at them,
-# and find everything that is wrong, not only the first thing. A rule stands before a field or
-# before a `newtype`, and then it holds wherever that type does. In an `Option` it only counts
-# if there is something.
+# On their own the annotations do nothing. `validations.json`, `validations.form` and `validations.check` evaluate them,
+# and report all errors, not only the first one. A rule is written before a field or
+# before a `newtype`, and then it applies wherever that type is used. For an `Option` it only applies
+# to a value in `Some`.
 #
-# What no annotation can say, a type says with the trait `Rules`, and all of these functions find that too:
+# For rules that no annotation can express, implement the trait `Rules`. All of these functions evaluate it too:
 #
 # ```swarm
 # struct Trip do
@@ -31,41 +31,41 @@
 import lists
 import maps
 
-## Where the number of a rule comes from. What has no number of its own here is asked for by its
-## key each time something is checked.
+## The source of the limit in a rule: a constant, or a configuration key that is looked up
+## each time a value is validated.
 pub type Limit =
   | Fixed(value: Int)
   | Config(key: String)
 
-## The least a number can be, or how many characters, bytes, items or entries there have to be.
+## The minimum of a number, or the minimum number of characters, bytes, items or entries.
 pub annotation Min(limit: Limit)
 
-## The most a number can be, or how many characters, bytes, items or entries there can be.
+## The maximum of a number, or the maximum number of characters, bytes, items or entries.
 pub annotation Max(limit: Limit)
 
-## A text that looks like the address of a mailbox. Only a mail tells whether it is one.
+## A string in the format of an email address. Only sending a mail tells whether it exists.
 pub annotation Email
 
-## A text that is the address of a page, with `http://` or `https://`.
+## A string that is a URL, with `http://` or `https://`.
 pub annotation Url
 
-## A text that all of a pattern of the module `regex` fits, and what to say if it does not:
+## A string that matches a pattern of the module `regex` as a whole, and the error message if it does not:
 ## `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")`.
 pub annotation Pattern(pattern: String, message: String)
 
-## Something that has to be true, and what to say if it is not. The problem of `Holds` stands at the
-## whole value, and that of `At` at a field of it, or at something in there, like `lines[2]`.
+## A condition that has to be true, and the error message if it is not. The problem of `Holds` is reported for the
+## whole value, and that of `At` for a field of it, or for something in there, like `lines[2]`.
 pub type Rule =
   | Holds(is_true: Bool, message: String)
   | At(field: String, is_true: Bool, message: String)
 
-## Rules of a type in the program itself, for a value or between its fields. They hold wherever the
-## type does. All are asked for each time, also if others are broken already.
+## Custom rules of a type, for a value or between its fields. They apply wherever the
+## type is used. All of them are evaluated each time, also if others have failed already.
 pub trait Rules do
   fn of(value: Self) List[Rule]
 end
 
-## One thing that is wrong, and where: `address.lines[2]`. The path of the whole value is empty.
+## A validation error, with its path: `address.lines[2]`. The path of the whole value is empty.
 pub struct Problem do
   path: String
   message: String
@@ -75,8 +75,8 @@ extern fn read[A](text: String) Result[A, List[Problem]]
 extern fn read_form[A](text: String) Result[A, List[Problem]]
 extern fn keys[A](value: A) List[String]
 
-# What looking at a value finds, in the order of its parts: something wrong, or a value whose type
-# has an `impl Rules`. `names` has the fields that go by another name in JSON.
+# A step of the validation, in the order of the fields: an error, or a value whose type
+# has an `impl Rules`. `names` maps fields to their names in JSON, if those differ.
 type Step =
   | Broken(problem: Problem)
   | Ask(path: String, names: Map[String, String], rules: fn() List[Rule])
@@ -84,18 +84,18 @@ type Step =
 extern fn steps[A](value: A, limits: Map[String, Int], is_json: Bool) List[Step]
 extern fn placed(path: String, at: String, names: Map[String, String]) String
 
-## Reads a text in JSON right into a type, and checks its rules. The rules are looked at once
-## everything has the right type.
+## Decodes JSON directly into a type, and validates it. The rules are evaluated after
+## all types have been checked.
 pub fn json[A](text: String) Result[A, List[Problem]], do: checked(read(text)?, _ -> None, true)
 
-## The same for rules with a `Config`: `look` gives the number for a key, for example by asking
-## an actor. It is asked once for every key. Without a number the rule counts as broken.
+## The same for rules with a `Config`: `look` returns the limit for a key, for example by calling
+## an actor. It is called once for every key. If it returns `None`, the rule counts as failed.
 pub fn json[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]] do
   checked(read(text)?, look, true)
 end
 
-## The same for the body of an HTML form. A field that was left empty is `None` in an `Option`, a
-## box is a `Bool`, and a `List` has all fields with its name.
+## Decodes and validates the body of an HTML form. An empty field is `None` in an `Option`, a
+## checkbox is a `Bool`, and a `List` has all fields with its name.
 pub fn form[A](text: String) Result[A, List[Problem]], do: checked(read_form(text)?, _ -> None, false)
 
 ## The same for rules with a `Config`.
@@ -103,7 +103,7 @@ pub fn form[A](text: String, look: fn(String) Option[Int]) Result[A, List[Proble
   checked(read_form(text)?, look, false)
 end
 
-## Checks the rules of a value that is there already, and gives it back.
+## Validates an existing value, and returns it.
 pub fn check[A](value: A) Result[A, List[Problem]], do: checked(value, _ -> None, false)
 
 ## The same for rules with a `Config`.

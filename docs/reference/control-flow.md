@@ -8,8 +8,8 @@ size = if n > 9 do "large" elsif n > 3 do "medium" else "small" end
 io.print(size)      # => medium
 ```
 
-- A condition has to be a `Bool`. Nothing else counts as true or false.
-- `if` has the value of the branch that was taken. Without an `else` it has none.
+- A condition must be a `Bool`. There are no truthy or falsy values.
+- `if` is an expression, and evaluates to the branch that was taken. Without an `else` it has no value.
 
 ## Match
 
@@ -28,11 +28,11 @@ fn main() do
 end
 ```
 
-- The branches are tried from top to bottom, and the first that fits is taken. What can stand there is
-  in [Patterns](patterns.md).
-- Everything that can come has to be covered, and a branch that can never be taken does not compile. A
-  branch with `when` covers nothing, as its condition may be false.
-- After the arrow stands one expression, or a block between `do` and `end`.
+- The branches are tried from top to bottom, and the first one that matches is taken. See
+  [Patterns](patterns.md).
+- A `match` must be exhaustive, and an unreachable branch does not compile. A branch with a guard does not count
+  towards exhaustiveness, as the guard may be false.
+- The body after the arrow is one expression, or a block between `do` and `end`.
 
 ## Loops
 
@@ -48,24 +48,25 @@ for key, value in {"a": 1} do io.write("#{key}#{value}") end
 1 2 3 ada bob 0ada 1bob ada36 a1
 ```
 
-- `for` goes through a list, a range, or a map, with a name for the key and one for the value.
-- The last name can be a tuple that is taken apart, as deep as wanted: `for i, (name, (x, y)) in ...`.
-- `while condition do` repeats as long as it is true, and `loop do` until something leaves it.
-- `break` leaves the inner loop, and `continue` goes on with its next turn. `return` leaves the function,
-  and so all loops.
-- A loop has no value. `lists.map`, `lists.filter` and `lists.reduce` make one out of a list.
+- `for` iterates over a list, a range, or a map, with a variable for the key and one for the value. With two variables
+  over a list, the first is the index.
+- The last variable can be a tuple pattern, nested as deep as needed: `for i, (name, (x, y)) in ...`.
+- `while condition do` repeats as long as the condition is true, and `loop do` repeats until it is left.
+- `break` leaves the innermost loop, and `continue` skips to its next iteration. `return` returns from the function,
+  and so leaves all loops.
+- A loop is a statement, not an expression. `lists.map`, `lists.filter` and `lists.reduce` compute one from a list.
 
-A name that gets a value inside of a loop is gone after that turn, so a loop cannot count something up.
+A binding inside of a loop body goes out of scope after each iteration, so a loop cannot accumulate a value.
 
 ## Return
 
-`return value` leaves a function, and `return` alone one that gives nothing. The last expression of a
-function is what it gives, so `return` is only needed to leave earlier.
+`return value` returns from a function, and `return` alone from one that returns `Void`. The last expression of a
+function is its return value, so `return` is only needed to return early.
 
 ## Defer
 
-`defer` puts an expression off until the function ends: at its end, with `return`, with `?`, and after a
-crash too. What was put off last runs first:
+`defer` postpones an expression until the function exits: at its end, with `return`, with `?`, and after a
+crash too. Deferred expressions run in reverse order (last in, first out):
 
 ```swarm
 fn work() do

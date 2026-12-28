@@ -2,18 +2,19 @@
 
 > *"I clicked on eleven seats. All eleven were taken. Your map is a lie."*
 
-The map is not a lie, it is only old. It was right when Kim opened the page, and in the first minute of the sale that is a long
-time ago. It is the lesson of the [first part](one-seat.md) again: an answer is about the moment when it was given.
+The map is not a lie, it is only stale. It was right when Kim opened the page, and in the first minute of the sale that is a
+long time ago. It is the lesson of the [first part](one-seat.md) again: an answer is about the moment when it was given.
 
 There it was enough to refuse her. Here we can do better, and tell her before she clicks.
 
 ## Asking again and again
 
-The page could simply ask for the map every second. Let us count. 500 people watch, so that is 500 requests in a second, and
-nearly all of them hear that nothing has changed. Somebody who is unlucky still looks at an old map for a whole second.
+The page could simply ask for the map every second, which is called *polling*. Let us count. 500 people watch, so that is 500
+requests in a second, and nearly all of them hear that nothing has changed. Somebody who is unlucky still looks at a stale map
+for a whole second.
 
 It is not even a bad solution: for a page that changes once in a while, it is the best one. But here it has to be the other way
-round. Whoever *knows* that something changed says so.
+round, *push* instead of pull: the one that *knows* about a change sends it.
 
 ## The hall should not know them
 
@@ -23,8 +24,8 @@ The hall knows. So it could keep a list of all browsers, and send each change to
 - With each new kind of listener, a big screen in the foyer or a counter for the band, the hall changes.
 - And selling seats, which must never go wrong, now stands right next to all of that.
 
-A [topic](../guide/tasks.md) sits in between. The hall tells the topic, and does not know if anybody listens. Whoever wants to
-hear it listens, and does not know who tells:
+A [topic](../guide/tasks.md#topics) sits in between, and decouples the two. This is *publish/subscribe*: the hall publishes to
+the topic, and does not know if anybody listens. A subscriber gets the changes, and does not know who published it:
 
 ```swarm "The hall tells a topic"
 struct Change do
@@ -73,13 +74,13 @@ fn main() do
 end
 ```
 
-`CHANGES` has a type, so nobody can tell it anything but a `Change`. If the screen in the foyer crashes, the topic
-forgets it. The hall never knew that there was one.
+`CHANGES` is typed, so nobody can publish anything but a `Change`. If the screen in the foyer crashes, the topic removes its
+subscription. The hall never knew that there was one.
 
 ## From the hall to the browser
 
-A browser can keep a line open, a WebSocket. In swarm each of them has a server of its own, and we have just written it: it is
-the `Screen`, only that it sends its lines out.
+A browser can keep a connection open on which both sides can send at any time, a WebSocket. In swarm each of them has a server
+of its own, and we have just written it: it is the `Screen`, only that it sends its lines out.
 
 ```swarm "A server for each browser"
 #| struct Change do
@@ -124,17 +125,18 @@ The two lines of `on Start` are in an order that matters. What if they were the 
 2. A1 is sold. Nobody tells Kim, as she does not listen yet.
 3. Kim listens.
 
-She would look at a free A1 until she goes home. **Listen first, and ask for the whole after that.** Then it can happen that she
-hears of a change twice, and that does no harm: a seat that is sold twice over is sold.
+She would look at a free A1 until she goes home. **Subscribe first, and get the snapshot after that.** Then it can happen that
+she gets a change twice, and that does no harm, because the update is *idempotent*: applying it twice has the same result as
+once. A seat that is sold twice over is sold.
 
 ## The one with the bad connection
 
-One guest sits in a train, and the train is in a tunnel. What is sent to that phone piles up. Who has to stand still for it?
+One guest sits in a train, and the train is in a tunnel. What is sent to that phone piles up. Who is blocked by it?
 
-- Not the hall. It only told the topic.
-- Not the others. Each has their own `Watcher`, and their own row of messages.
-- Only for the one in the tunnel do messages wait, and not without an end: a topic keeps up to 1,000 of them for
-  somebody slow, and then lets go of the oldest.
+- Not the hall. It only published to the topic.
+- Not the others. Each has their own `Watcher`, with its own mailbox.
+- Messages are only buffered for the one in the tunnel, and the buffer is bounded: a topic keeps up to 1,000 of them for
+  a slow subscriber, and then drops the oldest.
 
 Nobody had to plan for the tunnel. It follows from who has which actor. Ask of any design: *if this part gets slow, who
 notices?* If the answer is "only that part", it is a good one.
@@ -151,10 +153,10 @@ Browser ── a request ──┼── Hall ──┬── SQLite
                                                       └── Screen in the foyer
 ```
 
-- `Hall` decides, and does nothing that takes long.
-- What takes long runs in actors that have to wait anyway.
-- What must not be lost is written down before anybody hears "yes".
-- What everybody wants to know goes through a topic.
+- `Hall` decides, and never blocks.
+- Blocking work runs in actors that have to wait anyway.
+- What must not be lost is persisted before anybody hears "yes".
+- What everybody wants to know is published to a topic.
 
 None of that is about tickets. A booking of rooms, an auction or a game has the same picture.
 
@@ -166,8 +168,8 @@ happens at the moment when it happens. Nearly everything in it is an idea of the
 If you want to go on with it:
 
 - **More than one computer.** With `registry halls: Hall across nodes` there is one hall for several machines, and topics can
-  reach all of them: [Several machines](../guide/cluster.md).
+  reach all of them: [Clustering](../guide/cluster.md).
 - **A real program to read.** [chat](../examples/chat.md) has rooms, a database and a page, with tests.
 - **Your own idea.** Before you begin: [Do you need a server?](need-a-server.md)
 
-The shop is one long file so far. The next chapter is about [projects that grow](../guide/projects.md).
+The shop is one long file so far. The next chapter splits a program into files: [Modules and testing](../guide/projects.md).

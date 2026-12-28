@@ -1,8 +1,8 @@
-# Databases and jobs
+# Databases and background jobs
 
-What is in a state is gone when the program ends, and also when a server crashes. What has to stay needs another place. For most programs that is a database.
+The state of a server is only in memory. It is gone when the program ends, and also when the server crashes. Persistent data needs another place. For most programs that is a database.
 
-SQLite is a part of `swarm`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
+SQLite is embedded in `swarm`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
 
 ## SQL
 
@@ -32,29 +32,29 @@ fn main() do
 end
 ```
 
-- **Values go in places**, never into the text of a statement. A tuple or a list fills every `?` in its
-  order, one value alone fills the only one, and a struct or a map fills places with names:
-  `values (:name, :age)`.
-- **Rows become types.** A struct takes the columns by name, a tuple by their order, and where there is
-  one column a row is that value. An `Option` takes NULL. `@sqlite.Name("created_at")` gives a field
+- **Values are bound to placeholders**, and never belong in the string of a statement. That would allow SQL
+  injection. A tuple or a list fills every `?` in its order, one value alone fills the only one, and a struct or
+  a map fills named placeholders: `values (:name, :age)`.
+- **Rows are decoded into types.** A struct takes the columns by name, a tuple by their order, and with only
+  one column a row is that value. NULL needs an `Option`. `@sqlite.Name("created_at")` gives a field
   another name in tables.
-- **Structs in a tuple** are for two tables at once: `select u.id as "0.id", p.id as "1?.id", p.title as "1?.title" from ...`
-  is a `(User, Option[Post])`. The number says to which part a column belongs, and with a `?` the part
+- **Structs in a tuple** are for joins: `select u.id as "0.id", p.id as "1?.id", p.title as "1?.title" from ...`
+  is a `(User, Option[Post])`. The number says to which element of the tuple a column belongs, and with a `?` that element
   is `None` if all of its columns are NULL.
 - **A database is an actor**, which only hands the work on. Any actor can use its address, and a slow
-  statement holds up nobody else. It closes when the actor that opened it ends.
-- **One connection writes, and up to four read at the same time.** What one actor sends is done in its
-  order, so it always sees what it has written.
-- **Who waits too long gets an `Err`**, and the statement is not done at all. `within 60_000` waits
+  statement blocks nobody else. It closes when the actor that opened it ends.
+- **One connection writes, and up to four read at the same time.** What one actor sends is executed in
+  order, so it always reads its own writes.
+- **A timeout is an `Err`**, and the statement is not executed at all. `within 60_000` waits
   longer.
-- After a power cut the last changes can be missing, but the file is fine.
+- After a power failure the last changes can be missing, but the file is not corrupt.
   `call Run("pragma synchronous = full") on db` waits for the disk each time.
-- `":memory:"` is a database without a file, which is good for tests.
+- `":memory:"` is an in-memory database, which is good for tests.
 
 ### Transactions
 
-A transaction is a function. What it changes counts if it gives an `Ok`. After an `Err` or a crash
-nothing has happened, and other actors never see it half done:
+A transaction is a function. It is committed if the function returns an `Ok`. After an `Err` or a crash
+it is rolled back, and other actors never see partial changes:
 
 ```swarm
 fn move(db: Address[Database], from: Int, to: Int) Result[Int, String] do
@@ -65,13 +65,13 @@ fn move(db: Address[Database], from: Int, to: Int) Result[Int, String] do
 end
 ```
 
-Only what is sent to `tx` belongs to it. `sqlite.transaction(tx, ...)` is one inside of another, which
-can fail on its own.
+Only what is sent to `tx` belongs to it. `sqlite.transaction(tx, ...)` is a nested transaction, which
+can be rolled back on its own.
 
-## Keys and values
+## Key-value store
 
-`kv` is for what needs no tables of its own: settings, sessions, carts, counters. The values stand in
-a database of `sqlite`, and are typed:
+`kv` is a persistent key-value store for data that needs no tables of its own: settings, sessions, carts,
+counters. The values are stored in a database of `sqlite`, and are typed:
 
 ```swarm
 struct Cart do
@@ -100,18 +100,18 @@ fn main() do
 end
 ```
 
-- **A key** is a text, a whole number, a Bool, Bytes, or a tuple of them. `kv.list` takes the first
-  parts of it, and the compiler knows whether they fit.
-- **`kv.update` is one step**: nobody else can change the value between reading and writing.
-- **`kv.put_for`** keeps a value for some time, like a session, and `kv.update_for` counts how often
-  something happened in a while, like tries to log in.
+- **A key** is a string, an integer, a Bool, Bytes, or a tuple of them. `kv.list` takes a prefix of the
+  tuple, and the compiler checks its type.
+- **`kv.update` is atomic**: nobody else can change the value between reading and writing.
+- **`kv.put_for`** stores a value that expires, like a session, and `kv.update_for` counts how often
+  something happened in a time window, like log-in attempts.
 - **Several changes at once** are a transaction, with `kv.within(carts, tx)` as the store in there. SQL
   and jobs can be a part of it too.
-- **A value is JSON.** A type can get another field later if that has a default value or is an Option.
+- **A value is stored as JSON.** A type can get another field later if that has a default value or is an Option.
 
-### Watching
+### Watching keys
 
-`kv.watch` tells an actor what changes, in the whole store, below the first parts of a key, or at one key:
+`kv.watch` notifies an actor of changes, in the whole store, below a prefix of the key, or at one key:
 
 ```swarm
 server Page(visits: Store[String, Int]) do
@@ -143,21 +143,21 @@ fn main() do
 end
 ```
 
-- **`None` as the value** means that there is none any more, because it was removed or its time is over. The
-  latter is told right when it happens.
-- **A transaction** is told when it counts, and never if it is taken back.
-- **Whoever is slow** misses values in between, and never the last one: a key that changed several times is
-  told once, with what it has by then. So nothing piles up, and it is no list of all that happened.
-- **It hears what this program does with the same open database**, also with SQL of its own. What another program
-  does with the file, or another `sqlite.open`, nobody hears here.
-- What was there before is not told, so read it after `kv.watch` has begun.
-- It ends with the actor that called it, or with `cast Close on` what it gives.
+- **`None` as the value** means that the key was removed or has expired. An expiry
+  is reported right when it happens.
+- **A transaction** is reported when it is committed, and never if it is rolled back.
+- **A slow subscriber** misses values in between, and never the last one: a key that changed several times is
+  reported once, with its current value. So nothing piles up, and it is not a complete log of all changes.
+- **It sees all changes that this program makes through the same open database**, also with SQL. Changes by another
+  program, or through another `sqlite.open`, are not reported.
+- Existing values are not reported, so read them after `kv.watch` has begun.
+- It ends with the actor that called it, or with `cast Close on` what it returns.
 
-`tables` is for values in memory, which are gone when the program ends. This one is for the disk.
+`tables` is for values in memory, which are gone when the program ends. `kv` is persistent.
 
 ## Jobs
 
-`jobs` is for work that must not get lost: mails, invoices, calls to other servers.
+`jobs` is a persistent queue for background work that must not get lost: mails, invoices, calls to other servers.
 
 ```swarm
 struct Email do
@@ -183,17 +183,17 @@ fn work(db: Address[Database]) Result[Void, String] do
 end
 ```
 
-- **What gives an `Err` or crashes is tried again**, after 1, 2, 4 seconds and so on. After 10 times
-  `jobs.failed` shows it, and `jobs.retry` starts it anew.
-- **A job can happen twice**, if the program ends in the middle of it. So make it for that, for example
-  with a number that the other side knows again.
-- **A job and its data go together**: `jobs.add(jobs.within(emails, tx), ...)` in a transaction only
-  counts if the rest does.
-- `jobs.repeat` does something again and again, like a report every day.
+- **A job that returns an `Err` or crashes is retried** with exponential backoff, after 1, 2, 4 seconds and so
+  on. After 10 attempts `jobs.failed` shows it, and `jobs.retry` starts it anew.
+- **A job can run twice**, if the program ends in the middle of it. So make it *idempotent*: running it twice
+  has the same effect as once, for example with an ID that the other side recognizes.
+- **A job and its data are committed together**: `jobs.add(jobs.within(emails, tx), ...)` is a part of the
+  transaction.
+- `jobs.repeat` schedules a recurring job, like a report every day.
 
-### On several machines
+### Jobs in a cluster
 
-A SQLite file belongs to one machine. With the package `pg`, the same jobs stand in a Postgres that several
+A SQLite file belongs to one machine. With the package `pg`, the same jobs are stored in a Postgres that several
 machines share, and nothing else changes:
 
 ```
@@ -203,9 +203,9 @@ emails: Queue[Email] = jobs.queue(db, "emails")?
 
 - **Each job goes to one worker**, on whatever machine it runs. If that one is gone in the middle of a job,
   another worker takes it half a minute later.
-- **What `jobs.repeat` adds is there once**, however many machines say so, and each time only one does it.
-- The clock of the database counts, so those of the machines need not agree.
-- A worker looks for jobs four times a second, so one that is added starts within about 250 ms.
+- **A recurring job of `jobs.repeat` exists once**, however many machines schedule it, and each time only one runs it.
+- The clock of the database counts, so those of the machines need not be synchronized.
+- A worker polls for jobs four times a second, so one that is added starts within about 250 ms.
 
 ## Passwords and secrets
 
@@ -215,10 +215,10 @@ crypto.is_password("correct horse", stored)      # => true
 crypto.is_password("wrong", stored)              # => false
 ```
 
-- `crypto.hash_password` gives another text every time, and takes time and memory on purpose: about
+- `crypto.hash_password` returns a different hash every time, and takes time and memory on purpose: about
   20 ms and 19 MB.
-- `crypto.is_outdated(stored)` says whether it was made with less than what is used today. Then store a
-  new one when its owner logs in, as only then the password is there:
+- `crypto.is_outdated(stored)` says whether the hash was made with weaker parameters than those of today. Then
+  store a new one when the user logs in, as only then the password is known:
 
 ```swarm
 struct User do
@@ -237,13 +237,14 @@ fn login(user: User, password: String, db: Address[Database]) Result[Bool, Strin
 end
 ```
 
-- `crypto.token()` is for links and API keys: nobody can guess it. For a log in there is the [module
-  `sessions`](web-apps.md#who-is-logged-in).
-- `crypto.is_hmac(key, body, signature)` says whether a webhook really comes from them.
-- `crypto.seal(key, data)` makes something that only those with the key can read.
+- `crypto.token()` generates a random token for links and API keys, which nobody can guess. For
+  authentication there is the [module `sessions`](web-apps.md#sessions-and-authentication).
+- `crypto.is_hmac(key, body, signature)` verifies that a webhook really comes from its sender.
+- `crypto.seal(key, data)` encrypts data, so only those with the key can read it.
 
-With `hmac`, whoever can check a code can also make one. **A signature has two keys**: the secret one
-signs, and with the public one anybody can check it, like an app that looks whether an update is ours.
+An HMAC has one shared key, so everybody who can verify a code can also create one. **A signature has a key
+pair**: the secret key signs, and with the public key anybody can verify it, like an app that checks whether an
+update is ours.
 
 ```swarm
 keys = crypto.new_keys()                                # once, and `keys.secret` stays with us
@@ -252,7 +253,7 @@ crypto.is_signed(keys.public, b"version 2", signature)  # => true
 crypto.is_signed(keys.public, b"version 3", signature)  # => false
 ```
 
-Both keys are `Bytes`. In a file or a variable they stand as `bytes.to_base64(keys.secret)`.
+Both keys are `Bytes`. In a file or an environment variable, store them as `bytes.to_base64(keys.secret)`.
 
-Nothing of this is made by swarm itself. Passwords use Argon2id with the numbers of OWASP, from the
+swarm implements none of this cryptography itself. Passwords use Argon2id with the parameters of OWASP, from the
 crate `argon2`. The rest is the crate `ring`: signatures are Ed25519, and `seal` is AES-256-GCM.

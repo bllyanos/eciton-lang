@@ -1,16 +1,16 @@
 # Tasks, tables and topics
 
-Not everything is a server. Sometimes you only want an answer, or a place to look something up, or somebody to tell. In this chapter there are three smaller tools for three questions:
+Not everything is a server. Sometimes you only want a result, or a place to look something up, or to announce an event. In this chapter there are three smaller tools for three questions:
 
-- How do I do several things at once? With a **task**.
-- How can very many actors read the same thing? In a **table**.
-- How do I tell something to whoever wants to know? Over a **topic**.
+- How do I do several things concurrently? With a **task**.
+- How can very many actors read the same data? In a **table**.
+- How do I publish an event to everybody who is interested? Over a **topic**.
 
 ## Tasks
 
 Your program has to ask three other servers for a price, and each takes a second. One after the other, that is three seconds. But most of that time is waiting, and one can wait for three things at once.
 
-A task runs a function in an actor of its own, and gives back what comes out:
+A task runs a function in an actor of its own, and returns its result:
 
 ```swarm
 fn count_words(text: String) Int, do: text |> strings.split(" ") |> lists.length
@@ -25,14 +25,14 @@ fn main() do
 end
 ```
 
-`tasks.async` starts it and goes on. You get something like a ticket for the answer, and `tasks.await` hands in the ticket.
+`tasks.async` starts it and returns at once. You get a `Task`, which is a *future*: a handle for a result that is not there yet, like a ticket. `tasks.await` hands in the ticket, and waits for the result.
 
-- `tasks.await` gives a `Result`. A task that crashed, or takes more than 5 seconds, is an `Err` that
-  says why. A second argument is another limit.
+- `tasks.await` returns a `Result`. A task that crashed, or takes more than 5 seconds, is an `Err` that
+  says why. A second argument sets another timeout.
 - Only the actor that started a task can wait for it, and once. If that actor ends, its tasks end too.
-- `spawn work()` is for what nobody waits for.
+- `spawn work()` is for work whose result nobody needs (*fire and forget*).
 
-The three prices are a list, and for lists there is a shorter way. `tasks.map` is like `lists.map`, only that it does everything at once. The answers still come in the order of the list:
+The three prices are a list, and for lists there is a shorter way. `tasks.map` is like `lists.map`, only that it runs all calls concurrently. The results still come in the order of the list:
 
 ```swarm
 fn slow_double(n: Int) Int do
@@ -50,7 +50,7 @@ end
 Now think of a list of exchange rates. It changes once an hour, and every request looks something up in it. If a server had it, all of them would queue, only to *read* something that is not even changing. That is
 the wrong place to wait.
 
-A table can be read by everybody at once, and still only one actor writes to it:
+A table is a key-value table in memory. All actors can read it concurrently, and still only one writes to it:
 
 ```swarm
 server Rates(table: Table[String, Float]) do
@@ -69,14 +69,14 @@ end
 
 - **A `View` can only be read**, so the types say who writes. A `Table` goes wherever a `View` is
   wanted, and never the other way.
-- **What goes in or comes out is a copy**, so actors still share nothing. A large value takes its time.
-- **Every call is one step, and nothing holds two of them together.** Leave what depends on the value
-  before to one server, or count with `tables.add`.
-- **A table is there as long as anybody has it.** One that is made in `main` outlives a crash of the
-  server that writes to it. It is only in memory: what has to stay belongs in a
+- **What goes in or comes out is a copy**, so actors still share nothing. Copying a large value takes its time.
+- **Every call is atomic, but two calls together are not.** If a new value depends on the old one,
+  leave that to one server, or count with `tables.add`.
+- **A table lives as long as any actor has it.** One that is created in `main` outlives a crash of the
+  server that writes to it. It is only in memory: persistent data belongs in a
   [database](storage.md).
 
-Reads each second, 1,000 keys and 32 actors that look, on a Ryzen 5 5600G:
+Reads per second, with 1,000 keys and 32 actors that read, on a Ryzen 5 5600G:
 
 | | 1 core | 4 cores | 8 threads |
 | --- | --- | --- | --- |
@@ -84,14 +84,14 @@ Reads each second, 1,000 keys and 32 actors that look, on a Ryzen 5 5600G:
 | A table | 18 million | 53 million | 71 to 83 million |
 | A table, with a write for every ten reads | 14 million | 35 million | 52 million |
 
-Everybody at the same key is slower: 18 to 26 million, however many cores there are.
+If all of them read the same key, contention makes it slower: 18 to 26 million, however many cores there are.
 
 ## Topics
 
-The last one is about news. An order was paid. A page wants to show that, a cache has to forget the old one, and a dashboard counts it. Should the order know all of them? Then it would have to be changed whenever
+The last one is about events. An order was paid. A page wants to show that, a cache has to drop the old one, and a dashboard counts it. Should the order know all of them? Then it would have to be changed whenever
 somebody new is interested.
 
-With a topic, it tells the topic, and that is all it knows. Whoever wants to hear about it listens:
+A topic is for *publish/subscribe*: the order publishes the event to the topic, and that is all it knows. Everybody who is interested subscribes to the topic:
 
 ```swarm
 struct Order do
@@ -118,34 +118,34 @@ fn main() do
 end
 ```
 
-- **A topic has one type.** `ORDERS` only takes an `Order`, and whoever listens gets one. It can be anything
-  but what only means something where it is, like functions and tables.
-- **Nobody has to say goodbye.** Whoever listens is forgotten when its actor ends. `cast Close on watch` with
-  what `watch` gave ends it before.
-- **`publish` waits for nobody.** Up to 1,000 values or 16 MB wait for a listener that is slow. Then it loses the
+- **A topic has one type.** `ORDERS` only takes an `Order`, and every subscriber gets one. It can be any type
+  except those that only mean something on their own node, like functions and tables.
+- **Nobody has to unsubscribe.** A subscription ends with its actor. `cast Close on watch` with
+  what `watch` returned ends it before.
+- **`publish` does not block.** Up to 1,000 values or 16 MB are buffered for a slow subscriber. Then it loses the
   oldest, the log says so, and nobody else notices.
-- **`topics.across_nodes("orders")` is for all nodes** of a [cluster](cluster.md#topics-on-all-nodes).
+- **`topics.across_nodes("orders")` is for all nodes** of a [cluster](cluster.md#distributed-topics).
 
-News are for those who listen at that moment. This is what to take for something else:
+An event only reaches those who are subscribed at that moment. For other needs there are other tools:
 
 | | |
 | --- | --- |
 | It must not get lost, or has to be done once | [`jobs`](storage.md#jobs) |
-| Everybody wants to know the last value, whenever they come | a table, or a server |
-| Values that change on the disk | `kv.watch` |
-| One actor that is known | `cast` |
+| Everybody needs the latest value, whenever they ask | a table, or a server |
+| Changes of persistent values | `kv.watch` |
+| One receiver that is known | `cast` |
 
-Someone who has to know how things stand and then what changes listens first, and reads after that. The
-other way around, what happens in between is missed.
+If you need the current state and then every change, subscribe first, and read after that. The
+other way around, you miss what changes in between.
 
-One listener takes about 1.3 million small values each second, and 200 values reach 10,000 listeners in less
+One subscriber receives about 1.3 million small values per second, and 200 values reach 10,000 subscribers in less
 than half a second, on a Ryzen 5 5600G.
 
 ## Summary
 
-- `tasks.map` does the same thing for many, all at once. `tasks.async` and `tasks.await` are for one thing on the side.
-- A table is for what everybody reads and one actor writes.
-- A topic is for news, when whoever tells them should not know who listens.
-- For everything that has an owner, a server is still the right thing.
+- `tasks.map` runs a function for many items concurrently. `tasks.async` and `tasks.await` are for one thing in the background.
+- A table is for data that many actors read and one writes.
+- A topic is for events, when the publisher should not know its subscribers.
+- For all state that has an owner, a server is still the right thing.
 
-You have all the parts for programs that do many things at once. One more idea is missing before we build something large: how to say that different things [have something in common](protocols-and-traits.md).
+You have all the parts of a concurrent program. One more idea is missing before we build something large: interfaces, which say that different types [have something in common](protocols-and-traits.md).

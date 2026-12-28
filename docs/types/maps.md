@@ -1,10 +1,8 @@
 # Map
 
-**What it is:** a hash table. It finds a value by its key at once, however many there are. And unlike most hash tables, it remembers in which order the keys were added.
+**Representation:** an insertion-ordered hash table, with O(1) lookup. It has two parts: a dense array of entries in insertion order, and a hash index that points into it. The `dict` of Python has the same layout.
 
-In memory there are two parts. One has the entries, one after the other as they came. The other says for each key where in there it is.
-
-## Writing it
+## Literals
 
 ```swarm
 {"tea": 3, "jam": 0}                           # => {"tea": 3, "jam": 0}
@@ -14,11 +12,11 @@ seen: Map[String, Int] = {}
 maps.length(seen)                              # => 0
 ```
 
-All keys have one type, and all values too. **Any value can be a key**: a number, a tuple, a struct, a list, and even the address of an actor. Two keys are the same if they are equal.
+All keys have the same type, and so do all values. **Keys can be of nearly any type**: numbers, tuples, structs, lists, and even addresses of actors. Keys are compared by structural equality.
 
-If your keys are always the same few words, like `name` and `age`, you do not want a map but a [struct](../guide/data-types.md). In JavaScript or Elixir one often takes a map for both.
+If the keys are known at compile time, like `name` and `age`, use a [struct](../guide/data-types.md) instead. JavaScript objects and Elixir maps are used for both, swarm maps are only dictionaries.
 
-## Getting at a value
+## Lookup
 
 ```swarm
 stock = {"tea": 3, "jam": 0}
@@ -28,9 +26,9 @@ maps.get(stock, "milk") |> options.unwrap_or(0)       # => 0
 maps.has_key(stock, "jam")                            # => true
 ```
 
-`stock["milk"]` is a crash: *there is no "milk" in this map*. Take it if a missing key is a mistake in the program, and `maps.get` for all the rest.
+`stock["milk"]` crashes: *there is no "milk" in this map*. Use it if a missing key is a bug, and `maps.get`, which returns an `Option`, otherwise.
 
-There is no pattern for a map. Match on what `maps.get` gives, or on two of them at once:
+Unlike Elixir, swarm has no map patterns. Match on the result of `maps.get`, or on a tuple of several:
 
 ```swarm
 stock = {"tea": 3, "jam": 0}
@@ -40,9 +38,9 @@ match (maps.get(stock, "tea"), maps.get(stock, "jam")) do
 end
 ```
 
-## Changing it
+## Updating
 
-As always, you get a new one:
+Maps are immutable, so every function returns a new one:
 
 ```swarm
 stock = {"tea": 3, "jam": 0}
@@ -53,9 +51,9 @@ maps.update(stock, "tea", 1, n -> n + 1)   # => {"tea": 4, "jam": 0}
 maps.merge(stock, {"jam": 5})              # => {"tea": 3, "jam": 5}
 ```
 
-A key that gets another value keeps its place. One that is taken out and comes back stands at the end. Two maps are equal if they have the same entries, in whatever order.
+Overwriting a key keeps its position. A key that is removed and inserted again goes to the end. Equality ignores the order: two maps are equal if they have the same entries.
 
-## Going through it
+## Iteration
 
 ```swarm
 stock = {"tea": 3, "jam": 0}
@@ -73,25 +71,25 @@ jam 0
 [("jam", 0), ("tea", 3)]
 ```
 
-`maps.entries` gives a list of pairs, and `maps.from` makes a map of one. So everything that lists can do, maps can do too.
+`maps.entries` returns a list of key-value tuples, and `maps.from` builds a map from one. So every function of `lists` can be used on maps as well.
 
-## What it costs
+## Performance
 
-| | | A million times |
+| Operation | Complexity | A million times |
 | --- | --- | --- |
-| `map[key]`, `maps.get`, `maps.has_key` | one step, however large it is | 62 ms |
-| `maps.put`, `maps.remove` | the same, if nobody else holds the map | 99 ms |
-| `maps.put`, when somebody still has the old one | copies all of it | |
-| finding a key by its *value* | looks at every entry | |
-| sending it to another actor | copies every entry | |
+| `map[key]`, `maps.get`, `maps.has_key` | O(1) on average | 62 ms |
+| `maps.put`, `maps.remove` | amortized O(1) if the map is uniquely referenced, as it is mutated in place | 99 ms |
+| `maps.put`, while the old map is still referenced | O(n), a copy | |
+| searching by *value* | O(n) | |
+| sending it to another actor | O(n), a deep copy | |
 
-The second line is the usual case in a server: `next with (stock: maps.put(stock, item, n))` holds the only one, and so nothing is copied.
+Unlike the maps of Elixir or Clojure, this is not a persistent data structure with structural sharing: an update is either in place, or a full copy. The state of a server is the first case: in `next with (stock: maps.put(stock, item, n))`, the map is uniquely referenced, and nothing is copied.
 
-## Good habits
+## Best practices
 
-- **Let the key be what you search by.** A list of users in which you search by id wants to be a `Map[UserId, User]`.
-- **For counting and grouping**, there are `maps.update` and `lists.group_by`.
-- **A state that only grows is a leak.** If keys come from outside, decide when they go again.
-- **Do not rely on others for the order.** You can rely on it in swarm, but JSON objects or a database need not keep it.
+- **Use it as an index.** A list of users that is searched by id should be a `Map[UserId, User]`.
+- **For counting and grouping**, use `maps.update` and `lists.group_by`.
+- **An unbounded map in the state of a server is a memory leak.** If keys come from user input, define when they expire.
+- **The order is guaranteed only within swarm.** Other JSON parsers and databases need not preserve it.
 
 All functions are in [`maps`](../library/maps.md).

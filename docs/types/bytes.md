@@ -1,9 +1,9 @@
 # Bytes
 
-**What it is:** a row of bytes that need not mean anything: a picture, a packed file, what comes over a network. In memory it is a *window*: it says which bytes it looks at, where it begins, and how long it is. Several windows can look at the
-same bytes.
+**Representation:** an immutable sequence of bytes, for binary data like images, compressed files and network packets. It is a *slice*: a reference to a buffer, an offset and a length. Several slices can share one
+buffer. In Elixir, this is a binary, with its sub-binaries.
 
-## Writing it
+## Literals
 
 ```swarm
 b"PNG\x00\xff"                          # => b"PNG\x00\xff"
@@ -11,11 +11,11 @@ strings.bytes("é") |> bytes.length      # => 2
 bytes.to_hex(b"tea")                    # => "746561"
 ```
 
-`strings.bytes` makes bytes of a text, and that costs nothing, as the window just looks at the text. `strings.from_bytes` goes back, and gives a `Result`, because not all bytes are a text.
+`strings.bytes` converts a string in O(1), as the slice shares the buffer of the string. `strings.from_bytes` is the inverse, and returns a `Result`, because not every byte sequence is valid UTF-8.
 
-## Taking it apart
+## Binary pattern matching
 
-Here swarm has something that few languages have, and that Erlang is loved for. You write down what a message looks like, and get its parts:
+Like the bit syntax of Erlang and Elixir, a binary pattern describes the layout of a message, and binds its fields:
 
 ```swarm
 fn read(message: Bytes) String
@@ -30,27 +30,27 @@ fn main() do
 end
 ```
 
-The size of a part can depend on one before it, as `size` does here. What is too short does not fit, and is no crash. And the same thing written as a value *makes* the bytes. [Bytes in
-parts](../reference/packed.md) has everything that can stand there.
+The size of a segment can depend on an earlier one, as `size` does here. Input that is too short does not match, and does not crash. Used as an expression, the same syntax *constructs* bytes. [Binary
+patterns](../reference/packed.md) in the reference lists all segment types, with signedness and endianness.
 
-If you only want to know how they begin, it is as with a text: `b"\x89PNG" + rest`.
+To match only a prefix, use the same pattern as for strings: `b"\x89PNG" + rest`.
 
-## What it costs
+## Performance
 
 | | |
 | --- | --- |
-| `bytes.slice`, `\| rest`, a part in a pattern | nothing but a new window |
-| `bytes.at` | one step, wherever it is |
-| `a + b` | grows in place if nobody else holds `a`, or else copies |
-| sending them to another actor | copies what the window shows |
+| `bytes.slice`, `\| rest`, a segment in a pattern | O(1), a new slice |
+| `bytes.at` | O(1) |
+| `a + b` | appended in place if `a` is uniquely referenced, otherwise a copy |
+| sending them to another actor | copies the bytes of the slice, not the whole buffer |
 
-So a parser that goes on with `rest` never copies anything. There is one catch: a small window keeps *all* bytes alive that are behind it. If you cut 20 bytes out of a file with 100 MB, and keep them in a state for days, the 100 MB
-stay as well. Sending the piece to another actor copies only the 20.
+So a recursive parser that continues with `rest` is zero-copy. There is one pitfall, which Erlang has too: a small slice keeps the *whole* buffer alive. If you slice 20 bytes out of a 100 MB file, and keep them in the state of a server, the 100 MB
+are retained. Sending the slice to another actor copies only the 20 bytes.
 
-## Good habits
+## Best practices
 
-- **Read with patterns, and not with positions.** The pattern *is* the description of the format.
-- **For what is large, do not have all of it at once.** `files.open` and `http.fold_body` go through it in pieces.
-- **To show them or put them into a text**, there are `bytes.to_hex` and `bytes.to_base64`.
+- **Parse with binary patterns, and not with offsets.** The pattern documents the format.
+- **Stream large data** instead of loading it into memory, with `files.open` and `http.fold_body`.
+- **To encode binary data as a string**, use `bytes.to_hex` or `bytes.to_base64`.
 
 All functions are in [`bytes`](../library/bytes.md).

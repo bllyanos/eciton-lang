@@ -343,7 +343,7 @@ impl Checker<'_> {
 
     pub fn time(&mut self, e: Expr) -> Expr {
         if e.ty.is(Head::Infinity) || fits(basic(Head::Int), e.ty) { return e }
-        self.report(e.loc, format!("a time is a whole number of milliseconds, not {}", e.ty))
+        self.report(e.loc, format!("a time is an integer, in milliseconds, not {}", e.ty))
     }
 
     /// A message that is sent, or one that waits for its reply.

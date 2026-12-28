@@ -78,6 +78,7 @@ fn explains_mistakes() {
             ("fn f() do\n print \"a\"\nend", "called with parentheses, like `print(...)`"),
             ("fn f() do\n (a, b) = g()\nend", "without parentheses: `a, b = pair`"),
             ("fn f() do\n [a, b] = g()\nend", "`match` takes it apart"),
+            ("fn f() do\n match a, b do\n  1, 2 -> 3\n end\nend", "`match (a, b) do`"),
             ("fn f() { 1 }", "a block begins with `do` and ends with `end` in Amerta"),
             ("fn f() do\n if a then 1\nend", "a block begins with `do`"),
             ("fn f() do\n if a = 1 do 1 end\nend", "`==` compares two values"),

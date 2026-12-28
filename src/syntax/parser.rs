@@ -578,6 +578,7 @@ impl Parser {
     pub fn match_on(&mut self) -> Res<N> {
         let loc = self.next().loc;
         let subject = self.expression()?;
+        if self.at(",") { return self.fail("`match` looks at one value. Parentheses make one of several: `match (a, b) do`, with branches like `(1, _) -> ...`") }
         let opener = self.open()?;
         let (arms, _) = self.arms(false)?;
         self.close(opener)?;

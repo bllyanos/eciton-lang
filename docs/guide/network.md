@@ -40,6 +40,21 @@ http.send(http.Outgoing(
 
 `urls |> tasks.map(http.get)` sends many requests concurrently.
 
+### URLs
+
+Do not put a URL together from strings that somebody else wrote. The module [`urls`](../library/urls.md) encodes each part, and takes a URL
+apart again:
+
+```amerta
+search = urls.Url(host: "shop.example", path: "/search", query: [("q", "tea & jam")])
+urls.write(search)                                                  # => "https://shop.example/search?q=tea%20%26%20jam"
+"/users/" + urls.encode("a/b")                                      # => "/users/a%2Fb"
+urls.join("https://shop.example/tea/", "../cups")                   # => Ok("https://shop.example/cups")
+```
+
+If a stranger tells your program where to connect to, like for a webhook, check `url.host` first. The HTTP client reads URLs with the same
+code, so it goes to the host that you have seen. A name can still lead into your own network, so for such a program let a firewall decide.
+
 ### Sending large bodies
 
 `http.upload` streams a file of any size, and `http.with_pieces` a body that is generated on the fly, like

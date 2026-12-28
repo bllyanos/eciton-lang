@@ -48,6 +48,9 @@ strings.split_once("key=a=b", "=")       # => Some(("key", "a=b"))
 strings.split("a,b,c", ",")              # => ["a", "b", "c"]
 strings.trim("  tea ")                   # => "tea"
 strings.slice("teapot", 0, 3)            # => "tea"
+strings.words(" green   tea ")           # => ["green", "tea"]
+strings.split_last("a/b.txt", "/")       # => Some(("a", "b.txt"))
+strings.distance("chamomile", "camomile")  # => 1
 ```
 
 ## Unicode and length
@@ -60,7 +63,7 @@ strings.slice("teapot", 0, 3)            # => "tea"
 | `"é"` | 1 | 2 |
 | `"👍🏽"` | 2: a thumb, and a skin tone modifier | 8 |
 
-There is no character type. A character is a string of length 1, and `strings.chars` returns a list of them.
+There is no character type. A character is a string of length 1, and `strings.chars` returns a list of them. `strings.code_points` returns their numbers, and `strings.from_code_points` is the way back.
 
 Strings cannot be indexed: `text[0]` does not compile. UTF-8 is a variable-width encoding, so finding the n-th character is O(n), and a loop over all indices would be accidentally quadratic. Use a
 pattern, or call `strings.chars` once.

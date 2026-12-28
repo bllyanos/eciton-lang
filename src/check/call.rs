@@ -122,6 +122,10 @@ impl Checker<'_> {
                 self.needs_a_type(loc, ty.now().args[0]);
                 self.has_fields(loc, ty.now().args[0]);
             }
+            if within.is_library && within.name == "csv" && matches!(name, "read" | "build" | "fold" | "write" | "header" | "cells") {
+                if matches!(name, "read" | "build" | "fold") { self.needs_a_type(loc, types[0]) }
+                self.needs_a_row(loc, types[0]);
+            }
             if within.is_library && within.name == "jobs" && name == "queue" { self.needs_a_type(loc, ty.now().args[0].now().args[0]) }
             if within.is_library && within.name == "topics" && matches!(name, "topic" | "across_nodes") { self.needs_a_topic(loc, ty) }
             if within.is_library && within.name == "kv" {

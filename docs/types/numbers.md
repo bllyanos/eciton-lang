@@ -18,6 +18,17 @@ There are three kinds of numbers: [`Int`](#int) for integers, [`Float`](#float) 
 
 `/` on integers truncates towards zero, and `%` is the remainder, with the sign of the dividend. That is as in C, Go and Rust. Python rounds down instead.
 
+For a value that goes around, like an hour or an index, `math.mod` has the sign of the divisor: `math.mod(-1, 24)` is 23.
+
+`math.pow(2, 10)` is a power. There are no operators for bits, but functions: `math.bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left` and `shift_right`.
+
+```amerta
+READ = 0b001
+WRITE = 0b010
+rights = math.bit_or(READ, WRITE)
+math.bit_and(rights, WRITE) != 0          # => true
+```
+
 **Overflow** is checked. C and Java wrap around, and Elixir and Python switch to arbitrary precision. In Amerta, an overflow is a
 crash:
 
@@ -63,7 +74,15 @@ math.round(2.5)     # => 3
 math.round(-2.5)    # => -2
 ```
 
-`to_int` truncates, and `round` rounds to the nearest integer. A tie is rounded up.
+`to_int` truncates, `floor` and `ceil` round down and up, and `round` rounds to the nearest integer. A tie is rounded up.
+
+For display, `math.format` writes a fixed number of decimals, and separators if they are wanted. `math.round` with a number of decimals gives a number again:
+
+```amerta
+math.format(2.5, 2)                       # => "2.50"
+math.format(1234567.891, 2, ",", ".")     # => "1,234,567.89"
+math.round(2.675, 2)                      # => 2.68
+```
 
 **Special values:** `1.0 / 0.0` is a crash, and not infinity. `NaN` does exist, for example as the result of `math.sqrt(-1.0)`, and is printed as `nan`. As in every language, it is not equal to anything, not even to itself.
 
@@ -80,6 +99,8 @@ Decimal("2.50") * 2                    # => 5.00
 Decimal("1") / Decimal("3")            # => 0.3333333333333333333333333333
 Decimal("1.10") == Decimal("1.1")      # => true
 ```
+
+`math.round(price, 2)` rounds to cents, and `math.pow(Decimal("1.05"), 10)` is exact.
 
 It preserves its scale, so prices look like prices. It is constructed from a *string* or an integer, but not from a `Float`, which would already carry a rounding error. Only a non-terminating division is rounded,
 to 28 significant digits.

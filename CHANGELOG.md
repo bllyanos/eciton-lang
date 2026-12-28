@@ -7,6 +7,12 @@ to do about it stands under **Changed**.
 
 ### New
 
+- **`csv`**: `csv.read` turns rows into structs by the names in the header, `csv.write` does the reverse, and `csv.fold` goes row by row through large files.
+- **`urls`**: `urls.parse`, `write`, `join`, and query parameters. It reads addresses exactly like the HTTP client.
+- **`sets`**, **`queues`** for what has a priority, and **`ids`** for UUIDs of version 4 and 7.
+- `math` has powers, logarithms, trigonometry, bits, rounding to decimals, other bases, and `math.format` for numbers like `1,234.50`.
+- Many functions for `strings`, `lists` and `maps`, like `strings.words`, `strings.wrap`, `strings.distance`, `lists.put`, `lists.window`, `lists.binary_search`, and `maps.merge` with a function for keys that are in both.
+- `bytes.to_base64_url`, `bytes.from_base64_url` and `bytes.find_last`.
 - Amerta is licensed under MIT or Apache-2.0, whichever you prefer. `THIRD-PARTY-LICENSES.txt` has the licenses of what is in it.
 - **[The book](docs/contents.md)**: the guide is now one book in 17 chapters, from the first line to several machines. It has two projects, a deploy pipeline and a ticket shop, and three pages about which actors a program should have.
 - The documentation, the compiler and the editor use the established terms: a `type` has variants, a function has clauses, and messages say `an integer` and `a string`. Only the wording is different, also in what JSON, validations and forms say about wrong input.
@@ -22,6 +28,7 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- `http.encode` and `http.decode` are `urls.encode` and `urls.decode`.
 - `lists.sort` and `lists.sort_by` on long lists take a third to a half of the time, and let other actors run meanwhile. NaN comes last.
 - A redirect to another host only takes along headers that describe the request, like `accept`, and none that could be a secret, like `x-api-key`.
 - All connections together hold at most a quarter of the memory for what is not complete. `AMERTA_MEMORY` says how much memory there is, in bytes.
@@ -39,6 +46,7 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- An actor that crashed when it divided a `Decimal` by zero left memory behind.
 - NaN in `lists.sort` could end the whole program.
 - NaN and infinity in the values of a log message cut off the line. They are written as texts now.
 - Many pings or other small things from one client held up all others, and a connection kept the memory of its largest message.

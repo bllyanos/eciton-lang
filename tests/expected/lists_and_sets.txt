@@ -1,0 +1,14 @@
+{"to": 2, "be": 2, "or": 1, "not": 1} Some(2) None
+["to", "be", "or", "not", "to", "go"] ["to", "be", "or", "not", "to", "be"] [9, 3]
+[1, 2, 3] [1, 2] [0, 1] [2, 3] [1] [1]
+["a", "a", "a"] [] [[1, 2], [2, 3]] [] [11, 13, 16]
+[1, 2] [9, 1] [1] []
+([1, 2], ["a", "b"]) ["to", "not"] {2: "be", 3: "not"}
+[Err(0), Ok(0), Ok(1), Err(4), Ok(4), Err(5)] [1, 3, 3, 3, 5, 7] [5]
+Ok(1) Err(1)
+Some(200000) Some(1) 200000
+["read", "write"] 2 true true
+["read", "write", "admin"] ["write"] ["read"]
+true false true [4, 5]
+{"a": 1, "b": 23, "c": 4}
+--- errors

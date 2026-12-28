@@ -44,6 +44,39 @@ pub extern fn contains[A](list: List[A], item: A) Bool
 ## ```
 pub extern fn append[A](list: List[A], item: A) List[A]
 
+## Returns `list` with the item at the index `position` replaced. An index out of bounds is a crash, as with `list[9]`. It
+## takes constant time if `list` is uniquely referenced, and else copies it.
+##
+## ```amerta
+## ["a", "b"] |> lists.put(1, "z")  # => ["a", "z"]
+## ```
+pub extern fn put[A](list: List[A], position: Int, item: A) List[A]
+
+## Returns `list` with `item` inserted before the index `position`. Indices out of bounds are clamped.
+##
+## ```amerta
+## ["a", "c"] |> lists.insert(1, "b")  # => ["a", "b", "c"]
+## ```
+pub fn insert[A](list: List[A], position: Int, item: A) List[A] do
+  slice(list, 0, position) + [item] + slice(list, math.max(position, 0), length(list))
+end
+
+## Returns `list` without the item at the index `position`. If it is out of bounds, nothing is removed.
+##
+## ```amerta
+## ["a", "b", "c"] |> lists.remove(1)  # => ["a", "c"]
+## ```
+pub fn remove[A](list: List[A], position: Int) List[A] do
+  if position < 0 do list else slice(list, 0, position) + slice(list, position + 1, length(list)) end
+end
+
+## Returns a list with `item` as often as `times` says.
+##
+## ```amerta
+## lists.repeat(0, 3)  # => [0, 0, 0]
+## ```
+pub fn repeat[A](item: A, times: Int) List[A], do: map(1..times, _ -> item)
+
 ## Returns the items of `list` in reverse order.
 ##
 ## ```amerta
@@ -81,6 +114,50 @@ pub extern fn sort[A: Ord](list: List[A]) List[A]
 pub fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A], do: sort_with(list, map(list, f))
 
 extern fn sort_with[A, B](list: List[A], keys: List[B]) List[A]
+
+## Searches a sorted list in logarithmic time. Returns `Ok` with the index of `item`, or `Err` with the index where it
+## would have to be inserted. Of equal items it finds the first.
+##
+## ```amerta
+## lists.binary_search([1, 3, 5], 3)  # => Ok(1)
+## lists.binary_search([1, 3, 5], 4)  # => Err(2)
+## ```
+pub fn binary_search[A: Ord](list: List[A], item: A) Result[Int, Int], do: binary_search_by(list, item, x -> x)
+
+## The same for a list that is sorted by the key that `f` returns for each item.
+##
+## ```amerta
+## [("jam", 3), ("tea", 5)] |> lists.binary_search_by("tea", (name, _) -> name)  # => Ok(1)
+## ```
+pub fn binary_search_by[A, B: Ord](list: List[A], key: B, f: fn(A) B) Result[Int, Int] do
+  at = first_from(list, key, f, 0, length(list))
+  if at < length(list) and f(list[at]) == key do Ok(at) else Err(at) end
+end
+
+# The first index whose key is not smaller.
+fn first_from[A, B: Ord](list: List[A], key: B, f: fn(A) B, low: Int, high: Int) Int do
+  if low >= high do
+    return low
+  end
+  middle = (low + high) / 2
+  if f(list[middle]) < key do
+    first_from(list, key, f, middle + 1, high)
+  else
+    first_from(list, key, f, low, middle)
+  end
+end
+
+## Inserts `item` into a sorted list, so that it stays sorted. To add many items, append them all and sort once.
+##
+## ```amerta
+## [1, 3, 5] |> lists.insert_sorted(4)  # => [1, 3, 4, 5]
+## ```
+pub fn insert_sorted[A: Ord](list: List[A], item: A) List[A] do
+  match binary_search(list, item) do
+    Ok(at) -> insert(list, at, item)
+    Err(at) -> insert(list, at, item)
+  end
+end
 
 ## Applies a function to every item.
 ##
@@ -197,6 +274,41 @@ end
 ## ```
 pub fn unique[A](list: List[A]) List[A], do: maps.keys(maps.from(map(list, item -> (item, true))))
 
+## Removes items with the same key, which `f` returns for each. The first one of each key stays.
+##
+## ```amerta
+## ["tea", "jam", "milk"] |> lists.unique_by(strings.length)  # => ["tea", "milk"]
+## ```
+pub fn unique_by[A, B](list: List[A], f: fn(A) B) List[A], do: unique_from(list, f, 0, {}, [])
+
+fn unique_from[A, B](list: List[A], f: fn(A) B, i: Int, seen: Map[B, Bool], done: List[A]) List[A] do
+  if i == length(list) do
+    return done
+  end
+  item = list[i]
+  key = f(item)
+  if maps.has_key(seen, key) do
+    unique_from(list, f, i + 1, seen, done)
+  else
+    unique_from(list, f, i + 1, maps.put(seen, key, true), append(done, item))
+  end
+end
+
+## Counts how often each item occurs, in the order of their first occurrence.
+##
+## ```amerta
+## lists.frequencies(["tea", "jam", "tea"])  # => {"tea": 2, "jam": 1}
+## ```
+pub fn frequencies[A](list: List[A]) Map[A, Int], do: reduce(list, {}, (all, item) -> maps.update(all, item, 1, n -> n + 1))
+
+## Creates a map from the key that `f` returns for each item to the item. If several have the same key, the last one wins.
+## `lists.group_by` keeps them all.
+##
+## ```amerta
+## ["tea", "milk"] |> lists.index_by(strings.length)  # => {3: "tea", 4: "milk"}
+## ```
+pub fn index_by[A, B](list: List[A], f: fn(A) B) Map[B, A], do: maps.from(map(list, item -> (f(item), item)))
+
 ## Returns the first item for which `f` returns `true`, or `None` if there is none.
 ##
 ## ```amerta
@@ -209,6 +321,23 @@ pub fn find[A](list: List[A], f: fn(A) Bool) Option[A] do
     end
   end
   None
+end
+
+## Returns the index of the first item for which `f` returns `true`, or `None` if there is none.
+##
+## ```amerta
+## ["tea", "jam"] |> lists.find_index(name -> name == "jam")  # => Some(1)
+## ```
+pub fn find_index[A](list: List[A], f: fn(A) Bool) Option[Int], do: index_from(list, f, 0)
+
+fn index_from[A](list: List[A], f: fn(A) Bool, i: Int) Option[Int] do
+  if i == length(list) do
+    None
+  elsif f(list[i]) do
+    Some(i)
+  else
+    index_from(list, f, i + 1)
+  end
 end
 
 ## Returns `true` if `f` returns `true` for at least one item. It stops at the first one.
@@ -315,6 +444,24 @@ pub fn take[A](list: List[A], count: Int) List[A], do: slice(list, 0, count)
 ## ```
 pub fn drop[A](list: List[A], count: Int) List[A], do: slice(list, count, length(list))
 
+## Returns the items before the first one for which `f` returns `false`.
+##
+## ```amerta
+## [1, 2, 9, 1] |> lists.take_while(n -> n < 5)  # => [1, 2]
+## ```
+pub fn take_while[A](list: List[A], f: fn(A) Bool) List[A], do: take(list, count_while(list, f))
+
+## Returns the items from the first one on for which `f` returns `false`.
+##
+## ```amerta
+## [1, 2, 9, 1] |> lists.drop_while(n -> n < 5)  # => [9, 1]
+## ```
+pub fn drop_while[A](list: List[A], f: fn(A) Bool) List[A], do: drop(list, count_while(list, f))
+
+fn count_while[A](list: List[A], f: fn(A) Bool) Int do
+  find_index(list, item -> not f(item)) |> options.unwrap_or(length(list))
+end
+
 ## Splits `list` into chunks of `size` items. The last one can have fewer.
 ##
 ## ```amerta
@@ -336,6 +483,19 @@ fn chunk_from[A](list: List[A], size: Int, from: Int, done: List[List[A]]) List[
   end
 end
 
+## Returns all runs of `size` neighbours, each starting one item after the last (a sliding window). It is empty if
+## `list` is shorter than that. The windows share the items with `list`.
+##
+## ```amerta
+## lists.window([1, 2, 3, 4], 2)  # => [[1, 2], [2, 3], [3, 4]]
+## ```
+pub fn window[A](list: List[A], size: Int) List[List[A]] do
+  if size < 1 do
+    panic("lists.window looks at 1 item at least, and not at #{size}")
+  end
+  map(0..length(list) - size, from -> slice(list, from, from + size))
+end
+
 ## Reduces `list` to one value: calls `f` with the accumulator, which starts as `first`, and each item.
 ##
 ## ```amerta
@@ -349,6 +509,21 @@ fn reduce_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int) B do
   else
     reduce_from(list, f(value, list[i]), f, i + 1)
   end
+end
+
+## Like `reduce`, but returns the accumulator after each item, for example for running totals.
+##
+## ```amerta
+## [1, 2, 3] |> lists.scan(0, (sum, n) -> sum + n)  # => [1, 3, 6]
+## ```
+pub fn scan[A, B](list: List[A], first: B, f: fn(B, A) B) List[B], do: scan_from(list, first, f, 0, [])
+
+fn scan_from[A, B](list: List[A], value: B, f: fn(B, A) B, i: Int, done: List[B]) List[B] do
+  if i == length(list) do
+    return done
+  end
+  now = f(value, list[i])
+  scan_from(list, now, f, i + 1, append(done, now))
 end
 
 ## Calls `f` for every item, for its side effects.
@@ -389,3 +564,10 @@ fn zip_from[A, B](list: List[A], other: List[B], i: Int, count: Int, done: List[
     zip_from(list, other, i + 1, count, append(done, (list[i], other[i])))
   end
 end
+
+## Splits a list of pairs into two lists, the inverse of `lists.zip`.
+##
+## ```amerta
+## lists.unzip([("tea", 3), ("jam", 5)])  # => (["tea", "jam"], [3, 5])
+## ```
+pub fn unzip[A, B](pairs: List[(A, B)]) (List[A], List[B]), do: (map(pairs, pair -> pair[0]), map(pairs, pair -> pair[1]))

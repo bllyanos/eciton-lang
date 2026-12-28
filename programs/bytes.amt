@@ -3,6 +3,7 @@
 import bytes
 import files
 import io
+import lists
 import maps
 import results
 import strings
@@ -77,4 +78,9 @@ fn main() do
   long = grown(b"", 200000)
   io.print(bytes.length(long), bytes.length(double(b"ab", 20)))
   io.print(bytes.length(results.unwrap(files.read_bytes("editors/README.md"))) > 100, files.read_bytes("nothing"))
+
+  io.print(bytes.find_last(b"a\nb\nc", b"\n"), bytes.find_last(b"abab", b"ab"), bytes.find_last(b"ab", b"abc"), bytes.find_last(b"ab", b"c"), bytes.find_last(b"ab", b""))
+  url_safe = [b"", b"a", b"ab", b"abc", b"\xfb\xff~"] |> lists.map(bytes.to_base64_url)
+  io.print(url_safe, url_safe |> lists.map(bytes.from_base64_url))
+  io.print(["YQ==", "-_9+", "Y", "Y=Q", "ü"] |> lists.map(bytes.from_base64_url))
 end

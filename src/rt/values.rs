@@ -41,7 +41,7 @@ pub struct Shape {
     pub name: String,
     pub fields: Vec<(String, usize)>,
     /// What JSON, YAML and tables call it and its fields, where that is something else.
-    pub names: [Option<Names>; 3],
+    pub names: [Option<Names>; 4],
     /// The rules for each field, or nothing where no field has any.
     pub rules: Vec<Vec<Rule>>,
     /// The constants that hold the default values of its fields, for `json.read`.
@@ -56,7 +56,7 @@ pub struct Names {
 
 impl Shape {
     pub fn new(name: &str, fields: Vec<(String, usize)>) -> Shape {
-        Shape { name: name.into(), fields, names: [None, None, None], rules: vec![], defaults: vec![] }
+        Shape { name: name.into(), fields, names: Default::default(), rules: vec![], defaults: vec![] }
     }
 
     pub fn name_in(&self, format: usize) -> &str {

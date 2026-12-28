@@ -1,0 +1,36 @@
+# Powers, rounding, formats and bits.
+
+import io
+import lists
+import math
+import strings
+import tasks
+
+fn crashes(what: String, f: fn() String), do: io.print(what, tasks.async(f) |> tasks.await)
+
+fn main() do
+  io.print(math.PI, math.round(math.E, 4), math.is_nan(math.sqrt(-1.0)), math.is_nan(1.0))
+  io.print(math.floor(2.7), math.floor(-2.2), math.floor(Decimal("-2.2")), math.ceil(2.2), math.ceil(-2.7), math.ceil(Decimal("2.0")), math.floor(7))
+  io.print(math.round(2.675, 2), math.round(-0.125, 2), math.round(1e300, 2) == 1e300, math.round(Decimal("2.5"), 3), math.round(math.sqrt(-1.0), 2), math.round(12, 1))
+  io.print(math.clamp(-3, 0, 10), math.clamp(0.5, 0, 1), math.clamp("m", "a", "f"))
+  io.print(math.mod(-7, 3), math.mod(7, -3), math.mod(7, 3), math.mod(-6, 3), math.mod(-0.5, 2.0), math.mod(Decimal("-0.5"), Decimal(2)))
+  io.print(math.pow(2, 62), math.pow(-3, 3), math.pow(-1, 9223372036854775807), math.pow(0, 0), math.pow(2, 0.5), math.pow(2.0, -1), math.pow(Decimal("1.05"), 10), math.pow(Decimal(2), -2), math.pow(U8(3), 5))
+  io.print(math.exp(0.0), math.log(math.E), math.log2(8.0), math.log10(1000), math.log(0.0), math.exp(1000.0))
+  io.print(math.sin(0.0), math.cos(0.0), math.tan(0.0), math.asin(1.0) * 2 == math.PI, math.acos(1.0), math.atan(1.0) * 4 == math.PI, math.atan2(-1.0, 0.0) * 2 == -math.PI)
+  io.print(math.format(3, 2), math.format(1.005, 2), math.format(-0.001, 2), math.format(1e21, 0), math.format(Decimal("9.995"), 2), math.format(1.0 / 3, 0), math.format(math.exp(1000.0), 2))
+  io.print([0, 999, 1000, 123456, -1234567] |> lists.map(n -> math.format(n, 0, ",", ".")), math.format(-1234.5, 2, ".", ","), math.format(math.exp(1000.0), 2, ",", "."))
+  smallest = -9223372036854775807 - 1
+  io.print(math.to_base(0, 2), math.to_base(-255, 16), math.to_base(smallest, 36), strings.parse_int(math.to_base(smallest, 36), 36) == Some(smallest))
+  io.print(strings.parse_int("ff", 16), strings.parse_int(" -101 ", 2), strings.parse_int("12", 2), strings.parse_int("zzzzzzzzzzzzzzzz", 36), strings.parse_int("", 10))
+  io.print(math.bit_and(12, 10), math.bit_or(12, 10), math.bit_xor(12, 10), math.bit_not(0), math.bit_not(U8(1)), math.bit_not(I8(1)))
+  io.print(math.shift_left(1, 63), math.shift_left(1, 64), math.shift_left(U8(255), 4), math.shift_left(I8(127), 1), math.shift_right(-8, 1), math.shift_right(-1, 99), math.shift_right(math.bit_not(U64(0)), 63), math.shift_right(U8(200), 3))
+  io.print(math.bit_count(7), math.bit_count(-1), math.bit_count(I8(-1)), math.bit_count(U16(65535)))
+  crashes("pow", () -> strings.from(math.pow(2, 63)))
+  crashes("pow", () -> strings.from(math.pow(2, -1)))
+  crashes("pow", () -> strings.from(math.pow(Decimal("1.1"), 1_000_000_000_000)))
+  crashes("pow", () -> strings.from(math.pow(U8(2), 8)))
+  crashes("round", () -> strings.from(math.round(1.5, 9_000_000)))
+  crashes("clamp", () -> strings.from(math.clamp(1, 3, 2)))
+  crashes("shift", () -> strings.from(math.shift_left(1, -1)))
+  crashes("to_base", () -> math.to_base(1, 1))
+end

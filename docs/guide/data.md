@@ -1,4 +1,4 @@
-# JSON, YAML and validation
+# JSON, YAML, CSV and validation
 
 Inside of your program, everything has a type. Outside of it, nothing has. A request comes from a browser, or from somebody who only pretends to be one, and all you get is a string. This chapter is about the boundary between the two: how to decode
 input into typed values, how to validate it, and where to [store it](storage.md).
@@ -184,6 +184,37 @@ end
 - YAML is version 1.2, so `no` is a string. Custom tags, like `!Ref`, are errors.
 - An integer that overflows an `Int` is an error, and so is input that is nested deeper than
   128 levels.
+
+## CSV
+
+Spreadsheets, banks and accounting programs exchange CSV. `csv.read` decodes the rows into structs, and the first line says which column
+is which field:
+
+```amerta
+struct Payment do
+  name: String
+  @csv.Name("Amount due")
+  amount: Decimal
+  note: Option[String]
+end
+
+fn payments(text: String) Result[List[Payment], String], do: csv.read(text)
+
+fn main() do
+  text = "name,Amount due,note\n\"Lovelace, Ada\",12.50,\nBob,7.25,late\n"
+  all = payments(text) |> results.unwrap
+  io.print(all |> lists.map(p -> p.name))             # => ["Lovelace, Ada", "Bob"]
+  io.print(all |> lists.map(p -> p.amount) |> lists.sum)  # => 19.75
+  io.print(payments("name,Amount due\nBob,much\n"))   # => Err("line 2, Amount due: expected a number, got \"much\"")
+  io.print(csv.write(lists.drop(all, 1)) |> strings.lines)  # => ["name,Amount due,note", "Bob,7.25,late"]
+end
+```
+
+- `csv.parse` returns the cells as strings, for files without a header.
+- Many countries write `2,50`, and separate the cells with `;`. Every function takes the separator as its last argument: `csv.read(text, ";")`.
+- For large files, `csv.fold` reads one row after the other, and `csv.line` encodes a single one. For an upload over HTTP there are
+  `csv.reader`, `csv.feed` and `csv.finish`, which take the pieces of `http.fold_body`.
+- One row can have 1 MB at most.
 
 ## Reflection
 

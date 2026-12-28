@@ -16,4 +16,7 @@ abcd b"abc\xff"
 b"01122334" b""
 2000000 2097152
 true Err("there is no file nothing")
+Some(3) Some(2) None None Some(2)
+["", "YQ", "YWI", "YWJj", "-_9-"] [Ok(b""), Ok(b"a"), Ok(b"ab"), Ok(b"abc"), Ok(b"\xfb\xff~")]
+[Ok(b"a"), Err("this is no Base64 for URLs"), Err("this is no Base64 for URLs"), Err("this is no Base64 for URLs"), Err("this is no Base64 for URLs")]
 --- errors

@@ -54,7 +54,7 @@ end
 
 - It is type-checked like a call, and its arguments must be literals.
 - It has no effect by itself. `reflection` reads it at runtime.
-- Those of the library are `@json.Name`, `@yaml.Name`, `@sqlite.Name`, `@args.Short`, `@args.Positional`,
+- Those of the library are `@json.Name`, `@yaml.Name`, `@csv.Name`, `@sqlite.Name`, `@args.Short`, `@args.Positional`,
   and the validation rules in `validations`.
 
 ## Tests

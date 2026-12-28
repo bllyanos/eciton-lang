@@ -61,6 +61,13 @@ programs! {
     lists "programs/lists.amt" 0
     sorting "programs/sorting.amt" 0
     collections "programs/collections.amt" 0
+    numbers "programs/numbers.amt" 0
+    csv "programs/csv.amt" 0
+    words "programs/words.amt" 0
+    urls "programs/urls.amt" 0
+    ids "programs/ids.amt" 0
+    priorities "programs/priorities.amt" 0
+    lists_and_sets "programs/lists_and_sets.amt" 0
     starting "programs/starting.amt" 0
     websocket_client "programs/websocket_client.amt" 0
     library "programs/library.amt" 0

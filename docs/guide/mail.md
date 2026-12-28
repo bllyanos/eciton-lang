@@ -51,7 +51,7 @@ end
 
 - Without TLS nothing is sent, also if the server does not offer it. `through with (security: mail.Unprotected)` is
   for a network of your own.
-- `http.encode` encodes a password for the URL. It is a secret, so the URL belongs in the
+- `urls.encode` encodes a password for the URL. It is a secret, so the URL belongs in the
   [configuration](command-line.md) and not in the source code.
 - Each mail has a connection of its own, and each reply a timeout of a minute, which `with (timeout: 10_000)` changes.
 

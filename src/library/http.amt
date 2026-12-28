@@ -633,17 +633,11 @@ pub struct Cookie do
   is_readable: Bool = false
 end
 
-## Decodes a URL-encoded string, the inverse of `http.encode`.
-pub extern fn decode(text: String) String
-
-## URL-encodes a string, so it is safe in any part of a URL: `"/search?q=" + http.encode(words)`.
-pub extern fn encode(text: String) String
-
 ## Returns the cookies of a request, by name.
 pub fn cookies(request: Request) Map[String, String] do
   sent = options.unwrap_or(maps.get(request.headers, "cookie"), "")
   strings.split(sent, ";") |> lists.reduce({}, (found, one) -> match strings.split(strings.trim(one), "=") do
-    [name | [first | more]] -> maps.put(found, name, decode(lists.join([first] + more, "=")))
+    [name | [first | more]] -> maps.put(found, name, urls.decode(lists.join([first] + more, "=")))
     _ -> found
   end)
 end
@@ -656,7 +650,7 @@ pub fn with_cookie(response: Response, cookie: Cookie) Response do
   end
   secure = if cookie.is_secure do "; Secure" else "" end
   hidden = if cookie.is_readable do "" else "; HttpOnly" end
-  line = "#{encode(cookie.name)}=#{encode(cookie.value)}; Path=#{cookie.path}#{age}#{secure}#{hidden}; SameSite=Lax"
+  line = "#{urls.encode(cookie.name)}=#{urls.encode(cookie.value)}; Path=#{cookie.path}#{age}#{secure}#{hidden}; SameSite=Lax"
   response with (headers: lists.append(response.headers, ("set-cookie", line)))
 end
 

@@ -60,6 +60,7 @@ lists.get(list, 9)            # => None
 lists.first(list)             # => Some("a")
 lists.last(list)              # => Some("c")
 lists.slice(list, 1, 3)       # => ["b", "c"]
+lists.put(list, 1, "z")       # => ["a", "z", "c"]
 ```
 
 Indices are zero-based, and negative indices are not supported. `list[9]` crashes if it is out of bounds, and `lists.get` returns an `Option`.
@@ -73,6 +74,9 @@ Indices are zero-based, and negative indices are not supported. `list[9]` crashe
 | `[item \| list]`, prepend | amortized O(1), as there is spare capacity in front | 8 ms |
 | `list + [item]`, append | amortized O(1) if `list` is uniquely referenced, as it is mutated in place | 51 ms |
 | `list + [item]`, while the old list is still referenced | O(n), a copy. Only the first append may use the spare capacity | |
+| `lists.put(list, i, item)`, replace | O(1) if `list` is uniquely referenced, and else a copy | 13 ms |
+| `lists.insert`, `lists.remove` | O(n), a copy | |
+| `lists.binary_search` in a sorted list | O(log n) | |
 | `lists.contains`, `find`, `count` | O(n) | |
 | sending it to another actor | O(n), a deep copy | |
 
@@ -81,7 +85,8 @@ The idiom of Elixir, *prepend, and reverse at the end*, is not needed here. Appe
 ## Best practices
 
 - **Prefer the higher-order functions of [`lists`](../library/lists.md)** to manual recursion. `map`, `filter`, `group_by`, `max_by` and `chunk` state the intent.
-- **Avoid repeated linear search.** `lists.contains` in a loop over another list is O(n·m). Build a [map](maps.md) once, and look up in that.
+- **Avoid repeated linear search.** `lists.contains` in a loop over another list is O(n·m). Build a [set](maps.md#sets) or a [map](maps.md) once, and look up in that.
 - **Use `lists.get` and `lists.first` if an element may be missing**, and `list[0]` only if you know that the list is not empty.
 - **It works well as a FIFO queue.** Enqueue with `list + [item]`, and dequeue with `[first | rest]`, both in O(1). The memory of dequeued elements is reclaimed.
+- **For what is due next, or the best of many**, there are priority queues in [`queues`](../library/queues.md). Sorting a list again after each change is O(n log n), and those take O(log n).
 - **Avoid sending very long lists in messages**, as they are copied. If several actors read the same large data, use a [table](../guide/tasks.md#tables).

@@ -1,0 +1,6 @@
+{"home": 0, "bakery": 1, "park": 3, "station": 6}
+None None None true 0
+true true
+true
+[2.5, 1.5]
+--- errors

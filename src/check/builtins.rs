@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in Amerta.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "cluster" "crypto" "files" "html" "http" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "random" "reflection" "regex" "results" "sessions" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "cluster" "crypto" "csv" "files" "html" "http" "ids" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "urls" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -37,10 +37,14 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
-        ("assets" | "cluster" | "crypto" | "kv" | "random" | "reflection" | "regex" | "system" | "args" | "metrics" | "openapi" | "topics" | "traces", _) => syntax::keep(format!("{module}_{name}")),
+        ("assets" | "cluster" | "crypto" | "csv" | "kv" | "random" | "reflection" | "regex" | "system" | "args" | "metrics" | "openapi" | "topics" | "traces" | "urls", _) => syntax::keep(format!("{module}_{name}")),
         ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
         ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",
+        ("strings", "parse_int") if takes == 2 => "parse_int_in",
+        ("lists", "put") => "list_put",
+        ("math", "round") if takes == 2 => "round_to",
+        ("math", "log" | "format") => syntax::keep(format!("math_{name}")),
         ("time", "sleep") => name,
         ("time", _) => syntax::keep(format!("time_{name}")),
         ("tasks", "await") if takes == 1 => "tasks_await_soon",
@@ -356,6 +360,19 @@ impl Checker<'_> {
                 args.push(Arg::Done(limit));
                 Err(args)
             }
+            ("pow", 2) => {
+                let mut a = self.arg(args.remove(0), None);
+                let mut b = self.arg(args.remove(0), None);
+                if a.ty.is(Head::Invalid) || b.ty.is(Head::Invalid) { return Ok(self.nothing(loc)) }
+                if a.ty.is(Head::Float) || b.ty.is(Head::Float) {
+                    if !self.alike(&mut a, &mut b, loc) { return Ok(self.nothing(loc)) }
+                } else if !fits(basic(Head::Int), b.ty) {
+                    return Ok(self.report(loc, format!("the exponent of `pow` is an Int or a Float, not {}", b.ty)));
+                }
+                let ty = a.ty;
+                self.needs(name, ty, Ability::Num, loc);
+                Ok(Expr { loc, ty, kind: Kind::Builtin(name, vec![a, b]) })
+            }
             ("min" | "max", 2) => {
                 let mut a = self.arg(args.remove(0), None);
                 let mut b = self.arg(args.remove(0), None);
@@ -390,11 +407,29 @@ impl Checker<'_> {
             "assert_equal" => self.needs_equality(loc, first, "what `equal` looks at"),
             "to_int" => { first.fix(); }
             "round" if matches!(first.head, Head::Sized(_)) => { self.report(loc, format!("`round` works on numbers with a decimal point, not {first}")); }
-            "round" => { first.fix(); }
+            "round" | "floor" | "ceil" | "round_to" | "math_format" => { first.fix(); }
+            "bit_and" | "bit_or" | "bit_xor" | "bit_not" | "shift_left" | "shift_right" | "bit_count" => {
+                let first = first.fix();
+                if !first.is_whole() && !first.is(Head::Invalid) { self.report(loc, format!("`{name}` works on the bits of integers, not {first}")); }
+            }
             "sum" if ty.is_unknown() => { fits(ty, self.fresh_number()); }
             "contains" if first.head == Head::List => self.needs_equality(loc, first.args[0], "what `contains` looks for"),
             _ => {}
         }
+    }
+
+    /// What can be a row of CSV: a struct whose fields fit in a cell each.
+    pub fn needs_a_row(&mut self, loc: Loc, t: Ty) {
+        self.has_fields(loc, t);
+        self.later(move |c| {
+            let t = t.now();
+            let Head::Def(def) = t.head else { return };
+            if !def.is_struct() { return }
+            for f in def.shapes.all().iter().flat_map(|s| &s.fields) {
+                let own = f.ty.fill(&def.params, &t.args);
+                if !is_cell(own) { c.report(loc, format!("`{}` in {t} is {}, and a cell of CSV holds a single value", f.name, with_article(own))); }
+            }
+        });
     }
 
     pub fn needs_data(&mut self, loc: Loc, t: Ty) {
@@ -463,6 +498,24 @@ pub fn no_data(t: Ty, seen: &mut Vec<Ref<TypeDef>>) -> Option<Ty> {
         _ => {}
     }
     t.args.iter().find_map(|a| no_data(a, seen))
+}
+
+fn with_article(t: Ty) -> String {
+    let name = t.to_string();
+    format!("{} {name}", if name.starts_with(['A', 'E', 'I', 'O']) { "an" } else { "a" })
+}
+
+/// Whether one text can stand for a value: strings, numbers and variants without fields, or an Option of them.
+fn is_cell(t: Ty) -> bool {
+    let t = t.now();
+    match t.head {
+        Head::Text | Head::Bytes | Head::Bool | Head::Float | Head::Decimal | Head::Param(_) | Head::Invalid | Head::Open => true,
+        Head::Option => t.args[0].now().head != Head::Option && is_cell(t.args[0]),
+        Head::Def(def) if def.is_struct() || def.is_door() || def.is_pointer() => false,
+        Head::Def(def) if def.is_new() => def.shapes.all().first().is_none_or(|s| is_cell(s.fields[0].ty.fill(&def.params, &t.args))),
+        Head::Def(def) => def.shapes.all().iter().all(|s| s.fields.is_empty()),
+        _ => t.is_whole(),
+    }
 }
 
 /// Finds what only means something in this program: functions, open files, callers and tables.

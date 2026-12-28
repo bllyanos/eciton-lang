@@ -1,0 +1,17 @@
+# Strings as people write them: words, lines and characters.
+
+import io
+import lists
+import strings
+
+fn main() do
+  io.print(strings.words("  green\u{a0}tea \t and\njam "), strings.words("  "), strings.count("banana", "an"), strings.count("aaa", "aa"), strings.count("tea", ""), strings.count("", "a"))
+  io.print(strings.find_last("ünü ünü", "ü"), strings.find_last("tea", "x"), strings.split_last("a.b.c", "."), strings.split_last("abc", "."))
+  io.print(strings.trim_prefix("v1.2", "v"), strings.trim_prefix("1.2", "v"), strings.trim_suffix("ë.txt", ".txt"), strings.trim_suffix(".txt", ".txt") == "")
+  io.print(strings.replace_first("a-b-c", "-", "+"), strings.replace_first("abc", "-", "+"), strings.capitalize("élan VITAL"), strings.capitalize("") == "")
+  io.print(["chamomile", "tea", ""] |> lists.map(t -> strings.truncate(t, 4)), strings.truncate("tea", 0) == "", strings.truncate("tea", -1) == "")
+  io.print(strings.wrap("two cups of green tea and a chamomile\n\nplease", 9))
+  io.print(strings.indent("if a:\n\n  b\n", "| "))
+  io.print(strings.distance("kitten", "sitting"), strings.distance("", "abc"), strings.distance("abc", ""), strings.distance("ü", "u"), strings.distance("same", "same"))
+  io.print(strings.code_points("Aë😀"), strings.from_code_points([84, 101, 97, 128512]), strings.from_code_points([55296]), strings.from_code_points([-1]), strings.from_code_points([]))
+end

@@ -54,7 +54,7 @@
 
 ### [Files and the command line](guide/command-line.md)
 
-### [JSON, YAML and validation](guide/data.md)
+### [JSON, YAML, CSV and validation](guide/data.md)
 
 - [Databases and background jobs](guide/storage.md)
 

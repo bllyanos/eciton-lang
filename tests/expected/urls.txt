@@ -1,0 +1,31 @@
+Url(
+  scheme: "https",
+  host: "shop.example",
+  port: Some(8443),
+  path: "/a%2Fb/%C3%BC",
+  query: [("q", "green tea"), ("x", ""), ("q", "2")],
+  fragment: Some("the end"),
+  user: Some("ada"),
+  password: Some("p:w@")
+)
+https://ada:p%3Aw%40@shop.example:8443/a%2Fb/%C3%BC?q=green%20tea&x=&q=2#the%20end true
+Some("green tea") None
+[("q", "ö&="), ("x", ""), ("new", "1")]
+Ok("http://a/")
+Ok("postgres://db/shop")
+Ok("file:///etc/hosts")
+Ok("http://[::1]:80/")
+Ok("ws://a/?b=")
+an address starts with a scheme, like https://
+the address has no host
+there is no port 99999
+`a b` is no name of a host
+the name or the password in this address has a character that has to be encoded
+the name or the password in this address has a character that has to be encoded
+an address starts with a scheme, like https://
+in this query, a `%` is not followed by two digits, or it is no UTF-8
+`ü.de` is no name of a host
+https://a%3Ab%40@a%2Fb%40c/x%3Fy%23z%0D%0A#%23
+[Ok("https://shop.example/cups?new"), Ok("https://shop.example/tea/green?p=2"), Ok("https://other.example/"), Ok("https://shop.example/tea/green?p=1#top"), Ok("http://b/c"), Err("an address starts with a scheme, like https://")]
+a%20b%2F%C3%B6%26%3D~ a%20b+%zz a b+c Ok([]) Ok([("a", "1"), ("b", "  ="), ("", "c")]) true
+--- errors

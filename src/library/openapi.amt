@@ -49,6 +49,7 @@ import options
 import regex
 import results
 import strings
+import urls
 
 ## The description of an API. `servers` are the URLs where it runs, and `about` is a description in Markdown.
 pub struct Api do
@@ -144,7 +145,7 @@ pub fn takes_form[A](example: A) Option[Body] do
     end)
     _ -> []
   end
-  text = lists.map(fields, (name, value) -> "#{http.encode(name)}=#{http.encode(value)}") |> lists.join("&")
+  text = urls.encode_query(fields)
   Some(Body(kind: "application/x-www-form-urlencoded", text:, example: json.from(example), schema: schema_of(example)))
 end
 
@@ -301,13 +302,13 @@ end
 
 fn request_of(one: Operation) Request do
   pairs = place -> one.parameters |> lists.filter(p -> p.place == place) |> lists.map(p -> (p.name, plain(p.example)))
-  path = lists.reduce(pairs("path"), one.path, (path, (name, value)) -> strings.replace(path, "{#{name}}", http.encode(value)))
+  path = lists.reduce(pairs("path"), one.path, (path, (name, value)) -> strings.replace(path, "{#{name}}", urls.encode(value)))
   headers = maps.from([("host", "localhost")] + lists.map(pairs("header"), (name, value) -> (strings.lower(name), value)))
   kind = one.takes |> options.map(body -> body.kind) |> options.unwrap_or("")
   text = one.takes |> options.map(body -> body.text) |> options.unwrap_or("")
   http.Request(
     method: one.method,
-    path: strings.split(path, "/") |> lists.filter(part -> part != "") |> lists.map(http.decode),
+    path: strings.split(path, "/") |> lists.filter(part -> part != "") |> lists.map(urls.decode),
     query: maps.from(pairs("query")),
     headers: if kind == "" do headers else maps.put(headers, "content-type", kind) end,
     body: http.Here(strings.bytes(text)),

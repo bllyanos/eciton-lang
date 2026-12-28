@@ -1,0 +1,18 @@
+["green", "tea", "and", "jam"] [] 2 1 4 0
+Some(6) None Some(("a.b", "c")) None
+1.2 1.2 ë true
+a+b-c abc Élan VITAL true
+["cha…", "tea", ""] true true
+two cups
+of green
+tea and a
+chamomile
+
+please
+| if a:
+
+|   b
+
+3 3 3 1 0
+[65, 235, 128512] Some("Tea😀") None None Some("")
+--- errors

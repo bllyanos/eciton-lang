@@ -94,6 +94,15 @@ pub fn entries[K, V](map: Map[K, V]) List[(K, V)], do: lists.zip(keys(map), valu
 ## ```
 pub fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V], do: add_from(entries(other), 0, map)
 
+## Merges two maps. If a key is in both, `f` gets the value of `map` and that of `other`, and returns the one to store.
+##
+## ```amerta
+## maps.merge({"tea": 1, "jam": 2}, {"tea": 5}, (a, b) -> a + b)  # => {"tea": 6, "jam": 2}
+## ```
+pub fn merge[K, V](map: Map[K, V], other: Map[K, V], f: fn(V, V) V) Map[K, V] do
+  lists.reduce(entries(other), map, (all, (key, value)) -> update(all, key, value, old -> f(old, value)))
+end
+
 ## Applies `f` to every value. The keys stay the same.
 ##
 ## ```amerta

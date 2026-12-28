@@ -1,0 +1,26 @@
+# URLs: apart, together again, and where links lead.
+
+import io
+import lists
+import results
+import urls
+
+fn main() do
+  url = urls.parse("HTTPS://ada:p%3Aw%40@Shop.Example:8443/a%2Fb/ü?q=green+tea&x&q=2#the%20end") |> results.unwrap
+  io.inspect(url)
+  io.print(urls.write(url), urls.parse(urls.write(url)) == Ok(url))
+  io.print(urls.get(url, "q"), urls.get(url, "y"))
+  io.print((url |> urls.put("q", "ö&=") |> urls.put("new", "1")).query)
+
+  for text in ["http://a", "postgres://db/shop", "file:///etc/hosts", "http://[::1]:80/", "ws://a?b"] do
+    io.print(urls.parse(text) |> results.map(urls.write))
+  end
+  for wrong in ["a.b/c", "http://", "http://a:99999", "http://a b", "http://a@b@c/", "http://a\\@b", "mailto:ada@b.c", "http://a?x=%zz", "http://ü.de"] do
+    io.print(urls.parse(wrong) |> results.unwrap_err)
+  end
+
+  # What strangers wrote stays where it was put.
+  io.print(urls.write(urls.Url(host: "a/b@c", path: "x?y#z\r\n", user: Some("a:b@"), fragment: Some("#"))))
+  io.print(["../cups?new", "?p=2", "//other.example", "#top", "http://b/c", "javascript:alert(1)"] |> lists.map(link -> urls.join("https://shop.example/tea/green?p=1", link)))
+  io.print(urls.encode("a b/ö&=~"), urls.decode("a%20b+%zz"), urls.decode("a%20b+c"), urls.decode_query(""), urls.decode_query("a=1&&b=%20+=&=c"), urls.encode_query([]) == "")
+end

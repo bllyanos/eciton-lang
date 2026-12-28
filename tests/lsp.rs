@@ -450,7 +450,7 @@ fn knows_messages_of_functions() {
 fn explains_the_library() {
     let mut e = Editor::new("library", &files());
     e.open("src/main.amt");
-    let modules = ["actors", "assert", "bytes", "files", "http", "io", "json", "lists", "maps", "math", "options", "random", "reflection", "results", "sqlite", "strings", "system", "tasks", "tcp", "time", "validations", "yaml", "args"];
+    let modules = ["actors", "assert", "bytes", "csv", "files", "http", "ids", "io", "json", "lists", "maps", "math", "options", "queues", "random", "reflection", "results", "sets", "sqlite", "strings", "system", "tasks", "tcp", "time", "urls", "validations", "yaml", "args"];
     for m in modules {
         let text = format!("import {m}\n\nfn main() do\n  {m}.\nend\n");
         e.change("src/main.amt", &text.replace(&format!("  {m}.\n"), ""));

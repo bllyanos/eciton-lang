@@ -133,7 +133,7 @@ till is back
 </div>
 </div></section>
 
-<section class="Amerta night"><div class="wide">
+<section class="amerta night"><div class="wide">
 <div class="said">
 
 ## Go on, crash one

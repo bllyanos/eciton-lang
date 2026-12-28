@@ -78,6 +78,38 @@ end
 
 Now nobody can mix them up. A `TicketId` is a number while the program runs, so this costs nothing.
 
+### Getting the number back
+
+A `newtype` can do nothing that the type inside of it can. That makes sense for a ticket: what would ticket 7 plus ticket 8 be? But take the level of a player in a game. That is something to
+calculate with:
+
+```swarm
+newtype Level = Int
+
+fn main() do
+  io.print(Level(9) + 1)      # error: cannot apply `+` to Level and Int
+end
+```
+
+There are two ways to the number inside, `.value` and a pattern. The name of the type puts it back in:
+
+```swarm levels.swr "Out of a newtype, and into it again"
+newtype Level = Int
+
+fn up(level: Level) Level, do: Level(level.value + 1)
+
+fn title(level: Level) String
+fn title(Level(n)) when n >= 10, do: "boss"
+fn title(_), do: "rookie"
+
+fn main() do
+  level = up(Level(9))
+  io.print(level.value, title(level))      # => 10 boss
+end
+```
+
+Keep such steps in a few functions like `up`, next to the type. Then the rest of the program says `up(level)`, and nobody adds a price to a level by mistake.
+
 If you only want a shorter word for a long type, that is an `alias`: `alias Stock = Map[String, Int]`. It is the same type with another name, and protects
 from nothing.
 

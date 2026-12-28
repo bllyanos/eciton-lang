@@ -112,6 +112,25 @@ regex.replace("2026-12-24", r"(\d+)-(\d+)-(\d+)", "$3.$2.$1")    # => "24.12.202
 `matches` wants all of the text, and `contains` any part of it. A pattern with a mistake in it does not compile. And no pattern can hang on a
 clever text, so they are safe on what strangers send.
 
+## From one type to another
+
+As types never turn into each other behind your back, you do it yourself. There is no general *cast*. Each way has a function whose name says what happens:
+
+```swarm
+math.to_float(3)                   # => 3.0
+math.to_int(2.7)                   # => 2
+math.round(2.7)                    # => 3
+strings.parse_int("36")            # => Some(36)
+strings.from(36)                   # => "36"
+U8(200)                            # => 200
+math.to_int(U8(200))               # => 200
+```
+
+Look at the two ways from 2.7 to a whole number. One cuts off, the other rounds, and you have to say which one you mean. A text may not be a number at all, so
+`strings.parse_int` gives an `Option`. And `U8(300)` is a crash, as a `U8` only goes up to 255.
+
+The one thing that happens by itself is `1 + 0.5`, where nothing can get lost.
+
 ## One step after the other
 
 Programs often do several things to one value. Written as calls, that reads from the inside to the outside:

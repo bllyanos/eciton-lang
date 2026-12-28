@@ -1142,6 +1142,42 @@
       ]
     },
     {
+      "title": "archives",
+      "pack": null,
+      "about": "Zip and tar archives, on the disk and in memory. An archive can come from anybody: names that lead out of the folder, like\n`../../x`, are an `Err`, and there is always a limit for what comes out.",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn pack(folder: String, path: String) Result[Void, String]",
+          "about": "Packs everything in a folder into a file. The end of `path` says what it becomes: `.zip`, `.tar`, `.tar.gz` or\n`.tgz`. Links are kept as links, and never followed. The file is there when it is complete, and replaces an old one.\nA zip has room for 4 GB and 65,534 files.\n\n```amerta\n_ = archives.pack(\"site\", \"site.tar.gz\")\n```"
+        },
+        {
+          "text": "fn unpack(path: String, folder: String) Result[Void, String]",
+          "about": "Unpacks an archive into a folder, which is created if it does not exist. The content says whether it is a zip, a tar or a\n`.tar.gz`. No more than 1 GB comes out.\n\n```amerta\n_ = archives.unpack(\"upload.zip\", \"films\")\n```"
+        },
+        {
+          "text": "fn unpack(path: String, folder: String, most: Int) Result[Void, String]",
+          "about": "The same with another limit in bytes. There can also be no more than 100,000 files.\n\n- Nothing is written outside of the folder: names and links that lead out of it are an `Err`, and so are devices.\n- Files that exist are replaced. A link that stands in the way of a file is replaced too, and one in the way of a\n  folder is an `Err`.\n- Files get their permissions, but never the right to run as another user.\n- After an `Err`, what was unpacked before it stays. With `files.temp_folder` and `files.rename`, it is all or\n  nothing."
+        },
+        {
+          "text": "fn zip(files: Map[String, Bytes]) Result[Bytes, String]",
+          "about": "Creates a zip of files, by their names. The same files always result in the same bytes.\n\n```amerta\npacked = archives.zip({\"a.txt\": b\"one\", \"folder/b.txt\": b\"two\"})?\narchives.unzip(packed, 1_000)?[\"folder/b.txt\"]  # => b\"two\"\n```"
+        },
+        {
+          "text": "fn unzip(data: Bytes, most: Int) Result[Map[String, Bytes], String]",
+          "about": "Returns the files of a zip, by their names. More than `most` bytes or 100,000 files are an `Err`, as a small archive can\nexpand to very much (a zip bomb). Folders and links are left out."
+        },
+        {
+          "text": "fn tar(files: Map[String, Bytes]) Result[Bytes, String]",
+          "about": "Creates a tar of files, by their names. `bytes.gzip` makes a `.tar.gz` of it."
+        },
+        {
+          "text": "fn untar(data: Bytes, most: Int) Result[Map[String, Bytes], String]",
+          "about": "Returns the files of a tar, like `unzip`. A `.tar.gz` is decompressed first, with a limit too:\n`bytes.gunzip(data, most)? |> archives.untar(most)`."
+        }
+      ]
+    },
+    {
       "title": "args",
       "pack": null,
       "about": "Parses command-line arguments into a struct: each field is an option, and its type decides which values are valid.\n\n```amerta\n## Counts words.\nstruct Options do\n  ## What to read.\n  @args.Positional\n  file: String\n  ## How many to show.\n  @args.Short(\"n\")\n  top: Int = 10\n  verbose: Bool\nend\n\noptions: Options = args.read(Options) |> args.or_exit\n```\n\nparses `notes.txt -n 5 --verbose`. A field `dry_run` becomes `--dry-run`. A Bool is a flag without a value, and\n`--no-verbose` turns it off. A List can be repeated. `--help` shows all options\nwith their `##` comments, and the rules of `validations` are checked too, unless they need `look`.",
@@ -1241,6 +1277,10 @@
           "about": "Returns the index of the first occurrence of `part`, or `None` if there is none.\n\n```amerta\nbytes.find(b\"abc\", b\"c\")  # => Some(2)\n```"
         },
         {
+          "text": "fn find_last(data: Bytes, part: Bytes) Option[Int]",
+          "about": "Returns the index of the last occurrence of `part`, or `None` if there is none."
+        },
+        {
           "text": "fn starts_with(data: Bytes, start: Bytes) Bool",
           "about": "Returns `true` if `data` starts with the prefix `start`."
         },
@@ -1263,6 +1303,14 @@
         {
           "text": "fn from_base64(text: String) Result[Bytes, String]",
           "about": "Decodes Base64. Returns an `Err` if `text` is invalid."
+        },
+        {
+          "text": "fn to_base64_url(data: Bytes) String",
+          "about": "Encodes bytes as Base64 for URLs and file names, as in a JSON Web Token: with `-` and `_` instead of `+` and `/`, and without `=`\nat the end.\n\n```amerta\nbytes.to_base64_url(b\"\\xfb\\xff~\")  # => \"-_9-\"\n```"
+        },
+        {
+          "text": "fn from_base64_url(text: String) Result[Bytes, String]",
+          "about": "Decodes Base64 for URLs, with or without `=` at the end. Returns an `Err` if `text` is invalid."
         },
         {
           "text": "fn gzip(data: Bytes) Bytes",
@@ -1393,6 +1441,31 @@
       ]
     },
     {
+      "title": "cron",
+      "pack": null,
+      "about": "Schedules like those of cron: every night at three, on the first of a month, every quarter of an hour on weekdays. For a\nfixed interval, `cast ... after` is enough, and `jobs.repeat` survives a restart.",
+      "types": [
+        {
+          "text": "pub struct Schedule do\n  minutes: List[Int]\n  hours: List[Int]\n  days: List[Int]\n  months: List[Int]\n  weekdays: List[Int]\n  is_either: Bool\nend",
+          "about": "The times at which something happens. `cron.parse` returns one."
+        },
+        {
+          "text": "pub actor Cron(schedule: Schedule, zone: Zone, run: fn())\n  on Due Option[Int]",
+          "about": "Runs a function whenever a schedule is due, in the local time of a zone. It usually is the child of a supervisor.\n\n- Each run has its own actor. A crash is logged, and does not affect the next run.\n- If the last run is still going, the next one is skipped, with a warning in the log.\n- Times that pass while the program is not running are lost. `jobs.repeat` makes up for them.\n\n```amerta\nsupervisor App do\n  restart one\n  child Cron(nightly(), time.local_zone(), () -> io.print(\"cleaning up\"))\nend\n\nfn nightly() Schedule, do: cron.parse(\"0 3 * * *\") |> results.unwrap\n```\n- `Due`: Returns when the next run is due."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn parse(text: String) Result[Schedule, String]",
+          "about": "Parses the five fields of a cron expression: minute, hour, day of the month, month and day of the week.\n\n- A field is `*` for all, a number, a range like `9-17`, or a list of them like `0,30`. `/` sets a step: `*/15`.\n- Months and days of the week can have names, like `jan` and `mon-fri`. Sunday is 0 or 7.\n- If both the day of the month and the day of the week are restricted, one of them is enough, as in every cron.\n- `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` are short forms.\n\n```amerta\ncron.parse(\"*/15 9-17 * * mon-fri\") |> results.is_ok  # => true\ncron.parse(\"61 * * * *\")  # => Err(\"`61` is no minute, which goes from 0 to 59\")\n```"
+        },
+        {
+          "text": "fn next_after(schedule: Schedule, moment: Int, zone: Zone) Option[Int]",
+          "about": "Returns the first time after a moment at which a schedule is due, or `None` if there is none in the next 10 years, like\non the 30th of February.\n\nWhen clocks are set forward, a time that is skipped is due as much later. When they are set back, a time that occurs\ntwice is due once, but a schedule for every hour goes on as if nothing had happened.\n\n```amerta\ncron.parse(\"0 3 * * *\") |> results.map(nightly -> cron.next_after(nightly, 0, results.unwrap(time.zone(\"UTC\"))))  # => Ok(Some(10800000))\n```"
+        }
+      ]
+    },
+    {
       "title": "crypto",
       "pack": null,
       "about": "Cryptography: hashes, passwords, tokens, signatures and encryption. Inputs and outputs are `Bytes`, and\n`bytes.to_hex` or `bytes.to_base64` convert them to strings.\n\n```amerta\nstored = crypto.hash_password(\"correct horse\")\ncrypto.is_password(\"correct horse\", stored)     # => true\n```\n\nAlways use `hash_password` for passwords: a plain hash of one is cracked in no time.",
@@ -1474,10 +1547,116 @@
       ]
     },
     {
+      "title": "csv",
+      "pack": null,
+      "about": "Encoding and decoding of CSV, the format of spreadsheets and exports (RFC 4180). A row can be read directly into a struct,\nwhose fields are named in the first line:\n\n```amerta\ntext = \"item,unit price,note\\ntea,2.50,\\n\\\"jam, red\\\",3.10,\\\"a \\\"\\\"big\\\"\\\" jar\\\"\\n\"\norders: Result[List[Order], String] = csv.read(text)\nresults.unwrap(orders) |> lists.map(o -> o.price) |> lists.sum      # => 5.60\n```\n\nA cell in quotes can contain the separator, line breaks, and quotes, which are doubled. Everything is read strictly: a quote in the\nwrong place is an error with its line, and not a guess. Empty lines are skipped, and so is the byte order mark that\nExcel writes. Text has to be UTF-8.\n\nEvery function takes the separator as an optional last argument, for files with `;` or tabs.",
+      "types": [
+        {
+          "text": "pub annotation Name(value: String)",
+          "about": "Sets the name of a column, if it is not that of the field: `@csv.Name(\"unit price\")`."
+        },
+        {
+          "text": "pub struct Reader do\n  separator: String\n  lines: Int = 0\n  began: Int = 0\n  open: String = \"\"\n  rest: Bytes = b\"\"\nend",
+          "about": "Reads CSV that arrives in pieces, like an upload: `csv.feed` returns the rows that a piece completes, and `csv.finish` the last one."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn read[A](text: String) Result[List[A], String]\nfn read[A](text: String, separator: String) Result[List[A], String]",
+          "about": "Decodes rows into a list of structs. The first line has the names of the columns, in any order. Columns without a field are ignored,\nand a missing one gives the default value of its field. An empty cell is `None` in an `Option`. The\nerror says in which line a value does not fit: `line 3, price: expected a number, got \"x\"`."
+        },
+        {
+          "text": "fn build[A](header: List[String], cells: List[String]) Result[A, String]",
+          "about": "Creates a struct from the cells of one row and the names of its columns. For rows from `csv.parse` or `csv.feed`."
+        },
+        {
+          "text": "fn write[A](rows: List[A]) String\nfn write[A](rows: List[A], separator: String) String",
+          "about": "Encodes structs as CSV, with the names of the fields in the first line. `None` is an empty cell. Lines\nend with `\\r\\n`.\n\n```amerta\ncsv.write([Item(name: \"tea, green\", count: 3)])  # => \"name,count\\r\\n\\\"tea, green\\\",3\\r\\n\"\n```\n\nA spreadsheet runs a cell that begins with `=`, `+`, `-` or `@` as a formula, also if a stranger typed it as their name. Put a `'`\nin front of such texts if the file is for people who open it in one."
+        },
+        {
+          "text": "fn header[A](rows: List[A]) List[String]",
+          "about": "Returns the names of the columns for a list of structs, also if it is empty."
+        },
+        {
+          "text": "fn cells[A](row: A) List[String]",
+          "about": "Returns the cells of a struct, in the order of `csv.header`."
+        },
+        {
+          "text": "fn line(cells: List[String]) String\nfn line(cells: List[String], separator: String) String",
+          "about": "Encodes the cells of one row, with a line break at the end. Good for writing row by row.\n\n```amerta\ncsv.line([\"tea\", \"2.50\", \"a \\\"big\\\" cup\"])  # => \"tea,2.50,\\\"a \\\"\\\"big\\\"\\\" cup\\\"\\r\\n\"\n```"
+        },
+        {
+          "text": "fn parse(text: String) Result[List[List[String]], String]\nfn parse(text: String, separator: String) Result[List[List[String]], String]",
+          "about": "Parses CSV into its rows, each a list of cells. The first line is a row like any other, and rows can have different lengths.\n\n```amerta\ncsv.parse(\"a,b\\n1,\\\"2,5\\\"\\n\")       # => Ok([[\"a\", \"b\"], [\"1\", \"2,5\"]])\ncsv.parse(\"a;b\\n1;2,5\\n\", \";\")    # => Ok([[\"a\", \"b\"], [\"1\", \"2,5\"]])\ncsv.parse(\"a,b\\n1,\\\"2\\n\")          # => Err(\"line 2: this quote has no end\")\n```"
+        },
+        {
+          "text": "fn fold[A, B](path: String, first: B, f: fn(B, A) Result[B, String]) Result[B, String]\nfn fold[A, B](path: String, first: B, f: fn(B, A) Result[B, String], separator: String) Result[B, String]",
+          "about": "Reads a large file row by row into structs, without having all of it in memory. `f` gets the accumulator, which starts as `first`, and\na row, and an `Err` ends it at once.\n\n```amerta\nfn add(sum: Decimal, order: Order) Result[Decimal, String], do: Ok(sum + order.price)\n\ntotal = csv.fold(\"orders.csv\", Decimal(0), add)\n```"
+        },
+        {
+          "text": "fn fold_rows[B](path: String, first: B, f: fn(B, List[String]) Result[B, String]) Result[B, String]\nfn fold_rows[B](path: String, first: B, f: fn(B, List[String]) Result[B, String], separator: String) Result[B, String]",
+          "about": "The same with the cells of each row as they are, and the first line is a row like any other."
+        },
+        {
+          "text": "fn reader() Reader\nfn reader(separator: String) Reader",
+          "about": "Returns a `Reader` at the start of the data."
+        },
+        {
+          "text": "fn feed(reader: Reader, piece: Bytes) Result[(List[List[String]], Reader), String]",
+          "about": "Reads the next piece of the data, which can end anywhere. Returns the rows that are complete now, and the reader for the next piece. A row\nhas at most 1 MB.\n\n```amerta\nfn main() do\n  io.print(count(csv.reader(), [b\"a,b\\n1,\", b\"2\\n3,4\"], 0))  # => Ok(3)\nend\n\nfn count(reader: Reader, pieces: List[Bytes], sum: Int) Result[Int, String]\nfn count(reader, [], sum), do: Ok(sum + lists.length(csv.finish(reader)?))\nfn count(reader, [piece | rest], sum) do\n  rows, reader = csv.feed(reader, piece)?\n  count(reader, rest, sum + lists.length(rows))\nend\n```"
+        },
+        {
+          "text": "fn finish(reader: Reader) Result[List[List[String]], String]",
+          "about": "Returns the last row, if the data did not end with a line break. An `Err` says that a quote has no end."
+        }
+      ]
+    },
+    {
+      "title": "dns",
+      "pack": null,
+      "about": "Looks up names in the domain name system (DNS). Programs seldom need it: `http` and `tcp` look up the names of hosts by\nthemselves.",
+      "types": [
+        {
+          "text": "pub struct MailServer do\n  host: String\n  preference: Int\nend",
+          "about": "A server that receives mail for a domain. The one with the lowest `preference` comes first."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn addresses(host: String) Result[List[String], String]",
+          "about": "Returns the IP addresses of a host, sorted. The operating system looks them up, so names from `/etc/hosts` are found\ntoo. The timeout is 5 seconds.\n\n```amerta\ndns.addresses(\"127.0.0.1\")  # => Ok([\"127.0.0.1\"])\n```"
+        },
+        {
+          "text": "fn texts(name: String) Result[List[String], String]",
+          "about": "Returns the TXT records of a name, for example to check that somebody owns a domain. They come from the name servers in\n`/etc/resolv.conf`, and nothing proves that they are genuine. A name that does not exist is an `Err`, and one without\nsuch records an empty list."
+        },
+        {
+          "text": "fn texts(name: String, server: Peer) Result[List[String], String]",
+          "about": "Returns the TXT records that a certain name server knows."
+        },
+        {
+          "text": "fn mail_servers(name: String) Result[List[MailServer], String]",
+          "about": "Returns the mail servers of a domain (MX records), the preferred one first."
+        },
+        {
+          "text": "fn mail_servers(name: String, server: Peer) Result[List[MailServer], String]",
+          "about": "Returns the mail servers that a certain name server knows."
+        }
+      ]
+    },
+    {
       "title": "files",
       "pack": null,
-      "about": "Files and folders. `files.read` and `files.write` take a path and read or write a whole\nfile. To read or write step by step, open the file with `files.open`. An open file is an actor, so\nseveral actors can share it, one message after the other, and it is closed when the actor that opened it ends:\n\n```amerta\nlog = files.open(\"app.log\", Adding)?\ncall WriteLine(\"ready\") on log?\n```",
+      "about": "Files and folders. `files.read` and `files.write` take a path and read or write a whole\nfile. To read or write step by step, open the file with `files.open`. An open file is an actor, so\nseveral actors can share it, one message after the other, and it is closed when the actor that opened it ends:\n\n```amerta\nlog = files.open(\"app.log\", Adding)?\ncall WriteLine(\"ready\") on log?\n```\n\n`files.walk` and `files.glob` find files, and the module `paths` takes paths apart.",
       "types": [
+        {
+          "text": "pub type Kind = File | Folder | Link | Other",
+          "about": "What can be at a path. `Other` is a socket, a pipe or a device."
+        },
+        {
+          "text": "pub struct Info do\n  path: String\n  kind: Kind\n  size: Int\n  changed: Int\n  mode: String\nend",
+          "about": "The metadata of a file or folder. `size` is in bytes, `changed` the Unix timestamp in milliseconds of the last\nchange of its contents, and `mode` its permissions as in `chmod`, like `644`."
+        },
         {
           "text": "pub type Access = Reading | Writing | Adding | Changing",
           "about": "The mode in which a file is opened.\n- `Reading`: Read only, from the start. The file has to exist.\n- `Writing`: Truncates the file: it starts empty.\n- `Adding`: Keeps the contents and appends: writes go to the end, wherever it reads.\n- `Changing`: Keeps the contents, and reads and writes at one position."
@@ -1521,12 +1700,84 @@
           "about": "Deletes a file or an empty folder."
         },
         {
+          "text": "fn delete_all(path: String) Result[Void, String]",
+          "about": "Deletes a file, or a folder with everything in it. Symbolic links in there are deleted, and what they lead to\nstays. It is no error if nothing exists at `path`. After an `Err` a part may be gone."
+        },
+        {
           "text": "fn list(folder: String) Result[List[String], String]",
           "about": "Returns the names of the entries of a folder, sorted."
         },
         {
           "text": "fn make_folder(path: String) Result[Void, String]",
           "about": "Creates a folder and its parent folders. It is no error if it exists already."
+        },
+        {
+          "text": "fn copy(from: String, to: String) Result[Void, String]",
+          "about": "Copies a file with its permissions. An existing file at `to` is overwritten."
+        },
+        {
+          "text": "fn copy_all(from: String, to: String) Result[Void, String]",
+          "about": "Copies a file, or a folder with everything in it. Files that exist only in `to` stay there. Symbolic links are\ncopied as links. Sockets, pipes and devices are an `Err`."
+        },
+        {
+          "text": "fn rename(from: String, to: String) Result[Void, String]",
+          "about": "Renames or moves a file or folder, in one step. An existing file at `to` is replaced. Both have to be on the same\nfile system: otherwise use `copy_all` and `delete_all`."
+        },
+        {
+          "text": "fn write_atomic(path: String, text: String) Result[Void, String]",
+          "about": "Writes `text` to a file in one step: another program, or this one after a power failure, finds either the old\ncontents or all of the new ones. It takes longer than `write`, as it waits until the disk has everything."
+        },
+        {
+          "text": "fn write_bytes_atomic(path: String, data: Bytes) Result[Void, String]",
+          "about": "Writes bytes to a file in one step, like `write_atomic`."
+        },
+        {
+          "text": "fn temp_folder() Result[String, String]",
+          "about": "Creates an empty folder for temporary files and returns its path. Only this user can open it, and it is deleted\nwith everything in it when the actor that called this ends.\n\n```amerta\nfolder = files.temp_folder()?\nfiles.write(\"#{folder}/notes.txt\", \"gone soon\")?\n```"
+        },
+        {
+          "text": "fn temp_file() Result[String, String]",
+          "about": "Creates an empty temporary file and returns its path. Only this user can open it, and it is deleted\nwhen the actor that called this ends."
+        },
+        {
+          "text": "fn info(path: String) Result[Info, String]",
+          "about": "Returns the metadata of a file or folder. Symbolic links are followed.\n\n```amerta\nfiles.info(\"/\")?.kind  # => Folder\n```"
+        },
+        {
+          "text": "fn link_info(path: String) Result[Info, String]",
+          "about": "Returns the metadata of the link itself, if there is a symbolic link at `path`."
+        },
+        {
+          "text": "fn entries(folder: String) Result[List[Info], String]",
+          "about": "Returns the metadata of all entries of a folder, sorted by name. Symbolic links are not followed."
+        },
+        {
+          "text": "fn walk(folder: String) Result[List[Info], String]",
+          "about": "Returns everything in a folder, recursively and sorted, each folder before what is in it. Symbolic links\nare not followed.\n\n```amerta\nentries = files.walk(\"programs\")?\nsources = entries |> lists.filter(one -> paths.extension(one.path) == \"amt\")\n```"
+        },
+        {
+          "text": "fn walk(folder: String, enters: fn(Info) Bool) Result[List[Info], String]",
+          "about": "Returns everything in a folder like `walk`, but only enters the folders for which `enters` returns `true`:\n`files.walk(\".\", folder -> paths.name(folder.path) != \".git\")`. The others are in the result, without what is\nin them."
+        },
+        {
+          "text": "fn glob(pattern: String) List[String]",
+          "about": "Returns the paths of all files and folders that match a pattern as in `paths.matches`, sorted. Folders that\ncannot be read are skipped. `**` does not follow symbolic links.\n\n```amerta\nfiles.glob(\"docs/guide/w*.md\")  # => [\"docs/guide/web-apps.md\", \"docs/guide/web.md\"]\n```"
+        },
+        {
+          "text": "fn link(path: String, target: String) Result[Void, String]",
+          "about": "Creates a symbolic link at `path` that leads to `target`. A relative target starts at the folder of the link, and\ndoes not have to exist."
+        },
+        {
+          "text": "fn link_target(path: String) Result[String, String]",
+          "about": "Returns where a symbolic link leads, as it is written in the link."
+        },
+        {
+          "text": "fn resolve(path: String) Result[String, String]",
+          "about": "Returns the absolute path without any symbolic links and `..`. Everything in it has to exist. So\n`paths.is_inside(files.resolve(path)?, files.resolve(folder)?)` is `true` only if the file really is in the\nfolder."
+        },
+        {
+          "text": "fn set_mode(path: String, mode: String) Result[Void, String]",
+          "about": "Sets the permissions of a file or folder, as in `chmod`: `files.set_mode(\"deploy.sh\", \"755\")`."
         },
         {
           "text": "fn open(path: String, access: Access) Result[Address[OpenFile], String]",
@@ -1707,14 +1958,6 @@
           "about": "Redirects the browser to another URL, with the status 303."
         },
         {
-          "text": "fn decode(text: String) String",
-          "about": "Decodes a URL-encoded string, the inverse of `http.encode`."
-        },
-        {
-          "text": "fn encode(text: String) String",
-          "about": "URL-encodes a string, so it is safe in any part of a URL: `\"/search?q=\" + http.encode(words)`."
-        },
-        {
           "text": "fn cookies(request: Request) Map[String, String]",
           "about": "Returns the cookies of a request, by name."
         },
@@ -1805,6 +2048,43 @@
         {
           "text": "fn limit_connections(all: Int, from_one: Int)",
           "about": "Sets the maximum number of open incoming connections of this program: in total, and per client IP\naddress. Above it a client gets a 503, or is disconnected with TLS. The default follows from the limits of the system\nfor open files and memory, and is a quarter of that for one address that is not in a private network.\n\nBehind a proxy all connections come from its address, so there the second limit has to be as high as the first."
+        }
+      ]
+    },
+    {
+      "title": "ids",
+      "pack": null,
+      "about": "UUIDs: identifiers with 128 bits that can be made anywhere without asking anybody, as RFC 9562 defines them.\n\n```amerta\norder = Order(id: ids.v7(), item: \"tea\")\nstrings.length(order.id.value)      # => 36\n```\n\nUse `ids.v7` for keys in a database: it begins with the time, so new rows stand next to each other, and an index stays\nfast. Use `ids.v4` if nobody may learn from an identifier when it was made. An identifier is no secret: for links and sessions\ntake `crypto.token`.",
+      "types": [
+        {
+          "text": "pub newtype Uuid = String",
+          "about": "A UUID, as its usual text with small letters: `f47ac10b-58cc-4372-a567-0e02b2c3d479`. Create one with `ids.v4`, `ids.v7` or\n`ids.parse`. In JSON and in a database it is a string. `validations.json` checks its form, and `json.read` does not."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn v4() Uuid",
+          "about": "Returns a random UUID (version 4)."
+        },
+        {
+          "text": "fn v7() Uuid",
+          "about": "Returns a UUID that begins with the current time in milliseconds, and is random otherwise (version 7). They sort by the time when they\nwere made, but those of the same millisecond have no order."
+        },
+        {
+          "text": "fn parse(text: String) Option[Uuid]",
+          "about": "Parses a UUID of any version, in small or capital letters. Returns `None` if `text` is something else.\n\n```amerta\nids.parse(\"F47AC10B-58CC-4372-A567-0E02B2C3D479\")  # => Some(Uuid(\"f47ac10b-58cc-4372-a567-0e02b2c3d479\"))\nids.parse(\"f47ac10b\")                              # => None\n```"
+        },
+        {
+          "text": "fn moment(id: Uuid) Option[Int]",
+          "about": "Returns the moment that a UUID of version 7 begins with, or `None` for all others.\n\n```amerta\nids.parse(\"017f22e2-79b0-7cc3-98c4-dc0c0c07398f\") |> options.then(ids.moment) |> options.map(time.to_iso)  # => Some(\"2022-02-22T19:22:22.000Z\")\n```"
+        },
+        {
+          "text": "fn to_bytes(id: Uuid) Bytes",
+          "about": "Returns the 16 bytes of a UUID, for binary formats."
+        },
+        {
+          "text": "fn from_bytes(data: Bytes) Option[Uuid]",
+          "about": "Creates a UUID from its 16 bytes, or returns `None` if there are more or fewer."
         }
       ]
     },
@@ -2102,6 +2382,22 @@
           "about": "Returns `list` with `item` added at the end.\n\n```amerta\n[1, 2] |> lists.append(3)  # => [1, 2, 3]\n```"
         },
         {
+          "text": "fn put[A](list: List[A], position: Int, item: A) List[A]",
+          "about": "Returns `list` with the item at the index `position` replaced. An index out of bounds is a crash, as with `list[9]`. It\ntakes constant time if `list` is uniquely referenced, and else copies it.\n\n```amerta\n[\"a\", \"b\"] |> lists.put(1, \"z\")  # => [\"a\", \"z\"]\n```"
+        },
+        {
+          "text": "fn insert[A](list: List[A], position: Int, item: A) List[A]",
+          "about": "Returns `list` with `item` inserted before the index `position`. Indices out of bounds are clamped.\n\n```amerta\n[\"a\", \"c\"] |> lists.insert(1, \"b\")  # => [\"a\", \"b\", \"c\"]\n```"
+        },
+        {
+          "text": "fn remove[A](list: List[A], position: Int) List[A]",
+          "about": "Returns `list` without the item at the index `position`. If it is out of bounds, nothing is removed.\n\n```amerta\n[\"a\", \"b\", \"c\"] |> lists.remove(1)  # => [\"a\", \"c\"]\n```"
+        },
+        {
+          "text": "fn repeat[A](item: A, times: Int) List[A]",
+          "about": "Returns a list with `item` as often as `times` says.\n\n```amerta\nlists.repeat(0, 3)  # => [0, 0, 0]\n```"
+        },
+        {
           "text": "fn reverse[A](list: List[A]) List[A]",
           "about": "Returns the items of `list` in reverse order.\n\n```amerta\nlists.reverse([1, 2, 3])  # => [3, 2, 1]\n```"
         },
@@ -2115,11 +2411,23 @@
         },
         {
           "text": "fn sort[A: Ord](list: List[A]) List[A]",
-          "about": "Sorts `list` in ascending order. The sort is stable: equal items keep their order.\n\n```amerta\nlists.sort([3, 1, 2])  # => [1, 2, 3]\n```"
+          "about": "Sorts `list` in ascending order. The sort is stable: equal items keep their order. A `Float` that is not a\nnumber, like the root of -1, comes last.\n\n```amerta\nlists.sort([3, 1, 2])  # => [1, 2, 3]\n```"
         },
         {
           "text": "fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A]",
           "about": "Sorts `list` in ascending order by the key that `f` returns for each item. The sort is stable.\n\n```amerta\n[\"ccc\", \"a\", \"bb\"] |> lists.sort_by(strings.length)  # => [\"a\", \"bb\", \"ccc\"]\n```"
+        },
+        {
+          "text": "fn binary_search[A: Ord](list: List[A], item: A) Result[Int, Int]",
+          "about": "Searches a sorted list in logarithmic time. Returns `Ok` with the index of `item`, or `Err` with the index where it\nwould have to be inserted. Of equal items it finds the first.\n\n```amerta\nlists.binary_search([1, 3, 5], 3)  # => Ok(1)\nlists.binary_search([1, 3, 5], 4)  # => Err(2)\n```"
+        },
+        {
+          "text": "fn binary_search_by[A, B: Ord](list: List[A], key: B, f: fn(A) B) Result[Int, Int]",
+          "about": "The same for a list that is sorted by the key that `f` returns for each item.\n\n```amerta\n[(\"jam\", 3), (\"tea\", 5)] |> lists.binary_search_by(\"tea\", (name, _) -> name)  # => Ok(1)\n```"
+        },
+        {
+          "text": "fn insert_sorted[A: Ord](list: List[A], item: A) List[A]",
+          "about": "Inserts `item` into a sorted list, so that it stays sorted. To add many items, append them all and sort once.\n\n```amerta\n[1, 3, 5] |> lists.insert_sorted(4)  # => [1, 3, 4, 5]\n```"
         },
         {
           "text": "fn map[A, B](list: List[A], f: fn(A) B) List[B]",
@@ -2154,8 +2462,24 @@
           "about": "Removes duplicates. The first occurrence of each item stays, in the order of `list`.\n\n```amerta\nlists.unique([2, 1, 2, 3, 1])  # => [2, 1, 3]\n```"
         },
         {
+          "text": "fn unique_by[A, B](list: List[A], f: fn(A) B) List[A]",
+          "about": "Removes items with the same key, which `f` returns for each. The first one of each key stays.\n\n```amerta\n[\"tea\", \"jam\", \"milk\"] |> lists.unique_by(strings.length)  # => [\"tea\", \"milk\"]\n```"
+        },
+        {
+          "text": "fn frequencies[A](list: List[A]) Map[A, Int]",
+          "about": "Counts how often each item occurs, in the order of their first occurrence.\n\n```amerta\nlists.frequencies([\"tea\", \"jam\", \"tea\"])  # => {\"tea\": 2, \"jam\": 1}\n```"
+        },
+        {
+          "text": "fn index_by[A, B](list: List[A], f: fn(A) B) Map[B, A]",
+          "about": "Creates a map from the key that `f` returns for each item to the item. If several have the same key, the last one wins.\n`lists.group_by` keeps them all.\n\n```amerta\n[\"tea\", \"milk\"] |> lists.index_by(strings.length)  # => {3: \"tea\", 4: \"milk\"}\n```"
+        },
+        {
           "text": "fn find[A](list: List[A], f: fn(A) Bool) Option[A]",
           "about": "Returns the first item for which `f` returns `true`, or `None` if there is none.\n\n```amerta\n[1, 2, 3] |> lists.find(n -> n > 1)  # => Some(2)\n```"
+        },
+        {
+          "text": "fn find_index[A](list: List[A], f: fn(A) Bool) Option[Int]",
+          "about": "Returns the index of the first item for which `f` returns `true`, or `None` if there is none.\n\n```amerta\n[\"tea\", \"jam\"] |> lists.find_index(name -> name == \"jam\")  # => Some(1)\n```"
         },
         {
           "text": "fn any[A](list: List[A], f: fn(A) Bool) Bool",
@@ -2198,12 +2522,28 @@
           "about": "Returns `list` without its first `count` items.\n\n```amerta\nlists.drop([1, 2, 3], 2)  # => [3]\n```"
         },
         {
+          "text": "fn take_while[A](list: List[A], f: fn(A) Bool) List[A]",
+          "about": "Returns the items before the first one for which `f` returns `false`.\n\n```amerta\n[1, 2, 9, 1] |> lists.take_while(n -> n < 5)  # => [1, 2]\n```"
+        },
+        {
+          "text": "fn drop_while[A](list: List[A], f: fn(A) Bool) List[A]",
+          "about": "Returns the items from the first one on for which `f` returns `false`.\n\n```amerta\n[1, 2, 9, 1] |> lists.drop_while(n -> n < 5)  # => [9, 1]\n```"
+        },
+        {
           "text": "fn chunk[A](list: List[A], size: Int) List[List[A]]",
           "about": "Splits `list` into chunks of `size` items. The last one can have fewer.\n\n```amerta\nlists.chunk([1, 2, 3, 4, 5], 2)  # => [[1, 2], [3, 4], [5]]\n```"
         },
         {
+          "text": "fn window[A](list: List[A], size: Int) List[List[A]]",
+          "about": "Returns all runs of `size` neighbours, each starting one item after the last (a sliding window). It is empty if\n`list` is shorter than that. The windows share the items with `list`.\n\n```amerta\nlists.window([1, 2, 3, 4], 2)  # => [[1, 2], [2, 3], [3, 4]]\n```"
+        },
+        {
           "text": "fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B",
           "about": "Reduces `list` to one value: calls `f` with the accumulator, which starts as `first`, and each item.\n\n```amerta\n[1, 2, 3] |> lists.reduce(10, (sum, n) -> sum + n)  # => 16\n```"
+        },
+        {
+          "text": "fn scan[A, B](list: List[A], first: B, f: fn(B, A) B) List[B]",
+          "about": "Like `reduce`, but returns the accumulator after each item, for example for running totals.\n\n```amerta\n[1, 2, 3] |> lists.scan(0, (sum, n) -> sum + n)  # => [1, 3, 6]\n```"
         },
         {
           "text": "fn for_each[A](list: List[A], f: fn(A))",
@@ -2216,6 +2556,10 @@
         {
           "text": "fn zip[A, B](list: List[A], other: List[B]) List[(A, B)]",
           "about": "Returns a list of tuples with the items at the same index in both lists. It is as long as the shorter list.\n\n```amerta\nlists.zip([\"tea\", \"jam\"], [3, 5])  # => [(\"tea\", 3), (\"jam\", 5)]\n```"
+        },
+        {
+          "text": "fn unzip[A, B](pairs: List[(A, B)]) (List[A], List[B])",
+          "about": "Splits a list of pairs into two lists, the inverse of `lists.zip`.\n\n```amerta\nlists.unzip([(\"tea\", 3), (\"jam\", 5)])  # => ([\"tea\", \"jam\"], [3, 5])\n```"
         }
       ]
     },
@@ -2272,7 +2616,7 @@
       "rows": [
         {
           "text": "fn from_url(url: String) Result[MailServer, String]",
-          "about": "Parses the URL of a mail server: `smtp://user:password@mail.example.com:587`, or with `smtps://` for TLS from the\nstart. Special characters in the password are URL-encoded, as `http.encode` does it. With\n`smtp://localhost` there is no TLS, as for a server that only displays mails during development."
+          "about": "Parses the URL of a mail server: `smtp://user:password@mail.example.com:587`, or with `smtps://` for TLS from the\nstart. Special characters in the password are URL-encoded, as `urls.encode` does it. With\n`smtp://localhost` there is no TLS, as for a server that only displays mails during development."
         },
         {
           "text": "fn send(mail: Mail, through: MailServer) Result[Void, Unsent]",
@@ -2339,6 +2683,10 @@
           "about": "Merges two maps. If a key is in both, the value of `other` wins.\n\n```amerta\nmaps.merge({\"port\": 80, \"size\": 1}, {\"port\": 8080})  # => {\"port\": 8080, \"size\": 1}\n```"
         },
         {
+          "text": "fn merge[K, V](map: Map[K, V], other: Map[K, V], f: fn(V, V) V) Map[K, V]",
+          "about": "Merges two maps. If a key is in both, `f` gets the value of `map` and that of `other`, and returns the one to store.\n\n```amerta\nmaps.merge({\"tea\": 1, \"jam\": 2}, {\"tea\": 5}, (a, b) -> a + b)  # => {\"tea\": 6, \"jam\": 2}\n```"
+        },
+        {
           "text": "fn map_values[K, V, W](map: Map[K, V], f: fn(V) W) Map[K, W]",
           "about": "Applies `f` to every value. The keys stay the same.\n\n```amerta\nmaps.map_values({\"tea\": 3, \"jam\": 5}, n -> n * 2)  # => {\"tea\": 6, \"jam\": 10}\n```"
         },
@@ -2351,9 +2699,17 @@
     {
       "title": "math",
       "pack": null,
-      "about": "Mathematical functions: conversion, rounding and comparison of numbers.",
+      "about": "Mathematical functions: conversion, rounding, comparison, powers and logarithms, trigonometry, and the bits of\nintegers.\n\n```amerta\narea = math.PI * math.pow(2.5, 2)\nmath.format(area, 2)  # => \"19.63\"\n```\n\nArithmetic that is not defined, like `math.sqrt(-1.0)`, gives `nan`, and what is too large for a `Float` gives `inf`. For `Int` and\n`Decimal` both do not exist, and there it is a crash.",
       "types": [],
       "rows": [
+        {
+          "text": "PI",
+          "about": "The ratio of the circumference of a circle to its diameter."
+        },
+        {
+          "text": "E",
+          "about": "The base of the natural logarithm."
+        },
         {
           "text": "fn to_float[A: Num](number: A) Float",
           "about": "Converts a number to a `Float`.\n\n```amerta\nmath.to_float(3)  # => 3.0\n```"
@@ -2365,6 +2721,18 @@
         {
           "text": "fn round[A: Num](number: A) Int",
           "about": "Rounds to the nearest integer. Halves are rounded up.\n\n```amerta\nmath.round(2.7)  # => 3\n```"
+        },
+        {
+          "text": "fn round[A: Num](number: A, decimals: Int) A",
+          "about": "Rounds to so many decimals, from 0 to 1000. Halves are rounded up. A `Float` is rounded by the digits that `io.print`\nshows, and for display `math.format` is better, as it keeps the zeros at the end.\n\n```amerta\nmath.round(2.675, 2)             # => 2.68\nmath.round(Decimal(\"19.995\"), 2)  # => 20.00\n```"
+        },
+        {
+          "text": "fn floor[A: Num](number: A) Int",
+          "about": "Rounds down to an integer.\n\n```amerta\nmath.floor(-2.5)  # => -3\n```"
+        },
+        {
+          "text": "fn ceil[A: Num](number: A) Int",
+          "about": "Rounds up to an integer.\n\n```amerta\nmath.ceil(2.1)  # => 3\n```"
         },
         {
           "text": "fn sqrt(number: Float) Float",
@@ -2381,6 +2749,106 @@
         {
           "text": "fn max[A: Ord](a: A, b: A) A",
           "about": "Returns the larger of two values.\n\n```amerta\nmath.max(3, 5)  # => 5\n```"
+        },
+        {
+          "text": "fn clamp[A: Ord](number: A, low: A, high: A) A",
+          "about": "Limits a number to the range from `low` to `high`, inclusive.\n\n```amerta\nmath.clamp(12, 0, 10)  # => 10\n```"
+        },
+        {
+          "text": "fn mod[A: Num + Ord](number: A, by: A) A",
+          "about": "Returns the modulus, which has the sign of `by`. So it stays in the range from 0 to `by`, also for a negative\n`number`, unlike the remainder `number % by`.\n\n```amerta\nmath.mod(-1, 7)  # => 6\n-1 % 7           # => -1\n```"
+        },
+        {
+          "text": "fn pow[A: Num](number: A, exponent: A) A",
+          "about": "Raises a number to a power. An `Int` or a `Decimal` takes an integer as exponent and the result is exact. A `Float`\ntakes any exponent. The result of a `Decimal` has at most 10,000 digits.\n\n```amerta\nmath.pow(2, 10)             # => 1024\nmath.pow(2.0, 0.5)          # => 1.4142135623730951\nmath.pow(Decimal(\"1.05\"), 2)  # => 1.1025\n```"
+        },
+        {
+          "text": "fn exp(number: Float) Float",
+          "about": "Returns `E` raised to the power of `number`, the inverse of `math.log`."
+        },
+        {
+          "text": "fn log(number: Float) Float",
+          "about": "Returns the natural logarithm.\n\n```amerta\nmath.log(math.E)  # => 1.0\n```"
+        },
+        {
+          "text": "fn log2(number: Float) Float",
+          "about": "Returns the logarithm to base 2.\n\n```amerta\nmath.log2(1024.0)  # => 10.0\n```"
+        },
+        {
+          "text": "fn log10(number: Float) Float",
+          "about": "Returns the logarithm to base 10.\n\n```amerta\nmath.log10(1000.0)  # => 3.0\n```"
+        },
+        {
+          "text": "fn sin(angle: Float) Float",
+          "about": "Returns the sine of an angle in radians.\n\n```amerta\nmath.sin(math.PI / 2)  # => 1.0\n```"
+        },
+        {
+          "text": "fn cos(angle: Float) Float",
+          "about": "Returns the cosine of an angle in radians."
+        },
+        {
+          "text": "fn tan(angle: Float) Float",
+          "about": "Returns the tangent of an angle in radians."
+        },
+        {
+          "text": "fn asin(number: Float) Float",
+          "about": "Returns the angle in radians with this sine, from `-PI / 2` to `PI / 2`."
+        },
+        {
+          "text": "fn acos(number: Float) Float",
+          "about": "Returns the angle in radians with this cosine, from 0 to `PI`."
+        },
+        {
+          "text": "fn atan(number: Float) Float",
+          "about": "Returns the angle in radians with this tangent, from `-PI / 2` to `PI / 2`."
+        },
+        {
+          "text": "fn atan2(y: Float, x: Float) Float",
+          "about": "Returns the angle in radians from the x-axis to the point `(x, y)`, from `-PI` to `PI`. Note the order: `y`\ncomes first, as in other languages.\n\n```amerta\nmath.atan2(1.0, -1.0) / math.PI  # => 0.75\n```"
+        },
+        {
+          "text": "fn is_nan(number: Float) Bool",
+          "about": "Returns `true` if a number is `nan`, which is not equal to anything, not even to itself.\n\n```amerta\nmath.sqrt(-1.0) |> math.is_nan  # => true\n```"
+        },
+        {
+          "text": "fn format[A: Num](number: A, decimals: Int) String",
+          "about": "Formats a number with exactly so many decimals, from 0 to 1000. It is rounded like `math.round`.\n\n```amerta\nmath.format(3, 2)       # => \"3.00\"\nmath.format(0.1267, 2)  # => \"0.13\"\n```"
+        },
+        {
+          "text": "fn format[A: Num](number: A, decimals: Int, group: String, point: String) String",
+          "about": "The same with `group` between groups of three digits, and `point` before the decimals.\n\n```amerta\nmath.format(1234567.891, 2, \",\", \".\")  # => \"1,234,567.89\"\nmath.format(1500000, 0, \".\", \",\")      # => \"1.500.000\"\n```"
+        },
+        {
+          "text": "fn to_base(number: Int, base: Int) String",
+          "about": "Writes an integer in another base, from 2 to 36, with small letters. `strings.parse_int(text, base)` is the inverse.\n\n```amerta\nmath.to_base(255, 16)  # => \"ff\"\nmath.to_base(-5, 2)    # => \"-101\"\n```"
+        },
+        {
+          "text": "fn bit_and[A: Num](a: A, b: A) A",
+          "about": "Returns the bits that are 1 in both integers.\n\n```amerta\nmath.bit_and(0b1100, 0b1010) |> math.to_base(2)  # => \"1000\"\n```"
+        },
+        {
+          "text": "fn bit_or[A: Num](a: A, b: A) A",
+          "about": "Returns the bits that are 1 in at least one of two integers.\n\n```amerta\nmath.bit_or(0b1100, 0b1010) |> math.to_base(2)  # => \"1110\"\n```"
+        },
+        {
+          "text": "fn bit_xor[A: Num](a: A, b: A) A",
+          "about": "Returns the bits that are 1 in exactly one of two integers.\n\n```amerta\nmath.bit_xor(0b1100, 0b1010) |> math.to_base(2)  # => \"110\"\n```"
+        },
+        {
+          "text": "fn bit_not[A: Num](number: A) A",
+          "about": "Inverts all bits of an integer.\n\n```amerta\nmath.bit_not(U8(0b1100))  # => 243\n```"
+        },
+        {
+          "text": "fn shift_left[A: Num](number: A, by: Int) A",
+          "about": "Shifts the bits of an integer to the left. Bits that leave its width are lost, which is no overflow.\n\n```amerta\nmath.shift_left(1, 10)    # => 1024\nmath.shift_left(U8(255), 4)  # => 240\n```"
+        },
+        {
+          "text": "fn shift_right[A: Num](number: A, by: Int) A",
+          "about": "Shifts the bits of an integer to the right. A negative number stays negative.\n\n```amerta\nmath.shift_right(1024, 3)  # => 128\nmath.shift_right(-8, 1)    # => -4\n```"
+        },
+        {
+          "text": "fn bit_count[A: Num](number: A) Int",
+          "about": "Returns the number of bits that are 1.\n\n```amerta\nmath.bit_count(0b1011)  # => 3\n```"
         }
       ]
     },
@@ -2550,6 +3018,168 @@
         {
           "text": "fn all[A](list: List[Option[A]]) Option[List[A]]",
           "about": "Returns `Some` with all values, or `None` if at least one item is `None`.\n\n```amerta\n[\"1\", \"2\"] |> lists.map(strings.parse_int) |> options.all  # => Some([1, 2])\n```"
+        }
+      ]
+    },
+    {
+      "title": "paths",
+      "pack": null,
+      "about": "File paths as strings: their parts, and how they fit together. These functions only look at the text of a path\nand not at the disk, so they work for files that do not exist, and know nothing of symbolic links. A path\nhas `/` between its parts, and one that starts with `/` is absolute.\n\n```amerta\n\"/srv/films\" |> paths.join(\"alien.mp4\")          # => \"/srv/films/alien.mp4\"\n\"/srv/films/alien.mp4\" |> paths.with_extension(\"txt\") |> paths.name  # => \"alien.txt\"\n```",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn join(path: String, other: String) String",
+          "about": "Joins two paths and normalizes the result. An absolute second path is appended too. For a path that comes\nfrom outside there is `join_inside`.\n\n```amerta\npaths.join(\"films/new\", \"../old/a.mp4\")  # => \"films/old/a.mp4\"\n```"
+        },
+        {
+          "text": "fn join_inside(folder: String, path: String) Result[String, String]",
+          "about": "Joins a folder and a path that comes from outside, like the name of an upload. An absolute path, or one that\nleads out of the folder with `..`, is an `Err`. A symbolic link in the folder can still lead out: see `files.resolve`.\n\n```amerta\npaths.join_inside(\"/srv/films\", \"new/a.mp4\")   # => Ok(\"/srv/films/new/a.mp4\")\npaths.join_inside(\"/srv/films\", \"../keys.pem\") # => Err(\"../keys.pem leads out of the folder\")\n```"
+        },
+        {
+          "text": "fn normalize(path: String) String",
+          "about": "Returns the path without `.`, `..` and `/` that it does not need. The empty path becomes `.`.\n\n```amerta\npaths.normalize(\"a//b/./../c/\")  # => \"a/c\"\n```"
+        },
+        {
+          "text": "fn parent(path: String) String",
+          "about": "Returns the folder that contains the path. The parent of `/` is `/`.\n\n```amerta\npaths.parent(\"films/a.mp4\")  # => \"films\"\npaths.parent(\"a.mp4\")        # => \".\"\n```"
+        },
+        {
+          "text": "fn name(path: String) String",
+          "about": "Returns the last part of the path, or the empty string if there is none, as for `/`.\n\n```amerta\npaths.name(\"films/a.mp4\")  # => \"a.mp4\"\n```"
+        },
+        {
+          "text": "fn stem(path: String) String",
+          "about": "Returns the name without its extension.\n\n```amerta\npaths.stem(\"films/a.tar.gz\")  # => \"a.tar\"\n```"
+        },
+        {
+          "text": "fn extension(path: String) String",
+          "about": "Returns what follows the last dot of the name, or the empty string if there is no extension. The dot at the\nstart of a hidden file is none.\n\n```amerta\npaths.extension(\"films/a.mp4\")  # => \"mp4\"\npaths.extension(\".bashrc\")      # => \"\"\n```"
+        },
+        {
+          "text": "fn with_extension(path: String, ending: String) String",
+          "about": "Replaces the extension of the path, or adds one. An empty `ending` removes it. A path without a name, like `/` or\n`..`, stays as it is.\n\n```amerta\npaths.with_extension(\"films/a.mp4\", \"srt\")  # => \"films/a.srt\"\n```"
+        },
+        {
+          "text": "fn is_absolute(path: String) Bool",
+          "about": "Returns `true` if the path starts with `/`."
+        },
+        {
+          "text": "fn absolute(path: String) String",
+          "about": "Returns the path as an absolute one, starting from the current folder of the program."
+        },
+        {
+          "text": "fn relative(path: String, folder: String) Option[String]",
+          "about": "Returns the path as seen from a folder, or `None` if that cannot be said: if only one of the two is absolute, or\nif `folder` starts with `..`.\n\n```amerta\npaths.relative(\"/srv/films/a.mp4\", \"/srv\")   # => Some(\"films/a.mp4\")\npaths.relative(\"/srv/a.mp4\", \"/srv/films\")   # => Some(\"../a.mp4\")\n```"
+        },
+        {
+          "text": "fn is_inside(path: String, folder: String) Bool",
+          "about": "Returns `true` if the path is the folder or something in it. The disk is not asked, so links are not followed.\n\n```amerta\npaths.is_inside(\"/srv/films/../keys.pem\", \"/srv/films\")  # => false\n```"
+        },
+        {
+          "text": "fn matches(path: String, pattern: String) Bool",
+          "about": "Returns `true` if the whole path matches a pattern, as in a shell: `*` is any part of a name, `?` one character,\n`[a-z]` one of several, `[!a-z]` any other, `{jpg,png}` one of these texts, and `**` any number of folders. A\nbackslash takes the special meaning away. Hidden names, which start with a dot, need a dot in the pattern too.\n\n```amerta\npaths.matches(\"src/rt/heap.rs\", \"src/**/*.rs\")   # => true\npaths.matches(\"src/rt/heap.rs\", \"src/*.{rs,py}\") # => false\n```"
+        },
+        {
+          "text": "fn matches_name(name: String, pattern: String) Bool",
+          "about": "Returns `true` if a single name matches a pattern without `/`."
+        }
+      ]
+    },
+    {
+      "title": "processes",
+      "pack": null,
+      "about": "Runs other programs. The arguments are a list and no shell reads them, so a file name with spaces, quotes or `;` in it is\nonly a file name.\n\n```amerta\nprocesses.output(\"echo\", [\"two words\"])  # => Ok(\"two words\")\n```\n\n`processes.output` is for what a program writes, `processes.run` also returns the exit code, and `processes.start` sends\nthe output to an actor while the program still runs. A program ends along with the actor that waits for it or\nreceives its output, however that ends, and so does everything that it started in the background.",
+      "types": [
+        {
+          "text": "pub struct Command do\n  program: String\n  args: List[String] = []\n  folder: Option[String] = None\n  variables: Map[String, String] = {}\n  inherits: Bool = true\n  input: Bytes = b\"\"\n  takes_input: Bool = false\n  timeout: Option[Int] = None\n  most: Int = 100000000\nend",
+          "about": "What to run, and how.\n- `program`: A name that is looked up in the variable `PATH`, or a path with a `/`.\n- `folder`: Its current folder. The default is that of this program.\n- `variables`: Environment variables, in addition to those of this program.\n- `inherits`: If this is `false`, it only gets `variables`. Without a `PATH` in there, `program` is best a path.\n- `input`: What it reads from its standard input.\n- `takes_input`: With `processes.start`, keeps the standard input open for `call Input on process`.\n- `timeout`: The timeout in milliseconds, after which it is killed. The default is none.\n- `most`: The limit for each of the two outputs in bytes, for `processes.run` and `processes.output`."
+        },
+        {
+          "text": "pub struct Finished do\n  code: Int\n  output: Bytes\n  errors: Bytes\nend",
+          "about": "The outcome of a program that has ended.\n- `code`: The exit code: 0 means success. If a signal ended it, this is 128 plus the number of the signal.\n- `output`: What it wrote to its standard output.\n- `errors`: What it wrote to its standard error."
+        },
+        {
+          "text": "pub protocol Receiver do\n  on Output(data: Bytes)\n  on Errors(data: Bytes)\n  on Exit(code: Int)\nend",
+          "about": "The program has an actor for each process that it starts, which implements this protocol to receive its output.\n- `Output`: Bytes from its standard output, in pieces of any size.\n- `Errors`: Bytes from its standard error.\n- `Exit`: It has ended, with this exit code. This is the last message."
+        },
+        {
+          "text": "pub actor Process(handle: Handle, command: Command, start: fn(Address[Process]) Address[Receiver])\n  on Id Int\n  on Input Address[Input]\n  on Stop(patience: Int)\n  on Kill\n  on Signal(number: Int)",
+          "about": "A running program. It ends after `Exit` was sent.\n- `Id`: Returns the process ID.\n- `Input`: Returns the actor for the standard input of the program. The command needs `takes_input: true`.\n- `Stop`: Asks the program to end, with the signal SIGTERM. If it still runs after `patience` milliseconds, it is killed.\n- `Kill`: Ends the program at once, with the signal SIGKILL.\n- `Signal`: Sends a signal to the program and everything that it started, like 1 for SIGHUP."
+        },
+        {
+          "text": "pub actor Input(handle: Handle, first: Bytes, process: Address[Process])\n  on Write(data: Bytes) Result[Void, String]\n  on Close",
+          "about": "The standard input of a running program.\n- `Write`: Writes bytes. When the reply comes, the program has read them, or the operating system keeps them for it. If it\nreads more slowly, the caller waits. After its end this is an `Err`.\n- `Close`: Closes the input, so the program reads its end."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn run(program: String, args: List[String]) Result[Finished, String]",
+          "about": "Runs a program to its end, and returns its output and its exit code. An `Err` means that it could not be started, took\nlonger than its timeout, or wrote too much. An exit code other than 0 is no `Err`.\n\n```amerta\ndone = processes.run(\"sh\", [\"-c\", \"echo hello; exit 3\"])?\ndone.code    # => 3\ndone.output  # => b\"hello\\n\"\n```"
+        },
+        {
+          "text": "fn run(command: Command) Result[Finished, String]",
+          "about": "Runs a command, with a folder, variables, input or a timeout.\n\n```amerta\nsort = processes.Command(program: \"sort\", input: b\"b\\na\\n\", timeout: Some(60_000))\nprocesses.run(sort)?.output  # => b\"a\\nb\\n\"\n```"
+        },
+        {
+          "text": "fn output(program: String, args: List[String]) Result[String, String]",
+          "about": "Runs a program and returns its standard output as a string, without whitespace at the end. An exit code other than 0 is\nan `Err` with what it wrote to its standard error.\n\n```amerta\nprocesses.output(\"sh\", [\"-c\", \"echo no >&2; exit 1\"])  # => Err(\"sh ended with exit code 1: no\")\n```"
+        },
+        {
+          "text": "fn output(command: Command) Result[String, String]",
+          "about": "Runs a command and returns its output as a string."
+        },
+        {
+          "text": "fn attach(program: String, args: List[String]) Result[Int, String]\nfn attach(command: Command) Result[Int, String]",
+          "about": "Runs a program that uses the terminal of this one, like an editor, and returns its exit code. It reads the same\nstandard input, and its output appears at once. Ctrl-C reaches both programs. Of a `Command`, `input`, `timeout`\nand `most` do not apply."
+        },
+        {
+          "text": "fn start(command: Command, start: fn(Address[Process]) Address[Receiver]) Result[Address[Process], String]",
+          "about": "Starts a program and returns its actor. `start` returns the actor that receives the output. If that one ends, the program\nis killed. While it is still handling a message, nothing more is read, so a program that writes too fast has to\nwait.\n\n```amerta\nactor Prints do\n  on Output(data: Bytes), do: io.print(bytes.length(data))\n  on Errors(_: Bytes), do: None\n  on Exit(code: Int) do\n    io.print(\"exit code\", code)\n    stop\n  end\nend\n\nfn main() do\n  build = processes.Command(program: \"make\", folder: Some(\"site\"))\n  match processes.start(build, _ -> spawn Prints()) do\n    Ok(process) -> cast Stop(5_000) on process after 60_000\n    Err(why) -> io.print(why)\n  end\nend\n```"
+        }
+      ]
+    },
+    {
+      "title": "queues",
+      "pack": null,
+      "about": "Priority queues: immutable collections that return the item with the smallest priority first, as a binary heap. For what is\ndue next, for the shortest path, or for the best of many.\n\n```amerta\nqueue = queues.new() |> queues.put(5, \"sweep\") |> queues.put(1, \"open the shop\") |> queues.put(5, \"count the cups\")\nqueues.first(queue)                      # => Some(\"open the shop\")\nqueues.to_list(queue)                    # => [\"open the shop\", \"sweep\", \"count the cups\"]\n```\n\nPriorities are numbers, strings or tuples of them. For the largest one first, use the negative number. A queue without\npriorities needs no module: append to a list, and take `[first | rest]` from it.",
+      "types": [
+        {
+          "text": "pub struct PriorityQueue[P, A] do\n  heap: List[(P, Int, A)] = []\n  added: Int = 0\nend",
+          "about": "A queue of items of the type `A`, with priorities of the type `P`."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn new[P, A]() PriorityQueue[P, A]",
+          "about": "Returns an empty queue."
+        },
+        {
+          "text": "fn length[P, A](queue: PriorityQueue[P, A]) Int",
+          "about": "Returns the number of items, in constant time."
+        },
+        {
+          "text": "fn is_empty[P, A](queue: PriorityQueue[P, A]) Bool",
+          "about": "Returns `true` if `queue` has no items."
+        },
+        {
+          "text": "fn put[P: Ord, A](queue: PriorityQueue[P, A], priority: P, item: A) PriorityQueue[P, A]",
+          "about": "Returns `queue` with `item` in it, in logarithmic time. Items with the same priority keep the order in which they were added."
+        },
+        {
+          "text": "fn first[P, A](queue: PriorityQueue[P, A]) Option[A]",
+          "about": "Returns the item with the smallest priority, or `None` if `queue` is empty. Takes constant time."
+        },
+        {
+          "text": "fn first_priority[P, A](queue: PriorityQueue[P, A]) Option[P]",
+          "about": "Returns the smallest priority, or `None` if `queue` is empty."
+        },
+        {
+          "text": "fn pop[P: Ord, A](queue: PriorityQueue[P, A]) Option[(A, PriorityQueue[P, A])]",
+          "about": "Removes the item with the smallest priority, in logarithmic time. Returns it and the rest of the queue, or `None` if it is empty.\n\n```amerta\nmatch queues.new() |> queues.put(2, \"b\") |> queues.put(1, \"a\") |> queues.pop do\n  Some((item, rest)) -> io.print(item, queues.length(rest))      # => a 1\n  None -> io.print(\"empty\")\nend\n```"
+        },
+        {
+          "text": "fn to_list[P: Ord, A](queue: PriorityQueue[P, A]) List[A]",
+          "about": "Returns all items, in the order in which `queues.pop` would return them."
         }
       ]
     },
@@ -2761,6 +3391,67 @@
       ]
     },
     {
+      "title": "sets",
+      "pack": null,
+      "about": "Sets: immutable collections of distinct items, in insertion order. Lookup, adding and removing take constant time.\n\n```amerta\nseen = sets.from([\"tea\", \"jam\", \"tea\"])\nsets.length(seen)              # => 2\nsets.contains(seen, \"jam\")     # => true\n```\n\nTwo sets are equal if they have the same items, in any order. To iterate, or to use the functions of `lists`, convert with\n`sets.to_list`. Do that for JSON too, as a set would become an object.",
+      "types": [
+        {
+          "text": "pub newtype Set[A] = Map[A, Bool]",
+          "about": "A set of items of one type."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn from[A](list: List[A]) Set[A]",
+          "about": "Creates a set from a list. Duplicates are dropped.\n\n```amerta\nsets.from([2, 1, 2]) |> sets.to_list  # => [2, 1]\n```"
+        },
+        {
+          "text": "fn to_list[A](set: Set[A]) List[A]",
+          "about": "Returns the items as a list, in insertion order."
+        },
+        {
+          "text": "fn length[A](set: Set[A]) Int",
+          "about": "Returns the number of items, in constant time."
+        },
+        {
+          "text": "fn is_empty[A](set: Set[A]) Bool",
+          "about": "Returns `true` if `set` has no items."
+        },
+        {
+          "text": "fn contains[A](set: Set[A], item: A) Bool",
+          "about": "Returns `true` if `item` is in `set`. Takes constant time."
+        },
+        {
+          "text": "fn put[A](set: Set[A], item: A) Set[A]",
+          "about": "Returns `set` with `item` in it.\n\n```amerta\nsets.from([1]) |> sets.put(2) |> sets.to_list  # => [1, 2]\n```"
+        },
+        {
+          "text": "fn remove[A](set: Set[A], item: A) Set[A]",
+          "about": "Returns `set` without `item`.\n\n```amerta\nsets.from([1, 2]) |> sets.remove(1) |> sets.to_list  # => [2]\n```"
+        },
+        {
+          "text": "fn union[A](set: Set[A], other: Set[A]) Set[A]",
+          "about": "Returns the items that are in at least one of the sets.\n\n```amerta\nsets.union(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1, 2, 3]\n```"
+        },
+        {
+          "text": "fn intersection[A](set: Set[A], other: Set[A]) Set[A]",
+          "about": "Returns the items that are in both sets.\n\n```amerta\nsets.intersection(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [2]\n```"
+        },
+        {
+          "text": "fn difference[A](set: Set[A], other: Set[A]) Set[A]",
+          "about": "Returns the items of `set` that are not in `other`.\n\n```amerta\nsets.difference(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1]\n```"
+        },
+        {
+          "text": "fn filter[A](set: Set[A], f: fn(A) Bool) Set[A]",
+          "about": "Returns the items for which `f` returns `true`."
+        },
+        {
+          "text": "fn is_subset[A](set: Set[A], other: Set[A]) Bool",
+          "about": "Returns `true` if every item of `set` is in `other`.\n\n```amerta\nsets.from([\"read\"]) |> sets.is_subset(sets.from([\"read\", \"write\"]))  # => true\n```"
+        }
+      ]
+    },
+    {
       "title": "sqlite",
       "pack": null,
       "about": "SQLite databases: a whole database in one file, with nothing to install.\n\n```amerta\ndb = sqlite.open(\"app.db\")?\ncall Run(\"create table if not exists users (id integer primary key, name text)\") on db?\ncall Run(\"insert into users (name) values (?)\", \"ada\") on db?\nusers: List[User] = call Query(\"select id, name from users\") on db?\n```\n\nNever put values into the SQL string. Pass them as parameters of the statement, which prevents SQL\ninjection. A tuple or a list fills every `?` in order, one value fills the only one, and a\nstruct or a map fills named parameters, like `:name`.\n\nA row is converted to a struct by its column names, to a tuple by their order, and with\none column, to that value. NULL is `None`, a Bool is 0 or 1, and a Decimal is stored as a string.\nColumns called `0.id`, `0.name` and `1.id` are the fields of the structs in a tuple, and with\n`1?.id` the second one is `None` if all of its columns are NULL.\n\nA database is an actor that only forwards statements. A separate process executes them,\nwith a pool of connections: one for writing, and a few for reading concurrently. The statements of one actor\nare executed in order, so it always reads its own writes.",
@@ -2820,6 +3511,14 @@
           "about": "Returns the index of the first occurrence of `part`, or `None` if there is none.\n\n```amerta\nstrings.find(\"teapot\", \"pot\")  # => Some(3)\n```"
         },
         {
+          "text": "fn find_last(text: String, part: String) Option[Int]",
+          "about": "Returns the index of the last occurrence of `part`, or `None` if there is none.\n\n```amerta\nstrings.find_last(\"a/b/c\", \"/\")  # => Some(3)\n```"
+        },
+        {
+          "text": "fn count(text: String, part: String) Int",
+          "about": "Returns the number of occurrences of `part` that do not overlap.\n\n```amerta\nstrings.count(\"banana\", \"an\")  # => 2\n```"
+        },
+        {
           "text": "fn slice(text: String, from: Int, to: Int) String",
           "about": "Returns the substring from the index `from` up to `to`, exclusive. Indices out of bounds are\nclamped. It counts characters from the start each time, so to iterate over all characters,\nuse `chars`.\n\n```amerta\nstrings.slice(\"teapot\", 1, 4)  # => \"eap\"\n```"
         },
@@ -2828,12 +3527,20 @@
           "about": "Splits `text` at the first occurrence of `separator`, or returns `None` if there is none.\n\n```amerta\nstrings.split_once(\"path=a=b\", \"=\")  # => Some((\"path\", \"a=b\"))\n```"
         },
         {
+          "text": "fn split_last(text: String, separator: String) Option[(String, String)]",
+          "about": "Splits `text` at the last occurrence of `separator`, or returns `None` if there is none.\n\n```amerta\nstrings.split_last(\"backup.tar.gz\", \".\")  # => Some((\"backup.tar\", \"gz\"))\n```"
+        },
+        {
           "text": "fn split(text: String, separator: String) List[String]",
           "about": "Splits `text` at every occurrence of `separator`.\n\n```amerta\nstrings.split(\"a,b\", \",\")  # => [\"a\", \"b\"]\n```"
         },
         {
           "text": "fn lines(text: String) List[String]",
           "about": "Splits `text` into lines, at `\\n` or `\\r\\n`. A trailing line break adds no empty line.\n\n```amerta\nstrings.lines(\"tea\\r\\njam\\n\")  # => [\"tea\", \"jam\"]\n```"
+        },
+        {
+          "text": "fn words(text: String) List[String]",
+          "about": "Splits `text` at whitespace, however much of it there is. No word is empty.\n\n```amerta\nstrings.words(\"  green   tea\\n\")  # => [\"green\", \"tea\"]\n```"
         },
         {
           "text": "fn trim(text: String) String",
@@ -2846,6 +3553,14 @@
         {
           "text": "fn trim_end(text: String) String",
           "about": "Removes trailing whitespace.\n\n```amerta\nstrings.trim_end(\"  tea \")  # => \"  tea\"\n```"
+        },
+        {
+          "text": "fn trim_prefix(text: String, start: String) String",
+          "about": "Removes `start` if `text` starts with it.\n\n```amerta\nstrings.trim_prefix(\"v1.2\", \"v\")  # => \"1.2\"\n```"
+        },
+        {
+          "text": "fn trim_suffix(text: String, part: String) String",
+          "about": "Removes `part` if `text` ends with it.\n\n```amerta\nstrings.trim_suffix(\"notes.txt\", \".txt\")  # => \"notes\"\n```"
         },
         {
           "text": "fn pad_start(text: String, width: Int, by: String) String",
@@ -2864,6 +3579,10 @@
           "about": "Replaces every occurrence of `old` with `by`.\n\n```amerta\nstrings.replace(\"a-b-c\", \"-\", \"+\")  # => \"a+b+c\"\n```"
         },
         {
+          "text": "fn replace_first(text: String, old: String, by: String) String",
+          "about": "Replaces the first occurrence of `old` with `by`.\n\n```amerta\nstrings.replace_first(\"a-b-c\", \"-\", \"+\")  # => \"a+b-c\"\n```"
+        },
+        {
           "text": "fn upper(text: String) String",
           "about": "Converts `text` to upper case.\n\n```amerta\nstrings.upper(\"tea\")  # => \"TEA\"\n```"
         },
@@ -2872,8 +3591,32 @@
           "about": "Converts `text` to lower case."
         },
         {
+          "text": "fn capitalize(text: String) String",
+          "about": "Converts the first character to upper case. The others stay as they are.\n\n```amerta\nstrings.capitalize(\"green tea\")  # => \"Green tea\"\n```"
+        },
+        {
+          "text": "fn truncate(text: String, width: Int) String",
+          "about": "Truncates `text` to at most `width` characters. The last one is `…` if something is missing.\n\n```amerta\nstrings.truncate(\"chamomile\", 6)  # => \"chamo…\"\n```"
+        },
+        {
+          "text": "fn wrap(text: String, width: Int) String",
+          "about": "Wraps `text` at whitespace into lines of at most `width` characters. A longer word gets a line of its own. Line breaks in\n`text` stay.\n\n```amerta\nstrings.wrap(\"two cups of green tea\", 11)  # => \"two cups of\\ngreen tea\"\n```"
+        },
+        {
+          "text": "fn indent(text: String, by: String) String",
+          "about": "Puts `by` in front of every line that is not empty.\n\n```amerta\nstrings.indent(\"a:\\nb\", \"  \")  # => \"  a:\\n  b\"\n```"
+        },
+        {
+          "text": "fn distance(text: String, other: String) Int",
+          "about": "Returns the edit distance (Levenshtein): how many characters have to be inserted, deleted or replaced to turn one\nstring into the other. Good for \"did you mean\" messages. It takes time in proportion to the product of both lengths.\n\n```amerta\nstrings.distance(\"kitten\", \"sitting\")  # => 3\n```"
+        },
+        {
           "text": "fn parse_int(text: String) Option[Int]",
           "about": "Parses an integer. Returns `None` if `text` is not one, or on overflow of `Int`.\n\n```amerta\nstrings.parse_int(\"42\")  # => Some(42)\n```"
+        },
+        {
+          "text": "fn parse_int(text: String, base: Int) Option[Int]",
+          "about": "Parses an integer in another base, from 2 to 36. `math.to_base` is the inverse.\n\n```amerta\nstrings.parse_int(\"ff\", 16)  # => Some(255)\n```"
         },
         {
           "text": "fn parse_float(text: String) Option[Float]",
@@ -2888,6 +3631,14 @@
           "about": "Returns the characters of `text` as a list of strings.\n\n```amerta\nstrings.chars(\"Zoë\")  # => [\"Z\", \"o\", \"ë\"]\n```"
         },
         {
+          "text": "fn code_points(text: String) List[Int]",
+          "about": "Returns the numbers of the characters in Unicode.\n\n```amerta\nstrings.code_points(\"Aë\")  # => [65, 235]\n```"
+        },
+        {
+          "text": "fn from_code_points(numbers: List[Int]) Option[String]",
+          "about": "Makes a string of characters given by their numbers in Unicode, or returns `None` if one of them is no character.\n\n```amerta\nstrings.from_code_points([84, 101, 97])  # => Some(\"Tea\")\n```"
+        },
+        {
           "text": "fn bytes(text: String) Bytes",
           "about": "Returns the UTF-8 encoding of `text`.\n\n```amerta\nstrings.bytes(\"ë\") |> bytes.length  # => 2\n```"
         },
@@ -2900,7 +3651,7 @@
     {
       "title": "system",
       "pack": null,
-      "about": "Command-line arguments, environment variables, and the exit code of a program.",
+      "about": "What a program finds around it: command-line arguments, environment variables, and the machine it runs on. The module\n`processes` runs other programs.",
       "types": [],
       "rows": [
         {
@@ -2910,6 +3661,26 @@
         {
           "text": "fn env(name: String) Option[String]",
           "about": "Returns the value of an environment variable, like `PORT`, or `None` if it is not set."
+        },
+        {
+          "text": "fn environment() Map[String, String]",
+          "about": "Returns all environment variables. They cannot be changed, but `processes.Command` sets some for another program."
+        },
+        {
+          "text": "fn current_folder() String",
+          "about": "Returns the current folder of the program, where relative paths start. It is the one in which the program was\nstarted, and never changes."
+        },
+        {
+          "text": "fn host_name() String",
+          "about": "Returns the name of this machine in the network."
+        },
+        {
+          "text": "fn cores() Int",
+          "about": "Returns the number of processor cores that the program may use. A container can have fewer than the machine."
+        },
+        {
+          "text": "fn process_id() Int",
+          "about": "Returns the process ID of this program."
         },
         {
           "text": "fn exit(code: Int)",
@@ -3005,8 +3776,16 @@
           "about": "Listens on a port and accepts connections. Each one gets a Socket and an actor of the program,\nwhich `start` returns for it. Port 0 picks any free port, and `Port()` returns it.\n- `Port`: Returns the port on which it listens.\n- `Close`: Stops accepting connections. Open ones continue."
         },
         {
+          "text": "pub actor ListenerAt(address: String, port: Int, start: fn(Address[Socket]) Address[Connection])\n  on Port Int\n  on Close",
+          "about": "Listens at one address of this machine only: `127.0.0.1` for programs on the same machine, or that of one network.\n- `Port`: Returns the port on which it listens.\n- `Close`: Stops accepting connections. Open ones continue."
+        },
+        {
+          "text": "pub actor UnixListener(path: String, start: fn(Address[Socket]) Address[Connection])\n  on Path String\n  on Close",
+          "about": "Listens on a Unix socket: a path in the file system, for programs on the same machine. Whoever may write to that file can\nconnect, so `files.set_mode` and the permissions of its folder decide who can. The file is deleted when the\nlistener ends. One that a crashed program left behind is replaced.\n- `Path`: Returns the path. When the reply comes, others can connect.\n- `Close`: Stops accepting connections. Open ones continue."
+        },
+        {
           "text": "pub actor TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate)\n  on Port Int\n  on Close",
-          "about": "The same over TLS 1.2 and 1.3. `start` is only called after the TLS handshake, which has a\ntimeout of 10 seconds. If a file of the certificate is missing or invalid, it crashes with the reason.\n- `Port`: Returns the port on which it listens.\n- `Close`: Stops accepting connections. Open ones continue."
+          "about": "The same as `Listener`, over TLS 1.2 and 1.3. `start` is only called after the TLS handshake, which has a\ntimeout of 10 seconds. If a file of the certificate is missing or invalid, it crashes with the reason.\n- `Port`: Returns the port on which it listens.\n- `Close`: Stops accepting connections. Open ones continue."
         },
         {
           "text": "pub struct Certificate do\n  chain: String\n  key: String\nend",
@@ -3017,8 +3796,16 @@
           "about": "A TCP connection. It ends when the other side closes it, or when the actor of the\nprogram ends. That actor ends along with it, unless it handles `on Down(who, reason)`:\nthen it is notified, and has to `stop` by itself. The reason is \"normal\" if\nthere was no error.\n- `Send`: Sends bytes. If the other side reads more slowly, the sender has to wait (backpressure).\n- `Close`: Closes the connection, after all messages that were sent before.\n- `Peer`: Returns the address of the other side, like `127.0.0.1:50312`."
         },
         {
-          "text": "pub actor OpenConnection(handle: Handle, owner: Address)\n  on Read Result[Option[Bytes], String]\n  on Read(limit: Int) Result[Option[Bytes], String]\n  on Write(data: Bytes) Result[Void, String]\n  on Secure(host: String) Result[Void, String]\n  on Secure(host: String, certificates: String) Result[Void, String]\n  on IsQuiet Bool\n  on Peer String\n  on Close",
-          "about": "A connection that is read on demand, like an open file: for request-response protocols, where one side asks and\nthe other answers. It is closed along with the actor that opened it.\n\n```amerta\nconnection = tcp.open(\"example.com\", 7)?\ncall Write(b\"hello\") on connection?\nanswer = call Read on connection?      # Some(b\"hello\"), and None at the end\n```\n- `Read`: Reads the next bytes, in pieces of any size. It waits without a limit, so the caller sets a\ntimeout. Returns `None` at the end of the stream.\n- `Read`: Reads the next bytes, or returns an `Err` if none arrive within a timeout in milliseconds.\n- `Write`: Sends bytes. When the reply comes, they are on their way.\n- `Secure`: Upgrades the connection to TLS, for protocols that start unencrypted (STARTTLS). The certificate of the\nother side has to be valid for `host`. After an `Err` the connection cannot be used any more.\n- `Secure`: The same, but trusts only the certificates in a file.\n- `IsQuiet`: Returns `true` if the connection is still open, and has no unread data. So an idle connection\ncan be reused, as in a pool.\n- `Peer`: Returns the address of the other side, like `127.0.0.1:50312`.\n- `Close`: Closes the connection, after all messages that were sent before."
+          "text": "pub actor LineSocket(socket: Address[Socket], start: fn(Address[LineSocket]) Address[LineReceiver])\n  on Send(text: String)\n  on Close\n  on Peer String",
+          "about": "A connection where both sides send lines, as in many protocols. It stands between a `Socket` and an actor of the program,\nwhich receives whole lines:\n\n```amerta\nactor Greets(lines: Address[LineSocket]) do\n  on Line(text: String), do: cast Send(\"hello #{text}\") on lines\nend\n\nfn main() do\n  spawn Listener(7000, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))\n  time.sleep(time.infinity)\nend\n```\n\nIf one of the three ends, so do the others, unless the actor of the program handles `on Down(who, reason)`, as with\n`Socket`. The connection also ends after a line of more than 64 KB, or one that is not valid UTF-8, and `reason` says\nso. A last line without a line break is never received, as nobody can know whether it is complete.\n- `Send`: Sends a line and a line break, `\\\\n`. For protocols that need `\\\\r\\\\n`, `text` ends with `\\\\r`.\n- `Close`: Closes the connection, after all messages that were sent before.\n- `Peer`: Returns the address of the other side, like `127.0.0.1:50312`."
+        },
+        {
+          "text": "pub protocol LineReceiver do\n  on Line(text: String)\nend",
+          "about": "What the actor behind a `LineSocket` implements.\n- `Line`: A line without its line break, which is `\\\\n` or `\\\\r\\\\n`."
+        },
+        {
+          "text": "pub actor OpenConnection(handle: Handle, owner: Address)\n  on Read Result[Option[Bytes], String]\n  on Read(limit: Int) Result[Option[Bytes], String]\n  on ReadLine(limit: Int) Result[Option[String], String]\n  on Write(data: Bytes) Result[Void, String]\n  on Secure(host: String) Result[Void, String]\n  on Secure(host: String, certificates: String) Result[Void, String]\n  on IsQuiet Bool\n  on Peer String\n  on Close",
+          "about": "A connection that is read on demand, like an open file: for request-response protocols, where one side asks and\nthe other answers. It is closed along with the actor that opened it.\n\n```amerta\nconnection = tcp.open(\"example.com\", 7)?\ncall Write(b\"hello\") on connection?\nanswer = call Read on connection?      # Some(b\"hello\"), and None at the end\n```\n- `Read`: Reads the next bytes, in pieces of any size. It waits without a limit, so the caller sets a\ntimeout. Returns `None` at the end of the stream.\n- `Read`: Reads the next bytes, or returns an `Err` if none arrive within a timeout in milliseconds.\n- `ReadLine`: Reads the next line, without its line break, or returns an `Err` if it does not come within a timeout in\nmilliseconds. Returns `None` at the end of the stream. A line of more than 64 KB, one that is not valid UTF-8, and an end\nin the middle of a line are an `Err`.\n- `Write`: Sends bytes. When the reply comes, they are on their way.\n- `Secure`: Upgrades the connection to TLS, for protocols that start unencrypted (STARTTLS). The certificate of the\nother side has to be valid for `host`. After an `Err` the connection cannot be used any more.\n- `Secure`: The same, but trusts only the certificates in a file.\n- `IsQuiet`: Returns `true` if the connection is still open, and has no unread data. So an idle connection\ncan be reused, as in a pool.\n- `Peer`: Returns the address of the other side, like `127.0.0.1:50312`.\n- `Close`: Closes the connection, after all messages that were sent before."
         }
       ],
       "rows": [
@@ -3031,8 +3818,16 @@
           "about": "Connects to a port of a host. When this function returns, the server\nthat `start` returns is running. After a timeout of 10 seconds it is an `Err`."
         },
         {
+          "text": "fn connect_unix(path: String, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String]",
+          "about": "Connects to the Unix socket at a path, like `connect`."
+        },
+        {
           "text": "fn open(host: String, port: Int) Result[Address[OpenConnection], String]",
           "about": "Connects to a port of a host, for reading on demand. After a timeout of\n10 seconds it is an `Err`."
+        },
+        {
+          "text": "fn open_unix(path: String) Result[Address[OpenConnection], String]",
+          "about": "Connects to the Unix socket at a path, for reading on demand."
         }
       ]
     },
@@ -3171,6 +3966,84 @@
         {
           "text": "fn id() Option[String]",
           "about": "Returns the id of the current trace, for example to show it to a user who reports a problem."
+        }
+      ]
+    },
+    {
+      "title": "udp",
+      "pack": null,
+      "about": "UDP: single packets, without a connection. A packet arrives as a whole or not at all, and nobody hears if one gets lost, so\nit is for protocols that can bear that, like DNS, metrics and games. Everything else is easier with `tcp`.",
+      "types": [
+        {
+          "text": "pub struct Peer do\n  address: String\n  port: Int\nend",
+          "about": "One end of the exchange: an IP address and a port."
+        },
+        {
+          "text": "pub protocol Receiver do\n  on Received(data: Bytes, from: Peer)\nend",
+          "about": "The program has an actor for each `UdpSocket`, which implements this protocol to receive packets."
+        },
+        {
+          "text": "pub actor UdpSocket(address: String, port: Int, start: fn(Address[UdpSocket]) Address[Receiver])\n  on Send(data: Bytes, to: Peer) Result[Void, String]\n  on Port Int\n  on Close",
+          "about": "A port for UDP. `address` is one of this machine, like `127.0.0.1` for programs on the same one, or `::` for all of\nthem. Port 0 picks any free port. `start` returns the actor of the program that receives the packets. If one of the\ntwo ends, so does the other. The next packet is received when that actor has handled the last one, and the operating\nsystem drops what does not fit into its buffer meanwhile.\n\n```amerta\nactor Echo(socket: Address[UdpSocket]) do\n  on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket\nend\n\nfn main() do\n  echo = spawn UdpSocket(\"127.0.0.1\", 0, socket -> spawn Echo(socket))\n  io.print(udp.ask(\"localhost\", call Port on echo, b\"hello\", 5_000))  # => Ok(b\"hello\")\nend\n```\n- `Send`: Sends a packet to an address, as in `Received` or from `udp.peer`. It can have about 65,000 bytes, and up to 1,200\nget through every network. An `Err` means that it was not sent, and `Ok` not that it arrived.\n- `Port`: Returns the port.\n- `Close`: Closes the port, after all messages that were sent before."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn ask(host: String, port: Int, data: Bytes, limit: Int) Result[Bytes, String]",
+          "about": "Sends a packet and waits for one packet back from there, with a timeout in milliseconds. `host` is a name or an\naddress. Without a response it is an `Err`, and the caller decides whether to ask again."
+        },
+        {
+          "text": "fn peer(host: String, port: Int) Result[Peer, String]",
+          "about": "Looks up a host, for `Send`.\n\n```amerta\nudp.peer(\"127.0.0.1\", 53)  # => Ok(Peer(address: \"127.0.0.1\", port: 53))\n```"
+        }
+      ]
+    },
+    {
+      "title": "urls",
+      "pack": null,
+      "about": "URLs: their parts, query parameters, and percent-encoding. `http` reads its addresses with the same code, so a host that a program\nhas checked is the one that is connected to.\n\n```amerta\nurl = urls.parse(\"https://shop.example/search?q=green+tea&page=2\") |> results.unwrap\nio.print(url.host, url.path)                      # => shop.example /search\nurls.get(url, \"q\")                                # => Some(\"green tea\")\nurl |> urls.put(\"page\", \"3\") |> urls.write        # => \"https://shop.example/search?q=green%20tea&page=3\"\n```",
+      "types": [
+        {
+          "text": "pub struct Url do\n  scheme: String = \"https\"\n  host: String\n  port: Option[Int] = None\n  path: String = \"/\"\n  query: List[(String, String)] = []\n  fragment: Option[String] = None\n  user: Option[String] = None\n  password: Option[String] = None\nend",
+          "about": "The parts of a URL. `path` is as written, so a `/` within a segment stays `%2F`. All others are decoded. `port` is `None` if\nthe URL has none, and the usual one of the scheme applies."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn parse(text: String) Result[Url, String]",
+          "about": "Parses an absolute URL, with a scheme and `://`. Scheme and host become lower case, and characters that need it are\npercent-encoded. An address without a host, like `mailto:ada@example.com`, is an `Err`, and so are names\nwith letters outside of ASCII, which have to be written in Punycode.\n\n```amerta\nurls.parse(\"postgres://app:s%40fe@db:5432/shop\") |> results.map(url -> (url.host, url.port, url.password))  # => Ok((\"db\", Some(5432), Some(\"s@fe\")))\nurls.parse(\"shop.example\")  # => Err(\"an address starts with a scheme, like https://\")\n```"
+        },
+        {
+          "text": "fn write(url: Url) String",
+          "about": "Returns a URL as a string. Everything is encoded where it needs to be.\n\n```amerta\nurls.write(urls.Url(host: \"shop.example\", path: \"/tea\", query: [(\"sort\", \"price & name\")]))  # => \"https://shop.example/tea?sort=price%20%26%20name\"\n```"
+        },
+        {
+          "text": "fn get(url: Url, name: String) Option[String]",
+          "about": "Returns the first query parameter called `name`, or `None` if there is none."
+        },
+        {
+          "text": "fn put(url: Url, name: String, value: String) Url",
+          "about": "Returns `url` with one query parameter called `name`. Others with this name are removed."
+        },
+        {
+          "text": "fn join(base: String, link: String) Result[String, String]",
+          "about": "Resolves a link that stands on the page `base`, as a browser does it. A link that leads to no address with a host, like\n`javascript:...`, is an `Err`.\n\n```amerta\nurls.join(\"https://shop.example/tea/green\", \"../cups?new\")  # => Ok(\"https://shop.example/cups?new\")\n```"
+        },
+        {
+          "text": "fn encode(text: String) String",
+          "about": "Encodes a string so that it is safe in any part of a URL.\n\n```amerta\n\"/search?q=\" + urls.encode(\"tea & jam\")  # => \"/search?q=tea%20%26%20jam\"\n```"
+        },
+        {
+          "text": "fn decode(text: String) String",
+          "about": "Decodes percent-encoding, the inverse of `urls.encode`. A string that is not encoded correctly stays as it is.\n\n```amerta\nurls.decode(\"tea%20%26%20jam\")  # => \"tea & jam\"\n```"
+        },
+        {
+          "text": "fn encode_query(pairs: List[(String, String)]) String",
+          "about": "Encodes query parameters. `maps.entries` turns a map into such a list.\n\n```amerta\nurls.encode_query([(\"q\", \"tea & jam\"), (\"page\", \"2\")])  # => \"q=tea%20%26%20jam&page=2\"\n```"
+        },
+        {
+          "text": "fn decode_query(text: String) Result[List[(String, String)], String]",
+          "about": "Decodes query parameters, in their order. A `+` is a space. `maps.from` turns them into a map, where the last one wins.\n\n```amerta\nurls.decode_query(\"q=green+tea&new\")  # => Ok([(\"q\", \"green tea\"), (\"new\", \"\")])\n```"
         }
       ]
     },

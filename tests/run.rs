@@ -2569,10 +2569,12 @@ actor Pool(n: Int) do
   state waiting: List[Caller[Int]] = []
 
   on Take Int from caller do
-    if free > 0 do
-      reply free with (free: free - 1)
-    else
+    if free == 0 do
       next with (waiting: waiting + [caller])
+    elsif actors.reply(caller, free) do
+      next with (free: free - 1)
+    else
+      next  # whoever has given up already takes nothing
     end
   end
 

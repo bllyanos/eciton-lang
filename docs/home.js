@@ -1,119 +1,84 @@
-// Actors that send each other messages. One that is clicked crashes, and is started again.
+// Rain. Every drop falls, makes a ring on the water and is gone, and the rain goes on.
 
-const field = document.getElementById("field");
-const pen = field.getContext("2d");
+const sheet = document.getElementById("rain");
+const pen = sheet.getContext("2d");
 const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
-const BLUE = "#7ea7ca", LIGHT = "#d4eafd", RED = "#ee9a88", LINE = "#28333c";
-const COUNT = 46, NEAR = 0.2, DOWN = 900, FLIGHT = 700;
+const LEAN = 0.07; // how far the wind pushes a drop while it falls
 
-let wide = 0, high = 0, isSeen = false, before = 0;
-let messages = [];
+let wide = 0, high = 0, isSeen = false, isRunning = false, before = 0;
+let drops = [], rings = [];
 
-// Places from 0 to 1, always the same, and none too close to another.
-let seed = 7;
-const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const actors = [];
-for (let tries = 0; actors.length < COUNT && tries < 5000; tries++) {
-  const a = { x: 0.05 + chance() * 0.9, y: 0.08 + chance() * 0.84, size: 4 + chance() * 4, turn: chance() * 6.3, crashed: -1e9, lit: -1e9 };
-  if (actors.every((b) => Math.hypot(a.x - b.x, a.y - b.y) > 0.1)) actors.push(a);
-}
-for (const a of actors) a.near = actors.filter((b) => b !== a && Math.hypot(a.x - b.x, a.y - b.y) < NEAR);
-
-const isDown = (a, now) => now - a.crashed < DOWN;
-const at = (a, now) => {
-  const sway = isCalm.matches ? 0 : 5;
-  return [a.x * wide + Math.sin(now / 1900 + a.turn) * sway, a.y * high + Math.cos(now / 2300 + a.turn) * sway];
+// The water begins above the lower edge. What falls far away is smaller, slower and paler.
+const drop = (y) => {
+  const near = Math.random();
+  return { near, x: Math.random() * (wide + high * LEAN), y, speed: 0.42 + near * 0.55, long: 14 + near * 30, floor: high - 74 + near * 62 };
 };
 
-function draw(now) {
-  pen.clearRect(0, 0, wide, high);
-  pen.strokeStyle = LINE;
-  pen.lineWidth = 1;
-  pen.beginPath();
-  for (const a of actors) for (const b of a.near) {
-    if (a.x > b.x || isDown(a, now) || isDown(b, now)) continue;
-    pen.moveTo(...at(a, now));
-    pen.lineTo(...at(b, now));
-  }
-  pen.stroke();
-
-  pen.fillStyle = LIGHT;
-  for (const m of messages) {
-    const part = (now - m.sent) / FLIGHT;
-    const [x, y] = at(m.from, now), [toX, toY] = at(m.to, now);
-    dot(x + (toX - x) * part, y + (toY - y) * part, 2.4);
-  }
-
-  for (const a of actors) {
-    const [x, y] = at(a, now);
-    const gone = now - a.crashed;
-    if (gone < DOWN) {
-      // Its place stays, with a ring that gets wider.
-      pen.strokeStyle = RED;
-      pen.globalAlpha = 1 - gone / DOWN;
-      pen.beginPath();
-      pen.arc(x, y, a.size + (gone / DOWN) * 30, 0, 7);
-      pen.stroke();
-      pen.globalAlpha = 1;
-      continue;
-    }
-    const grown = Math.min(1, (gone - DOWN) / 250);
-    pen.fillStyle = now - a.lit < 220 || gone < DOWN + 500 ? LIGHT : BLUE;
-    dot(x, y, a.size * grown);
-  }
+function fill() {
+  const many = Math.round(Math.min(150, wide / 9));
+  drops = Array.from({ length: many }, () => drop(Math.random() * high));
+  rings = [];
 }
 
-function dot(x, y, size) {
-  pen.beginPath();
-  pen.arc(x, y, size, 0, 7);
-  pen.fill();
+function draw() {
+  pen.clearRect(0, 0, wide, high);
+  pen.lineCap = "round";
+  for (const d of drops) {
+    pen.strokeStyle = `rgb(168 203 233 / ${0.1 + d.near * 0.34})`;
+    pen.lineWidth = 0.7 + d.near * 0.9;
+    pen.beginPath();
+    pen.moveTo(d.x, d.y);
+    pen.lineTo(d.x + d.long * LEAN, d.y - d.long);
+    pen.stroke();
+  }
+  for (const r of rings) {
+    pen.strokeStyle = `rgb(168 203 233 / ${(1 - r.age) * (0.15 + r.near * 0.45)})`;
+    pen.lineWidth = 1;
+    pen.beginPath();
+    pen.ellipse(r.x, r.y, 2 + r.age * (9 + r.near * 24), 0.6 + r.age * (2 + r.near * 6), 0, 0, 7);
+    pen.stroke();
+  }
 }
 
 function step(now) {
-  if (!isSeen) return;
-  if (!isCalm.matches && now - before > 90) {
-    before = now;
-    const from = actors[Math.floor(Math.random() * actors.length)];
-    const to = from.near[Math.floor(Math.random() * from.near.length)];
-    if (to && !isDown(from, now) && !isDown(to, now)) messages.push({ from, to, sent: now });
-  }
-  messages = messages.filter((m) => {
-    if (isDown(m.to, now)) return false;
-    if (now - m.sent < FLIGHT) return true;
-    m.to.lit = now;
-    return false;
+  if (!isSeen || isCalm.matches) return void (isRunning = false);
+  const passed = Math.min(50, now - before);
+  before = now;
+  drops = drops.map((d) => {
+    d.y += d.speed * passed;
+    d.x -= d.speed * passed * LEAN;
+    if (d.y < d.floor) return d;
+    rings.push({ x: d.x, y: d.floor, near: d.near, age: 0 });
+    return drop(-Math.random() * high * 0.4);
   });
-  draw(now);
+  for (const r of rings) r.age += passed / 900;
+  rings = rings.filter((r) => r.age < 1);
+  draw();
   requestAnimationFrame(step);
 }
 
-function crash(a) {
-  if (!isDown(a, performance.now())) a.crashed = performance.now();
+function start() {
+  if (isRunning || !isSeen || isCalm.matches) return;
+  isRunning = true;
+  before = performance.now();
+  requestAnimationFrame(step);
 }
 
-field.onclick = (e) => {
-  const now = performance.now();
-  const far = (a) => {
-    const [x, y] = at(a, now);
-    return Math.hypot(x - e.offsetX, y - e.offsetY);
-  };
-  crash(actors.reduce((best, a) => (far(a) < far(best) ? a : best)));
-};
-document.getElementById("crash").onclick = () => crash(actors[Math.floor(Math.random() * actors.length)]);
-
 new ResizeObserver(() => {
-  const sharp = devicePixelRatio || 1;
-  wide = field.clientWidth;
-  high = field.clientHeight;
-  field.width = wide * sharp;
-  field.height = high * sharp;
+  const sharp = Math.min(2, devicePixelRatio || 1);
+  const was = wide;
+  wide = sheet.clientWidth;
+  high = sheet.clientHeight;
+  sheet.width = wide * sharp;
+  sheet.height = high * sharp;
   pen.setTransform(sharp, 0, 0, sharp, 0, 0);
-  draw(performance.now());
-}).observe(field);
+  if (wide !== was) fill();
+  draw();
+}).observe(sheet);
 
-// Nothing is drawn while nobody looks.
+// Nothing moves while nobody looks.
 new IntersectionObserver(([entry]) => {
-  const was = isSeen;
   isSeen = entry.isIntersecting;
-  if (isSeen && !was) requestAnimationFrame(step);
-}).observe(field);
+  start();
+}).observe(sheet);
+isCalm.addEventListener("change", start);

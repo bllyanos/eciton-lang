@@ -2090,10 +2090,18 @@ pub fn watch(at: i64, link: bool) {
     if !link {
         // Those over there can go at any moment, so this is no mistake of whoever watches.
         if far::watch(at) { return }
+        let (who, kind) = (who(at), if word(at, 0) < 0 { (-1 - word(at, 0)) as u32 } else { NO_KIND });
         return or_crash(shared(|| {
-            let id = other()?;
-            let Some(mut a) = grip(id) else { return Err(format!("nobody is registered as {}", shown(&who(at)))) };
-            add_watcher(&mut a, now, who(at));
+            let id = find(at);
+            if id == Some(now) { return other().map(drop) }
+            // It can end just before, and nobody could know. So the news come at once.
+            match id.and_then(grip) {
+                Some(mut a) => add_watcher(&mut a, now, who),
+                None => {
+                    let reason = if matches!(who, Who::Name(_)) { format!("nobody is registered as {}", shown(&who)) } else { "it has ended already".into() };
+                    put(now, News::Down { who, kind, reason })
+                }
+            }
             Ok(())
         }));
     }
@@ -2107,16 +2115,6 @@ pub fn watch(at: i64, link: bool) {
         }
         Ok(())
     }))
-}
-
-/// Like `monitor`, for an actor of the library whose owner can be gone before it begins. Then the news come at once.
-pub fn watch_owner(at: i64) {
-    let now = me().id;
-    let (who, kind) = (who(at), if word(at, 0) < 0 { (-1 - word(at, 0)) as u32 } else { NO_KIND });
-    shared(|| {
-        if let Some(mut a) = find(at).and_then(grip) { return add_watcher(&mut a, now, who) }
-        put(now, News::Down { who, kind, reason: "it has ended already".into() });
-    })
 }
 
 pub fn own_database(i: i64) {

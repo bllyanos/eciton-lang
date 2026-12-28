@@ -1,6 +1,6 @@
 //! Expressions and statements.
 
-use super::body::{widen, OfActor};
+use super::body::OfActor;
 use super::call::{nodes, Arg};
 use super::*;
 
@@ -34,7 +34,7 @@ impl Checker<'_> {
                 let items: Vec<Expr> = items.iter().enumerate().map(|(i, x)| {
                     let hint = hints.map(|h| h.args[i]);
                     let mut e = self.value(x, hint);
-                    if let Some(hint) = hint { widen(&mut e, hint) }
+                    if let Some(hint) = hint { self.widen(&mut e, hint) }
                     e
                 }).collect();
                 // What never comes, as with `panic`, goes with every type.
@@ -333,8 +333,8 @@ impl Checker<'_> {
     /// Makes two numbers one type, if they go together by themselves. If they are
     /// numbers and do not, that is reported.
     pub fn alike(&mut self, a: &mut Expr, b: &mut Expr, loc: Loc) -> bool {
-        widen(a, b.ty);
-        widen(b, a.ty);
+        self.widen(a, b.ty);
+        self.widen(b, a.ty);
         let (s, t) = (a.ty, b.ty);
         if fits(s, t) { return true }
         if s.is_number() && t.is_number() {

@@ -7,6 +7,9 @@ to do about it stands under **Changed**.
 
 ### New
 
+- `jobs.schedule`: recurring jobs at the times of a cron expression, which survive a restart. A table from before gets the column that it needs.
+- `HttpServerAt`: an HTTP server that only listens at one address, like `127.0.0.1` behind a proxy.
+- `U64(18446744073709551615)`: a number that stands in a conversion never has to fit in an `Int`.
 - **Other programs**: `processes.output("git", ["log"])` runs one, with a list of arguments and never a shell, and `processes.start` sends its output to an actor. A program ends with its actor, and leaves nothing behind.
 - **Zip and tar**: `archives.pack` and `archives.unpack` for folders, `archives.zip` and `archives.unzip` in memory. Nothing in an archive can lead out of its folder, and there are limits for its size.
 - **Schedules**: the actor `Cron` runs a function at times like `0 3 * * *`, in any time zone.
@@ -35,6 +38,9 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- **A value that nobody uses does not compile**, like `lists.append(items, 1)` or `n == 1` alone on a line. Give it a name, or write `_ = ...`.
+- **`monitor` on an actor that has ended already** sends a `Down` at once. It crashed before.
+- Warnings for `x: Float = 1 / 2`, which divides integers, and for `io.print("%d", n)`.
 - **Programs start sooner**: machine code is made on several cores.
 - **Making and taking apart values is faster**: structs and variants are made without a call into the runtime, a pattern takes over the parts of a value that nobody else holds, `match a, b do` and `match (a, b) do` make no tuple, and a `match` with many branches finds its branch at once.
 - Mistakes say more to people who come from another language: `x += 1`, `a ? b : c`, `List<Int>`, `list.length`, comments with `//` and many others get an answer with how it is written in Amerta, and a name that does not exist brings the one that was probably meant.

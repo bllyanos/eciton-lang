@@ -1,9 +1,11 @@
 # Work for later that does not get lost, with a worker that does it.
 
 import actors
+import cron
 import io
 import jobs
 import lists
+import options
 import sqlite
 import system
 import time
@@ -83,6 +85,53 @@ fn start() Result[Void, String] do
   jobs.stop_repeating(queue, "ticks")?
   ticks = call All on memories("only") |> lists.filter(line -> line == "tick")
   io.print(lists.length(ticks) >= 2, lists.length(ticks) <= 10, jobs.failed(queue)?)
+  scheduled(db, queue)?
+  upgraded()
+end
+
+fn scheduled(db: Address[sqlite.Database], queue: Queue[Task]) Result[Void, String] do
+  yearly = cron.parse("30 4 1 1 *")?
+  zone = time.zone("Asia/Jakarta")?
+  jobs.schedule(queue, "new year", yearly, zone, Greet("new year"))?
+  due = planned(db)?
+  io.print(Some(due) == cron.next_after(yearly, time.now(), zone))
+  # As if the program had not been running at that time, twice.
+  call Run("update _jobs set planned = 1000, starts = 1000") on db?
+  time.sleep(600)
+  greeted = call All on memories("only") |> lists.filter(line -> line == "hello new year")
+  io.print(greeted, planned(db)? == due)
+
+  # Scheduled again it keeps its next run, unless the times are others.
+  call Run("update _jobs set planned = :then, starts = :then", {"then": due + 1}) on db?
+  jobs.schedule(queue, "new year", yearly, zone, Greet("again"))?
+  io.print(planned(db)? == due + 1)
+  jobs.schedule(queue, "new year", cron.parse("31 4 1 1 *")?, zone, Greet("again"))?
+  io.print(planned(db)? == due + 60_000)
+  io.print(jobs.schedule(queue, "never", cron.parse("0 0 30 2 *")?, zone, Count))
+  jobs.stop_repeating(queue, "new year")?
+  io.print(jobs.length(queue)?)
+  Ok()
+end
+
+fn planned(db: Address[sqlite.Database]) Result[Int, String] do
+  found: Option[Int] = call First("select planned from _jobs where name = 'new year'") on db?
+  options.ok_or(found, "it is not there")
+end
+
+# A table from before there were schedules gets the column that it lacks, and keeps its jobs.
+fn upgraded() Result[Void, String] do
+  db = sqlite.open(":memory:")?
+  call Run("""
+    create table _jobs (
+      id integer primary key, queue text not null, job text not null, planned integer not null, starts integer not null,
+      tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, unique (queue, name)
+    )
+    """) on db?
+  call Run("insert into _jobs (queue, job, planned, starts) values ('tasks', '\"Count\"', 0, 0)") on db?
+  _: Queue[Task] = jobs.queue(db, "tasks")?
+  queue: Queue[Task] = jobs.queue(db, "tasks")?
+  jobs.schedule(queue, "daily", cron.parse("@daily")?, time.zone("UTC")?, Count)?
+  io.print(jobs.length(queue)?)
   Ok()
 end
 

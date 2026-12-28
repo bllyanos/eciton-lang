@@ -191,7 +191,20 @@ end
   has the same effect as once, for example with an ID that the other side recognizes.
 - **A job and its data are committed together**: `jobs.add(jobs.within(emails, tx), ...)` is a part of the
   transaction.
-- `jobs.repeat` schedules a recurring job, like a report every day.
+- `jobs.repeat` schedules a recurring job with an interval, like every ten minutes. `jobs.schedule` does it with a
+  [cron expression](timers.md) and a time zone:
+
+```amerta
+#| struct Report do
+#|   kind: String
+#| end
+#| db = sqlite.open(":memory:")?
+reports: Queue[Report] = jobs.queue(db, "reports")?
+jobs.schedule(reports, "weekly", cron.parse("0 8 * * mon")?, time.zone("Asia/Jakarta")?, Report(kind: "sales"))?
+```
+
+The next run is stored in the database. If the program is down on Monday at eight, the report runs once when it is up
+again.
 
 ### Jobs in a cluster
 
@@ -205,8 +218,9 @@ emails: Queue[Email] = jobs.queue(db, "emails")?
 
 - **Each job goes to one worker**, on whatever machine it runs. If that one is gone in the middle of a job,
   another worker takes it half a minute later.
-- **A recurring job of `jobs.repeat` exists once**, however many machines schedule it, and each time only one runs it.
-- The clock of the database counts, so those of the machines need not be synchronized.
+- **A recurring job exists once**, however many machines schedule it, and each time only one runs it.
+- The clock of the database counts, so those of the machines need not be synchronized. Only the times of `jobs.schedule`
+  are computed by the machine that ran the job last.
 - A worker polls for jobs four times a second, so one that is added starts within about 250 ms.
 
 ## Passwords and secrets

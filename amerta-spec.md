@@ -570,7 +570,7 @@ The connection between a node and another one, in a `Report`.
 ### cron
 
 Schedules like those of cron: every night at three, on the first of a month, every quarter of an hour on weekdays. For a
-fixed interval, `cast ... after` is enough, and `jobs.repeat` survives a restart.
+fixed interval, `cast ... after` is enough. What must not be missed while the program is not running belongs into `jobs.schedule`.
 
 ```amt
 pub struct Schedule do
@@ -594,7 +594,7 @@ Runs a function whenever a schedule is due, in the local time of a zone. It usua
 
 - Each run has its own actor. A crash is logged, and does not affect the next run.
 - If the last run is still going, the next one is skipped, with a warning in the log.
-- Times that pass while the program is not running are lost. `jobs.repeat` makes up for them.
+- Times that pass while the program is not running are lost. `jobs.schedule` makes up for them.
 
 ```amerta
 supervisor App do
@@ -937,7 +937,8 @@ end
 
 A request to another server. `http.get` is enough to fetch a page, and this is for
 everything else. `timeout` is in milliseconds, for the whole exchange. With `follow`,
-redirects are followed, up to 10 times. `make` and `size` are set by
+redirects are followed, up to 10 times. If one leads to another server, headers that can hold a secret, like
+`authorization` and `cookie`, are not sent there. `make` and `size` are set by
 `http.with_pieces`.
 
 ```amt
@@ -1029,12 +1030,23 @@ that it has begun, and closes WebSockets.
 - `Close`: Stops accepting connections. Open ones continue.
 
 ```amt
+pub actor HttpServerAt(address: String, port: Int, route: fn(Request) Response)
+  on Port Int
+  on Close
+```
+
+Listens at one address of this machine only: `127.0.0.1` for a program behind a proxy on the same machine, or for
+pages that nobody else should see, or the address of one network. Everything else is as for `HttpServer`.
+- `Port`: Returns the port on which it listens.
+- `Close`: Stops accepting connections. Open ones continue.
+
+```amt
 pub actor HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate)
   on Port Int
   on Close
 ```
 
-The same over TLS 1.2 and 1.3. If a file of the certificate is missing or invalid, it crashes with the
+Like `HttpServer`, over TLS 1.2 and 1.3. If a file of the certificate is missing or invalid, it crashes with the
 reason. If that happens later, the old certificate stays in use until the new files are valid, and a warning in the
 log says what is wrong with them. The TLS handshake has a timeout of 10 seconds.
 - `Port`: Returns the port on which it listens.
@@ -1150,7 +1162,7 @@ Standard input and output.
 
 | Function | What it does |
 | --- | --- |
-| `fn print[A](values: A)` | Writes its arguments on one line, with spaces between them. |
+| `fn print[A](values: A)` | Writes its arguments on one line, with spaces between them. It takes any number of values, of any types, which only this function can. A function of your own takes a list or a tuple. |
 | `fn write(text: String)` | Writes a string without a line break, for example for a prompt. |
 | `fn read_line() Option[String]` | Reads the next line from standard input. Returns `None` at the end of the input. |
 | `fn read_all() String` | Reads standard input until its end: `amerta run count.amt < words.txt`. |
@@ -1246,7 +1258,8 @@ no more jobs and finishes the running ones.
 | `fn add_in[A](queue: Queue[A], job: A, milliseconds: Int) Result[Void, String]` | Adds a job to run after a delay in milliseconds. |
 | `fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String]` | Adds a job to run at a point in time, as returned by `time.now()` and `time.moment`. |
 | `fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void, String]` | Schedules a recurring job, with an interval in milliseconds. `name` identifies it, so it exists only once however often the program starts, and on however many machines. Runs that were missed in the meantime are made up for by a single one. |
-| `fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String]` | Removes a recurring job that `repeat` added. |
+| `fn schedule[A](queue: Queue[A], name: String, schedule: Schedule, zone: Zone, job: A) Result[Void, String]` | Schedules a recurring job at the times of a cron expression, in the local time of a zone. `name` identifies it, as for `repeat`. The times are stored in the database, so the next run is not forgotten when the program ends: one that was missed in the meantime runs at the next start, and several are made up for by a single one. |
+| `fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String]` | Removes a recurring job that `repeat` or `schedule` added. |
 | `fn length[A](queue: Queue[A]) Result[Int, String]` | Returns the number of jobs that are waiting or running. |
 | `fn failed[A](queue: Queue[A]) Result[List[Failed[A]], String]` | Returns the failed jobs, the latest first, and at most 1,000. |
 | `fn retry[A](queue: Queue[A], id: Int) Result[Void, String]` | Retries a failed job, with all its attempts again. |

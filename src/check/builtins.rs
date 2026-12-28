@@ -1,6 +1,6 @@
 //! The library: the modules every program has, and the few names that need no module.
 
-use super::body::widen;
+use crate::syntax::Number;
 use super::call::Arg;
 use super::*;
 
@@ -27,7 +27,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("files", _) => syntax::keep(format!("files_{name}")),
         ("http", "as_json") => "json_write",
         ("http" | "tcp", "limit_connections") => "limit_connections",
-        ("http", "bind" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave" | "look_again" | "let_go") => syntax::keep(format!("tcp_{name}")),
+        ("http", "bind" | "bind_at" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave" | "look_again" | "let_go") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),
         ("io", "write" | "read_line" | "read_all") => syntax::keep(format!("io_{name}")),
         ("log", _) if takes == 1 => syntax::keep(format!("log_{name}_plain")),
@@ -227,6 +227,14 @@ fn nearest(wanted: &str, all: impl Iterator<Item = Str>) -> Option<Str> {
     all.filter(|n| *n != wanted && syntax::is_upper(n) == is_type).map(|n| (far(n), n)).filter(|(d, _)| *d <= 1 + most).min().map(|(_, n)| n)
 }
 
+/// Whether a string has a place for a value like those of `printf`: `%d`, `%5.2f`.
+fn has_verb(text: &str) -> bool {
+    text.split('%').skip(1).any(|rest| {
+        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit() || "-+.#".contains(c));
+        rest.starts_with(['d', 's', 'v', 'f', 'x', 'q', 'i', 'u', 't']) && !rest[1..].starts_with(char::is_alphanumeric)
+    })
+}
+
 /// How many letters are different, missing or too many. Two that changed places count as one.
 fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
@@ -390,8 +398,14 @@ impl Checker<'_> {
         }
         if let (Some(part), [Arg::Node(n)]) = (part, &args[..]) {
             let mut e = self.value(n, Some(part));
-            widen(&mut e, part);
+            self.widen(&mut e, part);
             args = vec![Arg::Done(e)];
+        }
+        // `U64(18446744073709551615)`: a number that stands there never has to be an Int.
+        if let (Some(size), [Arg::Node(syntax::Node { kind: Syntax::Number(n @ Number::Whole(_)), loc: at })]) = (Size::named(name), &args[..]) {
+            let ty = self.number(n, *at);
+            fits(basic(Head::Sized(size)), ty);
+            return Expr { loc, ty, kind: Kind::Number(n.clone()) };
         }
         let names: Vec<Str> = b.params.iter().map(|p| p.0).collect();
         let wants: Vec<Ty> = b.params.iter().map(|p| p.1.fill(&b.types, &types)).collect();
@@ -412,6 +426,10 @@ impl Checker<'_> {
         let made = |head, args| Ok(Expr { loc, ty: basic(head), kind: Kind::Builtin(name, args) });
         match (name, args.len()) {
             ("print", _) => {
+                // Like `printf` in many languages.
+                if let (Some(Arg::Node(syntax::Node { kind: Syntax::Text(s), loc })), true) = (args.first(), args.len() > 1) && has_verb(s) {
+                    self.warn(*loc, "`io.print` writes its values one after the other, and `%` stands for nothing. A string takes values with `#{...}`".into());
+                }
                 let args = args.into_iter().map(|a| self.arg(a, None)).collect();
                 made(Head::Unit, args)
             }

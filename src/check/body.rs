@@ -207,10 +207,60 @@ impl Checker<'_> {
         let t = e.ty;
         // `io.inspect` gives back what somebody else has already.
         if matches!(e.kind, Kind::Builtin("inspect", _)) { return e }
+        let is_lost = !self.project.shows && self.only_has_a_value(&e);
         self.later(move |c| if t.is(Head::Result) {
             c.report(n.loc, "this can fail, and nobody looks at the result. Handle it, or write `_ = ...` to ignore it");
+        } else if is_lost && !t.is_silent() && !t.is(Head::Unit) {
+            c.report(n.loc, "nobody uses this value. Give it a name, or write `_ = ...` to ignore it");
         });
         e
+    }
+
+    /// Whether something is only there for its value: it changes nothing, and says nothing to anybody. Functions of the
+    /// project can do anything, so they do not count.
+    fn only_has_a_value(&self, e: &Expr) -> bool {
+        match &e.kind {
+            Kind::Number(_) | Kind::Text(_) | Kind::Bytes(_) | Kind::Bool(_) | Kind::Var(_) | Kind::Global(_) | Kind::State(_) | Kind::Param(_) | Kind::Own | Kind::Func(..) | Kind::Make(..)
+            | Kind::Field(..) | Kind::With(..) | Kind::List(..) | Kind::Map(_) | Kind::Tuple(_) | Kind::Packed(..) | Kind::Template(_) | Kind::Html(_) | Kind::Unary(..) | Kind::Lambda(..) => true,
+            // `a and f()` can be a short `if`.
+            Kind::Binary(op, _, right) => !matches!(*op, "&&" | "||") || self.only_has_a_value(right),
+            Kind::Widen(e) => self.only_has_a_value(e),
+            // `None` alone does nothing where a branch has to say something.
+            Kind::Builtin(name, args) => matches!(*name, "Some" | "Ok" | "Err" | "index" | "Decimal") || self.only_computes(|f| f.in_rust == Some(*name)) && args.iter().all(|a| self.does_nothing(a)),
+            Kind::Call(f, _, args) => self.only_computes(|own| *own == *f) && args.iter().all(|a| self.does_nothing(a)),
+            _ => false,
+        }
+    }
+
+    /// Whether an argument brings no effect along, like a function that prints.
+    fn does_nothing(&self, e: &Expr) -> bool {
+        match &e.kind {
+            Kind::Func(f, _) => self.only_computes(|own| *own == *f),
+            Kind::Lambda(_, _, body) => body.body.iter().all(|e| self.does_nothing(e)),
+            Kind::Var(_) | Kind::Param(_) | Kind::State(_) | Kind::Global(_) if e.ty.is(Head::Function) => false,
+            _ => self.only_has_a_value(e),
+        }
+    }
+
+    fn only_computes(&self, is_it: impl Fn(&Ref<Func>) -> bool) -> bool {
+        ONLY_VALUES.iter().filter_map(|m| self.library(m)).any(|m| m.all_funcs.borrow().iter().any(|f| !matches!(f.name, "unwrap" | "unwrap_err" | "each" | "for_each") && is_it(f)))
+    }
+
+    /// Makes an Int a Float or a Decimal if that is wanted, and leaves everything else alone.
+    pub fn widen(&mut self, e: &mut Expr, want: Ty) {
+        if want.now().is_wide() && e.ty.is(Head::Int) { self.look_at_division(e, want) }
+        widen(e, want)
+    }
+
+    /// The division comes before the conversion, and by then the fraction is gone.
+    fn look_at_division(&mut self, e: &Expr, want: Ty) {
+        let Kind::Binary("/", left, _) = &e.kind else { return };
+        let way = match (&left.kind, want.is(Head::Decimal)) {
+            (Kind::Number(Number::Whole(n)), false) => format!("`{n}.0 / ...`"),
+            (_, false) => "`math.to_float(...) / ...`".into(),
+            (_, true) => "`Decimal(...) / ...`".into(),
+        };
+        self.warn(e.loc, format!("this divides two integers, so the fraction is gone before it becomes a {want}. Write {way} to keep it"));
     }
 
     /// An expression that somebody uses.
@@ -225,7 +275,10 @@ impl Checker<'_> {
     /// Makes a value fit a type. An Int turns into a Float or Decimal by itself.
     pub fn fit(&mut self, e: Expr, want: Ty, what: &str) -> Expr {
         if e.ty.is_silent() || want.is(Head::Invalid) { return e }
-        if want.is_wide() && e.ty.is(Head::Int) { return widened(e, want) }
+        if want.is_wide() && e.ty.is(Head::Int) {
+            self.look_at_division(&e, want);
+            return widened(e, want);
+        }
         let (w, g) = (want.to_string(), e.ty.to_string());
         if fits(want, e.ty) { return e }
         let hint = match (want.head(), e.ty.head()) {
@@ -269,7 +322,7 @@ impl Checker<'_> {
         for e in values {
             if e.ty.is(Head::Never) { continue }
             if want.is_wide() && e.ty.is(Head::Int) {
-                widen(e, want);
+                self.widen(e, want);
             } else if !fits(want, e.ty) {
                 problem(self, want, e.ty);
                 return invalid();
@@ -430,7 +483,7 @@ impl Checker<'_> {
                 }
                 Head::Sized(size) if !fits(size.limits()) => {
                     let (low, high) = size.limits();
-                    let article = if size.bits == 8 { "a" } else { "an" };
+                    let article = if size.limits().0 < 0 { "an" } else { "a" };
                     c.report(loc, format!("{digits} does not fit in {article} {size}, which goes from {low} to {high}"));
                 }
                 _ => {}
@@ -453,12 +506,15 @@ impl Checker<'_> {
     }
 }
 
-pub fn widened(e: Expr, want: Ty) -> Expr {
+/// The modules of the library with functions that only compute something.
+const ONLY_VALUES: &[&str] = &["bytes", "csv", "html", "json", "lists", "maps", "math", "options", "paths", "queues", "results", "sets", "strings", "urls", "yaml"];
+
+fn widened(e: Expr, want: Ty) -> Expr {
     Expr { loc: e.loc, ty: want.now(), kind: Kind::Widen(Box::new(e)) }
 }
 
 /// Makes an Int a Float or a Decimal if that is wanted, and leaves everything else alone.
-pub fn widen(e: &mut Expr, want: Ty) {
+fn widen(e: &mut Expr, want: Ty) {
     if want.is_wide() && e.ty.is(Head::Int) {
         let inner = std::mem::replace(e, Expr { loc: e.loc, ty: want, kind: Kind::Nothing });
         *e = widened(inner, want);

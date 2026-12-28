@@ -126,6 +126,9 @@ type Outcome[A, E] = Good(value: A) | Bad(why: E)   # what Result looks like
 - `Ok()` has no value, and is a `Result[Void, E]`.
 - `?` unwraps the value, or [returns early](expressions.md#the-operator).
 - An unused `Result` does not compile. `_ = save()` discards it explicitly.
+- Neither does a value that nobody uses, like `lists.append(items, 1)` or `n == 1` alone on a line. Values never
+  change, so such a line has no effect. Calls of your own functions and of actors can stand alone, as they may do
+  something.
 
 ## Name resolution
 

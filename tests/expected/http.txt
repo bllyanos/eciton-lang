@@ -106,6 +106,7 @@ content-length: 42
 connection: close
 
 the length of the body is said in two ways
+b"home" true
 --- errors
 [HttpRequest crashed: asked to. Stopped] http.amt:43
 [HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.amt:44

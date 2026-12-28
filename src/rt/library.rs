@@ -1474,7 +1474,7 @@ library! {
     "tcp_say_end" (fd, _, _, _, _) { actors::say_end(fd as i32); 0 }
     "tcp_with_receipt" (_, _, _, _, _) { actors::with_receipt(); 0 }
     "tcp_tell_end" (owner, _, _, _, _) { actors::tell_end(owner); 0 }
-    "tcp_watch" (owner, _, _, _, _) { actors::watch_owner(owner); 0 }
+    "tcp_watch" (owner, _, _, _, _) { actors::watch(owner, false); 0 }
     "tcp_leave" (owner, _, _, _, _) { actors::leave(owner, "normal".into()) }
 
     "files_read" (path, _, _, r, _) { result(actors::read_file(text::str(path)).map(|s| text::make(&s)), r) }

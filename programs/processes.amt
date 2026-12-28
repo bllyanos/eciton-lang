@@ -161,7 +161,7 @@ actor Notes do
   on End(code: Int) do
     match waiting do
       Some(who) -> actors.reply(who, code)
-      None -> false
+      None -> None
     end
     next with (code: Some(code))
   end

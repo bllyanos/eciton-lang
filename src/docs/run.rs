@@ -41,6 +41,7 @@ pub fn piece() -> i32 {
         main: data["main"].as_str().map(str::to_string),
         tests: data["tests"].as_array().into_iter().flatten().map(text).collect(),
         open: data["open"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), text(v))).collect(),
+        shows: true,
         assets: data["is_nowhere"].as_bool().unwrap_or(false).then(super::snippets::samples),
         ..Project::default()
     };

@@ -3,4 +3,11 @@ Err("changed my mind") 1
 ["hello ada", "hello now", "hello later"]
 1
 true true []
+true
+["hello new year"] true
+true
+true
+Err("the schedule of `never` is never due")
+0
+2
 --- errors

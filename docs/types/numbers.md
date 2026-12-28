@@ -16,7 +16,16 @@ There are three kinds of numbers: [`Int`](#int) for integers, [`Float`](#float) 
 -7 % 2              # => -1
 ```
 
-`/` on integers truncates towards zero, and `%` is the remainder, with the sign of the dividend. That is as in C, Go and Rust. Python rounds down instead.
+`/` on two integers is an integer division: the result is an `Int`, truncated towards zero. For the fraction, one of the two has to be a `Float`:
+
+```amerta
+total = 7
+total / 2                       # => 3
+7.0 / 2                         # => 3.5
+math.to_float(total) / 2        # => 3.5
+```
+
+The type on the left does not change how it is divided. `half: Float = 1 / 2` divides first, and converts the 0 afterwards, so the compiler warns about it. `%` is the remainder, with the sign of the dividend. That is as in C, Go and Rust. Python rounds down instead.
 
 For a value that goes around, like an hour or an index, `math.mod` has the sign of the divisor: `math.mod(-1, 24)` is 23.
 

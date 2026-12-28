@@ -228,7 +228,7 @@ fn begin(number: Int, command: Command, start: fn(Address[Process]) Address[Rece
   end
   match command.timeout do
     Some(limit) -> cast Kill on process after limit
-    None -> process
+    None -> None
   end
   cast Ready() on process
   owner
@@ -266,7 +266,7 @@ actor Collector(command: Command, owner: Address) do
     watch(owner)
     match command.timeout do
       Some(limit) -> cast End(Err("#{command.program} took longer than #{limit} ms")) on self after limit
-      None -> self
+      None -> None
     end
   end
 

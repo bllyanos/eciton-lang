@@ -409,8 +409,15 @@ fn forms(t: Ty) -> Option<Vec<Form>> {
     })
 }
 
+/// Whether one of the rows takes everything. To see that at once saves most of the work, which
+/// can double with every value otherwise.
+fn takes_all(rows: &[Row]) -> bool {
+    rows.iter().any(|r| r.iter().all(|p| outside(p).is_none()))
+}
+
 /// Examples of values that no row matches.
 fn uncovered(rows: &[Row], types: &[Ty], limit: usize) -> Vec<Row> {
+    if takes_all(rows) { return vec![] }
     let Some((first, more)) = types.split_first() else {
         return if rows.is_empty() { vec![vec![]] } else { vec![] };
     };
@@ -433,7 +440,9 @@ fn uncovered(rows: &[Row], types: &[Ty], limit: usize) -> Vec<Row> {
 
 /// Whether anything is left for a row after all the rows above it.
 fn is_reachable(rows: &[Row], row: &[Pattern], types: &[Ty]) -> bool {
-    let Some((first, more)) = types.split_first() else { return rows.is_empty() };
+    if rows.is_empty() { return true }
+    if takes_all(rows) { return false }
+    let Some((first, more)) = types.split_first() else { return false };
     let into = |key: &str, types: &[Ty]| {
         is_reachable(&narrow(rows, key, types.len(), Some(&row[0])), &narrowed(row, key, types.len(), None).unwrap(), &[types, more].concat())
     };

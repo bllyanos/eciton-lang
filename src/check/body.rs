@@ -426,7 +426,7 @@ impl Checker<'_> {
             let fits = |(low, high): (i128, i128)| n.whole().is_some_and(|n| n >= low && n <= high);
             match t.head() {
                 Head::Int if !fits((i64::MIN as i128, i64::MAX as i128)) => {
-                    c.report(loc, format!("{digits} does not fit in an Int, which has 64 bits"));
+                    c.report(loc, format!("{digits} does not fit in an Int, which has 64 bits{}", if fits((0, u64::MAX as i128)) { format!(". It fits in a U64: `n: U64 = {digits}`") } else { String::new() }));
                 }
                 Head::Sized(size) if !fits(size.limits()) => {
                     let (low, high) = size.limits();

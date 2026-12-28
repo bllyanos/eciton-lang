@@ -616,6 +616,17 @@ fn asks_for_imports() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// The work for this doubled with every parameter once.
+#[test]
+fn covers_many_values_at_once() {
+    let row = |i: usize| (0..24).map(|n| if n == i % 24 || n == (i * 11 + 5) % 24 { "true" } else if n == (i * 7 + 3) % 24 { "false" } else { "_" }).collect::<Vec<_>>().join(", ");
+    let params = (0..24).map(|n| format!("_{n}: Bool")).collect::<Vec<_>>().join(", ");
+    let all = (0..24).map(|i| format!("fn f({}), do: {i}\n", row(i))).collect::<String>();
+    let main = format!("fn main(), do: io.print(f({}))\n", ["true"; 24].join(", "));
+    let last = format!("fn f({}), do: 24\n", ["_"; 24].join(", "));
+    assert_eq!(mistakes_in("covers", &format!("fn f({params}) Int\n{all}{last}{main}")), []);
+}
+
 #[test]
 fn hides_names_in_blocks() {
     let server = |body: &str| format!("actor Counter() do\n state count: Int = 0\n on Get() Int do\n {body}\n count\n end\nend\nfn main() do\n io.print(spawn Counter() !? Get())\nend\n");

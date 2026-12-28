@@ -9,6 +9,7 @@ import regex
 import results
 import strings
 import system
+import time
 import yaml
 
 struct Row do
@@ -17,6 +18,10 @@ struct Row do
 end
 
 fn said[A](got: Result[A, String]) Response, do: http.text(if results.is_ok(got) do "read" else "refused" end)
+
+actor Echo(socket: Address[WebSocket]) do
+  on Received(text: String), do: cast Send("#{strings.length(text)}") on socket
+end
 
 fn text_of(request: Request) String, do: http.body_text(request) |> results.unwrap_or("")
 
@@ -44,6 +49,14 @@ fn route(Request(path: ["open"], ..)) do
   http.text("ok")
 end
 
+fn route(Request(path: ["socket"], ..)), do: http.websocket(socket -> spawn Echo(socket))
+fn route(Request(path: ["stream"], ..)) do
+  http.stream("text/plain", out -> do
+    cast Send(b"begun") on out
+    time.sleep(60_000)
+  end)
+end
+
 fn route(Request(path: ["body"], ..) as request), do: said(http.body(request))
 fn route(_), do: http.text("ok")
 
@@ -60,6 +73,10 @@ fn main() do
   end
   if system.env("CLUSTER") != None do
     cluster.join(cluster.Settings(find: cluster.fixed([]), secret: "a secret of enough length", port: 18872))
+  end
+  if system.env("SECRETS") != None do
+    folder = system.env("SECRETS") |> options_or("")
+    spawn http.HttpsServer(18872, route, http.Certificate(chain: folder + "/server.pem", key: folder + "/server.key"))
   end
   http.serve(18871, route)
 end

@@ -4,12 +4,14 @@
 use crate::rt::{bytes, system};
 
 pub const MOST: usize = 10_000_000;
+/// The memory of a longer frame goes back as soon as somebody read it, as the connection may be silent from there on.
+const LONG: usize = 64 << 10;
 
 /// What came from the other side.
 #[derive(Debug, PartialEq)]
 pub enum News {
     Text(String),
-    /// It wants to hear this.
+    /// It wants to hear this, which is ready to go out.
     Reply(Vec<u8>),
     /// It is done, and hears this as a last word.
     Goodbye(Vec<u8>),
@@ -22,6 +24,8 @@ pub struct Reader {
     at: usize, // what is before has been read
     message: Vec<u8>, // the parts of a text that are here
     is_open: bool, // more parts have to come
+    pongs: Vec<u8>, // to all the pings that came together, as one write for each would keep a thread busy
+    next: Option<News>, // it comes after them
     most: usize,
     /// This side is the client, which is the only one that masks.
     pub is_client: bool,
@@ -67,7 +71,7 @@ pub fn close(code: u16, why: &str) -> Vec<u8> {
 impl Reader {
     /// Something may have come right behind the request that began it.
     pub fn new(came: Vec<u8>, most: usize, is_client: bool) -> Self {
-        Reader { came, at: 0, message: vec![], is_open: false, most, is_client, is_over: false }
+        Reader { came, at: 0, message: vec![], is_open: false, pongs: vec![], next: None, most, is_client, is_over: false }
     }
 
     pub fn add(&mut self, data: &[u8]) {
@@ -78,6 +82,7 @@ impl Reader {
 
     /// The next thing that is there completely.
     pub fn next(&mut self) -> Option<News> {
+        if self.next.is_some() { return self.next.take() }
         if self.is_over { return None }
         let found = self.step().unwrap_or_else(|(code, why)| Some(News::Mistake(close(code, why))));
         if matches!(found, Some(News::Goodbye(_) | News::Mistake(_))) {
@@ -85,7 +90,18 @@ impl Reader {
             self.came = vec![];
             self.message = vec![];
         }
-        found
+        if self.pongs.is_empty() { return found }
+        self.next = found;
+        Some(News::Reply(std::mem::take(&mut self.pongs)))
+    }
+
+    /// How many bytes wait here until a message is complete.
+    pub fn held(&self) -> usize { self.came.len() - self.at + self.message.len() }
+
+    /// Forgets what is not complete. This is the last word.
+    pub fn give_up(&mut self) -> Vec<u8> {
+        (self.came, self.at, self.message, self.is_over) = (vec![], 0, vec![], true);
+        close(1013, "there is no room for this message now")
     }
 
     fn step(&mut self) -> Result<Option<News>, (u16, &'static str)> {
@@ -125,8 +141,12 @@ impl Reader {
             to.extend(&all[body..end]);
             if is_masked { for (i, b) in to[start..].iter_mut().enumerate() { *b ^= all[head + i % 4] } }
             self.at += end;
+            if end > LONG { self.came = self.came.split_off(std::mem::take(&mut self.at)) }
             match code {
-                PING => return Ok(Some(News::Reply(frame(PONG, &rest)))),
+                PING => {
+                    let pong = frame(PONG, &rest);
+                    self.pongs.extend(if self.is_client { masked(&pong) } else { pong });
+                }
                 PONG => {}
                 CLOSE => {
                     if rest.is_empty() { return Ok(Some(News::Goodbye(frame(CLOSE, b"")))) }
@@ -259,6 +279,33 @@ mod tests {
             assert!(server.next() == Some(News::Text(said)) && server.next().is_none());
         }
         assert!(matches!(Reader::new(masked(&text("a")), MOST, true).next(), Some(News::Mistake(_))));
+    }
+
+    #[test]
+    fn answers_many_pings_at_once() {
+        let mut all: Vec<u8> = (0..1000u32).flat_map(|i| sent(0x89, &i.to_le_bytes())).collect();
+        all.extend(sent(0x81, b"hi"));
+        all.extend(sent(0x88, b""));
+        let pongs: Vec<u8> = (0..1000u32).flat_map(|i| frame(PONG, &i.to_le_bytes())).collect();
+        assert_eq!(read(&all, all.len()), [News::Reply(pongs), News::Text("hi".into()), News::Goodbye(frame(CLOSE, b""))]);
+        // A client masks each of them.
+        let mut client = Reader::new([ping(), ping()].concat(), MOST, true);
+        let Some(News::Reply(pongs)) = client.next() else { panic!("no reply") };
+        assert_eq!(read(&pongs, 1), []);
+        assert_eq!((pongs.len(), client.next()), (12, None));
+    }
+
+    #[test]
+    fn gives_memory_back() {
+        let mut r = Reader::new(vec![], MOST, false);
+        for _ in 0..3 {
+            let long = [sent(0x81, &vec![b'x'; 3_000_000]), sent(0x81, b"hi")].concat();
+            for piece in long[..long.len() - 1].chunks(50_000) { r.add(piece) }
+            assert!(matches!(r.next(), Some(News::Text(_))) && r.next().is_none());
+            assert!(r.came.capacity() < 2 * LONG && r.message.capacity() == 0);
+            r.add(&long[long.len() - 1..]);
+            assert_eq!(r.next(), Some(News::Text("hi".into())));
+        }
     }
 
     #[test]

@@ -12,8 +12,9 @@ pub fn env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
 }
 
-/// How much memory the program may have: what its container allows, or all that there is.
+/// How much memory the program may have: what the environment says, what its container allows, or all that there is.
 pub fn memory() -> usize {
+    if let Some(n) = env("AMERTA_MEMORY").and_then(|n| n.parse().ok()).filter(|n| *n > 0) { return n }
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
     let all = read("/proc/meminfo").lines().find_map(|l| l.strip_prefix("MemTotal:")?.trim().strip_suffix(" kB")?.parse::<usize>().ok()).map_or(usize::MAX, |kb| kb * 1024);
     // A group can allow less than the one around it, or more, which means nothing.

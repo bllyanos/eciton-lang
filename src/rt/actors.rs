@@ -421,6 +421,7 @@ struct Connection {
     tls: Option<Box<Secret>>, // what goes over it is secret
     papers: Option<Box<tls::Papers>>, // connections that come in at this port are, and this is their certificate
     early: Vec<u8>, // it came while nobody asked for it, see `pull`
+    held: usize, // so many bytes are counted in `HELD` for it
 }
 
 /// What makes a connection secret.
@@ -567,6 +568,7 @@ impl Lines {
     /// Before it is closed, as somebody else may get the number then.
     fn remove(&self, fd: RawFd) {
         guests::leave(fd);
+        if let Some(c) = self.get(fd) { HELD.fetch_sub(std::mem::take(unsafe { &mut (*c).held }), Ordering::Relaxed); }
         if self.all.get(fd as usize).is_some_and(bury) { CONNECTIONS.fetch_sub(1, Ordering::SeqCst); }
     }
 }
@@ -853,6 +855,8 @@ static HAS_OUT: AtomicBool = AtomicBool::new(false);
 static ENDS: AtomicBool = AtomicBool::new(false);
 static IS_OVER: AtomicBool = AtomicBool::new(false);
 static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+/// How many bytes wait at connections: of requests and messages that are not complete, and of answers over HTTP/2.
+static HELD: AtomicUsize = AtomicUsize::new(0);
 /// Threads that look around for something to do, those that sleep, and whether one waits for
 /// news and for timers, was told to stop that, and when it stops by itself.
 static NAPPING: AtomicUsize = AtomicUsize::new(0);
@@ -1263,10 +1267,6 @@ pub fn turn() {
     if is_alone() || is_wanted() { pause(Pause::Turn) }
 }
 
-fn shown_size(bytes: usize) -> String {
-    if bytes < 10_000_000 { format!("{} KB", bytes / 1000) } else { format!("{} MB", bytes / 1_000_000) }
-}
-
 /// Sorts, and lets others run meanwhile.
 pub fn sorted<T: Copy + Send + 'static>(mut all: Vec<T>, order: impl Fn(&T, &T) -> std::cmp::Ordering) -> Vec<T> {
     if all.len() <= sort::PART || my_part().is_null() {
@@ -1275,6 +1275,10 @@ pub fn sorted<T: Copy + Send + 'static>(mut all: Vec<T>, order: impl Fn(&T, &T) 
     }
     hold(Sorting::new(all)).run(order, turn);
     let_loose::<Sorting<T>>().done()
+}
+
+fn shown_size(bytes: usize) -> String {
+    if bytes < 10_000_000 { format!("{} KB", bytes / 1000) } else { format!("{} MB", bytes / 1_000_000) }
 }
 
 fn moment(ms: i64) -> Option<Instant> {
@@ -2459,7 +2463,7 @@ pub fn own_connection(fd: RawFd) {
     mine.connections.push(fd);
     let serial = COUNT.fetch_add(1, Ordering::Relaxed);
     // Often something is there already, so the first one just tries.
-    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, sends: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, many: None, unsent: vec![], moves: false, tls: None, papers: None, early: vec![] };
+    let c = Connection { grip: AtomicBool::new(false), actor: mine.id, serial, is_watched: false, reads: false, writes: false, sends: false, pulls: false, came: true, ended: false, room: false, server: 0, was_told: false, http: None, socket: None, many: None, unsent: vec![], moves: false, tls: None, papers: None, early: vec![], held: 0 };
     let c = Box::into_raw(Box::new(c));
     let at = fd as usize;
     if at >= seen().connections.room.load(Ordering::Relaxed) {
@@ -2719,6 +2723,7 @@ pub fn read(fd: RawFd, owner: i64) -> Option<Vec<u8>> {
             Ok(net::Read::End) => leave(owner, "normal".into()),
             Err(e) => leave(owner, why(e)),
         }
+        turn();
     }
 }
 
@@ -2767,6 +2772,19 @@ pub fn begin_http(fd: RawFd) {
         let mut c = grip_line(fd);
         (c.http, c.server) = (Some(reader), server);
     });
+}
+
+/// So many bytes wait at a connection now. False if there is no room for them: all connections together may hold a
+/// quarter of the memory, and if they hold more, whoever has more than an equal part of that has to go. Each of
+/// them has a limit too, but very many could still fill everything with things that never become complete.
+fn may_hold(fd: RawFd, now: usize) -> bool {
+    static MOST: LazyLock<usize> = LazyLock::new(|| system::memory() / 4);
+    // Only its own actor uses this, as with what it holds.
+    let held = unsafe { &mut (*shared(|| line(fd))).held };
+    if now == *held && now == 0 { return true }
+    let all = HELD.fetch_add(now, Ordering::Relaxed) + now - *held;
+    HELD.fetch_sub(std::mem::replace(held, now), Ordering::Relaxed);
+    all <= *MOST || now <= *MOST / CONNECTIONS.load(Ordering::Relaxed).max(1)
 }
 
 /// Works with what is known about the requests of a connection. Only its own actor does,
@@ -2835,6 +2853,7 @@ pub fn hang_up() -> ! {
 
 /// The next request. None if it is not there yet, and at the end the actor ends too.
 pub fn read_request(fd: RawFd) -> Option<http::Request> {
+    let mut has_more = false;
     loop {
         let next = with_http(fd, |r| {
             let next = r.next();
@@ -2851,7 +2870,11 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
         }
         if with_http(fd, |r| r.take_greeting()) && write_all(fd, b"HTTP/1.1 100 Continue\r\n\r\n").is_err() { hang_up() }
         match read_piece(fd).map_err(|e| e.kind()) {
-            Ok(net::Read::Later) => return None,
+            Ok(net::Read::Later) => {
+                if may_hold(fd, with_http(fd, |r| r.held())) { return None }
+                with_http(fd, |r| r.refuse());
+                if !write_response(fd, 503, &[("retry-after", "10")], b"there is no room for this request now") { hang_up() }
+            }
             // Something about the secrets, or a part of what cannot be read yet.
             Ok(net::Read::Some(data)) if data.is_empty() => {}
             Ok(net::Read::Some(data)) => {
@@ -2869,6 +2892,8 @@ pub fn read_request(fd: RawFd) -> Option<http::Request> {
             }
             Ok(net::Read::End) | Err(_) => hang_up(),
         }
+        // Others have a turn too, however fast something comes that brings no request any further.
+        if std::mem::replace(&mut has_more, true) { turn() }
     }
 }
 
@@ -2993,6 +3018,7 @@ pub fn listen_for_end(fd: RawFd, maker: i64) -> bool {
             Ok(net::Read::Some(data)) => with_http(fd, |r| r.add(&data)),
             Ok(net::Read::End) | Err(()) => abandon(maker),
         }
+        turn();
     }
     false
 }
@@ -3190,6 +3216,10 @@ fn sealed(fd: RawFd, data: Vec<u8>) -> Vec<u8> {
 /// The last thing after every message: what nobody wants any more ends, and so does this actor, once the
 /// other side is gone and nobody works for it.
 pub fn rest_of_many(fd: RawFd) {
+    if !may_hold(fd, with_many(fd, |s| s.held())) {
+        with_many(fd, |s| s.give_up());
+        flush_many(fd);
+    }
     for id in with_many(fd, |s| std::mem::take(&mut s.unwanted)) { cut_it(id) }
     if with_many(fd, |s| s.is_gone && !s.is_busy()) { hang_up() }
 }
@@ -3255,11 +3285,12 @@ fn with_socket<T>(fd: RawFd, f: impl FnOnce(&mut websocket::Reader) -> T) -> T {
 pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
     use websocket::News::*;
     let send = |data| if let Err(e) = write_frame(fd, data) { leave(owner, why(e)) };
+    let mut has_more = false;
     loop {
         match with_socket(fd, |r| r.next()) {
             Some(Text(text)) => return Some(text),
             Some(Reply(data)) => {
-                send(data);
+                if let Err(e) = holding(data, |data| write_all(fd, data)) { leave(owner, why(e)) }
                 continue;
             }
             Some(Goodbye(data)) => {
@@ -3274,11 +3305,17 @@ pub fn read_socket(fd: RawFd, owner: i64) -> Option<String> {
             None => {}
         }
         match read_piece(fd) {
-            Ok(net::Read::Later) => return None,
+            Ok(net::Read::Later) => {
+                if may_hold(fd, with_socket(fd, |r| r.held())) { return None }
+                send(with_socket(fd, |r| r.give_up()));
+                say_end(fd);
+            }
             Ok(net::Read::Some(data)) => with_socket(fd, |r| r.add(&data)),
             Ok(net::Read::End) => leave(owner, "normal".into()),
             Err(e) => leave(owner, why(e)),
         }
+        // Something small can come in any number, and others have a turn too.
+        if std::mem::replace(&mut has_more, true) { turn() }
     }
 }
 
@@ -3597,7 +3634,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     guests::forget();
     DUE.store(u64::MAX, Ordering::SeqCst);
     open(&SLEEPERS).clear();
-    for n in [&NAPPING, &ASLEEP, &CONNECTIONS] { n.store(0, Ordering::SeqCst) }
+    for n in [&NAPPING, &ASLEEP, &CONNECTIONS, &HELD] { n.store(0, Ordering::SeqCst) }
     for b in [&ENDS, &IS_OVER, &WATCHED, &RUNG] { b.store(false, Ordering::SeqCst) }
     let w = world();
     let id = w.insert("main", None, Job::Main(main), Parcel { words: [].into(), _heap: None }, None, Restart::Never);

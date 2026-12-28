@@ -21,6 +21,7 @@
 
 use crate::profile::{self, Link, Top};
 use crate::rt::heap::*;
+use crate::rt::sort::{self, Sorting};
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
@@ -1264,6 +1265,16 @@ pub fn turn() {
 
 fn shown_size(bytes: usize) -> String {
     if bytes < 10_000_000 { format!("{} KB", bytes / 1000) } else { format!("{} MB", bytes / 1_000_000) }
+}
+
+/// Sorts, and lets others run meanwhile.
+pub fn sorted<T: Copy + Send + 'static>(mut all: Vec<T>, order: impl Fn(&T, &T) -> std::cmp::Ordering) -> Vec<T> {
+    if all.len() <= sort::PART || my_part().is_null() {
+        all.sort_by(order);
+        return all;
+    }
+    hold(Sorting::new(all)).run(order, turn);
+    let_loose::<Sorting<T>>().done()
 }
 
 fn moment(ms: i64) -> Option<Instant> {

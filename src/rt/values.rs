@@ -313,6 +313,19 @@ pub fn compare(a: i64, b: i64, t: usize) -> Option<Ordering> {
     }
 }
 
+/// The same for sorting, where everything needs a place: a NaN, which is neither less nor more, comes last.
+pub fn order(a: i64, b: i64, t: usize) -> Ordering {
+    match &ty(t).form {
+        Form::Float => {
+            let (a, b) = (f64::from_bits(a as u64), f64::from_bits(b as u64));
+            a.partial_cmp(&b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+        }
+        Form::New(_, inner, _) => order(a, b, *inner),
+        Form::Shapes { shapes, .. } => with_room(|| shapes[0].fields.iter().enumerate().map(|(i, (_, t))| order(word(a, i), word(b, i), *t)).find(|o| o.is_ne()).unwrap_or(Ordering::Equal)),
+        _ => compare(a, b, t).unwrap_or(Ordering::Equal),
+    }
+}
+
 /// The same everywhere, so nodes agree about it.
 pub fn mix(a: u64, b: u64) -> u64 { mix_with((0x9e37_79b9_7f4a_7c15, 0xe703_7ed1_a0b4_28db), a, b) }
 

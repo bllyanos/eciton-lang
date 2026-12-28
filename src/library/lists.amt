@@ -65,7 +65,8 @@ pub extern fn join[A](list: List[A], separator: String) String
 ## ```
 pub extern fn sum[A: Num](list: List[A]) A
 
-## Sorts `list` in ascending order. The sort is stable: equal items keep their order.
+## Sorts `list` in ascending order. The sort is stable: equal items keep their order. A `Float` that is not a
+## number, like the root of -1, comes last.
 ##
 ## ```amerta
 ## lists.sort([3, 1, 2])  # => [1, 2, 3]

@@ -59,6 +59,7 @@ programs! {
     assets "programs/assets" 0
     shapes "programs/shapes" 0
     lists "programs/lists.amt" 0
+    sorting "programs/sorting.amt" 0
     collections "programs/collections.amt" 0
     starting "programs/starting.amt" 0
     websocket_client "programs/websocket_client.amt" 0

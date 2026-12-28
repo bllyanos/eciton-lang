@@ -12,7 +12,7 @@ struct Ran {
 }
 
 fn amerta(args: &[&str]) -> Ran {
-    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").env("AMERTA_VERIFY", "1").output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
 }
@@ -44,6 +44,8 @@ programs! {
     values "programs/values.amt" 0
     data_types "programs/data_types.amt" 0
     tuples "programs/tuples.amt" 0
+    taken_apart "programs/taken_apart.amt" 0
+    many_branches "programs/many_branches.amt" 0
     crypto "programs/crypto.amt" 0
     data_bytes "programs/data_bytes.amt" 0
     asking "programs/asking.amt" 0
@@ -55,6 +57,7 @@ programs! {
     control_flow "programs/control_flow.amt" 0
     user_service "programs/user_service.amt" 0
     crashes "programs/crashes.amt" 0
+    never "programs/never.amt" 0
     project "programs/project" 0
     assets "programs/assets" 0
     shapes "programs/shapes" 0
@@ -2566,10 +2569,12 @@ actor Pool(n: Int) do
   state waiting: List[Caller[Int]] = []
 
   on Take Int from caller do
-    if free > 0 do
-      reply free with (free: free - 1)
-    else
+    if free == 0 do
       next with (waiting: waiting + [caller])
+    elsif actors.reply(caller, free) do
+      next with (free: free - 1)
+    else
+      next  # whoever has given up already takes nothing
     end
   end
 

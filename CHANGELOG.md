@@ -35,6 +35,9 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- **Programs start sooner**: machine code is made on several cores.
+- **Making and taking apart values is faster**: structs and variants are made without a call into the runtime, a pattern takes over the parts of a value that nobody else holds, `match a, b do` and `match (a, b) do` make no tuple, and a `match` with many branches finds its branch at once.
+- Mistakes say more to people who come from another language: `x += 1`, `a ? b : c`, `List<Int>`, `list.length`, comments with `//` and many others get an answer with how it is written in Amerta, and a name that does not exist brings the one that was probably meant.
 - The compiler only looks into the modules of the library that a program can come to. `amerta check` of a small program takes a third less time, and `amerta docs --check` needs 3 GB of memory for the documentation of Amerta instead of 13.
 - `http.encode` and `http.decode` are `urls.encode` and `urls.decode`.
 - `lists.sort` and `lists.sort_by` on long lists take a third to a half of the time, and let other actors run meanwhile. NaN comes last.
@@ -54,6 +57,9 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- `panic`, `return` and `break` can stand where a value is taken apart, looped over or matched. The compiler crashed, or spoke of a type Never.
+- Whether all branches are there took twice as long with every further parameter, up to a minute for 24 of them.
+- `[a]when a > 1` no longer keeps the formatter from reading a file.
 - A connection whose actor ends at once no longer crashes with "nobody is registered as ...".
 - An actor that crashed when it divided a `Decimal` by zero left memory behind.
 - NaN in `lists.sort` could end the whole program.

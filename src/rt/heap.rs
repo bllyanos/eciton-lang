@@ -20,7 +20,7 @@ pub struct Head {
     pub count: i64,
     pub ty: u32,
     pub tag: u16, // which shape
-    class: u8,    // its size in steps of 16 bytes, or 0 if it stands alone
+    pub class: u8, // its size in steps of 16 bytes, or 0 if it stands alone
     pub kind: Kind,
 }
 
@@ -45,8 +45,8 @@ pub const SMALL: i64 = 4096;
 /// writes to them, so their count stays below zero.
 pub const FOREVER: i64 = i64::MIN / 2;
 
-const STEP: usize = 16;
-const CLASSES: usize = 33;
+pub const STEP: usize = 16;
+pub const CLASSES: usize = 33;
 const FIRST_CHUNK: usize = 256;
 const LARGEST_CHUNK: usize = 64 << 10;
 
@@ -64,8 +64,11 @@ struct Chunk {
 }
 
 /// Every actor has one, and most hold little. So it is small, and starts with nothing.
+/// Compiled code takes from `free` and gives back to it on its own, see code.rs.
+#[repr(C)]
 pub struct Heap {
-    free: Vec<*mut u8>, // by class, as far as somebody gave something back
+    pub free: *mut *mut u8, // the last object of each class that somebody gave back. It leads to the one before
+    pub classes: usize, // so many have a place there
     at: *mut u8,
     left: usize,
     chunks: *mut Chunk,
@@ -88,15 +91,19 @@ fn take(size: usize) -> *mut u8 {
 
 impl Heap {
     pub const fn new() -> Heap {
-        Heap { free: Vec::new(), at: std::ptr::null_mut(), left: 0, chunks: std::ptr::null_mut(), large: std::ptr::null_mut(), tables: std::ptr::null_mut(), size: 0, most: usize::MAX }
+        Heap { free: std::ptr::null_mut(), classes: 0, at: std::ptr::null_mut(), left: 0, chunks: std::ptr::null_mut(), large: std::ptr::null_mut(), tables: std::ptr::null_mut(), size: 0, most: usize::MAX }
     }
 
     fn alloc(&mut self, size: usize) -> (*mut u8, u8) {
         let class = size.div_ceil(STEP);
         if class < CLASSES {
-            if let Some(&p) = self.free.get(class) && !p.is_null() {
-                self.free[class] = unsafe { *(p as *mut *mut u8) };
-                return (p, class as u8);
+            if class < self.classes {
+                let last = unsafe { &mut *self.free.add(class) };
+                let p = *last;
+                if !p.is_null() {
+                    *last = unsafe { *(p as *mut *mut u8) };
+                    return (p, class as u8);
+                }
             }
             let size = class * STEP;
             if self.left < size { self.add_chunk(size) }
@@ -142,13 +149,28 @@ impl Heap {
         self.count(whole);
     }
 
+    #[cold]
+    fn make_room(&mut self, classes: usize) {
+        let mut all = self.free_places();
+        all.reserve_exact(classes - all.len());
+        all.resize(classes, std::ptr::null_mut());
+        let mut all = std::mem::ManuallyDrop::new(all.into_boxed_slice());
+        (self.free, self.classes) = (all.as_mut_ptr(), all.len());
+    }
+
+    /// What `free` leads to, which is nobody's afterwards.
+    fn free_places(&mut self) -> Vec<*mut u8> {
+        if self.classes == 0 { return vec![] }
+        unsafe { Vec::from_raw_parts(self.free, self.classes, self.classes) }
+    }
+
     fn give_back(&mut self, p: *mut u8, class: u8) {
         unsafe {
             if class > 0 {
                 let class = class as usize;
-                if self.free.len() <= class { self.free.resize(class + 1, std::ptr::null_mut()) }
-                *(p as *mut *mut u8) = self.free[class];
-                self.free[class] = p;
+                if self.classes <= class { self.make_room(class + 1) }
+                *(p as *mut *mut u8) = *self.free.add(class);
+                *self.free.add(class) = p;
                 return;
             }
             let l = (p as *mut Large).sub(1);
@@ -164,6 +186,7 @@ impl Heap {
 impl Drop for Heap {
     fn drop(&mut self) {
         table::leave_all(self.tables);
+        self.free_places();
         while !self.large.is_null() {
             unsafe {
                 let next = (*self.large).next;

@@ -78,6 +78,7 @@ pub struct Lowerer {
     default_at: HashMap<(Ref<check::Field>, usize), usize>,
     queue: Vec<(Context, Job)>,
     globals: HashMap<Ref<check::Global>, usize>,
+    numbers: HashMap<Ref<check::Global>, i64>, // constants that are one word in the source, so nobody has to look them up
     global_types: Vec<usize>,
     kept_defaults: HashMap<(usize, usize, usize), usize>, // the constant for a type, a shape and a field
     places: HashMap<Place, i64>, // of types, shapes and fields that something looks at
@@ -119,7 +120,7 @@ impl Lowerer {
     pub fn new() -> Lowerer {
         let mut l = Lowerer {
             forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-            gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], schemas: Default::default(), c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], made: vec![], done: 0, instances: vec![], needed: vec![], stack: vec![], endless: None,
+            gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), numbers: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], schemas: Default::default(), c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], made: vec![], done: 0, instances: vec![], needed: vec![], stack: vec![], endless: None,
         };
         // The runtime makes values of these types by itself. Unit has to be the first.
         for h in OWN { l.ty(basic(h)); }
@@ -154,7 +155,9 @@ impl Lowerer {
         let mut body = vec![];
         for k in &p.constants {
             l.top().file = k.module.file;
-            body.push(l.expr(&k.made));
+            let made = l.expr(&k.made);
+            if let (Op::Let(_, value), [(g, _)]) = (&made.op, &k.globals[..]) && let Op::Int(n) = value.op { l.numbers.insert(*g, n); }
+            body.push(made);
             for (g, v) in &k.globals {
                 let ty = l.ty(v.ty);
                 let at = l.global_types.len();
@@ -472,7 +475,7 @@ impl Lowerer {
         let ty = self.ty(e.ty);
         let op = match &e.kind {
             Kind::If(cond, then, Some(other)) => Op::If(self.part(cond), Box::new(self.tail_block(then)), Some(Box::new(self.tail_block(other)))),
-            Kind::Match(subjects, arms) => Op::Match(self.all(subjects), self.arms_with(arms, |l, b| l.tail_block(b))),
+            Kind::Match(subjects, arms) if !subjects.iter().any(|s| self.never_comes(s)) => self.matches(subjects, arms, |l, b| l.tail_block(b)),
             Kind::List(items, Some(rest)) if self.is_itself(rest) => {
                 let mut list = if gathers.is_some() { Op::Var(0, false) } else { Op::List(self.all(items), None) };
                 if gathers.is_some() {
@@ -878,7 +881,7 @@ impl Lowerer {
             Kind::Var(v) | Kind::Param(v) => return self.read(Key::Var(*v), v.ty, line),
             Kind::State(s) => return self.read(Key::State(*s), s.ty, line),
             Kind::Own => return self.read(Key::Own, e.ty, line),
-            Kind::Global(g) => Op::Global(self.globals[g]),
+            Kind::Global(g) => self.numbers.get(g).map_or_else(|| Op::Global(self.globals[g]), |n| Op::Int(*n)),
             Kind::Func(f, types) => Op::Function(self.instance(*f, types.clone())),
             Kind::Call(f, types, args) => {
                 let args = self.all(args);
@@ -959,7 +962,8 @@ impl Lowerer {
                 let (cond, then) = (self.part(cond), Box::new(self.block(then)));
                 Op::If(cond, then, other.as_ref().map(|b| Box::new(self.block(b))))
             }
-            Kind::Match(subjects, arms) => Op::Match(self.all(subjects), self.arms(arms)),
+            Kind::Match(subjects, _) if subjects.iter().any(|s| self.never_comes(s)) => Op::Block(self.all(subjects)),
+            Kind::Match(subjects, arms) => self.matches(subjects, arms, |l, b| l.block(b)),
             Kind::Lambda(params, ret, body) => {
                 let name = self.top().name;
                 return self.inner(name, line, params, ret, |l| l.block(body));
@@ -1015,8 +1019,9 @@ impl Lowerer {
                 Op::Let(self.variable(*v), value)
             }
             Kind::Take(pattern, value) => {
+                let never = self.never_comes(value);
                 let value = self.part(value);
-                Op::Take(self.pattern(pattern), value)
+                Op::Take(if never { self.only_names(pattern) } else { self.pattern(pattern) }, value)
             }
             Kind::Return(Some(value)) if self.top().source.is_some() => Op::Return(Some(Box::new(self.tail(value)))),
             Kind::Return(value) => Op::Return(self.maybe(value)),
@@ -1044,6 +1049,7 @@ impl Lowerer {
                 let (index, item) = (self.variable(*index), self.variable(*item));
                 Op::Range { index, item, from, to, body: Box::new(self.block(body)) }
             }
+            Kind::For { over: Over::Value(over), .. } if self.never_comes(over) => Op::Block(vec![self.expr(over)]),
             Kind::For { index, item, over: Over::Value(over), body } => {
                 let over = self.part(over);
                 let (index, item) = (self.variable(*index), self.variable(*item));
@@ -1065,6 +1071,28 @@ impl Lowerer {
         }
     }
 
+    /// `match (a, b) do` never makes the tuple if every branch takes it apart.
+    fn matches(&mut self, subjects: &[check::Expr], arms: &[check::Arm], body: impl Fn(&mut Self, &Block) -> Expr) -> Op {
+        use check::Pattern as P;
+        let apart: Vec<Option<&Vec<check::Expr>>> = subjects.iter().enumerate().map(|(i, s)| match &s.kind {
+            Kind::Tuple(items) if arms.iter().all(|a| matches!(a.patterns[i], P::Tuple(..) | P::Any)) => Some(items),
+            _ => None,
+        }).collect();
+        let values = subjects.iter().zip(&apart).flat_map(|(s, items)| match items {
+            Some(items) => self.all(items),
+            None => vec![self.expr(s)],
+        }).collect();
+        let mut made = self.arms_with(arms, body);
+        for a in &mut made {
+            a.patterns = std::mem::take(&mut a.patterns).into_iter().zip(&apart).flat_map(|(p, items)| match (p, items) {
+                (tree::Pattern::Shape(_, _, parts), Some(_)) => parts,
+                (_, Some(items)) => items.iter().map(|_| tree::Pattern::Any).collect(),
+                (p, None) => vec![p],
+            }).collect();
+        }
+        Op::Match(values, made)
+    }
+
     fn arms(&mut self, arms: &[check::Arm]) -> Vec<tree::Arm> {
         self.arms_with(arms, |l, b| l.block(b))
     }
@@ -1075,6 +1103,19 @@ impl Lowerer {
             when: a.when.as_ref().map(|w| self.expr(w)),
             body: body(self, &a.body),
         }).collect()
+    }
+
+    /// Whether there never is such a value, as after `panic`. Then nobody knows its type, and what
+    /// would be done with it is left out.
+    fn never_comes(&self, e: &check::Expr) -> bool {
+        matches!(self.filled(e.ty).head, Head::Never | Head::Invalid)
+    }
+
+    /// The names of a pattern, for code that stands below and never runs.
+    fn only_names(&mut self, p: &check::Pattern) -> tree::Pattern {
+        let mut out = tree::Pattern::Any;
+        p.each_name(&mut |v| out = tree::Pattern::Whole(Box::new(std::mem::replace(&mut out, tree::Pattern::Any)), self.declare(Key::Var(v), v.ty)));
+        out
     }
 
     fn pattern(&mut self, p: &check::Pattern) -> tree::Pattern {

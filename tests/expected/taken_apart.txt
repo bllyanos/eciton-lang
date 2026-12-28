@@ -1,0 +1,15 @@
+((d! c! .) b! a!)
+(. a!! (. b!! (. c!! d!!)))
+(a b (. c d)) a (. a (. b ((. c d) top a)))
+(ago! long! .) (. long ago) (. long ago)
+["((. long!! ago!!) n1! .)", "((. long!! ago!!) n2! .)", "((. long!! ago!!) n3! .)"]
+(a b (. c d))
+Line(Point { x: 3.5, y: 4.5 }, Point { x: 1.5, y: 1.0 }) Line(Point { x: 1.5, y: 1.0 }, Point { x: 3.5, y: 2.0 }) Line(Point { x: 1.5, y: 2.5 }, Point { x: 3.5, y: 4.5 })
+Named("n12", Line(Point { x: 1.5, y: 9.0 }, Point { x: 3.5, y: 8.0 }), ["3"])
+Named("dot", Dot(Point { x: 0.0, y: 0.0 }), ["no dot"]) Dot(Point { x: 2.0, y: 1.0 })
+Named("n", Named("m", Line(Point { x: 1.5, y: 2.5 }, Point { x: 3.5, y: 4.5 }), []), ["1", "2", "3"])
+w1 w3 w4 w6 w7  w3 w5 w6 w7  toor
+(["w1 ", "w3 ", "w5 ", "w7 "], ["w2 ", "w4 ", "w6 "]) (["or", "be", "to", "to", "or"], ["to", "be", "or", "be"])
+["w1 ", "w2 ", "w3 ", "w4 ", "w5 ", "w6 ", "w7 "] ["w3 ", "w4 ", "w5 ", "w6 ", "w7 "] ["to", "be", "or"]
+ab1 ba a
+--- errors

@@ -50,7 +50,7 @@ actor Hotel(rooms: List[Int]) do
 
   on Take Int from caller do
     match free do
-      [room | rest] -> reply room with (free: rest)
+      [room | rest] -> if actors.reply(caller, room) do next with (free: rest) else next end
       [] -> next with (waiting: waiting + [caller])      # no reply yet
     end
   end
@@ -89,7 +89,7 @@ answer comes, however long that takes.
 Some things are worth a second look:
 
 - `next with (waiting: waiting + [caller])` ends the handler *without* a reply. That is only possible because the handler has bound the caller with `from`.
-- `actors.reply` returns whether the caller was still waiting. A guest whose call has timed out, after five seconds, has left, and the room goes to the next one. Without that check, it would be lost.
+- `actors.reply` returns whether the caller was still waiting. A guest whose call has timed out, after five seconds, has left, and the room goes to the next one. Without that check, it would be lost. `Take` checks it too, as a guest can give up while the message is still in the mailbox. `reply room` would not say so.
 - If the hotel crashes, all waiting callers are told at once, and nobody waits for nothing.
 
 ## Which one do I need?

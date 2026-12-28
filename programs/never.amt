@@ -1,0 +1,85 @@
+# `panic`, `return` and `break` never give a value, and can stand where any is wanted.
+
+import io
+import lists
+import tasks
+
+struct Point do
+  x: Int
+  y: List[Int]
+end
+
+fn nobody() List[Int], do: panic("nobody")
+
+fn early(n: Int) List[Int] do
+  size = lists.length(if n > 2 do return [n] else [n, n] end)
+  [size, if n > 1 do return [] else 1 end]
+end
+
+# What comes after them has no type of its own, and is only left out.
+fn loops() do
+  for x in panic("no list") do io.print(x) end
+end
+
+fn matches() Int do
+  match panic("no value") do
+    [first | _] -> first
+    [] -> 0
+  end
+end
+
+fn returns(n: Int) Int do
+  match (if n > 0 do return n else return -n end) do
+    Some((a, b)) -> a + b
+    None -> 0
+  end
+end
+
+fn parts() Int do
+  a, b = (panic("no part"), 1)
+  Point(x:, ..) = panic("no point")
+  for c in a do io.print(c + 1) end
+  match a do
+    [d | _] -> b + d + x
+    [] -> b
+  end
+end
+
+fn named() Int do
+  list = panic("no name")
+  a, b = list
+  match list do
+    [Some(c)] -> a + b + c
+    _ -> 0
+  end
+end
+
+fn below() Result[Int, String] do
+  match nobody() do
+    [] -> Ok(1)
+    [n | _] -> Ok(n)
+  end
+end
+
+fn last() Result[Int, String] do
+  if lists.is_empty([1]) do return Ok(1) else return Err("last") end
+  Ok(2)
+end
+
+fn main() do
+  io.print(early(3), early(2), early(1), returns(4), returns(-5), last())
+  for f in [loops, () -> io.print(matches()), () -> io.print(parts()), () -> io.print(named()), () -> io.print(below())] do
+    match tasks.async(f) |> tasks.await do
+      Ok(_) -> io.print("it came back")
+      Err(why) -> io.print(why)
+    end
+  end
+  loop do
+    x = match lists.first([1]) do
+      Some(_) -> break
+      None -> continue
+    end
+    for y in x do io.print(y) end
+  end
+  io.print("done")
+end

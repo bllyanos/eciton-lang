@@ -161,11 +161,59 @@ impl Parser {
         self.fail_at(self.tok(), message)
     }
 
+    /// What to say about signs that other languages have. The first of two may be read already.
+    fn foreign_sign(&self) -> Option<String> {
+        let t = self.tok();
+        let before = self.prev().filter(|b| b.loc.line == t.loc.line);
+        let touch = |a: &Token, b: &Token| a.loc.after(a.value) == b.loc;
+        for at in self.pos.saturating_sub(1)..=self.pos {
+            let (Some(a), Some(b)) = (self.toks.get(at), self.toks.get(at + 1)) else { continue };
+            if !touch(a, b) { continue }
+            let is = |x: &str, y: &str| a.is(x) && b.is(y);
+            if is("+", "+") || is("-", "-") { return Some(format!("Amerta has no `{0}{0}`: `{0} 1` gives a new number, and `+` joins strings and lists", a.value)) }
+            if b.is("=") && a.is_one(&["+", "-", "*", "/", "%"]) { return Some(format!("Amerta has no `{0}=`: values never change, so it is `x = x {0} 1`. A loop that adds up is a function of `lists`, like `lists.sum`", a.value)) }
+            if b.is("=") && a.is_one(&["==", "!="]) { return Some(format!("Amerta has no `{0}=`: `{0}` already compares whole values, and only of one type", a.value)) }
+            if is("<", ">") { return Some("Amerta has no `<>`: `+` joins strings, and `!=` compares".into()) }
+            if is("*", "*") { return Some("Amerta has no `**`: write `n * n`".into()) }
+            if a.is("/") && b.is_one(&["/", "*"]) { return Some("comments begin with `#` in Amerta".into()) }
+            if is("%", "{") { return Some("maps look like `{\"tea\": 3}` in Amerta, without a `%`".into()) }
+            if a.is("..") && b.is(".") { return Some("ranges look like `1..3` in Amerta, and the last number belongs to them".into()) }
+            if a.is(":") && b.is_name() { return Some(format!("Amerta has no `:{}`: write `Ok(...)`, `Err(...)` or a variant of a type of your own", b.value)) }
+            if a.is(".") && b.kind == Tok::Number && at > 0 && touch(&self.toks[at - 1], a) && (self.toks[at - 1].is_name() || self.toks[at - 1].is_one(&[")", "]"])) {
+                return Some(format!("the parts of a tuple are counted from 0: write `[{}]`", b.value));
+            }
+            if a.is(".") && b.kind == Tok::Number { return Some(format!("a number begins with a digit: write `0.{}`", b.value)) }
+        }
+        if t.is("fn") { return Some("functions without a name look like `n -> n * 2` in Amerta".into()) }
+        let before = before?;
+        if before.is("?") && self.starts_value() { return Some("Amerta has no `a ? b : c`: write `if a do b else c end`".into()) }
+        if t.is_one(&["&", "^"]) || before.is("<") && t.is("<") || before.is(">") && t.is(">") { return Some("Amerta has no signs for single bits. `<<a: 4, b: 4>>` puts parts of bytes together, and takes them apart in a pattern".into()) }
+        if t.is("as") { return Some("`as` does not convert in Amerta: write `math.to_float(n)`, `math.to_int(n)` or `strings.from(value)`".into()) }
+        if t.is("do") && before.is("cond") { return Some("`cond` is not a word in Amerta: write `if` and `elsif`".into()) }
+        if t.is("{") && before.is_upper() { return Some(format!("a struct is built with parentheses: `{}(field: value)`", before.value)) }
+        None
+    }
+
+    fn starts_value(&self) -> bool {
+        self.tok().is_name() || matches!(self.tok().kind, Tok::Number | Tok::Text)
+    }
+
     pub fn unexpected<T>(&self) -> Res<T> {
-        self.fail(format!("unexpected {}", self.tok().describe()))
+        if let Some(message) = self.foreign_sign() { return self.fail(message) }
+        let t = self.tok();
+        if let Some(name) = self.prev().filter(|b| b.kind == Tok::Name && b.loc.line == t.loc.line && self.starts_value()) {
+            if name.value == "go" { return self.fail("Amerta has no `go`: `spawn work()` starts a function of its own, or an actor") }
+            return self.fail(format!("unexpected {}. A function is called with parentheses, like `{}(...)`", t.describe(), name.value));
+        }
+        if t.is("=") && !self.prev().is_some_and(|b| b.is("=")) { return self.fail("only one name can stand before a `=`, and what is given to it has no `=` in it") }
+        if t.is_one(&["+", "*", "/", "%", "==", "!=", "<=", ">=", "and", "or", "&&", "||"]) && self.prev().is_some_and(|b| b.kind == Tok::NewLine) {
+            return self.fail(format!("a line cannot begin with {0}. Write it at the end of the line before, which then goes on here", t.describe()));
+        }
+        self.fail(format!("unexpected {}", t.describe()))
     }
 
     pub fn expected<T>(&self, what: &str) -> Res<T> {
+        if let Some(message) = self.foreign_sign() { return self.fail(message) }
         self.fail(format!("expected {what}, found {}", self.tok().describe()))
     }
 
@@ -251,6 +299,11 @@ impl Parser {
     }
 
     fn open(&mut self) -> Res<Token> {
+        if self.at("{") { return self.fail("a block begins with `do` and ends with `end` in Amerta, without braces") }
+        if self.at("in") { return self.fail("`in` belongs to `for`. `lists.contains(list, value)` says whether something is in a list, and `maps.has_key(map, key)` in a map") }
+        if self.tok().is_name() && self.tok().value == "is" { return self.fail("`is` is not a word in Amerta: `==` compares values") }
+        if self.at("=") { return self.fail("`==` compares two values. A single `=` gives a value its name, on a line of its own") }
+        if self.at(":") || self.tok().value == "then" { return self.fail("a block begins with `do` and ends with `end`") }
         self.expect("do", "to open a block")
     }
 
@@ -393,7 +446,7 @@ impl Parser {
         if let Some(n) = self.typed_let()? { return Ok(n) }
         let target = self.expression()?;
         if self.at_one(ASSIGNS) {
-            if !self.at("=") { return self.fail(format!("amerta assigns with `=`, not `{}`", self.tok().value)) }
+            if !self.at("=") { return self.fail(format!("Amerta assigns with `=`, not `{}`", self.tok().value)) }
             return match target.kind {
                 Kind::Name(name) => {
                     self.next();
@@ -405,6 +458,8 @@ impl Parser {
                     let value = self.expression()?;
                     made(Kind::Assign(target, value))
                 }
+                Kind::Tuple(_) => self.fail_at(t, "a tuple is taken apart without parentheses: `a, b = pair`"),
+                Kind::List(..) => self.fail_at(t, "a list can be shorter or longer than this, so `match` takes it apart: `[a, b] -> ...`, and `_ -> ...` for all others"),
                 _ => self.fail_at(t, "only names, fields and elements can be assigned to"),
             };
         }
@@ -456,19 +511,27 @@ impl Parser {
             while p.eat(",") { names.push(p.name("a name")?.value) }
             Ok(p.eat("=").then_some((names, ann)))
         });
-        let Some((names, ann)) = found else { return Ok(None) };
+        let Some((names, ann)) = found else {
+            // A type of another language says best what is wrong here.
+            let start = self.pos;
+            if self.peek(1).is(":") && let Err(e) = self.annotated("a name") && !e.message.starts_with("expected") { return Err(e) }
+            self.pos = start;
+            return Ok(None);
+        };
         let value = self.expression()?;
         Ok(Some(node(t.loc, Kind::Let(Let { is_pub: false.into(), names, implicit: false, ann, pattern: None, value }))))
     }
 
     fn for_in(&mut self) -> Res<N> {
         let loc = self.next().loc;
+        if self.at("(") && self.peek(2).is("in") { return self.fail("a loop has no parentheses: `for item in list do`") }
         let (mut item, mut index) = (self.names("a loop variable")?, None);
         if self.eat(",") {
             let Names::One(first) = item else { return self.fail("only the last loop variable is destructured: for i, (a, b) in ...") };
             index = Some(first);
             item = self.names("a second loop variable")?;
         }
+        if self.at("=") { return self.fail("a loop takes one value after the other: `for i in 0..9 do`") }
         self.expect("in", "after the loop variable")?;
         let over = self.expression()?;
         // `for (a, b) in pairs` is a loop that begins with `a, b = pair`.
@@ -515,6 +578,7 @@ impl Parser {
     pub fn match_on(&mut self) -> Res<N> {
         let loc = self.next().loc;
         let subject = self.expression()?;
+        if self.at(",") { return self.fail("`match` looks at one value. Parentheses make one of several: `match (a, b) do`, with branches like `(1, _) -> ...`") }
         let opener = self.open()?;
         let (arms, _) = self.arms(false)?;
         self.close(opener)?;
@@ -537,6 +601,7 @@ impl Parser {
             let loc = self.tok().loc;
             let limit = if receives && self.eat_word("after") { Some(self.binary(0)?) } else { None };
             let head = if limit.is_none() { Some((self.pattern()?, self.guard()?)) } else { None };
+            if self.at("=>") { return self.fail("a branch has `->` between its pattern and its value, and not `=>`") }
             self.expect("->", "after the pattern")?;
             let is_block = self.at_word("do");
             let body = if is_block { self.block()? } else { vec![self.statement()?] };
@@ -1181,7 +1246,11 @@ impl Parser {
                 args.push(p.return_type()?.unwrap_or(Type { loc, module: None, name: "Void", args: vec![] }));
                 return Ok(Type { loc, module: None, name: "Function", args });
             }
-            if p.eat("(") { return Ok(Type { loc, module: None, name: "Tuple", args: p.types(")", "")? }) }
+            if p.eat("(") {
+                let args = p.types(")", "")?;
+                if p.at("->") { return p.fail("the type of a function is written as `fn(Int) String`") }
+                return Ok(Type { loc, module: None, name: "Tuple", args });
+            }
             let mut module = None;
             if p.at_module() {
                 let t = p.next();
@@ -1189,8 +1258,15 @@ impl Parser {
                 module = Some((t.value, t.loc));
             }
             let loc = p.tok().loc;
-            if !p.tok().is_upper() { return p.expected("a type") }
+            if !p.tok().is_upper() {
+                if let Some(ours) = foreign_type(p.tok().value).filter(|_| p.tok().is_name()) { return p.fail(format!("types begin with a capital letter: write `{ours}`")) }
+                if p.at("[") { return p.fail("a type of lists is written as `List[Int]`") }
+                return p.fail(format!("expected a type, found {}", p.tok().describe()));
+            }
             let name = p.next().value;
+            if p.at("<") { return p.fail(format!("what a type holds stands in brackets: `{name}[...]`")) }
+            if p.at("?") { return p.fail(format!("a value that can be missing is an `Option[{name}]`")) }
+            if p.at("[") && p.peek(1).is("]") { return p.fail(format!("a list of these is a `List[{name}]`")) }
             let args = if p.eat("[") { p.types("]", "to close the type arguments")? } else { vec![] };
             Ok(Type { loc, module, name, args })
         })

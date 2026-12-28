@@ -54,6 +54,7 @@ impl Parser {
         while self.at("|>") {
             let t = self.next();
             left = if self.says("cast") || self.says("call") { self.step(left)? } else { node(t.loc, Kind::Pipe(left, self.binary(0)?)) };
+            if self.at("->") { return self.fail("`|>` gives a value to a function that has a name: `list |> lists.map(n -> n * 2)`") }
         }
         Ok(left)
     }
@@ -236,6 +237,7 @@ impl Parser {
                 };
             } else if self.eat("[") {
                 let index = self.expression()?;
+                if self.at(":") { return self.fail("a part of a list is `lists.slice(list, from, to)`") }
                 self.expect("]", "to close the index")?;
                 n = node(t.loc, Kind::Index(n, index));
             } else if self.at_one(&[".", "?."]) {
@@ -329,6 +331,7 @@ impl Parser {
                 self.next();
                 let (items, rest) = self.items(Self::expression)?;
                 if self.at(":") && items.len() == 1 && rest.is_none() { return self.fail("maps in Amerta look like `{\"tea\": 3}`") }
+                if self.at_word("for") { return self.fail("a list is made from another by a function: `lists.map(1..3, n -> n * 2)`") }
                 self.expect("]", "to close the list")?;
                 made(Kind::List(items, rest))
             }
@@ -348,6 +351,7 @@ impl Parser {
         self.skip_lines();
         while !self.at("}") {
             let key = self.expression()?;
+            if self.at_one(&[",", "}"]) { return self.fail("a map has a value for every key, as in `{\"tea\": 3}`. A tuple looks like `(1, 2)`, and a list like `[1, 2]`") }
             self.expect(":", "between a key and its value")?;
             entries.push((key, self.expression()?));
             let more = self.eat(",");

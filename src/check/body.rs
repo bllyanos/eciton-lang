@@ -167,7 +167,10 @@ impl Checker<'_> {
                 b.ty = basic(Head::Never);
                 if let Some(next) = nodes.get(i + 1) {
                     self.warn(next.loc, "this never runs".into());
-                    for rest in &nodes[i + 1..] { self.discard(rest); }
+                    for (j, rest) in nodes.iter().enumerate().skip(i + 1) {
+                        // The last one is still the value of the block, so nobody ignores it.
+                        if has_value && j == nodes.len() - 1 { self.value(rest, want) } else { self.discard(rest) };
+                    }
                 }
                 break;
             }
@@ -248,7 +251,16 @@ impl Checker<'_> {
     pub fn condition(&mut self, n: N) -> Expr {
         let bool = basic(Head::Bool);
         let e = self.value(n, Some(bool));
-        if fits(bool, e.ty) { e } else { self.report(n.loc, format!("a condition must be Bool, got {}", e.ty)) }
+        if fits(bool, e.ty) { return e }
+        let hint = match e.ty.now().head {
+            Head::Option => ". Compare it, as in `value != None`, or take it apart with `match`",
+            Head::Result => ". Take it apart with `match`, or ask `results.is_ok(value)`",
+            _ if e.ty.now().is_number() => ". Compare it, as in `n != 0`",
+            Head::Text => ". Compare it, as in `text != \"\"`",
+            Head::List => ". Ask `lists.is_empty(list)`, for example",
+            _ => "",
+        };
+        self.report(n.loc, format!("a condition must be Bool, got {}{hint}", e.ty))
     }
 
     /// Gives values in one place, like the items of a list, one type.
@@ -304,7 +316,7 @@ impl Checker<'_> {
     pub fn match_on(&mut self, n: N, has_value: bool, want: Option<Ty>) -> Expr {
         let Syntax::Match(subject, list) = &n.kind else { unreachable!() };
         let subject = self.value(subject, None);
-        let types = [subject.ty];
+        let types = [if subject.ty.is(Head::Never) { invalid() } else { subject.ty }];
         let mut arms: Vec<Arm> = list.iter().map(|a| self.arm(&[&a.pattern], &types, a.when, &a.body, has_value, want, "", false)).collect();
         let mut ty = self.meet(arms.iter_mut().map(|a| &mut a.body).collect(), has_value, want, n.loc);
         let left = self.left_out(&arms, &types);
@@ -335,7 +347,8 @@ impl Checker<'_> {
         let message = if self.b.hiding.contains(&v) {
             format!("this `{}` {UNUSED}, and is gone at the end of its block. The one outside keeps its value", v.name)
         } else {
-            format!("`{}` {UNUSED}. Take it out, write `_` for it, or end the line with `# --ignore`", v.name)
+            let way = if self.m.code.contains(&format!("${{{}", v.name)) { "A string takes a value with `#{...}`, not `${...}`" } else { "Take it out, write `_` for it, or end the line with `# --ignore`" };
+            format!("`{}` {UNUSED}. {way}", v.name)
         };
         self.unused.push((self.m, Problem { file: self.m.file, error: Error { loc: v.loc, message } }));
     }
@@ -360,11 +373,11 @@ impl Checker<'_> {
             let value = self.value(l.value, None);
             value.ty.fix();
             let before = self.errors.len();
-            let q = self.pattern(p, value.ty);
+            let q = self.pattern(p, if value.ty.is(Head::Never) { invalid() } else { value.ty });
             if self.errors.len() == before {
                 let arm = Arm { loc, patterns: vec![q.clone()], when: None, body: Block { loc, ty: value.ty, body: vec![], points: vec![] } };
                 if let Some(row) = self.left_out(&[arm], &[value.ty]).first() {
-                    self.report(p.loc, format!("this may not fit, because it could be `{}`. A binding has no other branch", pattern::shown(&row[0])));
+                    self.report(p.loc, format!("this may not fit, because it could be `{}`. A binding has no other branch, so take it apart with `match`", pattern::shown(&row[0])));
                 }
             }
             return made(Kind::Take(q, Box::new(value)));
@@ -413,7 +426,7 @@ impl Checker<'_> {
             let fits = |(low, high): (i128, i128)| n.whole().is_some_and(|n| n >= low && n <= high);
             match t.head() {
                 Head::Int if !fits((i64::MIN as i128, i64::MAX as i128)) => {
-                    c.report(loc, format!("{digits} does not fit in an Int, which has 64 bits"));
+                    c.report(loc, format!("{digits} does not fit in an Int, which has 64 bits{}", if fits((0, u64::MAX as i128)) { format!(". It fits in a U64: `n: U64 = {digits}`") } else { String::new() }));
                 }
                 Head::Sized(size) if !fits(size.limits()) => {
                     let (low, high) = size.limits();

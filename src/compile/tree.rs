@@ -203,7 +203,7 @@ pub fn find_last_uses(f: &mut Function, slots: usize) {
     finder.expr(&mut f.body, &mut live);
 }
 
-fn names(p: &Pattern, out: &mut Vec<usize>) {
+pub fn names(p: &Pattern, out: &mut Vec<usize>) {
     match p {
         Pattern::Bind(v) => out.push(*v),
         Pattern::Shape(_, _, parts) => parts.iter().for_each(|p| names(p, out)),

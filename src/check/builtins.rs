@@ -195,6 +195,81 @@ fn moved(name: &str) -> Option<&'static str> {
     })
 }
 
+/// What functions of the library are called in other languages.
+const ELSEWHERE: &[(&str, &str)] = &[
+    ("length", "len size count length"), ("append", "push add"), ("for_each", "each foreach"), ("filter", "select where"), ("reduce", "fold foldl fold_left inject"),
+    ("contains", "includes include member has in"), ("has_key", "has contains contains_key includes exists"), ("put", "set insert add store assoc"),
+    ("remove", "delete del pop dissoc"), ("upper", "to_upper upcase uppercase to_upper_case"), ("lower", "to_lower downcase lowercase to_lower_case"),
+    ("trim", "strip trim_space"), ("slice", "substring substr sub splice"), ("join", "concat implode"), ("from", "to_string of new"), ("find", "index_of index"),
+    ("first", "head hd"), ("drop", "tail tl skip rest"), ("unique", "uniq dedup distinct"), ("print", "println puts log printf write_line"),
+    ("parse_int", "to_int to_integer atoi"), ("parse_float", "to_float to_number"), ("starts_with", "has_prefix"), ("ends_with", "has_suffix"),
+    ("unwrap_or", "get_or or_else get_or_else"), ("replace", "replace_all gsub"), ("chars", "graphemes letters"), ("get", "fetch lookup at"), ("read", "read_file"),
+    ("write", "write_file"), ("delete", "remove rm unlink"), ("exists", "is_file"), ("list", "read_dir ls"), ("round", "to_fixed"), ("equal", "equals eq"),
+    ("is_true", "truthy ok"), ("map", "transform"), ("inspect", "dbg debug"), ("entries", "to_list items"), ("is_some", "is_present"), ("reverse", "reversed"),
+];
+
+/// The name out of all that was probably meant: what is called like this elsewhere, or is spelled nearly like it.
+fn nearest(wanted: &str, all: impl Iterator<Item = Str>) -> Option<Str> {
+    // `forEach` is `for_each`.
+    let mut plain = String::new();
+    for c in wanted.chars() {
+        if c.is_uppercase() && !plain.is_empty() && !plain.ends_with('_') { plain.push('_') }
+        plain.extend(c.to_lowercase());
+    }
+    let is_type = syntax::is_upper(wanted);
+    let most = match wanted.chars().count() { 0..=2 => 0, 3..=5 => 1, _ => 2 };
+    let far = |name: Str| {
+        if !is_type && name == plain { return 0 }
+        if ELSEWHERE.iter().any(|(ours, theirs)| *ours == name && theirs.split(' ').any(|t| t == plain)) { return 1 }
+        1 + distance(wanted, name)
+    };
+    // Names have no order of their own, and the message has to be the same every time.
+    all.filter(|n| *n != wanted && syntax::is_upper(n) == is_type).map(|n| (far(n), n)).filter(|(d, _)| *d <= 1 + most).min().map(|(_, n)| n)
+}
+
+/// How many letters are different, missing or too many. Two that changed places count as one.
+fn distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut rows = vec![(0..=b.len()).collect::<Vec<_>>()];
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let mut d = (rows[i - 1][j] + 1).min(row[j - 1] + 1).min(rows[i - 1][j - 1] + (a[i - 1] != b[j - 1]) as usize);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] { d = d.min(rows[i - 2][j - 2] + 1) }
+            row.push(d);
+        }
+        rows.push(row);
+    }
+    rows[a.len()][b.len()]
+}
+
+/// The end of a message about a name that nothing has.
+pub fn did_you_mean(wanted: &str, before: &str, all: impl Iterator<Item = Str>) -> String {
+    nearest(wanted, all).map_or(String::new(), |n| format!(". Did you mean `{before}{n}`?"))
+}
+
+/// How to get a value of a type that nobody can call.
+pub fn made_with(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Int" => "`strings.parse_int(text)` reads a number, and `math.to_int(number)` converts one",
+        "Float" => "`strings.parse_float(text)` reads a number, and `math.to_float(number)` converts one",
+        "String" => "write `strings.from(value)`",
+        "List" => "a list is written as `[1, 2]`",
+        "Map" => "a map is written as `{\"tea\": 3}`",
+        "Bytes" => "write `strings.bytes(text)` or `bytes.from_list(numbers)`",
+        _ => return None,
+    })
+}
+
+/// What to do with an Option or a Result where the value in it is wanted.
+pub fn take_out(t: Ty) -> &'static str {
+    match t.now().head {
+        Head::Option => ". There may be no value in it: `match` looks, and `options.unwrap_or(value, other)` says what counts then",
+        Head::Result => ". It may be an error: `match` looks, `?` passes the error on, and `results.unwrap_or(value, other)` says what counts then",
+        _ => "",
+    }
+}
+
 pub fn is_library(name: &str) -> bool {
     LIBRARY.iter().any(|l| l.0 == name)
 }
@@ -257,6 +332,28 @@ impl Checker<'_> {
             let like = if first.contains(&"lists") { "lists" } else { last };
             format!("`{name}` belongs to the modules {} and {last}: write `{like}.{name}`, for example", first.join(", "))
         })
+    }
+
+    /// `did_you_mean` with the names that `offer` finds.
+    pub fn meant(&mut self, wanted: &str, before: &str, offer: impl FnOnce(&mut Self)) -> String {
+        let old = self.offers.len();
+        offer(self);
+        let names = self.offers.split_off(old);
+        did_you_mean(wanted, before, names.into_iter().map(|o| o.0))
+    }
+
+    pub fn no_field(&mut self, loc: Loc, of: Str, name: &str, all: Vec<Str>) -> Expr {
+        self.report(loc, format!("{of} has no field `{name}`{}", did_you_mean(name, "", all.into_iter())))
+    }
+
+    /// Where a function for such a value is, if somebody looks for it in the value.
+    pub fn in_library(&self, t: Ty, name: &str) -> Option<String> {
+        if ["to_string", "toString", "str"].contains(&name) { return Some(": write `strings.from(...)`".into()) }
+        let m = self.library(home(t)?)?;
+        let all = m.funcs.borrow();
+        let is_there = all.get(name).is_some_and(|all| all[0].is_pub);
+        let name = if is_there { name } else { nearest(name, all.iter().filter(|(_, all)| all[0].is_pub).map(|(n, _)| *n))? };
+        Some(format!(". Functions of the library stand in modules: write `{}.{name}(...)`", m.name))
     }
 
     /// Says that a name hides a module, if that explains a mistake.
@@ -565,4 +662,9 @@ fn is_key(t: Ty) -> bool {
 pub fn riddle(e: &Expr) -> Option<String> {
     let Kind::Var(v) = e.kind else { return None };
     e.ty.is_unknown().then(|| format!("the type of `{}` is not known here. Write the function where it is used, or give the value a type", v.name))
+}
+
+/// The same where something of the value is used right away. It is said instead of `other`, which would show a type `_`.
+pub fn unknown_or(t: Ty, other: String) -> String {
+    if t.is_unknown() { "the type of this value is not known here. Give it a name with a type first, as in `users: List[User] = []`".into() } else { other }
 }

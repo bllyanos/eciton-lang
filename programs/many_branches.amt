@@ -1,0 +1,84 @@
+# So many branches that the right one is looked up, instead of trying one after the other.
+
+import io
+import lists
+
+type Color = Red | Green | Blue | Cyan | Pink | Gray | Black | White | Gold | Lime | Navy | Teal | Plum | Rose | Mixed(a: Color, b: Color) | Light(of: Color, by: Int) | Named(name: String)
+
+fn name(c: Color) String
+fn name(Red), do: "red"
+fn name(Green), do: "green"
+fn name(Blue), do: "blue"
+fn name(Cyan), do: "cyan"
+fn name(Pink), do: "pink"
+fn name(Gray), do: "gray"
+fn name(Black), do: "black"
+fn name(White), do: "white"
+fn name(Gold), do: "gold"
+fn name(Lime), do: "lime"
+fn name(Navy), do: "navy"
+fn name(Teal), do: "teal"
+fn name(Plum), do: "plum"
+fn name(Rose), do: "rose"
+fn name(Named(name: "")), do: "nothing"
+fn name(Light(of: Red, by:)) when by > 5, do: "pink"
+fn name(Light(of:, by: 0)), do: name(of)
+fn name(Mixed(a:, b:)), do: name(a) + "-" + name(b)
+fn name(Light(of:, ..)), do: "light " + name(of)
+fn name(Named(name:)), do: name
+
+fn size(n: Int) String
+fn size(-9223372036854775808), do: "least"
+fn size(-3), do: "minus three"
+fn size(-1), do: "minus one"
+fn size(0), do: "zero"
+fn size(1), do: "n1"
+fn size(2), do: "n2"
+fn size(3), do: "n3"
+fn size(4), do: "n4"
+fn size(5), do: "n5"
+fn size(6), do: "n6"
+fn size(7), do: "n7"
+fn size(9), do: "n9"
+fn size(10), do: "n10"
+fn size(11), do: "n11"
+fn size(12), do: "n12"
+fn size(13), do: "n13"
+fn size(14), do: "n14"
+fn size(15), do: "n15"
+fn size(16), do: "n16"
+fn size(17), do: "n17"
+fn size(n) when n > 1000, do: "more than 1000"
+fn size(8), do: "eight"
+fn size(1000), do: "thousand"
+fn size(2000), do: "never seen"
+fn size(n), do: "#{n}?"
+
+# The second value decides, and one branch in the middle takes everything it did not stop for.
+fn both(quick: Bool, c: Color) Int
+fn both(_, Red), do: 0
+fn both(_, Green), do: 1
+fn both(_, Blue), do: 2
+fn both(_, Cyan), do: 3
+fn both(_, Pink), do: 4
+fn both(_, Gray), do: 5
+fn both(_, Black), do: 6
+fn both(_, White), do: 7
+fn both(_, Gold), do: 8
+fn both(true, _), do: 100
+fn both(_, Lime), do: 9
+fn both(_, Navy), do: 10
+fn both(_, Teal), do: 11
+fn both(_, Plum), do: 12
+fn both(_, Rose), do: 13
+fn both(_, Mixed(..)), do: 50
+fn both(_, Light(..)), do: 60
+fn both(_, _), do: 200
+
+fn main() do
+  all = [Red, Green, Blue, Cyan, Pink, Gray, Black, White, Gold, Lime, Navy, Teal, Plum, Rose]
+  io.print(all |> lists.map(name) |> lists.join(" "))
+  io.print(name(Mixed(a: Light(of: Red, by: 6), b: Light(of: Red, by: 5))), name(Light(of: Teal, by: 0)), "'#{name(Named(name: ""))}'", name(Named(name: "sky")))
+  io.print([-9223372036854775808, -3, -2, -1, 0, 1, 7, 8, 9, 10, 17, 18, 1000, 1001, 2000, 2003, 9223372036854775807] |> lists.map(size))
+  io.print(all |> lists.map(c -> both(true, c)), all |> lists.map(c -> both(false, c)), both(false, Named(name: "x")))
+end

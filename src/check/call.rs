@@ -200,14 +200,10 @@ impl Checker<'_> {
                 let f = self.field_of(object, name, loc);
                 return self.call_value(f, nodes(list), loc);
             }
-            let hint = if self.m.funcs.borrow().contains_key(name) { format!(". Functions stand on their own: write `{name}(...)`") } else { String::new() };
+            let hint = if self.m.funcs.borrow().contains_key(name) { format!(". Functions stand on their own: write `{name}(...)`") } else { builtins::did_you_mean(name, "", def.shared.all().iter().map(|f| f.name)) };
             return self.report(loc, format!("{} has no method `{name}`{hint}", def.name));
         }
-        let home = builtins::home(t).and_then(|m| self.library(m)).filter(|m| m.funcs.borrow().get(name).is_some_and(|all| all[0].is_pub));
-        let hint = match home {
-            Some(m) => format!(". Functions of the library stand in modules: write `{}.{name}(...)`", m.name),
-            None => self.hides(node, name),
-        };
+        let hint = self.in_library(t, name).unwrap_or_else(|| self.hides(node, name));
         for a in list { self.value(a, None); }
         self.report(loc, format!("{t} has no method `{name}`{hint}"))
     }
@@ -280,7 +276,7 @@ impl Checker<'_> {
         for a in args.iter().filter(|a| !is_lambda(a.value)).chain(args.iter().filter(|a| is_lambda(a.value))) {
             let (own, at) = (a.name.unwrap(), a.value.loc);
             let Some(i) = shape.field(own) else {
-                self.report(at, format!("{name} has no field `{own}`"));
+                self.no_field(at, name, own, shape.fields.iter().map(|f| f.name).collect());
                 self.value(a.value, None);
                 continue;
             };

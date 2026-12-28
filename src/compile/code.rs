@@ -7,9 +7,9 @@ use super::tree::{self, Arm, Expr, Function, Message, Op, Pattern, Program};
 use super::lower::how_stored;
 use crate::profile::{self, Label};
 use crate::check::{Length, Stored};
-use crate::rt::actors::{self, Entry, Handler, Spec, Super};
+use crate::rt::actors::{self, HEAP_AT, Entry, Handler, Spec, Super};
 use crate::rt::bytes::Around;
-use crate::rt::heap::{self, Kind};
+use crate::rt::heap::{self, Heap, Kind};
 use crate::rt::values::{self, base, shapes, ty, Form};
 use crate::rt::c::{self, What, Way};
 use crate::rt::{bytes, decimal, library, list, text};
@@ -17,13 +17,17 @@ use crate::syntax::Str;
 use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F32, F64, I16, I32, I64, I8};
 use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
+use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variable};
 use cranelift_jit::{ArenaMemoryProvider, JITBuilder, JITModule};
-use cranelift_module::{FuncId, Linkage, Module};
+use cranelift_module::{FuncId, Linkage, Module, ModuleReloc};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::mem::offset_of;
+use std::sync::Mutex;
 
 // Offsets in actors::Ctx.
 const STACK_LIMIT: i32 = 0;
@@ -33,6 +37,7 @@ const PLACE: i32 = 24;
 const TOP: i32 = 32; // two words, and then the link
 // Offsets in heap::Head.
 const COUNT: i32 = 0;
+const TYPE: i32 = 8; // with the shape, the class and the kind behind it
 const TAG: i32 = 12;
 
 /// Where arguments wait on their way to a larger stack, so far below its end. There is
@@ -41,6 +46,11 @@ const FURTHER_DOWN: i64 = 16 << 10;
 
 fn part(i: usize) -> i32 {
     (heap::HEAD + i * 8) as i32
+}
+
+/// The size of an object with so many parts, as the heap counts it.
+fn class_of(parts: usize) -> usize {
+    (heap::HEAD + parts * 8).div_ceil(heap::STEP)
 }
 
 fn trusted() -> MemFlagsData {
@@ -61,6 +71,7 @@ pub struct Compiler {
     files: Vec<String>,
     supervisors: HashMap<usize, usize>, // which function plans them
     dump: bool,
+    waiting: Vec<(FuncId, Context, u32)>, // functions that have no machine code yet, with their labels
     code: Vec<(FuncId, usize, u32)>, // for a profile: how long each is, and its label
     labels: Vec<Label>,
     label_at: HashMap<Label, u32>,
@@ -84,6 +95,9 @@ impl Compiler {
     pub fn new(dump: bool, grows: bool) -> Self {
         let mut flags = settings::builder();
         flags.set("opt_level", "speed").unwrap();
+        // It takes a fifth of the time and only finds mistakes of this file, so the tests ask for it.
+        let checks = cfg!(debug_assertions) || std::env::var_os("AMERTA_VERIFY").is_some();
+        flags.set("enable_verifier", if checks { "true" } else { "false" }).unwrap();
         flags.set("preserve_frame_pointers", "true").unwrap(); // real tail calls need them
         let isa = cranelift_native::builder().unwrap().finish(settings::Flags::new(flags)).unwrap();
         let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
@@ -98,7 +112,7 @@ impl Compiler {
             sig.returns = vec![AbiParam::new(I64)];
             (name, module.declare_function(name, Linkage::Import, &sig).unwrap())
         }).collect();
-        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new() }
+        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, waiting: vec![], code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new() }
     }
 
     fn label(&mut self, label: Label) -> u32 {
@@ -108,10 +122,36 @@ impl Compiler {
         })
     }
 
-    fn define(&mut self, id: FuncId, mut context: Context, label: u32) {
-        let name = |c: &mut Self| c.module.declarations().get_function_decl(id).linkage_name(id).into_owned();
-        self.module.define_function(id, &mut context).unwrap_or_else(|e| panic!("{}: {e:?}", name(self)));
-        if profile::is_on() { self.code.push((id, context.compiled_code().unwrap().code_info().total_size as usize, label)) }
+    /// Makes machine code of all functions that wait for it, on several cores. That is where most of the time goes.
+    fn make_all(&mut self) {
+        let waiting: Vec<_> = std::mem::take(&mut self.waiting).into_iter().map(|w| Mutex::new(Some(w))).collect();
+        let (isa, next, names) = (self.module.isa(), AtomicUsize::new(0), self.module.declarations());
+        let work = || {
+            let (mut out, mut control) = (vec![], ControlPlane::default());
+            while let Some(one) = waiting.get(next.fetch_add(1, Relaxed)) {
+                let (id, mut context, label) = one.lock().unwrap().take().unwrap();
+                if let Err(e) = context.compile(isa, &mut control) { panic!("{}: {:?}", names.get_function_decl(id).linkage_name(id), e.inner) }
+                let code = context.compiled_code().unwrap();
+                let relocs: Vec<_> = code.buffer.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &context.func, id)).collect();
+                out.push((id, label, code.buffer.min_alignment as u64, code.code_buffer().to_vec(), relocs));
+            }
+            out
+        };
+        // A few functions are done before another thread is there.
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(waiting.len() / 16);
+        let mut made = std::thread::scope(|s| {
+            let others: Vec<_> = (1..cores).map(|_| std::thread::Builder::new().stack_size(crate::STACK).spawn_scoped(s, work).unwrap()).collect();
+            let own = work();
+            others.into_iter().flat_map(|t| t.join().unwrap()).chain(own).collect::<Vec<_>>()
+        });
+        made.sort_by_key(|m| m.0);
+        for (id, label, align, bytes, relocs) in made {
+            self.module.define_function_bytes(id, align, &bytes, &relocs).unwrap();
+            if profile::is_on() { self.code.push((id, bytes.len(), label)) }
+        }
+        // The other threads leave a lot of free memory behind, which would stay with the program.
+        drop(waiting);
+        unsafe { libc::malloc_trim(0) };
     }
 
     /// Says where everything went.
@@ -177,6 +217,7 @@ impl Compiler {
             let id = self.to_c(i, f, &mut again);
             self.to_c.push(id);
         }
+        self.make_all();
         self.module.finalize_definitions().unwrap();
         if profile::is_on() { self.hand_over() }
 
@@ -223,7 +264,7 @@ impl Compiler {
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, 0);
+        self.waiting.push((id, context, 0));
     }
 
     /// Lets the runtime call a function with its arguments in memory, or without
@@ -260,7 +301,7 @@ impl Compiler {
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, 0);
+        self.waiting.push((id, context, 0));
         id
     }
 
@@ -316,7 +357,7 @@ impl Compiler {
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, 0);
+        self.waiting.push((id, context, 0));
         id
     }
 
@@ -369,7 +410,7 @@ impl Compiler {
         let config = g.c.module.target_config();
         g.b.finalize(config);
         if self.dump { eprintln!("; {}\n{}", f.name, context.func.display()) }
-        self.define(self.ids[i], context, label);
+        self.waiting.push((self.ids[i], context, label));
     }
 
     /// A function that takes nothing along, as a value that never goes.
@@ -396,7 +437,7 @@ impl Compiler {
         b.ins().return_call(f, &args);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, profile::HIDDEN);
+        self.waiting.push((id, context, profile::HIDDEN));
     }
 }
 
@@ -682,7 +723,7 @@ impl Builder<'_, '_, '_> {
             let is_last = g.b.ins().icmp_imm_s(IntCC::Equal, n, 1);
             g.b.ins().brif(is_last, last, &[], go, &[]);
             g.b.switch_to_block(last);
-            g.rt("values::destroy", &[v]);
+            g.destroy(v, t);
             g.b.ins().jump(go, &[]);
             g.b.switch_to_block(go);
         });
@@ -826,8 +867,9 @@ impl Builder<'_, '_, '_> {
                 self.nothing()
             }
             Op::Global(i) => {
-                let i = self.int(*i as i64);
-                Val { v: self.rt("global", &[i]), owned: false }
+                let all = self.int(&raw const actors::GLOBALS as i64);
+                let all = self.b.ins().load(I64, trusted(), all, 0);
+                Val { v: self.b.ins().load(I64, trusted(), all, *i as i32 * 8), owned: false }
             }
             Op::SetGlobal(i, value) => {
                 let v = self.expr(value, false);
@@ -1220,9 +1262,75 @@ impl Builder<'_, '_, '_> {
         self.b.ins().jump(meet, &[BlockArg::Value(v)]);
     }
 
+    /// A new object with n parts. It takes the memory of one that went, and asks the runtime if there is none.
     fn make(&mut self, n: usize, t: usize, tag: usize) -> Value {
-        let (n, t, tag) = (self.int(n as i64), self.int(base(t) as i64), self.int(tag as i64));
-        self.rt("make", &[n, t, tag])
+        let (class, t) = (class_of(n), base(t));
+        let slow = |g: &mut Self| {
+            let (n, t, tag) = (g.int(n as i64), g.int(t as i64), g.int(tag as i64));
+            g.rt("make", &[n, t, tag])
+        };
+        let [look, take, none, go] = [(); 4].map(|_| self.b.create_block());
+        self.b.append_block_param(go, I64);
+        self.b.set_cold_block(none);
+        self.if_free(class, look, none);
+        self.b.switch_to_block(look);
+        let last = self.free_place(class);
+        let w = self.b.ins().load(I64, trusted(), last, 0);
+        self.b.ins().brif(w, take, &[], none, &[]);
+        self.b.switch_to_block(take);
+        let before = self.b.ins().load(I64, trusted(), w, 0);
+        self.b.ins().store(trusted(), before, last, 0);
+        // The whole head at once: the count, and then the type, the shape, the class and the kind.
+        let (one, head) = (self.int(1), self.int(t as i64 | (tag as i64) << 32 | (class as i64) << 48 | (Kind::Parts as i64) << 56));
+        self.b.ins().store(trusted(), one, w, COUNT);
+        self.b.ins().store(trusted(), head, w, TYPE);
+        self.b.ins().jump(go, &[BlockArg::Value(w)]);
+        self.b.switch_to_block(none);
+        let w = slow(self);
+        self.b.ins().jump(go, &[BlockArg::Value(w)]);
+        self.b.switch_to_block(go);
+        self.b.block_params(go)[0]
+    }
+
+    /// Whether this heap has a place for what it gets back of a class.
+    fn if_free(&mut self, class: usize, yes: Block, no: Block) {
+        // The runtime never makes a place for the large ones.
+        let classes = self.b.ins().load(I64, trusted(), self.ctx, HEAP_AT + offset_of!(Heap, classes) as i32);
+        let is = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, classes, class as i64);
+        self.b.ins().brif(is, yes, &[], no, &[]);
+    }
+
+    /// Where the last object is that this heap got back of a class.
+    fn free_place(&mut self, class: usize) -> Value {
+        let free = self.b.ins().load(I64, trusted(), self.ctx, HEAP_AT + offset_of!(Heap, free) as i32);
+        self.b.ins().iadd_imm_s(free, class as i64 * 8)
+    }
+
+    /// Ends an object that nobody holds any more. If nothing in it counts, its memory is all there is to give back.
+    fn destroy(&mut self, w: Value, t: usize) {
+        let all = shapes(base(t));
+        let mut classes = all.iter().filter(|s| !s.fields.is_empty()).map(|s| class_of(s.fields.len()));
+        match classes.next() {
+            Some(class) if classes.all(|c| c == class) && !all.iter().any(|s| s.fields.iter().any(|f| ty(f.1).counted)) => self.give_back(w, class, "values::destroy"),
+            _ => { self.rt("values::destroy", &[w]); }
+        }
+    }
+
+    /// Gives the memory of an object back. The runtime function does the same where that is not so quick.
+    fn give_back(&mut self, w: Value, class: usize, or: &str) {
+        let [quick, slow, go] = [(); 3].map(|_| self.b.create_block());
+        self.b.set_cold_block(slow);
+        self.if_free(class, quick, slow);
+        self.b.switch_to_block(quick);
+        let last = self.free_place(class);
+        let before = self.b.ins().load(I64, trusted(), last, 0);
+        self.b.ins().store(trusted(), before, w, 0);
+        self.b.ins().store(trusted(), w, last, 0);
+        self.b.ins().jump(go, &[]);
+        self.b.switch_to_block(slow);
+        self.rt(or, &[w]);
+        self.b.ins().jump(go, &[]);
+        self.b.switch_to_block(go);
     }
 
     fn tag(&mut self, w: Value) -> Value {
@@ -1282,12 +1390,24 @@ impl Builder<'_, '_, '_> {
     /// Tries branches in their order. Whatever is left goes nowhere.
     fn arms(&mut self, arms: &[Arm], given: &[Val], kinds: &[usize], t: usize, meet: Block, nowhere: Block, last: bool) {
         let temps = self.temps.len();
-        for a in arms {
-            let next = self.b.create_block();
+        // Where each branch begins, and what comes after the last one.
+        let heads: Vec<Block> = (0..=arms.len()).map(|_| self.b.create_block()).collect();
+        self.look_up(arms, given, kinds, &heads);
+        for (i, a) in arms.iter().enumerate() {
+            self.b.switch_to_block(heads[i]);
+            let next = heads[i + 1];
             let mut names = vec![];
             for ((p, v), t) in a.patterns.iter().zip(given).zip(kinds) { self.fits(p, v.v, *t, next, &mut names) }
             self.scopes.push(vec![]);
-            self.name(names);
+            let hands_on = a.when.is_none() && given.iter().any(|v| v.owned);
+            if hands_on {
+                for ((p, v), t) in a.patterns.iter().zip(given).zip(kinds) {
+                    if v.owned { self.hand_on(p, v.v, *t, &names) } else { self.hold_names(p, &names) }
+                }
+                self.scopes.last_mut().unwrap().extend(names.iter().map(|n| n.name));
+            } else {
+                self.name(names);
+            }
             if let Some(when) = &a.when {
                 let owned: Vec<_> = given.iter().zip(kinds).filter(|(v, t)| v.owned && ty(**t).counted).map(|(v, t)| (v.v, *t)).collect();
                 self.temps.extend(owned);
@@ -1302,7 +1422,7 @@ impl Builder<'_, '_, '_> {
                 self.b.switch_to_block(go);
             }
             // From here on only the names matter, so what nobody else holds can be used again.
-            for (v, t) in given.iter().zip(kinds) { self.done(*v, *t) }
+            if !hands_on { for (v, t) in given.iter().zip(kinds) { self.done(*v, *t) } }
             let v = self.expr(&a.body, last);
             let v = if ty(t).counted { self.own(v, a.body.ty) } else {
                 self.done(v, a.body.ty);
@@ -1310,9 +1430,54 @@ impl Builder<'_, '_, '_> {
             };
             self.end_scope();
             self.b.ins().jump(meet, &[BlockArg::Value(v)]);
-            self.b.switch_to_block(next);
         }
+        self.b.switch_to_block(heads[arms.len()]);
         self.b.ins().jump(nowhere, &[]);
+    }
+
+    /// Goes to the first branch that can fit. Where very many of them ask for different shapes or numbers, that
+    /// one is found at once.
+    fn look_up(&mut self, arms: &[Arm], given: &[Val], kinds: &[usize], heads: &[Block]) {
+        /// What a pattern asks for, or nothing if it takes any value.
+        fn key(p: &Pattern) -> Result<Option<i64>, ()> {
+            match p {
+                Pattern::Any | Pattern::Bind(_) => Ok(None),
+                Pattern::Whole(p, _) => key(p),
+                Pattern::Shape(_, tag, _) => Ok(Some(*tag as i64)),
+                Pattern::Same(e) if let Op::Int(n) = e.op && matches!(ty(base(e.ty)).form, Form::Int | Form::Sized { .. }) => Ok(Some(n)),
+                _ => Err(()),
+            }
+        }
+        for (i, (v, t)) in given.iter().zip(kinds).enumerate() {
+            let Ok(keys) = arms.iter().map(|a| key(&a.patterns[i])).collect::<Result<Vec<_>, _>>() else { continue };
+            let first = |k: Option<i64>| heads[keys.iter().position(|own| own.is_none() || *own == k).unwrap_or(arms.len())];
+            let different: HashSet<i64> = keys.iter().flatten().copied().collect();
+            // A few are tried as quickly, because a processor guesses well.
+            if different.len() < 16 { continue }
+            let mut switch = Switch::new();
+            for k in &different { switch.set_entry(*k as u64 as u128, first(Some(*k))) }
+            let shapes = shapes(base(*t));
+            let small = shapes.iter().filter(|s| s.fields.is_empty()).count();
+            let value = if shapes.is_empty() {
+                v.v
+            } else if small == 0 {
+                self.tag(v.v)
+            } else {
+                // One without parts is a number, and has no head.
+                let (object, go) = (self.b.create_block(), self.b.create_block());
+                self.b.append_block_param(go, I64);
+                let tag = self.b.ins().iadd_imm_s(v.v, -1);
+                let is = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, v.v, heap::SMALL);
+                self.b.ins().brif(is, object, &[], go, &[BlockArg::Value(tag)]);
+                self.b.switch_to_block(object);
+                let tag = self.tag(v.v);
+                self.b.ins().jump(go, &[BlockArg::Value(tag)]);
+                self.b.switch_to_block(go);
+                self.b.block_params(go)[0]
+            };
+            return switch.emit(&mut self.b, value, first(None));
+        }
+        self.b.ins().jump(heads[0], &[]);
     }
 
     /// Goes to another block if a value does not fit. The names still belong to the value.
@@ -1480,22 +1645,81 @@ impl Builder<'_, '_, '_> {
 
     /// Gives the names of a pattern their values, once all of it fits.
     fn name(&mut self, names: Vec<Named>) {
-        for Named { name, value, part } in names {
-            let new = match part {
-                Taken::All => None,
-                Taken::After(start) => {
-                    let n = self.int(start as i64);
-                    Some(self.rt("list::rest", &[value, n]))
+        for n in names {
+            let value = self.held(&n);
+            self.define(n.name, value);
+        }
+    }
+
+    /// The value of a name, which holds it once more. A part that is made for it belongs to it already.
+    fn held(&mut self, n: &Named) -> Value {
+        match n.part {
+            Taken::All => {
+                self.keep(n.value, self.f.vars[n.name]);
+                n.value
+            }
+            Taken::After(start) => {
+                let start = self.int(start as i64);
+                self.rt("list::rest", &[n.value, start])
+            }
+            Taken::Between(around) => {
+                let how = self.int(around as *const Around as i64);
+                self.rt("bytes::between", &[n.value, how])
+            }
+            Taken::Bytes(from, to) => self.rt("bytes::part", &[n.value, from, to]),
+        }
+    }
+
+    /// Gives the names in a pattern their values, while the whole stays with somebody else.
+    fn hold_names(&mut self, p: &Pattern, names: &[Named]) {
+        let mut inside = vec![];
+        tree::names(p, &mut inside);
+        for name in inside {
+            let value = self.held(names.iter().find(|n| n.name == name).unwrap());
+            self.b.def_var(self.vars[name], value);
+        }
+    }
+
+    /// Takes a value apart that nobody needs as a whole any more. If nobody else holds it, its parts go to
+    /// the names as they are, and what no name stands for is let go.
+    fn hand_on(&mut self, p: &Pattern, v: Value, t: usize, names: &[Named]) {
+        match p {
+            Pattern::Any => self.let_go(v, t),
+            Pattern::Bind(name) => self.b.def_var(self.vars[*name], v),
+            Pattern::Shape(_, tag, parts) if !parts.is_empty() => {
+                let fields = &shapes(base(t))[*tag].fields;
+                let n = self.b.ins().load(I64, trusted(), v, COUNT);
+                let is_own = self.b.ins().icmp_imm_s(IntCC::Equal, n, 1);
+                let [own, shared, less, go] = [(); 4].map(|_| self.b.create_block());
+                self.b.ins().brif(is_own, own, &[], shared, &[]);
+                self.b.switch_to_block(own);
+                for (i, (p, f)) in parts.iter().zip(fields).enumerate() {
+                    if matches!(p, Pattern::Any) && !ty(f.1).counted { continue }
+                    let part = self.load(v, i);
+                    self.hand_on(p, part, f.1, names);
                 }
-                Taken::Between(around) => {
-                    let how = self.int(around as *const Around as i64);
-                    Some(self.rt("bytes::between", &[value, how]))
-                }
-                Taken::Bytes(from, to) => Some(self.rt("bytes::part", &[value, from, to])),
-            };
-            // A name holds its value once more, and a new one belongs to it already.
-            if new.is_none() { self.keep(value, self.f.vars[name]) }
-            self.define(name, new.unwrap_or(value));
+                self.give_back(v, class_of(parts.len()), "end_shell");
+                self.b.ins().jump(go, &[]);
+                self.b.switch_to_block(shared);
+                self.hold_names(p, names);
+                let counts = self.b.ins().icmp_imm_s(IntCC::SignedGreaterThan, n, 0);
+                self.b.ins().brif(counts, less, &[], go, &[]);
+                self.b.switch_to_block(less);
+                let n = self.b.ins().iadd_imm_s(n, -1);
+                self.b.ins().store(trusted(), n, v, COUNT);
+                self.b.ins().jump(go, &[]);
+                self.b.switch_to_block(go);
+            }
+            Pattern::Items(parts, Some(rest)) if let Pattern::Bind(rest) = **rest && !parts.is_empty() && parts.iter().all(|p| matches!(p, Pattern::Any | Pattern::Bind(_))) => {
+                for p in parts { self.hold_names(p, names) }
+                let n = self.int(parts.len() as i64);
+                let v = self.rt("list::into_rest", &[v, n]);
+                self.b.def_var(self.vars[rest], v);
+            }
+            _ => {
+                self.hold_names(p, names);
+                self.let_go(v, t);
+            }
         }
     }
 

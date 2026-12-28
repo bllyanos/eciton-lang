@@ -20,7 +20,9 @@ impl Checker<'_> {
         } else if let Some(t) = m.traits.borrow().get(name).filter(|t| t.is_pub) {
             format!("a trait goes by its own name, as in `{name}.{}`", t.node.functions[0].name)
         } else {
-            format!("module `{}` has no `{name}`", m.name)
+            let known: Vec<Str> = m.funcs.borrow().iter().filter(|(_, all)| all[0].is_pub).map(|(n, _)| *n)
+                .chain(m.globals.borrow().iter().filter(|(_, g)| g.is_pub).map(|(n, _)| *n)).collect();
+            format!("module `{}` has no `{name}`{}", m.name, builtins::did_you_mean(name, &format!("{}.", m.name), known.into_iter()))
         };
         self.report(loc, message)
     }

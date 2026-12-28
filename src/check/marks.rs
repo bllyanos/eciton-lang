@@ -293,7 +293,7 @@ impl Checker<'_> {
         }
     }
 
-    fn offer_all_names(&mut self) {
+    pub fn offer_all_names(&mut self) {
         let vars: Vec<_> = self.b.scopes.iter().flat_map(|s| s.iter().filter(|(n, _)| !n.starts_with('(')).map(|(n, v)| (*n, Thing::Var(*v)))).collect();
         self.offers.extend(vars);
         if let Some(a) = self.b.actor.or(self.b.around) {

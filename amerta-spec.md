@@ -228,6 +228,21 @@ nobody holds a reference to it any more, the caller is told that no reply will c
 | `fn reply[R](to: Caller[R], value: R) Bool`<br>`fn reply(to: Caller[Void]) Bool` | Sends a deferred reply. Returns `true` if the caller was still waiting: not after another reply, not after its timeout, not when it has ended, and not after a `cast`. For a message without a return type, leave out `value`. |
 | `fn address[R](caller: Caller[R]) Address` | Returns the address of the waiting caller, to `monitor` it. |
 
+### archives
+
+Zip and tar archives, on the disk and in memory. An archive can come from anybody: names that lead out of the folder, like
+`../../x`, are an `Err`, and there is always a limit for what comes out.
+
+| Function | What it does |
+| --- | --- |
+| `fn pack(folder: String, path: String) Result[Void, String]` | Packs everything in a folder into a file. The end of `path` says what it becomes: `.zip`, `.tar`, `.tar.gz` or `.tgz`. Links are kept as links, and never followed. The file is there when it is complete, and replaces an old one. A zip has room for 4 GB and 65,534 files. |
+| `fn unpack(path: String, folder: String) Result[Void, String]` | Unpacks an archive into a folder, which is created if it does not exist. The content says whether it is a zip, a tar or a `.tar.gz`. No more than 1 GB comes out. |
+| `fn unpack(path: String, folder: String, most: Int) Result[Void, String]` | The same with another limit in bytes. There can also be no more than 100,000 files. - Nothing is written outside of the folder: names and links that lead out of it are an `Err`, and so are devices. - Files that exist are replaced. A link that stands in the way of a file is replaced too, and one in the way of a folder is an `Err`. - Files get their permissions, but never the right to run as another user. - After an `Err`, what was unpacked before it stays. With `files.temp_folder` and `files.rename`, it is all or nothing. |
+| `fn zip(files: Map[String, Bytes]) Result[Bytes, String]` | Creates a zip of files, by their names. The same files always result in the same bytes. |
+| `fn unzip(data: Bytes, most: Int) Result[Map[String, Bytes], String]` | Returns the files of a zip, by their names. More than `most` bytes or 100,000 files are an `Err`, as a small archive can expand to very much (a zip bomb). Folders and links are left out. |
+| `fn tar(files: Map[String, Bytes]) Result[Bytes, String]` | Creates a tar of files, by their names. `bytes.gzip` makes a `.tar.gz` of it. |
+| `fn untar(data: Bytes, most: Int) Result[Map[String, Bytes], String]` | Returns the files of a tar, like `unzip`. A `.tar.gz` is decompressed first, with a limit too: `bytes.gunzip(data, most)? \|> archives.untar(most)`. |
+
 ### args
 
 Parses command-line arguments into a struct: each field is an option, and its type decides which values are valid.
@@ -324,12 +339,15 @@ ones. `strings.bytes` and `strings.from_bytes` convert between strings and bytes
 | `fn at(data: Bytes, position: Int) Option[Int]` | Returns the byte at the index `position`, from 0 to 255, or `None` if it is out of bounds. Indices start at 0. |
 | `fn slice(data: Bytes, from: Int, to: Int) Bytes` | Returns the slice from the index `from` up to `to`, exclusive. Indices out of bounds are clamped. The slice shares the underlying buffer, so nothing is copied. |
 | `fn find(data: Bytes, part: Bytes) Option[Int]` | Returns the index of the first occurrence of `part`, or `None` if there is none. |
+| `fn find_last(data: Bytes, part: Bytes) Option[Int]` | Returns the index of the last occurrence of `part`, or `None` if there is none. |
 | `fn starts_with(data: Bytes, start: Bytes) Bool` | Returns `true` if `data` starts with the prefix `start`. |
 | `fn join(parts: List[Bytes]) Bytes` | Concatenates a list of `Bytes`. |
 | `fn from_list(numbers: List[U8]) Bytes` | Converts a list of numbers to bytes. |
 | `fn to_list(data: Bytes) List[U8]` | Converts bytes to a list of numbers. |
 | `fn to_base64(data: Bytes) String` | Encodes bytes as Base64, with four characters for three bytes. JSON has no type for binary data, so it needs this. |
 | `fn from_base64(text: String) Result[Bytes, String]` | Decodes Base64. Returns an `Err` if `text` is invalid. |
+| `fn to_base64_url(data: Bytes) String` | Encodes bytes as Base64 for URLs and file names, as in a JSON Web Token: with `-` and `_` instead of `+` and `/`, and without `=` at the end. |
+| `fn from_base64_url(text: String) Result[Bytes, String]` | Decodes Base64 for URLs, with or without `=` at the end. Returns an `Err` if `text` is invalid. |
 | `fn gzip(data: Bytes) Bytes` | Compresses bytes with gzip, the format of `.gz` files. Data with repetitions gets small, like text and JSON, while pictures and videos are compressed already. |
 | `fn gunzip(data: Bytes, most: Int) Result[Bytes, String]` | Decompresses gzip data. A few bytes can expand to very many (a zip bomb), so more than `most` bytes of output are an `Err`, and so is corrupt or truncated data. |
 | `fn to_hex(data: Bytes) String` | Encodes bytes as hexadecimal, with two digits for each byte, like `ff00`. |
@@ -549,6 +567,50 @@ The connection between a node and another one, in a `Report`.
 | `fn watch(watcher: Address[Watcher])` | Subscribes an actor to `NodeUp` and `NodeDown`. It gets `NodeUp` at once for each node that is connected already, but not for its own. |
 | `fn watch_reports(tell: fn(Report)) Address[topics.Watch]` | Calls `tell` once a second with the report of each node, including this one, until the calling actor ends or the returned address gets a `Close`. Nodes that nobody watches like this do no work for it. An `observer` sends no reports about itself. `cluster.watch_reports(report -> board \|> cast Arrived(report))` |
 
+### cron
+
+Schedules like those of cron: every night at three, on the first of a month, every quarter of an hour on weekdays. For a
+fixed interval, `cast ... after` is enough, and `jobs.repeat` survives a restart.
+
+```amt
+pub struct Schedule do
+  minutes: List[Int]
+  hours: List[Int]
+  days: List[Int]
+  months: List[Int]
+  weekdays: List[Int]
+  is_either: Bool
+end
+```
+
+The times at which something happens. `cron.parse` returns one.
+
+```amt
+pub actor Cron(schedule: Schedule, zone: Zone, run: fn())
+  on Due Option[Int]
+```
+
+Runs a function whenever a schedule is due, in the local time of a zone. It usually is the child of a supervisor.
+
+- Each run has its own actor. A crash is logged, and does not affect the next run.
+- If the last run is still going, the next one is skipped, with a warning in the log.
+- Times that pass while the program is not running are lost. `jobs.repeat` makes up for them.
+
+```amerta
+supervisor App do
+  restart one
+  child Cron(nightly(), time.local_zone(), () -> io.print("cleaning up"))
+end
+
+fn nightly() Schedule, do: cron.parse("0 3 * * *") |> results.unwrap
+```
+- `Due`: Returns when the next run is due.
+
+| Function | What it does |
+| --- | --- |
+| `fn parse(text: String) Result[Schedule, String]` | Parses the five fields of a cron expression: minute, hour, day of the month, month and day of the week. - A field is `*` for all, a number, a range like `9-17`, or a list of them like `0,30`. `/` sets a step: `*/15`. - Months and days of the week can have names, like `jan` and `mon-fri`. Sunday is 0 or 7. - If both the day of the month and the day of the week are restricted, one of them is enough, as in every cron. - `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` are short forms. |
+| `fn next_after(schedule: Schedule, moment: Int, zone: Zone) Option[Int]` | Returns the first time after a moment at which a schedule is due, or `None` if there is none in the next 10 years, like on the 30th of February. When clocks are set forward, a time that is skipped is due as much later. When they are set back, a time that occurs twice is due once, but a schedule for every hour goes on as if nothing had happened. |
+
 ### crypto
 
 Cryptography: hashes, passwords, tokens, signatures and encryption. Inputs and outputs are `Bytes`, and
@@ -591,6 +653,78 @@ the public key alone cannot sign.
 | `fn seal(key: Bytes, data: Bytes) Result[Bytes, String]` | Encrypts data with AES-256-GCM, so only somebody with the key can read it. The key has 32 bytes. |
 | `fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]` | Decrypts the output of `seal`. Returns an `Err` if the key is wrong, or the data was changed. |
 
+### csv
+
+Encoding and decoding of CSV, the format of spreadsheets and exports (RFC 4180). A row can be read directly into a struct,
+whose fields are named in the first line:
+
+```amerta
+text = "item,unit price,note\ntea,2.50,\n\"jam, red\",3.10,\"a \"\"big\"\" jar\"\n"
+orders: Result[List[Order], String] = csv.read(text)
+results.unwrap(orders) |> lists.map(o -> o.price) |> lists.sum      # => 5.60
+```
+
+A cell in quotes can contain the separator, line breaks, and quotes, which are doubled. Everything is read strictly: a quote in the
+wrong place is an error with its line, and not a guess. Empty lines are skipped, and so is the byte order mark that
+Excel writes. Text has to be UTF-8.
+
+Every function takes the separator as an optional last argument, for files with `;` or tabs.
+
+```amt
+pub annotation Name(value: String)
+```
+
+Sets the name of a column, if it is not that of the field: `@csv.Name("unit price")`.
+
+```amt
+pub struct Reader do
+  separator: String
+  lines: Int = 0
+  began: Int = 0
+  open: String = ""
+  rest: Bytes = b""
+end
+```
+
+Reads CSV that arrives in pieces, like an upload: `csv.feed` returns the rows that a piece completes, and `csv.finish` the last one.
+
+| Function | What it does |
+| --- | --- |
+| `fn read[A](text: String) Result[List[A], String]`<br>`fn read[A](text: String, separator: String) Result[List[A], String]` | Decodes rows into a list of structs. The first line has the names of the columns, in any order. Columns without a field are ignored, and a missing one gives the default value of its field. An empty cell is `None` in an `Option`. The error says in which line a value does not fit: `line 3, price: expected a number, got "x"`. |
+| `fn build[A](header: List[String], cells: List[String]) Result[A, String]` | Creates a struct from the cells of one row and the names of its columns. For rows from `csv.parse` or `csv.feed`. |
+| `fn write[A](rows: List[A]) String`<br>`fn write[A](rows: List[A], separator: String) String` | Encodes structs as CSV, with the names of the fields in the first line. `None` is an empty cell. Lines end with `\r\n`. A spreadsheet runs a cell that begins with `=`, `+`, `-` or `@` as a formula, also if a stranger typed it as their name. Put a `'` in front of such texts if the file is for people who open it in one. |
+| `fn header[A](rows: List[A]) List[String]` | Returns the names of the columns for a list of structs, also if it is empty. |
+| `fn cells[A](row: A) List[String]` | Returns the cells of a struct, in the order of `csv.header`. |
+| `fn line(cells: List[String]) String`<br>`fn line(cells: List[String], separator: String) String` | Encodes the cells of one row, with a line break at the end. Good for writing row by row. |
+| `fn parse(text: String) Result[List[List[String]], String]`<br>`fn parse(text: String, separator: String) Result[List[List[String]], String]` | Parses CSV into its rows, each a list of cells. The first line is a row like any other, and rows can have different lengths. |
+| `fn fold[A, B](path: String, first: B, f: fn(B, A) Result[B, String]) Result[B, String]`<br>`fn fold[A, B](path: String, first: B, f: fn(B, A) Result[B, String], separator: String) Result[B, String]` | Reads a large file row by row into structs, without having all of it in memory. `f` gets the accumulator, which starts as `first`, and a row, and an `Err` ends it at once. |
+| `fn fold_rows[B](path: String, first: B, f: fn(B, List[String]) Result[B, String]) Result[B, String]`<br>`fn fold_rows[B](path: String, first: B, f: fn(B, List[String]) Result[B, String], separator: String) Result[B, String]` | The same with the cells of each row as they are, and the first line is a row like any other. |
+| `fn reader() Reader`<br>`fn reader(separator: String) Reader` | Returns a `Reader` at the start of the data. |
+| `fn feed(reader: Reader, piece: Bytes) Result[(List[List[String]], Reader), String]` | Reads the next piece of the data, which can end anywhere. Returns the rows that are complete now, and the reader for the next piece. A row has at most 1 MB. |
+| `fn finish(reader: Reader) Result[List[List[String]], String]` | Returns the last row, if the data did not end with a line break. An `Err` says that a quote has no end. |
+
+### dns
+
+Looks up names in the domain name system (DNS). Programs seldom need it: `http` and `tcp` look up the names of hosts by
+themselves.
+
+```amt
+pub struct MailServer do
+  host: String
+  preference: Int
+end
+```
+
+A server that receives mail for a domain. The one with the lowest `preference` comes first.
+
+| Function | What it does |
+| --- | --- |
+| `fn addresses(host: String) Result[List[String], String]` | Returns the IP addresses of a host, sorted. The operating system looks them up, so names from `/etc/hosts` are found too. The timeout is 5 seconds. |
+| `fn texts(name: String) Result[List[String], String]` | Returns the TXT records of a name, for example to check that somebody owns a domain. They come from the name servers in `/etc/resolv.conf`, and nothing proves that they are genuine. A name that does not exist is an `Err`, and one without such records an empty list. |
+| `fn texts(name: String, server: Peer) Result[List[String], String]` | Returns the TXT records that a certain name server knows. |
+| `fn mail_servers(name: String) Result[List[MailServer], String]` | Returns the mail servers of a domain (MX records), the preferred one first. |
+| `fn mail_servers(name: String, server: Peer) Result[List[MailServer], String]` | Returns the mail servers that a certain name server knows. |
+
 ### files
 
 Files and folders. `files.read` and `files.write` take a path and read or write a whole
@@ -601,6 +735,27 @@ several actors can share it, one message after the other, and it is closed when 
 log = files.open("app.log", Adding)?
 call WriteLine("ready") on log?
 ```
+
+`files.walk` and `files.glob` find files, and the module `paths` takes paths apart.
+
+```amt
+pub type Kind = File | Folder | Link | Other
+```
+
+What can be at a path. `Other` is a socket, a pipe or a device.
+
+```amt
+pub struct Info do
+  path: String
+  kind: Kind
+  size: Int
+  changed: Int
+  mode: String
+end
+```
+
+The metadata of a file or folder. `size` is in bytes, `changed` the Unix timestamp in milliseconds of the last
+change of its contents, and `mode` its permissions as in `chmod`, like `644`.
 
 ```amt
 pub type Access = Reading | Writing | Adding | Changing
@@ -643,8 +798,26 @@ and closes the file, along with the actor that started it.
 | `fn append(path: String, text: String) Result[Void, String]` | Appends `text` to a file, and creates the file if it does not exist. |
 | `fn exists(path: String) Bool` | Returns `true` if a file or folder exists at `path`. |
 | `fn delete(path: String) Result[Void, String]` | Deletes a file or an empty folder. |
+| `fn delete_all(path: String) Result[Void, String]` | Deletes a file, or a folder with everything in it. Symbolic links in there are deleted, and what they lead to stays. It is no error if nothing exists at `path`. After an `Err` a part may be gone. |
 | `fn list(folder: String) Result[List[String], String]` | Returns the names of the entries of a folder, sorted. |
 | `fn make_folder(path: String) Result[Void, String]` | Creates a folder and its parent folders. It is no error if it exists already. |
+| `fn copy(from: String, to: String) Result[Void, String]` | Copies a file with its permissions. An existing file at `to` is overwritten. |
+| `fn copy_all(from: String, to: String) Result[Void, String]` | Copies a file, or a folder with everything in it. Files that exist only in `to` stay there. Symbolic links are copied as links. Sockets, pipes and devices are an `Err`. |
+| `fn rename(from: String, to: String) Result[Void, String]` | Renames or moves a file or folder, in one step. An existing file at `to` is replaced. Both have to be on the same file system: otherwise use `copy_all` and `delete_all`. |
+| `fn write_atomic(path: String, text: String) Result[Void, String]` | Writes `text` to a file in one step: another program, or this one after a power failure, finds either the old contents or all of the new ones. It takes longer than `write`, as it waits until the disk has everything. |
+| `fn write_bytes_atomic(path: String, data: Bytes) Result[Void, String]` | Writes bytes to a file in one step, like `write_atomic`. |
+| `fn temp_folder() Result[String, String]` | Creates an empty folder for temporary files and returns its path. Only this user can open it, and it is deleted with everything in it when the actor that called this ends. |
+| `fn temp_file() Result[String, String]` | Creates an empty temporary file and returns its path. Only this user can open it, and it is deleted when the actor that called this ends. |
+| `fn info(path: String) Result[Info, String]` | Returns the metadata of a file or folder. Symbolic links are followed. |
+| `fn link_info(path: String) Result[Info, String]` | Returns the metadata of the link itself, if there is a symbolic link at `path`. |
+| `fn entries(folder: String) Result[List[Info], String]` | Returns the metadata of all entries of a folder, sorted by name. Symbolic links are not followed. |
+| `fn walk(folder: String) Result[List[Info], String]` | Returns everything in a folder, recursively and sorted, each folder before what is in it. Symbolic links are not followed. |
+| `fn walk(folder: String, enters: fn(Info) Bool) Result[List[Info], String]` | Returns everything in a folder like `walk`, but only enters the folders for which `enters` returns `true`: `files.walk(".", folder -> paths.name(folder.path) != ".git")`. The others are in the result, without what is in them. |
+| `fn glob(pattern: String) List[String]` | Returns the paths of all files and folders that match a pattern as in `paths.matches`, sorted. Folders that cannot be read are skipped. `**` does not follow symbolic links. |
+| `fn link(path: String, target: String) Result[Void, String]` | Creates a symbolic link at `path` that leads to `target`. A relative target starts at the folder of the link, and does not have to exist. |
+| `fn link_target(path: String) Result[String, String]` | Returns where a symbolic link leads, as it is written in the link. |
+| `fn resolve(path: String) Result[String, String]` | Returns the absolute path without any symbolic links and `..`. Everything in it has to exist. So `paths.is_inside(files.resolve(path)?, files.resolve(folder)?)` is `true` only if the file really is in the folder. |
+| `fn set_mode(path: String, mode: String) Result[Void, String]` | Sets the permissions of a file or folder, as in `chmod`: `files.set_mode("deploy.sh", "755")`. |
 | `fn open(path: String, access: Access) Result[Address[OpenFile], String]` | Opens a file as an actor. An `Err` says why it cannot be opened. |
 
 ### html
@@ -918,8 +1091,6 @@ by itself. The reason is "normal" if there was no error.
 | `fn json[A](value: A) Response` | Returns a response with any value, serialized as JSON. |
 | `fn status(code: Int) Response` | Returns a response with only a status code and its reason phrase, like `Not Found`, as the body. |
 | `fn redirect(to: String) Response` | Redirects the browser to another URL, with the status 303. |
-| `fn decode(text: String) String` | Decodes a URL-encoded string, the inverse of `http.encode`. |
-| `fn encode(text: String) String` | URL-encodes a string, so it is safe in any part of a URL: `"/search?q=" + http.encode(words)`. |
 | `fn cookies(request: Request) Map[String, String]` | Returns the cookies of a request, by name. |
 | `fn with_cookie(response: Response, cookie: Cookie) Response` | Returns the response with a cookie to set: `http.redirect("/") \|> http.with_cookie(cookie)`. |
 | `fn without_cookie(response: Response, name: String) Response` | Returns the response with an instruction to delete a cookie. |
@@ -943,6 +1114,35 @@ by itself. The reason is "normal" if there was no error.
 | `fn serve(port: Int, route: fn(Request) Response)` | Runs an HTTP server on a port, for as long as the program runs. |
 | `fn serve(port: Int, route: fn(Request) Response, certificate: Certificate)` | The same over TLS, for `https://` and `wss://`: |
 | `fn limit_connections(all: Int, from_one: Int)` | Sets the maximum number of open incoming connections of this program: in total, and per client IP address. Above it a client gets a 503, or is disconnected with TLS. The default follows from the limits of the system for open files and memory, and is a quarter of that for one address that is not in a private network. Behind a proxy all connections come from its address, so there the second limit has to be as high as the first. |
+
+### ids
+
+UUIDs: identifiers with 128 bits that can be made anywhere without asking anybody, as RFC 9562 defines them.
+
+```amerta
+order = Order(id: ids.v7(), item: "tea")
+strings.length(order.id.value)      # => 36
+```
+
+Use `ids.v7` for keys in a database: it begins with the time, so new rows stand next to each other, and an index stays
+fast. Use `ids.v4` if nobody may learn from an identifier when it was made. An identifier is no secret: for links and sessions
+take `crypto.token`.
+
+```amt
+pub newtype Uuid = String
+```
+
+A UUID, as its usual text with small letters: `f47ac10b-58cc-4372-a567-0e02b2c3d479`. Create one with `ids.v4`, `ids.v7` or
+`ids.parse`. In JSON and in a database it is a string. `validations.json` checks its form, and `json.read` does not.
+
+| Function | What it does |
+| --- | --- |
+| `fn v4() Uuid` | Returns a random UUID (version 4). |
+| `fn v7() Uuid` | Returns a UUID that begins with the current time in milliseconds, and is random otherwise (version 7). They sort by the time when they were made, but those of the same millisecond have no order. |
+| `fn parse(text: String) Option[Uuid]` | Parses a UUID of any version, in small or capital letters. Returns `None` if `text` is something else. |
+| `fn moment(id: Uuid) Option[Int]` | Returns the moment that a UUID of version 7 begins with, or `None` for all others. |
+| `fn to_bytes(id: Uuid) Bytes` | Returns the 16 bytes of a UUID, for binary formats. |
+| `fn from_bytes(data: Bytes) Option[Uuid]` | Creates a UUID from its 16 bytes, or returns `None` if there are more or fewer. |
 
 ### io
 
@@ -1169,11 +1369,18 @@ Lists: ordered, immutable collections. Every function that changes a list return
 | `fn last[A](list: List[A]) Option[A]` | Returns the last item, or `None` if `list` is empty. |
 | `fn contains[A](list: List[A], item: A) Bool` | Returns `true` if `item` is in `list`. Takes linear time. |
 | `fn append[A](list: List[A], item: A) List[A]` | Returns `list` with `item` added at the end. |
+| `fn put[A](list: List[A], position: Int, item: A) List[A]` | Returns `list` with the item at the index `position` replaced. An index out of bounds is a crash, as with `list[9]`. It takes constant time if `list` is uniquely referenced, and else copies it. |
+| `fn insert[A](list: List[A], position: Int, item: A) List[A]` | Returns `list` with `item` inserted before the index `position`. Indices out of bounds are clamped. |
+| `fn remove[A](list: List[A], position: Int) List[A]` | Returns `list` without the item at the index `position`. If it is out of bounds, nothing is removed. |
+| `fn repeat[A](item: A, times: Int) List[A]` | Returns a list with `item` as often as `times` says. |
 | `fn reverse[A](list: List[A]) List[A]` | Returns the items of `list` in reverse order. |
 | `fn join[A](list: List[A], separator: String) String` | Joins the items into one string, with `separator` between them. |
 | `fn sum[A: Num](list: List[A]) A` | Returns the sum of all items. |
-| `fn sort[A: Ord](list: List[A]) List[A]` | Sorts `list` in ascending order. The sort is stable: equal items keep their order. |
+| `fn sort[A: Ord](list: List[A]) List[A]` | Sorts `list` in ascending order. The sort is stable: equal items keep their order. A `Float` that is not a number, like the root of -1, comes last. |
 | `fn sort_by[A, B: Ord](list: List[A], f: fn(A) B) List[A]` | Sorts `list` in ascending order by the key that `f` returns for each item. The sort is stable. |
+| `fn binary_search[A: Ord](list: List[A], item: A) Result[Int, Int]` | Searches a sorted list in logarithmic time. Returns `Ok` with the index of `item`, or `Err` with the index where it would have to be inserted. Of equal items it finds the first. |
+| `fn binary_search_by[A, B: Ord](list: List[A], key: B, f: fn(A) B) Result[Int, Int]` | The same for a list that is sorted by the key that `f` returns for each item. |
+| `fn insert_sorted[A: Ord](list: List[A], item: A) List[A]` | Inserts `item` into a sorted list, so that it stays sorted. To add many items, append them all and sort once. |
 | `fn map[A, B](list: List[A], f: fn(A) B) List[B]` | Applies a function to every item. |
 | `fn filter[A](list: List[A], f: fn(A) Bool) List[A]` | Returns the items for which `f` returns `true`. |
 | `fn filter_map[A, B](list: List[A], f: fn(A) Option[B]) List[B]` | Applies `f` to every item, and keeps the values that it returns in `Some`. |
@@ -1182,7 +1389,11 @@ Lists: ordered, immutable collections. Every function that changes a list return
 | `fn partition[A](list: List[A], f: fn(A) Bool) (List[A], List[A])` | Splits `list` into the items for which `f` returns `true`, and all others. |
 | `fn group_by[A, B](list: List[A], f: fn(A) B) Map[B, List[A]]` | Groups the items by the key that `f` returns for each. Both the groups and the items in them keep the order of `list`. |
 | `fn unique[A](list: List[A]) List[A]` | Removes duplicates. The first occurrence of each item stays, in the order of `list`. |
+| `fn unique_by[A, B](list: List[A], f: fn(A) B) List[A]` | Removes items with the same key, which `f` returns for each. The first one of each key stays. |
+| `fn frequencies[A](list: List[A]) Map[A, Int]` | Counts how often each item occurs, in the order of their first occurrence. |
+| `fn index_by[A, B](list: List[A], f: fn(A) B) Map[B, A]` | Creates a map from the key that `f` returns for each item to the item. If several have the same key, the last one wins. `lists.group_by` keeps them all. |
 | `fn find[A](list: List[A], f: fn(A) Bool) Option[A]` | Returns the first item for which `f` returns `true`, or `None` if there is none. |
+| `fn find_index[A](list: List[A], f: fn(A) Bool) Option[Int]` | Returns the index of the first item for which `f` returns `true`, or `None` if there is none. |
 | `fn any[A](list: List[A], f: fn(A) Bool) Bool` | Returns `true` if `f` returns `true` for at least one item. It stops at the first one. |
 | `fn all[A](list: List[A], f: fn(A) Bool) Bool` | Returns `true` if `f` returns `true` for every item, and also if `list` is empty. |
 | `fn count[A](list: List[A], f: fn(A) Bool) Int` | Returns the number of items for which `f` returns `true`. |
@@ -1193,11 +1404,16 @@ Lists: ordered, immutable collections. Every function that changes a list return
 | `fn slice[A](list: List[A], from: Int, to: Int) List[A]` | Returns the slice from the index `from` up to `to`, exclusive. Indices out of bounds are clamped. The slice shares the items with `list`, so nothing is copied. |
 | `fn take[A](list: List[A], count: Int) List[A]` | Returns the first `count` items, or all if there are fewer. |
 | `fn drop[A](list: List[A], count: Int) List[A]` | Returns `list` without its first `count` items. |
+| `fn take_while[A](list: List[A], f: fn(A) Bool) List[A]` | Returns the items before the first one for which `f` returns `false`. |
+| `fn drop_while[A](list: List[A], f: fn(A) Bool) List[A]` | Returns the items from the first one on for which `f` returns `false`. |
 | `fn chunk[A](list: List[A], size: Int) List[List[A]]` | Splits `list` into chunks of `size` items. The last one can have fewer. |
+| `fn window[A](list: List[A], size: Int) List[List[A]]` | Returns all runs of `size` neighbours, each starting one item after the last (a sliding window). It is empty if `list` is shorter than that. The windows share the items with `list`. |
 | `fn reduce[A, B](list: List[A], first: B, f: fn(B, A) B) B` | Reduces `list` to one value: calls `f` with the accumulator, which starts as `first`, and each item. |
+| `fn scan[A, B](list: List[A], first: B, f: fn(B, A) B) List[B]` | Like `reduce`, but returns the accumulator after each item, for example for running totals. |
 | `fn for_each[A](list: List[A], f: fn(A))` | Calls `f` for every item, for its side effects. |
 | `fn enumerate[A](list: List[A]) List[(Int, A)]` | Returns a list of tuples, each with the index of an item and the item. |
 | `fn zip[A, B](list: List[A], other: List[B]) List[(A, B)]` | Returns a list of tuples with the items at the same index in both lists. It is as long as the shorter list. |
+| `fn unzip[A, B](pairs: List[(A, B)]) (List[A], List[B])` | Splits a list of pairs into two lists, the inverse of `lists.zip`. |
 
 ### log
 
@@ -1314,7 +1530,7 @@ Why a mail was not sent. `Refused` is permanent, for example because there is no
 
 | Function | What it does |
 | --- | --- |
-| `fn from_url(url: String) Result[MailServer, String]` | Parses the URL of a mail server: `smtp://user:password@mail.example.com:587`, or with `smtps://` for TLS from the start. Special characters in the password are URL-encoded, as `http.encode` does it. With `smtp://localhost` there is no TLS, as for a server that only displays mails during development. |
+| `fn from_url(url: String) Result[MailServer, String]` | Parses the URL of a mail server: `smtp://user:password@mail.example.com:587`, or with `smtps://` for TLS from the start. Special characters in the password are URL-encoded, as `urls.encode` does it. With `smtp://localhost` there is no TLS, as for a server that only displays mails during development. |
 | `fn send(mail: Mail, through: MailServer) Result[Void, Unsent]` | Sends a mail. `Ok` means that the server has accepted it and is responsible for the delivery. If it refuses one of the recipients, nobody gets the mail. |
 | `fn to_bytes(mail: Mail) Result[Bytes, String]` | Encodes a mail as it is sent to the server, for example for an `.eml` file. Recipients in `bcc` are left out. |
 
@@ -1336,22 +1552,62 @@ Maps: immutable collections of key-value pairs, as hash tables that keep inserti
 | `fn values[K, V](map: Map[K, V]) List[V]` | Returns all values, in insertion order. |
 | `fn entries[K, V](map: Map[K, V]) List[(K, V)]` | Returns all entries as key-value tuples, in insertion order. `maps.from` is the inverse. |
 | `fn merge[K, V](map: Map[K, V], other: Map[K, V]) Map[K, V]` | Merges two maps. If a key is in both, the value of `other` wins. |
+| `fn merge[K, V](map: Map[K, V], other: Map[K, V], f: fn(V, V) V) Map[K, V]` | Merges two maps. If a key is in both, `f` gets the value of `map` and that of `other`, and returns the one to store. |
 | `fn map_values[K, V, W](map: Map[K, V], f: fn(V) W) Map[K, W]` | Applies `f` to every value. The keys stay the same. |
 | `fn filter[K, V](map: Map[K, V], f: fn(K, V) Bool) Map[K, V]` | Returns the entries for which `f` returns `true`. It is called with the key and the value. |
 
 ### math
 
-Mathematical functions: conversion, rounding and comparison of numbers.
+Mathematical functions: conversion, rounding, comparison, powers and logarithms, trigonometry, and the bits of
+integers.
+
+```amerta
+area = math.PI * math.pow(2.5, 2)
+math.format(area, 2)  # => "19.63"
+```
+
+Arithmetic that is not defined, like `math.sqrt(-1.0)`, gives `nan`, and what is too large for a `Float` gives `inf`. For `Int` and
+`Decimal` both do not exist, and there it is a crash.
 
 | Function | What it does |
 | --- | --- |
+| `PI` | The ratio of the circumference of a circle to its diameter. |
+| `E` | The base of the natural logarithm. |
 | `fn to_float[A: Num](number: A) Float` | Converts a number to a `Float`. |
 | `fn to_int[A: Num](number: A) Int` | Converts a number to an `Int`, and truncates the fractional part. |
 | `fn round[A: Num](number: A) Int` | Rounds to the nearest integer. Halves are rounded up. |
+| `fn round[A: Num](number: A, decimals: Int) A` | Rounds to so many decimals, from 0 to 1000. Halves are rounded up. A `Float` is rounded by the digits that `io.print` shows, and for display `math.format` is better, as it keeps the zeros at the end. |
+| `fn floor[A: Num](number: A) Int` | Rounds down to an integer. |
+| `fn ceil[A: Num](number: A) Int` | Rounds up to an integer. |
 | `fn sqrt(number: Float) Float` | Returns the square root. |
 | `fn abs[A: Num](number: A) A` | Returns the absolute value. |
 | `fn min[A: Ord](a: A, b: A) A` | Returns the smaller of two values. |
 | `fn max[A: Ord](a: A, b: A) A` | Returns the larger of two values. |
+| `fn clamp[A: Ord](number: A, low: A, high: A) A` | Limits a number to the range from `low` to `high`, inclusive. |
+| `fn mod[A: Num + Ord](number: A, by: A) A` | Returns the modulus, which has the sign of `by`. So it stays in the range from 0 to `by`, also for a negative `number`, unlike the remainder `number % by`. |
+| `fn pow[A: Num](number: A, exponent: A) A` | Raises a number to a power. An `Int` or a `Decimal` takes an integer as exponent and the result is exact. A `Float` takes any exponent. The result of a `Decimal` has at most 10,000 digits. |
+| `fn exp(number: Float) Float` | Returns `E` raised to the power of `number`, the inverse of `math.log`. |
+| `fn log(number: Float) Float` | Returns the natural logarithm. |
+| `fn log2(number: Float) Float` | Returns the logarithm to base 2. |
+| `fn log10(number: Float) Float` | Returns the logarithm to base 10. |
+| `fn sin(angle: Float) Float` | Returns the sine of an angle in radians. |
+| `fn cos(angle: Float) Float` | Returns the cosine of an angle in radians. |
+| `fn tan(angle: Float) Float` | Returns the tangent of an angle in radians. |
+| `fn asin(number: Float) Float` | Returns the angle in radians with this sine, from `-PI / 2` to `PI / 2`. |
+| `fn acos(number: Float) Float` | Returns the angle in radians with this cosine, from 0 to `PI`. |
+| `fn atan(number: Float) Float` | Returns the angle in radians with this tangent, from `-PI / 2` to `PI / 2`. |
+| `fn atan2(y: Float, x: Float) Float` | Returns the angle in radians from the x-axis to the point `(x, y)`, from `-PI` to `PI`. Note the order: `y` comes first, as in other languages. |
+| `fn is_nan(number: Float) Bool` | Returns `true` if a number is `nan`, which is not equal to anything, not even to itself. |
+| `fn format[A: Num](number: A, decimals: Int) String` | Formats a number with exactly so many decimals, from 0 to 1000. It is rounded like `math.round`. |
+| `fn format[A: Num](number: A, decimals: Int, group: String, point: String) String` | The same with `group` between groups of three digits, and `point` before the decimals. |
+| `fn to_base(number: Int, base: Int) String` | Writes an integer in another base, from 2 to 36, with small letters. `strings.parse_int(text, base)` is the inverse. |
+| `fn bit_and[A: Num](a: A, b: A) A` | Returns the bits that are 1 in both integers. |
+| `fn bit_or[A: Num](a: A, b: A) A` | Returns the bits that are 1 in at least one of two integers. |
+| `fn bit_xor[A: Num](a: A, b: A) A` | Returns the bits that are 1 in exactly one of two integers. |
+| `fn bit_not[A: Num](number: A) A` | Inverts all bits of an integer. |
+| `fn shift_left[A: Num](number: A, by: Int) A` | Shifts the bits of an integer to the left. Bits that leave its width are lost, which is no overflow. |
+| `fn shift_right[A: Num](number: A, by: Int) A` | Shifts the bits of an integer to the right. A negative number stays negative. |
+| `fn bit_count[A: Num](number: A) Int` | Returns the number of bits that are 1. |
 
 ### metrics
 
@@ -1532,6 +1788,167 @@ Optional values: `Some(value)` or `None`. `?` returns early from a function with
 | `fn map[A, B](option: Option[A], f: fn(A) B) Option[B]` | Applies `f` to the value in `Some`. `None` stays `None`. |
 | `fn then[A, B](option: Option[A], f: fn(A) Option[B]) Option[B]` | Applies `f`, which returns an `Option` itself, to the value in `Some`. `None` stays `None`. |
 | `fn all[A](list: List[Option[A]]) Option[List[A]]` | Returns `Some` with all values, or `None` if at least one item is `None`. |
+
+### paths
+
+File paths as strings: their parts, and how they fit together. These functions only look at the text of a path
+and not at the disk, so they work for files that do not exist, and know nothing of symbolic links. A path
+has `/` between its parts, and one that starts with `/` is absolute.
+
+```amerta
+"/srv/films" |> paths.join("alien.mp4")          # => "/srv/films/alien.mp4"
+"/srv/films/alien.mp4" |> paths.with_extension("txt") |> paths.name  # => "alien.txt"
+```
+
+| Function | What it does |
+| --- | --- |
+| `fn join(path: String, other: String) String` | Joins two paths and normalizes the result. An absolute second path is appended too. For a path that comes from outside there is `join_inside`. |
+| `fn join_inside(folder: String, path: String) Result[String, String]` | Joins a folder and a path that comes from outside, like the name of an upload. An absolute path, or one that leads out of the folder with `..`, is an `Err`. A symbolic link in the folder can still lead out: see `files.resolve`. |
+| `fn normalize(path: String) String` | Returns the path without `.`, `..` and `/` that it does not need. The empty path becomes `.`. |
+| `fn parent(path: String) String` | Returns the folder that contains the path. The parent of `/` is `/`. |
+| `fn name(path: String) String` | Returns the last part of the path, or the empty string if there is none, as for `/`. |
+| `fn stem(path: String) String` | Returns the name without its extension. |
+| `fn extension(path: String) String` | Returns what follows the last dot of the name, or the empty string if there is no extension. The dot at the start of a hidden file is none. |
+| `fn with_extension(path: String, ending: String) String` | Replaces the extension of the path, or adds one. An empty `ending` removes it. A path without a name, like `/` or `..`, stays as it is. |
+| `fn is_absolute(path: String) Bool` | Returns `true` if the path starts with `/`. |
+| `fn absolute(path: String) String` | Returns the path as an absolute one, starting from the current folder of the program. |
+| `fn relative(path: String, folder: String) Option[String]` | Returns the path as seen from a folder, or `None` if that cannot be said: if only one of the two is absolute, or if `folder` starts with `..`. |
+| `fn is_inside(path: String, folder: String) Bool` | Returns `true` if the path is the folder or something in it. The disk is not asked, so links are not followed. |
+| `fn matches(path: String, pattern: String) Bool` | Returns `true` if the whole path matches a pattern, as in a shell: `*` is any part of a name, `?` one character, `[a-z]` one of several, `[!a-z]` any other, `{jpg,png}` one of these texts, and `**` any number of folders. A backslash takes the special meaning away. Hidden names, which start with a dot, need a dot in the pattern too. |
+| `fn matches_name(name: String, pattern: String) Bool` | Returns `true` if a single name matches a pattern without `/`. |
+
+### processes
+
+Runs other programs. The arguments are a list and no shell reads them, so a file name with spaces, quotes or `;` in it is
+only a file name.
+
+```amerta
+processes.output("echo", ["two words"])  # => Ok("two words")
+```
+
+`processes.output` is for what a program writes, `processes.run` also returns the exit code, and `processes.start` sends
+the output to an actor while the program still runs. A program ends along with the actor that waits for it or
+receives its output, however that ends, and so does everything that it started in the background.
+
+```amt
+pub struct Command do
+  program: String
+  args: List[String] = []
+  folder: Option[String] = None
+  variables: Map[String, String] = {}
+  inherits: Bool = true
+  input: Bytes = b""
+  takes_input: Bool = false
+  timeout: Option[Int] = None
+  most: Int = 100000000
+end
+```
+
+What to run, and how.
+- `program`: A name that is looked up in the variable `PATH`, or a path with a `/`.
+- `folder`: Its current folder. The default is that of this program.
+- `variables`: Environment variables, in addition to those of this program.
+- `inherits`: If this is `false`, it only gets `variables`. Without a `PATH` in there, `program` is best a path.
+- `input`: What it reads from its standard input.
+- `takes_input`: With `processes.start`, keeps the standard input open for `call Input on process`.
+- `timeout`: The timeout in milliseconds, after which it is killed. The default is none.
+- `most`: The limit for each of the two outputs in bytes, for `processes.run` and `processes.output`.
+
+```amt
+pub struct Finished do
+  code: Int
+  output: Bytes
+  errors: Bytes
+end
+```
+
+The outcome of a program that has ended.
+- `code`: The exit code: 0 means success. If a signal ended it, this is 128 plus the number of the signal.
+- `output`: What it wrote to its standard output.
+- `errors`: What it wrote to its standard error.
+
+```amt
+pub protocol Receiver do
+  on Output(data: Bytes)
+  on Errors(data: Bytes)
+  on Exit(code: Int)
+end
+```
+
+The program has an actor for each process that it starts, which implements this protocol to receive its output.
+- `Output`: Bytes from its standard output, in pieces of any size.
+- `Errors`: Bytes from its standard error.
+- `Exit`: It has ended, with this exit code. This is the last message.
+
+```amt
+pub actor Process(handle: Handle, command: Command, start: fn(Address[Process]) Address[Receiver])
+  on Id Int
+  on Input Address[Input]
+  on Stop(patience: Int)
+  on Kill
+  on Signal(number: Int)
+```
+
+A running program. It ends after `Exit` was sent.
+- `Id`: Returns the process ID.
+- `Input`: Returns the actor for the standard input of the program. The command needs `takes_input: true`.
+- `Stop`: Asks the program to end, with the signal SIGTERM. If it still runs after `patience` milliseconds, it is killed.
+- `Kill`: Ends the program at once, with the signal SIGKILL.
+- `Signal`: Sends a signal to the program and everything that it started, like 1 for SIGHUP.
+
+```amt
+pub actor Input(handle: Handle, first: Bytes, process: Address[Process])
+  on Write(data: Bytes) Result[Void, String]
+  on Close
+```
+
+The standard input of a running program.
+- `Write`: Writes bytes. When the reply comes, the program has read them, or the operating system keeps them for it. If it
+reads more slowly, the caller waits. After its end this is an `Err`.
+- `Close`: Closes the input, so the program reads its end.
+
+| Function | What it does |
+| --- | --- |
+| `fn run(program: String, args: List[String]) Result[Finished, String]` | Runs a program to its end, and returns its output and its exit code. An `Err` means that it could not be started, took longer than its timeout, or wrote too much. An exit code other than 0 is no `Err`. |
+| `fn run(command: Command) Result[Finished, String]` | Runs a command, with a folder, variables, input or a timeout. |
+| `fn output(program: String, args: List[String]) Result[String, String]` | Runs a program and returns its standard output as a string, without whitespace at the end. An exit code other than 0 is an `Err` with what it wrote to its standard error. |
+| `fn output(command: Command) Result[String, String]` | Runs a command and returns its output as a string. |
+| `fn attach(program: String, args: List[String]) Result[Int, String]`<br>`fn attach(command: Command) Result[Int, String]` | Runs a program that uses the terminal of this one, like an editor, and returns its exit code. It reads the same standard input, and its output appears at once. Ctrl-C reaches both programs. Of a `Command`, `input`, `timeout` and `most` do not apply. |
+| `fn start(command: Command, start: fn(Address[Process]) Address[Receiver]) Result[Address[Process], String]` | Starts a program and returns its actor. `start` returns the actor that receives the output. If that one ends, the program is killed. While it is still handling a message, nothing more is read, so a program that writes too fast has to wait. |
+
+### queues
+
+Priority queues: immutable collections that return the item with the smallest priority first, as a binary heap. For what is
+due next, for the shortest path, or for the best of many.
+
+```amerta
+queue = queues.new() |> queues.put(5, "sweep") |> queues.put(1, "open the shop") |> queues.put(5, "count the cups")
+queues.first(queue)                      # => Some("open the shop")
+queues.to_list(queue)                    # => ["open the shop", "sweep", "count the cups"]
+```
+
+Priorities are numbers, strings or tuples of them. For the largest one first, use the negative number. A queue without
+priorities needs no module: append to a list, and take `[first | rest]` from it.
+
+```amt
+pub struct PriorityQueue[P, A] do
+  heap: List[(P, Int, A)] = []
+  added: Int = 0
+end
+```
+
+A queue of items of the type `A`, with priorities of the type `P`.
+
+| Function | What it does |
+| --- | --- |
+| `fn new[P, A]() PriorityQueue[P, A]` | Returns an empty queue. |
+| `fn length[P, A](queue: PriorityQueue[P, A]) Int` | Returns the number of items, in constant time. |
+| `fn is_empty[P, A](queue: PriorityQueue[P, A]) Bool` | Returns `true` if `queue` has no items. |
+| `fn put[P: Ord, A](queue: PriorityQueue[P, A], priority: P, item: A) PriorityQueue[P, A]` | Returns `queue` with `item` in it, in logarithmic time. Items with the same priority keep the order in which they were added. |
+| `fn first[P, A](queue: PriorityQueue[P, A]) Option[A]` | Returns the item with the smallest priority, or `None` if `queue` is empty. Takes constant time. |
+| `fn first_priority[P, A](queue: PriorityQueue[P, A]) Option[P]` | Returns the smallest priority, or `None` if `queue` is empty. |
+| `fn pop[P: Ord, A](queue: PriorityQueue[P, A]) Option[(A, PriorityQueue[P, A])]` | Removes the item with the smallest priority, in logarithmic time. Returns it and the rest of the queue, or `None` if it is empty. |
+| `fn to_list[P: Ord, A](queue: PriorityQueue[P, A]) List[A]` | Returns all items, in the order in which `queues.pop` would return them. |
 
 ### random
 
@@ -1737,6 +2154,40 @@ it, but then some browsers do not accept it from `http://localhost`.
 | `fn finish[A](all: Sessions[A], request: Request) Result[Cookie, String]` | Ends the session of `request`, and returns the cookie that deletes the one in the browser. |
 | `fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String]` | Ends all sessions for which `is_meant` returns `true`: `sessions.finish_all(all, user -> user == 7)`. Use it for example when a user changes their password. It checks every session, in linear time. |
 
+### sets
+
+Sets: immutable collections of distinct items, in insertion order. Lookup, adding and removing take constant time.
+
+```amerta
+seen = sets.from(["tea", "jam", "tea"])
+sets.length(seen)              # => 2
+sets.contains(seen, "jam")     # => true
+```
+
+Two sets are equal if they have the same items, in any order. To iterate, or to use the functions of `lists`, convert with
+`sets.to_list`. Do that for JSON too, as a set would become an object.
+
+```amt
+pub newtype Set[A] = Map[A, Bool]
+```
+
+A set of items of one type.
+
+| Function | What it does |
+| --- | --- |
+| `fn from[A](list: List[A]) Set[A]` | Creates a set from a list. Duplicates are dropped. |
+| `fn to_list[A](set: Set[A]) List[A]` | Returns the items as a list, in insertion order. |
+| `fn length[A](set: Set[A]) Int` | Returns the number of items, in constant time. |
+| `fn is_empty[A](set: Set[A]) Bool` | Returns `true` if `set` has no items. |
+| `fn contains[A](set: Set[A], item: A) Bool` | Returns `true` if `item` is in `set`. Takes constant time. |
+| `fn put[A](set: Set[A], item: A) Set[A]` | Returns `set` with `item` in it. |
+| `fn remove[A](set: Set[A], item: A) Set[A]` | Returns `set` without `item`. |
+| `fn union[A](set: Set[A], other: Set[A]) Set[A]` | Returns the items that are in at least one of the sets. |
+| `fn intersection[A](set: Set[A], other: Set[A]) Set[A]` | Returns the items that are in both sets. |
+| `fn difference[A](set: Set[A], other: Set[A]) Set[A]` | Returns the items of `set` that are not in `other`. |
+| `fn filter[A](set: Set[A], f: fn(A) Bool) Set[A]` | Returns the items for which `f` returns `true`. |
+| `fn is_subset[A](set: Set[A], other: Set[A]) Bool` | Returns `true` if every item of `set` is in `other`. |
+
 ### sqlite
 
 SQLite databases: a whole database in one file, with nothing to install.
@@ -1810,34 +2261,55 @@ and indices count characters from 0.
 | `fn starts_with(text: String, start: String) Bool` | Returns `true` if `text` starts with the prefix `start`. |
 | `fn ends_with(text: String, part: String) Bool` | Returns `true` if `text` ends with the suffix `part`. |
 | `fn find(text: String, part: String) Option[Int]` | Returns the index of the first occurrence of `part`, or `None` if there is none. |
+| `fn find_last(text: String, part: String) Option[Int]` | Returns the index of the last occurrence of `part`, or `None` if there is none. |
+| `fn count(text: String, part: String) Int` | Returns the number of occurrences of `part` that do not overlap. |
 | `fn slice(text: String, from: Int, to: Int) String` | Returns the substring from the index `from` up to `to`, exclusive. Indices out of bounds are clamped. It counts characters from the start each time, so to iterate over all characters, use `chars`. |
 | `fn split_once(text: String, separator: String) Option[(String, String)]` | Splits `text` at the first occurrence of `separator`, or returns `None` if there is none. |
+| `fn split_last(text: String, separator: String) Option[(String, String)]` | Splits `text` at the last occurrence of `separator`, or returns `None` if there is none. |
 | `fn split(text: String, separator: String) List[String]` | Splits `text` at every occurrence of `separator`. |
 | `fn lines(text: String) List[String]` | Splits `text` into lines, at `\n` or `\r\n`. A trailing line break adds no empty line. |
+| `fn words(text: String) List[String]` | Splits `text` at whitespace, however much of it there is. No word is empty. |
 | `fn trim(text: String) String` | Removes leading and trailing whitespace. |
 | `fn trim_start(text: String) String` | Removes leading whitespace. |
 | `fn trim_end(text: String) String` | Removes trailing whitespace. |
+| `fn trim_prefix(text: String, start: String) String` | Removes `start` if `text` starts with it. |
+| `fn trim_suffix(text: String, part: String) String` | Removes `part` if `text` ends with it. |
 | `fn pad_start(text: String, width: Int, by: String) String` | Pads `text` at the start with `by` until it has `width` characters. A longer string is not truncated. |
 | `fn pad_end(text: String, width: Int, by: String) String` | Pads `text` at the end with `by` until it has `width` characters. |
 | `fn repeat(text: String, times: Int) String` | Repeats `text` as often as `times` says. A result of more than 4 GB is a crash. |
 | `fn replace(text: String, old: String, by: String) String` | Replaces every occurrence of `old` with `by`. |
+| `fn replace_first(text: String, old: String, by: String) String` | Replaces the first occurrence of `old` with `by`. |
 | `fn upper(text: String) String` | Converts `text` to upper case. |
 | `fn lower(text: String) String` | Converts `text` to lower case. |
+| `fn capitalize(text: String) String` | Converts the first character to upper case. The others stay as they are. |
+| `fn truncate(text: String, width: Int) String` | Truncates `text` to at most `width` characters. The last one is `…` if something is missing. |
+| `fn wrap(text: String, width: Int) String` | Wraps `text` at whitespace into lines of at most `width` characters. A longer word gets a line of its own. Line breaks in `text` stay. |
+| `fn indent(text: String, by: String) String` | Puts `by` in front of every line that is not empty. |
+| `fn distance(text: String, other: String) Int` | Returns the edit distance (Levenshtein): how many characters have to be inserted, deleted or replaced to turn one string into the other. Good for "did you mean" messages. It takes time in proportion to the product of both lengths. |
 | `fn parse_int(text: String) Option[Int]` | Parses an integer. Returns `None` if `text` is not one, or on overflow of `Int`. |
+| `fn parse_int(text: String, base: Int) Option[Int]` | Parses an integer in another base, from 2 to 36. `math.to_base` is the inverse. |
 | `fn parse_float(text: String) Option[Float]` | Parses a floating-point number like `3`, `-0.5` or `1e6`. Returns `None` if `text` is not one, or on overflow. |
 | `fn parse_decimal(text: String) Option[Decimal]` | Parses an exact decimal number like `3` or `-0.50`. Returns `None` if `text` is not one. `Decimal(text)` is for string constants of the program itself, and crashes if they are invalid. |
 | `fn chars(text: String) List[String]` | Returns the characters of `text` as a list of strings. |
+| `fn code_points(text: String) List[Int]` | Returns the numbers of the characters in Unicode. |
+| `fn from_code_points(numbers: List[Int]) Option[String]` | Makes a string of characters given by their numbers in Unicode, or returns `None` if one of them is no character. |
 | `fn bytes(text: String) Bytes` | Returns the UTF-8 encoding of `text`. |
 | `fn from_bytes(data: Bytes) Result[String, String]` | Decodes UTF-8. An `Err` says at which position `data` is invalid. |
 
 ### system
 
-Command-line arguments, environment variables, and the exit code of a program.
+What a program finds around it: command-line arguments, environment variables, and the machine it runs on. The module
+`processes` runs other programs.
 
 | Function | What it does |
 | --- | --- |
 | `fn args() List[String]` | Returns the command-line arguments: `["add", "milk"]` for `amerta run notes.amt add milk`. |
 | `fn env(name: String) Option[String]` | Returns the value of an environment variable, like `PORT`, or `None` if it is not set. |
+| `fn environment() Map[String, String]` | Returns all environment variables. They cannot be changed, but `processes.Command` sets some for another program. |
+| `fn current_folder() String` | Returns the current folder of the program, where relative paths start. It is the one in which the program was started, and never changes. |
+| `fn host_name() String` | Returns the name of this machine in the network. |
+| `fn cores() Int` | Returns the number of processor cores that the program may use. A container can have fewer than the machine. |
+| `fn process_id() Int` | Returns the process ID of this program. |
 | `fn exit(code: Int)` | Ends the whole program at once, whatever its actors are doing. The exit code 0 means success, and 1 to 255 an error. Pending `defer` expressions do not run. |
 
 ### tables
@@ -1931,12 +2403,34 @@ which `start` returns for it. Port 0 picks any free port, and `Port()` returns i
 - `Close`: Stops accepting connections. Open ones continue.
 
 ```amt
+pub actor ListenerAt(address: String, port: Int, start: fn(Address[Socket]) Address[Connection])
+  on Port Int
+  on Close
+```
+
+Listens at one address of this machine only: `127.0.0.1` for programs on the same machine, or that of one network.
+- `Port`: Returns the port on which it listens.
+- `Close`: Stops accepting connections. Open ones continue.
+
+```amt
+pub actor UnixListener(path: String, start: fn(Address[Socket]) Address[Connection])
+  on Path String
+  on Close
+```
+
+Listens on a Unix socket: a path in the file system, for programs on the same machine. Whoever may write to that file can
+connect, so `files.set_mode` and the permissions of its folder decide who can. The file is deleted when the
+listener ends. One that a crashed program left behind is replaced.
+- `Path`: Returns the path. When the reply comes, others can connect.
+- `Close`: Stops accepting connections. Open ones continue.
+
+```amt
 pub actor TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate)
   on Port Int
   on Close
 ```
 
-The same over TLS 1.2 and 1.3. `start` is only called after the TLS handshake, which has a
+The same as `Listener`, over TLS 1.2 and 1.3. `start` is only called after the TLS handshake, which has a
 timeout of 10 seconds. If a file of the certificate is missing or invalid, it crashes with the reason.
 - `Port`: Returns the port on which it listens.
 - `Close`: Stops accepting connections. Open ones continue.
@@ -1968,9 +2462,47 @@ there was no error.
 - `Peer`: Returns the address of the other side, like `127.0.0.1:50312`.
 
 ```amt
+pub actor LineSocket(socket: Address[Socket], start: fn(Address[LineSocket]) Address[LineReceiver])
+  on Send(text: String)
+  on Close
+  on Peer String
+```
+
+A connection where both sides send lines, as in many protocols. It stands between a `Socket` and an actor of the program,
+which receives whole lines:
+
+```amerta
+actor Greets(lines: Address[LineSocket]) do
+  on Line(text: String), do: cast Send("hello #{text}") on lines
+end
+
+fn main() do
+  spawn Listener(7000, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+  time.sleep(time.infinity)
+end
+```
+
+If one of the three ends, so do the others, unless the actor of the program handles `on Down(who, reason)`, as with
+`Socket`. The connection also ends after a line of more than 64 KB, or one that is not valid UTF-8, and `reason` says
+so. A last line without a line break is never received, as nobody can know whether it is complete.
+- `Send`: Sends a line and a line break, `\\n`. For protocols that need `\\r\\n`, `text` ends with `\\r`.
+- `Close`: Closes the connection, after all messages that were sent before.
+- `Peer`: Returns the address of the other side, like `127.0.0.1:50312`.
+
+```amt
+pub protocol LineReceiver do
+  on Line(text: String)
+end
+```
+
+What the actor behind a `LineSocket` implements.
+- `Line`: A line without its line break, which is `\\n` or `\\r\\n`.
+
+```amt
 pub actor OpenConnection(handle: Handle, owner: Address)
   on Read Result[Option[Bytes], String]
   on Read(limit: Int) Result[Option[Bytes], String]
+  on ReadLine(limit: Int) Result[Option[String], String]
   on Write(data: Bytes) Result[Void, String]
   on Secure(host: String) Result[Void, String]
   on Secure(host: String, certificates: String) Result[Void, String]
@@ -1990,6 +2522,9 @@ answer = call Read on connection?      # Some(b"hello"), and None at the end
 - `Read`: Reads the next bytes, in pieces of any size. It waits without a limit, so the caller sets a
 timeout. Returns `None` at the end of the stream.
 - `Read`: Reads the next bytes, or returns an `Err` if none arrive within a timeout in milliseconds.
+- `ReadLine`: Reads the next line, without its line break, or returns an `Err` if it does not come within a timeout in
+milliseconds. Returns `None` at the end of the stream. A line of more than 64 KB, one that is not valid UTF-8, and an end
+in the middle of a line are an `Err`.
 - `Write`: Sends bytes. When the reply comes, they are on their way.
 - `Secure`: Upgrades the connection to TLS, for protocols that start unencrypted (STARTTLS). The certificate of the
 other side has to be valid for `host`. After an `Err` the connection cannot be used any more.
@@ -2003,7 +2538,9 @@ can be reused, as in a pool.
 | --- | --- |
 | `fn limit_connections(all: Int, from_one: Int)` | Sets the maximum number of open incoming connections of this program: in total, and per client IP address. Above it, new connections are closed at once. It is the same limit as `http.limit_connections`. |
 | `fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String]` | Connects to a port of a host. When this function returns, the server that `start` returns is running. After a timeout of 10 seconds it is an `Err`. |
+| `fn connect_unix(path: String, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String]` | Connects to the Unix socket at a path, like `connect`. |
 | `fn open(host: String, port: Int) Result[Address[OpenConnection], String]` | Connects to a port of a host, for reading on demand. After a timeout of 10 seconds it is an `Err`. |
+| `fn open_unix(path: String) Result[Address[OpenConnection], String]` | Connects to the Unix socket at a path, for reading on demand. |
 
 ### time
 
@@ -2123,6 +2660,100 @@ program belong to the current span.
 | `fn note[A](values: A)` | Adds attributes to the current span. In a route, that is the span of the request. |
 | `fn rename(name: String)` | Renames the current span. In a route, that is the span of the request, which is only called `GET` without this: `traces.rename("GET /users/:id")`. |
 | `fn id() Option[String]` | Returns the id of the current trace, for example to show it to a user who reports a problem. |
+
+### udp
+
+UDP: single packets, without a connection. A packet arrives as a whole or not at all, and nobody hears if one gets lost, so
+it is for protocols that can bear that, like DNS, metrics and games. Everything else is easier with `tcp`.
+
+```amt
+pub struct Peer do
+  address: String
+  port: Int
+end
+```
+
+One end of the exchange: an IP address and a port.
+
+```amt
+pub protocol Receiver do
+  on Received(data: Bytes, from: Peer)
+end
+```
+
+The program has an actor for each `UdpSocket`, which implements this protocol to receive packets.
+
+```amt
+pub actor UdpSocket(address: String, port: Int, start: fn(Address[UdpSocket]) Address[Receiver])
+  on Send(data: Bytes, to: Peer) Result[Void, String]
+  on Port Int
+  on Close
+```
+
+A port for UDP. `address` is one of this machine, like `127.0.0.1` for programs on the same one, or `::` for all of
+them. Port 0 picks any free port. `start` returns the actor of the program that receives the packets. If one of the
+two ends, so does the other. The next packet is received when that actor has handled the last one, and the operating
+system drops what does not fit into its buffer meanwhile.
+
+```amerta
+actor Echo(socket: Address[UdpSocket]) do
+  on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
+end
+
+fn main() do
+  echo = spawn UdpSocket("127.0.0.1", 0, socket -> spawn Echo(socket))
+  io.print(udp.ask("localhost", call Port on echo, b"hello", 5_000))  # => Ok(b"hello")
+end
+```
+- `Send`: Sends a packet to an address, as in `Received` or from `udp.peer`. It can have about 65,000 bytes, and up to 1,200
+get through every network. An `Err` means that it was not sent, and `Ok` not that it arrived.
+- `Port`: Returns the port.
+- `Close`: Closes the port, after all messages that were sent before.
+
+| Function | What it does |
+| --- | --- |
+| `fn ask(host: String, port: Int, data: Bytes, limit: Int) Result[Bytes, String]` | Sends a packet and waits for one packet back from there, with a timeout in milliseconds. `host` is a name or an address. Without a response it is an `Err`, and the caller decides whether to ask again. |
+| `fn peer(host: String, port: Int) Result[Peer, String]` | Looks up a host, for `Send`. |
+
+### urls
+
+URLs: their parts, query parameters, and percent-encoding. `http` reads its addresses with the same code, so a host that a program
+has checked is the one that is connected to.
+
+```amerta
+url = urls.parse("https://shop.example/search?q=green+tea&page=2") |> results.unwrap
+io.print(url.host, url.path)                      # => shop.example /search
+urls.get(url, "q")                                # => Some("green tea")
+url |> urls.put("page", "3") |> urls.write        # => "https://shop.example/search?q=green%20tea&page=3"
+```
+
+```amt
+pub struct Url do
+  scheme: String = "https"
+  host: String
+  port: Option[Int] = None
+  path: String = "/"
+  query: List[(String, String)] = []
+  fragment: Option[String] = None
+  user: Option[String] = None
+  password: Option[String] = None
+end
+```
+
+The parts of a URL. `path` is as written, so a `/` within a segment stays `%2F`. All others are decoded. `port` is `None` if
+the URL has none, and the usual one of the scheme applies.
+
+| Function | What it does |
+| --- | --- |
+| `fn parse(text: String) Result[Url, String]` | Parses an absolute URL, with a scheme and `://`. Scheme and host become lower case, and characters that need it are percent-encoded. An address without a host, like `mailto:ada@example.com`, is an `Err`, and so are names with letters outside of ASCII, which have to be written in Punycode. |
+| `fn write(url: Url) String` | Returns a URL as a string. Everything is encoded where it needs to be. |
+| `fn get(url: Url, name: String) Option[String]` | Returns the first query parameter called `name`, or `None` if there is none. |
+| `fn put(url: Url, name: String, value: String) Url` | Returns `url` with one query parameter called `name`. Others with this name are removed. |
+| `fn join(base: String, link: String) Result[String, String]` | Resolves a link that stands on the page `base`, as a browser does it. A link that leads to no address with a host, like `javascript:...`, is an `Err`. |
+| `fn encode(text: String) String` | Encodes a string so that it is safe in any part of a URL. |
+| `fn decode(text: String) String` | Decodes percent-encoding, the inverse of `urls.encode`. A string that is not encoded correctly stays as it is. |
+| `fn encode_query(pairs: List[(String, String)]) String` | Encodes query parameters. `maps.entries` turns a map into such a list. |
+| `fn decode_query(text: String) Result[List[(String, String)], String]` | Decodes query parameters, in their order. A `+` is a space. `maps.from` turns them into a map, where the last one wins. |
 
 ### validations
 

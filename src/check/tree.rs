@@ -340,6 +340,25 @@ pub enum Pattern {
     Packed(Vec<(Pattern, Stored)>, Option<Box<Pattern>>),
 }
 
+impl Pattern {
+    /// Calls f for every name in there.
+    pub fn each_name(&self, f: &mut dyn FnMut(Ref<Var>)) {
+        match self {
+            Pattern::Bind(v) => f(*v),
+            Pattern::Whole(p, v) => {
+                p.each_name(f);
+                f(*v);
+            }
+            Pattern::Shape(s) => s.parts.iter().for_each(|p| p.each_name(f)),
+            Pattern::Tuple(_, parts) => parts.iter().for_each(|p| p.each_name(f)),
+            Pattern::List(parts, rest) => parts.iter().chain(rest.as_deref()).for_each(|p| p.each_name(f)),
+            Pattern::Join { part, .. } => part.each_name(f),
+            Pattern::Packed(parts, rest) => parts.iter().map(|p| &p.0).chain(rest.as_deref()).for_each(|p| p.each_name(f)),
+            Pattern::Any | Pattern::Number(..) | Pattern::Text(_) | Pattern::Bytes(_) | Pattern::Bool(_) => {}
+        }
+    }
+}
+
 /// How a part of some bytes is stored.
 #[derive(Clone, Debug)]
 pub enum Stored {

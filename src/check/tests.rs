@@ -154,6 +154,28 @@ fn finds_mistakes() {
         ("db = results.unwrap(sqlite.open(\"a\"))\n x: Result[Option[Address], String] = call First(\"\") on db\n io.print(x)", "Address cannot be read from data"),
         ("tcp.listen(80)", "`listen` is private to module `tcp`"),
         ("for _ in 1..2 do\n defer break\n end", "`break` only works inside a loop"),
+        // Names that are nearly right, or right in another language.
+        ("count = 1\n io.print(cuont)\n io.print(count)", "`cuont` is not defined. Did you mean `count`?"),
+        ("io.print(lists.lenght([1]))", "module `lists` has no `lenght`. Did you mean `lists.length`?"),
+        ("io.print(lists.push([1], 2))", "module `lists` has no `push`. Did you mean `lists.append`?"),
+        ("io.print(lists.zzz([1]))", "module `lists` has no `zzz`"),
+        ("[1].forEach(x -> io.print(x))", "List[Int] has no method `forEach`. Functions of the library stand in modules: write `lists.for_each(...)`"),
+        ("io.print([1].length)", "List[Int] has no field `length`. Functions of the library stand in modules: write `lists.length(...)`"),
+        ("x = 1\n io.print(x.toString())", "Int has no method `toString`: write `strings.from(...)`"),
+        ("io.print(Int(\"5\"))", "`Int` is a type, and no function that converts: `strings.parse_int(text)`"),
+        ("io.print(True)", "`True` is not a word in Amerta: write `true` or `false`"),
+        ("io.print({name: 1})", "no value is called `name` here. A key that is a string has quotes: `\"name\": ...`"),
+        ("x: Array = [1]\n io.print(x)", "there is no type called `Array`: write `List[...]`"),
+        ("for i in 10 do io.print(i) end", "cannot loop over Int. `1..n` counts from 1 to n"),
+        ("io.print([1, 2][0..1])", "an index must be Int, got List[Int]. A part of a list is"),
+        ("io.print(lists.first([1]) + 1)", "cannot apply `+` to Option[Int] and Int. There may be no value in it"),
+        ("if 1 do io.print(1) end", "a condition must be Bool, got Int. Compare it"),
+        ("x = 1\n io.print(\"${x}\")", "`x` is never used. A string takes a value with `#{...}`, not `${...}`"),
+        // Something else is wrong already, and nobody knows what could be left out.
+        ("match nothing() do\n Some(a) -> io.print(a)\n None -> io.print(1)\n end", "`nothing` is not defined"),
+        ("a, b = nothing()\n io.print(a + 1, b.c)", "`nothing` is not defined"),
+        ("match panic(\"a\") do\n [1 | _] -> io.print(1)\n _ -> io.print(2)\n end", fine),
+        ("x = []\n io.print(x[0].b)", "the type of this value is not known here. Give it a name with a type first"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
         let found = mistakes(&i.to_string(), code);
@@ -592,6 +614,17 @@ fn asks_for_imports() {
     // The own type wins, and nothing of the library is needed.
     assert_eq!(found("struct Request do\n n: Int\nend\nfn main() do\n panic(Request(n: 1).n)\nend\n"), none);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The work for this doubled with every parameter once.
+#[test]
+fn covers_many_values_at_once() {
+    let row = |i: usize| (0..24).map(|n| if n == i % 24 || n == (i * 11 + 5) % 24 { "true" } else if n == (i * 7 + 3) % 24 { "false" } else { "_" }).collect::<Vec<_>>().join(", ");
+    let params = (0..24).map(|n| format!("_{n}: Bool")).collect::<Vec<_>>().join(", ");
+    let all = (0..24).map(|i| format!("fn f({}), do: {i}\n", row(i))).collect::<String>();
+    let main = format!("fn main(), do: io.print(f({}))\n", ["true"; 24].join(", "));
+    let last = format!("fn f({}), do: 24\n", ["_"; 24].join(", "));
+    assert_eq!(mistakes_in("covers", &format!("fn f({params}) Int\n{all}{last}{main}")), []);
 }
 
 #[test]

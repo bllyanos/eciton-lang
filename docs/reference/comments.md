@@ -28,6 +28,9 @@ What stands after `##` is Markdown. Editors show it, `reflection` can read that 
 - `README.md` is the first page. With a `docs/contents.md`, the pages listed there come instead.
 - `docs/contents.md` starts with `# Name`. Each `## Title` begins a part of the site with a menu of its own,
   `### Title` a group in there, and `- [Title](guide/start.md)` is a page in `docs/`.
+- `### [Title](guide/start.md)` is a chapter: a page of its own with a number, like *3.*, and the pages below it
+  are *3.1.*, *3.2.* and so on.
+- A module comes with a summary of what is in it, and `</>` next to a name leads to its code.
 - `docs/home.md` is a front page over the whole width, before all others. `docs/home.css` and `docs/home.js`
   belong to it. HTML can stand in there as in every page, and its code is checked like any other.
 - Projects in `examples/` are shown with all of their code.
@@ -45,4 +48,12 @@ examples cannot get old without anybody noticing:
 - A line that starts with `#| ` belongs to the program, and is not shown.
 - Tests in a block are run.
 
-A block without a mark, or with another one, is only shown.
+A block without a mark, or with another one, is only shown. Two of those look different: `sh` is for a terminal, where a line that
+starts with `$ ` was typed, and `shown` is code of swarm that cannot be checked alone, as it needs other files.
+
+Behind the mark can stand the name of a file, and a sentence between quotes. The block then becomes a listing, with a number that goes on
+through all pages of a chapter:
+
+~~~text
+```swarm src/main.swr "Asks for a guess"
+~~~

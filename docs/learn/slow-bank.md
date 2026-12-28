@@ -7,7 +7,7 @@ a tenth of a second. On this Friday, it does not.
 
 The hall knows which seats are held, so it seems natural that it also takes the money:
 
-```swarm
+```swarm "The hall talks to the bank"
 fn charge(who: String) Result[Void, String] do
   time.sleep(100)                       # the bank
   if who == "eve" do Err("the card of #{who} is refused") else Ok() end
@@ -33,7 +33,7 @@ fn main() do
 end
 ```
 
-A server does one thing after the other. That saved us in the first chapter, and here it hurts: while the bank thinks about
+A server does one thing after the other. That saved us in the first part, and here it hurts: while the bank thinks about
 Ada, nobody else can pay. Nobody can even *look* at a seat. With 200 people and a slow bank, the last one waits for 20
 seconds, or rather does not, as a `call` gives up after five.
 
@@ -46,7 +46,7 @@ an actor of her own already, the one that asked, which has nothing better to do 
 
 So it does the slow part itself, and the hall only hears how it went:
 
-```swarm
+```swarm "Whoever buys talks to the bank"
 #| fn charge(who: String) Result[Void, String] do
 #|   time.sleep(100)
 #|   if who == "eve" do Err("the card of #{who} is refused") else Ok() end
@@ -81,15 +81,15 @@ The function `pay` looks like something that belongs to the hall, but it runs wh
 **a function runs in whoever calls it, and a handler in its server.**
 
 If whoever asks should not do the work, a server can also pass it on with
-[`delegate`](../guide/servers.md#replies-that-take-long).
+[`delegate`](../guide/later-replies.md#somebody-else-does-the-work).
 
 ## When the buyer is gone
 
 There is a gap now. Ada holds a seat, talks to the bank, and in the middle of it her actor crashes. Nobody will ever say
-`Paid`. Her alarm from the last chapter frees the seat after ten minutes, so nothing is lost for good. But the hall can
+`Paid`. Her alarm from the last part frees the seat after ten minutes, so nothing is lost for good. But the hall can
 know sooner. It asks to be told, with `monitor`:
 
-```swarm
+```swarm "The hall hears when a buyer is gone"
 server Hall do
   state holds: Map[String, Address] = {}
 
@@ -136,7 +136,7 @@ answer, so there the alarm has to do it alone.
 ## Try it yourself
 
 Ada pays, the bank says yes, and exactly then her ten minutes are over and Bob holds the seat. What should `Paid` do? The
-number of the last chapter tells you *that* it happened. What to do about Ada's money, no language can tell you.
+number of the last part tells you *that* it happened. What to do about Ada's money, no language can tell you.
 
 All of this lives in the memory of one server, by the way. You may have seen that coming.
 [The night it crashed](the-crash.md)

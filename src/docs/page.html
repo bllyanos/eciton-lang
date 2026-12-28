@@ -2,32 +2,37 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{title}</title>
 <link rel="stylesheet" href="{root}style.css?{stamp}">
 {look}
-<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || ""</script>
+<script>for (const k of ["theme", "font"]) document.documentElement.dataset[k] = localStorage.getItem(k) || ""</script>
 </head>
 <body class="{kind}{alone}" data-root="{root}">
 <a class="skip" href="#content">Skip to the text</a>
 <header>
-<button id="open-menu" aria-label="Menu" aria-expanded="false">☰</button>
 <a class="name" href="{root}index.html">{name}</a>
 <nav class="tabs" aria-label="Parts">{tabs}</nav>
-<div class="search"><input id="search" type="search" placeholder="Search the pages" aria-label="Search" autocomplete="off"><kbd>/</kbd><div id="found" role="listbox" hidden></div></div>
-<button id="theme" aria-label="Light or dark"></button>
+<div class="tools">
+<button id="open-search" class="field" aria-label="Search" aria-keyshortcuts="Control+K"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>search</span><kbd>Ctrl K</kbd></button>
+<button id="font" class="raised" aria-label="Letters with or without serifs">A</button>
+<button id="theme" class="raised" aria-label="Light or dark"><svg viewBox="0 0 24 24"><path class="moon" d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></g></svg></button>
+<button id="open-menu" class="raised" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24"><path d="M5 7.5h14"/><path d="M5 12h14"/><path d="M5 16.5h14"/></svg></button>
+</div>
 </header>
 <div class="columns">
-<nav class="menu" aria-label="Pages"><div class="tabs">{tabs}</div>{menu}</nav>
+<nav class="menu" id="menu" aria-label="Pages">{menu}</nav>
 <main id="content">
 <article>
 {crumb}
 {body}
 </article>
-<footer><div class="steps">{steps}</div><p>swarm {version} {source}</p></footer>
+<footer><p>{source}</p><div class="steps">{steps}</div><p class="version">swarm {version}</p></footer>
 </main>
-{side}
+<div class="aside">{side}</div>
 </div>
+<div class="dim" id="dim"></div>
+<dialog id="searching" aria-label="Search"><input id="search" type="search" placeholder="Search the pages" aria-label="Search" autocomplete="off" spellcheck="false"><div id="found" role="listbox"></div><p class="keys"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> open <kbd>Esc</kbd> close</p></dialog>
 <script src="{root}search.js" defer></script>
 <script src="{root}script.js?{stamp}" defer></script>
 {moves}

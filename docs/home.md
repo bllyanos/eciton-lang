@@ -13,8 +13,8 @@
 
 <div class="go">
 
-[Get started](guide/start.md)
-[Learn by building](learn/index.md)
+[Read the book](guide/index.md)
+[Install it](guide/start.md)
 
 </div>
 </div>

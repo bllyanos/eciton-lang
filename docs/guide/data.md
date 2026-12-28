@@ -1,5 +1,10 @@
 # JSON, YAML and rules
 
+Inside of your program, everything has a type. Outside of it, nothing has. A request comes from a browser, or from somebody who only pretends to be one, and all you get is a text. This chapter is about the border between the two: how to make
+values of what comes in, how to say what is allowed, and where to put it so that it is still there tomorrow.
+
+There is one idea behind all of it. **Check it once, at the border, and make a type of it.** After that, nobody has to ask again whether the age is really a number.
+
 ## Right into types
 
 `json.read` and `yaml.read` make a value of a type that is known. What does not fit is an `Err` that
@@ -68,7 +73,7 @@ email - is no email address
 - **`Config(key)` is a number from elsewhere.** `look` is asked for every key, each time something is
   checked. It can ask an actor. If it has no number, the rule counts as broken, and is not skipped.
 - `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")` wants all of a text to
-  fit a [pattern](values.md#patterns), and has the message for whoever does not know patterns.
+  fit a [pattern](values.md#patterns-in-texts), and has the message for whoever does not know patterns.
 - `validations.check` looks at a value that is there already, and `validations.form` reads a form.
 - `json.read` does not look at rules, and neither does making a value.
 

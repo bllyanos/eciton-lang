@@ -1,6 +1,8 @@
 # Databases and jobs
 
-SQLite is a part of `swarm`, so there is nothing to install.
+What is in a state is gone when the program ends, and also when a server crashes. What has to stay needs another place. For most programs that is a database.
+
+SQLite is a part of `swarm`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
 
 ## SQL
 

@@ -1,5 +1,10 @@
 # Calling C
 
+There is a good library for nearly everything, and most of the old and good ones are written in C: to pack files, to draw pictures, to talk to devices. This last chapter shows how to use one of them.
+
+It is also the only chapter with a warning. In swarm, a mistake is a message of the compiler or a crash of one actor. C knows neither. If you tell it something wrong, it can take the whole program down. So keep that part small,
+and put a module around it that cannot be used wrongly.
+
 Most of what is there for other languages is a library of C. `extern` names one, and the functions that
 you use of it:
 
@@ -255,3 +260,15 @@ Without it the program does not compile, and the mistake names the package. `swa
 
 For all of these, a small library of your own in C helps, with functions that swarm can call. The exact
 rules are in the [reference](../reference/c.md).
+
+## The end, and where to go now
+
+This was the last chapter. You began with a program that says hello, and you now know how to build one that sells tickets, gets up again when it falls, and runs on several machines.
+
+The best way to go on is to build something of your own. If you would rather read first:
+
+- [The examples](../examples/chat.md) are whole programs with tests. The chat is a good one to begin with.
+- [The library](../library/index.md) has more in it than fits into a book.
+- [The reference](../reference/lexical.md) says exactly what happens, in every case.
+
+And if something in this book was unclear, that is a mistake of the book, and not yours.

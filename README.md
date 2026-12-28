@@ -27,8 +27,8 @@ It has a guide, a reference of the language, and every function of the library. 
 `docs/`, the comments of `src/library/`, and `swarm-spec.md`. All code in there is checked and run by
 the tests, so it stays right.
 
-- [Getting started](docs/guide/start.md), and [the rest of the guide](docs/contents.md)
-- [Learn by building](docs/learn/index.md): a ticket shop in six chapters, and how to find the right actors
+- [Getting started](docs/guide/start.md), and [the rest of the book](docs/contents.md)
+- [A ticket shop](docs/learn/index.md): a whole program in six parts, that goes wrong first
 - [Servers and messages](docs/guide/servers.md): what is special about swarm
 - [Comments and documentation](docs/reference/comments.md): pages for a project of your own
 
@@ -42,6 +42,7 @@ the tests, so it stays right.
   - `chat`: rooms over WebSockets, with a server for each room and each guest, and what was said in a database
   - `chat_cluster`: the same rooms on several machines, with Docker Compose
   - `uptime`: looks at web sites, with a supervisor for each, settings in YAML, and a status page
+  - `guessing`: the game of the second chapter of the book, in two small files
   - `log_report`: a tool for the command line that sums up logs, with a task for each file
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
@@ -51,7 +52,7 @@ the tests, so it stays right.
 - `src/compile/`: one copy of a function for each set of types, last uses, machine code
 - `src/rt/`: the runtime
 - `src/docs/`: `swarm docs`
-- `docs/`: the guide and the reference
+- `docs/`: the book and the reference
 - `src/lsp.rs`, `editors/`: help in editors, see `editors/README.md`
 - `tests/`: whole programs and what they have to print
 

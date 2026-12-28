@@ -2,14 +2,14 @@
 
 It is Friday, ten o'clock. Ada and Bob both look at seat A1, front row, right in the middle. Both click.
 
-Exactly one of them may get it. That is the whole chapter, and it is harder than it sounds.
+Exactly one of them may get it. That is all we want here, and it is harder than it sounds.
 
 ## A first try
 
 Nothing changes in swarm but the state of a [server](../guide/servers.md), and who sits where does change. So the hall is a
 server. It keeps a map from seats to people, says whether a seat is free, and writes down who takes one:
 
-```swarm
+```swarm "A hall that asks first"
 server Hall do
   state taken: Map[String, String] = {}
 
@@ -43,7 +43,7 @@ It compiles, it runs, and it says the right thing. Many shops went online with e
 But Ada and Bob do not come one after the other. Each of them is a browser of their own, and people take a moment
 between looking and clicking. Let us give them ten milliseconds, and let both come at once with `tasks.map`:
 
-```swarm
+```swarm "Two people at once"
 #| server Hall do
 #|   state taken: Map[String, String] = {}
 #| 
@@ -86,7 +86,7 @@ by the time Ada acts on hers, it is old.
 A server does one message after the other, and nothing comes in between. So whatever has to be decided together belongs into
 **one** message. Nobody asks whether the seat is free any more. They ask *for the seat*, and hear how that went:
 
-```swarm
+```swarm "One message instead of two"
 server Hall do
   state taken: Map[String, String] = {}
 

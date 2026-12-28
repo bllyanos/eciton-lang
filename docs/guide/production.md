@@ -1,5 +1,10 @@
 # Running it for real
 
+On your own computer, everything works. This chapter is about the other place: a machine that you do not sit at, with people who use it at three in the morning.
+
+You learn how to make one file or an image of a program, how it ends without dropping anybody, what to write into a log, and how to look into it while it runs. Then come [several machines](cluster.md), and [what to do when it goes
+wrong](trouble.md).
+
 ## A program as one file
 
 `swarm build examples/users_api` writes `users_api`, a file of about 12 MB that needs neither swarm nor

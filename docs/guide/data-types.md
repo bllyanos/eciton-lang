@@ -1,6 +1,12 @@
-# Data types
+# Data of your own
 
-## A struct
+Numbers and texts will take you far, but your program is not about texts. It is about users, orders, tickets. In this chapter you give these
+things a type.
+
+There are two ways to do that, and good programs use both. A *struct* is for what belongs **together**: a user has a name *and* an age. A
+*type with shapes* is for what is **one of several**: a payment is cash *or* a card. We start with the first.
+
+## Structs
 
 ```swarm
 struct User do
@@ -11,150 +17,65 @@ end
 
 fn main() do
   ada = User(name: "Ada", age: 36)
-  older = ada with (age: 37)
-  io.print(older.name, older.age, older.role)      # => Ada 37 member
+  io.print(ada.name, ada.role)      # => Ada member
 end
 ```
 
-- The names of the fields are always written, so nobody mixes up two of the same type.
-- `with` gives a new value with some fields changed. The old one stays as it was.
-- `User(name:)` is short for `User(name: name)`.
-- Two values are equal if all of their fields are.
+A struct has a name and fields, and every field has a type. A field can have a value to start with, as `role` does, and can be left out then.
 
-## One of several shapes
+When you make one, you write the names of the fields. That is more to type than `User("Ada", 36)`. But think of a function that wants a
+`from` and a `to`, both texts. If somebody mixes them up, no compiler in the world can tell. With names, everybody can see it.
 
-A `type` lists every shape that a value can have:
+If you already have a name that is called like the field, `User(name:, age: 36)` is short for `User(name: name, age: 36)`.
+
+## Changing one, which you cannot
+
+Ada has a birthday. As always, nothing changes, so we make a new Ada:
 
 ```swarm
-type Shape =
-  | Rect(width: Int, height: Int)
-  | Square(side: Int)
-  | Dot
-
-fn area(shape: Shape) Int
-fn area(Rect(w, h)), do: w * h
-fn area(Square(side:)), do: side * side
-fn area(Dot), do: 0
-
-fn main() do
-  io.print(area(Rect(3, 4)), area(Rect(height: 4, width: 3)), area(Dot))      # => 12 12 0
-end
+#| struct User do
+#|   name: String
+#|   age: Int
+#| end
+#| fn main() do
+#|   ada = User(name: "Ada", age: 36)
+older = ada with (age: 37)
+io.print(older)            # => User { name: "Ada", age: 37 }
+io.print(ada.age)          # => 36
+#| end
 ```
 
-A shape can go without the names of its fields, like a message to a server. If a shape is added later,
-the compiler shows every place that does not know it yet:
+`with` takes everything from the old one, but for what you name. You can compare them as well: two values are equal if all of their fields are.
 
-```swarm
-type Payment =
-  | Cash
-  | Card(number: String)
+## Functions that belong to it
 
-fn name_of(payment: Payment) String do
-  match payment do      # error: `Card(..)` not covered
-    Cash -> "cash"
-  end
-end
-```
+A struct has only data. If you come from a language with classes, you may ask where the methods go. They are plain functions that take the
+struct first, and so they work with `|>`:
 
-## Something that may be missing
-
-There is no `null`. An `Option` is `Some(value)` or `None`, and has to be looked at before the value
-can be used:
-
-```swarm
-struct User do
-  name: String
-  email: Option[String] = None
+```swarm rectangles.swr "A struct, and functions for it"
+struct Rectangle do
+  width: Int
+  height: Int
 end
 
-fn contact(user: User) String do
-  match user.email do
-    Some(email) -> email
-    None -> "nobody knows"
-  end
+fn area(r: Rectangle) Int, do: r.width * r.height
+
+fn turn(r: Rectangle) Rectangle, do: Rectangle(width: r.height, height: r.width)
+
+fn fits_into(small: Rectangle, large: Rectangle) Bool do
+  small.width <= large.width and small.height <= large.height
 end
 
 fn main() do
-  io.print(contact(User(name: "Ada", email: Some("ada@example.com"))))      # => ada@example.com
-  io.print(contact(User(name: "Linus")))                                    # => nobody knows
-  io.print(options.unwrap_or(None, 3))                                      # => 3
+  poster = Rectangle(width: 50, height: 70)
+  frame = Rectangle(width: 80, height: 60)
+  io.print(area(poster))                          # => 3500
+  io.print(poster |> fits_into(frame))            # => false
+  io.print(poster |> turn |> fits_into(frame))    # => true
 end
 ```
 
-## Another name, or a type of its own
+In a real program a struct and its functions often have a file together, and then they read like `rectangles.area(poster)`.
 
-```swarm
-alias Seats = Int
-newtype TicketId = Int
-
-fn show(id: TicketId, seats: Seats) String, do: "#{id.value}: #{seats}"
-
-fn main() do
-  io.print(show(TicketId(7), 2))      # => 7: 2
-end
-```
-
-An `alias` is only another word for the same type. A `newtype` is a type of its own, so nobody can
-hand over the wrong number by mistake. It costs nothing while the program runs.
-
-## Types with open parts
-
-```swarm
-struct Page[A] do
-  items: List[A]
-  more: Option[Int]
-end
-
-fn larger[T: Ord](a: T, b: T) T do
-  if a > b do a else b end
-end
-
-fn main() do
-  page = Page(items: ["a", "b"], more: Some(2))
-  io.print(lists.length(page.items), larger(3, 5), larger("a", "b"))      # => 2 5 b
-end
-```
-
-`[T: Ord]` says what the function needs: something with an order. `Num` is what one can calculate
-with, and `T: Num + Ord` asks for both. [Traits](protocols-and-traits.md#traits) add more of them.
-
-## An example: an order that cannot be wrong
-
-An order is new, then paid, then sent. A first try has a field for all that might be known:
-
-```swarm
-struct Order do
-  is_paid: Bool = false
-  is_sent: Bool = false
-  parcel: String = ""
-end
-
-fn main() do
-  strange = Order(is_sent: true)      # sent, not paid, and nobody knows the parcel
-  io.print(strange.parcel == "")      # => true
-end
-```
-
-That compiles, so one day it will happen. With shapes there is no way to write it down:
-
-```swarm
-type Order =
-  | New
-  | Paid(at: String)
-  | Sent(paid_at: String, parcel: String)
-
-fn send(order: Order, parcel: String) Result[Order, String]
-fn send(Paid(at), parcel), do: Ok(Sent(paid_at: at, parcel:))
-fn send(New, _), do: Err("it is not paid")
-fn send(Sent(_, old), _), do: Err("it is on its way already, as #{old}")
-
-fn main() do
-  io.print(send(New, "P7"))                                   # => Err("it is not paid")
-  io.print(send(Paid("monday"), "P7"))                        # => Ok(Sent("monday", "P7"))
-end
-```
-
-Only a paid order can become a sent one, and a sent one always has its parcel. Nobody has to check that anywhere else. If you
-find yourself writing "this field is only set if that one is `true`", it is time for a `type`.
-
-The seats of [the ticket shop](../learn/ten-minutes.md) go the same way.
+Structs are for things that always have the same parts. But is an order that has been sent the same as one that nobody has paid yet? For those there
+is [the other kind of type](variants.md).

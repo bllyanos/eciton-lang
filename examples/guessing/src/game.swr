@@ -1,0 +1,22 @@
+import strings
+
+pub type Answer =
+  | TooSmall
+  | TooBig
+  | Right
+  | NoNumber
+
+pub fn judge(line: String, secret: Int) Answer do
+  match line |> strings.trim |> strings.parse_int do
+    None -> NoNumber
+    Some(guess) when guess < secret -> TooSmall
+    Some(guess) when guess > secret -> TooBig
+    Some(_) -> Right
+  end
+end
+
+pub fn say(answer: Answer) String
+pub fn say(TooSmall), do: "Too small!"
+pub fn say(TooBig), do: "Too big!"
+pub fn say(Right), do: "You win!"
+pub fn say(NoNumber), do: "That is no number."

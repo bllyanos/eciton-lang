@@ -3,7 +3,7 @@
 Programs on several machines can work as one, like in Erlang. An actor sends messages to another wherever
 that one runs, with the same `cast` and `call`, and names are the same on all of them.
 
-Most programs do not need this. Several copies behind a proxy that share a Postgres are simpler, and
+**Most programs do not need this.** Several copies behind a proxy that share a Postgres are simpler, and
 [`jobs`](storage.md#jobs) shares work among them. A cluster is for what lives in actors and has to be there
 once: a chat room with guests on all machines, a game, a document that several people edit.
 

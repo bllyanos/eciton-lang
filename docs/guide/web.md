@@ -1,7 +1,9 @@
 # Web servers
 
-A web server is one function from a `Request` to a `Response`. There is no router: every address is a
-version of that function, and the pattern takes it apart.
+Most programs talk to people through a browser. In this chapter you write web servers: pages, an API, cookies and sessions, and connections that stay open. The [ticket shop](../learn/opening.md) had a small one already. Here is all that you can
+do.
+
+A web server is one function from a `Request` to a `Response`. That is really all. There is no router to learn: every address is a version of that function, and the pattern takes it apart.
 
 ```swarm
 struct User do

@@ -1,5 +1,7 @@
 # Functions
 
+You have seen `main` many times now. Here are two functions that take something, and give something back:
+
 ```swarm
 fn total(price: Int, count: Int) Int do
   price * count
@@ -12,15 +14,19 @@ fn main() do
 end
 ```
 
-- The types of parameters and of what comes out are written down. Inside, they are found out.
-- The last expression is what comes out. `return` leaves earlier.
-- A function on one line has `, do:` and one statement.
-- Without a type after the parentheses, nothing comes out: that is `Void`.
+The types of the parameters have to be written, and so does the type of what comes out, right behind the parentheses. Inside of a function
+the compiler finds out everything by itself. Why not everywhere? Because the first line of a function is a promise to those who call it, and
+they should be able to read it without the rest.
+
+There is no `return` in `total`. The last expression of a function is what comes out. `return` is there for leaving earlier. And if a function
+has only one line, `, do:` saves you the `end`.
+
+A function that has no type behind its parentheses gives nothing. That is how `main` works.
 
 ## A version for each case
 
-A function can have several versions. The types stand once, in a line above them, and the first
-version that fits is taken:
+Imagine the price list of a small shop. Tea costs 4 and jam 7, but whoever takes more than ten jars pays 6. With `if` you could write that. But
+you can also write it down as it hangs on the wall:
 
 ```swarm
 fn price(item: String, count: Int) Int
@@ -34,12 +40,23 @@ fn main() do
 end
 ```
 
-If no version fits some value, the program does not compile. What can stand there is in
-[Patterns](../reference/patterns.md).
+`price` has four versions. The types stand once, in the line above them. When somebody calls it, the versions are tried from top to bottom,
+and the first that fits is taken. So the order matters: if the two lines of the jam changed places, nobody would ever get the 6.
+
+What if the last line were missing? Then there would be no answer for soap:
+
+```swarm
+fn price(item: String, count: Int) Int      # error: `price` is not exhaustive
+fn price("tea", count), do: count * 4
+fn price("jam", count), do: count * 7
+```
+
+That is the same check as for a `match`. Every value that can come has to have a place to go. What can stand between the parentheses is
+called a *pattern*, and there are [many of them](../reference/patterns.md).
 
 ## Functions as values
 
-A function without a name has an arrow. Another function can take it, as `fn(Int) Int`:
+A function is a value like any other. You can give it to another function:
 
 ```swarm
 fn twice(n: Int, f: fn(Int) Int) Int, do: f(f(n))
@@ -51,7 +68,10 @@ fn main() do
 end
 ```
 
-Where one tuple comes, several names take it apart, and `_` leaves a part out:
+`fn(Int) Int` is the type of a function that takes an `Int` and gives one. `n -> n * 10` *is* such a function, without a name, because it is only
+needed once. If there is a function with a name already, like `strings.upper`, just hand that over.
+
+When what arrives is a tuple, you can take it apart right there, and `_` leaves a part out:
 
 ```swarm
 stock = [("tea", 3), ("jam", 0), ("milk", 1)]
@@ -59,68 +79,17 @@ there = stock |> lists.filter((_, count) -> count > 0)
 io.print(there |> lists.map((name, count) -> "#{count} #{name}"))      # => ["3 tea", "1 milk"]
 ```
 
-Next to other values the tuple has parentheses of its own:
+Next to other values, the tuple keeps parentheses of its own:
 
 ```swarm
 #| stock = [("tea", 3), ("jam", 0), ("milk", 1)]
 io.print(stock |> lists.reduce(0, (sum, (_, count)) -> sum + count))      # => 4
 ```
 
-## Choosing
-
-`if` and `match` have a value, so they can stand wherever one is needed:
-
-```swarm
-score = 80
-grade = if score >= 90 do "A" elsif score >= 75 do "B" else "C" end
-text = match grade do
-  "A" -> "well done"
-  _ -> "try again"
-end
-io.print(text)
-```
-
-A `match` has to cover everything that can come.
-
-## Repeating
-
-```swarm
-for i in 1..3 do
-  io.print(i)
-end
-
-for i, name in ["Ada", "Linus"] do
-  io.print(i, name)
-end
-```
-
-```output
-1
-2
-3
-0 Ada
-1 Linus
-```
-
-As nothing can change, a loop cannot count something up. Functions of the library do that, like
-`lists.map`, `lists.sum` and `lists.reduce`, or a function that calls itself:
-
-```swarm
-fn doublings(size: Int, times: Int) Int do
-  if size > 100 do times else doublings(size * 2, times + 1) end
-end
-
-fn main() do
-  io.print(doublings(3, 0))                                      # => 6
-  io.print([1, 2, 3] |> lists.reduce(10, (sum, n) -> sum + n))   # => 16
-end
-```
-
-A call at the very end of a function takes no room on the stack, so it can go on as long as it likes.
-
 ## Later, but surely
 
-`defer` puts something off until the function ends, however it ends:
+Sometimes a function starts with something that has to be undone at the end: a file is opened, a light is switched on. It is easy to forget, most
+of all if there are several ways out. `defer` puts it off until the function ends, however it ends:
 
 ```swarm
 fn work() do
@@ -138,12 +107,14 @@ working
 cleaned up
 ```
 
-## An example: what does the parcel cost?
+It even runs if the function crashes. So write it right below what it belongs to, and forget about it.
 
-The rules of a post office, as they hang on the wall: letters cost 1. Parcels up to 2 kg cost 5, up to 10 kg they cost 9, and
-heavier ones are not taken. Whoever sends more than ten things pays a tenth less.
+## What does the parcel cost?
 
-```swarm
+Here are the rules of a post office. Letters cost 1. Parcels up to 2 kg cost 5, up to 10 kg they cost 9, and heavier ones are not taken. Whoever sends
+more than ten things pays a tenth less.
+
+```swarm parcels.swr "Every rule is a line"
 fn price(kind: String, kilos: Int) Option[Int]
 fn price("letter", _), do: Some(1)
 fn price("parcel", kilos) when kilos <= 2, do: Some(5)
@@ -162,5 +133,7 @@ fn main() do
 end
 ```
 
-Each rule on the wall is one line in the program, in the same order. If a rule changes, one line changes. That is what versions of a
-function are good for.
+Compare the program with the sentences above it. Each rule is one line, in the same order. When the post office changes a rule, you change one
+line, and you find it at once.
+
+Most of the time you want `if`, `match` and versions side by side. So let us look at [the first two](control-flow.md).

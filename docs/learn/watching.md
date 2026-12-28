@@ -3,7 +3,7 @@
 > *"I clicked on eleven seats. All eleven were taken. Your map is a lie."*
 
 The map is not a lie, it is only old. It was right when Kim opened the page, and in the first minute of the sale that is a long
-time ago. It is the lesson of the [first chapter](one-seat.md) again: an answer is about the moment when it was given.
+time ago. It is the lesson of the [first part](one-seat.md) again: an answer is about the moment when it was given.
 
 There it was enough to refuse her. Here we can do better, and tell her before she clicks.
 
@@ -26,7 +26,7 @@ The hall knows. So it could keep a list of all browsers, and send each change to
 A [topic](../guide/tasks.md) sits in between. The hall tells the topic, and does not know if anybody listens. Whoever wants to
 hear it listens, and does not know who tells:
 
-```swarm
+```swarm "The hall tells a topic"
 struct Change do
   seat: String
   now: String
@@ -81,7 +81,7 @@ forgets it. The hall never knew that there was one.
 A browser can keep a line open, a WebSocket. In swarm each of them has a server of its own, and we have just written it: it is
 the `Screen`, only that it sends its lines out.
 
-```swarm
+```swarm "A server for each browser"
 #| struct Change do
 #|   seat: String
 #|   now: String
@@ -141,7 +141,7 @@ notices?* If the answer is "only that part", it is a good one.
 
 ## The sale is over
 
-Six chapters ago there was one map in one server. Let us walk once more through what became of it:
+At the beginning of this chapter there was one map in one server. Let us walk once more through what became of it:
 
 ```text
 Browser ── a request ──┐
@@ -158,9 +158,16 @@ Browser ── a request ──┼── Hall ──┬── SQLite
 
 None of that is about tickets. A booking of rooms, an auction or a game has the same picture.
 
-## Where to go from here
+## Summary
+
+You built a program that sells every seat once, waits for a slow bank without making others wait, forgets nothing when it crashes, and shows everybody what
+happens at the moment when it happens. Nearly everything in it is an idea of the chapters before: servers, messages, `Result`, supervisors and topics.
+
+If you want to go on with it:
 
 - **More than one computer.** With `registry halls: Hall across nodes` there is one hall for several machines, and topics can
   reach all of them: [Several machines](../guide/cluster.md).
 - **A real program to read.** [chat](../examples/chat.md) has rooms, a database and a page, with tests.
 - **Your own idea.** Before you begin: [Do you need a server?](need-a-server.md)
+
+The shop is one long file so far. The next chapter is about [projects that grow](../guide/projects.md).

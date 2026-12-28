@@ -6,7 +6,7 @@ Saturday morning. The Blue Room has sold every seat. Then somebody opens the sho
 
 Somewhere in the hall there was a mistake. There always is one. This hall does not like a seat without a number, and crashes:
 
-```swarm
+```swarm "A hall that forgets"
 registry halls: Hall
 
 server Hall do
@@ -62,7 +62,7 @@ Not everything has to be saved. That is worth saying, because the table makes th
 
 SQLite is in the box, and a database is one file. The hall reads what is sold when it starts, and writes before it answers:
 
-```swarm
+```swarm "A hall that writes it down"
 registry halls: Hall
 
 TABLE = "create table if not exists sold (seat text primary key, who text not null)"

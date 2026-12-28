@@ -1,5 +1,7 @@
 # Other servers and TCP
 
+So far, others asked us. Now we ask them: another service over HTTP, or whatever speaks a protocol of its own.
+
 ## Asking other servers
 
 ```swarm

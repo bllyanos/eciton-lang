@@ -3,7 +3,7 @@
 //! and `amerta top` shows some of them.
 
 use crate::rt::data::Data;
-use crate::rt::otlp::{self, attributes, map, text, written, Complaints, Fields, Target};
+use crate::rt::otlp::{self, attributes, float, map, text, written, Complaints, Fields, Target};
 use crate::rt::{actors, guests, system};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -253,7 +253,6 @@ fn plain(name: &str) -> String {
 
 fn as_otlp(all: &[Series], start: i64, now: i64) -> String {
     let ns = |ms: i64| text(&(ms as i128 * 1_000_000).to_string());
-    let float = |f: f64| if f.is_finite() { Data::Float(f) } else { text(if f.is_nan() { "NaN" } else if f > 0.0 { "Infinity" } else { "-Infinity" }) };
     let list = |all: Vec<Data<'static>>| Data::List(all);
     let metrics = all.iter().map(|s| {
         let points = s.points.iter().map(|(labels, value)| {

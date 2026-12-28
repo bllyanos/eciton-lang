@@ -180,6 +180,15 @@ mod tests {
     }
 
     #[test]
+    fn what_is_no_number_spoils_nothing() {
+        let list = Data::List(vec![Data::Float(1.5), Data::Float(f64::NAN)]);
+        let odd = Record { fields: otlp::fields(map(vec![("a", Data::Float(-f64::INFINITY)), ("b", list), ("c", Data::Int(1))])), ..record() };
+        assert!(as_json(&odd, "links").ends_with("\"attributes\":{\"a\":\"-Infinity\",\"b\":[1.5,\"NaN\"],\"c\":1}}"));
+        assert!(as_text(&odd, false).ends_with(" a=-Infinity b=[1.5,\"NaN\"] c=1 [links.main]"));
+        assert!(serde_json::from_str::<serde_json::Value>(&as_otlp(&[], &[odd, record()])).is_ok());
+    }
+
+    #[test]
     fn writes_for_a_collector() {
         let sent: serde_json::Value = serde_json::from_str(&as_otlp(&[("service.name".into(), "links".into())], &[record(), record()])).unwrap();
         let of = &sent["resourceLogs"][0];

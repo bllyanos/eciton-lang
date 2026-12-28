@@ -15,7 +15,7 @@ protocol Hearer do
   on Done() Bool
 end
 
-server Guest(name: String) do
+actor Guest(name: String) do
   on Hear(text: String), do: io.print(name, "hears", text)
   on Done() Bool, do: true
   on Leave() do
@@ -23,7 +23,7 @@ server Guest(name: String) do
   end
 end
 
-server Lamp do
+actor Lamp do
   state is_on: Bool = false
 
   on Switch() do
@@ -35,7 +35,7 @@ server Lamp do
   end
 end
 
-server Radio do
+actor Radio do
   on Hear(text: String), do: io.print("radio:", text)
   on Done() Bool, do: true
   on Leave() do
@@ -43,7 +43,7 @@ server Radio do
   end
 end
 
-server Room do
+actor Room do
   state guests: Map[Address[Guest], String] = {}
   state gone: Int = 0
 

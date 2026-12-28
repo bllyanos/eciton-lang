@@ -48,7 +48,7 @@ fn domain(Email(text) as email) do
   end
 end
 
-server Box() do
+actor Box() do
   state last: Option[Shape] = None
 
   on Put(shape: Shape)

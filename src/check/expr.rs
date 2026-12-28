@@ -570,7 +570,7 @@ impl Checker<'_> {
         if name == "self" {
             return match self.b.actor {
                 Some(a) => Expr { loc, ty: basic(Head::Address(Some(a))), kind: Kind::Own },
-                None => self.report(loc, "`self` is the address of a server, and works in its handlers"),
+                None => self.report(loc, "`self` is the address of an actor, and works in its handlers"),
             };
         }
         self.named(None, name, loc, want)

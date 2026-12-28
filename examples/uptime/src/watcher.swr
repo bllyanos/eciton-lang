@@ -1,4 +1,4 @@
-# One server for each site. A process of its own does the looking, so whoever asks for the
+# One actor for each site. A process of its own does the looking, so whoever asks for the
 # record never waits for a slow site.
 
 import http
@@ -12,7 +12,7 @@ registry watchers: Watcher
 PATIENCE = 10_000
 
 ## `look` gives the status of a page. In a test it is a function that asks nobody.
-pub server Watcher(site: Site, look: fn(String) Result[Int, String]) do
+pub actor Watcher(site: Site, look: fn(String) Result[Int, String]) do
   state record: Record = health.first(site.name, site.url, time.now())
 
   on Start, do: cast Look on self

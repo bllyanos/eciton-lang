@@ -2,7 +2,7 @@
 <div class="pitch">
 <p class="pill">An experiment, and still changing</p>
 
-# Servers that talk, crash and carry on
+# Actors that talk, crash and carry on
 
 <ul>
 <li>Static, strong types, and most of them are inferred</li>
@@ -25,7 +25,7 @@
 <input type="radio" name="try" id="try-2">
 <label for="try-2">Types</label>
 <input type="radio" name="try" id="try-3">
-<label for="try-3">Servers</label>
+<label for="try-3">Actors</label>
 <input type="radio" name="try" id="try-4">
 <label for="try-4">Crashes</label>
 
@@ -49,7 +49,7 @@
 <div class="try">
 
 ```swarm
-#| server Counter do
+#| actor Counter do
 #|   on Add(n: Int), do: io.print(n)
 #| end
 #| 
@@ -71,7 +71,7 @@ strings.upper(name)       # error: expects String
 <div class="try">
 
 ```swarm
-server Counter do
+actor Counter do
   state count: Int = 0
 
   on Add(n: Int), do: next with (count: count + n)
@@ -96,7 +96,7 @@ end
 ```swarm
 #| registry tills: Till
 #| 
-server Till do
+actor Till do
   state sum: Int = 0
 
   on Pay(n: Int) do
@@ -222,7 +222,7 @@ fn main(), do: http.serve(8080, route)
 
 ### Real-time applications
 
-Chats, games, dashboards. Every WebSocket connection is a server of its own, with its own state.
+Chats, games, dashboards. Every WebSocket connection is an actor of its own, with its own state.
 
 [WebSockets](guide/web.md#websockets) [A whole chat](examples/chat.md)
 
@@ -230,7 +230,7 @@ Chats, games, dashboards. Every WebSocket connection is a server of its own, wit
 <div>
 
 ```swarm
-server Guest(socket: Address[WebSocket]) do
+actor Guest(socket: Address[WebSocket]) do
   state heard: Int = 0
 
   on Received(text: String) do
@@ -293,7 +293,7 @@ fails, the others go on.
 <div>
 
 ```swarm
-#| server Room(name: String) do
+#| actor Room(name: String) do
 #|   on Say(text: String), do: io.print(name, text)
 #| end
 #| 

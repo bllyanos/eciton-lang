@@ -247,7 +247,7 @@ tests/game_test.swr
 
 That is why it was good to keep `judge` separate. It is a *pure function*: it reads no line and prints none, and its result depends only on
 its arguments. So a test only has to call it. This is a habit worth having: **pure functions decide, and side effects stay at the boundary
-of the program.** You will meet it again with servers.
+of the program.** You will meet it again with actors.
 
 The whole game is one of [the examples](../examples/guessing.md).
 

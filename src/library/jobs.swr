@@ -212,7 +212,7 @@ end
 ## workers, also in other programs, can share a queue, and each job goes to one of them. A worker
 ## polls for jobs four times a second. On a graceful shutdown it starts
 ## no more jobs and finishes the running ones.
-pub server Worker(work: Work, at_once: Int) do
+pub actor Worker(work: Work, at_once: Int) do
   state running: List[Taken] = []
   state is_closing: Bool = false
 

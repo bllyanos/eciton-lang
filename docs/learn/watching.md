@@ -35,7 +35,7 @@ end
 
 CHANGES: Topic[Change] = topics.topic("seats")
 
-server Hall do
+actor Hall do
   state sold: Map[String, String] = {}
 
   on Sell(seat: String, who: String) Result[Void, String] do
@@ -47,7 +47,7 @@ server Hall do
   end
 end
 
-server Screen do
+actor Screen do
   state lines: List[String] = []
 
   on Start do
@@ -79,10 +79,10 @@ subscription. The hall never knew that there was one.
 
 ## From the hall to the browser
 
-A browser can keep a connection open on which both sides can send at any time, a WebSocket. In swarm each of them has a server
+A browser can keep a connection open on which both sides can send at any time, a WebSocket. In swarm each of them has an actor
 of its own, and we have just written it: it is the `Screen`, only that it sends its lines out.
 
-```swarm "A server for each browser"
+```swarm "An actor for each browser"
 #| struct Change do
 #|   seat: String
 #|   now: String
@@ -90,13 +90,13 @@ of its own, and we have just written it: it is the `Screen`, only that it sends 
 #| 
 #| CHANGES: Topic[Change] = topics.topic("seats")
 #| registry halls: Hall
-#| server Hall do
+#| actor Hall do
 #|   on Look Map[String, String], do: {"A1": "free"}
 #| end
 #| 
 #| fn main(), do: io.print(route(http.Request(method: "GET", path: [], query: {}, headers: {}, peer: "")).status)
 #| 
-server Watcher(socket: Address[WebSocket]) do
+actor Watcher(socket: Address[WebSocket]) do
   on Start do
     topics.watch(CHANGES, change -> socket |> cast Send(json.write(change)))
     cast Send(json.write(call Look on halls("blue room"))) on socket
@@ -143,7 +143,7 @@ notices?* If the answer is "only that part", it is a good one.
 
 ## The sale is over
 
-At the beginning of this chapter there was one map in one server. Let us walk once more through what became of it:
+At the beginning of this chapter there was one map in one actor. Let us walk once more through what became of it:
 
 ```text
 Browser ── a request ──┐
@@ -163,13 +163,13 @@ None of that is about tickets. A booking of rooms, an auction or a game has the 
 ## Summary
 
 You built a program that sells every seat once, waits for a slow bank without making others wait, forgets nothing when it crashes, and shows everybody what
-happens at the moment when it happens. Nearly everything in it is an idea of the chapters before: servers, messages, `Result`, supervisors and topics.
+happens at the moment when it happens. Nearly everything in it is an idea of the chapters before: actors, messages, `Result`, supervisors and topics.
 
 If you want to go on with it:
 
 - **More than one computer.** With `registry halls: Hall across nodes` there is one hall for several machines, and topics can
   reach all of them: [Clustering](../guide/cluster.md).
 - **A real program to read.** [chat](../examples/chat.md) has rooms, a database and a page, with tests.
-- **Your own idea.** Before you begin: [Do you need a server?](need-a-server.md)
+- **Your own idea.** Before you begin: [Do you need an actor?](need-an-actor.md)
 
 The shop is one long file so far. The next chapter splits a program into files: [Modules and testing](../guide/projects.md).

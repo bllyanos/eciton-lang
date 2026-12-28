@@ -1,10 +1,10 @@
-# One server for each window that is open, on the node that has its WebSocket.
+# One actor for each window that is open, on the node that has its WebSocket.
 
 import chat_cluster.room
 import http
 import json
 
-pub server Guest(socket: Address[WebSocket], name: String, room_name: String) do
+pub actor Guest(socket: Address[WebSocket], name: String, room_name: String) do
   on Start, do: cast Enter on self
 
   on Enter do

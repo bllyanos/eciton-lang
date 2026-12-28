@@ -61,7 +61,7 @@ test "makes a text loud" do
 end
 ```
 
-Each test runs in a program of its own, and fails if it crashes. So tests are isolated: one can never leave state behind for the next one. Servers can be started in there like anywhere else, and they are gone when the test is over.
+Each test runs in a program of its own, and fails if it crashes. So tests are isolated: one can never leave state behind for the next one. Actors can be started in there like anywhere else, and they are gone when the test is over.
 
 If the assertion `assert.equal` fails, it shows both values. `assert.is_true` can only say that it was not true, so use `equal` where you can.
 

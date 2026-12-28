@@ -1,6 +1,6 @@
 # Deferred replies
 
-A server processes one message after the other. That is its strength, and it has a price: while it works on one, all other callers wait.
+An actor processes one message after the other. That is its strength, and it has a price: while it works on one, all other callers wait.
 
 Imagine a doctor's office with one person at the desk. *"Please send me the report of last year."* If that person now goes to the cellar for half an hour, the phone rings and rings. There are two
 ways to defer a reply, which means to send it after the handler has ended, and they are for two different cases.
@@ -15,7 +15,7 @@ fn build_report(id: Int) String do
   "report #{id}"
 end
 
-server Reports do
+actor Reports do
   state started: Int = 0
 
   on Report(id: Int) String, do: delegate build_report(id) with (started: started + 1)
@@ -28,23 +28,23 @@ fn main() do
 end
 ```
 
-A new actor computes the reply, and sends it to the caller. The server processes the next message at once. The caller notices nothing of it. For them it is a plain `call`.
+A new actor computes the reply, and sends it to the caller. The first one processes the next message at once. The caller notices nothing of it. For them it is a plain `call`.
 
-If that actor crashes, the caller is told, and the server goes on.
+If the new actor crashes, the caller is told, and the first one goes on.
 
 The delegated function gets a *copy* of its arguments, and cannot update the state. So `delegate` is right for work that only reads. If the result has to go into the state, the other actor sends a
 message when it is done. [The bank is slow](../learn/slow-bank.md) shows that way, step by step.
 
 ## Replying later
 
-In the second case there is nothing to compute. The server just *cannot* reply yet, because something else has to happen first.
+In the second case there is nothing to compute. The actor just *cannot* reply yet, because something else has to happen first.
 
 A hotel has three rooms. Five guests come. The first three get a key, and the other two sit down in the lobby. When somebody gives a key back, the first in the lobby gets it.
 
-`from caller` binds the caller, who waits for the reply, to a variable of the type `Caller`. The server puts it into its state, as one would write a name on a waiting list, and replies when it can, with `actors.reply`:
+`from caller` binds the caller, who waits for the reply, to a variable of the type `Caller`. The actor puts it into its state, as one would write a name on a waiting list, and replies when it can, with `actors.reply`:
 
 ```swarm hotel.swr "Guests who wait in the lobby"
-server Hotel(rooms: List[Int]) do
+actor Hotel(rooms: List[Int]) do
   state free: List[Int] = rooms
   state waiting: List[Caller[Int]] = []
 

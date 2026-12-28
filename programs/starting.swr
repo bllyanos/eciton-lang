@@ -1,4 +1,4 @@
-# `on Start`: what a server does first, also after a crash.
+# `on Start`: what an actor does first, also after a crash.
 
 import actors
 import io
@@ -8,14 +8,14 @@ import time
 registry places: Place
 
 # Keeps what the others say, in the order in which it comes.
-server Place() do
+actor Place() do
   state said: List[String] = []
 
   on Say(text: String), do: next with (said: lists.append(said, text))
   on Said List[String], do: said
 end
 
-server Worker(name: String) do
+actor Worker(name: String) do
   state count: Int = 10
 
   # Changes the state, and plans what comes next. It is done before the first message.
@@ -38,7 +38,7 @@ supervisor Team do
 end
 
 # Nobody waits for it, and what it does can take a while.
-server Slow() do
+actor Slow() do
   state steps: List[String] = []
 
   on Start do
@@ -54,7 +54,7 @@ server Slow() do
 end
 
 # Whoever comes through has to wait until it is open.
-server Gate() do
+actor Gate() do
   state is_open: Bool = false
   state waiting: List[Caller[Void]] = []
 
@@ -73,14 +73,14 @@ server Gate() do
   end
 end
 
-server Short(gate: Address[Gate]) do
+actor Short(gate: Address[Gate]) do
   on Start do
     call Pass on gate within 60_000
     stop
   end
 end
 
-server Broken(gate: Address[Gate]) do
+actor Broken(gate: Address[Gate]) do
   on Start do
     call Pass on gate within 60_000
     panic("no luck")

@@ -1,4 +1,4 @@
-# One server for each room. It knows who is there, and tells everybody what is said.
+# One actor for each room. It knows who is there, and tells everybody what is said.
 
 import actors
 import chat.messages
@@ -15,7 +15,7 @@ end
 
 HISTORY = 50
 
-pub server Room(name: String, db: Address[Database]) do
+pub actor Room(name: String, db: Address[Database]) do
   state members: Map[Address[Member], String] = {}
 
   ## Somebody comes in, and hears what was said before.

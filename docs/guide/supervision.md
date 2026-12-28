@@ -9,7 +9,7 @@ swarm is made for the second way, which is called *fault tolerance*. In this cha
 Here is the till of a shop. It does not like negative amounts, and crashes:
 
 ```swarm till.swr "A till that crashes"
-server Till do
+actor Till do
   state sum: Int = 0
 
   on Pay(n: Int) do
@@ -49,7 +49,7 @@ A supervisor is an actor with one job: it starts other actors, its *children*, a
 ```swarm shop.swr "Somebody who puts up a new till"
 registry tills: Till
 
-#| server Till do
+#| actor Till do
 #|   state sum: Int = 0
 #|
 #|   on Pay(n: Int) do
@@ -80,14 +80,14 @@ end
 After the crash there is a till again, under the same name. That is what the registry is good for here: the address of the old till is dead now, but `tills("main")` refers to the new one.
 
 And there is a 0. The new till starts with its initial state. This is no accident. Something in the old state may have been the very reason for the crash, so it is not kept. It also means that **what must not get lost cannot live only in the
-state of a server**. The money of a shop belongs in a [database](storage.md), and the till reads it when it starts. How that looks in practice is the story of [the night it crashed](../learn/the-crash.md).
+state of an actor**. The money of a shop belongs in a [database](storage.md), and the till reads it when it starts. How that looks in practice is the story of [the night it crashed](../learn/the-crash.md).
 
 > Why does a restart help at all? The bug is still there. But most bugs that get through your tests only show up rarely: a race condition between messages, a connection that broke off at a bad moment. The next try mostly works. If it does
 > not, the supervisor gives up, as we will see.
 
 ## Restart strategies
 
-A supervisor can have many children, and they may depend on each other. Say, one server has a connection, and another one uses it. If the first gets a new connection, the second still has the old one. So it has to restart as well. The *restart strategy* says which children restart after a crash:
+A supervisor can have many children, and they may depend on each other. Say, one actor has a connection, and another one uses it. If the first gets a new connection, the second still has the old one. So it has to restart as well. The *restart strategy* says which children restart after a crash:
 
 | Strategy | What it does |
 | --- | --- |
@@ -120,14 +120,14 @@ A crash propagates up only as far as it has to. Mostly, it stops one level above
 Not every actor that depends on another is its supervisor. A chat room wants to know when a guest leaves, whether they said goodbye or fell off the network. With `monitor`, it is notified when the other actor ends:
 
 ```swarm guests.swr "A room that knows who has left"
-server Guest do
+actor Guest do
   on Hello String, do: "hello"
   on Leave do
     stop
   end
 end
 
-server Room do
+actor Room do
   state guests: List[Address[Guest]] = []
 
   on Enter(guest: Address[Guest]) do
@@ -156,7 +156,7 @@ fn main() do
 end
 ```
 
-When the guest ends, for whatever reason, the room gets a `Down` with the address and the reason. A server can monitor all kinds of actors, so it is an untyped `Address` at first, and `actors.as` checks at runtime what it was.
+When the guest ends, for whatever reason, the room gets a `Down` with the address and the reason. An actor can monitor actors of every kind, so `who` is an untyped `Address` at first, and `actors.as` checks at runtime what it was.
 
 `stop` ends an actor normally. It is not a crash, and nobody has to worry.
 

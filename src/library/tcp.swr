@@ -1,6 +1,6 @@
 # TCP connections, as a client and as a server, with bytes in both directions.
 
-## The program has a server for each connection, which implements this protocol to receive data.
+## The program has an actor for each connection, which implements this protocol to receive data.
 ## Bytes arrive in pieces of any size, so a line can be split across two of them, and so can a character.
 pub protocol Connection do
   on Received(data: Bytes)
@@ -39,9 +39,9 @@ extern fn push(handle: Int, data: Bytes) Result[Void, String]
 extern fn is_quiet(handle: Int) Bool
 extern fn secure(handle: Int, host: String, certificates: String) Result[Void, String]
 
-## Listens on a port and accepts connections. Each one gets a Socket and a server of the program,
+## Listens on a port and accepts connections. Each one gets a Socket and an actor of the program,
 ## which `start` returns for it. Port 0 picks any free port, and `Port()` returns it.
-pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
+pub actor Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
   state handle: Handle = listen(port)
   state is_open: Bool = true
 
@@ -59,7 +59,7 @@ pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) d
     end
   end
 
-  # The servers of the program know best how to close their connections.
+  # The actors of the program know best how to close their connections.
   on Shutdown() do
     let_go(handle.number)
     next with (is_open: false)
@@ -68,7 +68,7 @@ end
 
 ## The same over TLS 1.2 and 1.3. `start` is only called after the TLS handshake, which has a
 ## timeout of 10 seconds. If a file of the certificate is missing or invalid, it crashes with the reason.
-pub server TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate) do
+pub actor TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate) do
   state handle: Handle = listen(port, certificate)
   state is_open: Bool = true
 
@@ -100,11 +100,11 @@ pub struct Certificate do
   key: String
 end
 
-## A TCP connection. It ends when the other side closes it, or when the server of the
-## program ends. That server ends along with it, unless it handles `on Down(who, reason)`:
+## A TCP connection. It ends when the other side closes it, or when the actor of the
+## program ends. That actor ends along with it, unless it handles `on Down(who, reason)`:
 ## then it is notified, and has to `stop` by itself. The reason is "normal" if
 ## there was no error.
-pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
+pub actor Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
   state owner: Address[Connection] = begin(handle.number, start, self)
 
   ## Sends bytes. If the other side reads more slowly, the sender has to wait (backpressure).
@@ -141,7 +141,7 @@ end
 pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String] do
   number = dial(host, port)?
   socket = spawn Socket(Handle(number:), start)
-  # The reply comes as soon as the server of the program is running.
+  # The reply comes as soon as the actor of the program is running.
   _ = call Peer on socket
   Ok(socket)
 end
@@ -159,7 +159,7 @@ end
 ## #|   Ok()
 ## #| end
 ## ```
-pub server OpenConnection(handle: Handle, owner: Address) do
+pub actor OpenConnection(handle: Handle, owner: Address) do
   state number: Int = hold(handle.number, owner)
 
   ## Reads the next bytes, in pieces of any size. It waits without a limit, so the caller sets a

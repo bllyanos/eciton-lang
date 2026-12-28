@@ -5,7 +5,7 @@ import io
 import time
 
 # Hears about the end, and says so.
-server Echo(socket: Address[WebSocket]) do
+actor Echo(socket: Address[WebSocket]) do
   on Received(text: String) do
     match text do
       "crash" -> panic("asked to")
@@ -26,7 +26,7 @@ server Echo(socket: Address[WebSocket]) do
 end
 
 # Has no `Down`, so it ends along with its socket.
-server Quiet(socket: Address[WebSocket]) do
+actor Quiet(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send("quiet #{text}") on socket
 end
 

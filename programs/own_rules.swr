@@ -108,7 +108,7 @@ struct Seat do
   number: Int
 end
 
-server Hall(seats: Int) do
+actor Hall(seats: Int) do
   on Seats() Int, do: seats
 end
 

@@ -2,12 +2,12 @@
 
 An actor runs concurrently with all others and has its own heap. Actors share no memory: a message is
 copied, which is not observable, because all values are immutable. `main` is an actor too, and the
-program ends with it.
+program ends with it. So is a function started with `spawn work()`: an actor without state or messages.
 
-## Servers
+## Declaring an actor
 
 ```swarm
-server Counter(first: Int) do
+actor Counter(first: Int) do
   state count: Int = first
 
   on Add(n: Int) do
@@ -42,10 +42,10 @@ end
 | `return value` | the same, from anywhere in the handler |
 | `reply value with (count: 1)` | replies and updates the state |
 | `next with (count: 1)` | updates the state, for a message without a reply |
-| `delegate work(n)` | spawns an actor that computes the reply, while the server goes on |
+| `delegate work(n)` | spawns another actor that computes the reply, while this one goes on |
 | `delegate work(n) with (count: 1)` | the same, and updates the state at once |
 | `next` | defers the reply, in a handler with [`from`](#deferred-replies) |
-| `stop` | ends the server |
+| `stop` | ends the actor |
 
 The reply and all new values are evaluated with the old state, and only then is the state updated. A crash
 or a `?` during that leaves the state unchanged, and so does a variable that is not listed.
@@ -60,7 +60,7 @@ function, and not after `defer`. A reply that is itself an update with `with` ne
 `actors.reply` sends the reply later:
 
 ```swarm
-server Door do
+actor Door do
   state waiting: List[Caller[String]] = []
 
   on Enter String from caller, do: next with (waiting: waiting + [caller])
@@ -92,7 +92,7 @@ end
   after the timeout of the `call`, when the caller is gone, and after a `cast`. Only the first reply counts.
 - `actors.address(caller)` is the address of the caller, to `monitor` it.
 - A `Caller` is a value: it can be sent to another actor, which then replies.
-- If the server ends, or the last reference to the `Caller` is dropped, the `call` fails at once, like every
+- If the actor ends, or the last reference to the `Caller` is dropped, the `call` fails at once, like every
   `call` that fails.
 - The timeout of a `call` is still 5 seconds. For a longer one, the caller says so: `within 60_000`.
 - It cannot be combined with `delegate`, which hands over the caller, nor with a generic message.
@@ -100,7 +100,7 @@ end
 With several clauses, `from` belongs to the signature:
 
 ```swarm
-#| server Prices do
+#| actor Prices do
 on Price(id: Int) Float from caller
 on Price(0), do: 0.0
 on Price(id) do
@@ -129,12 +129,12 @@ end
 - A message without arguments needs no parentheses.
 - Any message can be sent both ways. After a `cast`, the reply is discarded. A `call` to a message
   without a reply returns when it was handled.
-- The default timeout of a `call` is 5 seconds. If no reply comes in time, or the server crashes in the
+- The default timeout of a `call` is 5 seconds. If no reply comes in time, or the actor crashes in the
   meantime, the caller crashes. `within time.infinity` disables the timeout.
 - Messages from one actor to another arrive in the order they were sent. Between different senders the
   order is not defined.
 - A mailbox is bounded: it holds 16 messages, and 1,024 if they are calls. Sending to a full mailbox blocks the
-  sender (backpressure). What a server sends to itself always fits, as it could never make room meanwhile.
+  sender (backpressure). What an actor sends to itself always fits, as it could never make room meanwhile.
 - A message to an actor that has ended is dropped.
 - A message is not a first-class value: it is only written where it is sent. `actors.cast` and `actors.call`
   do the same as functions.
@@ -147,24 +147,24 @@ converts it to a typed one at runtime.
 
 ## Lifecycle
 
-- `spawn Counter(1)` starts a server and returns its address. `spawn work()` runs a function in an actor.
-- `on Start` of a server has no parameters and no reply. It can do what other handlers can, like
+- `spawn Counter(1)` starts an actor and returns its address. `spawn work()` runs a function in an actor of its own.
+- `on Start` of an actor has no parameters and no reply. It can do what other handlers can, like
   `next with (...)` or `cast Tick on self after 500`. `spawn` does not wait for it, and messages that arrive
-  meanwhile stay in the mailbox until it is done. A crash in it is a crash of the server. `Start` cannot be
+  meanwhile stay in the mailbox until it is done. A crash in it is a crash of the actor. `Start` cannot be
   sent, and cannot be part of a protocol.
 - `spawn Counter(1) as counters("main")` registers it under a name. Registering a name that is taken is a crash.
 - `spawn Counter(1) under supervisor` starts it as a child of a supervisor.
 - `stop` ends an actor normally. A crash ends it too: with `panic`, or with a runtime error like an index
   out of bounds. A crash cannot be caught.
 - A crash in `main`, or in a function that was started with `spawn`, ends the program with exit code 1. The crash
-  of a server without a supervisor is logged, and the program goes on.
+  of an actor without a supervisor is logged, and the program goes on.
 
 ## Registries
 
 ```swarm
 registry rooms: Room
 
-server Room do
+actor Room do
   on Name String, do: self.name
 end
 
@@ -174,7 +174,7 @@ fn main() do
 end
 ```
 
-A registry is a function from names to addresses, for one kind of server or one protocol. Its names are
+A registry is a function from names to addresses, for one kind of actor or one protocol. Its names are
 strings, so they can be computed at runtime. An address from a registry is resolved when a message is sent, so
 it survives a restart. `actors.registered(rooms)` lists all names.
 
@@ -190,7 +190,7 @@ so its names never clash with yours.
 ## Supervisors
 
 ```swarm
-#| server Worker(id: Int) do
+#| actor Worker(id: Int) do
 #|   on Id Int, do: id
 #| end
 #| registry workers: Worker
@@ -216,7 +216,7 @@ end
 ## Monitors and links
 
 - `monitor address` watches an actor. When it ends, the monitoring actor gets a `Down(who, reason)`.
-- A server that uses `monitor` must have a handler `on Down(who, reason)`, without types.
+- An actor that uses `monitor` must have a handler `on Down(who, reason)`, without types.
 - A function gets it with `receive`:
 
 ```swarm
@@ -241,7 +241,7 @@ protocol Named do
 end
 ```
 
-- Protocols are structural: every server that accepts all of these messages conforms, without declaring it. Its
+- Protocols are structural: every actor that accepts all of these messages conforms, without declaring it. Its
   address can be used wherever an `Address[Named]` is expected.
 - Through such an address, only the messages of the protocol can be sent.
 - A protocol cannot be spawned, and is not the type of a value.

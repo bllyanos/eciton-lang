@@ -67,7 +67,7 @@ impl Grow for Int do
   fn both(n), do: [n, Grow.grow(1, n)]
 end
 
-server Total(first: Float) do
+actor Total(first: Float) do
   state sum: Float = first
 
   on Add(room: Room) Float do

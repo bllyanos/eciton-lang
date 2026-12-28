@@ -1,15 +1,15 @@
 # Timers and timeouts
 
-A server reacts to messages. But a clock ticks, a session expires, and a game moves on, even if nobody sends anything. How does a server do something by itself?
+An actor reacts to messages. But a clock ticks, a session expires, and a game moves on, even if nobody sends anything. How does an actor do something by itself?
 
 It sends a message to itself.
 
 ## Delayed messages
 
-`cast ... after` sends a message with a delay, in milliseconds. And `self` is the server's own address:
+`cast ... after` sends a message with a delay, in milliseconds. And `self` is the actor's own address:
 
 ```swarm clock.swr "Ticks by itself"
-server Clock do
+actor Clock do
   state ticks: Int = 0
 
   on Start, do: cast Tick on self after 10
@@ -29,17 +29,17 @@ fn main() do
 end
 ```
 
-Every `Tick` schedules the next one, which makes a periodic timer. Between two of them the server is idle, and can process other messages.
+Every `Tick` schedules the next one, which makes a periodic timer. Between two of them the actor is idle, and can process other messages.
 
-Why not a loop with `time.sleep` in it? Because then the handler would never return, and block the server. A caller that asks for `Ticks` would never get a reply. That is a mistake that
+Why not a loop with `time.sleep` in it? Because then the handler would never return, and block the actor. A caller that asks for `Ticks` would never get a reply. That is a mistake that
 nearly everybody makes once.
 
 ## Initialization
 
-You have seen a new message there: `on Start`. Nobody sends it. It is the *initialization* of the server: it runs once, before the first message, and it is the place to start timers, to tell others that the server is
+You have seen a new message there: `on Start`. Nobody sends it. It is the *initialization* of the actor: it runs once, before the first message, and it is the place to start timers, to tell others that the actor is
 there, or to load data that takes a while.
 
-`spawn` does not wait for it, so ten servers that each load something are initialized concurrently. That takes as long as the slowest one, and not all of them together. A server that a
+`spawn` does not wait for it, so ten actors that each load something are initialized concurrently. That takes as long as the slowest one, and not all of them together. An actor that a
 supervisor restarts [after a crash](supervision.md) runs `on Start` again.
 
 ## Call timeouts
@@ -47,7 +47,7 @@ supervisor restarts [after a crash](supervision.md) runs `on Start` again.
 A `call` waits. What if nothing ever comes back?
 
 ```swarm
-#| server Counter do
+#| actor Counter do
 #|   state count: Int = 0
 #|   on Add(n: Int), do: next with (count: count + n)
 #|   on Total Int, do: count

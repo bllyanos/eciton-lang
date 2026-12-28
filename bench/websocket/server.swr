@@ -1,8 +1,8 @@
-# Gives back every text, with a server for each connection.
+# Gives back every text, with an actor for each connection.
 
 import http
 
-server Echo(socket: Address[WebSocket]) do
+actor Echo(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send(text) on socket
 end
 

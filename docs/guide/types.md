@@ -21,7 +21,7 @@ The best types say as much as possible. Think of the state of a traffic light. A
 swarm is **statically** typed: every type is known and checked at compile time. A type error is a message on your screen, and not a crash next week. Python,
 JavaScript and Elixir are dynamically typed: they mostly find out at runtime.
 
-That includes code that your tests never reach, and [the messages between servers](servers.md#typed-messages).
+That includes code that your tests never reach, and [the messages between actors](actors.md#typed-messages).
 
 ## Strong typing
 
@@ -76,7 +76,7 @@ end
 They have the same structure, but they are two types, because they have two names. This is called *nominal typing*, and it is on purpose. A meter is not a mile, even if both
 are a number. TypeScript has *structural typing* instead: there, types with the same fields are compatible.
 
-The exception is a [protocol](protocols-and-traits.md#protocols). Protocols are structural: they ask only which messages a server accepts, and not what it is called.
+The exception is a [protocol](protocols-and-traits.md#protocols). Protocols are structural: they ask only which messages an actor accepts, and not what it is called.
 
 ## Kinds of types
 
@@ -91,7 +91,7 @@ These are the kinds of types in swarm, and each has its place in this book:
 | [newtype](generics.md#alias-or-newtype) | a distinct type with the same representation | `TicketId` and `Level` are both an `Int` |
 | [alias](generics.md#alias-or-newtype) | another name for the same type | `alias Stock = Map[String, Int]` |
 | [Function types](functions.md#higher-order-functions) | functions as values | `fn(Int) Int` |
-| [Address](servers.md) | a typed reference to a server | `Address[Counter]` |
+| [Address](actors.md) | a typed reference to an actor | `Address[Counter]` |
 
 Each built-in type has [a page of its own](../types/index.md): its memory layout, destructuring, performance and best practices.
 

@@ -5,7 +5,7 @@ import io
 import lists
 import time
 
-server Sum(first: Int) do
+actor Sum(first: Int) do
   state total: Int = first
   on Add(n: Int) do
     next with (total: total + n)

@@ -5,7 +5,7 @@ import chat_cluster.room
 import lists
 import time
 
-server Ear do
+actor Ear do
   state heard: List[String] = []
 
   on Hear(message: Message), do: next with (heard: lists.append(heard, message.text))

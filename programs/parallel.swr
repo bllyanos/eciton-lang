@@ -3,7 +3,7 @@
 import io
 import time
 
-server Counter do
+actor Counter do
   on Primes(from: Int, to: Int) Int, do: count(from, to, 0)
 end
 
@@ -30,7 +30,7 @@ end
 registry counters: Counter
 registry sums: Sum
 
-server Sum(parts: Int) do
+actor Sum(parts: Int) do
   state total: Int = 0
   state left: Int = parts
 

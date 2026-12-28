@@ -316,14 +316,14 @@ impl Checker<'_> {
 
     /// `actors.as(who, Guest)`, which knows more about an address if it is one of those.
     pub fn leads_to_kind(&mut self, who: Expr, kind: Arg, loc: Loc) -> Expr {
-        let Arg::Node(kind) = kind else { return self.report(loc, "`as` needs the name of a server or a protocol") };
+        let Arg::Node(kind) = kind else { return self.report(loc, "`as` needs the name of an actor or a protocol") };
         let named = match kind.kind {
             Syntax::Name(name) => Some((None, name)),
             Syntax::Field(object, name) => self.space(object).map(|m| (Some(m), name)),
             _ => None,
         };
         let Some((actor, name, m)) = named.and_then(|(m, name)| self.actor_called(m, name).map(|a| (a, name, m))) else {
-            return self.report(kind.loc, "`as` needs the name of a server or a protocol");
+            return self.report(kind.loc, "`as` needs the name of an actor or a protocol");
         };
         if m.is_none() { self.uses(actor.module, name, kind.loc) }
         self.mark(kind.loc, name, Thing::Actor(actor));
@@ -481,7 +481,7 @@ impl Checker<'_> {
         self.mark(value.loc, name, Thing::Actor(actor));
         if let Some(m) = m.filter(|_| !actor.is_pub) { return Err(self.report(loc, format!("`{name}` is private to module `{}`", m.name))) }
         if actor.is_protocol() {
-            return Err(self.report(loc, format!("{name} is a protocol, which nothing can start. Start a server that accepts its messages")));
+            return Err(self.report(loc, format!("{name} is a protocol, which nothing can start. Start an actor that accepts its messages")));
         }
         let names: Vec<Str> = actor.params.all().iter().map(|p| p.name).collect();
         let types: Vec<Ty> = actor.params.all().iter().map(|p| p.ty).collect();
@@ -587,7 +587,7 @@ impl Checker<'_> {
 
     pub fn receive(&mut self, n: N, want: Option<Ty>) -> Expr {
         let Syntax::Receive(list, after) = &n.kind else { unreachable!() };
-        if let Some(a) = self.b.actor { return self.report(n.loc, format!("{} is a server and receives through its handlers", a.name)) }
+        if let Some(a) = self.b.actor { return self.report(n.loc, format!("{} is an actor and receives through its handlers", a.name)) }
         if !self.is_main() {
             let name = self.b.f.name;
             return self.report(n.loc, format!("`receive` works in main. In `{name}` nobody can say which messages may arrive"));
@@ -598,7 +598,7 @@ impl Checker<'_> {
             let inner = if let syntax::PatternKind::Whole(p, ..) = &a.pattern.kind { p } else { &a.pattern };
             match &inner.kind {
                 syntax::PatternKind::Shape { name, .. } if *name != "Down" => {
-                    self.report(a.pattern.loc, format!("{name} never arrives here. Only servers accept messages, and others just hear Down"));
+                    self.report(a.pattern.loc, format!("{name} never arrives here. Only actors accept messages, and others just hear Down"));
                 }
                 _ => arms.push(self.arm(&[&a.pattern], &types, a.when, &a.body, true, want, "", false)),
             }

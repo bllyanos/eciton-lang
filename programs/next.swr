@@ -1,4 +1,4 @@
-# How a server says its next state, and when it counts.
+# How an actor says its next state, and when it counts.
 
 import io
 import time
@@ -10,7 +10,7 @@ struct Pair do
   right: Int
 end
 
-server Counter(start: Int) do
+actor Counter(start: Int) do
   state count: Int = start
   state step: Int = 1
 

@@ -195,7 +195,7 @@ struct Finder {
     loops: Vec<Live>,        // when a turn of a loop is over
 }
 
-/// Goes through a function backwards. slots is how much state its server has.
+/// Goes through a function backwards. slots is how much state its actor has.
 pub fn find_last_uses(f: &mut Function, slots: usize) {
     let end = Live { vars: vec![false; f.vars.len()], read: vec![false; slots], kept: vec![true; slots] };
     let mut finder = Finder { leaving: end.clone(), loops: vec![] };

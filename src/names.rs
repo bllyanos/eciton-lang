@@ -106,7 +106,7 @@ fn group(look: &Look, all: &[Use], key: Key) -> Group {
             if own.contains(&key) { keys.extend(own) }
         }
     }
-    // A message has the same name in a protocol and in every server that keeps it.
+    // A message has the same name in a protocol and in every actor that keeps it.
     let actors: Vec<_> = look.modules.iter().flat_map(|m| m.all_actors.borrow().clone()).collect();
     let handlers: Vec<_> = actors.iter().flat_map(|a| a.handlers.all().iter().map(|h| (*a, *h))).filter(|(_, h)| h.func.name == key.name).collect();
     let of = |h| key_of(&Thing::Handler(h), look.modules[0]);
@@ -190,7 +190,7 @@ pub fn rename(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u32,
     if old == "main" && group.keys.iter().any(starts) { return Err("a program starts with its function `main`".into()) }
     if old == "Down" { return Err("`Down` is what `monitor` sends, and always has this name".into()) }
     let is_start = |m: &Ref<Module>| m.all_actors.borrow().iter().flat_map(|a| a.handlers.all()).any(|h| h.is_news && key_of(&Thing::Handler(*h), *m) == Some(key));
-    if old == "Start" && look.modules.iter().any(is_start) { return Err("`on Start` runs when a server starts, and always has this name".into()) }
+    if old == "Start" && look.modules.iter().any(is_start) { return Err("`on Start` runs when an actor starts, and always has this name".into()) }
     if !is_name(new) { return Err(format!("`{new}` cannot be a name")) }
     if new == old { return Ok(json!({ "changes": {} })) }
     if is_upper(new) != is_upper(old) { return Err(format!("`{old}` starts with a {} letter, and so has its new name", if is_upper(old) { "capital" } else { "small" })) }

@@ -49,7 +49,7 @@ pub struct Response do
   size: Option[Int] = None
 end
 
-## The program has a server for each WebSocket, which implements this protocol to receive messages. Every text
+## The program has an actor for each WebSocket, which implements this protocol to receive messages. Every text
 ## message arrives as a whole.
 pub protocol Receiver do
   on Received(text: String)
@@ -256,7 +256,7 @@ fn make_body(number: Int, make: fn(Address[Stream]) Result[Void, String]) Result
   end
 end
 
-server RequestStream(number: Int, owner: Address) do
+actor RequestStream(number: Int, owner: Address) do
   state is_open: Bool = true
 
   on Start() do
@@ -700,7 +700,7 @@ end
 ## ```swarm
 ## #| import http
 ## #| import time
-## #| server News do
+## #| actor News do
 ## #|   on Subscribe(_: Address[Stream]), do: None
 ## #| end
 ## fn news(from: Address[News]) Response do
@@ -711,7 +711,7 @@ end
 ## end
 ## ```
 ##
-## A server with a list of streams can `monitor` them, to be notified when a browser disconnects.
+## An actor with a list of streams can `monitor` them, to be notified when a browser disconnects.
 pub fn events(make: fn(Address[Stream]) Void) Response do
   headers = [("content-type", "text/event-stream"), ("cache-control", "no-cache"), ("x-accel-buffering", "no")]
   Response(headers:, make: Some(make))
@@ -883,7 +883,7 @@ end
 ##
 ## A key is any string: an IP address, a user, a token. It stores 100,000 of them, about 20 MB. If there are more within
 ## the interval, the oldest ones are evicted.
-pub server Limiter(most: Int, each: Int) do
+pub actor Limiter(most: Int, each: Int) do
   # The time at which the debt of each key is paid off, for the current interval and the previous one. A key in neither
   # has no debt left. The two maps are not in a struct, as a map in one is copied.
   state now: Map[String, Int] = {}
@@ -956,20 +956,20 @@ pub fn too_many(milliseconds: Int) Response do
 end
 
 ## Upgrades the connection to a WebSocket, so both sides can send messages at any time. `start` returns the
-## server that receives them. A browser lets every website connect, cookies
+## actor that receives them. A browser lets every website connect, cookies
 ## included: where that matters, check `origin` in the headers of the request first.
 pub fn websocket(start: fn(Address[WebSocket]) Address[Receiver]) Response do
   Response(socket: Some(start))
 end
 
 ## Opens a WebSocket connection as a client, to a URL like `wss://example.com/chat`.
-## `start` returns the server that receives the messages, and it is running when this
+## `start` returns the actor that receives the messages, and it is running when this
 ## function returns:
 ##
 ## ```swarm
 ## #| import http
 ## #| import io
-## server Listener(socket: Address[WebSocket]) do
+## actor Listener(socket: Address[WebSocket]) do
 ##   on Received(text: String), do: io.print(text)
 ## end
 ##
@@ -989,7 +989,7 @@ end
 pub fn connect_with(request: Outgoing, start: fn(Address[WebSocket]) Address[Receiver]) Result[Address[WebSocket], String] do
   number = dial(request)?
   socket = spawn WebSocket(Line(number:), start)
-  # The reply comes as soon as the server of the program is running.
+  # The reply comes as soon as the actor of the program is running.
   _ = call Peer on socket
   Ok(socket)
 end
@@ -1124,7 +1124,7 @@ end
 ##
 ## It shuts down gracefully: when the program is asked to end, it accepts no more connections, finishes the requests
 ## that it has begun, and closes WebSockets.
-pub server HttpServer(port: Int, route: fn(Request) Response) do
+pub actor HttpServer(port: Int, route: fn(Request) Response) do
   state line: Line = listen(port)
   state is_open: Bool = true
 
@@ -1153,7 +1153,7 @@ end
 ## The same over TLS 1.2 and 1.3. If a file of the certificate is missing or invalid, it crashes with the
 ## reason. If that happens later, the old certificate stays in use until the new files are valid, and a warning in the
 ## log says what is wrong with them. The TLS handshake has a timeout of 10 seconds.
-pub server HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate) do
+pub actor HttpsServer(port: Int, route: fn(Request) Response, certificate: Certificate) do
   state line: Line = listen(port, certificate)
   state is_open: Bool = true
 
@@ -1179,7 +1179,7 @@ pub server HttpsServer(port: Int, route: fn(Request) Response, certificate: Cert
   end
 end
 
-server HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
+actor HttpConnection(line: Line, route: fn(Request) Response, is_new: Bool) do
   state worker: Option[Address] = greet(line.number, self, is_new)
 
   on Ready() do
@@ -1257,7 +1257,7 @@ pub protocol Stream do
   on Close()
 end
 
-server HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, how: How) do
+actor HttpStream(line: Line, route: fn(Request) Response, make: fn(Address[Stream]) Void, how: How) do
   state maker: Address = start_maker(line.number, make, self)
   state packing: Packing = Packing()
   state sent: Int = 0
@@ -1368,7 +1368,7 @@ fn gather(packing: Packing, data: Bytes, me: Address[Packs]) Packing do
   packing with (pieces: [data] + packing.pieces)
 end
 
-server StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
+actor StreamMaker(make: fn(Address[Stream]) Void, out: Address[Stream]) do
   on Work() do
     make(out)
     stop
@@ -1396,7 +1396,7 @@ fn has_events(response: Response) Bool, do: lists.contains(response.headers, ("c
 # An HTTP/2 connection, on which many requests are multiplexed, each with a number. It reads and writes for all
 # of them, and stays until the last one is finished, also when the client has disconnected. So every
 # caller always gets a reply.
-server Http2Connection(line: Line, route: fn(Request) Response) do
+actor Http2Connection(line: Line, route: fn(Request) Response) do
   state waiting: Waiting = greet_many(line.number, self)
 
   on Ready() do
@@ -1516,7 +1516,7 @@ fn settle(number: Int, waiting: Waiting) Waiting do
   Waiting(pieces:, room:)
 end
 
-server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
+actor Http2Request(route: fn(Request) Response, to: Address[Http2Connection], number: Int) do
   on Work(request: Request) do
     actors.limit_time(60_000)
     response, is_packed = answer_to(request, route)
@@ -1525,7 +1525,7 @@ server Http2Request(route: fn(Request) Response, to: Address[Http2Connection], n
   end
 end
 
-server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, how: How) do
+actor Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[Stream]) Void, how: How) do
   state packing: Packing = Packing()
   state sent: Int = 0
 
@@ -1593,10 +1593,10 @@ server Http2Stream(to: Address[Http2Connection], number: Int, make: fn(Address[S
 end
 
 ## A WebSocket connection, on which both sides can send messages at any time. It ends when the
-## other side closes it, or when the server of the program ends. That server ends along with
+## other side closes it, or when the actor of the program ends. That actor ends along with
 ## it, unless it handles `on Down(who, reason)`: then it is notified, and has to `stop`
 ## by itself. The reason is "normal" if there was no error.
-pub server WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]) do
+pub actor WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver]) do
   state owner: Address[Receiver] = take_socket(line.number, start, self)
   state is_waiting: Bool = false
 
@@ -1751,8 +1751,8 @@ fn again(number: Int, route: fn(Request) Response, me: Address[HttpConnection]) 
   go_on(number, route, me)
 end
 
-# A server and not a function, as a crash in a function would end the whole program.
-server HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
+# An actor and not a function, as a crash in a function would end the whole program.
+actor HttpRequest(route: fn(Request) Response, to: Address[HttpConnection]) do
   on Work(request: Request) do
     actors.limit_time(60_000)
     response, is_packed = answer_to(request, route)

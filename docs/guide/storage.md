@@ -1,6 +1,6 @@
 # Databases and background jobs
 
-The state of a server is only in memory. It is gone when the program ends, and also when the server crashes. Persistent data needs another place. For most programs that is a database.
+The state of an actor is only in memory. It is gone when the program ends, and also when the actor crashes. Persistent data needs another place. For most programs that is a database.
 
 SQLite is embedded in `swarm`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
 
@@ -114,7 +114,7 @@ end
 `kv.watch` notifies an actor of changes, in the whole store, below a prefix of the key, or at one key:
 
 ```swarm
-server Page(visits: Store[String, Int]) do
+actor Page(visits: Store[String, Int]) do
   state watch: Result[Address[Watch], String] = follow(visits, self)
 
   on Changed(visit: Change[String, Int]), do: io.print(visit.key, visit.value)

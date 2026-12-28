@@ -8,7 +8,7 @@ import options
 import sqlite
 import time
 
-server Listener do
+actor Listener do
   state heard: List[(String, Option[Int])] = []
 
   on Changed(change: Change[(String, Int), Int]) do
@@ -22,7 +22,7 @@ server Listener do
   on Heard() List[(String, Option[Int])], do: heard
 end
 
-server Door do
+actor Door do
   state waiting: List[Caller[Void]] = []
 
   on Enter from caller, do: next with (waiting: [caller])

@@ -56,7 +56,7 @@ end
 
 VERSION = largest()
 
-server Owner(counter: Counter) do
+actor Owner(counter: Counter) do
   on Add(n: Int) Steps do
     if n < 0 do
       panic("negative")
@@ -65,7 +65,7 @@ server Owner(counter: Counter) do
   end
 end
 
-server Keeper(counter: Counter) do
+actor Keeper(counter: Counter) do
   on Watch(owner: Address[Owner]) do
     monitor owner
   end

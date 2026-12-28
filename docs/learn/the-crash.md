@@ -9,7 +9,7 @@ Somewhere in the hall there was a bug. There always is one. This hall does not l
 ```swarm "A hall that forgets"
 registry halls: Hall
 
-server Hall do
+actor Hall do
   state sold: Map[String, String] = {}
 
   on Sell(seat: String, who: String) do
@@ -68,7 +68,7 @@ registry halls: Hall
 
 TABLE = "create table if not exists sold (seat text primary key, who text not null)"
 
-server Hall(db: Address[Database]) do
+actor Hall(db: Address[Database]) do
   state sold: Map[String, String] = load(db)
 
   on Sell(seat: String, who: String) Result[Void, String] do
@@ -146,7 +146,7 @@ The third line of the table is easy to miss. After the crash the hall counts fro
 - **The buyers.** Ada held A1 with the number 1. The hall crashes, and now Bob holds A1, also with the number 1. Ada pays, shows
   her number, and it fits. She gets the seat that is Bob's.
 
-The first is luck, and the second is a hole. What leaves the server lives longer than the server. So an identifier that somebody
+The first is luck, and the second is a hole. What leaves the actor lives longer than the actor. So an identifier that somebody
 takes home must be unique, even across restarts. `crypto.token()` returns a long random string that is, and that nobody can
 guess either.
 

@@ -288,7 +288,7 @@ impl Parser {
                     let f = self.function(false, t, false)?;
                     return made(Kind::Fn(f));
                 }
-                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "annotation" | "server" | "supervisor" | "protocol" | "trait" | "impl" => return self.declaration(),
+                "pub" | "extern" | "struct" | "type" | "alias" | "newtype" | "annotation" | "actor" | "supervisor" | "protocol" | "trait" | "impl" => return self.declaration(),
                 "return" => {
                     self.next();
                     if self.tok().kind == Tok::NewLine || self.at(";") || self.at_block_end() { return made(Kind::Return(None)) }
@@ -803,13 +803,13 @@ impl Parser {
             return Ok(n);
         }
         let word = self.tok();
-        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "annotation", "server", "supervisor", "protocol", "trait", "impl"]) {
+        if word.kind != Tok::Keyword || !word.is_one(&["struct", "type", "alias", "newtype", "annotation", "actor", "supervisor", "protocol", "trait", "impl"]) {
             return self.expected("a declaration");
         }
         self.next();
         let name = self.name("a name")?.value;
         match word.value {
-            "server" => return self.server(t, name, is_pub),
+            "actor" => return self.actor(t, name, is_pub),
             "supervisor" => return self.supervisor(t, name, is_pub),
             "protocol" => return self.protocol(t, name, is_pub),
             "trait" => return self.trait_of(t, name, is_pub),
@@ -945,7 +945,7 @@ impl Parser {
         Ok(FieldDecl { loc, name: name.value, ann, default, notes })
     }
 
-    fn server(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {
+    fn actor(&mut self, t: Token, name: Str, is_pub: bool) -> Res<N> {
         let params = if self.at("(") { self.params(false)? } else { vec![] };
         let opener = self.open()?;
         self.skip_lines();
@@ -954,7 +954,7 @@ impl Parser {
             let at = self.tok();
             if at.kind != Tok::Keyword || !at.is_one(&["state", "on"]) {
                 self.not_said()?;
-                return self.fail(format!("a server holds `state` and `on` handlers, found {}", at.describe()));
+                return self.fail(format!("an actor holds `state` and `on` handlers, found {}", at.describe()));
             }
             self.next();
             if at.value == "state" {
@@ -1003,8 +1003,8 @@ impl Parser {
             let type_params = self.type_params()?;
             let params = if self.at("(") { self.params(false)? } else { vec![] };
             let ret = self.return_type()?;
-            if self.at_from() { return self.fail("a protocol only names its messages. Who answers later says so in the server") }
-            if self.at_word("do") || self.at(",") { return self.fail("a protocol only names its messages. What happens stands in the server") }
+            if self.at_from() { return self.fail("a protocol only names its messages. Who answers later says so in the actor") }
+            if self.at_word("do") || self.at(",") { return self.fail("a protocol only names its messages. What happens stands in the actor") }
             let f = Fn { loc: at.loc, name: message.value, is_pub: false, type_params, params, ret, from: None, when: None, body: vec![], no_body: true };
             self.terminate(false)?;
             messages.push(Handler { f });

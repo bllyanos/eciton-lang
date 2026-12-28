@@ -22,6 +22,7 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- **`server Counter do` is now `actor Counter do`.** A "server" is a machine, or what speaks HTTP, and everybody calls the other thing an actor. Replace the word where something is declared. Nothing else is different, and the compiler says so where the old word stands. `HttpServer` and `HttpsServer` keep their names. In the documentation, the chapter is now [Actors and message passing](docs/guide/actors.md).
 - `reflection.shapes` is `reflection.variants`, and gives a `Variant` instead of a `Shape`. Only the names are different.
 - Nodes of this version and of 0.4 do not make one cluster, and say so in the log.
 - `\x{` and `\u{` without a `}` in a regular expression are mistakes. The end of the pattern counted as one before.

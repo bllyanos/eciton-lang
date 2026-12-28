@@ -10,7 +10,7 @@ import tasks
 
 PATH = "/tmp/swarm-open-files.txt"
 
-server Holder do
+actor Holder do
   state file: Option[Address[OpenFile]] = None
 
   on Open(path: String) Address[OpenFile] do

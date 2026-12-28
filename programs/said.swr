@@ -5,7 +5,7 @@ import time
 
 registry shops: Shop
 
-server Shop do
+actor Shop do
   state sold: Int = 0
 
   on Price(n: Int) Result[Int, String], do: if n > 5 do Err("too much") else Ok(n * 2) end

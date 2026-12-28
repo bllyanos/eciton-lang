@@ -16,7 +16,7 @@ registry logs: Log
 registry hubs: Hub
 
 # Collects lines, so they come out in one order.
-server Log do
+actor Log do
   state lines: List[String] = []
 
   on Add(line: String) do
@@ -36,7 +36,7 @@ fn upper(data: Bytes) Bytes do
     |> bytes.from_list
 end
 
-server Shout(socket: Address[Socket]) do
+actor Shout(socket: Address[Socket]) do
   on Received(data: Bytes)
   on Received(b"quit") do
     cast Send(b"bye") on socket
@@ -51,7 +51,7 @@ server Shout(socket: Address[Socket]) do
 end
 
 # It has a Down, so it hears how its connection ends.
-server Client(socket: Address[Socket], name: String) do
+actor Client(socket: Address[Socket], name: String) do
   state got: Bytes = b""
 
   on Received(data: Bytes) do
@@ -69,8 +69,8 @@ server Client(socket: Address[Socket], name: String) do
   end
 end
 
-# One server for many connections. It stays when one of them ends.
-server Hub do
+# One actor for many connections. It stays when one of them ends.
+actor Hub do
   state all: Bytes = b""
 
   on Received(data: Bytes) do

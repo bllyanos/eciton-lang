@@ -47,7 +47,7 @@ impl Area for Form do
   fn area(_), do: 7.0
 end
 Area.area(Dot)
-server Counter(start: Int) do
+actor Counter(start: Int) do
   state count: Int = start
   state waiting: List[Caller[Int]] = []
   on Start, do: next with (count: start * 2)
@@ -65,7 +65,7 @@ call Add(3) on counters("a")
 call Never on c within 20
 call Add(1) on c
 call Never on c within time.infinity
-server Counter do
+actor Counter do
   on Add(n: Int) String, do: "new #{n}"
 end
 call Add(1) on c

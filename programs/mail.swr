@@ -10,7 +10,7 @@ import results
 import strings
 import tcp
 
-server Notebook() do
+actor Notebook() do
   state lines: List[String] = []
 
   on Note(line: String), do: next with (lines: lists.append(lines, line))
@@ -24,7 +24,7 @@ struct Manners do
   start: String = "220 fake ready\r\n"
 end
 
-server Fake(socket: Address[Socket], manners: Manners, notes: Address[Notebook]) do
+actor Fake(socket: Address[Socket], manners: Manners, notes: Address[Notebook]) do
   state rest: Bytes = begin(socket, manners)
   state is_mail: Bool = false
 

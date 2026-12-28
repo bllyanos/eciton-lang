@@ -12,7 +12,7 @@ type Task =
   | Greet(name: String)
   | Count
 
-server Memory() do
+actor Memory() do
   state seen: List[String] = []
 
   on Add(line: String) Int do

@@ -1,4 +1,4 @@
-# Very many want something of the same server at once.
+# Very many want something of the same actor at once.
 
 import io
 import lists
@@ -6,7 +6,7 @@ import results
 import tasks
 import time
 
-server Till do
+actor Till do
   state sum: Int = 0
   state seen: Int = 0
 

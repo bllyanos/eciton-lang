@@ -14,7 +14,7 @@ type Shape =
   | Circle(name: String, size: Decimal)
   | Group(items: List[Shape])
 
-server Store do
+actor Store do
   state users: Map[String, List[Int]] = {}
   state recent: List[String] = []
 

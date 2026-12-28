@@ -100,7 +100,7 @@ pub struct Super {
     pub per: u64,
 }
 
-/// A server, a supervisor or a protocol.
+/// An actor, a supervisor or a protocol.
 pub struct Spec {
     pub name: String,
     pub home: String, // the module and the name
@@ -165,7 +165,7 @@ struct Standing {
 }
 
 enum Life {
-    /// Nothing is on its stack, so it has none: it did not start yet, or it is a server
+    /// Nothing is on its stack, so it has none: it did not start yet, or it is an actor
     /// without a message.
     Rests,
     Stands(Standing),
@@ -201,7 +201,7 @@ enum Job {
     Main(Entry),
     Task, // its arguments are the function
     Errand, // the same, for whoever started it
-    Deputy(usize), // the same, for whoever a server would have answered, with a value of this type
+    Deputy(usize), // the same, for whoever an actor would have answered, with a value of this type
     Server(usize),
     Super(usize),
 }
@@ -228,7 +228,7 @@ struct Following {
 }
 
 enum News {
-    /// The server has just begun, again or for the first time.
+    /// The actor has just begun, again or for the first time.
     Start,
     Message(Message),
     Down { who: Who, kind: u32, reason: String },
@@ -1161,7 +1161,7 @@ pub fn most_memory() -> usize {
     me().heap.most.min(*ALL)
 }
 
-/// From now on, and only for the message that a server is at.
+/// From now on, and only for the message that an actor is at.
 pub fn limit_time(ms: i64) {
     me().deadline = moment(ms).map(|at| (at, ms));
 }
@@ -1459,7 +1459,7 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
             let Some(id) = find(to) else { return Some(Delivered::Nobody) };
             if far::is_far(id) { return Some(Delivered::Far(id, message.take().unwrap())) }
             let Some(mut a) = grip(id) else { return Some(Delivered::Nobody) };
-            // The registry of a protocol can hold another kind of server by now.
+            // The registry of a protocol can hold another kind of actor by now.
             if !is_one_of(kind_of(a.mine.job), message.as_ref().unwrap().spec as usize) { return Some(Delivered::Nobody) }
             // Whoever made room has taken it out of there, so it only stands there still if it had enough.
             if waited && is_over(ends) { a.senders.retain(|s| *s != me) }
@@ -1620,14 +1620,14 @@ pub fn receive(limit: i64) -> i64 {
                 set(w, 1, text::make(&reason));
                 return w;
             }
-            Some(_) => unreachable!("only servers accept them"),
+            Some(_) => unreachable!("only actors accept them"),
             None if is_over(until) => return 0,
             None => pause(Pause::Wait),
         }
     }
 }
 
-/// What a server does first. Nobody can send it.
+/// What an actor does first. Nobody can send it.
 const START: &str = "Start/0";
 
 const WORK: &str = "work";
@@ -1702,7 +1702,7 @@ fn name_of(spec: usize, h: &Handler) -> String {
     format!("{}.{}", program().specs[spec].name, h.name.split('/').next().unwrap())
 }
 
-/// A server takes a message that belongs to a trace. Whoever waits for the answer has a step for
+/// An actor takes a message that belongs to a trace. Whoever waits for the answer has a step for
 /// that, so only a message that nobody waits for gets one here.
 fn follow(own: usize, h: &Handler, sent: Option<Box<Sent>>, caller: Option<(usize, u64)>) {
     let Some(sent) = sent else { return me().trace = None };
@@ -1844,7 +1844,7 @@ fn tell_the_forsaken() {
     for (caller, why) in all { answer(caller, Reply::Failed(why)); }
 }
 
-/// Whoever sent the message that this server has now, as a value of this type.
+/// Whoever sent the message that this actor has now, as a value of this type.
 pub fn caller(t: usize) -> i64 {
     let a = me();
     let values::Form::Caller(ret) = ty(t).form else { unreachable!() };
@@ -1858,7 +1858,7 @@ pub fn caller(t: usize) -> i64 {
 pub fn answers_later() {
     let a = me();
     let Some(who) = a.asked.take() else { return };
-    // A connection that sends only wants to know that the server is done with this message.
+    // A connection that sends only wants to know that the actor is done with this message.
     if a.serving.is_some_and(|c| c.1 < CREDIT) {
         a.serving = None;
         who.is_open.store(true, Ordering::Release);
@@ -1884,7 +1884,7 @@ pub fn address_of_caller(to: i64) -> i64 {
     address_of(&who, kind)
 }
 
-/// Lets a new actor work out the reply to the message that this server has now. Whoever
+/// Lets a new actor work out the reply to the message that this actor has now. Whoever
 /// waits for it hears how that one ends. Takes the function.
 pub fn delegate(f: i64, name: &'static str, t: usize) {
     let caller = me().serving.take();
@@ -2084,7 +2084,7 @@ pub fn own_database(i: i64) {
     me().databases.push(i);
 }
 
-/// Who sent the message that this server has now, whether they wait for a reply, and until when.
+/// Who sent the message that this actor has now, whether they wait for a reply, and until when.
 pub fn who_asks() -> (usize, bool, Option<Instant>) {
     let Some((id, call)) = me().serving else { return (me().id, false, None) };
     if call >= CREDIT && call != ENDING { return (id, false, None) }
@@ -3371,7 +3371,7 @@ pub fn exit(code: i32) -> ! {
 
 const SHUTDOWN: &str = "Shutdown/0";
 
-/// So many servers are not done yet with what they do at the end.
+/// So many actors are not done yet with what they do at the end.
 static LEFT: Mutex<usize> = Mutex::new(0);
 static ONE_LESS: Condvar = Condvar::new();
 
@@ -3381,7 +3381,7 @@ fn one_less() {
     ONE_LESS.notify_all();
 }
 
-/// All servers that want to hear it, the last that started first, with those of a kind together.
+/// All actors that want to hear it, the last that started first, with those of a kind together.
 fn who_hears_the_end() -> Vec<Vec<usize>> {
     let mut all: Vec<(usize, usize)> = locked(|w| {
         w.actors.iter().filter(|a| !a.dormant && !a.is_gone).filter_map(|a| match a.mine.job {
@@ -3393,7 +3393,7 @@ fn who_hears_the_end() -> Vec<Vec<usize>> {
     all.chunk_by(|a, b| a.1 == b.1).map(|some| some.iter().map(|a| a.0).collect()).collect()
 }
 
-/// Lets servers finish what they are at, and then the program is over. Runs in a thread of its own.
+/// Lets actors finish what they are at, and then the program is over. Runs in a thread of its own.
 /// Gives false if there is nobody to wait for, and then nothing has happened.
 fn end_well(patience: Duration) -> bool {
     let until = Instant::now() + patience;
@@ -3428,7 +3428,7 @@ fn over(code: i32) {
 /// What the thread is called that hears signals.
 pub const LISTENER: &str = "swarm-signals";
 
-/// Somebody presses Ctrl-C, or the system wants the program to end. If a server has `on Shutdown`,
+/// Somebody presses Ctrl-C, or the system wants the program to end. If an actor has `on Shutdown`,
 /// it hears that first. A second time ends the program at once, and so does the first if nobody
 /// cares.
 fn heed_signals() {
@@ -3716,7 +3716,7 @@ fn put(id: usize, news: News) {
     tell_it(id, &mut a);
 }
 
-/// Sends a server a message without values that it may know, and says whether it does.
+/// Sends an actor a message without values that it may know, and says whether it does.
 fn tell(id: usize, name: &str, call: u64) -> bool {
     let Some(mut a) = grip(id) else { return false };
     let Job::Server(spec) = a.mine.job else { return false };
@@ -3744,7 +3744,7 @@ fn answer((id, call): (usize, u64), reply: Reply) -> bool {
 }
 
 /// What is begun gets done first: news waits until nothing else is ready, and then one after
-/// the other gets heard. So a server with many connections works on few at a time, whose memory
+/// the other gets heard. So an actor with many connections works on few at a time, whose memory
 /// is at hand. But nobody who computes for long keeps news away.
 fn look_at_news(d: &Desk, now: u64) {
     let is_calm = d.queued.load(Ordering::Relaxed) == 0;
@@ -4223,7 +4223,7 @@ fn resume(mine: *mut Mine, life: Life, stacks: &mut Stacks) -> (Pause, Life) {
     }
 }
 
-/// What stands at the bottom of every stack. Whenever a server rests, the next actor
+/// What stands at the bottom of every stack. Whenever an actor rests, the next actor
 /// begins here.
 fn live(yielder: &Yielder<(), Pause>, limit: usize) {
     loop {

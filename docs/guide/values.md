@@ -28,7 +28,7 @@ Here you can read a function, and know that its values stay what they were when 
 
 That is not a small thing. In concurrent programs, which do several things at once, most of the worst bugs are *data races*: two parts
 change the same value at the same time. In swarm there is no shared mutable value. So then, how does anything ever change? That is the business of
-[servers](servers.md), and it is worth a chapter of its own.
+[actors](actors.md), and it is worth a chapter of its own.
 
 ## Type inference
 

@@ -18,7 +18,7 @@ registry servers: HttpServer
 registry notes: Notes
 
 # What happened, in the order of the names.
-server Notes do
+actor Notes do
   state all: List[String] = []
 
   on Add(note: String) do
@@ -118,7 +118,7 @@ fn shown(answer: Result[Response, String], at: String) String do
 end
 
 # A server that says what it wants, whatever it gets.
-server Stubborn(socket: Address[Socket], answer: String) do
+actor Stubborn(socket: Address[Socket], answer: String) do
   state got: Int = 0
 
   on Received(data: Bytes) do

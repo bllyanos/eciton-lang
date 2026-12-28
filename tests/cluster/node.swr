@@ -45,7 +45,7 @@ struct Everything do
   who: Address[Echo]
 end
 
-server Echo() do
+actor Echo() do
   on Give(all: Everything) Everything, do: all
   on Later(ms: Int) String from who do
     spawn answer_later(who, ms)
@@ -79,7 +79,7 @@ COUNTS: Topic[Int] = topics.across_nodes("counts")
 registry ears: Ear
 
 # Listens to what any node publishes.
-server Ear() do
+actor Ear() do
   state counts: List[Int] = []
   state watch: Address[Watch] = listen(self)
 
@@ -104,26 +104,26 @@ fn answer_later(who: actors.Caller[String], ms: Int) do
   actors.reply(who, "later")
 end
 
-server Room(name: String) do
+actor Room(name: String) do
   state lines: List[String] = []
 
   on Say(text: String), do: next with (lines: lists.append(lines, text))
   on Lines() List[String], do: lines
 end
 
-server Look(what: Address) do
+actor Look(what: Address) do
   on Start, do: monitor what
   on Down(who, reason), do: io.print("gone #{who} #{reason}")
 end
 
-server News() do
+actor News() do
   on Start, do: cluster.watch(self)
   on NodeUp(node: cluster.Node), do: io.print("up #{node.name}")
   on NodeDown(node: cluster.Node), do: io.print("down #{node.name}")
 end
 
 # How many came, and it is slow.
-server Slow() do
+actor Slow() do
   state count: Int = 0
   on Take(data: String) do
     time.sleep(1)
@@ -134,7 +134,7 @@ end
 
 registry slow: Slow across nodes
 
-server Counter() do
+actor Counter() do
   state count: Int = 0
   on Add(n: Int), do: next with (count: count + n)
   on Total Int, do: count

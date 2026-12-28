@@ -15,7 +15,7 @@ import time
 pub DIALERS = 16
 pub PATIENCE = 60_000
 
-server Hub do
+actor Hub do
   state sockets: List[Address[WebSocket]] = []
   state heard: Int = 0
 

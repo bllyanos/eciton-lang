@@ -61,7 +61,7 @@ fn nested(n: Int, inside: Json) Json
 fn nested(0, inside), do: inside
 fn nested(n, inside), do: nested(n - 1, Array(items: [inside]))
 
-server Store do
+actor Store do
   state docs: List[Json] = []
 
   on Add(doc: Json) do

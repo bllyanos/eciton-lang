@@ -55,7 +55,7 @@ pub struct Var {
     pub used: Cell<bool>, // or it may stay unused without a warning
 }
 
-/// A function, a handler of a server, or a test.
+/// A function, a handler of an actor, or a test.
 pub struct Func {
     pub name: Str,
     pub module: Ref<Module>,
@@ -139,7 +139,7 @@ pub struct Constant {
     pub uses: Ref<Func>,
 }
 
-/// A server or a supervisor.
+/// An actor or a supervisor.
 pub struct Actor {
     pub name: Str,
     pub module: Ref<Module>,
@@ -159,7 +159,7 @@ impl Actor {
     }
 
     /// Whether it only names messages. Nothing starts it, but addresses lead to it, and
-    /// behind them is some server that accepts the same.
+    /// behind them is some actor that accepts the same.
     pub fn is_protocol(&self) -> bool {
         matches!(self.node.kind, syntax::Kind::Protocol(_))
     }
@@ -170,7 +170,7 @@ impl Actor {
     }
 }
 
-/// One part of what a server knows.
+/// One part of what an actor knows.
 pub struct State {
     pub loc: Loc,
     pub name: Str,
@@ -252,7 +252,7 @@ pub enum Kind {
     Var(Ref<Var>),
     Global(Ref<Global>),
     State(Ref<State>),
-    /// A parameter of the server or supervisor.
+    /// A parameter of the actor or supervisor.
     Param(Ref<Var>),
     Own, // `self`
     Func(Ref<Func>, Vec<Ty>),

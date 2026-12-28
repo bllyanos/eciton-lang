@@ -4,7 +4,7 @@ A small, statically typed programming language with actors built in: the concurr
 messages, and compiled to machine code.
 
 ```swarm
-server Counter do
+actor Counter do
   state count: Int = 0
 
   on Add(n: Int), do: next with (count: count + n)
@@ -20,9 +20,9 @@ end
 ```
 
 - **Static, strong typing with inference.** Sum types, exhaustive pattern matching, generics, traits, no `null`.
-- **Typed actors.** The compiler checks that a server accepts a message, and that a reply has the type that the caller expects.
+- **Typed actors.** The compiler checks that an actor accepts a message, and that a reply has the type that the caller expects.
 - **Fault tolerance.** Supervisors, links, monitors and registries. A crash ends one actor, and not the program.
-- **Preemptive scheduling** on all cores. An idle server takes 0.7 KB.
+- **Preemptive scheduling** on all cores. An idle actor takes 0.7 KB.
 - **No garbage collector.** Values are immutable and reference counted, and mutated in place when that cannot be observed.
 - **One program** has the compiler, formatter, test runner, language server, REPL, package manager, and a library with HTTP, WebSockets, TLS, SQLite,
   JSON, clustering, metrics and tracing.
@@ -58,7 +58,7 @@ the tests, so it stays correct.
 
 - [Getting started](docs/guide/start.md), and [the rest of the book](docs/contents.md)
 - [A ticket shop](docs/learn/index.md): a whole program in six parts, that goes wrong first
-- [Servers and message passing](docs/guide/servers.md): what is special about swarm
+- [Actors and message passing](docs/guide/actors.md): what is special about swarm
 - [Comments and documentation](docs/reference/comments.md): doc comments, and generated pages for your own project
 
 ## Where things are
@@ -67,8 +67,8 @@ the tests, so it stays correct.
 - `examples/`: whole projects, each with tests
   - `users_api`: users in a database, over HTTP. The place to start
   - `reminders`: accounts, sessions and forms in a browser, and scheduled jobs that survive a restart
-  - `links`: a URL shortener. A table for frequent lookups, and a server that saves clicks in batches
-  - `chat`: rooms over WebSockets, with a server for each room and each guest, and the history in a database
+  - `links`: a URL shortener. A table for frequent lookups, and an actor that saves clicks in batches
+  - `chat`: rooms over WebSockets, with an actor for each room and each guest, and the history in a database
   - `chat_cluster`: the same rooms on several machines, with Docker Compose
   - `uptime`: monitors web sites, with a supervisor for each, configuration in YAML, and a status page
   - `guessing`: the game of the second chapter of the book, in two small files

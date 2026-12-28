@@ -1,6 +1,6 @@
 # Tasks, tables and topics
 
-Not everything is a server. Sometimes you only want a result, or a place to look something up, or to announce an event. In this chapter there are three smaller tools for three questions:
+Not everything is an actor. Sometimes you only want a result, or a place to look something up, or to announce an event. In this chapter there are three smaller tools for three questions:
 
 - How do I do several things concurrently? With a **task**.
 - How can very many actors read the same data? In a **table**.
@@ -47,13 +47,13 @@ end
 
 ## Tables
 
-Now think of a list of exchange rates. It changes once an hour, and every request looks something up in it. If a server had it, all of them would queue, only to *read* something that is not even changing. That is
+Now think of a list of exchange rates. It changes once an hour, and every request looks something up in it. If an actor had it, all of them would queue, only to *read* something that is not even changing. That is
 the wrong place to wait.
 
 A table is a key-value table in memory. All actors can read it concurrently, and still only one writes to it:
 
 ```swarm
-server Rates(table: Table[String, Float]) do
+actor Rates(table: Table[String, Float]) do
   on Save(code: String, rate: Float), do: tables.put(table, code, rate)
 end
 
@@ -71,16 +71,16 @@ end
   wanted, and never the other way.
 - **What goes in or comes out is a copy**, so actors still share nothing. Copying a large value takes its time.
 - **Every call is atomic, but two calls together are not.** If a new value depends on the old one,
-  leave that to one server, or count with `tables.add`.
+  leave that to one actor, or count with `tables.add`.
 - **A table lives as long as any actor has it.** One that is created in `main` outlives a crash of the
-  server that writes to it. It is only in memory: persistent data belongs in a
+  actor that writes to it. It is only in memory: persistent data belongs in a
   [database](storage.md).
 
 Reads per second, with 1,000 keys and 32 actors that read, on a Ryzen 5 5600G:
 
 | | 1 core | 4 cores | 8 threads |
 | --- | --- | --- | --- |
-| One server with a map | 1.8 million | 1.5 million | 1.2 million |
+| One actor with a map | 1.8 million | 1.5 million | 1.2 million |
 | A table | 18 million | 53 million | 71 to 83 million |
 | A table, with a write for every ten reads | 14 million | 35 million | 52 million |
 
@@ -101,7 +101,7 @@ end
 
 ORDERS: Topic[Order] = topics.topic("orders")
 
-server Page do
+actor Page do
   on Start, do: follow(self)
   on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
 end
@@ -131,7 +131,7 @@ An event only reaches those who are subscribed at that moment. For other needs t
 | | |
 | --- | --- |
 | It must not get lost, or has to be done once | [`jobs`](storage.md#jobs) |
-| Everybody needs the latest value, whenever they ask | a table, or a server |
+| Everybody needs the latest value, whenever they ask | a table, or an actor |
 | Changes of persistent values | `kv.watch` |
 | One receiver that is known | `cast` |
 
@@ -146,6 +146,6 @@ than half a second, on a Ryzen 5 5600G.
 - `tasks.map` runs a function for many items concurrently. `tasks.async` and `tasks.await` are for one thing in the background.
 - A table is for data that many actors read and one writes.
 - A topic is for events, when the publisher should not know its subscribers.
-- For all state that has an owner, a server is still the right thing.
+- For all state that has an owner, an actor is still the right thing.
 
 You have all the parts of a concurrent program. One more idea is missing before we build something large: interfaces, which say that different types [have something in common](protocols-and-traits.md).

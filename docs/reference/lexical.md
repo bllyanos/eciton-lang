@@ -19,7 +19,7 @@ A block is delimited by `do` and `end`. A function on one line has `, do:` and o
 | Kind | Spelling |
 | --- | --- |
 | variables, functions, fields, modules | start with a lowercase letter or `_`, like `find_user` |
-| types, variants, servers, messages, traits | start with an uppercase letter, like `FindUser` |
+| types, variants, actors, messages, traits | start with an uppercase letter, like `FindUser` |
 | constants | either of the two, by convention all uppercase: `LIMIT` |
 
 Letters can be of any script. `_` alone is a wildcard that discards a value. Reserved words are in

@@ -1384,7 +1384,7 @@ fn take(link: &Arc<Link>, data: &[u8]) -> Res<bool> {
         }
         KIND => {
             let (from, call, target) = (r.number()?, r.number()?, own(r.number()?));
-            // Nothing, or one that is no server, or which of them.
+            // Nothing, or one that is no actor, or which of them.
             let kind = shared(|| actor(target).filter(|a| !a.dormant).map(|a| kind_of(a.mine.job)));
             plain_reply(link, from, call, kind.map_or(0, |k| k.wrapping_add(1) as u64 + 1));
         }

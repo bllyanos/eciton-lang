@@ -268,7 +268,7 @@ fn looks_into_a_program() {
     let dir = std::env::temp_dir().join(format!("swarm-run-{}-top", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("many.swr");
-    std::fs::write(&file, "import io\nimport time\n\nserver Idle do\n  on Get() Int, do: 1\n  on Slow(), do: time.sleep(60_000)\nend\n\nfn main() do\n  for _ in 1..20_000 do\n    some = spawn Idle()\n    _ = call Get on some\n  end\n  one = spawn Idle()\n  for _ in 1..8 do\n    cast Slow on one\n  end\n  time.sleep(50)\n  io.print(\"ready\")\n  time.sleep(time.infinity)\nend\n").unwrap();
+    std::fs::write(&file, "import io\nimport time\n\nactor Idle do\n  on Get() Int, do: 1\n  on Slow(), do: time.sleep(60_000)\nend\n\nfn main() do\n  for _ in 1..20_000 do\n    some = spawn Idle()\n    _ = call Get on some\n  end\n  one = spawn Idle()\n  for _ in 1..8 do\n    cast Slow on one\n  end\n  time.sleep(50)\n  io.print(\"ready\")\n  time.sleep(time.infinity)\nend\n").unwrap();
     let mut program = Command::new(env!("CARGO_BIN_EXE_swarm")).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(program.stdout.take().unwrap()), &mut String::new()).unwrap();
     let top = |args: &[&str]| {
@@ -873,7 +873,7 @@ fn keeps_idle_servers_small() {
         let code = format!("
 import time
 
-server Idle(n: Int) do
+actor Idle(n: Int) do
   state count: Int = n
 
   on Get() Int, do: count
@@ -899,7 +899,7 @@ end
 fn keeps_nothing_of_actors_that_are_gone() {
     let used = |count: usize| {
         let code = format!("
-server Once(n: Int) do
+actor Once(n: Int) do
   on Take(text: String) do
     stop
   end
@@ -976,7 +976,7 @@ fn sends_itself_more_than_fits() {
 import io
 import time
 
-server Steps do
+actor Steps do
   state sum: Int = 0
 
   on Go(count: Int) do
@@ -1306,7 +1306,7 @@ import time
 
 registry clients: Client
 
-server Client(socket: Address[WebSocket]) do
+actor Client(socket: Address[WebSocket]) do
   on Received(text: String) do
     io.print(strings.length(text))
     if text == "a" do
@@ -1388,7 +1388,7 @@ fn burn(n: Int) Int
 fn burn(0), do: 0
 fn burn(n), do: burn(n - 1)
 
-server Busy() do
+actor Busy() do
   on Go() do
     _ = burn(1_000_000_000_000)
   end
@@ -1626,7 +1626,7 @@ import time
 registry door: Door
 
 # Whoever knocks waits until somebody opens.
-server Door() do
+actor Door() do
   state who: List[Caller[String]] = []
   state made: Int = 0
 
@@ -1823,11 +1823,11 @@ import options
 import results
 import strings
 
-server Echo do
+actor Echo do
   on Say(n: Int) Int, do: n
 end
 
-server Asker(echo: Address[Echo]) do
+actor Asker(echo: Address[Echo]) do
   on Ask(n: Int) Int do
     cast Leave on self
     call Say(n) on echo within 600_000
@@ -1872,7 +1872,7 @@ import io
 import lists
 import time
 
-server Holder(size: Int) do
+actor Holder(size: Int) do
   state items: List[Int] = lists.map(0..size, n -> n)
 
   on Count() Int, do: lists.length(items)
@@ -2149,7 +2149,7 @@ end
 pub fn sums(pairs: List[(Int, Int)]) List[Int], do: pairs |> lists.map((a, b) ->
   a + b)
 
-pub server Counter do
+pub actor Counter do
   state count: Int = 0
   on Start, do: next with (count: 1)
   on Add(n: Int) Int do
@@ -2221,7 +2221,7 @@ fn below(n: Int) Int do
   lists.length(found)
 end
 
-server Worker do
+actor Worker do
   on Work(n: Int) Int, do: 1 + below(n)
 end
 
@@ -2281,7 +2281,7 @@ import time
 
 fn route(_: Request) Response, do: http.status(204)
 
-server Last do
+actor Last do
   on Shutdown() do
     time.sleep(200)
     io.print("bye")
@@ -2397,7 +2397,7 @@ import random
 import tasks
 import time
 
-server Pool(n: Int) do
+actor Pool(n: Int) do
   state free: Int = n
   state waiting: List[Caller[Int]] = []
 

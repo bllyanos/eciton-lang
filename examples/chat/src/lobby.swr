@@ -7,7 +7,7 @@ import sqlite
 
 registry lobbies: Lobby
 
-pub server Lobby(db: Address[Database]) do
+pub actor Lobby(db: Address[Database]) do
   state rooms: Map[String, Address[Room]] = {}
 
   on Enter(name: String) Address[Room] do

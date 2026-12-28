@@ -132,7 +132,7 @@ LIMIT = 3
 type Shape = Circle(radius: Float) | Dot
 registry counters: Counter
 
-server Counter(first: Int) do
+actor Counter(first: Int) do
   state total: Int = first
 
   on Add(n: Int) do
@@ -182,14 +182,14 @@ fn knows_every_name() {
         (19, 10, "module users", ("users.swr", 0, 0)),
         (19, 16, "fn find(name: String, age: Int) User\n\nfrom `hello.users`\n\nLooks somebody up.\nThere is always one.", ("users.swr", 7, 7)),
         (19, 26, "LIMIT: Int\n\nHow many there are.", ("main.swr", 3, 0)),
-        (20, 20, "server Counter(first: Int)\n  on Add(n: Int)\n  on Total() Int", ("main.swr", 8, 7)),
+        (20, 20, "actor Counter(first: Int)\n  on Add(n: Int)\n  on Total() Int", ("main.swr", 8, 6)),
         (20, 34, "registry counters: Counter", ("main.swr", 6, 9)),
         (21, 13, "on Add(n: Int)", ("main.swr", 11, 5)),
         (21, 22, "age: Int\n\nfrom `hello.users`", ("users.swr", 2, 2)),
         (22, 19, "on Total() Int", ("main.swr", 15, 5)),
         (12, 16, "state total: Int", ("main.swr", 9, 8)),
         (12, 30, "n: Int", ("main.swr", 11, 9)),
-        (9, 22, "first: Int", ("main.swr", 8, 15)),
+        (9, 22, "first: Int", ("main.swr", 8, 14)),
         (23, 10, "Circle(radius: Float)\n# a shape of Shape", ("main.swr", 5, 13)),
         (24, 35, "r: Float", ("main.swr", 24, 19)),
         (24, 29, "fn print(values, ...)\n\nfrom `io`\n\nWrites its arguments on one line, with spaces between them.", ("io.swr", 3, 14)),
@@ -247,7 +247,7 @@ fn offers_what_fits() {
     let list = e.offers("src/main.swr", 22, 8);
     assert!(["user", "users", "counter", "LIMIT", "main", "io", "panic", "Circle", "match"].iter().all(|n| has(&list, n)), "{list:?}");
     assert!(!has(&list, "total") && !has(&list, "swarm_is_here"));
-    // Nothing of a module can stand between the messages of a server, and this file is broken
+    // Nothing of a module can stand between the messages of an actor, and this file is broken
     // further down. What the module has is offered all the same.
     let inside = MAIN.replace("  on Add(n", "  lists.\n\n  on Add(n");
     for text in [inside.clone(), with("lists.").replace("Dot ->", "Dot = ->")] {
@@ -434,7 +434,7 @@ fn knows_traits() {
 
 #[test]
 fn knows_messages_of_functions() {
-    let code = "server Sum() do\n  on Add(n: Int), do: io.print(n)\n  on Total() Int, do: 1\nend\n\nfn main() do\n  sum = spawn Sum()\n  sum |> actors.cast(Ad(1))\n  sum |> actors.call(Total()) |> io.print\nend\n";
+    let code = "actor Sum() do\n  on Add(n: Int), do: io.print(n)\n  on Total() Int, do: 1\nend\n\nfn main() do\n  sum = spawn Sum()\n  sum |> actors.cast(Ad(1))\n  sum |> actors.call(Total()) |> io.print\nend\n";
     let mut e = Editor::new("calls", &[("a.swr", code)]);
     e.open("a.swr");
     assert!(e.hover("a.swr", 7, 17).starts_with("fn cast(to: Address[A], message, delay?) Address[A]"));
@@ -495,7 +495,7 @@ fn shows_what_a_call_takes() {
     assert!(at("counter ! Add(").starts_with("on Add(n: Int) | n: Int |"));
     assert!(at("cast Add(").starts_with("on Add(n: Int) | n: Int |"));
     assert!(at("counter |> cast Add(").starts_with("on Add(n: Int) | n: Int |"));
-    assert!(at("spawn Counter(").starts_with("server Counter(first: Int) | first: Int |"));
+    assert!(at("spawn Counter(").starts_with("actor Counter(first: Int) | first: Int |"));
     assert!(at("x = Circle(").starts_with("Circle(radius: Float) | radius: Float |"));
     assert!(at("panic(").ends_with("Crashes the current actor with `message` as the reason. A supervisor can restart it."));
     assert_eq!(at("x = ("), "nothing");
@@ -639,7 +639,7 @@ fn renamed(e: &mut Editor, file: &str, line: u32, col: u32, new: &str) -> Result
 #[test]
 fn gives_other_names() {
     let store = "pub struct Row do\n  name: String\n  size: Int\nend\n\npub protocol Keeper do\n  on Put(row: Row)\nend\n\npub fn made(name: String) Row\npub fn made(\"\"), do: made(\"none\")\npub fn made(name), do: Row(name:, size: 1)\n\npub fn made(name: String, size: Int) Row, do: Row(name:, size:)\n";
-    let main = "import hello.store\nimport io\n\nserver Shelf do\n  state count: Int = 0\n  on Put(row: store.Row) do\n    io.print(row.name)\n    next with (count: count + 1)\n  end\nend\n\nfn put(keeper: Address[store.Keeper]) do\n  cast Put(store.made(\"a\", 2)) on keeper\nend\n\nfn main() do\n  name = \"x\"\n  other = \"1\"\n  store.Row(name:, size:) = store.made(name)\n  io.print(\"#{name}\", size, other)\n  put(spawn Shelf())\nend\n";
+    let main = "import hello.store\nimport io\n\nactor Shelf do\n  state count: Int = 0\n  on Put(row: store.Row) do\n    io.print(row.name)\n    next with (count: count + 1)\n  end\nend\n\nfn put(keeper: Address[store.Keeper]) do\n  cast Put(store.made(\"a\", 2)) on keeper\nend\n\nfn main() do\n  name = \"x\"\n  other = \"1\"\n  store.Row(name:, size:) = store.made(name)\n  io.print(\"#{name}\", size, other)\n  put(spawn Shelf())\nend\n";
     let test = "import assert\nimport hello.store\ntest \"made\" do\n  assert.equal(store.made(\"a\").name, \"a\")\nend\n";
     let mut e = Editor::new("rename", &[("swarm.toml", "[package]\nname = \"hello\"\n"), ("src/main.swr", main), ("src/store.swr", store), ("tests/store_test.swr", test)]);
     e.open("src/main.swr");
@@ -657,7 +657,7 @@ fn gives_other_names() {
     // The other way round for a variable. The name before is another variable.
     let all = renamed(&mut e, "src/main.swr", 19, 14, "label").unwrap();
     assert_eq!((all.len(), count(&all, "main.swr", "Row(name: label, size:) = store.made(name)"), count(&all, "main.swr", "\"#{label}\"")), (1, 1, 1));
-    // A message in the protocol and in the server that keeps it, and a type.
+    // A message in the protocol and in the actor that keeps it, and a type.
     let all = renamed(&mut e, "src/main.swr", 12, 8, "Store").unwrap();
     assert_eq!((count(&all, "store.swr", "on Store("), count(&all, "main.swr", "on Store("), count(&all, "main.swr", "cast Store(")), (1, 1, 1));
     let all = renamed(&mut e, "src/store.swr", 0, 12, "Entry").unwrap();
@@ -680,7 +680,7 @@ fn gives_other_names() {
 
 #[test]
 fn offers_only_what_fits() {
-    let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nserver Lamp do\n  state color: Color = Red\n  on Dim(n: Int), do: io.print(n, color)\n  on Shade() Int, do: 1\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";
+    let code = "import actors\nimport io\nimport validations\n\ntype Color =\n  | Red\n  | Blue\n\nactor Lamp do\n  state color: Color = Red\n  on Dim(n: Int), do: io.print(n, color)\n  on Shade() Int, do: 1\nend\n\nstruct Room do\n  @HERE\n  size: Int\nend\n\nfn paint(c: Color) Int, do: 1\n\nfn main() do\n  size = 3\n  io.print(paint(Red), size)\nend\n";
     let mut e = Editor::new("fits", &[("src/main.swr", code)]);
     e.open("src/main.swr");
     let mut at = |text: &str, old: &str, new: &str| {
@@ -736,7 +736,7 @@ fn offers_only_what_fits() {
 
 #[test]
 fn knows_tuples_and_starts() {
-    let code = "import io\nimport lists\n\nserver Lamp do\n  on Start, do: io.print(1)\nend\n\nfn main() do\n  spawn Lamp()\n  io.print(lists.map([(1, \"a\")], (_, name) -> name))\n  x = lists.map([(1, (2, 2.5))], (_, (_, deep)) -> deep)\n  io.print(x)\nend\n";
+    let code = "import io\nimport lists\n\nactor Lamp do\n  on Start, do: io.print(1)\nend\n\nfn main() do\n  spawn Lamp()\n  io.print(lists.map([(1, \"a\")], (_, name) -> name))\n  x = lists.map([(1, (2, 2.5))], (_, (_, deep)) -> deep)\n  io.print(x)\nend\n";
     let mut e = Editor::new("tuples", &[("src/main.swr", code)]);
     e.open("src/main.swr");
     assert_eq!(e.messages("src/main.swr"), Vec::<String>::new());
@@ -745,7 +745,7 @@ fn knows_tuples_and_starts() {
     assert_eq!(e.hover("src/main.swr", 10, 41), "deep: Float");
     assert_eq!(e.definition("src/main.swr", 10, 51), ("main.swr".into(), 10, 41));
     assert!(e.offers("src/main.swr", 10, 53).iter().all(|n| !n.starts_with('(')));
-    assert_eq!(e.hover("src/main.swr", 4, 6), "on Start()\n\nRuns once when the server starts, before its first message, and again after every restart. Nobody can send it.");
+    assert_eq!(e.hover("src/main.swr", 4, 6), "on Start()\n\nRuns once when the actor starts, before its first message, and again after every restart. Nobody can send it.");
     assert!(renamed(&mut e, "src/main.swr", 4, 6, "Begin").unwrap_err().contains("always has this name"));
     e.leave();
 }

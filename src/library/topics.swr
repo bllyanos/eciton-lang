@@ -8,7 +8,7 @@
 # #|   id: Int
 # #|   is_paid: Bool = false
 # #| end
-# server Page do
+# actor Page do
 #   on Start, do: follow(self)
 #   on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
 # end
@@ -86,7 +86,7 @@ fn tell_some[T](topic: Topic[T], tell: fn(T), left: Int) Bool do
 end
 
 ## A subscription, as returned by `watch`.
-pub server Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool) do
+pub actor Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool) do
   on Start, do: monitor owner
 
   on Begin Result[Bool, String], do: begin()

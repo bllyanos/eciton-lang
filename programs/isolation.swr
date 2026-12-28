@@ -4,7 +4,7 @@ import io
 ## The others go on as if nothing had happened.
 registry workers: Worker
 
-server Worker do
+actor Worker do
   state done: Int = 0
 
   on Spin() do

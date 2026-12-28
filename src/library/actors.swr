@@ -12,9 +12,9 @@ pub extern fn call[M, R](to: Address, message: M) R
 pub extern fn call[M, R](to: Address, message: M, limit: Int) R
 
 ## Returns `true` if the actor is still running.
-pub extern fn alive(actor: Address) Bool
+pub extern fn alive(address: Address) Bool
 
-## Returns the same address, typed as `kind`, if it belongs to this kind of server, or to one that implements this
+## Returns the same address, typed as `kind`, if it belongs to this kind of actor, or to one that implements this
 ## protocol. This also works for an actor that has ended, so `Down` can use it: `actors.as(who, Guest)`.
 pub extern fn as(address: Address, kind: Address) Option[Address]
 
@@ -22,8 +22,8 @@ pub extern fn as(address: Address, kind: Address) Option[Address]
 ## running. The default is a quarter of the memory limit of the program. Only `main` has no limit.
 pub extern fn limit_memory(bytes: Int)
 
-## Sets a time limit for the current actor, in milliseconds from now. After that it crashes. In a
-## server the limit applies to the current message, and not to the next one. A request to an
+## Sets a time limit for the current actor, in milliseconds from now. After that it crashes. In an
+## actor the limit applies to the current message, and not to the next one. A request to an
 ## `HttpServer` starts with 60 seconds, and its route can set another limit.
 pub extern fn limit_time(milliseconds: Int)
 
@@ -31,7 +31,7 @@ pub extern fn limit_time(milliseconds: Int)
 pub extern fn registered(names: fn(String) Address) List[Address]
 
 ## A caller that waits for a reply of type `R`, for deferred replies. `on Take() R from caller do` binds it, and
-## the server stores it to reply later. Any actor that has it can reply, and only the first reply counts. When
+## the actor stores it to reply later. Any actor that has it can reply, and only the first reply counts. When
 ## nobody holds a reference to it any more, the caller is told that no reply will come.
 pub struct Caller[R] do
 end

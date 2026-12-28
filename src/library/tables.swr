@@ -7,12 +7,12 @@
 # tables.get(rates, "USD")               # => Some(16500.0)
 # ```
 #
-# A `View` is read-only, so it is clear who writes: mostly one server. A table is
+# A `View` is read-only, so it is clear who writes: mostly one actor. A table is
 # there as long as any actor has a reference to it, also after the one that created it has ended. It is only
 # in memory: persistent data belongs in a database.
 #
 # Every single call is atomic. Between two calls others can change the table, so to update a value
-# depending on the previous one, use one server, or `tables.add`.
+# depending on the previous one, use one actor, or `tables.add`.
 
 ## A mutable key-value table, shared by many actors. `tables.new` creates one, and all
 ## actors with a reference see the same entries.

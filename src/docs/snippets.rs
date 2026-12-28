@@ -19,7 +19,7 @@ const FAILS: &str = "# error: ";
 
 /// The words a declaration starts with.
 const DECLARES: &[&str] = &[
-    "import", "fn", "pub", "extern", "struct", "type", "alias", "newtype", "annotation", "protocol", "server", "supervisor", "trait", "impl", "registry", "test",
+    "import", "fn", "pub", "extern", "struct", "type", "alias", "newtype", "annotation", "protocol", "actor", "supervisor", "trait", "impl", "registry", "test",
 ];
 
 /// A line of the program, and which line of the snippet it is.

@@ -156,13 +156,13 @@ fn finds_mistakes() {
     }
 }
 
-const TWO: &str = "server Two do\n on Find Int, do: 1\n on Find[A](a: A) A, do: a\nend\n";
-const OPEN: &str = "protocol Open do\n on Get[A](a: A) A\nend\nserver Any() do\n on Get[B](b: B) B, do: b\nend\nserver Sorted() do\n on Get[B: Ord](b: B) B, do: b\nend\nserver Fixed() do\n on Get(b: Int) Int, do: b\nend\n";
+const TWO: &str = "actor Two do\n on Find Int, do: 1\n on Find[A](a: A) A, do: a\nend\n";
+const OPEN: &str = "protocol Open do\n on Get[A](a: A) A\nend\nactor Any() do\n on Get[B](b: B) B, do: b\nend\nactor Sorted() do\n on Get[B: Ord](b: B) B, do: b\nend\nactor Fixed() do\n on Get(b: Int) Int, do: b\nend\n";
 
 #[test]
 fn knows_what_stays_on_a_node() {
-    let start = "import io\ntype Shape = Dot | Line(to: Int)\nstruct Work do\n run: fn() Int\nend\nregistry rooms: Room across nodes\nregistry own: Other\nserver Other() do\n on Do(work: fn() Int) Int, do: work()\nend\n";
-    let room = |on: &str| format!("server Room() do\n {on}\nend\nfn main() do\n spawn Room() as rooms(\"a\") unless taken\n spawn Other() as own(\"b\") unless taken under spawn Boss()\n io.print(own(\"b\"))\nend\nsupervisor Boss() do\n restart one\n child Other()\nend\n");
+    let start = "import io\ntype Shape = Dot | Line(to: Int)\nstruct Work do\n run: fn() Int\nend\nregistry rooms: Room across nodes\nregistry own: Other\nactor Other() do\n on Do(work: fn() Int) Int, do: work()\nend\n";
+    let room = |on: &str| format!("actor Room() do\n {on}\nend\nfn main() do\n spawn Room() as rooms(\"a\") unless taken\n spawn Other() as own(\"b\") unless taken under spawn Boss()\n io.print(own(\"b\"))\nend\nsupervisor Boss() do\n restart one\n child Other()\nend\n");
     let cases = [
         (room("on Draw(shape: Shape, who: Address[Other]) Option[Address], do: Some(who)"), ""),
         (room("on Do(work: fn() Int) Int, do: work()"), "Room is in `rooms`, which is `across nodes`, and fn() Int cannot leave its node"),
@@ -182,26 +182,26 @@ fn knows_what_stays_on_a_node() {
 #[test]
 fn compares_servers_with_protocols() {
     let start = "protocol Heard do\n on Heard(text: String)\n on Count() Int\nend\nregistry all: Heard\nregistry others: Other\nfn tell(to: Address[Heard]) do\n to ! Heard(\"hi\")\nend\n";
-    let good = "server Other do\n on Count() Int, do: 1\n on Heard(text: String), do: io.print(text)\n on More() do\n stop\n end\nend\n";
+    let good = "actor Other do\n on Count() Int, do: 1\n on Heard(text: String), do: io.print(text)\n on More() do\n stop\n end\nend\n";
     let main = |code: &str| format!("{good}fn main() do\n {code}\nend\n");
-    let other = |body: &str| format!("server Other do\n {body}\nend\nfn main() do\n tell(others(\"x\"))\nend\n");
+    let other = |body: &str| format!("actor Other do\n {body}\nend\nfn main() do\n tell(others(\"x\"))\nend\n");
     let cases = [
         (main("tell(others(\"x\"))\n spawn Other() as all(\"x\")\n tell(all(\"x\"))\n io.print(all(\"x\") !? Count())"), ""),
         (main("start: fn(Int) Address[Heard] = _ -> spawn Other()\n tell(start(1))"), ""),
         (main("all(\"x\") ! More()"), "Heard does not accept More. It accepts Heard, Count"),
         (main("x: Address[Other] = all(\"x\")\n x ! More()"), "`x` expects Address[Other], got Address[Heard]"),
-        (main("spawn Heard()"), "Heard is a protocol, which nothing can start. Start a server that accepts its messages"),
+        (main("spawn Heard()"), "Heard is a protocol, which nothing can start. Start an actor that accepts its messages"),
         (main("x: Heard = 1\n io.print(x)"), "`Heard` is a protocol. What leads to it is an Address[Heard]"),
         (other("on Count() Int, do: 1"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has no `on Heard(text: String)`"),
         (other("on Count() String, do: \"\"\n on Heard(text: String), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `on Count() String`, not `on Count() Int`"),
         (other("on Count() Int, do: 1\n on Heard(text: Int), do: io.print(text)"), "`to` in `tell` expects Address[Heard], got Address[Other]. Other has `on Heard(text: Int)`, not"),
-        (format!("{}server Not do\n on Go(), do: io.print(1)\nend\nfn main() do\n spawn Not() as all(\"x\")\nend\n", good), "this registry holds what keeps the protocol Heard. Not has no `on Heard(text: String)`"),
+        (format!("{}actor Not do\n on Go(), do: io.print(1)\nend\nfn main() do\n spawn Not() as all(\"x\")\nend\n", good), "this registry holds what keeps the protocol Heard. Not has no `on Heard(text: String)`"),
         (main("io.print(actors.as(all(\"x\"), Other), actors.as(others(\"x\"), Heard), spawn Other() |> actors.as(Other))"), ""),
         (main("match actors.as(all(\"x\"), Other) do\n Some(other) -> other ! More()\n None -> io.print(1)\n end"), ""),
-        (main("io.print(actors.as(all(\"x\"), Int))"), "`as` needs the name of a server or a protocol"),
+        (main("io.print(actors.as(all(\"x\"), Int))"), "`as` needs the name of an actor or a protocol"),
         (main("io.print(actors.as(1, Other))"), "`as` works on actors, not Int"),
-        (format!("server Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(others(\"x\"), Not))")), "this Address[Other] is never one of Not. It always leads to Other"),
-        (format!("server Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(spawn Not(), Heard))")), "this Address[Not] is never one of Heard. Not has no `on Heard(text: String)`"),
+        (format!("actor Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(others(\"x\"), Not))")), "this Address[Other] is never one of Not. It always leads to Other"),
+        (format!("actor Not do\n on Go(), do: io.print(1)\nend\n{}", main("io.print(actors.as(spawn Not(), Heard))")), "this Address[Not] is never one of Heard. Not has no `on Heard(text: String)`"),
         (format!("{OPEN}{}", main("x: Address[Open] = spawn Any()\n io.print(call Get(1) on x)")), ""),
         (format!("{OPEN}{}", main("x: Int = call Get(\"a\") on (spawn Any())\n io.print(x)")), "`x` expects Int, got String"),
         (format!("{OPEN}{}", main("io.print(call Get([1]) on (spawn Sorted()))")), "`Get` needs a type that can"),
@@ -360,7 +360,7 @@ fn checks_how_handlers_end() {
     ];
     let mut wrong = vec![];
     for (i, (code, want)) in cases.iter().enumerate() {
-        let found = mistakes_in(&format!("ends-{i}"), &format!("import actors\nimport io\nimport json\nimport lists\nstruct Pair do\n a: Int\nend\npub server Sum() do\n state count: Int = 0\n state name: String = \"\"\n {code}\n on Both() (Int, String) do\n io.print(lists.length([Pair(a: 1)]))\n (count, name)\n end\nend\nfn main() do\n spawn Sum()\nend\n"));
+        let found = mistakes_in(&format!("ends-{i}"), &format!("import actors\nimport io\nimport json\nimport lists\nstruct Pair do\n a: Int\nend\npub actor Sum() do\n state count: Int = 0\n state name: String = \"\"\n {code}\n on Both() (Int, String) do\n io.print(lists.length([Pair(a: 1)]))\n (count, name)\n end\nend\nfn main() do\n spawn Sum()\nend\n"));
         let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
         if !good { wrong.push(format!("{code}\n  gives: {found:?}\n  wants: {want:?}")) }
     }
@@ -370,18 +370,18 @@ fn checks_how_handlers_end() {
 #[test]
 fn declares_messages_with_on() {
     let cases = [
-        ("server A do\n call B() Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "a message is declared with `on B`"),
+        ("actor A do\n call B() Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "a message is declared with `on B`"),
         ("protocol A do\n cast B()\nend\nfn main() do\nend\n", "a message is declared with `on B`"),
-        ("server A do\n on Down(who, why) Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "news about an actor arrive as `on Down(who, reason)`"),
-        ("server A do\n on Shutdown(n: Int), do: io.print(n)\nend\nfn main() do\n spawn A()\nend\n", "`on Shutdown` takes nothing"),
-        ("server A do\n state n: Int = 0\n on Start do\n cast B on self after n\n next with (n: 1)\n end\n on B, do: stop\nend\nfn main() do\n spawn A()\nend\n", ""),
-        ("server A do\n on Start(n: Int), do: io.print(n)\nend\nfn main() do\n spawn A()\nend\n", "`on Start` takes nothing and replies nothing"),
-        ("server A do\n on Start Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "`on Start` takes nothing and replies nothing"),
-        ("server A do\n on Start from who, do: actors.reply(who)\nend\nfn main() do\n spawn A()\nend\n", "nobody waits for a reply to Start"),
-        ("server A do\n on Start, do: stop\n on B, do: stop\nend\nfn main() do\n a = spawn A()\n cast Start on a\nend\n", "nobody sends Start: `on Start` of A runs by itself when it starts. It accepts B"),
-        ("server A do\n on B, do: stop\nend\nfn main() do\n a = spawn A()\n cast Start on a\nend\n", "A does not accept Start. It accepts B"),
-        ("protocol A do\n on Start\nend\nfn main() do\nend\n", "Start runs by itself when a server starts"),
-        ("server A do\n on B, do: stop\n on C Int, do: 1\nend\nfn main() do\n on = spawn A()\n cast C on on\n cast B on on\nend\n", ""),
+        ("actor A do\n on Down(who, why) Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "news about an actor arrive as `on Down(who, reason)`"),
+        ("actor A do\n on Shutdown(n: Int), do: io.print(n)\nend\nfn main() do\n spawn A()\nend\n", "`on Shutdown` takes nothing"),
+        ("actor A do\n state n: Int = 0\n on Start do\n cast B on self after n\n next with (n: 1)\n end\n on B, do: stop\nend\nfn main() do\n spawn A()\nend\n", ""),
+        ("actor A do\n on Start(n: Int), do: io.print(n)\nend\nfn main() do\n spawn A()\nend\n", "`on Start` takes nothing and replies nothing"),
+        ("actor A do\n on Start Int, do: 1\nend\nfn main() do\n spawn A()\nend\n", "`on Start` takes nothing and replies nothing"),
+        ("actor A do\n on Start from who, do: actors.reply(who)\nend\nfn main() do\n spawn A()\nend\n", "nobody waits for a reply to Start"),
+        ("actor A do\n on Start, do: stop\n on B, do: stop\nend\nfn main() do\n a = spawn A()\n cast Start on a\nend\n", "nobody sends Start: `on Start` of A runs by itself when it starts. It accepts B"),
+        ("actor A do\n on B, do: stop\nend\nfn main() do\n a = spawn A()\n cast Start on a\nend\n", "A does not accept Start. It accepts B"),
+        ("protocol A do\n on Start\nend\nfn main() do\nend\n", "Start runs by itself when an actor starts"),
+        ("actor A do\n on B, do: stop\n on C Int, do: 1\nend\nfn main() do\n on = spawn A()\n cast C on on\n cast B on on\nend\n", ""),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
         let found = mistakes_in(&format!("on-{i}"), code);
@@ -392,7 +392,7 @@ fn declares_messages_with_on() {
 
 #[test]
 fn checks_messages_of_functions() {
-    let start = "server Sum() do\n state total: Int = 0\n on Add(n: Int) do\n next with (total: total + n)\n end\n on Total() Int, do: total\nend\nfn main() do\n sum = spawn Sum()\n ";
+    let start = "actor Sum() do\n state total: Int = 0\n on Add(n: Int) do\n next with (total: total + n)\n end\n on Total() Int, do: total\nend\nfn main() do\n sum = spawn Sum()\n ";
     let cases = [
         ("sum |> actors.cast(Add(1)) |> actors.cast(Add(2), 10) |> actors.call(Total(), 100) |> io.print", ""),
         ("x: Address[Sum] = actors.cast(sum, Add(1))\n io.print(actors.call(x, Total()) + 1)", ""),
@@ -485,7 +485,7 @@ fn accepts_the_examples() {
 fn supervises_servers_of_other_files() {
     let root = std::env::temp_dir().join(format!("swarm-children-{}", std::process::id()));
     std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(root.join("src/shop.swr"), "registry shops: Shop\npub server Shop(n: Int) do\n on Total Int, do: n\nend\npub fn open() Int, do: 1\n").unwrap();
+    std::fs::write(root.join("src/shop.swr"), "registry shops: Shop\npub actor Shop(n: Int) do\n on Total Int, do: n\nend\npub fn open() Int, do: 1\n").unwrap();
     for (child, want) in [("shop.Shop(1) as shops(\"a\")", ""), ("shop.Shop(\"x\")", "expects Int"), ("shop.open()", "`child` needs a call, like child Worker()"), ("shop.Shop", "`child` needs a call")] {
         std::fs::write(root.join("src/main.swr"), format!("import a.shop\nsupervisor App do\n restart one\n child {child}\nend\nfn main() do\n spawn App()\nend\n")).unwrap();
         let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
@@ -544,11 +544,11 @@ fn keeps_registries_apart() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, code).unwrap();
     };
-    let hats = "registry rooms: Hat\nserver Hat do\n on Size Int, do: 1\nend\nfn notes() Int, do: 1\npub fn all() Int do\n spawn Hat() as rooms(\"a\")\n notes() + call Size on rooms(\"a\")\nend\n";
+    let hats = "registry rooms: Hat\nactor Hat do\n on Size Int, do: 1\nend\nfn notes() Int, do: 1\npub fn all() Int do\n spawn Hat() as rooms(\"a\")\n notes() + call Size on rooms(\"a\")\nend\n";
     put("packages/hats/hats.swr", hats);
     put("packages/caps/caps.swr", hats);
     put("src/other.swr", "import io\npub fn tell(), do: io.print(call Name on rooms(\"b\"), notes(\"c\") == notes(\"d\"))\n");
-    let start = "import a.other\nimport caps\nimport hats\nimport io\nregistry rooms: Room\nregistry notes: Room\nserver Room do\n on Name String, do: self.name\nend\nfn main() do\n spawn Room() as rooms(\"b\")\n other.tell()\n io.print(hats.all() + caps.all())\nend\n";
+    let start = "import a.other\nimport caps\nimport hats\nimport io\nregistry rooms: Room\nregistry notes: Room\nactor Room do\n on Name String, do: self.name\nend\nfn main() do\n spawn Room() as rooms(\"b\")\n other.tell()\n io.print(hats.all() + caps.all())\nend\n";
     let found = |code: &str| {
         put("src/main.swr", code);
         let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.swr".into()), ..Default::default() });
@@ -590,7 +590,7 @@ fn asks_for_imports() {
 
 #[test]
 fn hides_names_in_blocks() {
-    let server = |body: &str| format!("server Counter() do\n state count: Int = 0\n on Get() Int do\n {body}\n count\n end\nend\nfn main() do\n io.print(spawn Counter() !? Get())\nend\n");
+    let server = |body: &str| format!("actor Counter() do\n state count: Int = 0\n on Get() Int do\n {body}\n count\n end\nend\nfn main() do\n io.print(spawn Counter() !? Get())\nend\n");
     assert_eq!(mistakes_in("hides-loop", &server("for count in [1] do\n io.print(count)\n end")), []);
     assert_eq!(mistakes_in("hides-arm", &server("match Some(1) do\n Some(count) -> io.print(count)\n None -> io.print(0)\n end")), []);
     let found = mistakes_in("hides-state", &server("count = 1"));
@@ -651,7 +651,7 @@ fn checks_fields_alone() {
 
 #[test]
 fn checks_topics() {
-    let start = "import io\nimport topics\nstruct Work do\n run: fn() Int\nend\nserver A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Topic[Int] = topics.topic(\"t\")\n io.print(t.name)\n ";
+    let start = "import io\nimport topics\nstruct Work do\n run: fn() Int\nend\nactor A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Topic[Int] = topics.topic(\"t\")\n io.print(t.name)\n ";
     let cases = [
         ("topics.publish(t, 1)\n topics.watch(t, n -> io.print(n + 1))", ""),
         ("w: Topic[(Address[A], List[String])] = topics.across_nodes(\"w\")\n topics.publish(w, (spawn A(), [\"a\"]))", ""),
@@ -669,7 +669,7 @@ fn checks_topics() {
 
 #[test]
 fn checks_tables() {
-    let start = "import io\nimport json\nimport lists\nimport tables\nprotocol Any do\n on Hi()\nend\nserver A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Table[Int, String] = tables.new()\n v = tables.view(t)\n a: Table[Int, Address[A]] = tables.new()\n io.print(v, a)\n ";
+    let start = "import io\nimport json\nimport lists\nimport tables\nprotocol Any do\n on Hi()\nend\nactor A do\n on Hi(), do: io.print(1)\nend\nfn main() do\n t: Table[Int, String] = tables.new()\n v = tables.view(t)\n a: Table[Int, Address[A]] = tables.new()\n io.print(v, a)\n ";
     let cases = [
         ("io.print(tables.get(v, 1), tables.get(t, 1), t |> tables.length)", ""),
         ("w: View[Int, String] = t\n io.print(w, [v] |> lists.map(x -> tables.length(x)))", ""),

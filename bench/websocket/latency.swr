@@ -19,7 +19,7 @@ pub SECONDS = 8
 # Milliseconds between two groups of texts.
 pub TURN = 10
 
-server Hub do
+actor Hub do
   state sockets: List[Address[WebSocket]] = []
   state took: List[Int] = []
 

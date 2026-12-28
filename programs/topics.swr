@@ -15,7 +15,7 @@ end
 
 registry tills: Till
 
-server Till do
+actor Till do
   on Name String, do: "till"
 end
 
@@ -24,7 +24,7 @@ NUMBERS: Topic[Int] = topics.topic("numbers")
 # The same name, but this one is for all nodes.
 WIDE: Topic[String] = topics.across_nodes("numbers")
 
-server Page(label: String) do
+actor Page(label: String) do
   state seen: List[Int] = []
   state watch: Address[Watch] = follow(self)
 

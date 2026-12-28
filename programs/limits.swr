@@ -10,7 +10,7 @@ fn grow(all: List[Int]) List[Int], do: grow([1 | all])
 
 fn turn(n: Int) Int, do: turn(n + 1 - 1)
 
-server Worker do
+actor Worker do
   state done: Int = 0
 
   on Turn() do

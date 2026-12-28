@@ -18,7 +18,7 @@ registry places: News
 registry visitors: Visitor
 
 # Tells everybody who listens, and knows when they are gone.
-server News do
+actor News do
   state all: List[Address[Stream]] = []
   state gone: Int = 0
   state quiet: Int = 0
@@ -113,7 +113,7 @@ fn route(Request(path: ["ignores"], ..)), do: http.text("no, thanks")
 fn route(_), do: http.text("home")
 
 # Sends bytes as they are, and keeps what comes back.
-server Visitor(socket: Address[Socket]) do
+actor Visitor(socket: Address[Socket]) do
   state got: Bytes = b""
   state is_over: Bool = false
 

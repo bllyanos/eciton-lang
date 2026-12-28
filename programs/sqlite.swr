@@ -189,7 +189,7 @@ fn transactions(db: Address[Database]) Result[Option[Int], String] do
   Ok(None)
 end
 
-server Store(path: String) do
+actor Store(path: String) do
   state db: Address[Database] = results.unwrap(sqlite.open(path))
 
   on Opened() Address[Database], do: db
@@ -197,7 +197,7 @@ server Store(path: String) do
   on End(), do: stop
 end
 
-server Watcher do
+actor Watcher do
   on Watch(db: Address[Database]), do: monitor db
 
   on Down(_, reason), do: io.print("closed:", reason)

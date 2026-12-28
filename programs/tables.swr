@@ -13,8 +13,8 @@ struct Place do
   tags: List[String]
 end
 
-# Who writes is a server here, and it can crash without losing what it wrote.
-server Places(table: Table[Int, Place]) do
+# Who writes is an actor here, and it can crash without losing what it wrote.
+actor Places(table: Table[Int, Place]) do
   on Save(id: Int, place: Place) Int do
     tables.put(table, id, place)
     tables.length(table)

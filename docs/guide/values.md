@@ -170,4 +170,4 @@ sorted: [1, 2, 3]
 
 When you have found it, take the line out again. Nothing else changes.
 
-That was one value at a time. Next come [many of them](collections.md).
+You have seen a few types by now. Before we go on, let us look at [what a type is](types.md).

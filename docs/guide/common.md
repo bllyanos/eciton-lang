@@ -4,6 +4,7 @@ This chapter is about things that nearly every language has: values, functions, 
 but some of it works differently from what you may be used to, and those are the places where we stop longer.
 
 - [Names and values](values.md): numbers and texts, and why a name does not change.
+- [What types are](types.md): what they are for, and what is special about them in swarm.
 - [Lists, maps and tuples](collections.md): many values at once.
 - [Functions](functions.md): also with a version for each case.
 - [Control flow](control-flow.md): choosing, and repeating without changing anything.

@@ -14,6 +14,7 @@
 ### [Common ideas](guide/common.md)
 
 - [Names and values](guide/values.md)
+- [What types are](guide/types.md)
 - [Lists, maps and tuples](guide/collections.md)
 - [Functions](guide/functions.md)
 - [Control flow](guide/control-flow.md)

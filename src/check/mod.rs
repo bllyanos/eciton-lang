@@ -223,7 +223,7 @@ fn with_import(l: &Loader, p: &Problem) -> Option<String> {
         let name = start.strip_suffix('`')?.rsplit('`').next()?;
         return Some(format!("{message}: {ADD}{}`", l.import_for(p.file, name)?));
     }
-    let name = message.strip_prefix('`')?.strip_suffix("` is not defined")?;
+    let name = message.strip_prefix('`')?.split_once("` is not defined")?.0;
     let module = l.order.iter().find(|m| m.file == p.file)?;
     let line = module.code.split('\n').nth(p.error.loc.line as usize - 1)?;
     if !line.contains(&format!("{name}.")) { return None }
@@ -879,7 +879,12 @@ impl<'a> Checker<'a> {
                             let message = match self.find_trait(name, loc) {
                                 Ok(Some(_)) => format!("`{name}` is a trait, and not a type of a value. Take any type that has it: T: {name}"),
                                 Ok(None) if name == "Unit" => "Amerta calls it `Void`".into(),
-                                Ok(None) => format!("there is no type called `{name}`"),
+                                Ok(None) if name == "Any" => "there is no type called `Any`. A function for every type has a parameter for it, as in `fn first[T](list: List[T]) Option[T]`".into(),
+                                Ok(None) => {
+                                    let known: Vec<Str> = self.m.types.borrow().keys().copied().collect();
+                                    let hint = syntax::foreign_type(name).map(|t| format!(": write `{t}`"));
+                                    format!("there is no type called `{name}`{}", hint.unwrap_or_else(|| builtins::did_you_mean(name, "", known.into_iter())))
+                                }
                                 Err(e) => return e.ty,
                             };
                             return self.report(loc, message).ty;

@@ -161,7 +161,13 @@ impl Checker<'_> {
     fn map(&mut self, entries: &[(N, N)], loc: Loc, want: Option<Ty>) -> Expr {
         let hints = want.map(|w| w.now()).filter(|w| w.head == Head::Map);
         let hint = |i: usize| hints.map(|h| h.args[i]);
-        let (mut keys, mut values): (Vec<Expr>, Vec<Expr>) = entries.iter().map(|(k, v)| (self.value(k, hint(0)), self.value(v, hint(1)))).unzip();
+        let (mut keys, mut values): (Vec<Expr>, Vec<Expr>) = entries.iter().map(|(k, v)| {
+            let before = self.errors.len();
+            let key = self.value(k, hint(0));
+            // `{name: 1}` has a text as its key in many languages.
+            if let (Syntax::Name(name), Some(p)) = (&k.kind, self.errors.get_mut(before)) { p.error.message = format!("no value is called `{name}` here. A key that is a string has quotes: `\"{name}\": ...`") }
+            (key, self.value(v, hint(1)))
+        }).unzip();
         let mut side = |list: &mut [Expr], i: usize, what: &str| self.together(list, hint(i).filter(|t| t.is_wide()), |c, a, b| {
             c.report(loc, format!("{what} have one type, and these are {a} and {b}"));
         });
@@ -200,7 +206,7 @@ impl Checker<'_> {
                 Head::Text => { self.report(over.loc, NO_POSITIONS); }
                 Head::Bytes => { self.report(over.loc, "Bytes are no list: `bytes.to_list` gives them as one"); }
                 Head::Invalid | Head::Never => {}
-                _ => { self.report(over.loc, builtins::unknown_or(t, format!("cannot loop over {t}"))); }
+                _ => { self.report(over.loc, builtins::unknown_or(t, format!("cannot loop over {t}{}", if t.is_whole() { ". `1..n` counts from 1 to n" } else { "" }))); }
             }
             Over::Value(Box::new(e))
         };
@@ -384,12 +390,13 @@ impl Checker<'_> {
             if self.errors.len() > before { return self.nothing(loc) }
             if is_order { return self.report(loc, format!("cannot compare {x} with {y}")) }
             let is_text_and_bytes = [a.head, b.head].contains(&Head::Text) && [a.head, b.head].contains(&Head::Bytes);
-            let hint = if op == "+" && is_text_and_bytes { "; `strings.bytes` turns a string into bytes" } else if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
+            let boxed = [a, b].map(builtins::take_out).into_iter().find(|h| !h.is_empty());
+            let hint = if let Some(hint) = boxed { hint } else if op == "+" && is_text_and_bytes { "; `strings.bytes` turns a string into bytes" } else if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
             return self.report(loc, format!("cannot apply `{op}` to {x} and {y}{hint}"));
         }
         let t = left.ty.now();
         if !t.can(ability) && !(op == "+" && matches!(t.head, Head::Text | Head::Bytes | Head::List)) {
-            return self.report(loc, if is_order { format!("cannot compare {x} with {y}") } else { format!("cannot apply `{op}` to {x} and {y}") });
+            return self.report(loc, if is_order { format!("cannot compare {x} with {y}") } else { format!("cannot apply `{op}` to {x} and {y}{}", builtins::take_out(t)) });
         }
         if is_order { return made(bool, left, right) }
         // 1 / 2 is a division of whole numbers, wherever it goes.
@@ -437,7 +444,7 @@ impl Checker<'_> {
                 i = self.fit(i, t.args[0], "this map");
                 t.args[1]
             }
-            Head::List if !fits(basic(Head::Int), i.ty) => return self.report(loc, format!("an index must be Int, got {}", i.ty)),
+            Head::List if !fits(basic(Head::Int), i.ty) => return self.report(loc, format!("an index must be Int, got {}{}", i.ty, if i.ty.now().head == Head::List { ". A part of a list is `lists.slice(list, from, to)`" } else { "" })),
             Head::List => t.args[0],
             Head::Tuple => {
                 let at = match &i.kind { Kind::Number(n) => n.whole().filter(|n| (0..t.args.len() as i128).contains(n)), _ => None };
@@ -468,12 +475,15 @@ impl Checker<'_> {
                 }
                 None => {
                     let some: Vec<Str> = def.shapes.all().iter().filter(|s| s.field(name).is_some()).map(|s| s.name).collect();
-                    if some.is_empty() { return self.report(loc, format!("{} has no field `{name}`", def.name)) }
+                    if some.is_empty() { return self.no_field(loc, def.name, name, def.shapes.all().iter().flat_map(|s| s.fields.iter().map(|f| f.name)).collect()) }
                     let verb = if some.len() > 1 { "have" } else { "has" };
                     return self.report(loc, format!("only {} {verb} `{name}`, so look first which {} it is", some.join(", "), def.name));
                 }
             },
-            _ => return self.report(loc, builtins::unknown_or(t, format!("{t} has no field `{name}`"))),
+            _ => {
+                let hint = self.in_library(t, name).unwrap_or_default();
+                return self.report(loc, builtins::unknown_or(t, format!("{t} has no field `{name}`{hint}")));
+            }
         };
         Expr { loc, ty, kind: Kind::Field(Box::new(object), name) }
     }
@@ -506,7 +516,7 @@ impl Checker<'_> {
         };
         if is_here(name) { self.offer_members(t) }
         let shape = def.shapes.all()[0];
-        let Some(i) = shape.field(name) else { return Some(self.report(loc, format!("{} has no field `{name}`", def.name))) };
+        let Some(i) = shape.field(name) else { return Some(self.no_field(loc, def.name, name, shape.fields.iter().map(|f| f.name).collect())) };
         let ty = shape.fields[i].ty.fill(&def.params, &t.now().args);
         self.mark(loc, name, Thing::Field(shape.fields[i], shape, ty));
         // What is compared with it is the value, if there is one.
@@ -653,10 +663,13 @@ impl Checker<'_> {
             format!("`{name}` is a module: write `{name}.` and one of its functions")
         } else if let Some(hint) = self.moved_to(name) {
             hint
-        } else if let Some(hint) = syntax::foreign_hint(name) {
+        } else if let Some(way) = builtins::made_with(name) {
+            format!("`{name}` is a type, and no function that converts: {way}")
+        } else if let Some(hint) = syntax::foreign_name(name) {
             format!("`{name}` is not a word in Amerta: {hint}")
         } else {
-            format!("`{name}` is not defined")
+            let hint = self.meant(name, "", |c| c.offer_all_names());
+            format!("`{name}` is not defined{hint}")
         };
         self.report(loc, message)
     }

@@ -241,7 +241,7 @@ impl Checker<'_> {
         let mut parts = vec![None; shape.fields.len()];
         for (field, p, at) in fields {
             match shape.field(field) {
-                None => { self.report(loc, format!("{name} has no field `{field}`")); }
+                None => { self.no_field(loc, name, field, shape.fields.iter().map(|f| f.name).collect()); }
                 Some(i) if parts[i].is_some() => { self.report(loc, format!("this pattern has two fields called `{field}`")); }
                 Some(i) => {
                     self.mark(*at, field, Thing::Field(shape.fields[i], shape, part(i)));

@@ -79,7 +79,7 @@ pub fn foreign_hint(word: &str) -> Option<&'static str> {
     Some(match word {
         "let" | "var" | "val" | "const" => "a name is declared by its first value: `x = 1`",
         "mut" => "nothing can change",
-        "func" | "function" | "def" | "defn" => "functions start with `fn`",
+        "func" | "function" | "def" | "defp" | "defn" | "fun" => "functions start with `fn`",
         "switch" | "case" => "write `match`",
         "elif" => "write `elsif`",
         "try" | "catch" | "except" | "rescue" => "errors are values: use Result and `?`",
@@ -95,6 +95,9 @@ pub fn foreign_hint(word: &str) -> Option<&'static str> {
         "public" => "write `pub`",
         "private" => "everything is private unless marked `pub`",
         "null" | "nil" => "write `None`",
+        "foreach" => "write `for item in list do`",
+        "defmodule" | "namespace" | "package" => "every file is a module",
+        "typeof" | "instanceof" => "every type is known before a program runs. `match` says which variant a value is",
         "from" => "write `import module`",
         "module" => "every file is a module",
         "guard" => "write a plain `if`",
@@ -103,5 +106,41 @@ pub fn foreign_hint(word: &str) -> Option<&'static str> {
         "macro" | "comptime" => "code cannot write code",
         "range" => "ranges look like `1..3`",
         _ => return None,
+    })
+}
+
+/// The type that somebody means who writes it as in another language.
+pub fn foreign_type(word: &str) -> Option<&'static str> {
+    Some(match word.to_ascii_lowercase().as_str() {
+        "int" | "integer" | "int64" | "long" | "number" => "Int",
+        "float" | "float64" | "double" => "Float",
+        "string" | "str" | "char" | "text" => "String",
+        "bool" | "boolean" => "Bool",
+        "list" | "array" | "vec" | "slice" => "List[...]",
+        "map" | "dict" | "object" | "record" | "hashmap" => "Map[..., ...]",
+        "option" | "optional" | "maybe" => "Option[...]",
+        "result" | "either" => "Result[..., ...]",
+        "bytes" | "buffer" | "binary" => "Bytes",
+        "void" | "unit" => "Void",
+        _ => return None,
+    })
+}
+
+/// The same for words that could well be a name here, so it is only said where nothing has that name.
+pub fn foreign_name(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "undefined" | "none" => "write `None`",
+        "some" => "write `Some(...)`",
+        "ok" => "write `Ok(...)`",
+        "err" | "error" => "write `Err(...)`",
+        "True" | "False" => "write `true` or `false`",
+        "div" => "`/` between two Int leaves out the rest",
+        "rem" | "mod" => "write `a % b`",
+        "is_nil" | "isset" => "write `value == None`",
+        "this" => "an actor knows itself as `self`, and a function takes everything it needs",
+        "console" | "fmt" | "IO" => "write `io.print(...)`",
+        "Enum" => "the functions are in `lists`",
+        "Math" => "the module is `math`",
+        _ => return foreign_hint(word),
     })
 }

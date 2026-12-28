@@ -12,6 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const SMALL_BODY: usize = 1_000_000;
 const MOST_HEAD: usize = 64 * 1024;
 const MOST_HEADERS: usize = 100;
+/// Chunks that are there together go on as one piece, until it has so many bytes.
+const MOST_GATHERED: usize = 64 << 10;
 /// A chunk says how long it is, and may say more, which nobody reads.
 const MOST_SIZE_LINE: usize = 1024;
 const MOST_BLANK: usize = 8;
@@ -317,9 +319,24 @@ impl Reader {
     pub fn pull(&mut self) -> Res<Pulled> {
         if !self.is_pulled { return Ok(Pulled::End) }
         if !self.body.is_empty() { return Ok(Pulled::Some(std::mem::take(&mut self.body))) }
-        let found = self.step_in_body();
+        let found = self.gather();
         if found.is_err() { self.stays = false }
         found
+    }
+
+    /// All that is there of the body, up to a size. Somebody can send a chunk for each byte, and a message for
+    /// each of them takes far longer than to read them. If one makes no sense, those before it are lost with it.
+    fn gather(&mut self) -> Res<Pulled> {
+        let mut all = vec![];
+        while self.is_pulled && all.len() < MOST_GATHERED {
+            match self.step_in_body()? {
+                Pulled::Some(piece) if all.is_empty() => all = piece,
+                Pulled::Some(piece) => all.extend(piece),
+                // The end comes the next time, as nothing is pulled any more.
+                other => return Ok(if all.is_empty() { other } else { Pulled::Some(all) }),
+            }
+        }
+        Ok(Pulled::Some(all))
     }
 
     fn step_in_body(&mut self) -> Res<Pulled> {
@@ -848,10 +865,20 @@ mod tests {
         assert_eq!([(); 4].map(|_| r.pull().unwrap()), [Pulled::Some(b"he".into()), Pulled::Some(b"llo!".into()), Pulled::End, Pulled::End]);
         assert!(!r.answer(200, &[], b"").is_empty() && !r.is_over);
         assert_eq!((r.next().unwrap().unwrap().method.as_str(), r.count), ("GET", 2));
+        // Chunks that are there go on together, and what comes after them does not get lost.
+        let mut r = Reader::new(4);
+        r.add(b"PUT / HTTP/1.1\r\nhost: h\r\ntransfer-encoding: chunked\r\n\r\n9\r\nhello you\r\n");
+        assert!(r.next().unwrap().unwrap().has_more);
+        for _ in 0..40_000 { r.add(b"1\r\nx\r\n") }
+        r.add(b"0\r\n\r\nGET /next HTTP/1.1\r\nhost: h\r\n\r\n");
+        let Pulled::Some(piece) = r.pull().unwrap() else { panic!("nothing came") };
+        assert!(piece.starts_with(b"hello youxxx") && piece.len() == 40_009);
+        assert!(matches!(r.pull().unwrap(), Pulled::End));
+        assert_eq!(r.next().unwrap().unwrap().path, ["next"]);
         // A chunk that is longer than it says.
         let mut r = Reader::new(1);
         r.add(b"PUT / HTTP/1.1\r\nhost: h\r\ntransfer-encoding: chunked\r\n\r\n2\r\nhello");
-        assert!(r.next().unwrap().unwrap().has_more && r.pull() == Ok(Pulled::Some(b"he".into())) && r.pull().is_err());
+        assert!(r.next().unwrap().unwrap().has_more && r.pull().is_err());
         r.answer(400, &[], b"");
         assert!(r.is_over);
     }

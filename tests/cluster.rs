@@ -22,11 +22,12 @@ struct Node {
     seen: Vec<String>, // what came and nobody asked for yet
 }
 
-/// One that is below those which the system hands out to others meanwhile.
+/// One that is below those which the system hands out to others meanwhile. From 20,000 on they are for `tests/leaks`,
+/// and from 26,000 on for `tests/hostile`, which run at the same time.
 fn free_port() -> u16 {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     loop {
-        let port = 10_000 + ((std::process::id() * 97 + NEXT.fetch_add(1, Ordering::Relaxed)) % 20_000) as u16;
+        let port = 10_000 + ((std::process::id() * 97 + NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000) as u16;
         if TcpListener::bind(("127.0.0.1", port)).is_ok() { return port }
     }
 }

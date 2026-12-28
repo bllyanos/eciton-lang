@@ -15,9 +15,18 @@ open(BIG, 'wb').write(bytes(3_000_000))
 SOURCE = open(os.path.join(HERE, 'server.swr')).read()
 
 
+def free(port):
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try: s.bind(('127.0.0.1', port))
+        except OSError: return False
+    return True
+
+
 class Server:
     def __init__(self, name, number, **env):
-        self.port = 12000 + os.getpid() % 10000 + number * 2
+        # Others have those below, see `free_port` in tests/cluster.rs.
+        self.port = next(p for n in range(100) if free(p := 26000 + (os.getpid() * 97 + n * 100) % 6000 + number * 2) and free(p + 1))
         code, self.log = os.path.join(FOLDER, name + '.swr'), os.path.join(FOLDER, name + '.log')
         open(code, 'w').write(SOURCE.replace('18871', str(self.port)).replace('18872', str(self.port + 1)))
         self.job = subprocess.Popen([SWARM, 'run', '--threads=2', code], env={**os.environ, 'BIG': BIG, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.log, 'w'))
@@ -135,7 +144,7 @@ def pieces(s):
         c.close()
         return s.busy - before
     least('seconds for empty lines', send(b'', b'\r\n' * 32768), 1)
-    least('seconds for small chunks', send(b'POST /body HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n', b'1\r\na\r\n' * 10922), 5)
+    least('seconds for small chunks', send(b'POST /body HTTP/1.1\r\nhost: a\r\ntransfer-encoding: chunked\r\n\r\n', b'1\r\na\r\n' * 10922), 1)
 
 
 def opened(s):

@@ -9,10 +9,20 @@ Needs a C compiler and addr2line. Timers that wait for 30 seconds are left out; 
 import subprocess,socket,ssl,sys,os,time,signal,collections,threading,re,tempfile,shutil
 swarm=sys.argv[1]; want=sys.argv[2] if len(sys.argv)>2 else ''; TLS=os.environ.get('TLS')
 here=os.path.dirname(os.path.abspath(__file__)); swarm=os.path.abspath(swarm); d=tempfile.mkdtemp(prefix='leak-'); 
-port=10000+os.getpid()%20000; shim=os.path.join(d,'count.so')
+shim=os.path.join(d,'count.so')
+def free_port():
+    # Others have those below and above, see `free_port` in tests/cluster.rs. Parts that run side by side are far apart.
+    for n in range(6000):
+        port=20000+(os.getpid()*97+n)%6000
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+            try: s.bind(('127.0.0.1',port)); return port
+            except OSError: pass
+    sys.exit('no port is free')
+port=free_port()
 subprocess.run(['cc','-O2','-shared','-fPIC','-o',shim,here+'/count.c','-lpthread'],check=True); code=os.path.join(d,'many.swr'); open(code,'w').write(open(here+'/many.swr').read().replace('18741',str(port)))
 env={**os.environ,'LD_PRELOAD':shim,'LEAKS':d+'/dump','LOG_LEVEL':'error'}
-p=subprocess.Popen([swarm,'run','--threads=2',code],env=env,cwd=os.path.join(here,'../..'),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+p=subprocess.Popen([swarm,'run','--threads=2',code],env=env,cwd=os.path.join(here,'../..'),stdout=subprocess.DEVNULL,stderr=open(d+'/said','w'))
 def conn():
     s=socket.create_connection(('127.0.0.1',port),timeout=60)
     if TLS: c=ssl._create_unverified_context(); s=c.wrap_socket(s)
@@ -20,6 +30,8 @@ def conn():
 for _ in range(100):
     try: conn().close(); break
     except OSError: time.sleep(.1)
+else:
+    p.kill(); sys.exit(f'the server does not listen on {port}, ended with {p.wait()}: '+open(d+'/said').read()[-2000:])
 def req(path,more='',body=b'',m='GET'): return f'{m} {path} HTTP/1.1\r\nhost: a\r\n{more}\r\n'.encode()+body
 WS='upgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n'
 def ask(path):

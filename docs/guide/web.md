@@ -56,6 +56,9 @@ fn main() do
 end
 ```
 
+`HttpServerAt("127.0.0.1", 8080, route)` only listens at one address. Behind a proxy on the same machine, nobody can go
+around the proxy then.
+
 As a route is a function, a test can call it without a server:
 `route(http.Request(method: "POST", path: ["users"], query: {}, headers: {}, body: http.Here(b"..."), peer: ""))`.
 

@@ -138,4 +138,9 @@ fn main() do
   ask("picture", ["POST /picture HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\n\r\n!"])
   ask("raw", [get("/raw")])
   ask("two lengths", ["POST / HTTP/1.1\r\nhost: h\r\ncontent-length: 1\r\ntransfer-encoding: chunked\r\n\r\n0\r\n\r\n"])
+
+  # Only for this machine.
+  own = spawn HttpServerAt("127.0.0.1", 0, route)
+  port = call Port on own
+  io.print(results.unwrap(http.get("http://127.0.0.1:#{port}")).body, http.get("http://127.0.0.2:#{port}") |> results.is_err)
 end

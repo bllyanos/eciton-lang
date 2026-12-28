@@ -54,7 +54,7 @@ fn nightly() Schedule, do: cron.parse("0 3 * * *") |> results.unwrap
   that one is skipped.
 - `cron.next_after(schedule, moment, zone)` only computes when it is due.
 - Times that pass while the program is down are lost. A job that must not be missed belongs into a
-  [queue](storage.md#jobs), with `jobs.repeat`.
+  [queue](storage.md#jobs), with `jobs.schedule`.
 
 ## Initialization
 

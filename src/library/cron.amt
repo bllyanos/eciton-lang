@@ -1,5 +1,5 @@
 # Schedules like those of cron: every night at three, on the first of a month, every quarter of an hour on weekdays. For a
-# fixed interval, `cast ... after` is enough, and `jobs.repeat` survives a restart.
+# fixed interval, `cast ... after` is enough. What must not be missed while the program is not running belongs into `jobs.schedule`.
 
 import lists
 import log
@@ -153,7 +153,7 @@ end
 ##
 ## - Each run has its own actor. A crash is logged, and does not affect the next run.
 ## - If the last run is still going, the next one is skipped, with a warning in the log.
-## - Times that pass while the program is not running are lost. `jobs.repeat` makes up for them.
+## - Times that pass while the program is not running are lost. `jobs.schedule` makes up for them.
 ##
 ## ```amerta
 ## supervisor App do

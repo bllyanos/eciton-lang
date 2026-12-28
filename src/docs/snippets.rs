@@ -156,7 +156,7 @@ impl Snippet {
         let file = if self.has_tests { TEST } else { FILE }.to_string();
         let open = HashMap::from([(file.clone(), self.code())]);
         let (main, tests) = if self.has_tests { (None, vec![file]) } else { (Some(file), vec![]) };
-        Project { root, name: home.name.clone(), main, tests, open, assets: nowhere.then(samples), ..Project::default() }
+        Project { root, name: home.name.clone(), main, tests, open, shows: true, assets: nowhere.then(samples), ..Project::default() }
     }
 
     /// Checks the code, adds the imports it needs, and says what is wrong with it.

@@ -54,7 +54,7 @@ actor Echo() do
   on Work(ms: Int) String, do: delegate worked(ms)
   on Sleep(ms: Int) do
     time.sleep(ms)
-    self
+    None
   end
   on Crash, do: panic("on purpose")
   on Tell(what: String), do: io.print("told #{what}")

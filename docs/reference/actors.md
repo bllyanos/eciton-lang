@@ -216,6 +216,7 @@ end
 ## Monitors and links
 
 - `monitor address` watches an actor. When it ends, the monitoring actor gets a `Down(who, reason)`.
+  If it has ended already, or nobody has that name in a registry, the `Down` comes at once.
 - An actor that uses `monitor` must have a handler `on Down(who, reason)`, without types.
 - A function gets it with `receive`:
 

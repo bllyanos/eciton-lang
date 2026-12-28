@@ -10,13 +10,19 @@ fn mistakes(name: &str, code: &str) -> Vec<Problem> {
     mistakes_in(name, &format!("fn main() do\n {code}\nend\n"))
 }
 
+/// Values can stand alone in these, which keeps them short.
 fn mistakes_in(name: &str, code: &str) -> Vec<Problem> {
+    looked_at(name, code, true).0
+}
+
+/// All that is said about a program, and what is only a warning.
+fn looked_at(name: &str, code: &str, shows: bool) -> (Vec<Problem>, Vec<Problem>) {
     let root = std::env::temp_dir().join(format!("amerta-check-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("a.amt"), with_imports(code)).unwrap();
-    let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("a.amt".into()), ..Default::default() });
+    let out = look(&Project { root: root.clone(), name: "a".into(), main: Some("a.amt".into()), shows, ..Default::default() });
     std::fs::remove_dir_all(root).unwrap();
-    out.err().unwrap_or_default()
+    (out.errors, out.warnings)
 }
 
 #[test]
@@ -25,6 +31,9 @@ fn finds_mistakes() {
     let cases = [
         ("x = 1\n io.print(x + \"a\")", "cannot apply `+` to Int and String; convert with strings.from(...)"),
         ("io.print(1 + 2.5, 1 < 2.5, 1 == 1.0)", fine),
+        ("io.print(U64(18446744073709551615))", fine),
+        ("io.print(U64(18446744073709551616))", "18446744073709551616 does not fit in a U64"),
+        ("io.print(U8(300))", "300 does not fit in a U8"),
         ("io.print(U8(1) + 1000)", "1000 does not fit in a U8, which goes from 0 to 255"),
         ("x = 1\n io.print(U8(1) + x)", "U8 and Int do not mix by themselves. Convert one of them, as in math.to_int(...)"),
         ("io.print(9223372036854775808)", "9223372036854775808 does not fit in an Int, which has 64 bits"),
@@ -939,4 +948,34 @@ fn the_whole_library_is_right() {
     assert_eq!(wrong, Vec::<String>::new());
     let near = module::within_reach(&look.modules);
     assert!(builtins::LIBRARY.iter().all(|(name, _)| near.iter().any(|m| m.is_library && m.name == *name)));
+}
+
+#[test]
+fn wants_every_value_used() {
+    let cases = [
+        ("lists.append([1], 2)", true), ("[1] |> lists.append(2)", true), ("1 == 2", true), ("\"a\"", true), ("strings.upper(\"a\")", true), ("Some(1)", true), ("[1, 2]", true),
+        ("lists.map([1], n -> n + 1)", true), ("if true do\n 1 + 1\n end", true), ("match 1 do\n 1 -> 2\n _ -> None\n end", true),
+        // These do something, or can.
+        ("_ = lists.append([1], 2)", false), ("lists.map([1], n -> io.print(n))", false), ("results.unwrap(json.parse(\"1\"))", false), ("other()", false), ("lists.append([1], other())", false),
+        ("true and other() == 1", true), ("match 1 do\n 1 -> io.print(1)\n _ -> None\n end", false), ("io.inspect(1)", false), ("tasks.async(() -> 1)", false), ("io.print(1)", false),
+    ];
+    for (i, (code, is_lost)) in cases.iter().enumerate() {
+        let (errors, _) = looked_at(&format!("lost-{i}"), &format!("fn other() Int do\n io.print(0)\n 1\nend\nfn main() do\n {code}\n io.print(other())\nend\n"), false);
+        let good = if *is_lost { errors.len() == 1 && errors[0].error.message.starts_with("nobody uses this value") } else { errors.is_empty() };
+        assert!(good, "{code}: {errors:?}");
+    }
+}
+
+#[test]
+fn warns_about_what_is_lost() {
+    let cases = [
+        ("x: Float = 1 / 2\n io.print(x)", "Write `1.0 / ...` to keep it"), ("n = 1\n x: Float = n / 2\n io.print(x)", "Write `math.to_float(...) / ...` to keep it"),
+        ("x: Decimal = 1 / 2\n io.print(x)", "Write `Decimal(...) / ...` to keep it"), ("io.print(0.5 + 1 / 2)", "becomes a Float"), ("x: List[Float] = [1 / 2]\n io.print(x)", "becomes a Float"),
+        ("io.print(\"%d of %5.2f\", 1)", "`%` stands for nothing"), ("x: Float = 1.0 / 2\n io.print(x, 7 / 2)", ""), ("io.print(\"100% sure\", 1)", ""), ("io.print(\"%d\")", ""), ("io.print(\"5 %\", 1)", ""),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let (errors, warnings) = looked_at(&format!("warns-{i}"), &format!("fn main() do\n {code}\nend\n"), false);
+        let good = if want.is_empty() { warnings.is_empty() } else { warnings.len() == 1 && warnings[0].error.message.contains(want) };
+        assert!(errors.is_empty() && good, "{code}: {errors:?} {warnings:?}");
+    }
 }

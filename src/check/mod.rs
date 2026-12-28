@@ -49,6 +49,7 @@ pub struct Project {
     pub also: Vec<String>, // files to look at that nobody has to import
     pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
     pub is_part: bool, // main need not have a function `main`
+    pub shows: bool, // an example, where a value can stand alone to say what it is
     pub calls_c: Option<Vec<String>>, // the packages that may, if anybody asks
     pub assets: Option<Assets>, // all there are, instead of those on the disk
     pub folders: OnceCell<BTreeMap<String, PathBuf>>, // see `places`

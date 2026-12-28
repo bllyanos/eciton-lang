@@ -2669,3 +2669,35 @@ end
     assert_eq!(ran.out, "3001 0\n1001 true false true\n", "{}", ran.err);
     assert_eq!(ran.err.matches("a listener is too slow, and loses the oldest values topic=numbers").count(), 1, "{}", ran.err);
 }
+
+/// Nobody can know that it does not end just before.
+#[test]
+fn whoever_monitors_too_late_hears_it_too() {
+    let ran = run_code("too-late", r#"
+import io
+import time
+
+actor Room do
+  on Get Int, do: 1
+end
+
+registry rooms: Room
+
+fn work() do
+end
+
+fn main() do
+  worker = spawn work()
+  time.sleep(20)
+  monitor worker
+  receive do
+    Down(who, reason) -> io.print(who == worker, reason)
+  end
+  monitor rooms("none")
+  receive do
+    Down(who, reason) -> io.print(who == rooms("none"), reason)
+  end
+end
+"#);
+    assert_eq!((ran.out.as_str(), ran.code), ("true it has ended already\ntrue nobody is registered as rooms(\"none\")\n", 0), "{}", ran.err);
+}

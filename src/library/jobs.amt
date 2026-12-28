@@ -28,6 +28,7 @@
 # With the pool of the package `pg` instead of `db`, the same jobs are stored in Postgres, and
 # workers on several machines share them.
 
+import cron
 import json
 import lists
 import log
@@ -77,6 +78,13 @@ struct Taken do
   tries: Int
   planned: Int
   every: Option[Int]
+  schedule: Option[String]
+end
+
+# When a job of `schedule` runs, as it is stored.
+struct Timetable do
+  schedule: Schedule
+  zone: Zone
 end
 
 MOST_TRIES = 10
@@ -90,7 +98,7 @@ HOLD = 30_000
 IN_SQLITE = """
   create table if not exists _jobs (
     id integer primary key, queue text not null, job text not null, planned integer not null, starts integer not null,
-    tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, unique (queue, name)
+    tries integer not null default 0, error text, has_failed integer not null default 0, name text, every integer, schedule text, unique (queue, name)
   );
   create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
   """
@@ -100,8 +108,9 @@ IN_POSTGRES = """
   select pg_advisory_xact_lock(7_381_274);
   create table if not exists _jobs (
     id bigint generated always as identity primary key, queue text not null, job text not null, planned bigint not null, starts bigint not null,
-    tries bigint not null default 0, error text, has_failed bigint not null default 0, name text, every bigint, unique (queue, name)
+    tries bigint not null default 0, error text, has_failed bigint not null default 0, name text, every bigint, schedule text, unique (queue, name)
   );
+  alter table _jobs add column if not exists schedule text;
   create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
   """
 
@@ -109,7 +118,23 @@ IN_POSTGRES = """
 pub fn queue[A](db: Address[Statements], name: String) Result[Queue[A], String] do
   is_postgres = is_in_postgres(db)?
   call Run(if is_postgres do IN_POSTGRES else IN_SQLITE end) on db?
+  if not is_postgres do
+    add_schedule(db)?
+  end
   Ok(Queue(db:, name:, is_postgres:))
+end
+
+# A table of Amerta 0.4 has no such column, and SQLite cannot add one only if it is missing.
+fn add_schedule(db: Address[Statements]) Result[Void, String] do
+  found: Option[Int] = call First("select count(*) from pragma_table_info('_jobs') where name = 'schedule'") on db?
+  if found == Some(0) do
+    match call Run("alter table _jobs add column schedule text") on db do
+      Ok(_) -> None
+      # Another program was quicker.
+      Err(why) -> if not strings.contains(why, "duplicate column") do return Err(why) end
+    end
+  end
+  Ok()
 end
 
 # Only one of the two databases knows this function. The other one returns an error, without any effect.
@@ -162,12 +187,37 @@ pub fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void,
     on conflict (queue, name) do update set
       planned = case when _jobs.every = excluded.every then _jobs.planned else excluded.planned end,
       starts = case when _jobs.every = excluded.every then _jobs.starts else excluded.starts end,
-      every = excluded.every, job = excluded.job
+      every = excluded.every, schedule = null, job = excluded.job
     """, given({"queue": Text(queue.name), "name": Text(name), "every": Whole(every), "job": Text(json.write(job))})) on queue.db?
   Ok()
 end
 
-## Removes a recurring job that `repeat` added.
+## Schedules a recurring job at the times of a cron expression, in the local time of a zone. `name` identifies it, as for
+## `repeat`. The times are stored in the database, so the next run is not forgotten when the program ends: one that was
+## missed in the meantime runs at the next start, and several are made up for by a single one.
+##
+## ```amerta
+## #| struct Report do
+## #|   kind: String
+## #| end
+## #| db = sqlite.open(":memory:")?
+## reports: Queue[Report] = jobs.queue(db, "reports")?
+## jobs.schedule(reports, "weekly", cron.parse("0 8 * * mon")?, time.zone("Asia/Jakarta")?, Report(kind: "sales"))?
+## ```
+pub fn schedule[A](queue: Queue[A], name: String, schedule: Schedule, zone: Zone, job: A) Result[Void, String] do
+  first = cron.next_after(schedule, time.now(), zone) |> options.ok_or("the schedule of `#{name}` is never due")?
+  # The same schedule keeps its next run, however often the program starts.
+  call Run("""
+    insert into _jobs (queue, name, schedule, job, planned, starts) values (:queue, :name, :schedule, :job, :first, :first)
+    on conflict (queue, name) do update set
+      planned = case when _jobs.schedule = excluded.schedule then _jobs.planned else excluded.planned end,
+      starts = case when _jobs.schedule = excluded.schedule then _jobs.starts else excluded.starts end,
+      every = null, schedule = excluded.schedule, job = excluded.job
+    """, {"queue": Text(queue.name), "name": Text(name), "schedule": Text(json.write(Timetable(schedule:, zone:))), "job": Text(json.write(job)), "first": Whole(first)}) on queue.db?
+  Ok()
+end
+
+## Removes a recurring job that `repeat` or `schedule` added.
 pub fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String] do
   call Run("delete from _jobs where queue = :queue and name = :name", {"queue": queue.name, "name": name}) on queue.db?
   Ok()
@@ -268,7 +318,7 @@ fn fill(worker: Address[Worker], work: Work, count: Int) Option[List[Taken]] do
   now = now(work.is_postgres)
   waiting = "select id from _jobs where queue = :queue and has_failed = 0 and starts <= #{now} order by starts, id limit :count"
   changed = "update _jobs set starts = #{now} + #{HOLD}, tries = tries + 1"
-  gives = "returning _jobs.id, job, tries, planned, every"
+  gives = "returning _jobs.id, job, tries, planned, every, schedule"
   # Workers that poll at the same time get different jobs, without blocking each other.
   sql = if work.is_postgres do
     "with waiting as materialized (#{waiting} for update skip locked) #{changed} from waiting where _jobs.id = waiting.id #{gives}"
@@ -306,12 +356,13 @@ fn outcome(run: fn(String) Result[Void, String], job: String) Result[Void, Strin
 end
 
 fn finish(work: Work, taken: Taken, found: Result[Void, String]) Result[Int, String] do
-  match (found, taken.every) do
+  is_recurring = taken.every != None or taken.schedule != None
+  match (found, is_recurring) do
     # A finished job is deleted, also if another worker has taken it by now.
-    (Ok(), None) -> call Run("delete from _jobs where id = :id and tries >= :tries", named(taken)) on work.db within time.infinity
-    (Ok(), Some(every)) -> plan(work, taken, every, None)
-    (Err(reason), Some(every)) when taken.tries >= MOST_TRIES -> plan(work, taken, every, Some(reason))
-    (Err(reason), None) when taken.tries >= MOST_TRIES -> do
+    (Ok(), false) -> call Run("delete from _jobs where id = :id and tries >= :tries", named(taken)) on work.db within time.infinity
+    (Ok(), true) -> plan(work, taken, None)
+    (Err(reason), true) when taken.tries >= MOST_TRIES -> plan(work, taken, Some(reason))
+    (Err(reason), false) when taken.tries >= MOST_TRIES -> do
       log.error("job failed", {"queue": work.name, "job": strings.from(taken.id), "reason": reason})
       change(work, taken, "has_failed = 1", 0, Some(reason))
     end
@@ -322,10 +373,22 @@ fn finish(work: Work, taken: Taken, found: Result[Void, String]) Result[Int, Str
   end
 end
 
-# The next run is computed from the first one, so a daily job always runs at the same time of day.
-fn plan(work: Work, taken: Taken, every: Int, error: Option[String]) Result[Int, String] do
-  at = "planned + ((#{now(work.is_postgres)} - planned) / :wait + 1) * :wait"
-  change(work, taken, "planned = #{at}, starts = #{at}, tries = 0", every, error)
+fn plan(work: Work, taken: Taken, error: Option[String]) Result[Int, String] do
+  match (taken.schedule, taken.every) do
+    (Some(text), _) -> do
+      times: Timetable = json.read(text)?
+      match cron.next_after(times.schedule, time.now(), times.zone) do
+        Some(next_run) -> change(work, taken, "planned = :wait, starts = :wait, tries = 0", next_run, error)
+        None -> change(work, taken, "has_failed = 1", 0, Some("its schedule is never due again"))
+      end
+    end
+    # The next run is computed from the first one, so a job for every day always runs at the same time of day.
+    (_, Some(every)) -> do
+      at = "planned + ((#{now(work.is_postgres)} - planned) / :wait + 1) * :wait"
+      change(work, taken, "planned = #{at}, starts = #{at}, tries = 0", every, error)
+    end
+    _ -> Ok(0)
+  end
 end
 
 # Only has an effect while this worker holds the lease.

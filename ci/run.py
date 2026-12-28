@@ -57,6 +57,10 @@ def main():
             print('\n'.join('      ' + l for l in said.splitlines()[-60:]), flush=True)
         return is_right
 
+    # If the memory runs out, this goes first, and not what somebody is working with.
+    if os.path.exists('/proc/self/oom_score_adj'):
+        with open('/proc/self/oom_score_adj', 'w') as f: f.write('1000')
+
     def together(*steps):
         with cf.ThreadPoolExecutor(len(steps)) as pool: return all([f.result() for f in [pool.submit(step, *s[0], **s[1]) for s in steps]])
 

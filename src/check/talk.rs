@@ -3,7 +3,6 @@
 //! if somebody writes others with the same names later.
 
 use super::*;
-use crate::syntax::Program as Tree;
 
 /// That module, which has no file.
 pub const NAME: Str = "repl";
@@ -96,9 +95,11 @@ impl Talk {
     /// With the library, which is all there is at first.
     pub fn new(project: &'static Project) -> (Talk, Program) {
         let library = module::library();
-        let m = Ref::new(module::new(NAME, NAME, "", Tree { body: vec![] }, false));
+        let m = Ref::new(module::new(NAME, NAME, "", module::nothing(), false));
         let mut c = Checker::new(project, library.iter().copied().chain([m]).collect());
-        c.run(None, false);
+        // Nobody knows yet what will be asked for.
+        let all = c.modules.clone();
+        c.run(None, false, all);
         let mut talk = Talk { c, loader: Loader::new(project, library), m, text: String::new(), lines: 0 };
         let program = talk.program();
         (talk, program)
@@ -171,7 +172,8 @@ impl Talk {
         self.c.work = new.iter().map(|m| (*m, &m.get().program.body[..])).collect();
         nodes.iter().for_each(|n| self.forget(n));
         self.c.work.push((self.m, nodes.leak()));
-        self.c.run(None, false);
+        let all = self.c.modules.clone();
+        self.c.run(None, false, all);
         Ok(())
     }
 

@@ -201,8 +201,8 @@ pub fn is_library(name: &str) -> bool {
 
 impl Checker<'_> {
     pub fn read_builtins(&mut self) -> HashMap<Str, Builtin> {
-        let program: &'static syntax::Program = Box::leak(Box::new(syntax::parse(SIGNATURES).expect("the signatures")));
-        program.body.iter().map(|n| {
+        thread_local!(static READ: &'static syntax::Program = Box::leak(Box::new(syntax::parse(SIGNATURES).expect("the signatures"))));
+        READ.with(|p| *p).body.iter().map(|n| {
             let Syntax::Extern(f) = &n.kind else { unreachable!() };
             let f = self.signature(f);
             (f.name, Builtin { types: f.type_params, params: f.params.iter().map(|p| (p.name, p.ty)).collect(), ret: f.ret })

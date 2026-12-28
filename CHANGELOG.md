@@ -35,6 +35,7 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- The compiler only looks into the modules of the library that a program can come to. `amerta check` of a small program takes a third less time, and `amerta docs --check` needs 3 GB of memory for the documentation of Amerta instead of 13.
 - `http.encode` and `http.decode` are `urls.encode` and `urls.decode`.
 - `lists.sort` and `lists.sort_by` on long lists take a third to a half of the time, and let other actors run meanwhile. NaN comes last.
 - A redirect to another host only takes along headers that describe the request, like `accept`, and none that could be a secret, like `x-api-key`.

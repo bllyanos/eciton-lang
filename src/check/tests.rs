@@ -895,3 +895,15 @@ fn examples_of_a_description_can_be_read() {
     let found = look(9, "openapi.gives_json(200, \"a\", A(f: n -> n))");
     assert!(found.len() == 1 && found[0].error.message == "fn(Int) Int, which is in A, cannot be read from data", "{found:?}");
 }
+
+/// Programs only look into the modules that they can come to, so somebody has to look into all of them.
+#[test]
+fn the_whole_library_is_right() {
+    let imports: String = builtins::LIBRARY.iter().map(|(name, _)| format!("import {name}  # --ignore\n")).collect();
+    let open = HashMap::from([("main.amt".to_string(), format!("{imports}\nfn main() do\nend\n"))]);
+    let look = look(&Project { root: "/dev/null/amerta".into(), main: Some("main.amt".into()), open, ..Project::default() });
+    let wrong: Vec<_> = look.errors.iter().filter(|p| p.file != "main.amt").map(|p| format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)).collect();
+    assert_eq!(wrong, Vec::<String>::new());
+    let near = module::within_reach(&look.modules);
+    assert!(builtins::LIBRARY.iter().all(|(name, _)| near.iter().any(|m| m.is_library && m.name == *name)));
+}

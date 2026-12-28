@@ -864,8 +864,10 @@ fn judge_of(across: &str, name: &str) -> Option<Arc<Link>> {
 
 /// Whether a node may take a name now. If so, nobody else gets it for a moment.
 fn judge(place: &Place, whose: u128) -> i64 {
-    if open(&NAMES).contains_key(place) { return TAKEN }
+    // First who wants names and then who has them: a name goes from here to there, and in the other order it could slip
+    // through between the two looks, so that two nodes get it.
     let mut all = open(&RESERVED);
+    if open(&NAMES).contains_key(place) { return TAKEN }
     let now = Instant::now();
     if all.len() > 1000 { all.retain(|_, (_, until)| *until > now) }
     if all.get(place).is_some_and(|(by, until)| *by != whose && *until > now) { return LATER }

@@ -7,9 +7,9 @@ use collector::Collector;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const SECRET: &str = "what only these nodes know";
@@ -25,10 +25,14 @@ struct Node {
 /// One that is below those which the system hands out to others meanwhile. From 20,000 on they are for `tests/leaks`,
 /// and from 26,000 on for `tests/hostile`, which run at the same time.
 fn free_port() -> u16 {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // Whoever holds the first port of a hundred has the others too, so tests that run next to these never take them.
+    static BLOCK: OnceLock<TcpListener> = OnceLock::new();
+    static NEXT: AtomicU16 = AtomicU16::new(1);
+    let first = BLOCK.get_or_init(|| (0..100).find_map(|i| TcpListener::bind(("127.0.0.1", 10_000 + i * 100)).ok()).expect("a hundred free ports")).local_addr().unwrap().port();
     loop {
-        let port = 10_000 + ((std::process::id() * 97 + NEXT.fetch_add(1, Ordering::Relaxed)) % 10_000) as u16;
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() { return port }
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        assert!(next < 100, "these tests need more than a hundred ports");
+        if TcpListener::bind(("127.0.0.1", first + next)).is_ok() { return first + next }
     }
 }
 
@@ -210,6 +214,8 @@ fn hears_when_a_node_is_gone() {
     b.hears("down a");
     assert_eq!(b.asks("at lobby"), "= nowhere");
     assert_eq!(b.asks("open lobby"), "= b");
+    // Each node hears it for itself, so this one may believe for a moment that the old lobby is there.
+    c.waits_for("at lobby", "= b");
     assert_eq!(c.asks("open lobby"), "= b");
     // This one says goodbye, and ends as programs do that somebody asks to.
     c.signal("-TERM");
@@ -239,6 +245,9 @@ fn comes_together_again() {
     let mut a = Node::start("a", pa, &[to_b.port]);
     let mut b = Node::start("b", pb, &[to_a.port]);
     for n in [&mut a, &mut b] { assert_eq!(n.asks("wait 2"), "= Ok()") }
+    // Whoever watches the nodes never saw one that is gone before they look.
+    a.hears("up b");
+    b.hears("up a");
     assert_eq!(a.asks("open both"), "= a");
     to_a.cut();
     to_b.cut();

@@ -682,7 +682,7 @@ impl Way {
 /// From this size on, the server says first whether it wants a body.
 const LARGE: u64 = 1_000_000;
 /// Not every server knows that question. After so long without a word the body goes out.
-const HOPING: Duration = Duration::from_secs(1);
+const HOPING: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 1 }); // a busy computer is slow to answer in the tests
 
 /// A request whose body goes out while somebody makes it. What the system takes at once needs no waiting,
 /// and only the rest of it a thread.

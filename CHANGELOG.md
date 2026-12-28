@@ -63,6 +63,7 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- Two nodes of a cluster could get the same name of a registry `across nodes` at the same moment, if one of them heard late about the other. It was rare and needed a busy computer. The older actor stayed, and the other one ended.
 - `panic`, `return` and `break` can stand where a value is taken apart, looped over or matched. The compiler crashed, or spoke of a type Never.
 - Whether all branches are there took twice as long with every further parameter, up to a minute for 24 of them.
 - `[a]when a > 1` no longer keeps the formatter from reading a file.

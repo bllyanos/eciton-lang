@@ -13,8 +13,8 @@ Before any code, on paper. Three things are enough:
 | `POST /seats/A1/hold` | I want this one | a number, or: it is taken |
 | `POST /seats/A1/pay` | Here is my money, and the number | a ticket, or: too late |
 
-Every line will be one line of code. In swarm a route is a function, and each path is a
-[pattern](../guide/web.md) for its parameters:
+Every line will be one line of code. In swarm the router is a function from a request to a response, and each route is a clause
+of it, with a [pattern](../guide/web.md) for the method and the path:
 
 ```swarm "Three routes, as on paper"
 #| fn main(), do: io.print(route(http.Request(method: "GET", path: ["seats"], query: {}, headers: {}, peer: "")).status)
@@ -29,7 +29,7 @@ end
 fn route(_), do: http.status(404)
 ```
 
-The first line that fits is taken. `seat` stands in the pattern, so what was in the path is in the variable.
+The first clause that matches is taken. `seat` is a variable in the pattern, so it is bound to that segment of the path.
 
 ## The whole shop
 
@@ -159,19 +159,19 @@ $ curl localhost:8080/seats
 
 ## Who does what
 
-Nobody wrote anything about threads, and still 500 people can be served at once. The `HttpServer` gives every request an actor
-of its own. Those 500 run side by side, and only meet in the row in front of the hall, for the few microseconds that it takes to
-look into a map.
+Nobody wrote anything about threads, and still 500 people can be served concurrently. The `HttpServer` gives every request an
+actor of its own. Those 500 run in parallel on all cores, and are only serialized in the mailbox of the hall, for the few
+microseconds that a lookup in a map takes.
 
-This is why the [slow bank](slow-bank.md) must not be in there, and why it is no problem at all in `route`: that runs in the actor
-of the request, and holds up nobody but Ada.
+This is why the call to the [slow bank](slow-bank.md) must not be in the hall, and why it is no problem at all in `route`: that
+runs in the actor of the request, and blocks nobody but Ada.
 
 And if a request crashes, it is a 500 for one person. The hall does not even notice.
 
 ## Testing without a network
 
-`route` is a plain function from a request to a response. So a test needs no port and no browser. It asks, and looks at what
-comes back:
+`route` is a plain function from a request to a response. So a unit test needs no port and no browser. It calls the function
+with a request, and checks the response:
 
 ```swarm
 #| fn route(request: Request) Response
@@ -188,7 +188,7 @@ test "the map is for everybody, and other pages are not there" do
 end
 ```
 
-And the most important test of this shop is the first part, once more. Fifty people, one seat:
+And the most important test of this shop is the race condition of the first part, once more. Fifty people, one seat:
 
 ```swarm
 #| server Hall do
@@ -209,9 +209,9 @@ end
 ## What to take along
 
 - **Write down the requests first.** The routes are that table, once more.
-- **The web is only the door.** `route` translates, and the hall decides. So the hall can be tested without HTTP, and HTTP
+- **The web is only the door.** `route` translates HTTP into messages, and the hall has the logic. So the hall can be tested without HTTP, and HTTP
   without a hall.
-- **Say no in the right words**: 404 for "there is no such thing", 409 for "somebody was faster", 422 for "I do not understand".
+- **Use the right status code for a no**: 404 for "there is no such thing", 409 for "somebody was faster", 422 for "I do not understand".
 
 ## Try it yourself
 

@@ -1,4 +1,4 @@
-# Work for later that does not get lost: jobs stand in a database until they are done, also if the
+# A persistent job queue for background work: jobs are stored in a database until they are done, also if the
 # program ends in between.
 #
 # ```swarm
@@ -11,7 +11,7 @@
 # jobs.add(emails, Email(to: "ada@example.com", text: "Welcome"))?
 # ```
 #
-# A `Worker` does them, and stands in a supervisor:
+# A `Worker` runs them, as a child of a supervisor:
 #
 # ```swarm
 # supervisor App(work: Work) do
@@ -20,12 +20,12 @@
 # end
 # ```
 #
-# A job that gives an `Err` or crashes is tried again: after a second, two, four and so on, at
-# most an hour. After 10 times it is left alone, and `jobs.failed` shows it. If the whole
-# program ends in the middle of a job, it is done again half a minute later. So a job can
-# happen twice, and has to be made for that.
+# A job that returns an `Err` or crashes is retried with exponential backoff: after a second, two, four and so on, at
+# most an hour. After 10 attempts it counts as failed, and `jobs.failed` returns it. If the whole
+# program ends in the middle of a job, the job runs again half a minute later. So a job can
+# run twice (at-least-once delivery), and has to be idempotent.
 #
-# With the pool of the package `pg` in the place of `db`, the same jobs stand in a Postgres, and
+# With the pool of the package `pg` instead of `db`, the same jobs are stored in Postgres, and
 # workers on several machines share them.
 
 import json
@@ -39,7 +39,7 @@ import strings
 import tasks
 import time
 
-## What jobs can stand in: a database of `sqlite`, a pool of the package `pg`, and the transactions of
+## A database that can store jobs: one of `sqlite`, a pool of the package `pg`, and the transactions of
 ## both.
 pub protocol Statements do
   on Run(sql: String) Result[Int, String]
@@ -49,21 +49,21 @@ pub protocol Statements do
   on Query[A, B](sql: String, values: B) Result[List[A], String]
 end
 
-## Jobs of one kind, each an `A`.
+## A queue of jobs, each of type `A`.
 pub struct Queue[A] do
   db: Address[Statements]
   name: String
   is_postgres: Bool
 end
 
-## A job that was tried too often, and why it did not work the last time.
+## A job that failed after all attempts, with the last error.
 pub struct Failed[A] do
   id: Int
   job: A
   error: String
 end
 
-## Which jobs a `Worker` does, and how. `jobs.work` makes it.
+## The configuration of a `Worker`: which jobs it runs, and how. `jobs.work` creates it.
 pub struct Work do
   db: Address[Statements]
   name: String
@@ -80,11 +80,11 @@ struct Taken do
 end
 
 MOST_TRIES = 10
-# So often a worker looks for jobs, and says that it is still at the ones it has.
+# The interval in which a worker polls for jobs, and extends its lease on the ones it is running.
 LOOK = 250
-# The same after the database did not answer.
+# The interval after an error of the database.
 LOOK_LATER = 2_000
-# So long nobody else takes a job that a worker has.
+# The duration of a lease: for this long no other worker takes the job.
 HOLD = 30_000
 
 IN_SQLITE = """
@@ -95,7 +95,7 @@ IN_SQLITE = """
   create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
   """
 
-# Of two programs that start at once, one waits until the other has made the table.
+# An advisory lock: of two programs that start at once, one waits until the other has created the table.
 IN_POSTGRES = """
   select pg_advisory_xact_lock(7_381_274);
   create table if not exists _jobs (
@@ -105,14 +105,14 @@ IN_POSTGRES = """
   create index if not exists _jobs_next on _jobs (queue, starts) where has_failed = 0
   """
 
-## The queue with this name in a database, which is made if there is none.
+## Returns the queue with this name in a database. It is created if it does not exist.
 pub fn queue[A](db: Address[Statements], name: String) Result[Queue[A], String] do
   is_postgres = is_in_postgres(db)?
   call Run(if is_postgres do IN_POSTGRES else IN_SQLITE end) on db?
   Ok(Queue(db:, name:, is_postgres:))
 end
 
-# Only one of them knows this function. The other one says so, and nothing has happened.
+# Only one of the two databases knows this function. The other one returns an error, without any effect.
 fn is_in_postgres(db: Address[Statements]) Result[Bool, String] do
   version: Result[Option[String], String] = call First("select version()") on db
   match version do
@@ -121,27 +121,27 @@ fn is_in_postgres(db: Address[Statements]) Result[Bool, String] do
   end
 end
 
-# This moment in a statement. Where several machines share a database, its clock counts and not theirs.
+# The current time as an SQL expression. Where several machines share a database, its clock counts and not theirs.
 fn now(is_postgres: Bool) String do
   if is_postgres do "(extract(epoch from statement_timestamp()) * 1000)::bigint" else ":now" end
 end
 
-# The values of a statement, with the one for `now`.
+# The parameters of a statement, including the one for `now`.
 fn given(values: Map[String, Json]) Map[String, Json], do: maps.put(values, "now", Whole(time.now()))
 
-## The same queue as a part of a transaction: `jobs.within(emails, tx)`. A job that is added to
-## it only exists if everything else in the transaction does.
+## Returns the queue as part of a transaction: `jobs.within(emails, tx)`. A job that is added to
+## it only exists if the transaction is committed.
 pub fn within[A](queue: Queue[A], tx: Address[Statements]) Queue[A], do: queue with (db: tx)
 
-## Adds a job to do as soon as possible.
+## Adds a job to run as soon as possible.
 pub fn add[A](queue: Queue[A], job: A) Result[Void, String], do: add_in(queue, job, 0)
 
-## Adds a job to do after so many milliseconds.
+## Adds a job to run after a delay in milliseconds.
 pub fn add_in[A](queue: Queue[A], job: A, milliseconds: Int) Result[Void, String] do
   add_when(queue, job, "#{now(queue.is_postgres)} + :moment", milliseconds)
 end
 
-## Adds a job to do at a moment, as `time.now()` and `time.moment` give it.
+## Adds a job to run at a point in time, as returned by `time.now()` and `time.moment`.
 pub fn add_at[A](queue: Queue[A], job: A, moment: Int) Result[Void, String], do: add_when(queue, job, ":moment", moment)
 
 fn add_when[A](queue: Queue[A], job: A, starts: String, moment: Int) Result[Void, String] do
@@ -149,9 +149,9 @@ fn add_when[A](queue: Queue[A], job: A, starts: String, moment: Int) Result[Void
   Ok()
 end
 
-## Does a job again and again, with so many milliseconds between. It has a name, so it is there
-## only once however often the program starts, and on however many machines. What was missed in the
-## meantime is done once.
+## Schedules a recurring job, with an interval in milliseconds. `name` identifies it, so it exists
+## only once however often the program starts, and on however many machines. Runs that were missed in the
+## meantime are made up for by a single one.
 pub fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void, String] do
   if every < 1 do
     return Err("a job cannot repeat every #{every} ms")
@@ -167,19 +167,19 @@ pub fn repeat[A](queue: Queue[A], name: String, every: Int, job: A) Result[Void,
   Ok()
 end
 
-## Takes away a job that `repeat` added.
+## Removes a recurring job that `repeat` added.
 pub fn stop_repeating[A](queue: Queue[A], name: String) Result[Void, String] do
   call Run("delete from _jobs where queue = :queue and name = :name", {"queue": queue.name, "name": name}) on queue.db?
   Ok()
 end
 
-## How many jobs wait or are being done.
+## Returns the number of jobs that are waiting or running.
 pub fn length[A](queue: Queue[A]) Result[Int, String] do
   found: Option[Int] = call First("select count(*) from _jobs where queue = :queue and has_failed = 0", {"queue": queue.name}) on queue.db?
   Ok(options.unwrap_or(found, 0))
 end
 
-## The jobs that were tried too often, the latest first, and at most 1,000.
+## Returns the failed jobs, the latest first, and at most 1,000.
 pub fn failed[A](queue: Queue[A]) Result[List[Failed[A]], String] do
   found: List[(Int, String, String)] = call Query("select id, job, error from _jobs where queue = :queue and has_failed = 1 order by id desc limit 1000", {"queue": queue.name}) on queue.db?
   results.all(lists.map(found, row -> do
@@ -188,19 +188,19 @@ pub fn failed[A](queue: Queue[A]) Result[List[Failed[A]], String] do
   end))
 end
 
-## Tries a job again that failed, as if it were new.
+## Retries a failed job, with all its attempts again.
 pub fn retry[A](queue: Queue[A], id: Int) Result[Void, String] do
   call Run("update _jobs set has_failed = 0, tries = 0, starts = #{now(queue.is_postgres)} where queue = :queue and id = :id and has_failed = 1", given({"queue": Text(queue.name), "id": Whole(id)})) on queue.db?
   Ok()
 end
 
-## Forgets a job that failed.
+## Deletes a failed job.
 pub fn drop[A](queue: Queue[A], id: Int) Result[Void, String] do
   call Run("delete from _jobs where queue = :queue and id = :id and has_failed = 1", given({"queue": Text(queue.name), "id": Whole(id)})) on queue.db?
   Ok()
 end
 
-## What a `Worker` needs: the queue, and a function that does a job.
+## Creates the configuration of a `Worker`: the queue, and the function that runs a job.
 pub fn work[A](queue: Queue[A], run: fn(A) Result[Void, String]) Work do
   Work(db: queue.db, name: queue.name, is_postgres: queue.is_postgres, run: text -> do
     job: A = json.read(text) |> results.map_err(why -> "the job does not fit its type: #{why}")?
@@ -208,10 +208,10 @@ pub fn work[A](queue: Queue[A], run: fn(A) Result[Void, String]) Work do
   end)
 end
 
-## Does the jobs of a queue, at most so many at once and each in an actor of its own. Several
+## Runs the jobs of a queue, at most `at_once` concurrently and each in its own actor. Several
 ## workers, also in other programs, can share a queue, and each job goes to one of them. A worker
-## looks for jobs four times a second. When the program is asked to end, it begins
-## no more jobs and finishes those it is at.
+## polls for jobs four times a second. On a graceful shutdown it starts
+## no more jobs and finishes the running ones.
 pub server Worker(work: Work, at_once: Int) do
   state running: List[Taken] = []
   state is_closing: Bool = false
@@ -233,7 +233,7 @@ pub server Worker(work: Work, at_once: Int) do
     next with (running: left + options.unwrap_or(more, []))
   end
 
-  ## How many jobs it is at.
+  ## Returns the number of running jobs.
   on Running Int, do: lists.length(running)
 
   on Shutdown Bool, do: delegate finished(self) with (is_closing: true)
@@ -247,8 +247,8 @@ fn finished(worker: Address[Worker]) Bool do
   finished(worker)
 end
 
-# The jobs stay ours for as long as we work on them. One that somebody else took in the meantime has
-# another number of tries.
+# Extends the leases of the running jobs. If another worker took a job in the meantime, its number
+# of attempts differs.
 fn hold(work: Work, running: List[Taken]) do
   now = now(work.is_postgres)
   for taken in running do
@@ -260,7 +260,7 @@ end
 
 fn named(taken: Taken) Map[String, Json], do: {"id": Whole(taken.id), "tries": Whole(taken.tries)}
 
-# `None` if the database does not answer.
+# Returns `None` if the database returned an error.
 fn fill(worker: Address[Worker], work: Work, count: Int) Option[List[Taken]] do
   if count < 1 do
     return Some([])
@@ -269,7 +269,7 @@ fn fill(worker: Address[Worker], work: Work, count: Int) Option[List[Taken]] do
   waiting = "select id from _jobs where queue = :queue and has_failed = 0 and starts <= #{now} order by starts, id limit :count"
   changed = "update _jobs set starts = #{now} + #{HOLD}, tries = tries + 1"
   gives = "returning _jobs.id, job, tries, planned, every"
-  # Workers that look at the same time each get other jobs, and nobody waits.
+  # Workers that poll at the same time get different jobs, without blocking each other.
   sql = if work.is_postgres do
     "with waiting as materialized (#{waiting} for update skip locked) #{changed} from waiting where _jobs.id = waiting.id #{gives}"
   else
@@ -290,10 +290,10 @@ fn fill(worker: Address[Worker], work: Work, count: Int) Option[List[Taken]] do
   end
 end
 
-# In a task, so a crash is only an `Err`.
+# Runs in a task, so a crash becomes an `Err`.
 fn attempt(worker: Address[Worker], work: Work, taken: Taken) do
   link worker
-  # Only a job during which the program itself ended every time gets here so often.
+  # Only a job during which the program itself ended every time reaches this number of attempts.
   done = if taken.tries > MOST_TRIES do Err("the program always ended in the middle of it") else outcome(work.run, taken.job) end
   cast Done(taken, done) on worker
 end
@@ -307,7 +307,7 @@ end
 
 fn finish(work: Work, taken: Taken, found: Result[Void, String]) Result[Int, String] do
   match (found, taken.every) do
-    # Done is done, also if somebody else has it by now.
+    # A finished job is deleted, also if another worker has taken it by now.
     (Ok(), None) -> call Run("delete from _jobs where id = :id and tries >= :tries", named(taken)) on work.db within time.infinity
     (Ok(), Some(every)) -> plan(work, taken, every, None)
     (Err(reason), Some(every)) when taken.tries >= MOST_TRIES -> plan(work, taken, every, Some(reason))
@@ -322,16 +322,16 @@ fn finish(work: Work, taken: Taken, found: Result[Void, String]) Result[Int, Str
   end
 end
 
-# The next time after now, counted from the first, so the hour of a daily job stays the same.
+# The next run is computed from the first one, so a daily job always runs at the same time of day.
 fn plan(work: Work, taken: Taken, every: Int, error: Option[String]) Result[Int, String] do
   at = "planned + ((#{now(work.is_postgres)} - planned) / :wait + 1) * :wait"
   change(work, taken, "planned = #{at}, starts = #{at}, tries = 0", every, error)
 end
 
-# Only as long as the job is ours.
+# Only has an effect while this worker holds the lease.
 fn change(work: Work, taken: Taken, sets: String, wait: Int, error: Option[String]) Result[Int, String] do
   error = match error do
-    # Postgres has no place for this character in a text.
+    # Postgres does not support this character in strings.
     Some(why) -> Text(strings.replace(why, "\0", ""))
     None -> Null
   end

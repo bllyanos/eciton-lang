@@ -1,6 +1,6 @@
 # A guessing game
 
-Let us jump right in, and write a real program together! You will meet `match`, functions with several versions, modules and tests.
+Let us jump right in, and write a real program together! You will meet `match`, functions with several clauses, modules and tests.
 Here you only use them. The chapters after this one explain them properly.
 
 It is a classic for beginners. The program thinks of a number between 1 and 100. You guess. It says whether your guess was too small or too
@@ -42,9 +42,9 @@ You guessed: Some("50")
 
 It works, nearly. But what is that `Some` doing there?
 
-There may be no next line. Somebody can press Ctrl-D, or the input is a file that has ended. Other languages give you an empty text
-then, or `null`, and hope that you think of it. In swarm it is a part of the type. `io.read_line` gives an `Option[String]`, and that is either
-`Some("50")`, a text that is there, or `None`. Before we can use the text, we have to say what happens in both cases:
+There may be no next line. Somebody can press Ctrl-D, or the input is a file that has ended. Other languages give you an empty string
+then, or `null`, and hope that you think of it. In swarm it is a part of the type. `io.read_line` returns an `Option[String]`, and that is either
+`Some("50")`, a string that is there, or `None`. Before we can use the string, we have to handle both cases:
 
 ```swarm src/main.swr "Both cases: a line, or none"
 import io
@@ -58,8 +58,8 @@ fn main() do
 end
 ```
 
-`match` looks at a value, and takes the first line that fits. `Some(line)` fits if there is a text, and gives it the name `line`. What
-if we had forgotten the other case? Let us take it out:
+`match` compares a value with *patterns*, and takes the first branch that matches. `Some(line)` matches if there is a string, and binds it to
+the variable `line`. What if we had forgotten the other case? Let us take it out:
 
 ```sh
 $ swarm check
@@ -68,12 +68,12 @@ src/main.swr:8:3: match is not exhaustive: `None` not covered
    |   ^
 ```
 
-This is a message you will come to like. A program that forgets a case does not run.
+This is a message you will come to like. A `match` has to be *exhaustive*, which means that it covers every case. A program that forgets one does not compile.
 
 ## A secret number
 
-Now the program needs something to guess. The module `random` has a function that picks a number between two others, and both of them
-can come:
+Now the program needs something to guess. The module `random` has a function that picks an integer from a range, and both ends are
+included:
 
 ```swarm
 secret = random.int(1, 100)
@@ -95,10 +95,10 @@ fn main() do
 end
 ```
 
-The compiler is right. What somebody types is a text, and the secret is a number, and `"50"` is not `50`. In some languages this
+The compiler is right. What somebody types is a `String`, and the secret is an `Int`, and `"50"` is not `50`. In some languages this
 compares them anyway, and is always false. Then you search for an hour.
 
-So we have to make a number of the text. That can go wrong as well, as somebody may type `fifty`. And so `strings.parse_int` gives an
+So we have to parse the string into an integer. That can fail as well, as somebody may type `fifty`. And so `strings.parse_int` returns an
 `Option` too:
 
 ```swarm
@@ -108,8 +108,8 @@ strings.parse_int("fifty")     # => None
 
 ## Too small, too big
 
-For every guess there are four things that can come of it. It is too small, too big, right, or no number at all. In swarm we can write
-down exactly that, as a type:
+Every guess has one of four outcomes. It is too small, too big, right, or no number at all. In swarm we can write
+down exactly that, as a type with four *variants*:
 
 ```swarm
 type Answer =
@@ -119,8 +119,8 @@ type Answer =
   | NoNumber
 ```
 
-A value of the type `Answer` is one of these four, and nothing else. Now a function that takes a line and the secret, and says which
-one it is. We put it into a file of its own, `src/game.swr`:
+A value of the type `Answer` is one of these four variants, and nothing else. Now we need a function that takes a line and the secret, and
+returns the right one. We put it into a module of its own, `src/game.swr`:
 
 ```swarm src/game.swr "The rules of the game"
 import strings
@@ -149,13 +149,13 @@ pub fn say(NoNumber), do: "That is no number."
 
 There is a lot in these lines. One after the other:
 
-- `pub` makes something visible to other files. Without it, a name belongs to its file.
-- `|>` hands a value on to the next function. `line |> strings.trim |> strings.parse_int` reads as *take the line, cut off the spaces at its
-  ends, and make a number of it*.
-- `when` adds a condition to a line of a `match`.
-- `_` stands for *I do not care which*. If it is neither smaller nor larger, it has to be right.
-- `say` has four versions, one for each answer. The type stands once, above them. If there were a fifth answer, this would not
-  compile until it has a sentence too.
+- `pub` makes something public, so that other modules can use it. Without it, a definition is private to its file.
+- `|>` is the *pipe operator*. It passes a value on to the next function. `line |> strings.trim |> strings.parse_int` reads as *take the
+  line, trim the whitespace at its ends, and parse it as an integer*.
+- `when` adds a *guard* to a branch of a `match`: a condition that has to be true as well.
+- `_` is the *wildcard*. It matches anything. If the guess is neither smaller nor larger, it has to be right.
+- `say` has four *clauses*, one for each variant. The signature stands once, above them. If there were a fifth variant, this would not
+  compile until it has a clause too.
 
 Why did we not write the sentences right into `judge`? Because now `judge` only decides and `say` only talks. We will be glad about that in a
 moment.
@@ -163,8 +163,8 @@ moment.
 ## Once more, please
 
 One guess is a short game. The program should ask again until the number is found. In other languages you would now write a loop,
-with a variable that counts the guesses. In swarm nothing changes, so there is nothing to count up. Instead, a function calls
-itself with other values:
+with a variable that counts the guesses. In swarm variables are immutable, so there is nothing to count up. Instead we use *recursion*: a function calls
+itself with other arguments:
 
 ```shown src/main.swr "The whole game"
 import guessing.game
@@ -193,12 +193,12 @@ fn play(secret: Int, turn: Int) do
 end
 ```
 
-`play` is one turn. After a wrong guess it calls itself with `turn + 1`, so the next turn has a number that is one higher. When there was no
+`play` is one turn. After a wrong guess it calls itself with `turn + 1`, so the next turn has a number that is one higher. When the input was no
 number, it goes on with the same `turn`: a typing mistake should not count. And after the right guess it calls nothing, so the game is
 over.
 
-> Does that not fill up the stack? No. A call that is the very last thing in a function takes the place of the one before it. It can go on
-> for as long as you like. [Control flow](control-flow.md) has more on that.
+> Does that not overflow the stack? No. A call that is the very last thing in a function is a *tail call*, and it reuses the stack frame of
+> its caller. It can go on for as long as you like. [Control flow](control-flow.md#recursion) has more on that.
 
 Let us play:
 
@@ -218,8 +218,8 @@ It took you 3 guesses.
 
 ## A test that does not have to guess
 
-How do you test a program that thinks of another number every time? You do not. You test the part that decides, and that part gets the
-secret from us:
+How do you test a program that thinks of another number every time? You do not. You test the part that decides, and that part takes the
+secret as a parameter:
 
 ```shown tests/game_test.swr "The rules, tested"
 import assert
@@ -245,8 +245,9 @@ tests/game_test.swr
 2 passed, 0 failed
 ```
 
-That is why it was good to keep `judge` apart. It reads no line and prints none, so a test only has to call it. This is a habit worth
-having: **functions decide, and only the edge of the program talks to the world.** You will meet it again with servers.
+That is why it was good to keep `judge` separate. It is a *pure function*: it reads no line and prints none, and its result depends only on
+its arguments. So a test only has to call it. This is a habit worth having: **pure functions decide, and side effects stay at the boundary
+of the program.** You will meet it again with servers.
 
 The whole game is one of [the examples](../examples/guessing.md).
 
@@ -258,6 +259,6 @@ The whole game is one of [the examples](../examples/guessing.md).
 
 ## Summary
 
-Look at what you have used already: `match` and `Option`, a type of your own, functions with several versions, modules, a function
-that calls itself, and tests. You did not have to understand everything. The next chapters take one of these at a time, and begin with
+Look at what you have used already: `match` and `Option`, a type of your own, functions with several clauses, modules, recursion,
+and tests. You did not have to understand everything. The next chapters take one of these at a time, and begin with
 [what most languages have in common](common.md).

@@ -1,8 +1,8 @@
 # Web applications
 
-What most web applications need around their [routes](web.md): who is logged in, how often somebody may ask,
-and which pages may do it. A route is a function from a `Request` to a `Response`, and what goes around it is
-a function that takes one and gives another:
+Most web applications need the same things around their [routes](web.md): authentication, rate limiting, and
+protection against requests from other sites. This is the job of *middleware*. A route is a function from a
+`Request` to a `Response`, and middleware is a function that takes a route and returns another:
 
 ```swarm
 #| struct Site do
@@ -24,7 +24,7 @@ supervisor App(site: Site) do
 end
 ```
 
-The last one in the chain is asked first. There is nothing else to it, so your own ones look the same:
+The last one in the pipeline is the outermost, so it sees a request first. There is nothing else to it, so custom middleware looks the same:
 
 ```swarm
 fn with_time(route: fn(Request) Response) fn(Request) Response do
@@ -37,12 +37,12 @@ fn with_time(route: fn(Request) Response) fn(Request) Response do
 end
 ```
 
-And if only some addresses need it, the route calls it for those: `http.limit(api, limiter, http.visitor)(request)`.
+And if only some paths need it, the route calls it for those: `http.limit(api, limiter, http.visitor)(request)`.
 
-## Who is logged in
+## Sessions and authentication
 
-The browser keeps a token in a cookie, and a [database](storage.md) what belongs to it: here the number of the
-user, but any type will do.
+The browser keeps a session token in a cookie, and a [database](storage.md) has the data of the session: here the ID
+of the user, but any type will do.
 
 ```swarm
 #| struct User do
@@ -72,34 +72,34 @@ fn answer(request, all) do
 end
 ```
 
-- **Every log in is a new session**, and the one before is over. So nobody can hand somebody a session that
-  they know already.
-- **The database only has a hash of the token.** Whoever reads it cannot log in with that.
-- **The cookie** only goes over TLS or to the same computer, no script can read it, and other sites cannot send
+- **Every log-in starts a new session**, and the one before is over. This prevents *session fixation*, where an
+  attacker gives somebody a session that the attacker knows already.
+- **The database only has a hash of the token.** Somebody who reads the database cannot log in with that.
+- **The cookie** is only sent over TLS or to the same computer, no script can read it, and other sites cannot submit
   forms with it.
-- It lasts 30 days from the log in: `sessions.open(db, "sessions")? with (lifetime: 3_600_000)` is an hour. What
-  is over counts no more, also if the browser kept the cookie.
-- `sessions.update(all, request, change)` changes what belongs to a session, like a cart, and
-  `sessions.finish_all(all, id -> id == 7)` ends all of a user, for example after a new password.
-- The passwords themselves are for [`crypto.hash_password`](storage.md#passwords-and-secrets).
+- A session expires 30 days after the log-in: `sessions.open(db, "sessions")? with (lifetime: 3_600_000)` sets an
+  hour. An expired one is invalid, also if the browser kept the cookie.
+- `sessions.update(all, request, change)` changes the data of a session, like a cart, and
+  `sessions.finish_all(all, id -> id == 7)` ends all sessions of a user, for example after a new password.
+- Hashing the passwords is for [`crypto.hash_password`](storage.md#passwords-and-secrets).
 
-## Only our own pages
+## CSRF protection
 
-A browser sends the cookies of a user along, whatever page made it ask. So another site could have it send a
-form to ours, and that would act in the name of the user (this is called CSRF). `http.same_origin(route)`
-answers such a request with a 403:
+A browser sends the cookies of a user along, whatever page caused the request. So another site could make it submit
+a form to ours, and that would act in the name of the user. This attack is called *cross-site request forgery*
+(CSRF). `http.same_origin(route)` responds to such a request with a 403:
 
-- `GET` always goes through, because a link from another site has to work. **So a `GET` must not change
-  anything.** A WebSocket does not go through.
+- `GET` is always allowed, because a link from another site has to work. **So a `GET` must not have side
+  effects.** A WebSocket is not allowed.
 - Browsers say themselves where a request comes from, in the headers `sec-fetch-site` and `origin`. So there
-  is no secret token in every form, and nothing to forget. Programs that are no browsers have no cookies of
-  somebody else, and go through.
-- `http.same_origin(route, ["https://admin.example.com"])` lets that one in as well.
+  is no CSRF token in every form, and nothing to forget. Clients that are no browsers have no cookies of
+  somebody else, and are allowed.
+- `http.same_origin(route, ["https://admin.example.com"])` allows that origin as well.
 
-## Pages of other sites
+## CORS
 
-A browser does not let a page read answers of another site, unless that says so. `http.cors` does, for the
-origins that you name:
+A browser does not let a page read responses of another origin, unless that one allows it (*cross-origin resource
+sharing*). `http.cors` does, for the origins that you list:
 
 ```swarm
 #| fn route(_: Request) Response, do: http.status(404)
@@ -108,15 +108,15 @@ RULES = http.Cors(origins: ["https://app.example.com"], headers: ["authorization
 fn main(), do: http.serve(8080, route |> http.cors(RULES))
 ```
 
-- What a browser asks before, with `OPTIONS`, never reaches the route.
-- `*` is for every page there is, and not together with cookies.
-- Cookies of `sessions` do not come along from another site, only from one of the same domain, like
+- The *preflight request* that a browser sends before, with `OPTIONS`, never reaches the route.
+- `*` allows every origin, and does not work together with cookies.
+- Cookies of `sessions` are not sent from another site, only from one of the same domain, like
   `app.example.com` and `api.example.com`. Then `http.same_origin` needs the origin too.
 
-## Not too often
+## Rate limiting
 
-A `Limiter` counts for each key. `Limiter(10, 60_000)` lets ten through at once, and after that one every six
-seconds, so there is no moment when all of them start over:
+A `Limiter` counts requests per key. `Limiter(10, 60_000)` allows a burst of ten, and after that one every six
+seconds, so there is no fixed window after which all of them start over:
 
 ```swarm
 registry limiters: Limiter
@@ -129,23 +129,23 @@ fn log_in(request: Request, email: String) Response do
 end
 ```
 
-- **`http.limit(route, limiter, key)`** does that for a whole route. The answer is a 429 with `retry-after`.
-- **The key is up to you**: `http.visitor` is the address of whoever asks, without the port. With IPv6 it is
-  the first half, as every home has all addresses behind it. A user or an API key works as well.
-- **Behind a proxy**, everybody has the address of the proxy. `http.behind_proxy(route)` takes the one that the
-  proxy writes into `x-forwarded-for`, and has to stand around the limit, so after it in the chain. Leave it out
+- **`http.limit(route, limiter, key)`** does that for a whole route. The response is a 429 with `retry-after`.
+- **The key is up to you**: `http.visitor` is the IP address of the client, without the port. With IPv6 it is
+  the first half (the /64 prefix), as every home has all addresses behind it. A user or an API key works as well.
+- **Behind a proxy**, every client has the address of the proxy. `http.behind_proxy(route)` takes the one that the
+  proxy writes into `x-forwarded-for`, and has to stand around the limit, so after it in the pipeline. Leave it out
   if others can reach the program without the proxy, because they can write anything there.
-- It remembers 100,000 keys, in 20 MB, and forgets who was not there for a while. One limiter counts for one
-  program: two machines let through twice as much. After a restart it starts anew.
+- It remembers 100,000 keys, in 20 MB, and drops those that were not used for a while. One limiter counts for one
+  program: two machines allow twice as much. After a restart it starts anew.
 
 The example *reminders* has all of this.
 
-## A description for others
+## OpenAPI
 
-The module `openapi` describes what a program answers in a format that many tools know: they show it to people, or
-make a client in another language out of it. Each operation is a value with examples, and the types of these say the
-rest: the fields, the [rules](data.md) of `validations`, the names of `@json.Name`, and the `##` texts above
-them.
+The module `openapi` describes the HTTP API of a program in a format that many tools support: they show it as
+documentation, or generate a client in another language. Each operation is a value with examples, and the schema is
+derived from their types: the fields, the [validation rules](data.md), the names of `@json.Name`, and the doc
+comments above them.
 
 ```swarm
 #| import openapi
@@ -189,19 +189,19 @@ end
 #| fn main(), do: io.print(openapi.check(API, route))
 ```
 
-- **`openapi.check`** asks the route for each operation with its examples, one after the other. The first of the
-  answers has to come: its status, its kind, and in JSON exactly the fields of the type. What is different comes
-  as a text.
-- It cannot find what the route answers and nobody described, and it does not try the other answers.
-- **`login: Some(openapi.Bearer)`** says how others log in, and `is_open: true` which operations need none of it. In the
-  test, a function around the route adds what a log in would.
-- **To look at it**, give the address to any program for OpenAPI. This shows the one of a program that runs here:
+- **`openapi.check`** calls the route for each operation with its examples, one after the other. The response has to
+  match the first of the `answers`: its status, its content type, and in JSON exactly the fields of the type. Each
+  difference is returned as a string.
+- It cannot find responses that the route gives and nobody described, and it does not test the other `answers`.
+- **`login: Some(openapi.Bearer)`** is the authentication scheme, and `is_open: true` marks operations that need none. In
+  the test, a function around the route adds the credentials.
+- **To look at it**, give the URL to any OpenAPI viewer. This shows the one of a program that runs here:
 
 ```sh
 docker run --rm --network host -e PORT=8081 -e SWAGGER_JSON_URL=http://localhost:8080/openapi.json swaggerapi/swagger-ui
 ```
 
-The browser gets it from another port, so that route needs
-[`http.cors`](#pages-of-other-sites) with the origin `http://localhost:8081`.
+The browser loads it from another origin, as the port differs, so that route needs
+[`http.cors`](#cors) with the origin `http://localhost:8081`.
 
 The example *users_api* has one.

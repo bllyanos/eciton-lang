@@ -1,11 +1,11 @@
-# Types with open parts
+# Generics, aliases and newtypes
 
-You have used `List[Int]` and `Option[String]`. The part in brackets is open: a list can be one of anything. Your own types and functions can do that
-too.
+You have used `List[Int]` and `Option[String]`. These are *generic types*: they have a *type parameter*, in brackets, so a list can have elements of any type.
+Your own types and functions can be generic too.
 
-## A struct for anything
+## Generic structs
 
-A web page often shows ten things at once, and a link to the next ten. It does not matter much what these things are:
+A web page often shows ten things at once, and a link to the next ten. The type of these things does not matter much:
 
 ```swarm
 struct Page[A] do
@@ -20,11 +20,12 @@ fn main() do
 end
 ```
 
-`A` stands for a type that is not known yet. When you make a `Page` with texts, it is a `Page[String]`, and nobody can put a number into it.
+`A` is the type parameter. It stands for a type that is not known yet. When you make a `Page` with strings, it is inferred to be a `Page[String]`, and nobody can
+put a number into it.
 
-## A function that needs something
+## Trait bounds
 
-Which of two values is larger? A function for that should work for numbers, and for texts too:
+Which of two values is larger? A generic function for that should work for numbers, and for strings too:
 
 ```swarm
 fn larger[T](a: T, b: T) T do
@@ -32,8 +33,8 @@ fn larger[T](a: T, b: T) T do
 end
 ```
 
-`T` could be anything, says the compiler, so `>` may not work on it. It could be a function, and who can say which of two functions is larger? So we have to ask for a type that
-*has* an order:
+`T` could be anything, says the compiler, so `>` may not work on it. It could be a function, and who can say which of two functions is larger? So we have to *constrain* the type parameter to types that
+have an order:
 
 ```swarm
 fn larger[T: Ord](a: T, b: T) T do
@@ -45,13 +46,13 @@ fn main() do
 end
 ```
 
-`[T: Ord]` is a promise in both directions. Whoever calls it has to bring a type with an order, and the function may use `>` in return. `Num` is
-what one can calculate with, and `T: Num + Ord` asks for both. You can make such promises yourself: they are called
-[traits](protocols-and-traits.md#traits), and have their own chapter.
+`[T: Ord]` is a *trait bound*, and it is a contract in both directions. The caller has to pass a type with an order, and the function may use `>` in return.
+`Num` is the trait of types with arithmetic, and `T: Num + Ord` requires both. You can define [traits](protocols-and-traits.md#traits) yourself, and they have
+their own chapter.
 
-All of this is worked out when the program is compiled. There is no price to pay while it runs.
+All of this is resolved at compile time. Generics have no runtime cost.
 
-## Another name, or a type of its own
+## Alias or newtype
 
 Here is a mistake that types should catch, and do not:
 
@@ -63,8 +64,8 @@ fn main() do
 end
 ```
 
-It should have been ticket 1042, and 25 back. Both are an `Int`, so the compiler is happy, and somebody gets a lot of money. A `newtype` makes the two
-different:
+It should have been ticket 1042, and 25 back. Both are an `Int`, so the compiler is happy, and somebody gets a lot of money. A `newtype` wraps an existing type in a new, distinct
+one:
 
 ```swarm
 newtype TicketId = Int
@@ -76,12 +77,12 @@ fn main() do
 end
 ```
 
-Now nobody can mix them up. A `TicketId` is a number while the program runs, so this costs nothing.
+Now nobody can mix them up. At runtime a `TicketId` is just the number, so the wrapper costs nothing.
 
-### Getting the number back
+### Unwrapping a newtype
 
-A `newtype` can do nothing that the type inside of it can. That makes sense for a ticket: what would ticket 7 plus ticket 8 be? But take the level of a player in a game. That is something to
-calculate with:
+A `newtype` does not inherit the operations of the type that it wraps. That makes sense for a ticket: what would ticket 7 plus ticket 8 be? But take the level of a player in a game. There you do need
+arithmetic:
 
 ```swarm
 newtype Level = Int
@@ -91,7 +92,7 @@ fn main() do
 end
 ```
 
-There are two ways to the number inside, `.value` and a pattern. The name of the type puts it back in:
+There are two ways to unwrap the number, `.value` and a pattern. The name of the type is the constructor, which wraps it again:
 
 ```swarm levels.swr "Out of a newtype, and into it again"
 newtype Level = Int
@@ -110,16 +111,16 @@ end
 
 Keep such steps in a few functions like `up`, next to the type. Then the rest of the program says `up(level)`, and nobody adds a price to a level by mistake.
 
-If you only want a shorter word for a long type, that is an `alias`: `alias Stock = Map[String, Int]`. It is the same type with another name, and protects
-from nothing.
+If you only want a shorter name for a long type, that is an `alias`: `alias Stock = Map[String, Int]`. It is the same type with another name, and gives you
+no extra type safety.
 
 ## Summary
 
 - A struct is for what belongs together, and its fields are always named.
-- A `type` is for one of several shapes, and the compiler finds every place that forgot one.
-- What may be missing is an `Option`. There is no `null`.
-- Design types so that nonsense cannot be written down. Then nobody has to check for it.
-- An open part, like `[A]`, makes something work for many types, and `[T: Ord]` says what these have to be able to do.
+- A `type` is a sum type: a value is one of several variants, and exhaustiveness checking finds every `match` that forgot one.
+- A value that may be absent is an `Option`. There is no `null`.
+- Design types so that illegal states are unrepresentable. Then nobody has to check for them.
+- A type parameter, like `[A]`, makes a type or a function generic, and a trait bound, like `[T: Ord]`, says what its types have to support.
 
 To practice: how would you write down a playing card? Then a poker hand, and a function that says whether all cards are of the same suit.
 

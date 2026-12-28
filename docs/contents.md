@@ -11,28 +11,28 @@
 
 ### [A guessing game](guide/guessing-game.md)
 
-### [Common ideas](guide/common.md)
+### [Common programming concepts](guide/common.md)
 
-- [Names and values](guide/values.md)
-- [What types are](guide/types.md)
-- [Lists, maps and tuples](guide/collections.md)
+- [Variables and values](guide/values.md)
+- [The type system](guide/types.md)
+- [Collections](guide/collections.md)
 - [Functions](guide/functions.md)
 - [Control flow](guide/control-flow.md)
 
-### [Data of your own](guide/data-types.md)
+### [Structs and custom types](guide/data-types.md)
 
-- [One of several shapes](guide/variants.md)
-- [Types with open parts](guide/generics.md)
+- [Sum types and pattern matching](guide/variants.md)
+- [Generics, aliases and newtypes](guide/generics.md)
 
-### [What can fail](guide/errors.md)
+### [Error handling](guide/errors.md)
 
-### [Servers and messages](guide/servers.md)
+### [Servers and message passing](guide/servers.md)
 
-- [A server and time](guide/server-time.md)
-- [Replies that come later](guide/later-replies.md)
-- [Names for servers](guide/registries.md)
+- [Timers and timeouts](guide/server-time.md)
+- [Deferred replies](guide/later-replies.md)
+- [Registries](guide/registries.md)
 
-### [When something crashes](guide/supervision.md)
+### [Supervision and fault tolerance](guide/supervision.md)
 
 ### [Tasks, tables and topics](guide/tasks.md)
 
@@ -47,22 +47,22 @@
 - [Opening the doors](learn/opening.md)
 - [Everybody watches](learn/watching.md)
 
-### [Projects that grow](guide/projects.md)
+### [Modules and testing](guide/projects.md)
 
 - [Packages](guide/packages.md)
-- [While you work](guide/tools.md)
+- [Development tools](guide/tools.md)
 
 ### [Files and the command line](guide/command-line.md)
 
-### [JSON, YAML and rules](guide/data.md)
+### [JSON, YAML and validation](guide/data.md)
 
-- [Databases and jobs](guide/storage.md)
+- [Databases and background jobs](guide/storage.md)
 
 ### [Web servers](guide/web.md)
 
 - [Web applications](guide/web-apps.md)
-- [Mail](guide/mail.md)
-- [Other servers and TCP](guide/network.md)
+- [Email](guide/mail.md)
+- [HTTP clients and TCP](guide/network.md)
 
 ### [Thinking in actors](learn/thinking.md)
 
@@ -70,62 +70,62 @@
 - [Designing a chat](learn/designing-a-chat.md)
 - [A dashboard that never waits](learn/dashboard.md)
 
-### [Running it for real](guide/production.md)
+### [Running in production](guide/production.md)
 
-- [Several machines](guide/cluster.md)
-- [When something goes wrong](guide/trouble.md)
+- [Clustering](guide/cluster.md)
+- [Backups and troubleshooting](guide/trouble.md)
 
-### [Calling C](guide/c.md)
+### [Calling C (FFI)](guide/c.md)
 
 ## Types
 
-- [The built-in types](types/index.md)
+- [Built-in types](types/index.md)
 
-### Single values
+### Primitives
 
 - [Numbers](types/numbers.md)
 - [Bool](types/bool.md)
 - [String](types/strings.md)
 - [Bytes](types/bytes.md)
 
-### Many values
+### Collections
 
 - [List](types/lists.md)
 - [Map](types/maps.md)
 - [Tuples](types/tuples.md)
 
-### Maybe, and how
+### Option, functions and addresses
 
 - [Option and Result](types/options-and-results.md)
-- [Functions](types/function-values.md)
+- [Functions and closures](types/function-values.md)
 - [Address](types/addresses.md)
 
 ## Reference
 
-### The text
+### Lexical structure
 
-- [Files and names](reference/lexical.md)
+- [Files and identifiers](reference/lexical.md)
 - [Keywords](reference/keywords.md)
 - [Comments and documentation](reference/comments.md)
 - [Grammar](reference/grammar.md)
 
-### Values and functions
+### Language
 
 - [Types](reference/types.md)
 - [Expressions](reference/expressions.md)
 - [Control flow](reference/control-flow.md)
 - [Functions and generics](reference/functions.md)
 - [Patterns](reference/patterns.md)
-- [Bytes in parts](reference/packed.md)
+- [Binary patterns](reference/packed.md)
 
-### Whole programs
+### Program structure
 
 - [Actors](reference/actors.md)
 - [Modules and annotations](reference/modules.md)
-- [Functions of C](reference/c.md)
+- [Foreign functions (C)](reference/c.md)
 
-### Behind it
+### Runtime and design
 
-- [How it runs](reference/runtime.md)
-- [Rules that always hold](reference/rules.md)
+- [Runtime](reference/runtime.md)
+- [Guarantees](reference/rules.md)
 - [Design choices](reference/design.md)

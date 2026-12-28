@@ -1,8 +1,9 @@
-# Names and values
+# Variables and values
 
-## Names do not change
+## Immutability and shadowing
 
-A name gets its value with `=`. From then on it stands for that value, and nothing can change that:
+`=` binds a value to a variable. From then on the variable stands for that value, and nothing can change that. Variables and values are
+*immutable*:
 
 ```swarm
 price = 4
@@ -10,9 +11,9 @@ price = price * 2
 io.print(price)      # => 8
 ```
 
-Wait, did we not just change `price`? It looks like it, but no. The second line makes a *new* name that happens to be called the same. The
+Wait, did we not just change `price`? It looks like it, but no. The second line makes a *new* variable with the same name, which *shadows* the first one. The
 old value is still a 4, we just cannot reach it by that name any more. The difference sounds like splitting hairs. You see it as soon as
-a function has kept the old one:
+a closure, a function that captures variables from around it, has kept the old one:
 
 ```swarm
 price = 4
@@ -22,17 +23,17 @@ io.print(show())     # => it costs 4
 io.print(price)      # => 100
 ```
 
-In a language where names are boxes that can be filled again, `show` could say 100, and it would depend on what happened in between.
+In a language with mutable variables, `show` could say 100, and it would depend on what happened in between.
 Here you can read a function, and know that its values stay what they were when it got them.
 
-That is not a small thing. Many programs do several things at once, and most of the worst mistakes in them come from two parts that change
-the same value. In swarm there is no such value. So then, how does anything ever change? That is the business of
+That is not a small thing. In concurrent programs, which do several things at once, most of the worst bugs are *data races*: two parts
+change the same value at the same time. In swarm there is no shared mutable value. So then, how does anything ever change? That is the business of
 [servers](servers.md), and it is worth a chapter of its own.
 
-## Everything has a type
+## Type inference
 
-Every value has a type, and the compiler knows it before the program runs. Mostly it finds it out by itself. You can write it too, where
-that helps whoever reads it:
+Every value has a type, and it is known at compile time. Mostly the compiler *infers* it from the value. You can annotate it too, where
+that helps the reader:
 
 ```swarm
 price: Int = 4
@@ -40,7 +41,7 @@ name = "Ada"             # a String, of course
 io.print(name, price)
 ```
 
-Types do not turn into each other behind your back. Think of an age that was read from a form, and so is a text:
+There are no implicit conversions between types that could surprise you. Think of an age that was read from a form, and so is a string:
 
 ```swarm
 age = "36"
@@ -58,11 +59,11 @@ Should that be 37, or `"361"`? Different languages have different opinions. swar
 1_000_000                          # => 1000000
 ```
 
-An `Int` is a whole number with 64 bits. Two of them divide into a whole number, and `%` is what is left. An `Int` next to a `Float`
-becomes a `Float`, as nothing can go wrong there.
+An `Int` is a 64-bit integer. Dividing two of them is integer division: it truncates, and `%` is the remainder. An `Int` next to a `Float`,
+a floating-point number, is converted to a `Float`.
 
-What if a number gets too large? In many languages it silently starts over at the other end, and a bank balance is suddenly negative. In
-swarm that is a crash. A program that stops is bad, but one that goes on with a wrong number is worse.
+What if a number gets too large? In many languages an integer overflow silently wraps around, and a bank balance is suddenly negative. In
+swarm an overflow is a crash. A program that stops is bad, but one that goes on with a wrong number is worse.
 
 And then there is the famous sum:
 
@@ -71,12 +72,12 @@ And then there is the famous sum:
 Decimal("0.1") + Decimal("0.2")    # => 0.3
 ```
 
-A `Float` is fast and nearly right, which is fine for measuring. For money there is `Decimal`, which is exact. Then there are `U8`, `I32`
-and others, for files and networks, where the size matters. The [reference](../reference/types.md) lists them all.
+A `Float` is fast, but has rounding errors, which is fine for measurements. For money there is `Decimal`, which is exact. Then there are
+fixed-size integers like `U8` and `I32`, for file formats and network protocols, where the size matters. The [reference](../reference/types.md) lists them all.
 
-## Texts
+## Strings
 
-A text stands between double quotes, and `#{...}` puts any value into it:
+A string stands between double quotes, and `#{...}` inserts any value into it, which is called *string interpolation*:
 
 ```swarm
 name = "Zoë"
@@ -90,17 +91,17 @@ strings.find("teapot", "pot")      # => Some(3)
 strings.parse_float("2.5")         # => Some(2.5)
 ```
 
-A value has no methods, so it is `strings.upper(name)` and not `name.upper()`. Everything about texts is in the module `strings`. Two of
-these lines give an `Option`, because there may be no `=` in the text, or no `pot` in the teapot.
+Values have no methods, so it is `strings.upper(name)` and not `name.upper()`. The functions for strings are in the module `strings`. Some of
+these lines return an `Option`, because there may be no `=` in the string, or no `pot` in the teapot.
 
-Positions count characters from 0, and a character is a code point of Unicode. What people see as one can be several of them: 👍🏽 is a thumb and a
-color.
+Indices count characters from 0, and a character is a Unicode code point. What people see as one character can be several code points: 👍🏽 is a
+thumb and a color.
 
-A text over several lines stands between `"""`, and loses its indentation. In `'single quotes'`, `#{` means nothing.
+A multi-line string stands between `"""`, and its indentation is removed. In `'single quotes'` there is no interpolation.
 
-### Patterns in texts
+### Regular expressions
 
-To look for *something like a date*, there is the module `regex`. Its patterns, also known as regular expressions, stand in `r"..."`,
+To look for *something like a date*, there are regular expressions, in the module `regex`. They are written as raw strings, `r"..."`,
 where a backslash is only a backslash:
 
 ```swarm
@@ -109,12 +110,13 @@ regex.find_all("tea 3, jam 12", r"\d+") |> lists.map(m -> m.text)  # => ["3", "1
 regex.replace("2026-12-24", r"(\d+)-(\d+)-(\d+)", "$3.$2.$1")    # => "24.12.2026"
 ```
 
-`matches` wants all of the text, and `contains` any part of it. A pattern with a mistake in it does not compile. And no pattern can hang on a
-clever text, so they are safe on what strangers send.
+`matches` has to match the whole string, and `contains` any part of it. An invalid regular expression does not compile. And there is no
+catastrophic backtracking, where a crafted string makes a pattern hang, so they are safe on untrusted input.
 
-## From one type to another
+## Type conversion
 
-As types never turn into each other behind your back, you do it yourself. There is no general *cast*. Each way has a function whose name says what happens:
+As there are no implicit conversions, you convert explicitly. There is no general *type cast*. Each conversion is a function whose name says what
+happens:
 
 ```swarm
 math.to_float(3)                   # => 3.0
@@ -126,20 +128,20 @@ U8(200)                            # => 200
 math.to_int(U8(200))               # => 200
 ```
 
-Look at the two ways from 2.7 to a whole number. One cuts off, the other rounds, and you have to say which one you mean. A text may not be a number at all, so
-`strings.parse_int` gives an `Option`. And `U8(300)` is a crash, as a `U8` only goes up to 255.
+Look at the two ways from 2.7 to an integer. `math.to_int` truncates, `math.round` rounds, and you have to say which one you mean. A string may not
+be a number at all, so `strings.parse_int` returns an `Option`. And `U8(300)` is a crash, as it overflows: a `U8` only goes up to 255.
 
-The one thing that happens by itself is `1 + 0.5`, where nothing can get lost.
+The one implicit conversion is the one in `1 + 0.5`, from `Int` to `Float`.
 
-## One step after the other
+## The pipe operator
 
-Programs often do several things to one value. Written as calls, that reads from the inside to the outside:
+Programs often apply several functions to one value. Written as nested calls, that reads from the inside to the outside:
 
 ```swarm
 lists.join(lists.map(lists.sort(["b", "a"]), strings.upper), "-")      # => "A-B"
 ```
 
-Which comes first? You have to look for it. `|>` turns it around. It hands the value on its left to the function on its right, as the
+Which comes first? You have to look for it. The pipe operator `|>` turns it around. It passes the value on its left to the function on its right, as the
 first argument, so `x |> f(y)` is `f(x, y)`:
 
 ```swarm
@@ -149,12 +151,12 @@ first argument, so `x |> f(y)` is `f(x, y)`:
   |> lists.join("-")               # => "A-B"
 ```
 
-*Take the list, sort it, make it loud, join it.* You will see this everywhere in swarm.
+*Take the list, sort it, make it loud, join it.* Such a *pipeline* is everywhere in swarm.
 
-## Looking at values
+## Inspecting values
 
-When something is not what you expect, look at it. `io.print` is for people who use the program: it writes texts without quotes. `io.inspect`
-is for you. It writes a value as it stands in a program, and gives it back, so it can sit in the middle of a chain:
+When something is not what you expect, look at it. `io.print` is for the users of the program: it writes strings without quotes. `io.inspect`
+is for debugging. It writes a value as a literal, as it would stand in the source code, and returns it, so it can sit in the middle of a pipeline:
 
 ```swarm
 sorted = [3, 1, 2]

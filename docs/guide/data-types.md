@@ -1,10 +1,10 @@
-# Data of your own
+# Structs and custom types
 
-Numbers and texts will take you far, but your program is not about texts. It is about users, orders, tickets. In this chapter you give these
-things a type.
+Numbers and strings will take you far, but your program is not about strings. It is about users, orders, tickets. In this chapter you define types for
+these things.
 
 There are two ways to do that, and good programs use both. A *struct* is for what belongs **together**: a user has a name *and* an age. A
-*type with shapes* is for what is **one of several**: a payment is cash *or* a card. We start with the first.
+*sum type* is for what is **one of several** variants: a payment is cash *or* a card. We start with the first.
 
 ## Structs
 
@@ -21,16 +21,16 @@ fn main() do
 end
 ```
 
-A struct has a name and fields, and every field has a type. A field can have a value to start with, as `role` does, and can be left out then.
+A struct has a name and fields, and every field has a type. A field can have a default value, as `role` does, and can be left out then.
 
-When you make one, you write the names of the fields. That is more to type than `User("Ada", 36)`. But think of a function that wants a
-`from` and a `to`, both texts. If somebody mixes them up, no compiler in the world can tell. With names, everybody can see it.
+When you construct one, you write the names of the fields. That is more to type than `User("Ada", 36)`. But think of a function that wants a
+`from` and a `to`, both strings. If somebody mixes them up, no compiler in the world can tell. With names, everybody can see it.
 
-If you already have a name that is called like the field, `User(name:, age: 36)` is short for `User(name: name, age: 36)`.
+If you already have a variable with the name of the field, `User(name:, age: 36)` is short for `User(name: name, age: 36)`.
 
-## Changing one, which you cannot
+## Updating an immutable struct
 
-Ada has a birthday. As always, nothing changes, so we make a new Ada:
+Ada has a birthday. Structs are immutable like all values, so we make a new Ada:
 
 ```swarm
 #| struct User do
@@ -45,12 +45,13 @@ io.print(ada.age)          # => 36
 #| end
 ```
 
-`with` takes everything from the old one, but for what you name. You can compare them as well: two values are equal if all of their fields are.
+`with` copies all fields from the old one, except for those that you name. You can compare structs as well. This is *structural equality*: two values are
+equal if all of their fields are.
 
-## Functions that belong to it
+## Associated functions
 
 A struct has only data. If you come from a language with classes, you may ask where the methods go. They are plain functions that take the
-struct first, and so they work with `|>`:
+struct as their first parameter, and so they work with `|>`:
 
 ```swarm rectangles.swr "A struct, and functions for it"
 struct Rectangle do
@@ -75,7 +76,7 @@ fn main() do
 end
 ```
 
-In a real program a struct and its functions often have a file together, and then they read like `rectangles.area(poster)`.
+In a real program a struct and its functions often have a module of their own, and then a call reads like `rectangles.area(poster)`.
 
-Structs are for things that always have the same parts. But is an order that has been sent the same as one that nobody has paid yet? For those there
-is [the other kind of type](variants.md).
+Structs are for things that always have the same fields. But is an order that has been sent the same as one that nobody has paid yet? For those there
+are [sum types](variants.md).

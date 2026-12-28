@@ -1,16 +1,16 @@
-# Data as text in YAML 1.2. It gives the same `Json` as the module `json`.
+# Encoding and decoding of YAML 1.2. It uses the same `Json` as the module `json`.
 
-## What a field or a shape is called in YAML, if it has another name there.
+## Sets the name of a field or a variant in YAML, if it differs.
 pub annotation Name(value: String)
 
-## Reads a text in YAML 1.2 right into a type, as `json.read` does.
+## Decodes YAML 1.2 directly into a type, as `json.read` does.
 pub extern fn read[A](text: String) Result[A, String]
 
-## Reads a text in YAML 1.2. The error says where the mistake is.
+## Parses YAML 1.2 into a `Json`. The error says where the syntax is invalid.
 pub extern fn parse(text: String) Result[Json, String]
 
-## Reads a text with several documents, which `---` keeps apart.
+## Parses a string with several documents, separated by `---`.
 pub extern fn parse_all(text: String) Result[List[Json], String]
 
-## Any value as a text in YAML.
+## Serializes any value as YAML.
 pub extern fn write[A](value: A) String

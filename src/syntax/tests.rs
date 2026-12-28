@@ -51,7 +51,7 @@ fn explains_mistakes() {
             ("x = n => n", "1:5: functions without a name look like `n -> n * 2` in swarm"),
             ("x = @", "1:5: unexpected `@`"),
             ("x = $", "1:5: unexpected character"),
-            ("match x do \"#{y}\" -> 1 end", "a text in a pattern holds no values"),
+            ("match x do \"#{y}\" -> 1 end", "a string in a pattern holds no values"),
             ("type A = A(x: Int)", "write `struct A`"),
             (keep(format!("x = {}", "(".repeat(1_000_000))), "nested too deeply"),
         ] {

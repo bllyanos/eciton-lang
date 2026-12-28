@@ -2,25 +2,25 @@
 
 ## Operators
 
-From the one that binds the loosest to the tightest:
+By precedence, from lowest to highest:
 
 | Operator | What it does |
 | --- | --- |
-| `x -> ...` | a [function without a name](functions.md#functions-without-a-name) |
-| `\|>` | hands a value to the next function |
+| `x -> ...` | an [anonymous function](functions.md#anonymous-functions) |
+| `\|>` | the pipe operator: passes a value to the next function |
 | `!?` | sends a message and waits, like `call` |
-| `or`, `\|\|` | true if one side is. The right side only counts if the left one is false |
-| `and`, `&&` | true if both are. The right side only counts if the left one is true |
-| `==`, `!=` | equal, or not |
-| `<`, `>`, `<=`, `>=` | smaller, larger |
-| `..` | a range. Both ends belong to it |
-| `+`, `-` | also joins two texts, lists or `Bytes` |
-| `*`, `/`, `%` | |
-| `-x`, `not x`, `!x` | |
-| `f(x)`, `x.field`, `x[i]`, `x?`, `x with (...)` | |
+| `or`, `\|\|` | logical or, short-circuiting: the right side is only evaluated if the left one is false |
+| `and`, `&&` | logical and, short-circuiting: the right side is only evaluated if the left one is true |
+| `==`, `!=` | equality |
+| `<`, `>`, `<=`, `>=` | comparison |
+| `..` | an inclusive range |
+| `+`, `-` | `+` also concatenates two strings, lists or `Bytes` |
+| `*`, `/`, `%` | multiplication, division, remainder |
+| `-x`, `not x`, `!x` | negation |
+| `f(x)`, `x.field`, `x[i]`, `x?`, `x with (...)` | postfix operators |
 
-Those of the same strength go from left to right. Arguments and both sides of an operator are worked
-out from left to right too.
+Operators of the same precedence are left-associative. Arguments and operands are evaluated from left to right
+too.
 
 ```swarm
 2 + 3 * 4                   # => 14
@@ -28,16 +28,16 @@ out from left to right too.
 not true or 1 < 2           # => true
 ```
 
-## Chains
+## Pipelines
 
-`x |> f(y)` is `f(x, y)`, and `x |> f` is `f(x)`. A step can stand on a line of its own.
+`x |> f(y)` is `f(x, y)`, and `x |> f` is `f(x)`. Each step can be on its own line.
 
-A message can be a step too. The value is the address then: `counter |> cast Add(1) |> call Total`.
+A message can be a step too. The piped value is the address then: `counter |> cast Add(1) |> call Total`.
 
-## Leaving with ?
+## The ? operator
 
-`value?` takes the value out of an `Ok` or a `Some`. If it is an `Err` or `None`, the function ends and
-gives that back. So the function has to give a `Result` with the same kind of error, or an `Option`:
+`value?` unwraps an `Ok` or a `Some`. If it is an `Err` or `None`, the function returns early with
+it, and so propagates the error. The function must return a `Result` with the same error type, or an `Option`:
 
 ```swarm
 fn first_word(text: String) Option[String] do
@@ -46,15 +46,15 @@ fn first_word(text: String) Option[String] do
 end
 ```
 
-- After a step of `|>` it is about the whole step: `x |> f(y)?` is `f(x, y)?`.
-- After a message it is about the reply: `call ReadLine on file?`. An address that needs a `?` of its own
-  stands in parentheses.
-- In a function without a name it leaves that one, and not the one around it.
+- After a step of `|>` it applies to the whole step: `x |> f(y)?` is `f(x, y)?`.
+- After a message it applies to the reply: `call ReadLine on file?`. An address that needs its own `?`
+  goes in parentheses.
+- In an anonymous function it returns from that one, and not from the enclosing function.
 
 ## With
 
-`value with (field: other)` gives the same value with some fields changed. The value itself stays as it
-is:
+`value with (field: other)` is an update expression: it returns a copy with some fields changed. The original is
+immutable:
 
 ```swarm
 #| struct Point do
@@ -67,11 +67,12 @@ io.print(point with (y: 5), point)      # => Point { x: 1, y: 5 } Point { x: 1, 
 
 ## Lists and maps
 
-- `[a, b]` is a list, and `[first | rest]` puts something in front of one.
-- `{key: value}` is a map. The keys are ordinary values, so a text needs its quotes.
-- `list[i]` and `map[key]` crash if there is nothing. `lists.get` and `maps.get` give an `Option`.
+- `[a, b]` is a list literal, and `[first | rest]` prepends an item to a list.
+- `{key: value}` is a map literal. The keys are expressions, so a string needs its quotes.
+- `list[i]` and `map[key]` crash if the index is out of bounds or the key is missing. `lists.get` and `maps.get`
+  return an `Option`.
 
-## Values in a text
+## String interpolation
 
-`#{...}` holds any expression. What it gives is written as `io.print` would, and `strings.from` does the
-same for a value alone.
+`#{...}` in a string holds any expression. Its value is formatted as `io.print` does it, and `strings.from`
+converts a single value in the same way.

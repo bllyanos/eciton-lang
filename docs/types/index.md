@@ -1,38 +1,38 @@
-# The built-in types
+# Built-in types
 
-To use a type well, it helps to know what it *is*. If somebody tells you that lists in Elixir are linked lists, you know at once why adding at the
-front is cheap there and why the last item is far away. These pages do that for every type of swarm: what it looks like in memory, how you
-write it and take it apart, what is cheap and what is not, and what has turned out to be a good habit.
+To use a type well, it helps to know its representation. Once you know that lists in Elixir are singly linked lists, it is clear why prepending is O(1)
+there and access by index is O(n). These pages do that for every built-in type of swarm: its representation in memory, its literals, how to destructure it, the
+complexity of its operations, and best practices.
 
-| Type | In one sentence | Written | Taken apart |
+| Type | Representation | Literal | Pattern |
 | --- | --- | --- | --- |
-| [`Int`](numbers.md) | a whole number with 64 bits, that crashes and never wraps around | `42` | `match n do 0 -> ...` |
-| [`Float`](numbers.md#float) | fast, and nearly right | `2.5` | |
-| [`Decimal`](numbers.md#decimal) | exact, for money | `Decimal("2.50")` | |
-| [`U8`, `I32`, …](numbers.md#numbers-of-a-fixed-size) | whole numbers of a fixed size | `U8(200)` | `<<n: U8>>` |
-| [`Bool`](bool.md) | `true` or `false`, and nothing that is like them | `true` | `if`, `match` |
-| [`String`](strings.md) | a text in UTF-8, in one piece | `"tea"` | `"/users/" + id` |
-| [`Bytes`](bytes.md) | bytes, and a window to them | `b"\x01"` | `<<size: U16 \| rest>>` |
-| [`List`](lists.md) | a window to a row of items, and no linked list | `[1, 2]` | `[first \| rest]` |
-| [`Map`](maps.md) | a hash table that remembers the order | `{"tea": 3}` | `for key, value in map` |
-| [tuple](tuples.md) | a few values, by their place | `(1, "a")` | `a, b = pair` |
-| [`Option`](options-and-results.md) | a value, or none | `Some(1)` | `Some(x)` |
-| [`Result`](options-and-results.md#result) | a value, or why not | `Ok(1)` | `Ok(x)` |
-| [functions](function-values.md) | code that can be handed over | `n -> n + 1` | |
-| [`Address`](addresses.md) | the way to an actor | `spawn Room()` | |
+| [`Int`](numbers.md) | a signed 64-bit integer; overflow is a crash | `42` | `0` |
+| [`Float`](numbers.md#float) | a 64-bit floating-point number (IEEE 754) | `2.5` | |
+| [`Decimal`](numbers.md#decimal) | an arbitrary-precision decimal | `Decimal("2.50")` | |
+| [`U8`, `I32`, …](numbers.md#sized-integers) | sized integers, signed and unsigned | `U8(200)` | `<<n: U8>>` |
+| [`Bool`](bool.md) | a boolean; there are no truthy values | `true` | `true` |
+| [`String`](strings.md) | an immutable UTF-8 string | `"tea"` | `"/users/" + id` |
+| [`Bytes`](bytes.md) | a binary: a slice of a byte buffer | `b"\x01"` | `<<size: U16 \| rest>>` |
+| [`List`](lists.md) | a slice of a dynamic array, not a linked list | `[1, 2]` | `[first \| rest]` |
+| [`Map`](maps.md) | an insertion-ordered hash table | `{"tea": 3}` |  |
+| [tuple](tuples.md) | a fixed number of values of different types | `(1, "a")` | `a, b = pair` |
+| [`Option`](options-and-results.md) | an optional value | `Some(1)` | `Some(x)` |
+| [`Result`](options-and-results.md#result) | a value or an error | `Ok(1)` | `Ok(x)` |
+| [functions](function-values.md) | first-class functions and closures | `n -> n + 1` | |
+| [`Address`](addresses.md) | a typed reference to an actor (a pid) | `spawn Room()` | |
 
-## What they have in common
+## Common properties
 
-**Nothing changes them.** Every function gives a new value. When nobody else has the old one any more, swarm quietly reuses its memory. So you write as if everything were copied, and most of
-the time nothing is.
+**They are immutable.** Every "update" returns a new value. If the old value is uniquely referenced, swarm mutates it in place instead of copying it. You cannot observe the difference, only measure
+it.
 
-**A name holds one word.** A small value, like a number, *is* that word. For everything else it is the way to an object in memory. So handing a list with a million items to a function costs as much as
-handing over a number.
+**A variable holds one machine word.** Numbers and booleans are stored in it directly, everything else is a pointer to an object on the heap. So passing a list with a million elements to a function costs as much as
+passing a number.
 
-**They are counted.** Each object knows how many hold it, and goes when nobody does. There is no garbage collector, and no pause because of one.
+**They are reference counted.** An object is freed as soon as its last reference is gone. There is no tracing garbage collector, and so there are no GC pauses. As values are immutable, there can be no reference cycles.
 
-**Actors share none of them.** A message is copied into the memory of whoever gets it. *That* is where a large value costs something.
+**Actors share no memory.** Each has its own heap, and a message is deep-copied to the heap of the receiver. *That* is where a large value costs something.
 
-**`==` compares what is in them**, however deep, and never where they are. An order, as for `<`, only numbers, texts and tuples of them have.
+**Equality is structural.** `==` compares contents, however deep, and never identity. Only numbers, strings and tuples of them are ordered, as `<` and `lists.sort` need it.
 
-> The numbers on these pages were measured on a Ryzen 5 5600G with one actor. Yours will be others. What counts is which one is a hundred times another.
+> The numbers on these pages were measured on a Ryzen 5 5600G with one actor. Yours will be others. What counts is the order of magnitude.

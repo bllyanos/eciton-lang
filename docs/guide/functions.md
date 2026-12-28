@@ -1,6 +1,6 @@
 # Functions
 
-You have seen `main` many times now. Here are two functions that take something, and give something back:
+You have seen `main` many times now. Here are two functions with parameters and a return value:
 
 ```swarm
 fn total(price: Int, count: Int) Int do
@@ -14,16 +14,16 @@ fn main() do
 end
 ```
 
-The types of the parameters have to be written, and so does the type of what comes out, right behind the parentheses. Inside of a function
-the compiler finds out everything by itself. Why not everywhere? Because the first line of a function is a promise to those who call it, and
-they should be able to read it without the rest.
+The types of the parameters have to be written, and so does the return type, right behind the parentheses. Inside of a function
+the compiler infers the types. Why not everywhere? Because the first line of a function, its *signature*, is a contract with the callers, and
+they should be able to read it without the body.
 
-There is no `return` in `total`. The last expression of a function is what comes out. `return` is there for leaving earlier. And if a function
-has only one line, `, do:` saves you the `end`.
+There is no `return` in `total`. The value of the last expression is the return value. `return` is there for returning early. And if the body
+is a single expression, `, do:` saves you the `end`.
 
-A function that has no type behind its parentheses gives nothing. That is how `main` works.
+A function that has no type behind its parentheses returns nothing. `main` is one of those.
 
-## A version for each case
+## Multiple clauses
 
 Imagine the price list of a small shop. Tea costs 4 and jam 7, but whoever takes more than ten jars pays 6. With `if` you could write that. But
 you can also write it down as it hangs on the wall:
@@ -40,10 +40,11 @@ fn main() do
 end
 ```
 
-`price` has four versions. The types stand once, in the line above them. When somebody calls it, the versions are tried from top to bottom,
-and the first that fits is taken. So the order matters: if the two lines of the jam changed places, nobody would ever get the 6.
+`price` is a *multi-clause function*, with four clauses. The signature stands once, in the line above them. A call tries the clauses from top to
+bottom, and runs the first one that matches. `when count > 10` is a *guard*, a condition that has to be true as well. So the order matters: if the
+two clauses for jam changed places, nobody would ever get the 6.
 
-What if the last line were missing? Then there would be no answer for soap:
+What if the last clause were missing? Then no clause would match soap:
 
 ```swarm
 fn price(item: String, count: Int) Int      # error: `price` is not exhaustive
@@ -51,12 +52,13 @@ fn price("tea", count), do: count * 4
 fn price("jam", count), do: count * 7
 ```
 
-That is the same check as for a `match`. Every value that can come has to have a place to go. What can stand between the parentheses is
-called a *pattern*, and there are [many of them](../reference/patterns.md).
+That is the same exhaustiveness check as for a `match`. Every possible argument has to be covered by a clause. What stands between the parentheses of a
+clause is called a *pattern*, and there are [many kinds of them](../reference/patterns.md).
 
-## Functions as values
+## Higher-order functions
 
-A function is a value like any other. You can give it to another function:
+Functions are *first-class*: a function is a value like any other. You can pass it to another function, and one that takes a function is called a
+*higher-order function*:
 
 ```swarm
 fn twice(n: Int, f: fn(Int) Int) Int, do: f(f(n))
@@ -68,10 +70,10 @@ fn main() do
 end
 ```
 
-`fn(Int) Int` is the type of a function that takes an `Int` and gives one. `n -> n * 10` *is* such a function, without a name, because it is only
-needed once. If there is a function with a name already, like `strings.upper`, just hand that over.
+`fn(Int) Int` is the type of a function that takes an `Int` and returns one. `n -> n * 10` *is* such a function, an anonymous one (a lambda), because it is
+only needed once. If there is a named function already, like `strings.upper`, just pass that.
 
-When what arrives is a tuple, you can take it apart right there, and `_` leaves a part out:
+When the argument is a tuple, you can *destructure* it in the parameters, which binds its elements to variables. `_` ignores an element:
 
 ```swarm
 stock = [("tea", 3), ("jam", 0), ("milk", 1)]
@@ -79,17 +81,17 @@ there = stock |> lists.filter((_, count) -> count > 0)
 io.print(there |> lists.map((name, count) -> "#{count} #{name}"))      # => ["3 tea", "1 milk"]
 ```
 
-Next to other values, the tuple keeps parentheses of its own:
+Next to other parameters, the tuple keeps parentheses of its own:
 
 ```swarm
 #| stock = [("tea", 3), ("jam", 0), ("milk", 1)]
 io.print(stock |> lists.reduce(0, (sum, (_, count)) -> sum + count))      # => 4
 ```
 
-## Later, but surely
+## Cleaning up with defer
 
 Sometimes a function starts with something that has to be undone at the end: a file is opened, a light is switched on. It is easy to forget, most
-of all if there are several ways out. `defer` puts it off until the function ends, however it ends:
+of all if there are several early returns. `defer` postpones an expression until the function ends, however it ends:
 
 ```swarm
 fn work() do
@@ -107,7 +109,7 @@ working
 cleaned up
 ```
 
-It even runs if the function crashes. So write it right below what it belongs to, and forget about it.
+It even runs if the function crashes. So write it right below the line that acquires the resource, and forget about it.
 
 ## What does the parcel cost?
 
@@ -133,7 +135,7 @@ fn main() do
 end
 ```
 
-Compare the program with the sentences above it. Each rule is one line, in the same order. When the post office changes a rule, you change one
+Compare the program with the sentences above it. Each rule for a price is one clause, in the same order. When the post office changes a rule, you change one
 line, and you find it at once.
 
-Most of the time you want `if`, `match` and versions side by side. So let us look at [the first two](control-flow.md).
+Most of the time you want `if`, `match` and multiple clauses side by side. So let us look at [the first two](control-flow.md).

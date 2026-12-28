@@ -1,4 +1,4 @@
-# Reads the command line into a struct: each field is an option, and its type says what fits.
+# Parses command-line arguments into a struct: each field is an option, and its type decides which values are valid.
 #
 # ```swarm
 # ## Counts words.
@@ -15,9 +15,9 @@
 # options: Options = args.read(Options) |> args.or_exit
 # ```
 #
-# takes `notes.txt -n 5 --verbose`. A field `dry_run` is `--dry-run`. A Bool needs no value, and
-# `--no-verbose` turns it off. A List can be given several times. `--help` shows all of them
-# with the `##` comments, and rules of `validations` are looked at too, if they need no `look`.
+# parses `notes.txt -n 5 --verbose`. A field `dry_run` becomes `--dry-run`. A Bool is a flag without a value, and
+# `--no-verbose` turns it off. A List can be repeated. `--help` shows all options
+# with their `##` comments, and the rules of `validations` are checked too, unless they need `look`.
 
 import io
 import json
@@ -30,13 +30,13 @@ import strings
 import system
 import validations
 
-## One letter for a field, as in `-p 8080`.
+## A short option with one letter, as in `-p 8080`.
 pub annotation Short(letter: String)
 
-## The field is given by its place, without its name. A List takes everything that is left.
+## A positional argument, given without the name of the field. A List takes all remaining arguments.
 pub annotation Positional
 
-## Why there are no options: somebody asked for help, or something does not fit.
+## Why parsing returned no options: the user asked for help, or an argument is invalid.
 pub type Stop =
   | Help(text: String)
   | Wrong(problem: String)
@@ -57,10 +57,10 @@ end
 
 extern fn fit[A](of: Type[A], fields: Map[String, Json]) Result[A, String]
 
-## The options that this program was started with.
+## Parses the command-line arguments of this program.
 pub fn read[A](of: Type[A]) Result[A, Stop], do: parse(of, system.args())
 
-## The same for words from anywhere, for example in a test.
+## Parses any list of arguments, for example in a test.
 pub fn parse[A](of: Type[A], words: List[String]) Result[A, Stop] do
   parts = lists.map(reflection.fields(of), part)
   match gather(words, parts, {}) do
@@ -70,13 +70,13 @@ pub fn parse[A](of: Type[A], words: List[String]) Result[A, Stop] do
   end
 end
 
-## The options, or the end of the program: with the help and 0, or with what is wrong and 2.
+## Returns the options, or exits: with the help text and exit code 0, or with the error message and exit code 2.
 pub fn or_exit[A](read: Result[A, Stop]) A
 pub fn or_exit(Ok(options)), do: options
 pub fn or_exit(Err(Help(text))), do: leave(text, 0)
 pub fn or_exit(Err(Wrong(problem))), do: leave("#{problem}\nTry --help", 2)
 
-## What `--help` shows.
+## Returns the text that `--help` shows.
 pub fn help[A](of: Type[A]) String do
   parts = lists.map(reflection.fields(of), part)
   placed = lists.filter(parts, p -> p.is_placed)
@@ -97,7 +97,7 @@ fn leave[A](text: String, code: Int) A do
   system.exit(code)
 end
 
-# ---- what a field takes
+# ---- the option for a field
 
 fn part(field: Field) Part do
   inner = field.kind |> strings.replace("Option[", "") |> strings.replace("]", "")
@@ -157,7 +157,7 @@ fn takes_help(parts: List[Part], word: String) Bool do
   word == "--help" or word == "-h" and lists.is_empty(lists.filter(parts, p -> p.short == Some("-h")))
 end
 
-# ---- the words, one after another
+# ---- parsing the arguments, one after another
 
 fn gather(words: List[String], parts: List[Part], found: Map[String, Json]) Result[Map[String, Json], Stop]
 fn gather([], _, found), do: Ok(found)
@@ -209,7 +209,7 @@ fn place_all(words: List[String], parts: List[Part], found: Map[String, Json]) R
 fn place_all([], _, found), do: Ok(found)
 fn place_all([word | rest], parts, found), do: place_all(rest, parts, place(word, parts, found)?)
 
-# ---- the struct
+# ---- building the struct
 
 fn finish[A](of: Type[A], parts: List[Part], found: Map[String, Json]) Result[A, Stop] do
   missing = lists.filter(parts, p -> p.is_needed and not maps.has_key(found, p.name))
@@ -224,7 +224,7 @@ fn said(problem: Problem, parts: List[Part]) String
 fn said(Problem(path: "", message:), _), do: message
 fn said(Problem(path:, message:), parts), do: relabel("#{path}: #{message}", parts)
 
-# What a switch and a list are if nobody gives them.
+# The default values of flags and lists.
 fn fill(found: Map[String, Json], p: Part) Map[String, Json] do
   if maps.has_key(found, p.name) or options.is_some(p.default) do
     found

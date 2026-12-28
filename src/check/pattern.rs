@@ -81,7 +81,7 @@ impl Checker<'_> {
         match &n.kind {
             Syntax::Name(name) => {
                 let t = self.expr(n, None).ty;
-                if !t.is_silent() && !t.is_whole() { self.report(n.loc, format!("a size is a whole number, and `{name}` is {t}")); }
+                if !t.is_silent() && !t.is_whole() { self.report(n.loc, format!("a size is an integer, and `{name}` is {t}")); }
                 names.iter().position(|x| x == name).map_or(Length::Known(-1), Length::Part)
             }
             // No bytes are longer than what fits here.
@@ -115,7 +115,7 @@ impl Checker<'_> {
                 fits(t, e.ty);
             }
             let got = e.ty;
-            self.later(move |c| if !got.is_silent() && !got.is_whole() { c.report(at, format!("this part is a whole number, and not {got}")); });
+            self.later(move |c| if !got.is_silent() && !got.is_whole() { c.report(at, format!("this part is an integer, and not {got}")); });
             e
         }).collect();
         if let Some(rest) = rest {
@@ -145,7 +145,7 @@ impl Checker<'_> {
             types.fill(invalid());
         }
         if by_name {
-            self.report(loc, format!("`{name}` is taken apart in order"));
+            self.report(loc, format!("`{name}` is destructured in order"));
             return Pattern::Any;
         }
         if name == "Ok" && args.is_empty() {
@@ -212,7 +212,7 @@ impl Checker<'_> {
         let made = |parts| Pattern::Shape(ShapePattern { name, shape: Some(shape), ty, parts });
         if def.is_new() {
             if !fields.is_empty() || *open || args.len() != 1 {
-                self.report(loc, format!("`{name}` wraps one value and is taken apart like `{name}(_)`"));
+                self.report(loc, format!("`{name}` wraps one value and is destructured like `{name}(_)`"));
                 return Pattern::Any;
             }
             return made(vec![self.pattern(&args[0], part(0))]);
@@ -226,7 +226,7 @@ impl Checker<'_> {
             return made(args.iter().enumerate().map(|(i, p)| self.pattern(p, part(i))).collect());
         }
         if !args.is_empty() {
-            self.report(loc, format!("`{name}` is taken apart by name, like `{}`", like(shape, "_")));
+            self.report(loc, format!("`{name}` is destructured by name, like `{}`", like(shape, "_")));
             return Pattern::Any;
         }
         if fields.is_empty() && !open && !shape.fields.is_empty() {

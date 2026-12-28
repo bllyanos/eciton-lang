@@ -21,8 +21,8 @@ Usage: [options] <from> [<to>...]
 wrong: <from> is missing
 --key is missing
 wrong: --port: has to be at least 1
-wrong: --port: expected a whole number, got "many"
-wrong: --level: "Mad" is no shape of Level, which has Quiet, Loud
+wrong: --port: expected an integer, got "many"
+wrong: --level: "Mad" is no variant of Level, which has Quiet, Loud
 wrong: --color: expected true or false, got "maybe"
 wrong: --key is there twice
 wrong: --key needs a value

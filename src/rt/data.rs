@@ -322,7 +322,7 @@ fn seen(d: &Data) -> String {
             let mut out = String::new();
             let end = s.char_indices().nth(LONG).map_or(s.len(), |c| c.0);
             quote(&s[..end], &mut out);
-            if end < s.len() { format!("a text that starts with {out}") } else { out }
+            if end < s.len() { format!("a string that starts with {out}") } else { out }
         }
         Data::Bytes(_) => "bytes".into(),
         Data::List(_) => "a list".into(),
@@ -379,18 +379,18 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
         (Form::Unit, _) => wanted("null"),
         (Form::Int, Data::Int(n)) => Ok(*n),
         (Form::Int, Data::Digits(s)) if is_whole(s) => unfit(too_big(s)),
-        (Form::Int, _) => wanted("a whole number"),
+        (Form::Int, _) => wanted("an integer"),
         (Form::Sized { name, bits, signed }, Data::Int(_) | Data::Digits(_)) => {
             let n = match d {
                 Data::Int(n) => *n as i128,
                 Data::Digits(s) if is_whole(s) => s.parse().unwrap_or(i128::MAX),
-                _ => return wanted("a whole number"),
+                _ => return wanted("an integer"),
             };
             let (low, high) = if *signed { (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1) } else { (0, (1i128 << bits) - 1) };
             if n < low || n > high { return unfit(format!("{} does not fit in {name}, which goes from {low} to {high}", seen(d))) }
             Ok(n as i64)
         }
-        (Form::Sized { .. }, _) => wanted("a whole number"),
+        (Form::Sized { .. }, _) => wanted("an integer"),
         (Form::Float, Data::Int(n)) => Ok((*n as f64).to_bits() as i64),
         (Form::Float, Data::Float(x)) => Ok(x.to_bits() as i64),
         (Form::Float, Data::Digits(s)) => match s.parse::<f64>() {
@@ -410,7 +410,7 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
         (Form::Bool, Data::Int(n @ (0 | 1))) if format == SQLITE => Ok(*n),
         (Form::Bool, _) => wanted("true or false"),
         (Form::Text, Data::Text(s)) => Ok(text::make(s)),
-        (Form::Text, _) => wanted("a text"),
+        (Form::Text, _) => wanted("a string"),
         (Form::Bytes, Data::Bytes(b)) => Ok(bytes::make(b)),
         (Form::Bytes, Data::Text(s)) if format != SQLITE => bytes::from_base64(s).map_or_else(|| wanted("bytes in base64"), |b| Ok(bytes::make(&b))),
         (Form::Bytes, _) => wanted(if format == SQLITE { "bytes" } else { "bytes in base64" }),
@@ -470,8 +470,8 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
                 Data::Text(s) => (s, &[]),
                 Data::Map(all) => match all.iter().rev().find(|e| e.0 == "type") {
                     Some((_, Data::Text(s))) => (s, all),
-                    Some((_, other)) => return unfit(format!("expected the name of a shape, got {}", seen(other))).map_err(|e| e.within(|| ".type".into())),
-                    None => return unfit(format!("`type` is missing, which says the shape of {name}")),
+                    Some((_, other)) => return unfit(format!("expected the name of a variant, got {}", seen(other))).map_err(|e| e.within(|| ".type".into())),
+                    None => return unfit(format!("`type` is missing, which says the variant of {name}")),
                 },
                 _ => return wanted(name),
             };
@@ -480,7 +480,7 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
                 Some(_) => wanted(&format!("an object with the fields of {called}")),
                 None => {
                     let known: Vec<&str> = shapes.iter().map(|s| s.name_in(format)).collect();
-                    unfit(format!("{} is no shape of {name}, which has {}", seen(&Data::Text(called.into())), known.join(", ")))
+                    unfit(format!("{} is no variant of {name}, which has {}", seen(&Data::Text(called.into())), known.join(", ")))
                 }
             }
         }
@@ -518,7 +518,7 @@ fn fit_key(name: &str, t: usize) -> Result<i64, Unfit> {
         Form::Text => Ok(text::make(name)),
         _ => match name.parse() {
             Ok(n) => fit_in(&Data::Int(n), t, JSON),
-            Err(_) => unfit(format!("expected a whole number as a key, got {}", seen(&Data::Text(name.into())))),
+            Err(_) => unfit(format!("expected an integer as a key, got {}", seen(&Data::Text(name.into())))),
         },
     }
 }

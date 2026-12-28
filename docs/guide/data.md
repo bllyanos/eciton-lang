@@ -1,14 +1,14 @@
-# JSON, YAML and rules
+# JSON, YAML and validation
 
-Inside of your program, everything has a type. Outside of it, nothing has. A request comes from a browser, or from somebody who only pretends to be one, and all you get is a text. This chapter is about the border between the two: how to make
-values of what comes in, how to say what is allowed, and where to put it so that it is still there tomorrow.
+Inside of your program, everything has a type. Outside of it, nothing has. A request comes from a browser, or from somebody who only pretends to be one, and all you get is a string. This chapter is about the boundary between the two: how to decode
+input into typed values, how to validate it, and where to [store it](storage.md).
 
-There is one idea behind all of it. **Check it once, at the border, and make a type of it.** After that, nobody has to ask again whether the age is really a number.
+There is one idea behind all of it. **Validate once, at the boundary, and make a type of it.** This is also known as *parse, don't validate*. After that, no other code has to check again whether the age is really a number.
 
-## Right into types
+## Decoding into types
 
-`json.read` and `yaml.read` make a value of a type that is known. What does not fit is an `Err` that
-says where:
+`json.read` and `yaml.read` decode (*deserialize*) a string into a type that is known at compile time. What
+does not match the type is an `Err` that says where:
 
 ```swarm
 struct User do
@@ -23,22 +23,22 @@ fn user_of(text: String) Result[User, String], do: json.read(text)
 
 fn main() do
   io.print(user_of("""{"userName": "Ada", "age": 36}""") |> results.is_ok)      # => true
-  io.print(user_of("""{"userName": "Ada", "age": "x"}"""))                      # => Err("age: expected a whole number, got \"x\"")
+  io.print(user_of("""{"userName": "Ada", "age": "x"}"""))                      # => Err("age: expected an integer, got \"x\"")
   io.print(json.write(User(name: "Ada", age: 36, email: None)))                      # => {"userName":"Ada","age":36,"email":null,"role":"member"}
 end
 ```
 
-- A field that is missing is its default value, or `None` if it is an `Option`. Else it is a mistake.
-- What the type does not have is left out.
-- A `Decimal` keeps every digit, and a `U8` has to fit.
-- `Bytes` are a text in base64 there, as neither JSON nor YAML has a place for them.
-- `@json.Name` and `@yaml.Name` give a field or a shape another name there, for reading and writing.
-- A type with several shapes has the name of its shape in `type`: `{"type":"Paid","amount":5}`. A shape
+- A missing field gets its default value, or `None` if it is an `Option`. Otherwise it is an error.
+- Fields that the type does not have are ignored.
+- A `Decimal` keeps every digit, and a number that overflows a `U8` is an error.
+- `Bytes` are a base64 string there, as neither JSON nor YAML has a type for binary data.
+- `@json.Name` and `@yaml.Name` give a field or a variant another name there, for decoding and encoding.
+- A sum type has the name of its variant in `type`: `{"type":"Paid","amount":5}`. A variant
   without fields is only its name.
 
-## Rules
+## Validation
 
-A type says what is in a value, and a rule says which of them are fine:
+A type says what is in a value, and a validation rule says which values are valid:
 
 ```swarm
 @validations.Email
@@ -66,21 +66,21 @@ name - needs at least 3 characters, and has 2
 email - is no email address
 ```
 
-- **An error has everything that is wrong**, not only the first thing. The rules are looked at once
+- **The error has all problems**, not only the first one. The rules are checked once
   every field has the right type.
-- `Min` and `Max` are about a number, or how long a text, list, map or `Bytes` is. `Email` and `Url`
-  are about texts. A rule before something it cannot look at does not compile.
-- **`Config(key)` is a number from elsewhere.** `look` is asked for every key, each time something is
-  checked. It can ask an actor. If it has no number, the rule counts as broken, and is not skipped.
-- `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")` wants all of a text to
-  fit a [pattern](values.md#patterns-in-texts), and has the message for whoever does not know patterns.
-- `validations.check` looks at a value that is there already, and `validations.form` reads a form.
-- `json.read` does not look at rules, and neither does making a value.
+- `Min` and `Max` limit a number, or the length of a string, list, map or `Bytes`. `Email` and `Url`
+  are for strings. A rule on a type that it does not support does not compile.
+- **`Config(key)` is a limit from the configuration.** The function `look` is called for every key, each time
+  a value is validated. It can call an actor. If it returns no number, the rule fails, and is not skipped.
+- `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")` requires the whole string to
+  match a [regular expression](values.md#regular-expressions), and has the message for people who do not know those.
+- `validations.check` validates a value that exists already, and `validations.form` decodes a form.
+- `json.read` does not check the rules, and neither does constructing a value.
 
-### Rules of your own
+### Custom validation rules
 
-What no annotation can say, a type says with the trait `Rules`: a list of what has to be true, and what
-to say if it is not.
+What no annotation can express, a type expresses with an implementation of the trait `Rules`: a list of
+conditions, each with its error message.
 
 ```swarm
 newtype Username = String
@@ -125,22 +125,23 @@ repeated - is not the same as the password
 to - is before the start
 ```
 
-- `At(field, is_true, message)` stands at a field, and `Holds(is_true, message)` at the whole value.
-  A field that the type does not have does not compile, if its name is written out.
+- `At(field, is_true, message)` reports a problem at a field, and `Holds(is_true, message)` at the whole value.
+  A field that the type does not have does not compile, if its name is a literal.
 - A rule for one field is a rule of its type. So either it gets a `newtype`, and the rule holds wherever
   that is used, or the struct has it, with `At`.
-- **They are found wherever the type is**: in lists, maps, options and other structs, also by `form`,
-  `check` and `args`. The path is the whole way there, with the names of `@json.Name` in JSON.
-- `At("lines[#{i}]", ...)` leads to a part of a field.
-- **All of them are asked each time**, also if others are broken. So a rule cannot rely on another one: a
-  list that needs an item can still be empty here, and a rule that crashes takes along whoever checks.
-- `Rules.of(value)` gives the rules by themselves, for tests.
+- **They are checked wherever the type is nested**: in lists, maps, options and other structs, also by `form`,
+  `check` and `args`. The path is the full path to the field, with the names of `@json.Name` in JSON.
+- `At("lines[#{i}]", ...)` points to one item of a field.
+- **All of them are evaluated each time**, also if others fail. So a rule cannot rely on another one: a
+  list that needs an item can still be empty here, and a rule that crashes takes down the actor that validates.
+- `Rules.of(value)` returns the rules by themselves, for tests.
 - A date that is not in the past is a rule like any other: `[Holds(day >= today(), "is over")]`.
 
-### Whether a name is taken
+### Validation that needs a lookup
 
-What a database knows is no rule of a value. The answer can be another one a moment later, so whoever
-saves the value has to find out anyway, and says it as a problem too:
+Whether a name is taken is no rule of a value, as only the database knows. A check in advance would be a
+*race condition*: the answer can be another one a moment later. So the code that saves the value has to find
+out anyway, and returns it as a `Problem` too:
 
 ```swarm
 struct Guest do
@@ -162,9 +163,10 @@ fn sign_up(db: Address[Database], body: String) Result[Void, List[Problem]] do
 end
 ```
 
-## As a tree
+## Dynamic JSON
 
-Where no type fits, both give the same one, `Json`, so a program looks into them in the same way:
+If the structure is not known at compile time, both formats are parsed into the same dynamic type, `Json`, so a
+program accesses them in the same way:
 
 ```swarm
 fn port_of(config: Json) Option[Int] do
@@ -179,14 +181,14 @@ fn main() do
 end
 ```
 
-- YAML is version 1.2, so `no` is a text. Tags of your own, like `!Ref`, are mistakes.
-- A whole number that does not fit in an `Int` is a mistake, and so is a text that goes deeper than
+- YAML is version 1.2, so `no` is a string. Custom tags, like `!Ref`, are errors.
+- An integer that overflows an `Int` is an error, and so is input that is nested deeper than
   128 levels.
 
-## Looking at types yourself
+## Reflection
 
-`json`, `args` and `sqlite` are built on `reflection`, which looks at a type while the program runs.
-With an annotation of its own, a program can do the same:
+`json`, `args` and `sqlite` are built on `reflection`, which inspects a type at runtime.
+With a custom annotation, a program can do the same:
 
 ```swarm
 annotation Column(name: String, width: Int)
@@ -208,9 +210,9 @@ fn main() do
 end
 ```
 
-One field on its own is written like a field of a value, with the type in front: `User.age`. It is a
-`FieldOf[User, Int]`, so a library can ask for a field and a value that fits, and the compiler
-finds a wrong name or a mix-up. Editors complete, find and rename it like any other field:
+A reference to a field is written like a field of a value, with the type in front: `User.age`. It is a
+`FieldOf[User, Int]`, so a library can ask for a field and a value of the matching type, and the compiler
+finds a wrong name or a type mismatch. Editors complete, find and rename it like any other field:
 
 ```swarm
 struct User do
@@ -234,5 +236,5 @@ end
 The type of a field that is an `Option[Int]` says only `Int` there, because that is what one compares it
 with. Its `kind` still is `Option[Int]`.
 
-A function that passes a type on takes a `Type[A]`. `reflection.build` makes a value from its parts,
-and checks every one as `json.read` does.
+A function that passes a type on takes a `Type[A]`. `reflection.build` constructs a value from its fields,
+and checks the type of each one as `json.read` does.

@@ -1,7 +1,7 @@
-# Lists, maps and tuples
+# Collections
 
-Three types hold several values. A *list* has any number of one kind, in an order. A *map* finds a value by its key. A *tuple* ties a few
-values together that may be of different kinds.
+A collection is a value that holds other values. A *list* has any number of elements of one type, in an order. A *map* finds a value by its
+key. A *tuple* groups a fixed number of values that may have different types.
 
 ## Lists
 
@@ -13,13 +13,13 @@ numbers + [4]                      # => [3, 1, 2, 4]
 numbers                            # => [3, 1, 2]
 ```
 
-Look at the last line. After sorting and adding, `numbers` is still what it was. Every function gives a *new* list. Whoever else has the old
-one does not notice a thing.
+Look at the last line. After sorting and appending, `numbers` is still what it was. Collections are immutable, so every function returns a *new* list. Other code that
+holds the old one does not notice a thing.
 
-> Is that not slow? A [list in swarm](../types/lists.md) is no linked list, but a window to a row of items. Only if somebody still has the old list, something has to be copied. If nobody does, swarm changes it in place, and you cannot tell the
-> difference.
+> Is that not slow? A [list in swarm](../types/lists.md) is no linked list, but a *slice*: a view of an array in contiguous memory. The array only has to be copied if something else
+> still references the old list. If it is uniquely referenced, swarm mutates it in place, and you cannot tell the difference.
 
-To get at one item, there are two ways:
+There are two ways to access an element:
 
 ```swarm
 numbers = [3, 1, 2]
@@ -27,7 +27,7 @@ numbers[0]                         # => 3
 lists.get(numbers, 9)              # => None
 ```
 
-And what is `numbers[9]`? There is no such item, so the program crashes:
+And what is `numbers[9]`? The index is out of range, so the program crashes:
 
 ```sh
 $ swarm run numbers.swr
@@ -35,10 +35,10 @@ main crashed: index 9 is out of range (length 3)
   at numbers.swr:5
 ```
 
-So take `numbers[0]` when you *know* that it is there, and `lists.get` when you do not. The second gives an `Option`, and you decide what
-happens if there is nothing.
+So take `numbers[0]` when you *know* that it is there, and `lists.get` when you do not. The second returns an `Option`, and you decide what
+happens if there is no such element.
 
-### What is there already
+### The lists module
 
 Before you write a loop, look into [`lists`](../library/lists.md). What you need is probably in there:
 
@@ -53,12 +53,12 @@ lists.chunk(words, 3)                        # => [["tea", "jam", "milk"], ["tea
 lists.zip(words, [1, 2])                     # => [("tea", 1), ("jam", 2)]
 ```
 
-`w -> w == "tea"` is a small function without a name: it takes a `w`, and says whether that is tea. We come to these in the
-[next part](functions.md#functions-as-values).
+`w -> w == "tea"` is an *anonymous function*, also called a lambda: a function without a name. It takes a `w`, and returns whether that is tea. We come to
+these in the [next part](functions.md#higher-order-functions).
 
 ## Maps
 
-A map has a value for each key, like a dictionary. Any value can be a key:
+A map holds key-value pairs, like a dictionary in Python. Any value can be a key:
 
 ```swarm
 stock = {"tea": 3, "jam": 0}
@@ -67,8 +67,8 @@ maps.get(stock, "milk")            # => None
 maps.put(stock, "milk", 1)         # => {"tea": 3, "jam": 0, "milk": 1}
 ```
 
-It is the same as with lists: `stock["milk"]` would crash, `maps.get` asks first, and `maps.put` gives a new map. A map also keeps the order in
-which its keys were added.
+It is the same as with lists: `stock["milk"]` would crash, `maps.get` returns an `Option`, and `maps.put` returns a new map. A map also keeps its keys in
+insertion order.
 
 A common task is to count things. For that you want to say: *if the word is new, start with 1, or else add 1 to what is there.* That is
 `maps.update`:
@@ -78,9 +78,9 @@ words = ["tea", "jam", "tea"]
 words |> lists.reduce({}, (counts, word) -> maps.update(counts, word, 1, n -> n + 1))   # => {"tea": 2, "jam": 1}
 ```
 
-`lists.reduce` goes through the list, and carries something along: here a map that starts empty.
+`lists.reduce` iterates over the list with an *accumulator*, a value that each step passes on to the next: here a map that starts empty.
 
-`maps.entries` makes a list of pairs, for all that lists can do, and `maps.from` makes a map of one:
+`maps.entries` converts a map to a list of pairs, so that you can use the functions for lists, and `maps.from` converts such a list to a map:
 
 ```swarm
 stock = {"tea": 3, "jam": 0}
@@ -91,7 +91,7 @@ maps.entries(stock) |> lists.sort_by((name, _) -> name)          # => [("jam", 0
 
 ## Tuples
 
-Those pairs are tuples: some values that belong together, without a name for them.
+Those pairs are tuples: a few values that belong together, identified by their position and not by a name.
 
 ```swarm
 links = [("home", "/"), ("news", "/news")]
@@ -105,8 +105,8 @@ home is at /
 news is at /news
 ```
 
-Tuples have an order, too: the first part that differs decides. That gives you a neat way to sort by several things at once. Here the pages
-with the most visits come first, and those with the same number go by name:
+Tuples can be compared, too. Their order is *lexicographic*: the first element that differs decides. That gives you a neat way to sort by several
+keys at once. Here the pages with the most visits come first, and those with the same number are sorted by name:
 
 ```swarm
 #| struct Page do
@@ -118,7 +118,7 @@ sorted = pages |> lists.sort_by(page -> (-page.count, page.name))
 io.print(sorted |> lists.map(page -> page.name))      # => ["/cart", "/login", "/shop"]
 ```
 
-If a tuple gets more than two or three parts, or you have to think about which one was which, give it names. That is a
+If a tuple gets more than two or three elements, or you have to think about which one was which, give them names. That is a
 [struct](data-types.md).
 
 ## Who drinks the most coffee?
@@ -144,10 +144,10 @@ fn main() do
 end
 ```
 
-Read `main` from top to bottom, and each step is one sentence: cut it into lines, read each, put those of one name together, and add them up. If
+Read `main` from top to bottom, and each step is one sentence: split it into lines, parse each, group them by name, and add them up. If
 one of them surprises you, put a `|> io.inspect` behind it.
 
-The `?` in `cups` says: *if this is `None`, stop here, and give `None`.* [Chapter 5](errors.md) has the details.
+The `?` in `cups` says: *if this is `None`, return early with `None`.* [Chapter 5](errors.md) has the details.
 
-There is something to think about, too. The empty line and the "two" of Eve are silently left out. Is that right? For a kitchen list, maybe. For
+There is something to think about, too. The empty line and the "two" of Eve are silently skipped. Is that right? For a kitchen list, maybe. For
 invoices, certainly not. We will come back to it.

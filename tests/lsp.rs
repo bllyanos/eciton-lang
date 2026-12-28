@@ -465,8 +465,8 @@ fn explains_the_library() {
     }
     let text = "import http\nimport tcp\n\nfn f(r: Request, s: Address[Socket], n: Option[Int]) U8 do\n  s ! Send(b\"a\")\n  x = None\n  panic(r.path, x, n, Some(1))\nend\n";
     e.change("src/main.swr", text);
-    for (line, col, want) in [(3, 9, "What somebody asks for."), (3, 22, "What leads to an actor"), (3, 31, "One connection."), (3, 42, "A value that may be missing"), (3, 49, "A whole number with 64"),
-        (3, 55, "A whole number from 0 to 255"), (4, 7, "Sends some bytes."), (5, 7, "Nothing is there"), (6, 3, "Ends this actor"), (6, 24, "A value that is there")] {
+    for (line, col, want) in [(3, 9, "An HTTP request"), (3, 22, "A typed reference to an actor"), (3, 31, "A TCP connection."), (3, 42, "An optional value"), (3, 49, "A signed 64-bit integer"),
+        (3, 55, "An unsigned 8-bit integer, from 0 to 255"), (4, 7, "Sends bytes."), (5, 7, "without a value"), (6, 3, "Crashes the current actor"), (6, 24, "that contains a value")] {
         let shown = e.hover("src/main.swr", line, col);
         assert!(shown.contains(want), "at {line}:{col}: {shown}");
     }
@@ -497,7 +497,7 @@ fn shows_what_a_call_takes() {
     assert!(at("counter |> cast Add(").starts_with("on Add(n: Int) | n: Int |"));
     assert!(at("spawn Counter(").starts_with("server Counter(first: Int) | first: Int |"));
     assert!(at("x = Circle(").starts_with("Circle(radius: Float) | radius: Float |"));
-    assert!(at("panic(").ends_with("Ends this actor with a message that says why. A supervisor can start it again."));
+    assert!(at("panic(").ends_with("Crashes the current actor with `message` as the reason. A supervisor can restart it."));
     assert_eq!(at("x = ("), "nothing");
     e.leave();
     // A file that never could be read knows the library anyway.

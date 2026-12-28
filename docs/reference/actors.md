@@ -1,7 +1,7 @@
 # Actors
 
-An actor runs by itself, with a memory of its own. Actors share nothing: what goes from one to another
-is copied, which no program can tell, because nothing ever changes. `main` is an actor too, and the
+An actor runs concurrently with all others and has its own heap. Actors share no memory: a message is
+copied, which is not observable, because all values are immutable. `main` is an actor too, and the
 program ends with it.
 
 ## Servers
@@ -24,39 +24,40 @@ fn main() do
 end
 ```
 
-- What stands in the parentheses after the name is given when it starts, and every handler can use it.
-- Every `state` has a first value, which can use these.
-- `on Start` runs once in the new actor, before its first message, and [again after a restart](#starting-and-stopping).
-- `on Name(values) Reply` handles a message. Without a type there is no reply.
-- Messages are handled one after the other, in the order they come.
-- A handler can have versions, like a function. The same name with another number of values is another
-  message.
-- A message can leave types open: `on First[A](of: List[A]) Option[A]`. Whoever sends it settles them.
+- The parameters after the name are passed to `spawn`, and are in scope in every handler.
+- Every `state` variable has an initial value, which can use the parameters.
+- `on Start` runs once in the new actor, before its first message, and [again after a restart](#lifecycle).
+- `on Name(parameters) Reply` declares a message and its handler. Without a reply type there is no reply.
+- Messages are handled sequentially, in the order in which they arrive.
+- A handler can have several clauses, like a function. The same name with a different arity is a
+  different message.
+- A message can be generic: `on First[A](of: List[A]) Option[A]`. The type parameters are inferred at the
+  call site.
 
-## How a handler ends
+## Handler results
 
-| End | What it does |
+| Result | Effect |
 | --- | --- |
-| a value | is the reply, and nothing changes |
+| a value | is the reply, and the state stays the same |
 | `return value` | the same, from anywhere in the handler |
-| `reply value with (count: 1)` | replies and changes the state |
-| `next with (count: 1)` | changes the state, for a message without a reply |
-| `delegate work(n)` | lets a process of its own work out the reply, while the server goes on |
-| `delegate work(n) with (count: 1)` | the same, and changes the state at once |
-| `next` | replies later, in a handler with [`from`](#replying-later) |
+| `reply value with (count: 1)` | replies and updates the state |
+| `next with (count: 1)` | updates the state, for a message without a reply |
+| `delegate work(n)` | spawns an actor that computes the reply, while the server goes on |
+| `delegate work(n) with (count: 1)` | the same, and updates the state at once |
+| `next` | defers the reply, in a handler with [`from`](#deferred-replies) |
 | `stop` | ends the server |
 
-The reply and all changes are worked out with the old state, and only then does it change. A crash or a
-`?` in there changes nothing. What is not named stays as it is.
+The reply and all new values are evaluated with the old state, and only then is the state updated. A crash
+or a `?` during that leaves the state unchanged, and so does a variable that is not listed.
 
-They only stand in the handler itself: not in another function, not in a function without a name, and
-not after `defer`. A reply with a struct that changes needs parentheses:
+These forms are only allowed in the body of the handler: not in another function, not in an anonymous
+function, and not after `defer`. A reply that is itself an update with `with` needs parentheses:
 `reply (user with (age: 3)) with (count: 1)`.
 
-## Replying later
+## Deferred replies
 
-`from caller`, after the reply, names whoever waits for it. The handler can keep that and end with
-`next`, and `actors.reply` replies when the time has come:
+`from caller`, after the reply type, binds the caller. The handler can store it and end with `next`, and
+`actors.reply` sends the reply later:
 
 ```swarm
 server Door do
@@ -80,24 +81,23 @@ fn main() do
 end
 ```
 
-- The name is free: `from borrower` is as good. The word `from` only means this here, and is a name like
-  any other elsewhere.
-- For a reply of type `Item` it is a `Caller[Item]`. For a message without a reply it is a
+- The variable can have any name: `from borrower` is as good. `from` is a contextual keyword, and an ordinary
+  identifier elsewhere.
+- For a reply of type `Item` its type is `Caller[Item]`. For a message without a reply it is
   `Caller[Void]`, and `actors.reply(caller)` takes no value.
 - A handler with `from` ends in one of two ways. A value and `reply` reply at once, as always. `next`,
-  with or without changes, leaves the reply for later. So does the end of a handler whose message has no
+  with or without new state, defers the reply. So does reaching the end of a handler whose message has no
   reply.
-- `actors.reply` gives `true` if somebody still waited. It is `false` after another reply, when the time
-  of the `call` was over, when whoever waited is gone, and after a `cast`. The first reply counts.
-- `actors.address(caller)` is the address of whoever waits, to `monitor` it.
-- A `Caller` is a value: it can go to another actor, which then replies.
-- Nobody waits in vain. If the server ends, or nobody has the `Caller` any more, whoever waits hears it
-  at once, as with every `call` that fails.
-- A `call` still gives up after 5 seconds. For a longer wait, whoever asks says so: `within 60_000`.
-- It does not go with `delegate`, which hands over whoever waits, and not with a message that leaves
-  types open.
+- `actors.reply` returns `true` if the caller was still waiting. It returns `false` after another reply,
+  after the timeout of the `call`, when the caller is gone, and after a `cast`. Only the first reply counts.
+- `actors.address(caller)` is the address of the caller, to `monitor` it.
+- A `Caller` is a value: it can be sent to another actor, which then replies.
+- If the server ends, or the last reference to the `Caller` is dropped, the `call` fails at once, like every
+  `call` that fails.
+- The timeout of a `call` is still 5 seconds. For a longer one, the caller says so: `within 60_000`.
+- It cannot be combined with `delegate`, which hands over the caller, nor with a generic message.
 
-With several versions, `from` stands in the line with the types:
+With several clauses, `from` belongs to the signature:
 
 ```swarm
 #| server Prices do
@@ -117,46 +117,47 @@ end
 #| end
 ```
 
-## Sending
+## Sending messages
 
-| Form | Short | What it does |
+| Form | Operator | What it does |
 | --- | --- | --- |
-| `cast Add(1) on counter` | `counter ! Add(1)` | sends, and goes on |
-| `cast Add(1) on counter after 500` | `counter ! Add(1) after 500` | sends it later |
-| `call Total on counter` | `counter !? Total()` | waits for the reply |
-| `call Total on counter within 500` | `counter !? Total() within 500` | for at most so many milliseconds |
+| `cast Add(1) on counter` | `counter ! Add(1)` | sends asynchronously, without waiting |
+| `cast Add(1) on counter after 500` | `counter ! Add(1) after 500` | sends it after a delay in milliseconds |
+| `call Total on counter` | `counter !? Total()` | sends, and blocks until the reply comes |
+| `call Total on counter within 500` | `counter !? Total() within 500` | the same, with a timeout in milliseconds |
 
-- A message that carries nothing is only its name.
-- Any message can be sent both ways. After a `cast`, a reply goes to nobody. A `call` to a message
-  without a reply waits until it was handled.
-- A `call` waits for 5 seconds. If no reply comes, whoever asked crashes, and so does one whose server
-  crashed in the meantime. `within time.infinity` waits as long as it takes.
-- Messages from one actor to another arrive in the order they were sent. Between different senders there
-  is no order.
-- A mailbox holds 16 messages, and 1,024 if they are calls. Whoever sends to a full one waits. What a server sends to itself always
-  fits, as it could never make room meanwhile.
-- A message to an actor that is gone disappears.
-- A message is no value: it is written where it is sent. `actors.cast` and `actors.call` do the same as
-  functions.
+- A message without arguments needs no parentheses.
+- Any message can be sent both ways. After a `cast`, the reply is discarded. A `call` to a message
+  without a reply returns when it was handled.
+- The default timeout of a `call` is 5 seconds. If no reply comes in time, or the server crashes in the
+  meantime, the caller crashes. `within time.infinity` disables the timeout.
+- Messages from one actor to another arrive in the order they were sent. Between different senders the
+  order is not defined.
+- A mailbox is bounded: it holds 16 messages, and 1,024 if they are calls. Sending to a full mailbox blocks the
+  sender (backpressure). What a server sends to itself always fits, as it could never make room meanwhile.
+- A message to an actor that has ended is dropped.
+- A message is not a first-class value: it is only written where it is sent. `actors.cast` and `actors.call`
+  do the same as functions.
 
 ## Addresses
 
-An `Address[Counter]` leads to a `Counter`, and only takes what that accepts. `self` is the address of
-the actor itself. A plain `Address` can be anybody's: it can be compared and monitored, and `actors.as`
-finds out what it is.
+An `Address[Counter]` refers to a `Counter`, and only accepts its messages. `self` is the address of
+the current actor. A plain `Address` is untyped: it can be compared and monitored, and `actors.as`
+converts it to a typed one at runtime.
 
-## Starting and stopping
+## Lifecycle
 
-- `spawn Counter(1)` starts a server and gives its address. `spawn work()` starts a function.
-- `on Start` of a server takes nothing and replies nothing. It can do what other handlers can, like
-  `next with (...)` or `cast Tick on self after 500`. `spawn` does not wait for it, and messages that come
-  meanwhile wait until it is done. A crash in there is a crash of the server. Nobody can send `Start`, and no
-  protocol lists it.
-- `spawn Counter(1) as counters("main")` gives it a name. Taking one that is in use is a crash.
-- `spawn Counter(1) under supervisor` hands it to a supervisor.
-- `stop` ends an actor in good order. A crash ends it too: with `panic`, or with a mistake like an index
-  that is not there. A crash cannot be caught.
-- A crash in an actor that nobody looks after ends the program with the code 1.
+- `spawn Counter(1)` starts a server and returns its address. `spawn work()` runs a function in an actor.
+- `on Start` of a server has no parameters and no reply. It can do what other handlers can, like
+  `next with (...)` or `cast Tick on self after 500`. `spawn` does not wait for it, and messages that arrive
+  meanwhile stay in the mailbox until it is done. A crash in it is a crash of the server. `Start` cannot be
+  sent, and cannot be part of a protocol.
+- `spawn Counter(1) as counters("main")` registers it under a name. Registering a name that is taken is a crash.
+- `spawn Counter(1) under supervisor` starts it as a child of a supervisor.
+- `stop` ends an actor normally. A crash ends it too: with `panic`, or with a runtime error like an index
+  out of bounds. A crash cannot be caught.
+- A crash in `main`, or in a function that was started with `spawn`, ends the program with exit code 1. The crash
+  of a server without a supervisor is logged, and the program goes on.
 
 ## Registries
 
@@ -174,17 +175,17 @@ end
 ```
 
 A registry is a function from names to addresses, for one kind of server or one protocol. Its names are
-texts, so a program can build them. An address made by name leads to whoever has the name when a message
-is sent, so it survives a restart. `actors.registered(rooms)` lists all of them.
+strings, so they can be computed at runtime. An address from a registry is resolved when a message is sent, so
+it survives a restart. `actors.registered(rooms)` lists all names.
 
-`spawn Room() as rooms("lobby") unless taken` only starts an actor if the name is free, and gives the address of
-whoever has it. Arguments are worked out either way.
+`spawn Room() as rooms("lobby") unless taken` only starts an actor if the name is free, and returns the address of
+the actor that has it. The arguments are evaluated either way.
 
-`registry rooms: Room across nodes` has the same names on all nodes [of a cluster](../guide/cluster.md). Without a
-cluster it is like any other.
+`registry rooms: Room across nodes` is distributed: it has the same names on all nodes [of a cluster](../guide/cluster.md).
+Without a cluster it is like any other.
 
-All files of a project know a registry, without an import. Those of a package stay inside of it, so its names
-never get in the way of yours.
+A registry is visible in all files of its project, without an import. One of a package is private to the package,
+so its names never clash with yours.
 
 ## Supervisors
 
@@ -201,22 +202,22 @@ supervisor Team(size: Int) do
 end
 ```
 
-- The children start in the order they are listed, and stop in reverse.
-- `restart` says who starts again after an end: only that `one`, `all`, or the `rest`: that one and those
-  after it.
-- `limit` says how many restarts are too many, in how many milliseconds. Then the supervisor gives up,
-  which is a crash of its own. It is 3 in 5 seconds if nothing is said.
-- After a child, `always` starts it again however it ended, `on_crash` only after a crash, and `never`
-  not at all. `always` is what counts if nothing is said.
-- An actor that starts again has its first state, and runs `on Start` again. The message that crashed it is gone, and the others
-  still wait.
-- A child can be a supervisor.
+- The children start in the order in which they are listed, and stop in reverse order.
+- `restart` is the restart strategy, which decides what restarts when a child ends: `one` is only that child,
+  `all` is every child, and `rest` is that child and those after it.
+- `limit` is the restart limit: the number of restarts that are allowed within so many milliseconds. Beyond it
+  the supervisor crashes itself. The default is 3 in 5 seconds.
+- A child can have a restart policy: `always` restarts it however it ended, `on_crash` only after a crash, and
+  `never` not at all. The default is `always`.
+- A restarted actor has its initial state, and runs `on Start` again. The message that crashed it is gone, and the
+  others stay in the mailbox.
+- A child can be a supervisor, which makes a supervision tree.
 
 ## Monitors and links
 
-- `monitor address` asks for news. When that actor ends, a `Down(who, reason)` comes.
-- A server that monitors has to have `on Down(who, reason)`, without types.
-- A function hears of it with `receive`:
+- `monitor address` watches an actor. When it ends, the monitoring actor gets a `Down(who, reason)`.
+- A server that uses `monitor` must have a handler `on Down(who, reason)`, without types.
+- A function gets it with `receive`:
 
 ```swarm
 #| fn work() do
@@ -230,7 +231,7 @@ receive do
 end
 ```
 
-- `link address` ties two actors together: if one crashes, so does the other.
+- `link address` links two actors in both directions: if one crashes, so does the other.
 
 ## Protocols
 
@@ -240,12 +241,12 @@ protocol Named do
 end
 ```
 
-- Every server that accepts all of these messages keeps the protocol, without saying so. Its address goes
-  wherever an `Address[Named]` is wanted.
-- Through that, only the messages of the protocol can be sent.
-- A protocol starts nothing, and is no type of a value.
+- Protocols are structural: every server that accepts all of these messages conforms, without declaring it. Its
+  address can be used wherever an `Address[Named]` is expected.
+- Through such an address, only the messages of the protocol can be sent.
+- A protocol cannot be spawned, and is not the type of a value.
 
-## When nothing goes on
+## Deadlocks
 
-If every actor waits for another one, the program ends and says who waits for whom. A service keeps
+If every actor waits for another one, the program ends and reports who waits for whom. A service keeps
 `main` asleep with `time.sleep(time.infinity)`.

@@ -111,7 +111,7 @@ fn mistakes() {
         ("a:\n  b: 1\n c: 2", "line 3, column 2: this stands further right than what it belongs to"),
         ("é: [1, 2", "line 1, column 9: a bracket is not closed"),
         ("a: 'x", "line 1, column 4: this text has no closing quote"),
-        ("a: @x", "line 1, column 4: a text that starts with `@` needs quotes"),
+        ("a: @x", "line 1, column 4: a string that starts with `@` needs quotes"),
         ("a: *b", "line 1, column 4: there is no anchor `&b` before this"),
         ("a: !Ref b", "line 1, column 4: the tag `!Ref` is not known. There is !!str, !!int, !!float, !!bool, !!null, !!seq and !!map"),
         ("a: 99999999999999999999", "line 1, column 4: 99999999999999999999 does not fit in an Int, which has 64 bits"),

@@ -1,4 +1,4 @@
-# Programs for the command line that have several commands, like `git add` and `git log`.
+# Command-line programs with subcommands, like `git add` and `git log`.
 #
 # ```swarm
 # ## Writes a note down.
@@ -21,8 +21,8 @@
 # #| fn list() Result[Void, String], do: Ok()
 # ```
 #
-# Each command has a struct for its options, as in `args`. `notes --help` shows the commands, and
-# `notes add --help` what one of them takes.
+# Each command has a struct for its options, as in `args`. `notes --help` lists the commands, and
+# `notes add --help` the options of one.
 
 import args
 import io
@@ -33,21 +33,21 @@ import results
 import strings
 import system
 
-## One command, made by `clib.command` or `clib.simple`.
+## A subcommand, created with `clib.command` or `clib.simple`.
 pub struct Command do
   name: String
   about: String
   start: fn(String, List[String]) Result[Void, End]
 end
 
-## Why a program ends early: somebody asked for help, the words make no sense, or the command
-## did not work.
+## Why a program ends early: the user asked for help, the arguments are invalid, or the command
+## returned an error.
 pub type End =
   | Asked(help: String)
   | Misused(problem: String)
   | Failed(reason: String)
 
-## A command with options, which are a struct. The comment of the struct says what it does.
+## Creates a command with options, which are the struct `of`. The `##` comment of the struct is its description.
 pub fn command[A](name: String, of: Type[A], run: fn(A) Result[Void, String]) Command do
   Command(name:, about: strings.replace(reflection.docs(of), "\n", " "), start: (program, words) -> do
     match args.parse(of, words) do
@@ -58,7 +58,7 @@ pub fn command[A](name: String, of: Type[A], run: fn(A) Result[Void, String]) Co
   end)
 end
 
-## A command that takes no options.
+## Creates a command without options.
 pub fn simple(name: String, about: String, run: fn() Result[Void, String]) Command do
   Command(name:, about:, start: (program, words) -> do
     match words do
@@ -70,8 +70,8 @@ pub fn simple(name: String, about: String, run: fn() Result[Void, String]) Comma
   end)
 end
 
-## Does what the command line says. The program ends with 0 if that worked, with 1 if not, and
-## with 2 if the words make no sense.
+## Parses the command-line arguments and runs the command. The exit code is 0 on success, 1 if the command
+## fails, and 2 if the arguments are invalid.
 pub fn run(program: String, about: String, commands: List[Command]) do
   match start(program, about, commands, system.args()) do
     Ok() -> None
@@ -81,7 +81,7 @@ pub fn run(program: String, about: String, commands: List[Command]) do
   end
 end
 
-## The same for words from anywhere, for example in a test.
+## Parses and runs any list of arguments, for example in a test.
 pub fn start(program: String, about: String, commands: List[Command], words: List[String]) Result[Void, End] do
   match words do
     [] -> Err(Misused(help(program, about, commands)))
@@ -97,7 +97,7 @@ pub fn start(program: String, about: String, commands: List[Command], words: Lis
   end
 end
 
-## What `--help` shows.
+## Returns the text that `--help` shows.
 pub fn help(program: String, about: String, commands: List[Command]) String do
   width = lists.reduce(commands, 0, (most, one) -> math.max(most, strings.length(one.name)))
   rows = lists.map(commands, one -> "  #{pad(one.name, width)}  #{one.about}")

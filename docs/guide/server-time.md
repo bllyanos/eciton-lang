@@ -1,12 +1,12 @@
-# A server and time
+# Timers and timeouts
 
-A server does something when a message comes. But a clock ticks, a session runs out, and a game moves on, even if nobody sends anything. How does a server do something by itself?
+A server reacts to messages. But a clock ticks, a session expires, and a game moves on, even if nobody sends anything. How does a server do something by itself?
 
 It sends a message to itself.
 
-## A letter to the future
+## Delayed messages
 
-`cast ... after` sends a message later, after so many milliseconds. And `self` is the server's own address:
+`cast ... after` sends a message with a delay, in milliseconds. And `self` is the server's own address:
 
 ```swarm clock.swr "Ticks by itself"
 server Clock do
@@ -29,20 +29,20 @@ fn main() do
 end
 ```
 
-Every `Tick` orders the next one. Between two of them the server is free, and answers others.
+Every `Tick` schedules the next one, which makes a periodic timer. Between two of them the server is idle, and can process other messages.
 
-Why not a loop with `time.sleep` in it? Because then the server would never be done with that one message. Everybody who asks for `Ticks` would wait for ever. That is a mistake that
+Why not a loop with `time.sleep` in it? Because then the handler would never return, and block the server. A caller that asks for `Ticks` would never get a reply. That is a mistake that
 nearly everybody makes once.
 
-## When it starts
+## Initialization
 
-You have seen a new message there: `on Start`. Nobody sends it. It runs once, before the first message, and it is the place to plan what comes later, to tell others that the server is
-there, or to load what takes a while.
+You have seen a new message there: `on Start`. Nobody sends it. It is the *initialization* of the server: it runs once, before the first message, and it is the place to start timers, to tell others that the server is
+there, or to load data that takes a while.
 
-`spawn` does not wait for it, so starting ten servers that each load something takes as long as the slowest one, and not all of them together. A server that a supervisor
-starts again [after a crash](supervision.md) runs `on Start` again.
+`spawn` does not wait for it, so ten servers that each load something are initialized concurrently. That takes as long as the slowest one, and not all of them together. A server that a
+supervisor restarts [after a crash](supervision.md) runs `on Start` again.
 
-## How long to wait for an answer
+## Call timeouts
 
 A `call` waits. What if nothing ever comes back?
 
@@ -59,7 +59,7 @@ cast Add(3) on counter after 1_000    # sends it in a second
 #| end
 ```
 
-If you say nothing, it is 5 seconds. When the time is over, whoever asked *crashes*. That may surprise you. But if an answer is needed, and does not come, then there is nothing good to go
-on with. If you can go on without one, ask in a [task](tasks.md): there it is a `Result`.
+`within` sets the *timeout*. The default is 5 seconds. When it expires, the caller *crashes*. That may surprise you. But if a reply is needed, and does not come, then there is nothing good to go
+on with. If you can go on without one, make the call in a [task](tasks.md): there it is a `Result`.
 
-> What follows a message is about its reply: `call Total on counter + 1` adds one to the total. And in `call ReadLine on file?` the `?` looks at the line.
+> An operator behind a message applies to its reply: `call Total on counter + 1` adds one to the total. And in `call ReadLine on file?` the `?` applies to the reply, not to `file`.

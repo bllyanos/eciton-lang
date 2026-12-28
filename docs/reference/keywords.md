@@ -1,71 +1,70 @@
 # Keywords
 
-These words cannot be names:
+These words are reserved, and cannot be identifiers:
 
-| Word | What it is for |
+| Keyword | Meaning |
 | --- | --- |
 | `None` | an `Option` [without a value](types.md#option-and-result) |
-| `and` | both are true. `&&` means the same |
-| `as` | names a [whole pattern](patterns.md#a-name-for-the-whole), or the [place in a registry](actors.md#registries) |
+| `and` | logical and. `&&` means the same |
+| `as` | binds a [whole pattern](patterns.md#as-patterns), or [registers](actors.md#registries) an actor |
 | `break` | leaves a [loop](control-flow.md#loops) |
-| `continue` | goes on with the next turn of a loop |
-| `defer` | puts something off [until the function ends](control-flow.md#defer) |
-| `delegate` | lets a process of its own [work out a reply](actors.md#how-a-handler-ends) |
+| `continue` | skips to the next iteration of a loop |
+| `defer` | postpones an expression [until the function exits](control-flow.md#defer) |
+| `delegate` | lets another actor [compute the reply](actors.md#handler-results) |
 | `do` | begins a block |
-| `else` | what happens [otherwise](control-flow.md#if) |
+| `else` | the branch for a [false condition](control-flow.md#if) |
 | `elsif` | another condition |
 | `end` | ends a block |
-| `extern` | names a library of C, and [what is used of it](c.md) |
+| `extern` | declares [foreign functions](c.md) of a C library |
 | `false` | a `Bool` |
 | `fn` | a [function](functions.md), or its type |
-| `for` | goes through [a list, a map or a range](control-flow.md#loops), and stands in an `impl` |
-| `if` | a [condition](control-flow.md#if) |
-| `impl` | the functions of a [trait](functions.md#traits) for one type |
-| `import` | makes [another module](modules.md#imports) known |
-| `in` | what a loop goes through |
+| `for` | iterates over [a list, a map or a range](control-flow.md#loops), and names the type of an `impl` |
+| `if` | a [conditional](control-flow.md#if) |
+| `impl` | implements a [trait](functions.md#traits) for one type |
+| `import` | imports [another module](modules.md#imports) |
+| `in` | the collection that a `for` iterates over |
 | `loop` | repeats until something leaves it |
-| `match` | picks what fits [a pattern](control-flow.md#match) |
-| `next` | how a [state changes](actors.md#how-a-handler-ends) without a reply |
-| `not` | the opposite of a Bool. `!` means the same |
-| `or` | at least one is true. `\|\|` means the same |
-| `protocol` | names [messages](actors.md#protocols) that several servers accept |
-| `pub` | lets [other modules](modules.md#what-others-see) see something |
-| `receive` | waits for [news about other actors](actors.md#monitors-and-links) |
-| `registry` | gives actors [names](actors.md#registries) |
-| `reply` | answers a message and [changes the state](actors.md#how-a-handler-ends) |
-| `return` | leaves a function |
+| `match` | [pattern matching](control-flow.md#match) |
+| `next` | [updates the state](actors.md#handler-results) without a reply |
+| `not` | logical negation. `!` means the same |
+| `or` | logical or. `\|\|` means the same |
+| `protocol` | a set of [messages](actors.md#protocols) that several servers accept |
+| `pub` | makes a declaration [visible to other modules](modules.md#visibility) |
+| `receive` | waits for [the end of monitored actors](actors.md#monitors-and-links) |
+| `registry` | maps [names to actors](actors.md#registries) |
+| `reply` | replies to a message and [updates the state](actors.md#handler-results) |
+| `return` | returns from a function |
 | `self` | the address of [this actor](actors.md#addresses) |
 | `server` | an actor [with a state](actors.md#servers) |
-| `spawn` | [starts](actors.md#starting-and-stopping) an actor |
-| `state` | what a server keeps |
+| `spawn` | [starts](actors.md#lifecycle) an actor |
+| `state` | a state variable of a server |
 | `stop` | ends this actor |
 | `struct` | a type [with fields](types.md#struct) |
-| `supervisor` | starts other actors, and [starts them again](actors.md#supervisors) |
+| `supervisor` | starts other actors, and [restarts them](actors.md#supervisors) |
 | `test` | a [test](modules.md#tests) |
-| `trait` | functions that types [have in common](functions.md#traits) |
+| `trait` | an interface that types [implement](functions.md#traits) |
 | `true` | a `Bool` |
-| `type` | a type [with several shapes](types.md#type) |
-| `under` | which supervisor a new actor belongs to |
-| `while` | repeats as long as something is true |
-| `with` | [changes some fields](expressions.md#with), or some of a state |
+| `type` | a [sum type](types.md#type-sum-types) |
+| `under` | the supervisor of a new actor |
+| `while` | repeats as long as a condition is true |
+| `with` | [updates some fields](expressions.md#with), or some state variables |
 
-These mean something only at their place, and can be names anywhere else:
+These are contextual keywords, and can be identifiers anywhere else:
 
-| Word | What it is for |
+| Keyword | Meaning |
 | --- | --- |
 | `alias` | [another name](types.md#alias) for a type |
-| `newtype` | a [type of its own](types.md#newtype) around another one |
-| `annotation` | [notes](modules.md#annotations) about types and fields |
-| `on` | which [message](actors.md#servers) a server handles, and where one goes |
-| `from` | names whoever waits, for a [later reply](actors.md#replying-later) |
-| `call` | sends a message and [waits](actors.md#sending) |
-| `cast` | sends a message and goes on |
-| `within` | how long a `call` waits |
-| `after` | how long a `cast` waits before it goes off, and how long a `receive` waits |
-| `child` | whom a [supervisor](actors.md#supervisors) starts |
-| `restart` | whom a supervisor starts again |
-| `across` | with `nodes`: a registry that is the same [on all nodes](actors.md#registries) |
-| `unless` | with `taken`: starts an actor [if its name is free](actors.md#registries) |
+| `newtype` | a [distinct type](types.md#newtype) that wraps another one |
+| `annotation` | [metadata](modules.md#annotations) for types and fields |
+| `on` | declares a [message handler](actors.md#servers), and names the receiver of a message |
+| `from` | binds the caller, for a [deferred reply](actors.md#deferred-replies) |
+| `call` | sends a message and [waits](actors.md#sending-messages) |
+| `cast` | sends a message without waiting |
+| `within` | the timeout of a `call` |
+| `after` | the delay of a `cast`, and the timeout of a `receive` |
+| `child` | a child of a [supervisor](actors.md#supervisors) |
+| `restart` | the restart strategy of a supervisor |
+| `across` | with `nodes`: a [distributed registry](actors.md#registries) |
+| `unless` | with `taken`: starts an actor [only if its name is free](actors.md#registries) |
 
-Words of other languages that people try, like `let` or `class`, get a mistake that says what swarm
-has instead.
+Keywords of other languages, like `let` or `class`, give a compile error that names the equivalent in swarm.

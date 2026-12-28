@@ -1,11 +1,11 @@
 # Comments and documentation
 
-| Comment | What it is for |
+| Comment | Purpose |
 | --- | --- |
-| `# text` | whoever reads the code |
-| `## text` | describes the declaration right below it |
-| `# text` at the top of a file | describes the module, if an empty line follows |
-| `# --ignore: reason` | allows a name on this line that nobody uses |
+| `# text` | an ordinary line comment |
+| `## text` | a doc comment for the declaration right below it |
+| `# text` at the top of a file | documents the module, if an empty line follows |
+| `# --ignore: reason` | allows an unused variable on this line |
 
 ```swarm
 ## What several of the same cost. `price` is in cents.
@@ -16,43 +16,44 @@
 pub fn total(price: Int, count: Int) Int, do: price * count
 ```
 
-What stands after `##` is Markdown. Editors show it, `reflection` can read that of types and fields, and
-`swarm docs` makes pages of it. A function with several versions is described once, above the first.
+Doc comments are Markdown. Editors show them on hover, `reflection` can read those of types and fields, and
+`swarm docs` generates pages from them. A function with several clauses has one doc comment, above the first.
 
-## Pages of a project
+## Documentation pages
 
-`swarm docs --serve` shows them at `http://localhost:4400`, and makes them anew when a file has changed.
-`swarm docs [folder] [to]` writes them into a folder, and `swarm docs --check` only says what is wrong.
+`swarm docs --serve` serves them at `http://localhost:4400`, and rebuilds them when a file has changed.
+`swarm docs [folder] [to]` writes them into a folder, and `swarm docs --check` only reports problems.
 
-- Every module gets a page with all that is `pub`.
+- Every module gets a page with its public API.
 - `README.md` is the first page. With a `docs/contents.md`, the pages listed there come instead.
-- `docs/contents.md` starts with `# Name`. Each `## Title` begins a part of the site with a menu of its own,
+- `docs/contents.md` starts with `# Name`. Each `## Title` begins a section of the site with its own sidebar,
   `### Title` a group in there, and `- [Title](guide/start.md)` is a page in `docs/`.
-- `### [Title](guide/start.md)` is a chapter: a page of its own with a number, like *3.*, and the pages below it
+- `### [Title](guide/start.md)` is a chapter: a page with a number, like *3.*, and the pages below it
   are *3.1.*, *3.2.* and so on.
-- A module comes with a summary of what is in it, and `</>` next to a name leads to its code.
-- `docs/home.md` is a front page over the whole width, before all others. `docs/home.css` and `docs/home.js`
-  belong to it. HTML can stand in there as in every page, and its code is checked like any other.
-- Projects in `examples/` are shown with all of their code.
-- A name in `` `backticks` `` leads to its description, like `lists.map` does here.
+- The page of a module has a summary of its declarations, and `</>` next to a name links to the source.
+- `docs/home.md` is a full-width landing page, before all others. `docs/home.css` and `docs/home.js`
+  belong to it. It can contain HTML, as every page can, and its code blocks are checked like any other.
+- Projects in `examples/` are shown with their full source code.
+- A name in `` `backticks` `` links to its documentation, like `lists.map` does here.
 
-## Code in a text
+## Code blocks
 
-A block of code that is marked as `swarm` is checked like a program, and pages say so if it is wrong. So
-examples cannot get old without anybody noticing:
+A code block with the language `swarm` is compiled like a program, and errors are reported. So
+examples cannot go stale unnoticed:
 
-- Imports of the library can be left out. What is no declaration belongs to `main`, and `?` works there.
-- `# => value` at the end of a line says what comes out of it. The program is run then, to compare. So it
-  is with a block marked as `output` that follows, for everything that is printed.
-- `# error: message` says that the line does not compile, and why.
-- A line that starts with `#| ` belongs to the program, and is not shown.
+- Imports of the library can be omitted. Statements outside of a declaration belong to `main`, and `?` works there.
+- `# => value` at the end of a line is the expected value of the expression, or its output. The program is run to
+  compare it. A block with the language `output` that follows is compared with everything that is printed.
+- `# error: message` expects a compile error on that line, with this message.
+- A line that starts with `#| ` is compiled, but hidden on the page.
 - Tests in a block are run.
 
-A block without a mark, or with another one, is only shown. Two of those look different: `sh` is for a terminal, where a line that
-starts with `$ ` was typed, and `shown` is code of swarm that cannot be checked alone, as it needs other files.
+A block without a language, or with another one, is only shown. Two of those have a style of their own: `sh` is a
+terminal session, where a line that starts with `$ ` is a command, and `shown` is swarm code that cannot be checked
+in isolation, as it needs other files.
 
-Behind the mark can stand the name of a file, and a sentence between quotes. The block then becomes a listing, with a number that goes on
-through all pages of a chapter:
+The language can be followed by a file name and a caption in quotes. The block then becomes a numbered listing, and
+the numbers continue through all pages of a chapter:
 
 ~~~text
 ```swarm src/main.swr "Asks for a guess"

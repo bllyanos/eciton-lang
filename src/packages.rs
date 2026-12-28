@@ -165,8 +165,8 @@ impl Manifest {
                 m.needs.push(Need { name: key, source: Source::Git(git.into(), version) });
                 continue;
             }
-            let [(none, value)] = &all[..] else { return Err(wrong(format!("`{key}` is a text"))) };
-            if !none.is_empty() { return Err(wrong(format!("`{key}` is a text"))) }
+            let [(none, value)] = &all[..] else { return Err(wrong(format!("`{key}` is a string"))) };
+            if !none.is_empty() { return Err(wrong(format!("`{key}` is a string"))) }
             let version = || Version::read(value).ok_or_else(|| wrong(format!("`{value}` is no version. They look like `0.1.0`")));
             match key.as_str() {
                 "name" => m.name = Some(value.clone()),
@@ -216,7 +216,7 @@ fn word(rest: &mut &str) -> Option<String> {
 
 fn quoted(rest: &mut &str) -> Res<String> {
     let s = rest.trim_start();
-    let quote = s.chars().next().filter(|c| ['"', '\''].contains(c)).ok_or("expected a text in quotes")?;
+    let quote = s.chars().next().filter(|c| ['"', '\''].contains(c)).ok_or("expected a string in quotes")?;
     let end = s[1..].find(quote).ok_or("this text has no end")? + 1;
     if s[1..end].contains('\\') && quote == '"' { return Err("a backslash means nothing here".into()) }
     *rest = &s[end + 1..];
@@ -1023,7 +1023,7 @@ mod tests {
         assert_eq!(m.calls_c, ["a_b", "c"]);
         assert_eq!(m.needs, [Need { name: "a_b".into(), source: Source::Git("github.com/ana/a_b".into(), Version(1, 4, 0)) }]);
         for (text, why) in [
-            ("name = \"a\"", "swarm.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "swarm.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a text in quotes"), ("[package]\ncalls_c = \"a\"", "swarm.toml:2: `calls_c` lists packages"), ("[package]\ncalls_c = [\"a\" b]", "`calls_c` lists packages"), ("[package]\nname", "expected `name = value`"),
+            ("name = \"a\"", "swarm.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "swarm.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a string in quotes"), ("[package]\ncalls_c = \"a\"", "swarm.toml:2: `calls_c` lists packages"), ("[package]\ncalls_c = [\"a\" b]", "`calls_c` lists packages"), ("[package]\nname", "expected `name = value`"),
             ("[dependencies]\na = \"1.0\"", "a = { git = \"github.com/...\", version = \"1.0\" }"), ("[dependencies]\na = { git = \"x.y/a\" }", "`a` needs a `version`"), ("[dependencies]\na = { git = \"x.y/a\", version = \"new\" }", "`new` is no version"),
             ("[dependencies]\na = { git = \"http://x.y/a\", version = \"1\" }", "is no place for a package"), ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" } b", "`b` does not belong here"), ("[dependencies]\nA = { git = \"x.y/a\", version = \"1\" }", "cannot be the name"),
             ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" }\na = { git = \"x.y/a\", version = \"1\" }", "`a` is there twice"), ("[dependencies]\na = { path = \"../a\", git = \"x.y/a\", version = \"1\" }", "is a folder or comes from Git, and not both"), ("[dependencies]\na = { path = \"\" }", "is no folder"), ("[dependencies]\na = { version = \"1\" }", "needs a `git` or a `path`"),

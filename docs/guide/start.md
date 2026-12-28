@@ -8,17 +8,17 @@ Every journey starts somewhere. In this chapter we
 
 ## Installation
 
-swarm is one program. The compiler, the formatter, the tests, the library and this book are all inside of it, so there is nothing
-else to install afterwards.
+swarm is one program. The compiler, the formatter, the test runner, the standard library and this book are all inside of it, so there is
+nothing else to install afterwards.
 
-For now it is built from its sources. That needs [Rust](https://rustup.rs) and a few minutes. In the folder of swarm:
+For now it is built from source. That needs [Rust](https://rustup.rs) and a few minutes. In the folder of swarm:
 
 ```sh
 $ cargo build --release
 $ ln -s "$PWD/target/release/swarm" ~/.local/bin/swarm
 ```
 
-The second line puts it where your shell looks for programs. To see whether that worked, ask for its version:
+The second line links it into a directory where most shells look for programs. To see whether that worked, ask for its version:
 
 ```sh
 $ swarm version
@@ -32,9 +32,9 @@ If you see a number, everything is ready. If your shell does not know `swarm`, t
 
 ## Your editor
 
-You can write swarm in anything that writes text. It is nicer in an editor that knows it, though. `swarm lsp` works with every editor
-that speaks the Language Server Protocol: it shows mistakes while you type, types when you point at a name, completes, adds missing
-imports, and gives a name another one in the whole project. `editors/README.md` says how to set up Neovim and VS Code.
+You can write swarm in any text editor. It is nicer in one that knows the language, though. `swarm lsp` works with every editor
+that speaks the Language Server Protocol: it shows errors while you type and types on hover, completes, adds missing
+imports, and renames a symbol in the whole project. `editors/README.md` says how to set up Neovim and VS Code.
 
 ## All commands
 
@@ -43,13 +43,13 @@ You will meet most of these on the way, one at a time:
 | Command | What it does |
 | --- | --- |
 | `swarm new hello` | makes a [small project](first-project.md) that runs. `--web` makes a web server |
-| `swarm run hello.swr` | runs a file, or the project in a folder. What follows is for the program |
-| `swarm check` | only looks for mistakes |
-| `swarm repl` | runs [what you type](tools.md#trying-things-out), line by line |
+| `swarm run hello.swr` | runs a file, or the project in a folder. What follows are the command-line arguments of the program |
+| `swarm check` | type checks, and runs nothing |
+| `swarm repl` | evaluates [what you type](tools.md#the-repl), line by line |
 | `swarm test` | runs the [tests](projects.md#tests) of a project |
 | `swarm format` | writes files in the one style of swarm |
-| `swarm build` | makes [one file](production.md#a-program-as-one-file) of a program, which runs without swarm |
+| `swarm build` | builds a [standalone executable](production.md#building-an-executable), which runs without swarm |
 | `swarm docs --serve` | shows this book, and the pages of your project, at `http://localhost:4400` |
-| `swarm top` | looks into a [program that runs](production.md#looking-into-it) |
+| `swarm top` | inspects a [running program](production.md#observability) |
 
 Now that swarm is there, let us write something with it.

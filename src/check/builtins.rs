@@ -57,57 +57,57 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
 /// What makes a value has the name of a shape or type, and stands on its own like it.
 /// So does `panic`, which ends an actor as `return` ends a function.
 const SIGNATURES: &str = "
-## Ends this actor with a message that says why. A supervisor can start it again.
+## Crashes the current actor with `message` as the reason. A supervisor can restart it.
 extern fn panic[A](message: A)
-## A value that is there, where it could be missing: an `Option`.
+## The variant of `Option` that contains a value.
 extern fn Some[A](value: A) Option[A]
-## Something worked, and this came out: a `Result`.
+## The variant of `Result` for success, with the value.
 extern fn Ok[A, B](value: A) Result[A, B]
-## Something failed, and this is why: a `Result`.
+## The variant of `Result` for failure, with the error.
 extern fn Err[A, B](error: B) Result[A, B]
-## A number with exact decimals, for money, made from a text or a whole number.
+## An arbitrary-precision decimal, for exact arithmetic like money, made from a string or an integer.
 extern fn Decimal[A](number: A) Decimal
-## A whole number from 0 to 255. Crashes if it does not fit.
+## An unsigned 8-bit integer, from 0 to 255. Crashes on overflow.
 extern fn U8[A](number: A) U8
-## A whole number from 0 to 65535. Crashes if it does not fit.
+## An unsigned 16-bit integer, from 0 to 65535. Crashes on overflow.
 extern fn U16[A](number: A) U16
-## A whole number from 0 to 4294967295. Crashes if it does not fit.
+## An unsigned 32-bit integer, from 0 to 4294967295. Crashes on overflow.
 extern fn U32[A](number: A) U32
-## A whole number from 0 to 18446744073709551615. Crashes if it does not fit.
+## An unsigned 64-bit integer, from 0 to 18446744073709551615. Crashes on overflow.
 extern fn U64[A](number: A) U64
-## A whole number from -128 to 127. Crashes if it does not fit.
+## A signed 8-bit integer, from -128 to 127. Crashes on overflow.
 extern fn I8[A](number: A) I8
-## A whole number from -32768 to 32767. Crashes if it does not fit.
+## A signed 16-bit integer, from -32768 to 32767. Crashes on overflow.
 extern fn I16[A](number: A) I16
-## A whole number from -2147483648 to 2147483647. Crashes if it does not fit.
+## A signed 32-bit integer, from -2147483648 to 2147483647. Crashes on overflow.
 extern fn I32[A](number: A) I32
-## A whole number from -9223372036854775808 to 9223372036854775807. Crashes if it does not fit.
+## A signed 64-bit integer, from -9223372036854775808 to 9223372036854775807. Crashes on overflow.
 extern fn I64[A](number: A) I64
 ";
 
 /// The names that have no signature: types of the language, and two values.
 const WORDS: &[(&str, &str, &str)] = &[
-    ("None", "None: Option[A]", "Nothing is there: an `Option` without a value."),
-    ("infinity", "infinity: Infinity", "A time that never ends, for `time.sleep` and the limits of messages."),
-    ("Int", "type Int", "A whole number with 64 bits. Leaving that range is a crash."),
-    ("Float", "type Float", "A number with a decimal point, with 64 bits. It is not exact: use `Decimal` for money."),
-    ("Bool", "type Bool", "`true` or `false`."),
-    ("String", "type String", "A text in UTF-8. The module `strings` works on it."),
-    ("Bytes", "type Bytes", "Bytes as they are, written `b\"...\"`. The module `bytes` works on them."),
-    ("Void", "type Void", "What a function gives that gives nothing. `Ok()` is a `Result[Void, E]` that worked."),
-    ("Type", "type Type[A]", "A type itself, written as its name. The module `reflection` looks at it."),
-    ("List", "type List[A]", "Values of one type in a row. The module `lists` works on them."),
-    ("Map", "type Map[K, V]", "Values that are found by a key. The module `maps` works on them."),
-    ("Option", "type Option[A] = Some(A) | None", "A value that may be missing. The module `options` works on it."),
-    ("Result", "type Result[A, B] = Ok(A) | Err(B)", "What came out, or why it failed. The module `results` works on it."),
-    ("Address", "type Address[A]", "What leads to an actor: messages are sent to it."),
+    ("None", "None: Option[A]", "The variant of `Option` without a value."),
+    ("infinity", "infinity: Infinity", "An infinite duration, for `time.sleep` and timeouts."),
+    ("Int", "type Int", "A signed 64-bit integer. Crashes on overflow."),
+    ("Float", "type Float", "A 64-bit floating-point number (IEEE 754). It has rounding errors: use `Decimal` for money."),
+    ("Bool", "type Bool", "A boolean: `true` or `false`."),
+    ("String", "type String", "An immutable UTF-8 string. See the module `strings`."),
+    ("Bytes", "type Bytes", "Immutable binary data, written `b\"...\"`. See the module `bytes`."),
+    ("Void", "type Void", "The return type of a function without a return value. `Ok()` is a `Result[Void, E]`."),
+    ("Type", "type Type[A]", "A type as a value, written as its name. See the module `reflection`."),
+    ("List", "type List[A]", "An ordered, immutable collection of values of one type. See the module `lists`."),
+    ("Map", "type Map[K, V]", "An immutable collection of key-value pairs, in insertion order. See the module `maps`."),
+    ("Option", "type Option[A] = Some(A) | None", "An optional value. See the module `options`."),
+    ("Result", "type Result[A, B] = Ok(A) | Err(B)", "The value of a successful operation, or its error. See the module `results`."),
+    ("Address", "type Address[A]", "A typed reference to an actor, to which messages are sent."),
 ];
 
 /// What swarm itself tells a server: the name, how the handler is written, and when it comes.
 pub const NEWS: &[(&str, &str, &str)] = &[
     ("Start", "Start", "Runs once when the server starts, before its first message, and again after every restart. Nobody can send it."),
-    ("Down", "Down(who, reason)", "An actor that this server monitors has ended."),
-    ("Shutdown", "Shutdown", "Somebody asked the program to end. It waits until this is done, but not for ever."),
+    ("Down", "Down(who, reason)", "A monitored actor has terminated."),
+    ("Shutdown", "Shutdown", "The program was asked to shut down. It waits for this handler, up to a time limit."),
 ];
 
 /// How one of these names is used, and what it is.
@@ -132,7 +132,7 @@ pub fn about(name: &str, is_type: bool) -> String {
     };
     let made = signature_of(name).and_then(above);
     // `U8(1)` can crash, and the type cannot.
-    word.or(made.map(|m| if is_type { m.replace(" Crashes if it does not fit.", "").replace(", made from a text or a whole number", "") } else { m })).unwrap_or_default()
+    word.or(made.map(|m| if is_type { m.replace(" Crashes on overflow.", "").replace(", made from a string or an integer", "") } else { m })).unwrap_or_default()
 }
 
 fn signature_of(name: &str) -> Option<&'static str> {
@@ -294,9 +294,9 @@ impl Checker<'_> {
         let first = args[0].ty.now();
         if first.is(Head::Invalid) { return self.nothing(loc) }
         if name == "Decimal" && first.head != Head::Text && !first.is_whole() {
-            return self.report(loc, format!("Decimal takes a text or a whole number, not {first}"));
+            return self.report(loc, format!("Decimal takes a string or an integer, not {first}"));
         }
-        if Size::named(name).is_some() && !first.is_whole() { return self.report(loc, format!("{name} takes a whole number, not {first}")) }
+        if Size::named(name).is_some() && !first.is_whole() { return self.report(loc, format!("{name} takes an integer, not {first}")) }
         let ty = if name == "panic" { basic(Head::Never) } else { b.ret.fill(&b.types, &types) };
         Expr { loc, ty, kind: Kind::Builtin(name, args) }
     }
@@ -412,7 +412,7 @@ impl Checker<'_> {
         self.later(move |c| {
             // Then the mistake is that nothing says which type it has, and that is told already.
             if key.is(Head::Unit) { return }
-            if let Some(part) = no_key(key) { c.report(loc, format!("{part} cannot be in a key: texts, whole numbers, Bool, Bytes and tuples of them can")); }
+            if let Some(part) = no_key(key) { c.report(loc, format!("{part} cannot be in a key: strings, integers, Bool, Bytes and tuples of them can")); }
         });
     }
 

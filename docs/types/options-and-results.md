@@ -1,17 +1,17 @@
 # Option and Result
 
-Both are types with two shapes, and both are there so that nobody forgets a case. An `Option` says that something may be missing, and a `Result` says why.
+Both are generic sum types with two variants. `Option` represents a value that may be absent, and `Result` an operation that may fail. They replace `null` and exceptions, and the compiler enforces that both cases are handled.
 
 ## Option
 
-**What it is:** `Some(value)` or `None`. An `Option[String]` is not a `String`, and you cannot use it as one before you have looked.
+**Variants:** `Some(value)` or `None`. An `Option[String]` is not a `String`, and has to be unwrapped before you can use it as one.
 
 ```swarm
 strings.parse_int("36")        # => Some(36)
 strings.parse_int("many")      # => None
 ```
 
-**Taking it apart**, from the most explicit way to the shortest:
+**Unwrapping it**, with a `match` or with a combinator:
 
 ```swarm
 stock = {"tea": 3}
@@ -23,13 +23,13 @@ maps.get(stock, "jam") |> options.unwrap_or(0)               # => 0
 maps.get(stock, "tea") |> options.map(n -> n * 2)            # => Some(6)
 ```
 
-In a function that gives an `Option` itself, `?` takes the value out, or leaves with `None`.
+In a function that returns an `Option` itself, `?` unwraps the value, or returns early with `None`.
 
-**What is special:** they can stand in each other. `Some(None)` is something else than `None`, for example *the field was sent, and it is empty*. With `null` one cannot say that.
+**Nesting:** unlike nullable types, options can be nested. `Some(None)` is distinct from `None`, for example to tell a field that was sent as empty from one that was not sent at all.
 
 ## Result
 
-**What it is:** `Ok(value)` or `Err(reason)`. The reason can be of any type. A text is enough if a person reads it, and a [type of your own](../guide/errors.md#errors-that-say-more) is better if the program decides something by it.
+**Variants:** `Ok(value)` or `Err(error)`. The error can be of any type. A string is enough for a message to a person, and a [custom error type](../guide/errors.md#custom-error-types) is better if the caller handles different errors differently.
 
 ```swarm
 fn half(n: Int) Result[Int, String] do
@@ -47,9 +47,9 @@ fn main() do
 end
 ```
 
-**What is special:** you cannot overlook it. A `Result` that nobody looks at does not compile. `Ok()` is for what has nothing to give, a `Result[Void, String]`.
+**It must be used:** ignoring a returned `Result` is a compile error. For an operation without a return value, `Ok()` is a `Result[Void, String]`.
 
-## From one to the other
+## Converting between them
 
 ```swarm
 options.ok_or(None, "nobody is there")          # => Err("nobody is there")
@@ -58,11 +58,11 @@ results.all([Ok(1), Ok(2)])                     # => Ok([1, 2])
 options.all([Some(1), None])                    # => None
 ```
 
-## Good habits
+## Best practices
 
-- **`Option` if there is only one reason why nothing is there**, as in *there is no such key*. `Result` as soon as somebody will ask why.
-- **Do not unpack too early.** Leave it closed with `map`, `then` and `?`, and look at it once, where you know what to do about it.
-- **`unwrap` means: this cannot happen.** It crashes if it does. That is fine in tests, in small programs, and if you know something that the compiler cannot know.
-- **Do not use `Err` for mistakes in the program.** Those are for a [crash](../guide/errors.md#to-crash-or-not-to-crash).
+- **Return an `Option` if absence has one obvious reason**, like a missing key, and a `Result` if the caller needs to know what went wrong.
+- **Unwrap late.** Transform it with `map` and `then`, propagate it with `?`, and handle the error once, where you can do something about it.
+- **`unwrap` is an assertion.** It crashes on `None` and `Err`. That is fine in tests, in scripts, and for invariants that the compiler cannot see.
+- **Use `Err` for expected failures, and not for bugs.** Bugs should [crash](../guide/errors.md#to-crash-or-not-to-crash).
 
 All functions are in [`options`](../library/options.md) and [`results`](../library/results.md).

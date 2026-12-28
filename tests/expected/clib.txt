@@ -7,7 +7,7 @@ no notes
 > remove 7
 1: there is no note 7
 > remove x
-2: <id>: expected a whole number, got "x"
+2: <id>: expected an integer, got "x"
 Try notes remove --help
 > remove
 2: <id> is missing

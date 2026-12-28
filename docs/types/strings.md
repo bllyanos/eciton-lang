@@ -1,8 +1,8 @@
 # String
 
-**What it is:** a text in UTF-8. Its bytes stand one after the other in one piece of memory, with the length in front. It is not a list of characters, and not a chain of pieces.
+**Representation:** an immutable UTF-8 string in one contiguous, length-prefixed buffer. It is neither a list of characters (a charlist, in Erlang) nor a rope.
 
-## Writing it
+## Literals and interpolation
 
 ```swarm
 name = "Zoë"
@@ -22,11 +22,11 @@ Dear Zoë,
   how are you?
 ```
 
-Double quotes put values in, single quotes take everything as it is, and three of them are for several lines. The indentation of the last line is taken off all of them.
+Double quotes support interpolation with `#{...}`, single quotes are raw, without interpolation, and triple quotes are for multi-line strings. The indentation of the closing quotes is stripped from every line.
 
-## Taking it apart
+## Pattern matching
 
-A pattern can have known text at the start, at the end, or both, and a name for what is in between:
+A pattern can match a literal prefix, a literal suffix, or both, and binds the rest to a variable:
 
 ```swarm
 fn page(path: String) String
@@ -41,7 +41,7 @@ fn main() do
 end
 ```
 
-For everything else there are functions. [`strings`](../library/strings.md) has them all:
+For everything else, there is the [`strings`](../library/strings.md) module:
 
 ```swarm
 strings.split_once("key=a=b", "=")       # => Some(("key", "a=b"))
@@ -50,38 +50,38 @@ strings.trim("  tea ")                   # => "tea"
 strings.slice("teapot", 0, 3)            # => "tea"
 ```
 
-## What a character is
+## Unicode and length
 
-`strings.length` counts code points of Unicode, and not bytes. And people see something else again:
+`strings.length` counts Unicode code points. That is neither the number of bytes nor that of grapheme clusters, which are what people perceive as one character:
 
 | | `strings.length` | bytes |
 | --- | --- | --- |
 | `"tea"` | 3 | 3 |
 | `"é"` | 1 | 2 |
-| `"👍🏽"` | 2: a thumb, and a color | 8 |
+| `"👍🏽"` | 2: a thumb, and a skin tone modifier | 8 |
 
-There is no type for a single character. It is a text with length 1, and `strings.chars` gives a list of them.
+There is no character type. A character is a string of length 1, and `strings.chars` returns a list of them.
 
-There is no `text[0]` either, and that is on purpose. As characters have different sizes, the program would have to count from the beginning each time, and a loop over all positions gets slow without looking slow. Use a
-pattern, or `strings.chars` once.
+Strings cannot be indexed: `text[0]` does not compile. UTF-8 is a variable-width encoding, so finding the n-th character is O(n), and a loop over all indices would be accidentally quadratic. Use a
+pattern, or call `strings.chars` once.
 
-An é can also be written as an e with an accent behind it. It looks the same, and is another text: `==` says so.
+Strings are not normalized. An é can also be encoded as an e followed by a combining accent. It looks the same, but `==` compares bytes, so the two are not equal.
 
-## What it costs
+## Performance
 
 | | |
 | --- | --- |
-| handing it over, giving it a name | nothing. Nobody copies it |
-| `text + "x"` | cheap, if nobody else holds the old text: then it grows in place. Otherwise all of it is copied |
-| `==` | looks at the bytes, until they differ |
-| `strings.length`, `strings.slice`, `strings.find` | go through the text from the start. That is fast, a million characters in about 0.04 ms, but not free |
-| sending it to another actor | copies it |
+| passing it, binding it | O(1), by reference |
+| `text + "x"` | amortized O(1) if `text` is uniquely referenced, as it is appended in place. Otherwise O(n), a copy |
+| `==` | O(n), and stops at the first difference |
+| `strings.length`, `strings.slice`, `strings.find` | O(n). A million ASCII characters take about 0.04 ms |
+| sending it to another actor | O(n), a copy |
 
-Growing a text one character at a time, a million times, takes 6 ms. In a language that copies it each time, you could go and make tea. So there is no *string builder* here, because you need none.
+Appending one character a million times takes 6 ms. With a copy for each append, this would be quadratic, which is why other languages have a *string builder*. Here you do not need one.
 
-## Good habits
+## Best practices
 
-- **Build long texts with `lists.join`**, or with `#{...}`. That is not faster, but easier to read.
-- **Do not take apart by hand what has a format.** For JSON, addresses, dates and HTML there are modules, and they know the cases that you do not think of.
-- **Turn it into a type at the edge.** Inside of a program, `Role` is better than a text that is hopefully `"admin"`.
-- **What is no text is no `String`.** A picture, or what comes from a network, is [`Bytes`](bytes.md). `strings.from_bytes` gives a `Result`, as not all bytes are a text.
+- **Prefer interpolation and `lists.join`** to a chain of `+`. It is not faster, but easier to read.
+- **Do not parse standard formats by hand.** For JSON, URLs, dates and HTML there are modules, which handle the edge cases.
+- **Parse at the boundary.** Inside of a program, a sum type `Role` is better than a string that is hopefully `"admin"` ("stringly typed" code).
+- **Use [`Bytes`](bytes.md) for binary data**, like an image or raw network input. `strings.from_bytes` returns a `Result`, as not every byte sequence is valid UTF-8.

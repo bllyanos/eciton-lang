@@ -444,7 +444,7 @@ impl<'a> Parser<'a> {
                 show_float(x, &mut s);
                 s
             }
-            _ => return self.bad_at(start, "a key has to be a text or another simple value"),
+            _ => return self.bad_at(start, "a key has to be a string or another simple value"),
         })
     }
 
@@ -460,7 +460,7 @@ impl<'a> Parser<'a> {
                 return Ok((self.as_key(v, start)?, false));
             }
             Some(b'"' | b'\'') => (self.quoted(indent)?, false),
-            Some(b'[' | b'{') => return self.bad("a key has to be a text or another simple value"),
+            Some(b'[' | b'{') => return self.bad("a key has to be a string or another simple value"),
             Some(b':') if is_blank(self.byte(self.at + 1)) => (String::new(), true),
             _ => (self.plain(indent, in_flow)?, true),
         };
@@ -586,7 +586,7 @@ impl<'a> Parser<'a> {
             self.spaces();
             if self.peek() == Some(b':') && (is_json || self.ends_plain(self.at + 1)) {
                 if self.source[start..end].contains('\n') { return self.bad("a key in a list stands on one line") }
-                if matches!(v, Data::List(_) | Data::Map(_)) { return self.bad_at(start, "a key has to be a text or another simple value") }
+                if matches!(v, Data::List(_) | Data::Map(_)) { return self.bad_at(start, "a key has to be a string or another simple value") }
                 self.at = start;
                 let (key, value, _) = self.pair(indent)?;
                 all.push(Data::Map(vec![(key.into(), value)]));
@@ -679,7 +679,7 @@ impl<'a> Parser<'a> {
         while self.peek() == Some(b'\n') {
             lines += 1;
             self.at += 1;
-            if self.is_marker(self.at) { return self.bad("a text is not closed before the document ends") }
+            if self.is_marker(self.at) { return self.bad("a string is not closed before the document ends") }
             self.spaces();
         }
         if self.at < self.source.len() && self.lead(self.at) <= indent { return self.bad("this has to stand further right, as the text goes on") }
@@ -750,7 +750,7 @@ impl<'a> Parser<'a> {
             Some(b'x') => ('x', 2),
             Some(b'u') => ('u', 4),
             Some(b'U') => ('U', 8),
-            _ => return self.bad("this is not known after a backslash in a text"),
+            _ => return self.bad("this is not known after a backslash in a string"),
         };
         if digits == 0 {
             self.at += 2;
@@ -777,7 +777,7 @@ impl<'a> Parser<'a> {
             '-' | '?' | ':' => !(is_blank(next) || in_flow && self.ends_plain(self.at + 1)),
             _ => !",[]{}#&*!|>'\"%@`".contains(c),
         };
-        if !is_text { return self.bad(format!("a text that starts with `{c}` needs quotes")) }
+        if !is_text { return self.bad(format!("a string that starts with `{c}` needs quotes")) }
         let mut out = String::new();
         loop {
             let start = self.at;

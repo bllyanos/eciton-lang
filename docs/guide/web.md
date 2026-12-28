@@ -3,7 +3,7 @@
 Most programs talk to people through a browser. In this chapter you write web servers: pages, an API, cookies and sessions, and connections that stay open. The [ticket shop](../learn/opening.md) had a small one already. Here is all that you can
 do.
 
-A web server is one function from a `Request` to a `Response`. That is really all. There is no router to learn: every address is a version of that function, and the pattern takes it apart.
+A web server is one function from a `Request` to a `Response`. That is really all. There is no router to learn: every route is a clause of that function, and its pattern destructures the request.
 
 ```swarm
 struct User do
@@ -27,19 +27,19 @@ end
 fn main(), do: http.serve(8080, route)
 ```
 
-- `GET` is also for those who ask with `HEAD`: they get the same headers, and the body stays here.
-- `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` make a response, and `with`
-  changes it.
-- Every request runs in an actor of its own. If it crashes, the answer is a 500, and the others do not
+- `GET` also handles `HEAD` requests: they get the same headers, without the body.
+- `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` create a response, and `with`
+  updates it.
+- Every request runs in an actor of its own. If it crashes, the response is a 500, and the others do not
   notice. The same goes for one that takes longer than 60 seconds, or [too much
-  memory](production.md#limits).
-- When the program has to end, it [answers what it has begun](production.md#when-it-has-to-end) first.
-- `http.body_text(request)` gives the body as a text, and `http.body(request)` as `Bytes`, with up to 10 MB
-  if nothing else is said. What is larger is for [`http.save_body`](#large-bodies).
-  `http.bytes(picture, "image/png")` answers with any.
-- Headers can have 64 KB. Whoever is silent for a minute is cut off.
-- It speaks HTTP/1.1 and [HTTP/2](#http-2), also [over TLS](#https), and [packs](#compression) what gets
-  smaller by that.
+  memory](production.md#resource-limits).
+- When the program shuts down, it [finishes open requests](production.md#graceful-shutdown) first.
+- `http.body_text(request)` returns the body as a string, and `http.body(request)` as `Bytes`, with up to 10 MB
+  by default. Larger ones are for [`http.save_body`](#large-bodies).
+  `http.bytes(picture, "image/png")` responds with binary data.
+- Headers can have 64 KB. A client that is silent for a minute is disconnected.
+- It speaks HTTP/1.1 and [HTTP/2](#http-2), also [over TLS](#https), and [compresses](#compression)
+  responses.
 
 `child HttpServer(8080, route)` puts it under a [supervisor](supervision.md):
 
@@ -56,12 +56,12 @@ fn main() do
 end
 ```
 
-As a route is a function, a test can ask it without a server:
+As a route is a function, a test can call it without a server:
 `route(http.Request(method: "POST", path: ["users"], query: {}, headers: {}, body: http.Here(b"..."), peer: ""))`.
 
 ## HTTPS
 
-With a certificate, the same routes are there for `https://` and `wss://`:
+With a TLS certificate, the same routes are served over `https://` and `wss://`:
 
 ```swarm
 #| fn route(_: Request) Response, do: http.status(404)
@@ -71,7 +71,7 @@ http.serve(443, route, http.Certificate(chain: folder + "/fullchain.pem", key: f
 #| end
 ```
 
-Under a supervisor it is an `HttpsServer`, and an `HttpServer` beside it sends everybody there who comes
+Under a supervisor it is an `HttpsServer`, and an `HttpServer` beside it redirects every client that comes
 without TLS:
 
 ```swarm
@@ -91,50 +91,51 @@ end
 ```
 
 - **New certificates need no restart.** When the files change, as with Let's Encrypt every 60 days, new
-  connections get the new ones, at most a second later. If they are wrong, the old one stays, and the log
+  connections get the new ones, at most a second later. If they are invalid, the old one stays, and the log
   says why.
-- At the start, a missing or wrong file is a crash with the reason: `cannot use the key in key.pem: it
+- At the start, a missing or invalid file is a crash with the reason: `cannot use the key in key.pem: it
   belongs to another certificate than the one in chain.pem`.
-- It speaks TLS 1.2 and 1.3, and picks what is safe by itself, so there is nothing to set.
-- A connection has to be secure within 10 seconds. One that is silent takes about 12 KB, and 4 KB
+- It speaks TLS 1.2 and 1.3, and has secure defaults, so there is nothing to configure.
+- The TLS handshake has a timeout of 10 seconds. An idle connection takes about 12 KB, and 4 KB
   without TLS.
-- Ports below 1024 need a permission on Linux: `AmbientCapabilities=CAP_NET_BIND_SERVICE` in systemd, and in
+- Ports below 1024 are privileged on Linux: `AmbientCapabilities=CAP_NET_BIND_SERVICE` in systemd, and in
   a container they are mostly free.
 
 ## HTTP/2
 
-There is nothing to switch on: browsers pick HTTP/2 by themselves when they come over TLS, and the route is
-the same. Without TLS it is for whoever knows that it is there, like a proxy, or
+There is nothing to switch on: browsers negotiate HTTP/2 by themselves over TLS, and the route is
+the same. Without TLS it is for clients that know in advance that the server supports it, like a proxy, or
 `curl --http2-prior-knowledge`.
 
-- Many requests share a connection, up to 100 at once, and each still runs in an actor of its own. A slow one
-  does not hold up the others.
-- `http.stream` and `http.events` only make as much as the other side takes, each by itself, and bodies in
-  pieces work too. A WebSocket needs HTTP/1.1, and browsers know that.
-- When the program has to end, the other side is told to ask somebody else, and what it has begun is
-  answered.
-- **A connection counts once**, however many requests it has. [Limits](production.md#connections) are about those.
-- **Nobody can wear it down for free.** Whoever begins requests only to give them up, sends frames that bring
-  nothing, or headers that never end, is cut off. An answer that nobody takes for a minute is given up, and
-  while 16 MB of answers wait, no other request of that connection begins.
+- Many requests are multiplexed over one connection, up to 100 at once, and each still runs in an actor of its
+  own. A slow one does not block the others.
+- Every stream has its own flow control: `http.stream` and `http.events` only produce as much as the client
+  reads. Streamed bodies work too. A WebSocket needs HTTP/1.1, and browsers know that.
+- When the program shuts down, the client is told to send new requests elsewhere, and open requests are
+  finished.
+- **A connection counts once**, however many requests it has. [Limits](production.md#connections) are about connections.
+- **Abusive clients are disconnected**, which protects against denial of service: those that begin requests only
+  to cancel them, send frames without content, or headers that never end. A response that nobody reads for a
+  minute is dropped, and while 16 MB of responses are buffered, no other request of that connection begins.
 
 ## Compression
 
-Texts, JSON, styles, scripts and the like go out packed with gzip, from 1 KB on, to everybody who says
+Text, JSON, CSS, scripts and the like are compressed with gzip, from 1 KB on, for every client that sends
 `accept-encoding: gzip`. Browsers do, and there is nothing to switch on.
 
-- **What is made in pieces** is packed too, `http.stream` and `http.events`. Nothing waits for more: every
-  piece can be read as soon as it is there. Up to 8 KB of what came before are kept for each of them.
-- Files and texts that are part of the program are packed once, and not for every request.
-- Pictures, films and other kinds stay as they are, and so does an answer that has a `content-encoding`
+- **Streamed responses** are compressed too, those of `http.stream` and `http.events`. Nothing is held back:
+  every chunk can be read as soon as it is there. Up to 8 KB of the previous data are kept for each of them.
+- Files and strings that are part of the program are compressed once, and not for every request.
+- Images, videos and other formats stay as they are, and so does a response that has a `content-encoding`
   already. `vary: accept-encoding` tells caches that there are two versions.
-- 10 KB of JSON become 1.4 KB and take about 0.1 ms. More than 1 MB is packed in another thread, so nobody
-  else waits for it.
+- 10 KB of JSON become 1.4 KB and take about 0.1 ms. More than 1 MB is compressed in another thread, so it
+  blocks nobody else.
 
-> **A secret beside what others choose.** Encryption hides what an answer says, but not how long it is. If
-> somebody can have a text of theirs repeated in it, it gets shorter whenever that text is also somewhere
-> else in there. Whoever sees the size and can try often finds out a secret that way, letter by letter (the
-> attack is called BREACH). So do not put both in one answer, or send that one as it is:
+> **Do not mix a secret with input of others.** Encryption hides the content of a response, but not its length.
+> If an attacker can have a string of theirs repeated in it, the compressed response gets shorter whenever that
+> string also occurs somewhere else in there. An attacker who sees the size and can try often finds out a secret
+> that way, letter by letter (the attack is called BREACH). So do not put both in one response, or send that one
+> uncompressed:
 
 ```swarm
 #| fn found(_: String) List[String], do: []
@@ -148,12 +149,12 @@ fn search(words: String, token: String) Response do
 end
 ```
 
-Cookies are no such secret, because headers are not packed together with the body.
+Cookies are not affected, because headers are not compressed together with the body.
 
-## Files for a browser
+## Static files
 
-`http.asset` answers with a file from a folder that is [part of the
-program](command-line.md#files-inside-of-the-program):
+`http.asset` responds with a file from a folder that is [embedded in the
+program](command-line.md#embedded-files):
 
 ```swarm
 PUBLIC = assets.folder("public")
@@ -172,15 +173,15 @@ fn route(_), do: http.status(404)
 200 200 404
 ```
 
-- The ending of the name says what the browser is told: `text/css` for `app.css`. A folder stands for the
+- The file extension determines the content type: `text/css` for `app.css`. A folder stands for the
   `index.html` in it.
-- Only what is in `PUBLIC` can come out, whatever somebody asks for.
-- Browsers ask for them every time, and whoever has the newest one already only gets a 304, which is a few
-  bytes. The header `cache-control` says how long they need not ask.
+- Only what is in `PUBLIC` can be served, whatever path a client asks for.
+- Browsers revalidate their cache every time, and if they have the newest version already, they only get a 304,
+  which is a few bytes. The header `cache-control` says how long they need not ask.
 
-## Files from the disk
+## Serving files from disk
 
-`http.file` answers with a file of any size, or with a 404:
+`http.file` responds with a file of any size, or with a 404:
 
 ```swarm
 fn route(request: Request) Response
@@ -190,21 +191,22 @@ fn route(_), do: http.status(404)
 #| fn all_users() List[String], do: []
 ```
 
-- **It goes out in pieces**, so a film does not have to fit into the memory, and the size is known at the
+- **It is streamed**, so a film does not have to fit into memory, and the size is known at the
   start.
-- **Others can ask for a part of it**, with the header `range`: players jump to any place, and a download goes
-  on where it broke off. `http.asset` can do that too.
-- **Whoever has it already gets a 304.** The `ETag` is made of the size and the time of the last change. If
-  the file changes on its way, the connection breaks, so nobody gets half of the old one and half of the new.
-- **`http.with_etag(request)`** does the same for any answer, with an `ETag` made of its body. It is still
-  made each time, but it does not go over the line again.
-- The path is used as it is. A part of `request.path` never leads out of a folder, and neither does it name a
-  file elsewhere if a folder stands in front of it. Everything else that comes from outside has to be checked.
+- **Range requests work**, with the header `range`: players jump to any position, and a download resumes
+  where it broke off. `http.asset` can do that too.
+- **A client with a current copy gets a 304.** The `ETag` is computed from the size and the modification time. If
+  the file changes during the transfer, the connection breaks, so nobody gets half of the old one and half of the new.
+- **`http.with_etag(request)`** does the same for any response, with an `ETag` computed from its body. The body is
+  still created each time, but it is not sent again.
+- The path is used as it is. An element of `request.path` never leads out of a folder (*path traversal*), and
+  neither does it name a file elsewhere if a folder stands in front of it. All other input from outside has to be
+  validated.
 
 ## Large bodies
 
-A body with more than 1 MB is still on its way when the route begins, so the route decides what happens
-to it, and nothing has to fit into the memory:
+A body with more than 1 MB is streamed: it is still on its way when the route begins, so the route decides what
+happens to it, and nothing has to fit into memory:
 
 ```swarm
 fn route(request: Request) Response
@@ -226,20 +228,20 @@ fn count(out: Address[Stream], n: Int) Void do
 end
 ```
 
-- **`http.save_body`** writes it to a file, and deletes that if something goes wrong or it is too large.
-- **`http.fold_body(request, first, f)`** does anything else with it, piece by piece.
-- **`http.stream(kind, make)`** answers with a body that is made meanwhile. `make` runs in an actor of its
-  own, and waits whenever the other side does not read as fast. Files that it opens are closed at its end.
-- **`http.stream(kind, size, make)`** also says how large the body will be, so a browser shows how much is
-  still to come. If `make` sends more or less than that, the connection breaks.
-- **Whoever goes away stops it**, and its `defer` still runs. If `make` crashes, the connection breaks, so
-  nobody takes half of a body for all of it.
-- Waiting for a body does not count for the limit of 60 seconds, and a stream has none.
+- **`http.save_body`** writes it to a file, and deletes that if there is an error or it is too large.
+- **`http.fold_body(request, first, f)`** processes it in any other way, chunk by chunk.
+- **`http.stream(kind, make)`** responds with a body that is generated on the fly. `make` runs in an actor of its
+  own, with backpressure: it waits whenever the client does not read as fast. Files that it opens are closed at its end.
+- **`http.stream(kind, size, make)`** also announces the size of the body, so a browser can show the
+  progress. If `make` sends more or less than that, the connection breaks.
+- **A client that disconnects stops it**, and its `defer` still runs. If `make` crashes, the connection breaks, so
+  nobody mistakes a partial body for a complete one.
+- Waiting for a body does not count for the timeout of 60 seconds, and a stream has none.
 - 500 MB went each way with 18 MB of memory.
 
-## Events for a browser
+## Server-sent events
 
-`http.events` keeps a response open and sends events, which a page gets from `new EventSource("/news")`.
+`http.events` keeps a response open and sends events, which a page receives with `new EventSource("/news")`.
 It is simpler than a WebSocket if only the server has something to say:
 
 ```swarm
@@ -274,12 +276,12 @@ end
 ```
 
 - With a [topic](tasks.md#topics) nobody has to keep a list: `topics.watch(NEWS, text -> out |> cast Send(http.event(text)))`
-  in place of `Subscribe` is all, and it is over when the reader leaves.
+  replaces `Subscribe`, and the subscription ends when the reader leaves.
 - The response stays open as long as the function runs. `cast Close on out` ends it from anywhere.
 - `http.event(text, name)` is for `addEventListener(name, ...)`, and `http.event(text, name, id)` lets a
   browser say in the header `last-event-id` how far it got.
-- Every 30 seconds something goes out that browsers skip, so proxies do not close it.
-- When the program ends, so do these responses, and browsers connect again by themselves.
+- Every 30 seconds a keep-alive goes out that browsers ignore, so proxies do not close the connection.
+- When the program ends, so do these responses, and browsers reconnect by themselves.
 
 ## Forms and cookies
 
@@ -305,18 +307,18 @@ end
 fn color_of(request: Request) Option[String], do: http.cookies(request) |> maps.get("color")
 ```
 
-- Rules between fields, like a password that is typed twice, are an
-  [`impl Rules`](data.md#rules-of-your-own).
-- An empty field is `None` in an `Option`, a box is a `Bool`, and a `List` has all fields with its name.
-- Who is logged in is for the [module `sessions`](web-apps.md#who-is-logged-in).
-- A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` unless it says otherwise, so other sites cannot
-  send forms in the name of a user. Browsers also take it from `http://localhost`.
-- `http.encode` makes a text fit for an address.
+- Validation rules that involve several fields, like a password that is typed twice, are an
+  [`impl Rules`](data.md#custom-validation-rules).
+- An empty field is `None` in an `Option`, a checkbox is a `Bool`, and a `List` has all fields with its name.
+- Authentication is for the [module `sessions`](web-apps.md#sessions-and-authentication).
+- A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` by default, so other sites cannot
+  submit forms in the name of a user. Browsers also accept it from `http://localhost`.
+- `http.encode` encodes a string for a URL.
 
-## Pages
+## HTML templates
 
-A page is written as `html"..."`, or `html"""..."""` over several lines. Whatever a value brings along, it is
-only text there. Pieces of a page are of the type `Html`, and go into others as they are, alone or as a list:
+A template is written as `html"..."`, or `html"""..."""` over several lines. Interpolated values are escaped, so
+they are only text there. Fragments of a page have the type `Html`, and are inserted as they are, alone or as a list:
 
 ```swarm
 #| import http
@@ -345,25 +347,25 @@ end
 ```
 
 - **Functions are the templates.** What several pages share is a function that takes an `Html`.
-- **An attribute can be missing.** If a Bool is all of its value, there is the attribute or there is none,
-  and with `None` there is none as well. In `aria-...`, `data-...` and those where `false` is a word, a Bool is
-  written out.
-- **Addresses** in `href`, `src` and the like only go somewhere. If a value makes one like `javascript:...`, the
-  page has `about:invalid#` there. `http`, `https`, `mailto`, `tel`, `sms` and those without any of it are fine.
-  Another one works if it is written out: `href="myapp:#{id}"`.
-- **Some places do not compile**, because there a text could become something else: in a `<script>`, a
-  `<style>` or an `onclick`, without quotes, as the name of a tag, and where a `<script>` comes from. The
-  message says what to do instead.
+- **Attributes can be optional.** If a Bool is the whole value, it is a boolean attribute, which is there or not,
+  and with `None` it is left out as well. In `aria-...`, `data-...` and those where `false` is a valid value, a
+  Bool is written out.
+- **URLs** in `href`, `src` and the like cannot run code. If a value results in one like `javascript:...`, the
+  page has `about:invalid#` there. The schemes `http`, `https`, `mailto`, `tel` and `sms` are allowed, and so are
+  URLs without a scheme. Another one works if it is a literal part of the template: `href="myapp:#{id}"`.
+- **Values in some places do not compile**, because there escaping is not enough against cross-site scripting
+  (XSS): in a `<script>`, a `<style>` or an `onclick`, without quotes, as the name of a tag, and in the `src` of a
+  `<script>`. The message says what to do instead.
 - **Values for a script** go through `html.data("cart", cart)`. The script reads them with
   `JSON.parse(document.getElementById("cart").textContent)`.
-- **`html.Html(text)`** takes a text as it is, like a file of the program: `html.Html(assets.text("about.html"))`.
-  Whoever writes that says that it is safe. `page.value` is the text of a page.
-- Each piece has to end outside of a tag, but not every element has to end in it.
+- **`html.Html(text)`** takes a string as raw HTML, like a file of the program: `html.Html(assets.text("about.html"))`.
+  It is not escaped, so only use it for content that you trust. `page.value` is the HTML of a page as a string.
+- Each fragment has to end outside of a tag, but not every element has to be closed in it.
 
 ## WebSockets
 
-A WebSocket is another answer to a request, at the same port. Every connection gets a server of the
-program, which hears `Received` and sends with `Send`:
+A WebSocket is another response to a request, at the same port. Every connection gets a server of the
+program, which receives `Received` and sends with `Send`:
 
 ```swarm
 server Guest(socket: Address[WebSocket]) do
@@ -375,17 +377,17 @@ fn route(Request(path: ["chat"], ..)), do: http.websocket(socket -> spawn Guest(
 fn route(_), do: http.status(404)
 ```
 
-- `cast Close on socket` ends it, and so does the end of `Guest`. If the other side goes, `Guest` ends
+- `cast Close on socket` ends it, and so does the end of `Guest`. If the client disconnects, `Guest` ends
   too, unless it has `on Down(who, reason)`.
-- `Received` always has a whole text, of up to 10 MB. Binary messages are refused.
+- `Received` always has a complete text message, of up to 10 MB. Binary messages are refused.
 - A connection takes about 9 KB, half of it in Linux. One core and 1 GB held 110,000 of them.
 - A `ping` every 30 seconds keeps proxies from closing it.
-- Every page in the world may connect. If cookies matter,
-  [`http.same_origin`](web-apps.md#only-our-own-pages) around the route refuses the others.
+- Pages of any origin may connect. If cookies matter,
+  [`http.same_origin`](web-apps.md#csrf-protection) around the route refuses the others.
 
-### The other side
+### WebSocket clients
 
-`http.connect` goes to a WebSocket of another server, with the same kind of server to hear what comes:
+`http.connect` opens a WebSocket to another server, with the same kind of server to receive the messages:
 
 ```swarm
 server Listener(socket: Address[WebSocket]) do
@@ -400,7 +402,7 @@ fn main() do
 end
 ```
 
-`wss://` is with TLS, and `http.connect_with` takes headers too, such as `authorization`. Nobody
-connects again by itself: a server with `on Down` hears about the end, and can do that.
+`wss://` is with TLS, and `http.connect_with` takes headers too, such as `authorization`. There is no
+automatic reconnect: a server with `on Down` is notified of the end, and can do that.
 
 The examples *chat*, *links*, *reminders* and *users_api* are whole programs with a web server.

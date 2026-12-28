@@ -1,4 +1,4 @@
-# What a program says about its work while it runs, for people and for other programs.
+# Structured logging, for people and for other programs.
 #
 # ```swarm
 # #| struct SlowAnswer do
@@ -11,27 +11,27 @@
 # log.warn("slow answer", SlowAnswer(url:, took: 1_200))
 # ```
 #
-# It goes to the error output, as text or, with `LOG_FORMAT=json`, as one line of JSON for each
-# message. `LOG_LEVEL` says from where on it counts: `debug`, `info` (the usual), `warn` or
-# `error`. With `OTEL_EXPORTER_OTLP_ENDPOINT` everything also goes to a collector of
-# OpenTelemetry at that address.
+# Logs go to standard error, as text or, with `LOG_FORMAT=json`, as one line of JSON for each
+# message. `LOG_LEVEL` sets the minimum level: `debug`, `info` (the default), `warn` or
+# `error`. With `OTEL_EXPORTER_OTLP_ENDPOINT` everything is also exported to an OpenTelemetry
+# collector at that address.
 #
-# The message is always the same text, and what differs from time to time goes into the values.
-# So a program can count and search them. They are a map, or a struct where they have different
+# Keep the message constant, and pass everything variable as values.
+# So a program can count and search the messages. The values are a map, or a struct if they have different
 # types.
 
-## What only helps to find a mistake. Nobody sees it without `LOG_LEVEL=debug`.
+## Logs details for debugging. They are only visible with `LOG_LEVEL=debug`.
 pub extern fn debug(message: String)
 pub extern fn debug[A](message: String, values: A)
 
-## What happened, as planned.
+## Logs an expected event.
 pub extern fn info(message: String)
 pub extern fn info[A](message: String, values: A)
 
-## What is odd, while the program can go on.
+## Logs something unusual that does not stop the program.
 pub extern fn warn(message: String)
 pub extern fn warn[A](message: String, values: A)
 
-## What did not work, and somebody should look at.
+## Logs a failure that somebody should look at.
 pub extern fn error(message: String)
 pub extern fn error[A](message: String, values: A)

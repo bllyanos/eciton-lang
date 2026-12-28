@@ -1,5 +1,5 @@
-# Values that stay on the disk under a key, for what needs no tables of its own: settings,
-# sessions, carts, counters. They stand in a database of `sqlite`, next to its other tables.
+# A persistent key-value store, for data that needs no tables of its own: settings,
+# sessions, carts, counters. It is stored in a database of `sqlite`, next to the other tables.
 #
 # ```swarm
 # #| struct Cart do
@@ -13,8 +13,8 @@
 # kv.list(carts, "ada")?              # all carts of ada, in the order of their keys
 # ```
 #
-# A key is a text, a whole number, a Bool, Bytes, or a tuple of them, and has an order: part by
-# part, as with `<`. A value is anything that can be written as JSON. If its type gets another
+# A key is a string, an integer, a Bool, Bytes, or a tuple of them. Keys are ordered element by
+# element, as with `<`. A value is anything that can be serialized as JSON. If its type gets another
 # field later, the old values can still be read, as long as that field has a default value or is
 # an Option.
 
@@ -29,13 +29,13 @@ import sqlite
 import tasks
 import time
 
-## All values of one kind, each as a `V` under a `K`.
+## A store with keys of type `K` and values of type `V`.
 pub struct Store[K, V] do
   db: Address[Database]
   name: String
 end
 
-## Something that `watch` tells: the value that a key has now, or `None` if there is none any more.
+## A change that `watch` reports: the current value of a key, or `None` if it was removed or has expired.
 pub struct Change[K, V] do
   key: K
   value: Option[V]
@@ -47,7 +47,7 @@ extern fn read_key[K](key: Bytes) Result[K, String]
 
 NOW = "(expires is null or expires > ?)"
 
-## The store with this name in a database. Programs that use the same name see the same values.
+## Returns the store with this name in a database. Programs that use the same name share the values.
 pub fn store[K, V](db: Address[Database], name: String) Result[Store[K, V], String] do
   call Run("""
     create table if not exists _kv (store text, key blob, value text not null, expires integer, primary key (store, key)) without rowid;
@@ -56,11 +56,11 @@ pub fn store[K, V](db: Address[Database], name: String) Result[Store[K, V], Stri
   Ok(Store(db:, name:))
 end
 
-## The same store as a part of a transaction: `kv.within(carts, tx)`. What is done with it only
-## counts if everything in the transaction does.
+## Returns the store as part of a transaction: `kv.within(carts, tx)`. Changes through it are only
+## kept if the transaction is committed.
 pub fn within[K, V](store: Store[K, V], tx: Address[Database]) Store[K, V], do: Store(db: tx, name: store.name)
 
-## The value under a key, if there is one.
+## Returns the value for `key`, or `None` if the key does not exist.
 pub fn get[K, V](store: Store[K, V], key: K) Result[Option[V], String] do
   found: Option[String] = call First("select value from _kv where store = ? and key = ? and #{NOW}", (store.name, write_key(key), time.now())) on store.db?
   match found do
@@ -69,39 +69,39 @@ pub fn get[K, V](store: Store[K, V], key: K) Result[Option[V], String] do
   end
 end
 
-## Whether there is a value under a key.
+## Returns `true` if `key` exists.
 pub fn has_key[K, V](store: Store[K, V], key: K) Result[Bool, String] do
   found: Option[Int] = call First("select 1 from _kv where store = ? and key = ? and #{NOW}", (store.name, write_key(key), time.now())) on store.db?
   Ok(options.is_some(found))
 end
 
-## Puts a value under a key, in the place of what was there. It stays until it is removed.
+## Stores a value under `key`, and replaces an existing one. It does not expire.
 pub fn put[K, V](store: Store[K, V], key: K, value: V) Result[Void, String] do
   write(store, key, value, None)
 end
 
-## The same for a value that is gone after so many milliseconds, like a session.
+## Stores a value that expires after some milliseconds, like a session.
 pub fn put_for[K, V](store: Store[K, V], key: K, value: V, milliseconds: Int) Result[Void, String] do
-  # What is over is of no use to anybody, and this is when more of it comes.
+  # Expired values are deleted here, when new ones of this kind are added.
   call Run("delete from _kv where expires <= ?", time.now()) on store.db?
   write(store, key, value, Some(time.now() + milliseconds))
 end
 
-## Removes what is under a key, if there is something.
+## Removes `key` and its value, if it exists.
 pub fn remove[K, V](store: Store[K, V], key: K) Result[Void, String] do
   call Run("delete from _kv where store = ? and key = ?", (store.name, write_key(key))) on store.db?
   Ok()
 end
 
-## Changes the value under a key in one step, and gives the new one. Nobody else can change it
-## between reading and writing: `kv.update(visits, page, n -> options.unwrap_or(n, 0) + 1)`. How
-## long it stays there does not change.
+## Updates the value for `key` atomically, and returns the new one. No other actor can change it
+## between reading and writing: `kv.update(visits, page, n -> options.unwrap_or(n, 0) + 1)`. The
+## expiry of the value does not change.
 pub fn update[K, V](store: Store[K, V], key: K, change: fn(Option[V]) V) Result[V, String] do
   changed(store, key, change, (here, new) -> put(here, key, new))
 end
 
-## The same, and a value that was not there yet is gone after so many milliseconds. So this counts
-## how often something happened in a while: `kv.update_for(tries, name, 60_000, n -> options.unwrap_or(n, 0) + 1)`.
+## The same, and a value that did not exist yet expires after some milliseconds. So this counts
+## events in a time window: `kv.update_for(tries, name, 60_000, n -> options.unwrap_or(n, 0) + 1)`.
 pub fn update_for[K, V](store: Store[K, V], key: K, milliseconds: Int, change: fn(Option[V]) V) Result[V, String] do
   changed(store, key, change, (here, new) -> put_for(here, key, new, milliseconds))
 end
@@ -124,22 +124,22 @@ fn changed[K, V](store: Store[K, V], key: K, change: fn(Option[V]) V, add: fn(St
   end)
 end
 
-## All keys with their values, in the order of the keys.
+## Returns all keys with their values, sorted by key.
 pub fn list[K, V](store: Store[K, V]) Result[List[(K, V)], String] do
   rows(store, b"", b"\xff", -1)
 end
 
-## Those whose keys begin with these parts: `kv.list(carts, "ada")` for keys like `("ada", 1)`.
+## Returns the entries whose keys start with a prefix: `kv.list(carts, "ada")` for keys like `("ada", 1)`.
 pub fn list[K, V, P](store: Store[K, V], prefix: P) Result[List[(K, V)], String] do
   start = write_key(prefix)
   rows(store, start, start + b"\xff", -1)
 end
 
-## The next entries after a key, or the first ones after `None`, and at most so many. For what
-## is too much for one list.
+## Returns the next page: at most `limit` entries after the key `after`, or the first ones with `None`. For
+## stores that are too large for one list.
 pub fn page[K, V](store: Store[K, V], after: Option[K], limit: Int) Result[List[(K, V)], String] do
   match after do
-    # Nothing has a place between a key and the same with a 0 behind it.
+    # No key sorts between a key and the same one followed by a 0 byte.
     Some(key) -> rows(store, write_key(key) + b"\0", b"\xff", limit)
     None -> rows(store, b"", b"\xff", limit)
   end
@@ -147,8 +147,8 @@ end
 
 # ---- watching
 
-# Those who watch, and which keys changed for whom. They belong to the open database and not to its file,
-# so other programs do not have them. Whatever a transaction does here is taken back along with it.
+# The watches, and the changed keys for each. They are in temporary tables of the open database and not in its file,
+# so other programs do not see them. If a transaction is rolled back, so are its changes here.
 WATCHING = """
   create temp table if not exists _kv_watches (id integer primary key autoincrement, store text not null, start blob not null, stop blob not null);
   create index if not exists temp._kv_watches_by on _kv_watches (store, start);
@@ -164,12 +164,12 @@ WATCHING = """
   end
   """
 
-# So many changes are read at once, and so long it waits for one before it looks again.
+# The batch size for reading changes, and the longest wait for one before it checks again.
 AT_ONCE = 100
 PATIENCE = 60_000
 
-## Tells every change in a store from now on, until the actor that called this ends, or somebody sends
-## `Close` to what this gives. `tell` mostly sends a message, which has the type that the actor likes:
+## Calls `tell` for every change in a store, until the calling actor ends, or the returned address gets a
+## `Close`. `tell` usually sends a message, of a type that the receiver chooses:
 ##
 ## ```swarm
 ## #| import io
@@ -192,32 +192,32 @@ PATIENCE = 60_000
 ## end
 ## ```
 ##
-## - It hears what this program does with the same open database, also with SQL of its own. What
-##   another program does with the file, nobody hears here.
-## - What happens in a transaction is told when that counts, and never if it is taken back.
-## - Each key is told with the value that it has by then. Whoever is slow gets a key that changed several times
-##   only once, with the last value, so nothing piles up. The order is that of the last changes.
-## - A value whose time is over is told as `None` right then.
+## - It reports changes that this program makes through the same open database, also with its own SQL. Changes
+##   by other programs to the file are not reported.
+## - Changes in a transaction are reported when it is committed, and never if it is rolled back.
+## - Each key is reported with its current value. If a key changes several times before a slow watcher reads it, it is
+##   reported only once, with the last value, so nothing piles up. The order is that of the last changes.
+## - When a value expires, it is reported as `None` at that time.
 pub fn watch[K, V](store: Store[K, V], tell: fn(Change[K, V])) Result[Address[Watch], String] do
   begin_watch(store, b"", tell)
 end
 
-## The same for one key, or for all that begin with these parts:
+## The same for one key, or for all keys with this prefix:
 ## `kv.watch(carts, "ada", tell)` for keys like `("ada", 1)`.
 pub fn watch[K, V, P](store: Store[K, V], prefix: P, tell: fn(Change[K, V])) Result[Address[Watch], String] do
   begin_watch(store, write_key(prefix), tell)
 end
 
-## What `watch` gives.
+## A subscription, as returned by `watch`.
 pub server Watch(db: Address[Database], owner: Address, run: fn()) do
   on Start do
     monitor owner
     monitor db
-    # It ends along with this server.
+    # The task ends along with this server.
     _ = tasks.async(() -> work(self, db, run))
   end
 
-  ## Tells nothing any more.
+  ## Cancels the subscription.
   on Close(), do: stop
 
   on Broke(why: String), do: panic("whoever watches a store crashed: #{why}")
@@ -232,7 +232,7 @@ struct Watched do
 end
 
 fn begin_watch[K, V](store: Store[K, V], start: Bytes, tell: fn(Change[K, V])) Result[Address[Watch], String] do
-  # From here on the database looks for news, unless it is a transaction.
+  # From here on the database tracks changes. In a transaction this is an error.
   call NextNews(0, 0) on store.db?
   call Run(WATCHING) on store.db?
   end_of_it = start + b"\xff"
@@ -250,7 +250,7 @@ fn work(watch: Address[Watch], db: Address[Database], run: fn()) do
   end
 end
 
-# However a watch ends, nobody collects changes for it any more.
+# However a watch ends, its changes are no longer collected.
 server Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
   on Start, do: monitor watch
 
@@ -260,10 +260,10 @@ server Cleaner(watch: Address[Watch], db: Address[Database], id: Int) do
   end
 end
 
-# Tells what is new, and then waits for more. `ends` is when the next value may be over.
+# Reports the new changes, and then waits for more. `ends` is when the next value may expire.
 fn follow[K, V](store: Store[K, V], watched: Watched, tell: fn(Change[K, V]), ends: Option[Int]) do
   if options.unwrap_or(ends, time.now() + 1) <= time.now() do
-    # Taking it away is a change too, so there is one way for all of them.
+    # Deleting an expired value is a change too, so there is one code path for all changes.
     call Run("delete from _kv where store = ? and key >= ? and key < ? and expires <= ?", (watched.name, watched.start, watched.until, time.now())) on store.db within time.infinity |> look_at(watched)
     follow(store, watched, tell, next_end(store.db, watched))
   else
@@ -334,14 +334,14 @@ fn look_at[A](done: Result[A, String], watched: Watched) Option[A] do
     Ok(found) -> Some(found)
     Err(why) -> do
       log.error("cannot look for changes", {"store": watched.name, "reason": why})
-      # Whatever is wrong, it is not over at once.
+      # A pause before the next attempt, as the problem may last.
       time.sleep(1000)
       None
     end
   end
 end
 
-## How many values there are.
+## Returns the number of values.
 pub fn length[K, V](store: Store[K, V]) Result[Int, String] do
   found: Option[Int] = call First("select count(*) from _kv where store = ? and #{NOW}", (store.name, time.now())) on store.db?
   Ok(options.unwrap_or(found, 0))

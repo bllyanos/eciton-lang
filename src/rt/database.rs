@@ -612,7 +612,7 @@ fn rows_of(s: &mut Statement, limit: usize) -> Failing<Vec<Vec<Data<'static>>>> 
             ValueRef::Null => Data::Null,
             ValueRef::Integer(n) => Data::Int(n),
             ValueRef::Real(x) => Data::Float(x),
-            ValueRef::Text(s) => Data::Text(String::from_utf8(s.to_vec()).map_err(|_| "a text in this database is not in UTF-8. Read it as bytes with `cast(... as blob)`")?.into()),
+            ValueRef::Text(s) => Data::Text(String::from_utf8(s.to_vec()).map_err(|_| "a string in this database is not in UTF-8. Read it as bytes with `cast(... as blob)`")?.into()),
             ValueRef::Blob(b) => Data::Bytes(b.to_vec()),
         })).collect::<Failing<Vec<_>>>()?);
     }
@@ -637,9 +637,9 @@ fn value(d: Data) -> Failing<Value> {
         Data::Float(x) => Value::Real(x),
         // As a text, a Decimal keeps all of its digits.
         Data::Digits(s) if s.contains('.') => Value::Text(s.into_owned()),
-        Data::Digits(s) => Value::Integer(s.parse().map_err(|_| format!("{s} does not fit in a column, which has 64 bits. Write it as a text"))?),
+        Data::Digits(s) => Value::Integer(s.parse().map_err(|_| format!("{s} does not fit in a column, which has 64 bits. Write it as a string"))?),
         Data::Text(s) => Value::Text(s.into_owned()),
         Data::Bytes(b) => Value::Blob(b),
-        Data::List(_) | Data::Map(_) => return Err("a list, a map or a struct does not fit in a column. `json.write` makes a text of it".into()),
+        Data::List(_) | Data::Map(_) => return Err("a list, a map or a struct does not fit in a column. `json.write` makes a string of it".into()),
     })
 }

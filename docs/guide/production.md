@@ -1,36 +1,36 @@
-# Running it for real
+# Running in production
 
 On your own computer, everything works. This chapter is about the other place: a machine that you do not sit at, with people who use it at three in the morning.
 
-You learn how to make one file or an image of a program, how it ends without dropping anybody, what to write into a log, and how to look into it while it runs. Then come [several machines](cluster.md), and [what to do when it goes
+You learn how to build a program as a single executable or a Docker image, how it shuts down gracefully, what to log, and how to observe it while it runs. Then come [several machines](cluster.md), and [what to do when it goes
 wrong](trouble.md).
 
-## A program as one file
+## Building an executable
 
-`swarm build examples/users_api` writes `users_api`, a file of about 12 MB that needs neither swarm nor
+`swarm build examples/users_api` writes `users_api`, a standalone executable of about 12 MB that needs neither swarm nor
 the sources. `swarm build <program> <file>` gives it another name.
 
-- It is swarm itself with the sources behind it, and compiles them when it starts, which takes about
+- It is swarm itself with the sources appended, and compiles them when it starts, which takes about
   0.1 s. So anybody who has the file can also read the sources.
-- It runs on the same system and processor as the swarm that built it, or on [another one](#for-another-computer)
-  if you say so.
+- It runs on the same operating system and CPU architecture as the swarm that built it, or on [another
+  one](#cross-compiling) if you say so.
 - All arguments are for the program. `SWARM_THREADS=2` limits its threads.
-- Pages, migrations and other files that the program takes with [`assets`](command-line.md#files-inside-of-the-program)
+- Templates, migrations and other files that the program embeds with [`assets`](command-line.md#embedded-files)
   are in it too. What it reads with `files`, like settings, is not.
 
-### For another computer
+### Cross-compiling
 
 ```sh
 swarm build --for aarch64-linux examples/users_api     # an ARM server, a Raspberry Pi with 64 bits
 swarm build --for x86_64-linux examples/users_api      # Intel and AMD
 ```
 
-This needs swarm for that system, in the same version, as `~/.local/share/swarm/<version>/swarm-aarch64-linux`.
-Whoever has the sources of swarm and Docker makes it with `ci/dist.py --install aarch64-linux`. Nothing
-else changes: the program is compiled on the other computer when it starts, and not here.
+This needs swarm for the target platform, in the same version, as `~/.local/share/swarm/<version>/swarm-aarch64-linux`.
+With the sources of swarm and Docker, you can build it with `ci/dist.py --install aarch64-linux`. Nothing
+else changes: the program is compiled on the target machine when it starts, and not here.
 
 **An older Linux** may refuse a program, and say that a version of `GLIBC` is not found. A program needs a
-glibc that is not older than the one its swarm was made with. What `ci/dist.py` makes is content with
+glibc that is not older than the one its swarm was made with. What `ci/dist.py` makes needs only
 2.27 of 2018, which every Debian since 10 and Ubuntu since 18.04 has. With one for your own system in the same
 place, `--for` takes that one too. Alpine has no glibc, so programs do not run there.
 
@@ -38,7 +38,7 @@ There is no swarm for macOS and Windows yet.
 
 ## In Docker
 
-One image has swarm and builds the program, and another one only has the program:
+With a *multi-stage build*, one image has swarm and builds the program, and another one only has the program:
 
 ```dockerfile
 FROM swarm:0.4 AS build
@@ -57,24 +57,24 @@ docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
 ```
 
 - `ci/image.py --install` in the sources of swarm makes the image `swarm:0.4`. It is on no server yet, so it
-  has to be on the computer that builds. `docker save shop | ssh server docker load` takes the finished one
-  elsewhere, without a registry in between.
-- **Packages** come along if they are there already, so `swarm fetch` before `docker build` is enough, and no
+  has to be on the computer that builds. `docker save shop | ssh server docker load` copies the finished one
+  to a server, without an image registry in between.
+- **Packages** are copied if they were fetched already, so `swarm fetch` before `docker build` is enough, and no
   key for private ones gets into the image.
-- `ca-certificates` is for requests to others over HTTPS, and `tzdata` for time zones. Whoever needs neither can
+- `ca-certificates` is for requests to others over HTTPS, and `tzdata` for time zones. If you need neither,
   leave that line out. Alpine has no glibc, so it does not work there.
-- swarm sees the limits of the container: `--memory` sets how much an actor may have, and `--cpus` how many
+- swarm respects the resource limits of the container: `--memory` sets how much an actor may have, and `--cpus` how many
   threads there are.
-- `docker stop` lets it [finish what it is at](#when-it-has-to-end).
+- `docker stop` causes a [graceful shutdown](#graceful-shutdown).
 
-## When it has to end
+## Graceful shutdown
 
-`docker stop`, systemd and Kubernetes ask a program to end with SIGTERM, and Ctrl-C asks with SIGINT.
-swarm then lets it finish what it is at:
+`docker stop`, systemd and Kubernetes ask a program to end with the signal SIGTERM, and Ctrl-C asks with SIGINT.
+swarm then lets it finish its open work:
 
-1. An `HttpServer` takes no more connections, answers what it has begun, and closes WebSockets with 1001.
+1. An `HttpServer` accepts no more connections, finishes open requests, and closes WebSockets with 1001.
 2. A `jobs.Worker` begins no more jobs, and finishes those it has.
-3. Every server of yours that has `on Shutdown` hears it, and can write down what it only has in memory:
+3. Every server of yours that has `on Shutdown` gets that message, and can persist what it only has in memory:
 
 ```swarm
 server Clicks(file: String) do
@@ -90,25 +90,25 @@ server Clicks(file: String) do
 end
 ```
 
-- **The last that started is the first to hear it**, so start what others need before them, as in a
-  supervisor: first the store, then the web server. Servers of the same kind hear it together.
-- **Everybody together has 9 seconds**, as Docker waits for 10. `SWARM_SHUTDOWN_TIMEOUT` sets another
-  time in milliseconds. If that is not enough, the log says who was not done, and the exit code is 1
+- **Servers shut down in reverse order of their start**, so start dependencies first, as in a
+  supervisor: first the store, then the web server. Servers of the same kind get it together.
+- **The timeout for all of them together is 9 seconds**, as Docker waits for 10. `SWARM_SHUTDOWN_TIMEOUT` sets
+  another one in milliseconds. If that is not enough, the log says who was not done, and the exit code is 1
   instead of 0.
 - **A second signal ends the program at once.** So does the first, if nobody has `on Shutdown`.
 
-## Limits
+## Resource limits
 
-One actor that goes wrong should not take the others along, so there is a limit to what it can take:
+One faulty actor should not affect the others, so there are limits to the resources it can use:
 
-| | Without a word | To change it, in the actor itself |
+| | Default | To change it, in the actor itself |
 | --- | --- | --- |
 | Memory of an actor | a quarter of what the program may have, and at least 32 MB | `actors.limit_memory(500_000_000)` |
 | Time of a request to an `HttpServer` | 60 seconds | `actors.limit_time(300_000)` |
 | Time of any other actor | no limit | `actors.limit_time(5_000)` |
 
-Whoever goes beyond crashes: a request gets a 500, a supervisor starts a server again, and
-`tasks.await` gives an `Err`. A route is run by the actor of its request, so it can set its own:
+An actor that exceeds a limit crashes: a request gets a 500, a supervisor restarts a server, and
+`tasks.await` returns an `Err`. A route is run by the actor of its request, so it can set its own:
 
 ```swarm
 fn route(request: Request) Response
@@ -122,12 +122,12 @@ fn route(_), do: http.status(404)
 
 - What the program may have is the limit of its container, or else the memory of the machine.
 - `main` has no limit, so a program that works on a lot of data can do that there.
-- A single function of the library is not stopped halfway, so it can go beyond for a moment.
-- Messages that wait and what a `Table` holds do not count.
+- A single function of the library is not interrupted, so it can exceed the limit for a moment.
+- Messages in the mailbox and the contents of a `Table` do not count.
 
 ### Connections
 
-Connections that come in have two limits: how many there are at all, and how many from one address.
+Incoming connections have two limits: how many there are in total, and how many from one IP address.
 
 ```swarm
 #| fn main() do
@@ -135,20 +135,20 @@ http.limit_connections(10_000, 200)
 #| end
 ```
 
-- **Whoever comes when it is full** hears 503, or is closed at once over TLS and at a `Listener`. Those who are
-  there already notice nothing, and the log says once a minute that connections are refused.
-- **Without a word** there can be as many as the system allows for files and memory, up to about 130,000 for each
+- **A connection above the limit** gets a 503, or is closed at once over TLS and at a `Listener`. Existing
+  connections notice nothing, and the log says once a minute that connections are refused.
+- **By default** there can be as many as the system allows for open files and memory, up to about 130,000 for each
   GB. One address gets a quarter of them. Addresses in private networks have no limit of their own then, as a proxy
   often has one of these.
 - **Behind a proxy** all connections come from its address, so set both numbers to the same, and let the proxy count.
-- An IPv6 address counts by its first half, as one place has all of the second.
-- systemd allows 524,288 files, and Docker mostly more. `LimitNOFILE=` and `--ulimit nofile=` change that.
-- It counts for all ports of the program together. `tcp.limit_connections` is the same one.
+- An IPv6 address counts by its first half (the /64 prefix), as one network has all of the second.
+- systemd allows 524,288 open files, and Docker mostly more. `LimitNOFILE=` and `--ulimit nofile=` change that.
+- The limit is for all ports of the program together. `tcp.limit_connections` sets the same one.
 - `swarm.connections.refused` counts them.
 
 ## Logs
 
-What a program says about its work goes to the error output, with the time and the module:
+Log messages go to standard error, with the time and the module:
 
 ```swarm
 struct SlowAnswer do
@@ -167,28 +167,28 @@ end
 2026-12-25T09:30:01.200Z warn  slow answer url=https://example.com took=1200 [watcher]
 ```
 
-- **The message is always the same text**, and what differs goes into the values: a map, or a struct
-  where they have different types. So they can be counted and searched later.
-- **There are four levels**: `log.debug`, `log.info`, `log.warn` and `log.error`.
+- **Logs are structured.** The message is always the same string, and what differs goes into the attributes: a map,
+  or a struct where they have different types. So they can be counted and searched later.
+- **There are four log levels**: `log.debug`, `log.info`, `log.warn` and `log.error`.
 - **They follow OpenTelemetry**, and go to a collector if there is one. The program goes on if it is
   slow or gone, and a warning says how many were lost.
 
 | Variable | What it does |
 | --- | --- |
-| `LOG_LEVEL` | from which level on logs count. `info` if nobody says so |
+| `LOG_LEVEL` | the lowest level that is logged. The default is `info` |
 | `LOG_FORMAT=json` | writes one line of JSON for each, crashes of actors included |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | where the collector is, like `http://localhost:4318` |
-| `OTEL_SERVICE_NAME` | what the program is called there |
-| `OTEL_TRACES_SAMPLER=parentbased_traceidratio` | follows only a part of the requests: `OTEL_TRACES_SAMPLER_ARG=0.01` is one of a hundred |
-| `OTEL_METRIC_EXPORT_INTERVAL` | how often numbers go out, in milliseconds. `60000` if nobody says so |
-| `OTEL_LOGS_EXPORTER=none` | leaves the logs out. The same goes for `METRICS` and `TRACES` |
+| `OTEL_SERVICE_NAME` | the name of the program there |
+| `OTEL_TRACES_SAMPLER=parentbased_traceidratio` | traces only a sample of the requests: `OTEL_TRACES_SAMPLER_ARG=0.01` is one of a hundred |
+| `OTEL_METRIC_EXPORT_INTERVAL` | how often metrics are exported, in milliseconds. The default is `60000` |
+| `OTEL_LOGS_EXPORTER=none` | does not export the logs. The same goes for `METRICS` and `TRACES` |
 | `SSL_CERT_FILE` | the certificates that requests to other servers trust |
-| `SWARM_SHUTDOWN_TIMEOUT` | how long the end may take, in milliseconds |
+| `SWARM_SHUTDOWN_TIMEOUT` | the timeout of a graceful shutdown, in milliseconds |
 | `SWARM_THREADS` | how many threads a built program has |
 
-## Looking into it
+## Observability
 
-`swarm top` shows what a program on the same computer is at, second by second:
+`swarm top` shows what a program on the same computer is doing, updated every second:
 
 ```
 $ swarm top
@@ -200,17 +200,17 @@ HttpRequest                         3      1840      1840   21.0        -       
 Stock                               1         -      1840    4.1        7        7    88 KB    88 KB        -
 ```
 
-- **`LONGEST` is the one to watch.** It is how many messages wait for the actor that has the most of
-  them. If it grows, that actor is too slow for what it gets.
+- **`LONGEST` is the one to watch.** It is the length of the longest mailbox among these actors. If it grows,
+  that actor is too slow for the messages it gets.
 - `swarm top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
   scripts.
-- In a [cluster](cluster.md#watching-it) it shows the other nodes too.
+- In a [cluster](cluster.md#monitoring) it shows the other nodes too.
 - It opens no port. It sends the signal SIGUSR1, and the program writes one file that only its own user
   can read. So it works for the same user on the same machine, and in the same container.
 
-### Where the time goes
+### Profiling
 
-`swarm run --profile` says at the end which functions the program was busy with, also after Ctrl-C:
+`swarm run --profile` is a sampling CPU profiler. It shows at the end which functions used the time, also after Ctrl-C:
 
 ```
 $ swarm run --profile
@@ -221,23 +221,23 @@ profile: 2674 ms of work, looked at 2670 times
      204 ms   7.6 %      2437 ms  91.1 %  report  src/orders.swr:12
 ```
 
-- The first time is what a function did itself, and the second has everything that it calls. What stands in
-  parentheses is swarm itself. A function without a name is called like the one around it, as in `report ->`.
-- `profile.folded` has every way that led there, by kinds of actors. Open it at <https://speedscope.app>, which
+- The first time is that of the function itself, and the second includes everything that it calls. What stands in
+  parentheses is swarm itself. An anonymous function is named after the one around it, as in `report ->`.
+- `profile.folded` has all call stacks, by kinds of actors, for a flame graph. Open it at <https://speedscope.app>, which
   keeps it in the browser, or give it to `flamegraph.pl`. `--profile=other.folded` names another file.
-- **It counts work and not waiting.** An actor that waits for a database, a file or another actor does nothing
+- **It measures CPU time and not waiting.** An actor that waits for a database, a file or another actor uses none
   then. `swarm top` shows how full mailboxes are.
-- A function whose last step is to call another one is gone by then, so it does not stand around that. Of a
+- A function that ends with a tail call is not on the stack any more, so it does not appear as the caller. Of a
   deep recursion only the innermost 250 calls are kept.
 - Files, requests to other servers, and C libraries `on one thread` have threads of their own, which
   it does not see.
-- Each thread looks at itself after every millisecond of work, or after 4 on some systems. So it is
-  about what takes long together, and says nothing about a single call. Without the option there is no cost.
+- Each thread takes a sample after every millisecond of work, or after 4 on some systems. So the profile is
+  about the total time, and says nothing about a single call. Without the option there is no overhead.
 - A program from `swarm build` does not have it.
 
-### Numbers
+### Metrics
 
-The same numbers, and those of the program itself, go to a collector of OpenTelemetry or to Prometheus:
+The same numbers, and custom metrics of the program, go to an OpenTelemetry collector or to Prometheus:
 
 ```swarm
 #| fn charge(id: String) Int, do: strings.length(id)
@@ -251,21 +251,21 @@ fn route(Request(path: ["metrics"], ..)), do: http.text(metrics.text())
 fn route(_), do: http.status(404)
 ```
 
-- `metrics.count` is for what only goes up, `metrics.gauge` for what goes up and down, and
-  `metrics.record` for how large or slow something was.
-- **For Prometheus**, a route gives `metrics.text()`. Whoever can open it sees all numbers, so keep it
-  away from the outside.
+- `metrics.count` is a counter, which only goes up, `metrics.gauge` is for what goes up and down, and
+  `metrics.record` is for a distribution, like sizes or durations.
+- **For Prometheus**, a route returns `metrics.text()`. Everybody who can open it sees all metrics, so do not
+  expose it to the internet.
 - **For a collector**, `OTEL_EXPORTER_OTLP_ENDPOINT` is enough.
-- `swarm.topics.lost` goes up when a listener of a [topic](tasks.md#topics) is too slow.
-- `http.server.request.duration` ends when the answer is sent. For `http.stream` and `http.events` that
+- `swarm.topics.lost` goes up when a subscriber of a [topic](tasks.md#topics) is too slow.
+- `http.server.request.duration` ends when the response is sent. For `http.stream` and `http.events` that
   is when it begins.
 
 ### Traces
 
-A trace shows one request with everything that followed from it, and how long each step took. It needs a
-collector, and nothing in the program: requests, calls to other servers, messages between actors and
-tasks are steps by themselves, and `traceparent` connects them with other programs. More can be said
-where it helps:
+A trace shows one request with everything that followed from it, and how long each step took. A step is called a
+*span*. Tracing needs a collector, and nothing in the program: requests, calls to other servers, messages between
+actors and tasks are spans by themselves, and the header `traceparent` connects them with other programs
+(*distributed tracing*). You can add more where it helps:
 
 ```swarm
 #| fn charge(id: String) Int, do: strings.length(id)
@@ -276,19 +276,19 @@ traces.span("charge card", () -> charge(id))
 #| end
 ```
 
-- **A crash is a step that failed**, with its reason, and what is logged on the way belongs to its step.
-- The values of messages and what stands behind the `?` of an address are not in there, as they can be
+- **A crash is a span that failed**, with its reason, and log messages belong to the span in which they were written.
+- The values of messages and the query string of a URL are not in there, as they can be
   secrets. What you put into `traces.note` is.
 - To try it: `docker run -p 16686:16686 -p 4318:4318 jaegertracing/jaeger`, and
   `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` for the program.
 
-Numbers are always counted, which makes a small web server about 5% slower. Following every request
+Metrics are always collected, which makes a small web server about 5% slower. Tracing every request
 makes it 25% slower, and one of a hundred 10%.
 
-## A web server for others
+## Exposing it to the internet
 
-- An `HttpsServer` can stand in the open [with a certificate](web.md#https).
+- An `HttpsServer` can be exposed directly [with a certificate](web.md#https).
 - Put everything under a [supervisor](supervision.md), so a crash is only a line in the log.
-- Keep what must not get lost in a [database](storage.md). Whatever is in the state of a server or in a
+- Keep what must not get lost in a [database](storage.md). Everything in the state of a server or in a
   table is gone after a restart.
-- Hand passwords and keys over with the environment, and read them with `system.env`.
+- Pass passwords and keys in environment variables, and read them with `system.env`.

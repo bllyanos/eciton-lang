@@ -10,15 +10,16 @@ end
 fn hello(name: String), do: io.print("hello", name)
 ```
 
-- Every parameter has a type. What comes out has one too, or the function gives nothing (`Void`).
-- Arguments go by their place.
-- The same name with another number of parameters is another function.
-- `pub fn` can be used by other modules.
+- Parameter types are mandatory. Without a return type, the function returns `Void`.
+- Arguments are positional.
+- Functions are distinguished by name and arity: the same name with a different number of parameters is a different
+  function.
+- `pub fn` is visible to other modules.
 
-## Versions
+## Clauses
 
-A function can have a version for each case. A line without a body says the types, and the versions
-stand right below it, with [patterns](patterns.md) in place of the parameters:
+A function can have several clauses. A signature without a body declares the types, and the clauses follow
+directly below it, with [patterns](patterns.md) in place of the parameters:
 
 ```swarm
 fn fact(n: Int) Int
@@ -29,10 +30,9 @@ fn fact(_), do: panic("no such number")
 fn main(), do: io.print(fact(5))      # => 120
 ```
 
-They are tried from top to bottom. A case that is missing does not compile, and neither does a version
-that can never run.
+They are tried from top to bottom. The clauses must be exhaustive, and an unreachable clause does not compile.
 
-## Functions without a name
+## Anonymous functions
 
 ```swarm
 add = [1, 2, 3] |> lists.reduce(0, (sum, n) -> sum + n)
@@ -50,22 +50,22 @@ end)
 8
 ```
 
-- Their types follow from where they are used, and cannot be written.
-- Where a function of one value is wanted, one with several names takes a tuple with as many parts:
-  `lists.map(pairs, (key, value) -> value)` is `lists.map(pairs, pair -> pair[1])`. `_` stands for a part that
-  is not needed. Where several values come, each name is one of them, as always.
-- Any of these can be taken apart itself, as deep as wanted: `(sum, (key, value)) -> sum + value`. A name for a part
-  that nobody uses is a mistake.
-- They can use every name around them.
-- `return` and `?` leave them, and not the function around them.
-- The name of a function is a value too: `lists.map(names, strings.upper)`.
-- Written as a type, a function is `fn(Int, Int) Int`.
+- Their types are inferred from the context, and cannot be annotated.
+- Where a function with one parameter is expected, a lambda with several parameters destructures a tuple:
+  `lists.map(pairs, (key, value) -> value)` is `lists.map(pairs, pair -> pair[1])`. `_` ignores an
+  element. Where a function with several parameters is expected, each one is an ordinary parameter.
+- Parameters can be tuple patterns, nested as deep as needed: `(sum, (key, value)) -> sum + value`. An unused
+  variable in such a pattern is an error.
+- They are closures, and can capture every variable in scope.
+- `return` and `?` return from them, and not from the enclosing function.
+- Named functions are first-class values too: `lists.map(names, strings.upper)`.
+- A function type is written `fn(Int, Int) Int`.
 
-## A function that calls itself
+## Recursion and tail calls
 
-A call at the very end takes no room, so it can go on forever. That also holds for
-`[x | itself(...)]` and `text + itself(...)`. Others can go very deep, until the stack of 16 MB is full,
-which is a crash.
+Tail calls are optimized: they use no stack, so the recursion can go on forever. That also holds for
+`[x | itself(...)]` and `text + itself(...)`. Other recursion can go very deep, until the stack of 16 MB
+overflows, which is a crash.
 
 ## Generic functions
 
@@ -83,12 +83,11 @@ fn main() do
 end
 ```
 
-- The types in `[ ]` are found out from the arguments, and never written in a call.
-- Nothing is known about a value of such a type, so it can only be handed on, compared with `==`, and
-  written.
-- A bound says what it can do. `Ord` has an order, `Num` is a number that one can calculate with, and any
-  trait can stand there. `T: Num + Ord` asks for several.
-- There is one copy of the machine code for every set of types, so this costs nothing while it runs.
+- The type parameters in `[ ]` are inferred from the arguments, and never written in a call.
+- A value of an unbounded type parameter can only be passed on, compared with `==`, and printed.
+- A bound adds operations. `Ord` allows ordering, `Num` allows arithmetic, and any trait can be a bound.
+  `T: Num + Ord` combines several.
+- Generics are monomorphized: every set of types gets its own machine code, so there is no cost at runtime.
 - `List[Int]` is no `List[Float]`.
 
 ## Traits
@@ -111,13 +110,13 @@ fn shout[T: Titled](item: T) String, do: strings.upper(Titled.title(item))
 fn main(), do: io.print(shout(Book(name: "Emma")))      # => EMMA
 ```
 
-- `Self` is the type that has the trait. Every function takes at least one value of it, which decides
-  which impl runs.
-- An impl has all functions of the trait and no others, and can leave out their types. There is one for
+- `Self` is the implementing type. Every function has at least one parameter of it, which selects the impl.
+- An impl defines all functions of the trait and no others, and can omit their types. There is one impl for
   every pair of trait and type.
-- It stands in the module of the trait, or in that of the type. Types of the language, like `Int`, get
-  theirs next to the trait.
-- A type that holds others can ask something of them: `impl Titled for List[T: Titled]`.
-- Functions of a trait are called by its name, `Titled.title(x)`. A module that imports the one with the
-  trait can use it without the name of the module.
-- A trait is no type of a value, so no list can hold different types that have it.
+- An impl belongs in the module of the trait, or in that of the type (the orphan rule). For built-in types, like
+  `Int`, it belongs next to the trait.
+- An impl for a generic type can have bounds: `impl Titled for List[T: Titled]`.
+- Trait functions are qualified with the trait, `Titled.title(x)`. A module that imports the one with the trait can
+  use it without the name of the module.
+- A trait is not the type of a value (there are no trait objects), so no list can hold different types that
+  implement it.

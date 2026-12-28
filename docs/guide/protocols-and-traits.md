@@ -3,11 +3,11 @@
 A shop tells people when their parcel is on the way. Some want a mail, some a message on their phone, and in a test it should only be written down somewhere. The part that says *your parcel is on the way* does
 not want to know which one it is.
 
-swarm has two ways to say what different things have in common. A *protocol* is about the messages of servers, and a *trait* about functions on data.
+swarm has two kinds of interfaces for that. A *protocol* is an interface for the messages of servers, and a *trait* is one for functions on data.
 
 ## Protocols
 
-A protocol names messages. Every server that accepts all of them fits. It does not have to say so, or even know that the protocol exists, just like an interface in TypeScript:
+A protocol declares messages. Every server that accepts all of them implements it. It does not have to say so, or even know that the protocol exists. This is called *structural typing*, and it works like an interface in TypeScript:
 
 ```swarm
 protocol Receiver do
@@ -41,13 +41,13 @@ got hello
 1
 ```
 
-`greet` takes the address of anybody who can receive something. The printer can do more than that, but not through the protocol: `greet` cannot send `Clear`. A registry can hold a protocol too, as in `registry receivers: Receiver`.
+`greet` takes the address of any server that implements `Receiver`. The printer can do more than that, but not through the protocol: `greet` cannot send `Clear`. A registry can hold a protocol too, as in `registry receivers: Receiver`.
 
-This is most useful for tests. Give the shop a server that only collects what it gets, and then ask it what there was. No mail has to be sent for that.
+This is most useful for tests. Give the shop a *mock*, a server that only records the messages it gets, and then ask it what there was. No mail has to be sent for that.
 
 ## Traits
 
-Data has no messages, but functions. A trait names functions that types can have, each in its own way. An `impl` has them for one type:
+Data has no messages, but functions. A trait declares functions that many types can implement, each in its own way. An `impl` is the implementation for one type:
 
 ```swarm
 trait Shape do
@@ -76,26 +76,27 @@ end
 
 Look at the second `impl`. A list of shapes has an area too, namely that of all of them together. And as the list in it is a shape again, this works for lists of lists as well.
 
-- Its functions are called by the name of the trait: `Shape.area(x)`, or `x |> Shape.area`.
-- An impl takes its types from the trait, and stands in the file of the trait or of the type.
-- `[T: Shape + Ord]` asks for several things at once.
-- A trait is no type of a value. For a list of different shapes, make a `type` out of them.
-- Which impl runs is known when the program is compiled, so it costs nothing.
+- Its functions are qualified with the name of the trait: `Shape.area(x)`, or `x |> Shape.area`.
+- An impl takes its signatures from the trait, and stands in the file of the trait or of the type.
+- `[T: Shape]` is a *trait bound*: `T` can be any type that implements `Shape`. `[T: Shape + Ord]` asks for
+  several traits at once.
+- A trait is not the type of a value. For a list of different shapes, make a sum type (`type`) out of them.
+- Which impl runs is known at compile time (*static dispatch*), so it costs nothing at runtime.
 
 There are longer examples in `programs/protocols.swr` and `programs/traits.swr`.
 
 ## Which one do I need?
 
-If the things that you want to treat alike *do* something by themselves, and you send them messages, it is a protocol. If they are values, and you want to know something about them, it is a trait.
+If the things that you want to abstract over are actors, and you send them messages, it is a protocol. If they are values, and you call functions on them, it is a trait.
 
-And often it is neither. If you know all the cases, and they are your own, a [`type` with shapes](variants.md) is simpler, and the compiler tells you when you forget one. A trait is for when *others* should be able
+And often it is neither. If you know all the cases, and they are your own, a [`type` with variants](variants.md) is simpler, and the exhaustiveness check of the compiler tells you when you forget one. A trait is for when *others* should be able
 to add more.
 
 ## Summary
 
-- A protocol names messages, and every server that accepts them all fits by itself.
-- A trait names functions, and an `impl` has them for a type.
-- `[T: Shape]` asks for a type that has them.
-- If you know all cases, use a `type`.
+- A protocol declares messages, and every server that accepts them all implements it by itself.
+- A trait declares functions, and an `impl` implements them for a type.
+- `[T: Shape]` is a bound: it asks for a type that implements the trait.
+- If you know all cases, use a sum type.
 
 These were the chapters about the language. It is time to put it to work. In the next one, we [open a shop](../learn/index.md).

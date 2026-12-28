@@ -1,8 +1,8 @@
-# Functions
+# Functions and closures
 
-**What it is:** code that you can give a name, keep in a list, and hand to others. `fn(Int, String) Bool` is the type of a function that takes an `Int` and a `String`, and gives a `Bool`.
+**Representation:** functions are first-class values: they can be bound to a variable, stored in a collection, passed as an argument and returned. `fn(Int, String) Bool` is the type of a function that takes an `Int` and a `String`, and returns a `Bool`.
 
-## Writing it
+## Anonymous functions
 
 ```swarm
 double: fn(Int) Int = n -> n * 2
@@ -11,9 +11,9 @@ double(4)                                          # => 8
 ["a", "b"] |> lists.map(strings.upper)             # => ["A", "B"]
 ```
 
-A function without a name says no types. The compiler sees what will arrive, or you write it at the name, as for `double`. A function that has a name already is just handed over, without parentheses.
+The parameters of an anonymous function (a *lambda*) have no type annotations. Their types are inferred from the context, or from the annotation of the variable, as for `double`. A named function is passed by its name, without parentheses.
 
-If it needs more than one line, there is a block:
+For more than one expression, use a block:
 
 ```swarm
 is_even: fn(Int) Bool = n -> do
@@ -23,9 +23,9 @@ end
 is_even(8)                                         # => true
 ```
 
-## What it takes along
+## Closures
 
-A function without a name can use the names around it. It takes their *values* along, and as those never change, there are no surprises:
+An anonymous function can use the variables of the enclosing scope, and captures them *by value*:
 
 ```swarm
 fn adder(n: Int) fn(Int) Int, do: x -> x + n
@@ -36,18 +36,18 @@ fn main() do
 end
 ```
 
-In JavaScript or Python, a function made in a loop can see the *last* value of the counter instead of its own. That cannot happen here.
+As values are immutable, the classic pitfall of closures in a loop, where all of them see the *last* value of the loop variable, cannot occur.
 
-## What is special
+## Limitations
 
-- **Two functions cannot be compared.** `f == g` does not compile, as nobody can say in general whether two functions do the same.
-- **They have no versions.** For several cases use `match` inside, or a function with a name.
-- **They can be sent to an actor of the same program**, and what they took along is copied with them. They cannot go to another machine, and cannot be written to a file.
+- **Functions cannot be compared.** `f == g` does not compile, as the equality of functions is undecidable in general.
+- **An anonymous function has only one clause.** For several cases, use `match` in its body, or a named function.
+- **They can be sent to an actor on the same node**, together with a copy of their captures. They are not serializable, so they cannot be sent to another node or written to a file.
 
-## Good habits
+## Best practices
 
-- **Short ones without a name, long ones with.** If it does not fit on a line, its name is worth more than the space it saves.
-- **Take a function as the last parameter**, as the library does, so that it reads well at the end of a line.
-- **If a function is used only to choose between a few cases, use a [`type`](../guide/variants.md).** A type can be looked at, stored, and sent anywhere.
+- **Use lambdas for one-liners, and named functions for the rest.**
+- **Take a callback as the last parameter**, as the library does.
+- **If a callback only selects one of a few behaviors, use a [sum type](../guide/variants.md).** Unlike a function, it can be inspected, compared and serialized.
 
-[Functions as values](../guide/functions.md#functions-as-values) in the book has more examples.
+[Higher-order functions](../guide/functions.md#higher-order-functions) in the book has more examples.

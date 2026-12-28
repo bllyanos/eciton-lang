@@ -1,41 +1,41 @@
-# Patterns for texts, also known as regular expressions. A pattern stands in `r"..."`, where a
-# backslash needs no other one. One that is written out is checked before the program runs.
+# Regular expressions. A pattern is written as `r"..."`, where a
+# backslash needs no escaping. A literal pattern is checked at compile time.
 #
 # ```swarm
 # regex.contains("order 66", r"\d+")                  # => true
 # regex.replace("2026-12-24", r"(\d+)-(\d+)-(\d+)", "$3.$2.$1")  # => "24.12.2026"
 # ```
 #
-# | Pattern | fits |
+# | Pattern | Matches |
 # | --- | --- |
-# | `abc` | these letters |
-# | `.` | any character but the end of a line |
-# | `[a-z_]`, `[^a-z]` | one of these, and one that is none of them |
-# | `\d` `\w` `\s` | a digit, a letter of English with digits and `_`, a space. `\D` `\W` `\S` are all others |
-# | `\p{L}` `\p{Lu}` `\p{Ll}` `\p{N}` | letters, capitals, small letters and numbers of any language |
-# | `a*` `a+` `a?` `a{2,5}` | any number of them, at least one, one or none, from 2 to 5 |
-# | `a*?` | as few as possible, and so for the others |
-# | `a\|b` | one or the other |
-# | `(a)`, `(?<name>a)`, `(?:a)` | a group, one with a name, and one that nobody asks for |
-# | `^` `$` `\b` | the start and the end of the text, and the edge of a word |
-# | `(?i)` `(?m)` `(?s)` | from here on capitals do not matter, `^` and `$` are those of a line, `.` fits everything |
+# | `abc` | these characters |
+# | `.` | any character except a line break |
+# | `[a-z_]`, `[^a-z]` | a character class, and a negated one |
+# | `\d` `\w` `\s` | an ASCII digit, an ASCII letter, digit or `_`, and whitespace. `\D` `\W` `\S` are all others |
+# | `\p{L}` `\p{Lu}` `\p{Ll}` `\p{N}` | Unicode classes: letters, upper case, lower case and numbers of any language |
+# | `a*` `a+` `a?` `a{2,5}` | quantifiers: zero or more, one or more, zero or one, from 2 to 5 |
+# | `a*?` | a lazy quantifier: as few as possible, and so for the others |
+# | `a\|b` | alternation: one or the other |
+# | `(a)`, `(?<name>a)`, `(?:a)` | a capturing group, a named group, and a non-capturing group |
+# | `^` `$` `\b` | the start and the end of the string, and a word boundary |
+# | `(?i)` `(?m)` `(?s)` | flags: ignore case, `^` and `$` match at line breaks, `.` matches line breaks too |
 #
-# The time is in proportion to the text, whatever the pattern and whoever wrote it. So there is
-# nothing that would need more, like `\1` or `(?=...)`. A function crashes with a pattern that
-# makes no sense, so one from outside goes through `regex.check` first.
+# Matching takes linear time in the length of the string, whatever the pattern, so there is no catastrophic backtracking
+# (ReDoS). Backreferences like `\1` and lookahead like `(?=...)` would need more, and do not exist. An invalid
+# pattern is a crash, so validate one from user input with `regex.check` first.
 
 import lists
 import strings
 
-## Where a pattern fits. `groups` are its parts in `(...)`, in the order of their `(`, and `None` if
-## a part was not needed. Those with a name that were needed are in `names` too.
+## A match. `groups` are the captures, in the order of their `(`, and `None` if
+## a group did not take part in the match. Named groups that did are in `names` too.
 pub struct Match do
   text: String
   groups: List[Option[String]] = []
   names: Map[String, String] = {}
 end
 
-## Whether a pattern fits all of a text.
+## Returns `true` if `pattern` matches the whole string.
 ##
 ## ```swarm
 ## regex.matches("ada_1", r"\w+")  # => true
@@ -43,10 +43,10 @@ end
 ## ```
 pub extern fn matches(text: String, pattern: String) Bool
 
-## Whether a pattern fits somewhere in a text.
+## Returns `true` if `pattern` matches anywhere in the string.
 pub extern fn contains(text: String, pattern: String) Bool
 
-## The first place where a pattern fits.
+## Returns the first match, or `None` if there is none.
 ##
 ## ```swarm
 ## month = match regex.find("on 2026-12-24", r"(\d+)-(\d+)") do
@@ -57,20 +57,20 @@ pub extern fn contains(text: String, pattern: String) Bool
 ## ```
 pub extern fn find(text: String, pattern: String) Option[Match]
 
-## All places where a pattern fits, one after the other.
+## Returns all matches that do not overlap, from left to right.
 ##
 ## ```swarm
 ## regex.find_all("1 and 22", r"\d+") |> lists.map(m -> m.text)  # => ["1", "22"]
 ## ```
 pub extern fn find_all(text: String, pattern: String) List[Match]
 
-## Puts something else wherever a pattern fits. In there `$1` is what its first group found,
-## `${name}` a group with a name, `$0` all of it, and `$$` the sign itself.
+## Replaces every match with `by`, in which `$1` is the first group,
+## `${name}` a named group, `$0` the whole match, and `$$` a literal dollar sign.
 pub extern fn replace(text: String, pattern: String, by: String) String
 
 extern fn parts(text: String, pattern: String) (List[(String, Match)], String)
 
-## The same, with a function that says what comes there.
+## Replaces every match with the string that `f` returns for it.
 ##
 ## ```swarm
 ## regex.replace_with("ada and bob", r"\b[a-z]", m -> strings.upper(m.text))  # => "Ada And Bob"
@@ -85,17 +85,17 @@ fn together(one: (String, Match), f: fn(Match) String) String do
   before + f(found)
 end
 
-## The parts of a text between the places where a pattern fits.
+## Splits a string at every match.
 ##
 ## ```swarm
 ## regex.split("a, b;c", r"[,;]\s*")  # => ["a", "b", "c"]
 ## ```
 pub extern fn split(text: String, pattern: String) List[String]
 
-## A pattern that fits only this text, to put it into another one: `"^" + regex.escape(name)`.
+## Escapes a string, so that it matches literally inside of a pattern: `"^" + regex.escape(name)`.
 pub extern fn escape(text: String) String
 
-## Whether a text is a pattern. An `Err` says what is wrong with it, and where.
+## Checks if a string is a valid pattern. An `Err` says what is wrong with it, and where.
 ##
 ## ```swarm
 ## regex.check("a(b")  # => Err("`a(b` is no pattern, at character 2: this group has no `)`")

@@ -25,7 +25,7 @@ fn signature(name: &str, params: &[Param], ret: &Option<Type>) -> String {
 
 fn whole(f: &Fn) -> String {
     let versions = match f.body.first().map(|n| &n.kind) {
-        Some(Kind::Versions(_, arms)) => format!("  ({} versions)", arms.len()),
+        Some(Kind::Versions(_, arms)) => format!("  ({} clauses)", arms.len()),
         _ => String::new(),
     };
     let from = f.from.map_or(String::new(), |f| format!(" from {}", f.0));

@@ -262,7 +262,7 @@ fn ready(c: &Loaded, mut given: *const i64) -> Result<Call, String> {
             (Way::In, What::Text | What::Bytes) if w == 0 => 0,
             (Way::In, What::Text) => {
                 let s = text::raw(w);
-                if s.contains(&0) { return Err(format!("`{}` for `{}` has a `\\0` in it, which is the end of a text for C", p.name, f.name)) }
+                if s.contains(&0) { return Err(format!("`{}` for `{}` has a `\\0` in it, which is the end of a string for C", p.name, f.name)) }
                 let mut all = Vec::with_capacity(s.len() + 1);
                 all.extend(s);
                 all.push(0);
@@ -305,7 +305,7 @@ fn value(f: &Function, p: &Param, w: i64, text: Option<Vec<u8>>, t: usize) -> Re
     if w == 0 { return Err(format!("`{}` gave NULL. If that can happen, it has to give an Option", f.name)) }
     let v = match text {
         Some(b) if p.what == What::Bytes => bytes::make(&b),
-        Some(b) => text::make(std::str::from_utf8(&b).map_err(|_| format!("`{}` gave a text that is no UTF-8. If that can happen, it has to give Bytes", f.name))?),
+        Some(b) => text::make(std::str::from_utf8(&b).map_err(|_| format!("`{}` gave a string that is no UTF-8. If that can happen, it has to give Bytes", f.name))?),
         None => w,
     };
     if !p.is_option { return Ok(v) }

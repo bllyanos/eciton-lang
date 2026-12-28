@@ -1,6 +1,6 @@
-# Several programs on several machines that work as one, like in Erlang: actors send messages to each
-# other wherever they run, and share names. Nodes find each other on their own, so one more is only one
-# more that starts.
+# Distributed programs, like in Erlang: actors on several machines send messages to each other wherever
+# they run, and share registries. Nodes discover each other, so scaling out means only
+# starting one more.
 #
 # ```swarm
 # registry rooms: Room across nodes
@@ -29,34 +29,34 @@ import tasks
 import time
 import topics
 
-## How nodes find each other. A node is a program that belongs to a cluster, and all of them run the
+## The configuration of a node. A node is a program that belongs to a cluster, and all nodes run the
 ## same program, or versions of it.
 pub struct Settings do
-  ## Where other nodes are, as `host:port`. It is asked again every 5 seconds, so nodes can come and
-  ## go. The own address may be among them. See `dns` and `fixed`.
+  ## Returns the addresses of other nodes, as `host:port`. It is called every 5 seconds, so nodes can join and
+  ## leave. The node's own address may be among them. See `dns` and `fixed`.
   find: fn() List[String]
-  ## Only nodes with the same secret meet. At least 16 letters, as `openssl rand -hex 32` makes them.
+  ## The shared secret: only nodes with the same one connect. At least 16 characters, as from `openssl rand -hex 32`.
   secret: String
-  ## Where this node waits for others.
+  ## The port on which this node listens for others.
   port: Int = 7000
-  ## What people see in logs. Without one it is the name of the machine.
+  ## The name of the node in logs. The default is the host name.
   name: String = ""
-  ## Turns nodes away whose messages differ from those of this one. Without this only the messages
+  ## Rejects nodes whose message types differ from those of this one. Without this, only the messages
   ## that differ cannot be sent there.
   strict: Bool = false
-  ## For a program that only looks at the others, like a dashboard. It can be another program than
-  ## theirs, and may come and go: they do not count it in `nodes`, `watch` and `wait_for`.
+  ## For a program that only observes the cluster, like a dashboard. It can be another program than
+  ## the nodes, and may join and leave: `nodes`, `watch` and `wait_for` do not include it.
   observer: Bool = false
 end
 
-## One of the programs of a cluster. Its `id` is a new one each time that it starts, so two nodes can
+## A node of a cluster. Its `id` is new each time that it starts, so two nodes can
 ## have the same name.
 pub struct Node do
   name: String
   id: String
 end
 
-## Who wants to hear when nodes come and go. `cluster.watch(self)` asks for it.
+## A server that is notified when nodes join and leave. `cluster.watch(self)` subscribes it.
 pub protocol Watcher do
   on NodeUp(node: Node)
   on NodeDown(node: Node)
@@ -72,74 +72,74 @@ extern fn home(address: Address) Option[Node]
 extern fn is_heard(topic: String) Bool
 extern fn numbers() String
 
-## What a node is at, as `swarm top` shows it. Whatever counts goes on from the start of the program,
+## The metrics of a node, as `swarm top` shows them. Counters are cumulative from the start of the program,
 ## so the difference between two reports is what happened in between. Times are in nanoseconds, and
-## memory in bytes.
+## memory is in bytes.
 pub struct Report do
   node: Node
-  ## What the program is called.
+  ## The name of the program.
   name: String
   pid: Int
   uptime: Int
-  ## How long all cores together worked for it.
+  ## The CPU time, summed over all cores.
   cpu: Int
   memory: Int
-  ## How many threads run actors, and how many actors wait for one.
+  ## How many threads run actors, and how many actors are ready and wait for a thread.
   threads: Int
   ready: Int
-  ## Connections that are open, and those for which there was no room.
+  ## Open connections, and connections that were refused because of a limit.
   connections: Int
   refused: Int
-  ## How many requests of HTTP took up to so many seconds as stand in `bounds` at the same place. The
-  ## last ones took longer than all of them.
+  ## A histogram of the durations of HTTP requests: how many took up to as many seconds as `bounds` has at the same
+  ## index. The last item counts those above all bounds.
   requests: List[Int]
   bounds: List[Float]
   ## How many requests ended with a status of 500 or more.
   errors: Int
-  ## Actors by what they are.
+  ## Actors, grouped by kind.
   kinds: List[Kind]
-  ## The way to each other node.
+  ## The connection to each other node.
   nodes: List[Way]
-  ## Why actors crashed, for the last 100 places where that happened.
+  ## Why actors crashed, for the last 100 places in the code where that happened.
   crashes: List[Crash]
 end
 
-## All crashes of the same kind of actor at the same place in the program, in a `Report`.
+## All crashes of the same kind of actor at the same place in the code, in a `Report`.
 pub struct Crash do
   name: String
-  ## Where in the source it was, like `src/shop.swr:45`. Empty if nobody knows.
+  ## The source location, like `src/shop.swr:45`. Empty if it is unknown.
   place: String
-  ## What the last one said. A reason can hold what somebody sent, and only its beginning is here.
+  ## The reason of the last crash. It can contain user input, and is truncated.
   reason: String
   count: Int
-  ## When the last one was, in milliseconds since 1970.
+  ## The time of the last crash, in milliseconds since 1970.
   last: Int
 end
 
-## All actors of a node that are the same server, or tasks, in a `Report`.
+## All actors of a node that run the same server, or are tasks, in a `Report`.
 pub struct Kind do
   name: String
   alive: Int
   started: Int
   crashed: Int
-  ## Messages that are done.
+  ## The number of processed messages.
   handled: Int
   ## How long they ran.
   busy: Int
-  ## Messages that wait, for all of them and for the one with the most.
+  ## Messages in the mailboxes: of all these actors, and of the one with the most.
   waiting: Int
   longest: Int
-  ## Memory of their own values, for all of them and for the one with the most.
+  ## Memory of their own values: of all these actors, and of the one with the most.
   memory: Int
   largest: Int
 end
 
-## How it goes between a node and another one, in a `Report`.
+## The connection between a node and another one, in a `Report`.
 pub struct Way do
   name: String
-  ## There and back. 0 if nobody knows yet.
+  ## The round-trip time. 0 if it is not known yet.
   latency: Int
-  ## Bytes that went there, came from there, and still wait to go.
+  ## Bytes sent, received, and still waiting to be sent.
   sent: Int
   received: Int
   unsent: Int
@@ -147,9 +147,9 @@ end
 
 REPORTS: Topic[Report] = topics.across_nodes("swarm.reports")
 
-## Makes this program a node of a cluster. It does not wait for others: alone it works like any
-## program, and goes on looking for them. From here on registries `across nodes` are the same on all
-## nodes, and addresses lead to actors wherever they are.
+## Makes this program a node of a cluster. It does not block until others are there: alone, it works like any
+## program, and keeps looking for them. From here on, registries `across nodes` are shared by all
+## nodes, and an address reaches its actor on any node.
 pub fn join(settings: Settings) do
   match begin(settings) do
     Err(why) -> panic("cannot join a cluster: #{why}")
@@ -164,8 +164,8 @@ pub fn join(settings: Settings) do
   end
 end
 
-## Finds nodes by a name that leads to all of them, as services have it in Docker Compose, and
-## headless services in Kubernetes: `cluster.dns("chat:7000")`.
+## Discovers nodes through a DNS name that resolves to all of them, like a service in Docker Compose, or a
+## headless service in Kubernetes: `cluster.dns("chat:7000")`.
 pub fn dns(address: String) fn() List[String], do: () -> look_up(address)
 
 fn look_up(address: String) List[String] do
@@ -175,10 +175,10 @@ fn look_up(address: String) List[String] do
   end
 end
 
-## Nodes that are always at the same addresses: `cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])`.
+## Uses a fixed list of addresses: `cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])`.
 pub fn fixed(addresses: List[String]) fn() List[String], do: () -> addresses
 
-## This node.
+## Returns this node.
 pub fn node() Node do
   match lists.first(all_nodes()) do
     Some(node) -> node
@@ -186,14 +186,14 @@ pub fn node() Node do
   end
 end
 
-## All nodes that this one is connected with, and itself as the first.
+## Returns all connected nodes, with this one as the first.
 pub fn nodes() List[Node], do: all_nodes()
 
-## The node on which an actor runs. `None` if nobody is there, or without a cluster.
+## Returns the node on which an actor runs, or `None` if that node is gone, or without a cluster.
 pub fn node_of(address: Address) Option[Node], do: home(address)
 
-## Waits until there are so many nodes, with this one, and gives up after a time in milliseconds. For
-## programs that should not begin alone.
+## Waits until the cluster has `count` nodes, including this one. `limit` is the timeout in milliseconds. For
+## programs that should not start alone.
 pub fn wait_for(count: Int, limit: Int) Result[Void, String], do: wait_until(count, limit, time.ticks())
 
 fn wait_until(count: Int, limit: Int, since: Int) Result[Void, String] do
@@ -208,8 +208,8 @@ fn wait_until(count: Int, limit: Int, since: Int) Result[Void, String] do
   wait_until(count, limit, since)
 end
 
-## Sends `NodeUp` and `NodeDown` to a server from now on. It gets `NodeUp` at once for each node that
-## is there already, but not for its own.
+## Subscribes a server to `NodeUp` and `NodeDown`. It gets `NodeUp` at once for each node that
+## is connected already, but not for its own.
 pub fn watch(watcher: Address[Watcher]) do
   hub = options.then(hub(), hub -> actors.as(hub, Hub))
   match hub do
@@ -218,14 +218,14 @@ pub fn watch(watcher: Address[Watcher]) do
   end
 end
 
-## Hears once a second what each node is at, also this one, until the actor that called this ends or
-## somebody sends `Close` to what this gives. Nodes that nobody watches like this do nothing for it.
-## An `observer` reports nothing about itself.
+## Calls `tell` once a second with the report of each node, including this one, until the calling actor ends or
+## the returned address gets a `Close`. Nodes that nobody watches like this do no work for it.
+## An `observer` sends no reports about itself.
 ##
 ## `cluster.watch_reports(report -> board |> cast Arrived(report))`
 pub fn watch_reports(tell: fn(Report)) Address[topics.Watch], do: topics.watch(REPORTS, tell)
 
-# Tells everybody who wants to know about nodes. The runtime sends `Changed`.
+# Notifies all watchers about nodes. The runtime sends `Changed`.
 server Hub do
   state watchers: List[Address[Watcher]] = []
   state known: List[Node] = []
@@ -263,7 +263,7 @@ end
 
 fn gone(before: List[Node], now: List[Node]) List[Node], do: lists.filter(before, node -> not lists.contains(now, node))
 
-# Looks for nodes again and again. What the program gave for that runs in a task, so nothing ends if
+# Looks for nodes periodically. The function of the program runs in a task, so nothing else ends if
 # it crashes.
 server Seeker(find: fn() List[String]) do
   state problem: String = ""
@@ -287,7 +287,7 @@ server Seeker(find: fn() List[String]) do
   end
 end
 
-# Says what this node is at, if anybody wants to know.
+# Publishes the report of this node, if anybody subscribed to it.
 server Reporter do
   on Start, do: cast Look on self
 

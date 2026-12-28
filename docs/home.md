@@ -5,10 +5,10 @@
 # Servers that talk, crash and carry on
 
 <ul>
-<li>Static, strong types, and most of them need not be written</li>
-<li>Messages have types too, so nobody gets one it does not know</li>
+<li>Static, strong types, and most of them are inferred</li>
+<li>Messages are typed too, so no actor gets one it cannot handle</li>
 <li>A crash ends one actor, and the rest carry on</li>
-<li>From one file to several machines, in the same words</li>
+<li>From a single file to a cluster, with the same syntax</li>
 </ul>
 
 <div class="go">
@@ -139,7 +139,7 @@ till is back
 ## Go on, crash one
 
 Every dot is an actor with its own memory, and they send each other messages. Click one: its
-supervisor starts it again, and the others never notice.
+supervisor restarts it, and the others never notice.
 
 <button type="button" id="crash">Crash one for me</button>
 </div>
@@ -153,34 +153,34 @@ supervisor starts it again, and the others never notice.
 <div class="cells">
 <div>
 
-### Strict about types
+### Static typing
 
-Every type is known before the program runs, and a text never turns into a number by itself. There is no
-`null`: what can be absent is an `Option`, and what can fail is a `Result`.
+Every type is known at compile time, and a string is never converted to a number implicitly. There is no
+`null`: a value that can be absent is an `Option`, and an operation that can fail returns a `Result`.
 
 </div>
 <div>
 
-### Room for many
+### Lightweight actors
 
-An actor is small, and has its own memory. They take turns by themselves on all cores, so a busy one
+An actor is small, and has its own heap. Scheduling is preemptive, on all cores, so a busy one
 never holds up the rest.
 
 </div>
 <div class="night">
 
-### Crashing is fine
+### Let it crash
 
-Whoever crashes takes nobody along, and its [supervisor](guide/supervision.md) starts it again. So code
+A crash is isolated to one actor, and its [supervisor](guide/supervision.md) restarts it. So code
 says what should happen, and not everything that could go wrong.
 
 </div>
 <div>
 
-### Nothing to put together
+### Batteries included
 
-Formatter, tests, documentation, a web server, SQLite and jobs are in the box. `swarm build` makes
-[one file](guide/production.md#a-program-as-one-file) that runs without swarm.
+Formatter, test runner, documentation generator, a web server, SQLite and background jobs are built in.
+`swarm build` makes [a single executable](guide/production.md#building-an-executable) that runs without swarm.
 
 </div>
 </div>
@@ -195,7 +195,7 @@ Formatter, tests, documentation, a web server, SQLite and jobs are in the box. `
 
 ### Web services
 
-A route is a pattern, and a request that crashes is a 500 for one person only. HTTP/2, TLS, cookies,
+Routing is pattern matching, and a request that crashes is a 500 for one client only. HTTP/2, TLS, cookies,
 sessions and OpenAPI are there.
 
 [Web servers](guide/web.md) [Web applications](guide/web-apps.md)
@@ -220,9 +220,9 @@ fn main(), do: http.serve(8080, route)
 <div class="use">
 <div>
 
-### Things that happen live
+### Real-time applications
 
-Chats, games, dashboards. Every WebSocket is a server of its own, with its own state.
+Chats, games, dashboards. Every WebSocket connection is a server of its own, with its own state.
 
 [WebSockets](guide/web.md#websockets) [A whole chat](examples/chat.md)
 
@@ -245,11 +245,11 @@ end
 <div class="use">
 <div>
 
-### Work that must not get lost
+### Background jobs
 
-Mails, invoices, reports. Jobs stand in SQLite, survive a restart, and are tried again when they fail.
+Mails, invoices, reports. The job queue is persistent in SQLite, survives a restart, and retries what fails.
 
-[Databases and jobs](guide/storage.md) [Reminders](examples/reminders.md)
+[Databases and background jobs](guide/storage.md) [Reminders](examples/reminders.md)
 
 </div>
 <div>
@@ -282,12 +282,12 @@ end
 <div class="use">
 <div>
 
-### Several machines
+### Clusters
 
-Nodes find each other, and a name leads to the same actor on all of them. When a machine is gone, the
-others go on.
+Nodes discover each other, and a distributed registry finds the same actor from all of them. When a node
+fails, the others go on.
 
-[Several machines](guide/cluster.md) [A chat on three nodes](examples/chat_cluster.md)
+[Clustering](guide/cluster.md) [A chat on three nodes](examples/chat_cluster.md)
 
 </div>
 <div>
@@ -330,6 +330,6 @@ swarm run --watch      # http://localhost:8080
 
 </div>
 
-Every piece of code on this page was compiled when the page was made, and what it prints is what came out.
+Every code block on this page was compiled when the page was built, and its output is what the program printed.
 
 </div></section>

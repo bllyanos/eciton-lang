@@ -1,6 +1,6 @@
-# What can fail: `Ok(value)` or `Err(error)`. `?` leaves a function with the error.
+# Error handling with `Ok(value)` or `Err(error)`. `?` propagates the error: it returns early from a function.
 
-## Whether it worked.
+## Returns `true` if `result` is `Ok`.
 ##
 ## ```swarm
 ## json.parse("[1]") |> results.is_ok  # => true
@@ -9,17 +9,17 @@ pub fn is_ok[A, B](result: Result[A, B]) Bool
 pub fn is_ok(Ok(_)), do: true
 pub fn is_ok(Err(_)), do: false
 
-## Whether it failed.
+## Returns `true` if `result` is `Err`.
 pub fn is_err[A, B](result: Result[A, B]) Bool
 pub fn is_err(Ok(_)), do: false
 pub fn is_err(Err(_)), do: true
 
-## The value inside. Crashes if there is an error.
+## Returns the value in `Ok`. Crashes on `Err`.
 pub fn unwrap[A, B](result: Result[A, B]) A
 pub fn unwrap(Ok(value)), do: value
 pub fn unwrap(other), do: panic("called unwrap on #{other}")
 
-## The value inside, or another one.
+## Returns the value in `Ok`, or the default `other` on `Err`.
 ##
 ## ```swarm
 ## files.read("not there") |> results.unwrap_or("")  # => ""
@@ -28,12 +28,12 @@ pub fn unwrap_or[A, B](result: Result[A, B], other: A) A
 pub fn unwrap_or(Ok(value), _), do: value
 pub fn unwrap_or(Err(_), other), do: other
 
-## The error inside. Crashes if there is none.
+## Returns the error in `Err`. Crashes on `Ok`.
 pub fn unwrap_err[A, B](result: Result[A, B]) B
 pub fn unwrap_err(Err(error)), do: error
 pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
 
-## Applies a function to the value, if it worked.
+## Applies `f` to the value in `Ok`. An `Err` stays as it is.
 ##
 ## ```swarm
 ## strings.from_bytes(b"tea") |> results.map(strings.upper)  # => Ok("TEA")
@@ -42,7 +42,7 @@ pub fn map[A, B, V](result: Result[A, B], f: fn(A) V) Result[V, B]
 pub fn map(Ok(value), f), do: Ok(f(value))
 pub fn map(Err(error), _), do: Err(error)
 
-## The same with a function that can fail itself. The first error counts.
+## Applies `f`, which returns a `Result` itself, to the value in `Ok`. The first `Err` is the result.
 ##
 ## ```swarm
 ## strings.from_bytes(b"/home") |> results.then(files.read) |> results.is_ok  # => false
@@ -51,7 +51,7 @@ pub fn then[A, B, V](result: Result[A, B], f: fn(A) Result[V, B]) Result[V, B]
 pub fn then(Ok(value), f), do: f(value)
 pub fn then(Err(error), _), do: Err(error)
 
-## The value inside, if it worked. What went wrong is lost.
+## Converts a `Result` to an `Option`: `Ok(value)` to `Some(value)`, and `Err` to `None`. The error is lost.
 ##
 ## ```swarm
 ## files.read("not there") |> results.ok  # => None
@@ -60,7 +60,7 @@ pub fn ok[A, B](result: Result[A, B]) Option[A]
 pub fn ok(Ok(value)), do: Some(value)
 pub fn ok(Err(_)), do: None
 
-## Turns the error into another kind of error.
+## Applies `f` to the error in `Err`, for example to convert its type. An `Ok` stays as it is.
 ##
 ## ```swarm
 ## files.read("not there") |> results.map_err(why -> strings.length(why) > 0)  # => Err(true)
@@ -69,7 +69,7 @@ pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
 pub fn map_err(Ok(value), _), do: Ok(value)
 pub fn map_err(Err(error), f), do: Err(f(error))
 
-## All values if every one is an `Ok`, or else the first `Err`.
+## Returns `Ok` with all values, or the first `Err`.
 pub fn all[A, B](list: List[Result[A, B]]) Result[List[A], B], do: gather(list, 0, [])
 
 fn gather[A, B](list: List[Result[A, B]], at: Int, found: List[A]) Result[List[A], B] do

@@ -1,10 +1,10 @@
-# When something crashes
+# Supervision and fault tolerance
 
-Every program has a mistake that nobody has found yet. You can try to catch it everywhere, in advance, without knowing what it is. Or you can see to it that it does little harm when it comes.
+Every program has a bug that nobody has found yet. You can try to catch it everywhere, in advance, without knowing what it is. Or you can see to it that it does little harm when it comes.
 
-swarm is made for the second way. In this chapter, things break. You will see what a crash takes along, how a *supervisor* starts something again, and how one actor hears that another is gone.
+swarm is made for the second way, which is called *fault tolerance*. In this chapter, things break. You will see what a crash affects, how a *supervisor* restarts an actor, and how one actor *monitors* another.
 
-## What a crash takes along
+## Crash isolation
 
 Here is the till of a shop. It does not like negative amounts, and crashes:
 
@@ -37,14 +37,14 @@ $ swarm run till.swr
 main goes on
 ```
 
-The till is gone, and `main` does not even notice. That is because every actor has its own memory. When one crashes, its memory is thrown away with it, and there was never anything in there that somebody else depends on. No
-half of a change is left behind.
+The till is gone, and `main` does not even notice. That is because actors are *isolated*: each one has its own memory. When one crashes, its memory is freed with it, and no other actor ever had access to it. No
+half-finished change is left behind.
 
 So a crash is small. But a shop without a till is still a problem. We need somebody who puts up a new one.
 
-## A supervisor
+## Supervisors
 
-A supervisor is an actor with one job: it starts others, and starts them again when they crash.
+A supervisor is an actor with one job: it starts other actors, its *children*, and restarts them when they crash.
 
 ```swarm shop.swr "Somebody who puts up a new till"
 registry tills: Till
@@ -77,33 +77,33 @@ fn main() do
 end
 ```
 
-After the crash there is a till again, under the same name. That is what the registry is good for here: the address of the old till leads nowhere now, but `tills("main")` leads to the new one.
+After the crash there is a till again, under the same name. That is what the registry is good for here: the address of the old till is dead now, but `tills("main")` refers to the new one.
 
-And there is a 0. The new till starts from the beginning. This is no accident. Something in the old state may have been the very reason for the crash, so it is not kept. It also means that **what must not get lost cannot live only in a
-state**. The money of a shop belongs into a [database](storage.md), and the till reads it when it starts. How that looks in practice is the story of [the night it crashed](../learn/the-crash.md).
+And there is a 0. The new till starts with its initial state. This is no accident. Something in the old state may have been the very reason for the crash, so it is not kept. It also means that **what must not get lost cannot live only in the
+state of a server**. The money of a shop belongs in a [database](storage.md), and the till reads it when it starts. How that looks in practice is the story of [the night it crashed](../learn/the-crash.md).
 
-> Why does starting again help at all? The mistake is still there. But most mistakes that get through your tests are rare: a strange order of messages, a connection that broke off at a bad moment. The next try mostly works. If it does
+> Why does a restart help at all? The bug is still there. But most bugs that get through your tests only show up rarely: a race condition between messages, a connection that broke off at a bad moment. The next try mostly works. If it does
 > not, the supervisor gives up, as we will see.
 
-## Which ones start again
+## Restart strategies
 
-A supervisor can have many children, and they may need each other. Say, one server has a connection, and another one uses it. If the first gets a new connection, the second still has the old one. So it has to start again as well:
+A supervisor can have many children, and they may depend on each other. Say, one server has a connection, and another one uses it. If the first gets a new connection, the second still has the old one. So it has to restart as well. The *restart strategy* says which children restart after a crash:
 
-| Line | What it says |
+| Strategy | What it does |
 | --- | --- |
-| `restart one` | only the one that crashed starts again |
-| `restart all` | all of them do |
-| `restart rest` | that one, and those listed after it |
+| `restart one` | only the child that crashed restarts |
+| `restart all` | all children restart |
+| `restart rest` | that child restarts, and those listed after it |
 
-Children start in the order in which they are listed. So put what is needed by others first, and `restart rest` does the right thing.
+Children start in the order in which they are listed. So list dependencies first, and `restart rest` does the right thing.
 
-`child Counter() on_crash` is for one that may end by itself. It is only started again after a crash. There are `always`, which is what you get if you say nothing, and `never`.
+`child Counter() on_crash` is for a child that may end by itself. It is only restarted after a crash. There are also `always`, which is the default, and `never`.
 
-## Giving up
+## Restart limits
 
-What if the till crashes again at once, and again, a thousand times in a second? Then starting it again does not help, and somebody else should know. `limit 3 per 5000` says: *after more than three restarts in five seconds, give up*.
+What if the till crashes again at once, and again, a thousand times in a second? Then restarting it does not help, and somebody else should know. `limit 3 per 5000` sets a restart limit: *after more than three restarts in five seconds, give up*.
 
-A supervisor that gives up crashes itself. And as a supervisor can be the child of another one, that one hears it, and can start a larger part again. So a program becomes a tree:
+A supervisor that gives up crashes itself. And as a supervisor can be the child of another one, that one can restart a larger part. So a program becomes a *supervision tree*:
 
 ```text
 App
@@ -113,11 +113,11 @@ App
 └── Web server
 ```
 
-A crash goes up only as far as it has to. Mostly, it ends one step above. In your own programs, you begin with one supervisor for all, and split it when you notice that some things belong together.
+A crash propagates up only as far as it has to. Mostly, it stops one level above. In your own programs, you begin with one supervisor for all, and split it when you notice that some things belong together.
 
-## Hearing that somebody is gone
+## Monitors
 
-Not everybody who cares about an actor is its supervisor. A chat room wants to know when a guest leaves, whether they said goodbye or fell off the network. `monitor` asks to be told:
+Not every actor that depends on another is its supervisor. A chat room wants to know when a guest leaves, whether they said goodbye or fell off the network. With `monitor`, it is notified when the other actor ends:
 
 ```swarm guests.swr "A room that knows who has left"
 server Guest do
@@ -156,25 +156,25 @@ fn main() do
 end
 ```
 
-When the guest ends, for whatever reason, the room gets a `Down` with the address and the reason. A server can monitor all kinds of actors, so it is a plain `Address` at first, and `actors.as` finds out what it was.
+When the guest ends, for whatever reason, the room gets a `Down` with the address and the reason. A server can monitor all kinds of actors, so it is an untyped `Address` at first, and `actors.as` checks at runtime what it was.
 
-`stop` ends an actor in good order. It is not a crash, and nobody has to worry.
+`stop` ends an actor normally. It is not a crash, and nobody has to worry.
 
-There is also `link`. It ties two actors together: when one ends, the other does too. It is for two that make no sense without each other. Take `monitor` if one only wants to *know*.
+There is also `link`, which works in both directions: when one of the two actors ends, the other does too. It is for actors that make no sense without each other. Use `monitor` if one only wants to *know*.
 
 ## Let it crash
 
-People who write Erlang have a saying: *let it crash*. It does not mean that errors do not matter. It means that you do not have to write code for things that you cannot imagine.
+People who write Erlang have a saying: *let it crash*. It does not mean that errors do not matter. It means that you do not have to write error handling for things that you cannot imagine.
 
-So a handler says what should happen. What you expect to fail is a [`Result`](errors.md), and has an answer. And for all the rest there is somebody above who starts again from a state that is known to be good. Compare that with
-the usual way, where every function begins with five lines that check whether the world is still in order.
+So a handler says what should happen. What you expect to fail is a [`Result`](errors.md), and has an answer. And for all the rest there is a supervisor, which restarts the actor from a state that is known to be good. Compare that with
+*defensive programming*, where every function begins with five lines that check whether the world is still in order.
 
 ## Summary
 
 - A crash ends one actor. Its memory goes with it, and the others go on.
-- A supervisor starts its children again, from their first state, under the same name.
-- What must not get lost has to be somewhere else than in a state.
-- `restart one`, `all` or `rest` says who else has to start again. `limit` says when to give up.
-- `monitor` tells you that somebody is gone. `link` takes you along.
+- A supervisor restarts its children with their initial state, under the same name.
+- What must not get lost has to be stored outside of the state.
+- `restart one`, `all` or `rest` is the restart strategy. `limit` says when to give up.
+- `monitor` notifies you when an actor ends. `link` ends you with it.
 
 You have the two large ideas of swarm now. The next chapter has [three smaller tools](tasks.md) that go with them.

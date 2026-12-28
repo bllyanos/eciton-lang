@@ -66,7 +66,7 @@ impl<'a> Reader<'a> {
         self.take(n)
     }
 
-    pub fn text(&mut self) -> Res<&'a str> { std::str::from_utf8(self.bytes()?).map_err(|_| Bad("a text is no UTF-8")) }
+    pub fn text(&mut self) -> Res<&'a str> { std::str::from_utf8(self.bytes()?).map_err(|_| Bad("a string is no UTF-8")) }
 
     pub fn id(&mut self) -> Res<u128> { Ok(u128::from_le_bytes(self.take(16)?.try_into().unwrap())) }
 }
@@ -147,7 +147,7 @@ pub fn read(t: usize, from: &mut Reader, depth: usize, address: &dyn Fn(&mut Rea
         }
         Form::Shapes { .. } => {
             let which = from.number()? as usize;
-            let Some(shape) = shapes(t).get(which) else { return Err(Bad("a type has no such shape")) };
+            let Some(shape) = shapes(t).get(which) else { return Err(Bad("a type has no such variant")) };
             if shape.fields.is_empty() { return Ok(which as i64 + 1) }
             let parts = shape.fields.iter().map(|(_, t)| read(*t, from, depth + 1, address)).collect::<Res<Vec<i64>>>()?;
             let w = new(Kind::Parts, t, which, parts.len() * 8);

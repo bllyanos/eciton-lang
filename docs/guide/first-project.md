@@ -26,7 +26,7 @@ There are also a `.gitignore` and a `.dockerignore`. The interesting part is `sr
 
 ## Two files
 
-`src/main.swr` is where the program begins:
+`src/main.swr` is the entry point of the program:
 
 ```shown src/main.swr "The program that swarm new makes"
 import hello.greetings
@@ -41,10 +41,10 @@ fn main() do
 end
 ```
 
-The first import is new. `hello.greetings` is the file `src/greetings.swr` of the project `hello`. The others are modules of the library.
+The first import is new. `hello.greetings` is the file `src/greetings.swr` of the project `hello`. The others are modules of the standard library.
 
-There are some things in `main` that we have not talked about, and that is fine. It takes the first word behind the command, or
-`world` if there is none, and hands it to `greetings.hello`. Try it:
+There are some things in `main` that we have not talked about, and that is fine. It takes the first command-line argument, or
+`world` if there is none, and passes it to `greetings.hello`. Try it:
 
 ```sh
 $ swarm run
@@ -75,12 +75,12 @@ tests/greetings_test.swr
 1 passed, 0 failed
 ```
 
-## Checking without running
+## Type checking without running
 
-While you write, you often only want to know whether it still fits together. `swarm check` looks for mistakes and runs nothing. If it
-says nothing, all is well.
+While you write, you often only want to know whether the types still fit together. `swarm check` does the type checking and runs nothing.
+If it says nothing, there are no errors.
 
-Even better is to have it done for you. `swarm run --watch` starts the program again [whenever you save a file](tools.md#start-again-by-itself).
+Even better is to have it done for you. `swarm run --watch` restarts the program [whenever you save a file](tools.md#watch-mode).
 
 ## Summary
 
@@ -88,7 +88,7 @@ You are already off to a great start! In this chapter you
 
 - installed swarm,
 - wrote a program in one file, and ran it with `swarm run`,
-- read your first messages of the compiler,
+- read your first compiler errors,
 - made a project with `swarm new`, and ran its test with `swarm test`.
 
 This is a good time to write something larger. In the next chapter we make [a game](guessing-game.md). If you would rather know the

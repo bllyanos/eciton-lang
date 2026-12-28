@@ -1,12 +1,12 @@
-# Connections to other programs, with bytes going both ways.
+# TCP connections, as a client and as a server, with bytes in both directions.
 
-## A program has a server for each connection, and it accepts what comes in.
-## Bytes arrive in pieces of any size, so a line can come in two of them, and so can a letter.
+## The program has a server for each connection, which implements this protocol to receive data.
+## Bytes arrive in pieces of any size, so a line can be split across two of them, and so can a character.
 pub protocol Connection do
   on Received(data: Bytes)
 end
 
-# Nobody else can make one, so only this module starts a Socket.
+# Private to this module, so only this module can start a Socket.
 struct Handle do
   number: Int
 end
@@ -21,8 +21,8 @@ extern fn own(handle: Int)
 extern fn await(handle: Int)
 extern fn let_go(handle: Int)
 
-## Sets how many connections may be open that came to the ports of this program: all together, and from one
-## address. Whoever comes when it is full is closed at once. It is the same limit as `http.limit_connections`.
+## Sets the maximum number of open incoming connections of this program: in total, and per client IP
+## address. Above it, new connections are closed at once. It is the same limit as `http.limit_connections`.
 pub extern fn limit_connections(all: Int, from_one: Int)
 
 extern fn port_of(handle: Int) Int
@@ -39,16 +39,16 @@ extern fn push(handle: Int, data: Bytes) Result[Void, String]
 extern fn is_quiet(handle: Int) Bool
 extern fn secure(handle: Int, host: String, certificates: String) Result[Void, String]
 
-## Takes connections at a port. Each one gets a Socket and a server of the program,
-## which `start` gives for it. Port 0 is any free one, and `Port()` says which.
+## Listens on a port and accepts connections. Each one gets a Socket and a server of the program,
+## which `start` returns for it. Port 0 picks any free port, and `Port()` returns it.
 pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) do
   state handle: Handle = listen(port)
   state is_open: Bool = true
 
-  ## The port it listens at.
+  ## Returns the port on which it listens.
   on Port() Int, do: port_of(handle.number)
 
-  ## Takes no more connections. Those that are there go on.
+  ## Stops accepting connections. Open ones continue.
   on Close() do
     stop
   end
@@ -59,23 +59,23 @@ pub server Listener(port: Int, start: fn(Address[Socket]) Address[Connection]) d
     end
   end
 
-  # The servers of the program know best how to say goodbye.
+  # The servers of the program know best how to close their connections.
   on Shutdown() do
     let_go(handle.number)
     next with (is_open: false)
   end
 end
 
-## The same over TLS 1.2 and 1.3. `start` is only asked once a connection is secure, and that has to
-## happen within 10 seconds. If a file of the certificate is missing or wrong, it crashes and says why.
+## The same over TLS 1.2 and 1.3. `start` is only called after the TLS handshake, which has a
+## timeout of 10 seconds. If a file of the certificate is missing or invalid, it crashes with the reason.
 pub server TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection], certificate: Certificate) do
   state handle: Handle = listen(port, certificate)
   state is_open: Bool = true
 
-  ## The port it listens at.
+  ## Returns the port on which it listens.
   on Port() Int, do: port_of(handle.number)
 
-  ## Takes no more connections. Those that are there go on.
+  ## Stops accepting connections. Open ones continue.
   on Close() do
     stop
   end
@@ -92,34 +92,34 @@ pub server TlsListener(port: Int, start: fn(Address[Socket]) Address[Connection]
   end
 end
 
-## What proves who this server is: two files in the format PEM. `chain` is the certificate, and behind it
-## those that lead from there to an authority that others know. `key` is the secret that belongs to it.
-## When new files take their place, new connections get those, so nothing has to start again.
+## A TLS certificate: two files in PEM format. `chain` is the certificate, followed by the
+## intermediate certificates up to a trusted certificate authority. `key` is the private key.
+## When the files are replaced, new connections use the new ones, so no restart is needed.
 pub struct Certificate do
   chain: String
   key: String
 end
 
-## One connection. It ends when the other side closes it, and when the server of the
-## program ends. That server ends along with it, unless it has `on Down(who, reason)`:
-## then it hears about it, and has to `stop` by itself. The reason is "normal" if
-## nothing went wrong.
+## A TCP connection. It ends when the other side closes it, or when the server of the
+## program ends. That server ends along with it, unless it handles `on Down(who, reason)`:
+## then it is notified, and has to `stop` by itself. The reason is "normal" if
+## there was no error.
 pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]) do
   state owner: Address[Connection] = begin(handle.number, start, self)
 
-  ## Sends some bytes. Whoever sends faster than the other side reads has to wait.
+  ## Sends bytes. If the other side reads more slowly, the sender has to wait (backpressure).
   on Send(data: Bytes), do: write(handle.number, data, owner)
 
-  ## Closes the connection, after everything that was sent before.
+  ## Closes the connection, after all messages that were sent before.
   on Close() do
     say_end(handle.number)
     leave(owner)
   end
 
-  ## The other side, like `127.0.0.1:50312`.
+  ## Returns the address of the other side, like `127.0.0.1:50312`.
   on Peer() String, do: peer(handle.number)
 
-  # There may be something to read, or the owner is done with what it got.
+  # There may be data to read, or the owner has processed the last message.
   on Ready() do
     match read(handle.number, owner) do
       Some(data) -> do
@@ -136,18 +136,18 @@ pub server Socket(handle: Handle, start: fn(Address[Socket]) Address[Connection]
   end
 end
 
-## Connects to a port of another machine, or of this one. When this is done, the server
-## that `start` gives is there. After 10 seconds without a connection it is an `Err`.
+## Connects to a port of a host. When this function returns, the server
+## that `start` returns is running. After a timeout of 10 seconds it is an `Err`.
 pub fn connect(host: String, port: Int, start: fn(Address[Socket]) Address[Connection]) Result[Address[Socket], String] do
   number = dial(host, port)?
   socket = spawn Socket(Handle(number:), start)
-  # It answers as soon as the server of the program is there.
+  # The reply comes as soon as the server of the program is running.
   _ = call Peer on socket
   Ok(socket)
 end
 
-## A connection that is read by asking, like an open file: for protocols where one side asks and
-## the other answers. It closes along with the actor that opened it.
+## A connection that is read on demand, like an open file: for request-response protocols, where one side asks and
+## the other answers. It is closed along with the actor that opened it.
 ##
 ## ```swarm
 ## #| import tcp
@@ -162,37 +162,37 @@ end
 pub server OpenConnection(handle: Handle, owner: Address) do
   state number: Int = hold(handle.number, owner)
 
-  ## What comes next, in pieces of any size. It waits as long as it takes, so whoever asks says
-  ## how long that may be. `None` is the end.
+  ## Reads the next bytes, in pieces of any size. It waits without a limit, so the caller sets a
+  ## timeout. Returns `None` at the end of the stream.
   on Read() Result[Option[Bytes], String], do: pull_forever(number)
 
-  ## What comes next, or an `Err` if that is nothing for so many milliseconds.
+  ## Reads the next bytes, or returns an `Err` if none arrive within a timeout in milliseconds.
   on Read(limit: Int) Result[Option[Bytes], String], do: pull(number, limit)
 
-  ## Sends some bytes. When the reply comes, they are on their way.
+  ## Sends bytes. When the reply comes, they are on their way.
   on Write(data: Bytes) Result[Void, String], do: push(number, data)
 
-  ## Goes on with TLS, for protocols that start without. The other side has to prove with a
-  ## certificate that it is `host`. After an `Err` nothing goes over this connection any more.
+  ## Upgrades the connection to TLS, for protocols that start unencrypted (STARTTLS). The certificate of the
+  ## other side has to be valid for `host`. After an `Err` the connection cannot be used any more.
   on Secure(host: String) Result[Void, String], do: secure(number, host, "")
 
-  ## The same, and trusts only the certificates in a file.
+  ## The same, but trusts only the certificates in a file.
   on Secure(host: String, certificates: String) Result[Void, String], do: secure(number, host, certificates)
 
-  ## Whether the other side is still there, and said nothing that nobody read. So a connection
-  ## can be used again after a while.
+  ## Returns `true` if the connection is still open, and has no unread data. So an idle connection
+  ## can be reused, as in a pool.
   on IsQuiet() Bool, do: is_quiet(number)
 
-  ## The other side, like `127.0.0.1:50312`.
+  ## Returns the address of the other side, like `127.0.0.1:50312`.
   on Peer() String, do: peer(number)
 
-  ## Closes the connection, after everything that was sent before.
+  ## Closes the connection, after all messages that were sent before.
   on Close(), do: stop
   on Down(_, _), do: stop
 end
 
-## Connects to a port of another machine, or of this one, to read by asking. After 10 seconds
-## without a connection it is an `Err`.
+## Connects to a port of a host, for reading on demand. After a timeout of
+## 10 seconds it is an `Err`.
 pub fn open(host: String, port: Int) Result[Address[OpenConnection], String] do
   number = dial(host, port)?
   Ok(spawn OpenConnection(Handle(number:), opener()))
@@ -217,7 +217,7 @@ fn listen(port: Int, certificate: Certificate) Handle do
   handle
 end
 
-# Now and then the Listener looks at its messages too.
+# Returns after a number of connections, so the Listener can process its messages too.
 fn take(listener: Int, start: fn(Address[Socket]) Address[Connection], most: Int)
 fn take(listener, _, 0), do: await(listener)
 fn take(listener, start, most) do

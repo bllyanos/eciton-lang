@@ -11,7 +11,7 @@ const VARIADIC: &[&str] = &[
     "curl_easy_setopt", "curl_easy_getinfo", "curl_multi_setopt", "curl_share_setopt", "sqlite3_config", "sqlite3_db_config", "sqlite3_mprintf", "sqlite3_snprintf", "sqlite3_log", "gzprintf",
 ];
 
-const TYPES: &str = "What does is a whole number, Float, F32, Bool, String, Bytes, and a `type` from an `extern`";
+const TYPES: &str = "What does is an integer, Float, F32, Bool, String, Bytes, and a `type` from an `extern`";
 
 impl Checker<'_> {
     pub fn declare_c(&mut self, c: &'static syntax::C, loc: Loc) {
@@ -99,7 +99,7 @@ impl Checker<'_> {
         let wrong = match what {
             What::Nothing if is_option || !is_result => Some("Void is only what a function gives that gives nothing".into()),
             What::Text | What::Bytes | What::Pointer if way == Way::In => None,
-            What::Text => Some(format!("a text that C hands out this way has to be given back to C, and swarm does not know how. Declare a type for it, like `type Text`, and take `{}[Option[Text]]`", if way == Way::Out { "Out" } else { "InOut" })),
+            What::Text => Some(format!("a string that C hands out this way has to be given back to C, and swarm does not know how. Declare a type for it, like `type Text`, and take `{}[Option[Text]]`", if way == Way::Out { "Out" } else { "InOut" })),
             What::Pointer if !is_option => Some(format!("C may leave NULL there, above all if something went wrong: write `Option[{ty}]` in it")),
             What::Pointer => None,
             _ if is_option => Some(format!("{inner} is never NULL for C, so it cannot be missing. A String, Bytes and a `type` from an `extern` can, as they are pointers{}", if what == What::Bytes { ", but there has to be room for what C writes" } else { "" })),

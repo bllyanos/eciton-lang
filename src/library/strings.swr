@@ -1,61 +1,61 @@
-# Text. It never changes: every function gives a new one. A character is a code point of Unicode,
-# and positions count characters from 0.
+# Strings: immutable text in UTF-8. Every function returns a new string. A character is a Unicode code point,
+# and indices count characters from 0.
 
-## Any value as text.
+## Converts any value to a string.
 ##
 ## ```swarm
 ## strings.from(3) + "!"  # => "3!"
 ## ```
 pub extern fn from[A](value: A) String
 
-## How many characters there are.
+## Returns the number of characters, in linear time.
 ##
 ## ```swarm
 ## strings.length("Zoë")  # => 3
 ## ```
 pub extern fn length(text: String) Int
 
-## Whether there are no characters.
+## Returns `true` if `text` is the empty string.
 pub extern fn is_empty(text: String) Bool
 
-## Whether a text is part of another.
+## Returns `true` if `part` is a substring of `text`.
 ##
 ## ```swarm
 ## strings.contains("teapot", "pot")  # => true
 ## ```
 pub extern fn contains(text: String, part: String) Bool
 
-## Whether a text begins with another.
+## Returns `true` if `text` starts with the prefix `start`.
 ##
 ## ```swarm
 ## strings.starts_with("teapot", "tea")  # => true
 ## ```
 pub extern fn starts_with(text: String, start: String) Bool
 
-## Whether a text ends with another.
+## Returns `true` if `text` ends with the suffix `part`.
 ##
 ## ```swarm
 ## strings.ends_with("teapot", "pot")  # => true
 ## ```
 pub extern fn ends_with(text: String, part: String) Bool
 
-## Where a part begins for the first time, if it is there.
+## Returns the index of the first occurrence of `part`, or `None` if there is none.
 ##
 ## ```swarm
 ## strings.find("teapot", "pot")  # => Some(3)
 ## ```
 pub extern fn find(text: String, part: String) Option[Int]
 
-## The characters from one position up to another, which is not part of it. Positions outside
-## count as the ends. It counts from the beginning each time, so whoever goes through all
-## characters takes `chars`.
+## Returns the substring from the index `from` up to `to`, exclusive. Indices out of bounds are
+## clamped. It counts characters from the start each time, so to iterate over all characters,
+## use `chars`.
 ##
 ## ```swarm
 ## strings.slice("teapot", 1, 4)  # => "eap"
 ## ```
 pub extern fn slice(text: String, from: Int, to: Int) String
 
-## What stands before a separator and what stands after it, cut at the first one.
+## Splits `text` at the first occurrence of `separator`, or returns `None` if there is none.
 ##
 ## ```swarm
 ## strings.split_once("path=a=b", "=")  # => Some(("path", "a=b"))
@@ -65,115 +65,115 @@ pub fn split_once(text: String, separator: String) Option[(String, String)] do
   Some((slice(text, 0, at), slice(text, at + length(separator), length(text))))
 end
 
-## Cuts a text at every separator.
+## Splits `text` at every occurrence of `separator`.
 ##
 ## ```swarm
 ## strings.split("a,b", ",")  # => ["a", "b"]
 ## ```
 pub extern fn split(text: String, separator: String) List[String]
 
-## The lines of a text, however they end. An end of the last one adds no empty line.
+## Splits `text` into lines, at `\n` or `\r\n`. A trailing line break adds no empty line.
 ##
 ## ```swarm
 ## strings.lines("tea\r\njam\n")  # => ["tea", "jam"]
 ## ```
 pub extern fn lines(text: String) List[String]
 
-## Without spaces and ends of lines at both ends.
+## Removes leading and trailing whitespace.
 ##
 ## ```swarm
 ## strings.trim("  tea ")  # => "tea"
 ## ```
 pub extern fn trim(text: String) String
 
-## Without spaces and ends of lines at the start.
+## Removes leading whitespace.
 ##
 ## ```swarm
 ## strings.trim_start("  tea ")  # => "tea "
 ## ```
 pub extern fn trim_start(text: String) String
 
-## Without spaces and ends of lines at the end.
+## Removes trailing whitespace.
 ##
 ## ```swarm
 ## strings.trim_end("  tea ")  # => "  tea"
 ## ```
 pub extern fn trim_end(text: String) String
 
-## As many characters as wanted, with more of them in front if there are too few. Nothing is cut
-## off.
+## Pads `text` at the start with `by` until it has `width` characters. A longer string is not
+## truncated.
 ##
 ## ```swarm
 ## strings.pad_start("7", 3, "0")  # => "007"
 ## ```
 pub extern fn pad_start(text: String, width: Int, by: String) String
 
-## The same with more of them at the end.
+## Pads `text` at the end with `by` until it has `width` characters.
 ##
 ## ```swarm
 ## strings.pad_end("tea", 6, ".") + "3"  # => "tea...3"
 ## ```
 pub extern fn pad_end(text: String, width: Int, by: String) String
 
-## The same text so many times in a row. More than 4 GB of it is a crash.
+## Repeats `text` as often as `times` says. A result of more than 4 GB is a crash.
 ##
 ## ```swarm
 ## strings.repeat("ab", 3)  # => "ababab"
 ## ```
 pub extern fn repeat(text: String, times: Int) String
 
-## Replaces every occurrence.
+## Replaces every occurrence of `old` with `by`.
 ##
 ## ```swarm
 ## strings.replace("a-b-c", "-", "+")  # => "a+b+c"
 ## ```
 pub extern fn replace(text: String, old: String, by: String) String
 
-## In capital letters.
+## Converts `text` to upper case.
 ##
 ## ```swarm
 ## strings.upper("tea")  # => "TEA"
 ## ```
 pub extern fn upper(text: String) String
 
-## In small letters.
+## Converts `text` to lower case.
 pub extern fn lower(text: String) String
 
-## The whole number a text spells, if it does and an `Int` can hold it.
+## Parses an integer. Returns `None` if `text` is not one, or on overflow of `Int`.
 ##
 ## ```swarm
 ## strings.parse_int("42")  # => Some(42)
 ## ```
 pub extern fn parse_int(text: String) Option[Int]
 
-## The number a text spells, like `3`, `-0.5` or `1e6`, if it does and a `Float` can hold it.
+## Parses a floating-point number like `3`, `-0.5` or `1e6`. Returns `None` if `text` is not one, or on overflow.
 ##
 ## ```swarm
 ## strings.parse_float("2.50")  # => Some(2.5)
 ## ```
 pub extern fn parse_float(text: String) Option[Float]
 
-## The exact number a text spells, like `3` or `-0.50`, if it does. `Decimal(text)` is for texts of the
-## program itself, and crashes if they are none.
+## Parses an exact decimal number like `3` or `-0.50`. Returns `None` if `text` is not one. `Decimal(text)` is
+## for string constants of the program itself, and crashes if they are invalid.
 ##
 ## ```swarm
 ## strings.parse_decimal("0.10")  # => Some(0.10)
 ## ```
 pub extern fn parse_decimal(text: String) Option[Decimal]
 
-## The characters of a text as a list.
+## Returns the characters of `text` as a list of strings.
 ##
 ## ```swarm
 ## strings.chars("Zoë")  # => ["Z", "o", "ë"]
 ## ```
 pub extern fn chars(text: String) List[String]
 
-## The bytes of a text in UTF-8.
+## Returns the UTF-8 encoding of `text`.
 ##
 ## ```swarm
 ## strings.bytes("ë") |> bytes.length  # => 2
 ## ```
 pub extern fn bytes(text: String) Bytes
 
-## The text in some bytes. An `Err` says where they are no text in UTF-8.
+## Decodes UTF-8. An `Err` says at which position `data` is invalid.
 pub extern fn from_bytes(data: Bytes) Result[String, String]

@@ -1,32 +1,32 @@
-# What types are
+# The type system
 
-The word *type* has come up on every page so far. It is worth stopping for a moment to say what one is, because types in swarm have a
-character of their own, and most of the messages of the compiler are about them.
+The word *type* has come up on every page so far. It is worth stopping for a moment to say what one is, because the type system of swarm has a
+character of its own, and most compiler errors are about types.
 
-## A set of values, and what can be done with them
+## What a type is
 
-A type answers two questions about a value: *what can it be?* And *what can I do with it?*
+A type is a set of values, together with the operations on them. It answers two questions: *what can it be?* And *what can I do with it?*
 
-A `Bool` can be `true` or `false`, and it can stand in an `if`. A `U8` can be one of 256 numbers, and you can calculate with it. A `String` can be
-any text at all, and you can cut it, but not divide it by two.
+A `Bool` can be `true` or `false`, and it can be the condition of an `if`. A `U8` can be one of 256 integers, and you can do arithmetic with it. A
+`String` can be any text at all, and you can slice it, but not divide it by two.
 
-So when a function says that it takes a `U8`, it says two things. To whoever calls it: *only bring me one of these.* And to whoever writes it: *you can
-rely on that.* Neither has to check.
+So when a function says that it takes a `U8`, it says two things. To the caller: *only pass me one of these.* And to its author: *you can
+rely on that.* Neither has to check at runtime.
 
 The best types say as much as possible. Think of the state of a traffic light. As a `String`, it can be `"red"`, but also `"rde"` or a novel. With `type Light = Red
-| Yellow | Green` there are three, and nothing else can be written down.
+| Yellow | Green` there are three values, and an invalid one cannot be written down.
 
-## Known before it runs
+## Static typing
 
-swarm is **statically** typed: every type is known before the program runs. A mistake is a message on your screen, and not a crash next week. Python,
-JavaScript and Elixir mostly find out while the program runs.
+swarm is **statically** typed: every type is known and checked at compile time. A type error is a message on your screen, and not a crash next week. Python,
+JavaScript and Elixir are dynamically typed: they mostly find out at runtime.
 
-That includes the lines that are never reached in your tests, and [the messages between servers](servers.md#only-messages-that-it-knows).
+That includes code that your tests never reach, and [the messages between servers](servers.md#typed-messages).
 
-## Never something else by itself
+## Strong typing
 
-It is also **strongly** typed: a value of one type never silently passes for another. A text does not become a number, a number is not *true*, and there is no `null`
-that fits everywhere:
+It is also **strongly** typed: a value of one type is never silently treated as another. A string does not become a number, a number is not *truthy*, and there is no
+`null` that belongs to every type:
 
 ```swarm
 count = 3
@@ -35,14 +35,14 @@ if count do      # error: a condition must be Bool, got Int
 end
 ```
 
-You have to write `count > 0`. There is no type for *anything* either, one that turns the checks off, as `any` does in TypeScript.
+You have to write `count > 0`. There is no dynamic type either, one that turns the type checker off, as `any` does in TypeScript.
 
-Whenever a value has to change its type, [a function does it](values.md#from-one-type-to-another), and you can see it in the code. There is one exception, `1 + 0.5`.
+[Type conversions](values.md#type-conversion) are explicit function calls, so you can see them in the code. There is one exception, `1 + 0.5`.
 
-## Found out, but not guessed
+## Type inference
 
-If everything has a type, why do we write so few? Because the compiler works them out. `price = 4` can only be an `Int`, and `lists.map(prices, p -> p * 2)` gives a list
-of whatever comes out of the function. It is called *inference*, and there is no guessing in it. If something is not clear, or does not fit, you are told:
+If everything has a type, why do we write so few? Because the compiler *infers* them. `price = 4` can only be an `Int`, and `lists.map(prices, p -> p * 2)` returns a list
+of the return type of the function. There is no guessing in it. If a type is ambiguous, or does not match, you get an error:
 
 ```swarm
 fn pick(is_new: Bool) Int do
@@ -51,11 +51,11 @@ fn pick(is_new: Bool) Int do
 end
 ```
 
-You do write types at the edges: for parameters, for what a function gives back, for fields and for messages. Those are the places that others see.
+You do annotate types in signatures and definitions: for parameters, return types, fields and messages. Those are the interfaces that other code relies on.
 
-## The name counts
+## Nominal typing
 
-Here are two structs with the same thing in them:
+Here are two structs with the same fields:
 
 ```swarm
 struct Meter do
@@ -73,33 +73,33 @@ fn main() do
 end
 ```
 
-They look alike, but they are two types, because you gave them two names. That is on purpose. A meter is not a mile, even if both are a number. If you know
-TypeScript, that is different there: things with the same fields fit.
+They have the same structure, but they are two types, because they have two names. This is called *nominal typing*, and it is on purpose. A meter is not a mile, even if both
+are a number. TypeScript has *structural typing* instead: there, types with the same fields are compatible.
 
-The exception is a [protocol](protocols-and-traits.md#protocols). It asks only which messages a server accepts, and not what it is called.
+The exception is a [protocol](protocols-and-traits.md#protocols). Protocols are structural: they ask only which messages a server accepts, and not what it is called.
 
-## Which kinds there are
+## Kinds of types
 
-All types are made in one of these ways, and each has its place in this book:
+These are the kinds of types in swarm, and each has its place in this book:
 
 | Kind | It is for | Example |
 | --- | --- | --- |
-| Those of the language | numbers, texts, yes and no | `Int`, `String`, `Bool` |
-| Those that hold others | many values, or maybe none | `List[Int]`, `Map[String, Int]`, `Option[Int]` |
-| [struct](data-types.md) | what belongs together | a user has a name *and* an age |
-| [type](variants.md) | one of several shapes | a payment is cash *or* a card |
-| [newtype](generics.md#another-name-or-a-type-of-its-own) | the same inside, but not to be mixed up | `TicketId` and `Level` are both an `Int` |
-| [alias](generics.md#another-name-or-a-type-of-its-own) | a shorter word for the same type | `alias Stock = Map[String, Int]` |
-| functions | something that can be called | `fn(Int) Int` |
-| [Address](servers.md) | the way to a server | `Address[Counter]` |
+| Primitive types | numbers, strings, booleans | `Int`, `String`, `Bool` |
+| Generic types | collections and optional values | `List[Int]`, `Map[String, Int]`, `Option[Int]` |
+| [struct](data-types.md), a product type | fields that belong together | a user has a name *and* an age |
+| [type](variants.md), a sum type | one of several variants | a payment is cash *or* a card |
+| [newtype](generics.md#alias-or-newtype) | a distinct type with the same representation | `TicketId` and `Level` are both an `Int` |
+| [alias](generics.md#alias-or-newtype) | another name for the same type | `alias Stock = Map[String, Int]` |
+| [Function types](functions.md#higher-order-functions) | functions as values | `fn(Int) Int` |
+| [Address](servers.md) | a typed reference to a server | `Address[Counter]` |
 
-Each of those that come with the language has [a page of its own](../types/index.md): what it looks like in memory, how to take it apart, what is cheap and what is not, and what are good habits.
+Each built-in type has [a page of its own](../types/index.md): its memory layout, destructuring, performance and best practices.
 
-## What it costs
+## Runtime cost
 
-Nothing, while the program runs. The checks are done by then, and a `newtype` around a number *is* just that number.
+There is none. Type checking is done at compile time, and a `newtype` around a number *is* just that number at runtime.
 
-What it costs is a little time while you write. You have to decide what something is before you use it. The more a program grows, and the more people work on it, the
+What types cost is a little time while you write. You have to decide what something is before you use it. The more a program grows, and the more people work on it, the
 more of that time comes back. When you change a type, the compiler shows you every place that has to change with it.
 
-Now you know what types are for. Next are those that [hold many values](collections.md).
+Now you know what types are for. Next are the [collections](collections.md), which hold many values.

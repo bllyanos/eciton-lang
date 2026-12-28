@@ -1,6 +1,6 @@
-# Describes what a program answers, for people and for tools that make clients, as OpenAPI 3.1. Every operation has
-# examples, and these say the rest: which fields there are, their types, their rules from `validations`, and
-# the `##` texts above them.
+# Describes an HTTP API as OpenAPI 3.1, for people and for client generators. Every operation has
+# examples, from which the schema is derived: the fields, their types, their rules from `validations`, and
+# their `##` comments.
 #
 # ```swarm
 # #| import http
@@ -37,8 +37,8 @@
 # #| end
 # ```
 #
-# `openapi.check` asks the route for every operation, with the examples, and says where it does something else. So
-# a test keeps the description true.
+# `openapi.check` sends the examples of every operation to the route, and reports where a response differs. So
+# a test keeps the description correct.
 
 import bytes
 import http
@@ -50,7 +50,7 @@ import regex
 import results
 import strings
 
-## All that a program answers. `servers` are the addresses where it runs, and `about` is for people, in Markdown.
+## The description of an API. `servers` are the URLs where it runs, and `about` is a description in Markdown.
 pub struct Api do
   name: String
   version: String
@@ -60,13 +60,13 @@ pub struct Api do
   login: Option[Login] = None
 end
 
-## How whoever asks says who they are: with `authorization: Bearer ...`, or with a secret in a cookie or a header of
+## The authentication scheme: `authorization: Bearer ...`, or a secret in a cookie or a header with
 ## this name.
 pub type Login = Bearer | InCookie(name: String) | InHeader(name: String)
 
-## One thing that somebody can ask for. `does` says it in a few words, and `about` in many. In the path
-## `{id}` stands for a parameter. The first of the answers is what the examples get. Operations with the same
-## `group` stand together. Whoever `is_open` needs no login.
+## An operation of the API: a method and a path. `does` is a summary, and `about` a longer description. In the path,
+## `{id}` is a parameter. The first of the answers is the expected response to the examples. Operations with the same
+## `group` are listed together. An operation that `is_open` needs no authentication.
 pub struct Operation do
   method: String
   path: String
@@ -79,8 +79,8 @@ pub struct Operation do
   is_open: Bool = false
 end
 
-## A part of the path, of what stands behind the `?`, or a header. `openapi.in_path`, `openapi.in_query` and
-## `openapi.in_header` make one.
+## A path parameter, a query parameter or a header. `openapi.in_path`, `openapi.in_query` and
+## `openapi.in_header` create one.
 pub struct Parameter do
   place: String
   name: String
@@ -89,7 +89,7 @@ pub struct Parameter do
   schema: Json
 end
 
-## What a request brings along, from `openapi.takes_json` or `openapi.takes_form`.
+## The body of a request, from `openapi.takes_json` or `openapi.takes_form`.
 pub struct Body do
   kind: String
   text: String
@@ -97,7 +97,7 @@ pub struct Body do
   schema: Json
 end
 
-## A status, what it means, and what comes with it.
+## A response: a status, its meaning, and the body.
 pub struct Answer do
   status: Int
   means: String
@@ -107,32 +107,32 @@ pub struct Answer do
   fits: fn(String) Bool = _ -> true
 end
 
-# What a type is in JSON, with the types that it needs.
+# Returns the JSON schema of a type, with the types that it refers to.
 extern fn schema[A](example: A) String
 
 fn schema_of[A](example: A) Json, do: json.parse(schema(example)) |> results.unwrap
 
-## A part of the path: `openapi.in_path("id", 7, "the number of the tea")` for `/teas/{id}`.
+## Creates a path parameter: `openapi.in_path("id", 7, "the number of the tea")` for `/teas/{id}`.
 pub fn in_path[A](name: String, example: A, means: String) Parameter do
   Parameter(place: "path", name:, means:, example: json.from(example), schema: schema_of(example))
 end
 
-## Something behind the `?` of an address, which can be left out.
+## Creates a query parameter, which is optional.
 pub fn in_query[A](name: String, example: A, means: String) Parameter do
   Parameter(place: "query", name:, means:, example: json.from(example), schema: schema_of(example))
 end
 
-## A header of a request, which can be left out.
+## Creates a parameter for a request header, which is optional.
 pub fn in_header[A](name: String, example: A, means: String) Parameter do
   Parameter(place: "header", name:, means:, example: json.from(example), schema: schema_of(example))
 end
 
-## A body in JSON, like this one.
+## Describes a request body in JSON, by an example.
 pub fn takes_json[A](example: A) Option[Body] do
   Some(Body(kind: "application/json", text: json.write(example), example: json.from(example), schema: schema_of(example)))
 end
 
-## The form of a page, with fields like these.
+## Describes the body of an HTML form, by an example.
 pub fn takes_form[A](example: A) Option[Body] do
   fields = match json.from(example) do
     Object(fields) -> maps.entries(fields) |> lists.flat_map((name, value) -> match value do
@@ -148,7 +148,7 @@ pub fn takes_form[A](example: A) Option[Body] do
   Some(Body(kind: "application/x-www-form-urlencoded", text:, example: json.from(example), schema: schema_of(example)))
 end
 
-## An answer in JSON, like this one: `openapi.gives_json(200, "the user", ADA)`.
+## Describes a response in JSON, by an example: `openapi.gives_json(200, "the user", ADA)`.
 pub fn gives_json[A](status: Int, means: String, example: A) Answer do
   Answer(
     status:,
@@ -160,21 +160,21 @@ pub fn gives_json[A](status: Int, means: String, example: A) Answer do
   )
 end
 
-## An answer that is a text.
+## Describes a response in plain text.
 pub fn gives_text(status: Int, means: String) Answer, do: gives_other(status, means, "text/plain")
 
-## An answer that is a page.
+## Describes a response with an HTML page.
 pub fn gives_html(status: Int, means: String) Answer, do: gives_other(status, means, "text/html")
 
-## An answer of any other kind, like `image/png`.
+## Describes a response of any other content type, like `image/png`.
 pub fn gives_other(status: Int, means: String, kind: String) Answer do
   Answer(status:, means:, kind:, schema: Object({"type": Text("string")}))
 end
 
-## An answer whose body says nothing that is worth reading, like a 204, or a 404 from `http.status`.
+## Describes a response without a meaningful body, like a 204, or a 404 from `http.status`.
 pub fn gives_nothing(status: Int, means: String) Answer, do: Answer(status:, means:, kind: "")
 
-# Whether a text can be read into the type of the example, and has nothing more or less than that.
+# Returns `true` if a JSON string can be decoded into the type of the example, and has exactly the same fields.
 fn is_like[A](_: A, text: String) Bool do
   value: Result[A, String] = json.read(text)
   match value do
@@ -190,7 +190,7 @@ fn plain(value: Json) String do
   end
 end
 
-## The description as JSON, for `http.json`.
+## Returns the OpenAPI document as JSON, for `http.json`.
 pub fn document(api: Api) Json do
   paths = lists.reduce(api.operations, {}, (all, one) -> do
     new = (strings.lower(one.method), described(one, api.login))
@@ -272,12 +272,12 @@ fn parts_of(one: Operation) Map[String, Json] do
   end)
 end
 
-## Asks a route for every operation, one after the other, with the examples of its parameters and its body. Each one
-## has to give the first of its answers: the status, the kind, and in JSON exactly the fields of the example. What is
-## not so comes as a text for people, so a test is `assert.equal(openapi.check(API, route), [])`. What the examples need
-## has to be there before, like a user with that number, or a function around the route that logs in.
+## Calls the route for every operation, one after the other, with the examples of its parameters and its body. Each
+## response has to match the first of its answers: the status, the content type, and in JSON exactly the fields of the
+## example. Mismatches are returned as messages, so a test is `assert.equal(openapi.check(API, route), [])`. Test data
+## for the examples has to exist before, like a user with that id, or a function around the route that logs in.
 ##
-## Whatever the route answers and the description leaves out is not found, because nobody but the route knows of it.
+## Operations that the route supports but the description lacks are not detected, because only the route knows them.
 pub fn check(api: Api, route: fn(Request) Response) List[String] do
   lists.enumerate(api.operations) |> lists.flat_map((at, one) -> do
     before = lists.take(api.operations, at)
@@ -326,7 +326,7 @@ fn differences(got: Response, answer: Answer) List[String] do
   end
   kind = lists.find(got.headers, (name, _) -> strings.lower(name) == "content-type")
     |> options.map((_, value) -> strings.split(value, ";")[0])
-    # A server says this if nobody else says anything.
+    # The default content type of a server.
     |> options.unwrap_or("text/plain")
   if kind != answer.kind do
     ["it is `#{kind}` and not `#{answer.kind}`"]

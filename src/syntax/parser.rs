@@ -465,7 +465,7 @@ impl Parser {
         let loc = self.next().loc;
         let (mut item, mut index) = (self.names("a loop variable")?, None);
         if self.eat(",") {
-            let Names::One(first) = item else { return self.fail("only the last loop variable is taken apart: for i, (a, b) in ...") };
+            let Names::One(first) = item else { return self.fail("only the last loop variable is destructured: for i, (a, b) in ...") };
             index = Some(first);
             item = self.names("a second loop variable")?;
         }
@@ -588,12 +588,12 @@ impl Parser {
             PatternKind::Bytes(b) => Some((false, b)),
             _ => None,
         };
-        if let Some(odd) = parts.iter().find(|p| !is_open(p) && known(p).is_none()) { return fail(odd.loc, "a pattern joins texts or bytes with one name, like `\"GET \" + path`") }
+        if let Some(odd) = parts.iter().find(|p| !is_open(p) && known(p).is_none()) { return fail(odd.loc, "a pattern joins strings or bytes with one name, like `\"GET \" + path`") }
         let place = parts.iter().position(|p| is_open(&p));
         let Some(place) = place else { return fail(sign, "everything here is known, so write it as one") };
         if let Some(second) = parts.iter().filter(is_open).nth(1) { return fail(second.loc, "only one part can be open, or nobody could say where it ends") }
         let kinds: Vec<bool> = parts.iter().filter_map(known).map(|k| k.0).collect();
-        if kinds.iter().any(|k| *k != kinds[0]) { return fail(sign, "this joins a text and bytes, which no value is") }
+        if kinds.iter().any(|k| *k != kinds[0]) { return fail(sign, "this joins a string and bytes, which no value is") }
         let all = |list: &[Pattern]| -> Option<&'static [u8]> { (!list.is_empty()).then(|| list.iter().filter_map(known).flat_map(|k| k.1).copied().collect::<Vec<u8>>().leak() as &[u8]) };
         let (before, after) = (all(&parts[..place]), all(&parts[place + 1..]));
         if before.or(after).is_none() || before.unwrap_or(b"").is_empty() && after.unwrap_or(b"").is_empty() { return fail(sign, "nothing is known here, so the name is enough") }
@@ -626,7 +626,7 @@ impl Parser {
                 Item::Bytes => unit.is_none(),
                 Item::Whole => !matches!(unit, Some(Unit::Bytes(_))),
                 Item::Other => false,
-            } { return fail(t.loc, "a part of bytes is a name, `_`, a whole number, or bytes as they are") }
+            } { return fail(t.loc, "a part of bytes is a name, `_`, an integer, or bytes as they are") }
             if let Item::Name(name) = kind { names.push(name) }
             parts.push((item, unit));
             self.skip_lines();
@@ -720,7 +720,7 @@ impl Parser {
         if t.kind == Tok::Bytes { return made(PatternKind::Bytes(self.next().bytes()?)) }
         if t.kind == Tok::Text {
             self.next();
-            if !t.parts()?.is_empty() { return fail(t.loc, "a text in a pattern holds no values. Compare it with `when`") }
+            if !t.parts()?.is_empty() { return fail(t.loc, "a string in a pattern holds no values. Compare it with `when`") }
             return made(PatternKind::Text(t.string()));
         }
         if self.at_one(&["true", "false"]) { return made(PatternKind::Bool(self.next().value == "true")) }
@@ -733,7 +733,7 @@ impl Parser {
         if !t.is_upper() && self.at(".") && self.peek(1).is_name() {
             self.next();
             let shape = self.next();
-            if !shape.is_upper() { return fail(shape.loc, "a pattern has the name of a shape after the module") }
+            if !shape.is_upper() { return fail(shape.loc, "a pattern has the name of a variant after the module") }
             let module = Some((t.value, t.loc));
             if self.eat("(") { return self.shape_pattern(shape, module) }
             return Ok(Pattern { loc: shape.loc, kind: PatternKind::Shape { module, name: shape.value, args: vec![], fields: vec![], open: false } });
@@ -785,7 +785,7 @@ impl Parser {
         let t = self.tok();
         let is_pub = self.eat_word("pub");
         if !notes.is_empty() && !self.tok().is_one(&["struct", "type", "newtype"]) {
-            return fail(first.loc, "an annotation stands before a type, a shape or a field");
+            return fail(first.loc, "an annotation stands before a type, a variant or a field");
         }
         if self.at_word("fn") && self.peek(1).is_name() {
             let f = self.function(is_pub, t, false)?;
@@ -847,7 +847,7 @@ impl Parser {
                     if !self.eat("|") { break }
                 }
                 if shapes.len() == 1 && shapes[0].name == name {
-                    return fail(t.loc, format!("`{name}` has only one shape: write `struct {name}`"));
+                    return fail(t.loc, format!("`{name}` has only one variant: write `struct {name}`"));
                 }
                 self.unclosed = Some(t.loc); // a default value may have had a block
                 (TypeForm::Shapes, shapes)
@@ -895,7 +895,7 @@ impl Parser {
                 let mut f = self.function(false, at, true)?;
                 f.no_body = true;
                 let symbol = if self.eat_word("as") {
-                    if self.tok().kind != Tok::Text { return self.fail("the name that a function has in C is a text: `as \"compressBound\"`") }
+                    if self.tok().kind != Tok::Text { return self.fail("the name that a function has in C is a string: `as \"compressBound\"`") }
                     Some(self.next().string())
                 } else {
                     None
@@ -1112,7 +1112,7 @@ impl Parser {
                 return Ok(n);
             }
         }
-        self.expected("a whole number")
+        self.expected("an integer")
     }
 
     fn function(&mut self, is_pub: bool, at: Token, signature: bool) -> Res<Fn> {
@@ -1154,7 +1154,7 @@ impl Parser {
             if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
             if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is("+")) {
                 let pattern = Some(p.pattern()?);
-                if p.at(":") { return p.fail("types go in a line of their own above the versions, with a name for every parameter") }
+                if p.at(":") { return p.fail("types go in a line of their own above the clauses, with a name for every parameter") }
                 return Ok(Param { loc: Some(t.loc), name: "", ann: None, pattern });
             }
             let (name, ann) = p.annotated("a parameter name")?;
@@ -1265,6 +1265,6 @@ fn is_size(n: N, names: &[Str]) -> Res<()> {
         Kind::Name(name) if names.contains(name) => Ok(()),
         Kind::Name(name) => fail(n.loc, format!("`{name}` is no part that stands before this one")),
         Kind::Binary("+" | "-" | "*", a, b) => is_size(a, names).and_then(|_| is_size(b, names)),
-        _ => fail(n.loc, "a size is made of whole numbers and parts that stand before it, with `+`, `-` and `*`"),
+        _ => fail(n.loc, "a size is made of integers and parts that stand before it, with `+`, `-` and `*`"),
     }
 }

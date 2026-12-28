@@ -9,9 +9,19 @@ $("theme").onclick = () => {
 };
 
 const menu = document.querySelector(".menu");
-$("open-menu").onclick = (e) => e.currentTarget.setAttribute("aria-expanded", menu.classList.toggle("open"));
-const current = menu.querySelector("[aria-current]");
-if (current && current.offsetTop > menu.clientHeight) menu.scrollTop = current.offsetTop - menu.clientHeight / 2;
+const current = [...menu.querySelectorAll("[aria-current]")].at(-1);
+/** Where one is stands in the middle, if it is not to be seen from the top. */
+const show_current = () => { if (current && current.offsetTop > menu.clientHeight) menu.scrollTop = current.offsetTop - menu.clientHeight / 2; };
+const open_menu = (is_open) => {
+  menu.classList.toggle("open", is_open);
+  $("open-menu").setAttribute("aria-expanded", is_open);
+  if (is_open) show_current();
+};
+$("open-menu").onclick = () => open_menu(!menu.classList.contains("open"));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") open_menu(false); });
+// Whoever goes back finds the page as it was left, with the menu still open.
+addEventListener("pageshow", (e) => { if (e.persisted) open_menu(false); });
+show_current();
 
 // ---- copying code
 
@@ -77,7 +87,7 @@ const look = () => {
 };
 
 input.oninput = look;
-input.onfocus = look;
+input.onfocus = () => (open_menu(false), look());
 input.onkeydown = (e) => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();

@@ -1,4 +1,5 @@
 .front header { background: #101412; border-color: #29322c; --paper: #101412; --raised: #1a201c; --line: #333d36; --ink: #edf2ed; --soft: #b3beb5; --faint: #87928a; --wash: #243028; --accent: #9cc7a4; color: var(--ink); }
+.front .menu { --paper: #101412; --raised: #181e1a; --line: #29322c; --ink: #edf2ed; --soft: #b3beb5; --wash: #243028; --accent: #9cc7a4; color: var(--ink); }
 .front .night { --paper: #101412; --raised: #181e1a; --line: #29322c; --ink: #edf2ed; --soft: #b3beb5; }
 .front #found { color: var(--ink); }
 .front section { padding: 6.5rem 0; }
@@ -67,14 +68,24 @@
 
 @media (max-width: 70rem) { .hero .wide { grid-template-columns: minmax(0, 1fr); gap: 3rem; } }
 @media (max-width: 56rem) {
-  .front section { padding: 4rem 0; }
+  .front section { padding: 3.2rem 0; }
   .front .wide { padding: 0 1.1rem; }
-  .hero.night { padding: 3rem 0; }
-  .front .try .box pre { padding: 1rem; }
+  .front h1 { font-size: clamp(1.9rem, 8.6vw, 2.8rem); margin-bottom: 1.2rem; }
+  .front h2 { font-size: clamp(1.5rem, 6.4vw, 2.1rem); }
+  .front h3 { font-size: 1.15rem; margin-bottom: .5rem; }
+  .hero.night { padding: 2.2rem 0 2.6rem; }
+  .hero .wide { gap: 2.2rem; }
+  .pill { margin-bottom: 1.1rem; font-size: .82rem; }
+  .pitch ul { font-size: 1rem; margin-bottom: 1.7rem; }
+  .go { gap: .6rem; }
+  .go a, #crash { font-size: .94rem; padding: .7rem 1.1rem; }
+  .front .try .box pre { padding: .9rem; }
   .cells, .use { grid-template-columns: minmax(0, 1fr); }
-  .cells > div { padding: 1.8rem 1.4rem; }
-  .use { gap: 1.6rem; padding: 2.4rem 0; }
-  .tries label { padding: .5rem .8rem .7rem; }
-  .swarm .wide { display: block; padding-top: 3rem; }
-  #field { position: static; width: 100%; height: 19rem; }
+  .cells > div { padding: 1.4rem 1.2rem; }
+  .why h2, .uses h2 { margin-bottom: 2rem; }
+  .use { gap: 1.3rem; padding: 2rem 0; }
+  .tries label { padding: .4rem .75rem .6rem; font-size: .92rem; }
+  .said p { font-size: 1rem; }
+  .swarm .wide { display: block; padding-top: 2.6rem; }
+  #field { position: static; width: 100%; height: 17rem; }
 }

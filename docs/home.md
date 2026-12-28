@@ -159,7 +159,7 @@ All of this comes with `amerta`, which is a single file. Nothing else has to be 
 | | |
 |---|---|
 | Web | [HTTP/1.1 and HTTP/2](guide/web.md), [TLS](guide/web.md#https), [WebSockets](guide/web.md#websockets), [templates](guide/web.md#html-templates), [sessions](guide/web-apps.md) |
-| Data | [SQLite](guide/storage.md#sql), [a key-value store](guide/storage.md#key-value-store), [persistent jobs](guide/storage.md#jobs), JSON, YAML |
+| Data | [SQLite](guide/storage.md#sql), [a key-value store](guide/storage.md#key-value-store), [persistent jobs](guide/storage.md#jobs), [JSON, YAML, CSV](guide/data.md) |
 | Production | [a single executable](guide/production.md#building-an-executable), [logs](guide/production.md#logs), [metrics and traces](guide/production.md#observability), [rolling upgrades](guide/cluster.md#rolling-upgrades) |
 | Tools | [formatter, tests, documentation, language server](guide/tools.md), [packages](guide/packages.md) |
 

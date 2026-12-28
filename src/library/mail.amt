@@ -40,6 +40,7 @@ import results
 import strings
 import tcp
 import time
+import urls
 
 ## A mail. An address is `ada@example.com`, or `Ada Lovelace <ada@example.com>` with a display name. Recipients in
 ## `bcc` are hidden from all others. With both `text` and `html`, the mail program of the reader picks one.
@@ -90,22 +91,23 @@ struct Reply do
 end
 
 ## Parses the URL of a mail server: `smtp://user:password@mail.example.com:587`, or with `smtps://` for TLS from the
-## start. Special characters in the password are URL-encoded, as `http.encode` does it. With
+## start. Special characters in the password are URL-encoded, as `urls.encode` does it. With
 ## `smtp://localhost` there is no TLS, as for a server that only displays mails during development.
 pub fn from_url(url: String) Result[MailServer, String] do
-  shape = r"^(smtps?)://(?:([^:@/]*)(?::([^@/]*))?@)?(\[[0-9a-fA-F:.]+\]|[^:@/\[\]\s]+)(?::(\d{1,5}))?/?$"
   # The error message does not contain the password.
-  found = regex.find(url, shape) |> options.ok_or("the address of a mail server looks like `smtp://user:password@mail.example.com:587`")?
-  part = n -> lists.get(found.groups, n) |> options.unwrap_or(None) |> options.unwrap_or("")
-  host = part(3) |> strings.replace("[", "") |> strings.replace("]", "")
-  is_tls = part(0) == "smtps"
-  security = match lists.contains(["localhost", "127.0.0.1", "::1"], host) do
+  wrong = "the address of a mail server looks like `smtp://user:password@mail.example.com:587`"
+  parts = urls.parse(url) |> results.map_err(_ -> wrong)?
+  is_tls = parts.scheme == "smtps"
+  if not (is_tls or parts.scheme == "smtp") or not lists.contains(["", "/"], parts.path) or parts.query != [] or parts.host == "" do
+    return Err(wrong)
+  end
+  security = match lists.contains(["localhost", "127.0.0.1", "::1"], parts.host) do
     _ when is_tls -> Tls
     true -> Unprotected
     false -> StartTls
   end
-  port = strings.parse_int(part(4)) |> options.unwrap_or(if is_tls do 465 else 587 end)
-  Ok(MailServer(host:, port:, user: http.decode(part(1)), password: http.decode(part(2)), security:))
+  port = parts.port |> options.unwrap_or(if is_tls do 465 else 587 end)
+  Ok(MailServer(host: parts.host, port:, user: options.unwrap_or(parts.user, ""), password: options.unwrap_or(parts.password, ""), security:))
 end
 
 ## Sends a mail. `Ok` means that the server has accepted it and is responsible for the delivery. If it refuses one of
@@ -304,7 +306,7 @@ fn attached(file: Attachment) Result[String, String] do
   name = clean(file.name)
   # Old mail programs only support the first one.
   plain = regex.replace(name, r"[^ !\x23-\x5b\x5d-\x7e]", "_")
-  names = "filename=\"#{plain}\"" + if plain == name do "" else ";\r\n filename*=UTF-8''#{http.encode(name)}" end
+  names = "filename=\"#{plain}\"" + if plain == name do "" else ";\r\n filename*=UTF-8''#{urls.encode(name)}" end
   Ok("Content-Type: #{kind}\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment;\r\n #{names}\r\n\r\n#{in_lines(file.data)}")
 end
 

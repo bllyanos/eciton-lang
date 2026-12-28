@@ -49,6 +49,7 @@ maps.put(stock, "tea", 9)                  # => {"tea": 9, "jam": 0}
 maps.remove(stock, "tea")                  # => {"jam": 0}
 maps.update(stock, "tea", 1, n -> n + 1)   # => {"tea": 4, "jam": 0}
 maps.merge(stock, {"jam": 5})              # => {"tea": 3, "jam": 5}
+maps.merge(stock, {"jam": 5, "tea": 1}, (a, b) -> a + b)   # => {"tea": 4, "jam": 5}
 ```
 
 Overwriting a key keeps its position. A key that is removed and inserted again goes to the end. Equality ignores the order: two maps are equal if they have the same entries.
@@ -73,6 +74,21 @@ jam 0
 
 `maps.entries` returns a list of key-value tuples, and `maps.from` builds a map from one. So every function of `lists` can be used on maps as well.
 
+## Sets
+
+A set holds each item once. The type `Set[A]` of the module [`sets`](../library/sets.md) is a map without values, so it has the same speed, and keeps the insertion order as well:
+
+```amerta
+import sets
+admins = sets.from(["ada", "bob"])
+online = sets.from(["bob", "eve", "bob"])
+sets.contains(admins, "ada")                              # => true
+sets.intersection(admins, online) |> sets.to_list         # => ["bob"]
+sets.difference(online, admins) |> sets.to_list           # => ["eve"]
+```
+
+To count items instead, take `lists.frequencies`.
+
 ## Performance
 
 | Operation | Complexity | A million times |
@@ -92,4 +108,4 @@ Unlike the maps of Elixir or Clojure, this is not a persistent data structure wi
 - **An unbounded map in the state of an actor is a memory leak.** If keys come from user input, define when they expire.
 - **The order is guaranteed only within Amerta.** Other JSON parsers and databases need not preserve it.
 
-All functions are in [`maps`](../library/maps.md).
+All functions are in [`maps`](../library/maps.md) and [`sets`](../library/sets.md).

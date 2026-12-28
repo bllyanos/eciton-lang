@@ -77,7 +77,7 @@ It uses all cores.
 - [x] Module `clib`: programs for the command line with several commands, on top of `args`
 - [x] `amerta build`: a program as a file of its own, which is Amerta with the sources behind it (`src/bundle.rs`). It still compiles at the start (0.1 s): machine code in the file would need relocations for every type and constant, and saves only that
 - [x] The old `File` value is gone, with `files.open(path)`, `read_all`, `read_line`, `write_line` and `close`, which crashed when something went wrong. An open file is always an actor, and PL Studio has the choice "An open file"
-- [x] Forms and cookies: `validations.form`, `http.cookies`, `http.with_cookie`, `http.encode`, and `kv.update_for` for limits. `examples/reminders` needed them
+- [x] Forms and cookies: `validations.form`, `http.cookies`, `http.with_cookie`, `urls.encode`, and `kv.update_for` for limits. `examples/reminders` needed them
 - [x] A pattern looks for a shape in the type of its value, so modules can have shapes with the same name. `Err(users.NotFound)` says it outright, and making a value takes the module where the name alone is not clear
 - [x] `lists.first`, `last`, `find`, `any`, `all`, `take` and `drop`
 - [x] A type can have its module in front: `row: users.Row`, `Address[users.Store]`. Types with the same name are shown that way in mistakes
@@ -128,6 +128,9 @@ It uses all cores.
 - [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
 - [x] `observer` and `cluster.watch_reports`: the numbers of `amerta top` for other nodes, over a topic of all nodes (`Reporter` in `src/library/cluster.amt`, `report` in `src/rt/metrics.rs`)
 - [x] Why actors crashed, by place (`note_crash` in `src/rt/metrics.rs`), for reports and `amerta top --json`
+- [x] Modules `sets`, `queues`, `ids`, all in Amerta. `lists.put` changes a list in place if nobody else has it, and the heap of `queues` rests on that
+- [x] Module `csv`: the parser is Amerta, and cells become structs in `fit_cells` in `src/rt/data.rs`, with CSV as a fourth format of names
+- [x] Module `urls`: one parser for programs and the HTTP client (`src/rt/url.rs`), with the fuzz target `address`
 
 ## Next
 

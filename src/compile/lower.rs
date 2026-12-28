@@ -907,7 +907,7 @@ impl Lowerer {
                 Op::Runtime("reflection_find", vec![place, id])
             }
             Kind::Builtin(name, args) => {
-                if matches!(*name, "json_read" | "yaml_read" | "validations_read" | "validations_read_form" | "reflection_build" | "args_fit" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
+                if matches!(*name, "json_read" | "csv_build" | "yaml_read" | "validations_read" | "validations_read_form" | "reflection_build" | "args_fit" | "sqlite_query" | "sqlite_first" | "sqlite_query_plain" | "sqlite_first_plain") {
                     let t = self.filled(e.ty);
                     self.keep_defaults(t.args[0], line, &mut vec![]);
                 }

@@ -2,8 +2,8 @@
 //! where the address says `https`. A connection stays open for a while after an answer, and the next request to the
 //! same place goes over it. All of it waits, so it runs on a thread that no actor needs.
 
-use crate::rt::http::{is_host, is_plain, is_token, phrase, readable};
-use crate::rt::{bytes, dial, gzip, system, websocket};
+use crate::rt::http::{is_plain, is_token, phrase, readable};
+use crate::rt::{bytes, dial, gzip, system, url, websocket};
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -63,32 +63,15 @@ impl Url {
             "https" => true,
             _ => return Err("an address starts with http:// or https://".into()),
         };
-        let rest = rest.split('#').next().unwrap();
-        let (place, target) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
-        if place.contains('@') { return Err("a name and a password go into the header `authorization`, not into the address".into()) }
-        if !is_host(place) { return Err(format!("`{}` is no name of a host", place.escape_debug())) }
-        let (host, port) = match place.strip_prefix('[').and_then(|p| p.split_once(']')) {
-            Some((v6, port)) => (v6, port.strip_prefix(':').unwrap_or("")),
-            None => place.split_once(':').unwrap_or((place, "")),
-        };
-        if host.is_empty() { return Err("the address has no host".into()) }
-        let port = match port {
-            "" => if secure { 443 } else { 80 },
-            p => p.parse().ok().filter(|p| *p > 0).ok_or(format!("there is no port {p}"))?,
-        };
-        let mut url = Url { secure, host: host.to_ascii_lowercase(), port, target: String::new() };
-        if !target.starts_with('/') { url.target.push('/') }
-        // Letters like é and spaces go out as `%..`, and what is written so already stays.
-        for b in target.bytes() {
-            if b.is_ascii_graphic() { url.target.push(b as char) } else { url.target.push_str(&format!("%{b:02X}")) }
-        }
-        Ok(url)
+        if rest.split(['/', '?', '#']).next().unwrap().contains('@') { return Err("a name and a password go into the header `authorization`, not into the address".into()) }
+        let parts = url::split(s)?;
+        let target = parts.query.map_or(parts.path.clone(), |q| format!("{}?{q}", parts.path));
+        Ok(Url { secure, host: parts.host, port: parts.port.unwrap_or(if secure { 443 } else { 80 }), target })
     }
 
     /// Host and port, as in the header `host`. The usual port is left out.
     fn place(&self) -> String {
-        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
-        if self.port == if self.secure { 443 } else { 80 } { host } else { format!("{host}:{}", self.port) }
+        url::place(&self.host, (self.port != if self.secure { 443 } else { 80 }).then_some(self.port))
     }
 
     fn shown(&self) -> String {
@@ -101,25 +84,7 @@ impl Url {
         let start = to.split(['/', '?']).next().unwrap();
         if start.contains(':') { return Url::parse(to) }
         if to.starts_with("//") { return Url::parse(&format!("http{}:{to}", if self.secure { "s" } else { "" })) }
-        let here = self.target.split('?').next().unwrap();
-        let target = match to.chars().next() {
-            None => self.target.clone(),
-            Some('/') => to.into(),
-            Some('?') => format!("{here}{to}"),
-            Some(_) => format!("{}/{to}", here.rsplit_once('/').unwrap().0),
-        };
-        let (path, query) = target.split_at(target.find('?').unwrap_or(target.len()));
-        let mut parts: Vec<&str> = vec![];
-        let last = path.matches('/').count();
-        for (i, part) in path.split('/').enumerate().skip(1) {
-            let is_last = i == last;
-            match part {
-                "." => if is_last { parts.push("") },
-                ".." => { parts.pop(); if is_last { parts.push("") } }
-                part => parts.push(part),
-            }
-        }
-        Url::parse(&format!("http{}://{}/{}{query}", if self.secure { "s" } else { "" }, self.place(), parts.join("/")))
+        Url::parse(&format!("http{}://{}{}", if self.secure { "s" } else { "" }, self.place(), url::target_of(&self.target, to)))
     }
 
     fn is_same_place(&self, other: &Url) -> bool {

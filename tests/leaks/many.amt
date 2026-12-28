@@ -4,6 +4,7 @@ import bytes
 import http
 import io
 import lists
+import math
 import options
 import strings
 import system
@@ -81,6 +82,18 @@ fn go(name: String, n: Int) do
     end)
     "crash_panic" -> each(n, i -> panic("#{BIG} #{i}"))
     "crash_big" -> each(n, i -> io.print(9_223_372_036_854_775_807 + i))
+    "crash_numbers" -> each(n, i -> do
+      large = Decimal("123456789012345678901234567890.5") * i
+      match i % 6 do
+        0 -> io.print(math.floor(large))
+        1 -> io.print(math.round(large))
+        2 -> io.print(large / (large - large))
+        3 -> io.print(math.pow(large, 100_000))
+        4 -> io.print(math.pow(large - large, -1))
+        _ -> io.print(math.pow(i + 1, 1_000))
+      end
+    end)
+    "crash_put" -> each(n, i -> io.print([BIG] |> lists.put(i, "#{BIG} #{i}")))
     "crash_topic" -> each(n, _ -> do
       wrong: Topic[Int] = topics.topic("news")
       topics.publish(wrong, 1)

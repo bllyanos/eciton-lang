@@ -224,6 +224,33 @@ impl Decimal {
         whole
     }
 
+    /// With so many digits after the point. Halves go up.
+    pub fn round_to(&self, digits: usize) -> Decimal {
+        if self.scale <= digits { return Decimal { minus: self.minus, digits: self.scaled(digits), scale: digits } }
+        let moved = Decimal { scale: self.scale - digits, ..self.clone() };
+        Decimal { scale: digits, ..moved.round() }
+    }
+
+    /// To a whole power that is not below zero. None if the result had more than `most` digits.
+    pub fn pow(&self, mut times: u64, most: usize) -> Option<Decimal> {
+        let fits = |d: &Decimal| d.digits.len() * 9 <= most + 9 && d.scale <= most;
+        let mut out = Decimal { minus: false, digits: vec![1], scale: 0 };
+        let mut square = self.clone();
+        while times > 0 {
+            if times & 1 == 1 {
+                out = out.mul(&square);
+                if !fits(&out) { return None }
+            }
+            times >>= 1;
+            if times > 0 {
+                // What is 0 or 1 never grows.
+                if !fits(&square) { return None }
+                square = square.mul(&square);
+            }
+        }
+        Some(out)
+    }
+
     pub fn show(&self) -> String {
         let mut s = to_text(&self.digits);
         if self.scale > 0 {
@@ -260,6 +287,19 @@ mod tests {
         assert_eq!(long.whole().show(), "12");
         assert_eq!(long.cmp(&Decimal::parse("12.9").unwrap()), Ordering::Less);
         assert!(begun.elapsed().as_secs() < 10);
+    }
+
+    #[test]
+    fn rounds_and_raises() {
+        let d = |s: &str| Decimal::parse(s).unwrap();
+        for (n, digits, want) in [("1.005", 2, "1.01"), ("-1.005", 2, "-1.00"), ("-1.0051", 2, "-1.01"), ("7", 2, "7.00"), ("0.999", 0, "1"), ("-0.001", 2, "0.00"), ("123456789012.99999999999", 3, "123456789013.000")] {
+            assert_eq!(d(n).round_to(digits).show(), want, "{n}");
+        }
+        assert_eq!(d("1.05").pow(3, 100).unwrap().show(), "1.157625");
+        assert_eq!(d("-2").pow(0, 100).unwrap().show(), "1");
+        assert_eq!(d("0").pow(u64::MAX, 100).unwrap().show(), "0");
+        assert!(d("10").pow(u64::MAX, 100).is_none());
+        assert!(d("0.1").pow(1 << 40, 100).is_none());
     }
 
     #[test]

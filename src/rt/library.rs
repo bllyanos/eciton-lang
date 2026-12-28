@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, c, client, crypto, data, database, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, c, client, crypto, data, database, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, text, url, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -81,8 +81,8 @@ extern "C" fn float_rest(a: i64, b: i64) -> i64 {
 }
 
 extern "C" fn decimal(op: i64, a: i64, b: i64) -> i64 {
+    if matches!(op as u8, b'/' | b'%') && Decimal::read(b).is_zero() { crash("division by zero") }
     let (a, b) = (Decimal::read(a), Decimal::read(b));
-    if matches!(op as u8, b'/' | b'%') && b.is_zero() { crash("division by zero") }
     match op as u8 { b'+' => a.add(&b), b'-' => a.add(&b.neg()), b'*' => a.mul(&b), b'/' => a.div(&b), _ => a.rem(&b) }.write()
 }
 
@@ -103,6 +103,7 @@ fn to_int(x: f64) -> i64 {
 
 fn decimal_to_int(d: Decimal) -> i64 {
     let s = d.whole().show();
+    drop(d);
     match s.parse() { Ok(n) => n, Err(_) => too_big(s, 0) }
 }
 
@@ -376,6 +377,67 @@ fn kept(v: i64, t: usize) -> i64 {
 
 fn or_crash<T>(r: Result<T, String>) -> T {
     r.unwrap_or_else(|e| crash(e))
+}
+
+/// A number with an exact value, to work on its digits. Not `nan` or `inf`.
+fn digits_of(v: i64, t: usize) -> Option<Decimal> {
+    match ty(t).form {
+        // Without an exponent, and with the digits that somebody sees who prints it.
+        Form::Float => Decimal::parse(&format!("{}", float(v))),
+        Form::Decimal => Some(Decimal::read(v)),
+        _ => Decimal::parse(&whole(v, t).to_string()),
+    }
+}
+
+/// The whole number next to a number, on the side where it has something after the point.
+fn beside(d: Decimal, side: Ordering, step: &str) -> Decimal {
+    let whole = d.whole();
+    if d.cmp(&whole) == side { whole.add(&Decimal::parse(step).unwrap()) } else { whole }
+}
+
+fn decimals(n: i64) -> usize {
+    if !(0..=1000).contains(&n) { crash(format!("a number can be rounded to 0 up to 1000 decimals, and not to {n}")) }
+    n as usize
+}
+
+/// Works on the bits of a whole number, and drops what goes beyond its width.
+fn bits_of(t: usize, n: i64) -> i64 {
+    match ty(t).form {
+        Form::Sized { bits: 64, .. } => n,
+        Form::Sized { bits, signed, .. } => {
+            let by = 64 - bits as u32;
+            if signed { n << by >> by } else { ((n as u64) << by >> by) as i64 }
+        }
+        _ => n,
+    }
+}
+
+/// How far to shift: 64 and more is the same.
+fn shift(by: i64) -> u32 {
+    if by < 0 { crash(format!("bits cannot be shifted by {by}: use the other direction")) }
+    by.min(64) as u32
+}
+
+/// More digits than anybody needs, and few enough that nobody has to wait for them.
+const POWER: usize = 10_000;
+
+fn power(a: i64, b: i64, t: usize) -> i64 {
+    if let Form::Float = ty(t).form { return of_float(float(a).powf(float(b))) }
+    if let Form::Decimal = ty(t).form {
+        if b < 0 && Decimal::read(a).is_zero() { crash("division by zero") }
+        let times = b.unsigned_abs();
+        let Some(n) = Decimal::read(a).pow(times, POWER) else { crash(format!("this power has more than {POWER} digits")) };
+        if b >= 0 { return n.write() }
+        return Decimal::parse("1").unwrap().div(&n).write();
+    }
+    if b < 0 { crash("a negative power of an integer is no integer: use a Float or a Decimal") }
+    let n = whole(a, t);
+    // Only these stay small, however large the exponent is.
+    if n.abs() <= 1 { return fit(if n == -1 && b % 2 == 0 { 1 } else if b == 0 { 1 } else { n }, t) }
+    match n.checked_pow(b.min(200) as u32) {
+        Some(n) => fit(n, t),
+        None => too_big(format!("{n} to the power of {b}"), t),
+    }
 }
 
 /// What is left of a text after so many characters.
@@ -740,9 +802,71 @@ library! {
             _ => v,
         }
     }
+    "round_to" (v, n, _, _, t) {
+        let t = t as usize;
+        let n = decimals(n);
+        match digits_of(v, t).map(|d| d.round_to(n)) {
+            None => v, // nan and inf
+            Some(d) => match ty(t).form {
+                Form::Float => of_float(d.show().parse().unwrap()),
+                Form::Decimal => d.write(),
+                _ => v,
+            }
+        }
+    }
+    "math_format" (v, n, _, _, t) {
+        let n = decimals(n);
+        text::make(&digits_of(v, t as usize).map_or_else(|| shown(v, t as usize, false), |d| d.round_to(n).show()))
+    }
+    "floor" (v, _, _, _, t) {
+        match ty(t as usize).form {
+            Form::Float => to_int(float(v).floor()),
+            Form::Decimal => decimal_to_int(beside(Decimal::read(v), Ordering::Less, "-1")),
+            _ => fit(whole(v, t as usize), 0),
+        }
+    }
+    "ceil" (v, _, _, _, t) {
+        match ty(t as usize).form {
+            Form::Float => to_int(float(v).ceil()),
+            Form::Decimal => decimal_to_int(beside(Decimal::read(v), Ordering::Greater, "1")),
+            _ => fit(whole(v, t as usize), 0),
+        }
+    }
     "sqrt" (v, _, _, _, _) { of_float(float(v).sqrt()) }
+    "pow" (a, b, _, _, t) { power(a, b, t as usize) }
+    "exp" (v, _, _, _, _) { of_float(float(v).exp()) }
+    "math_log" (v, _, _, _, _) { of_float(float(v).ln()) }
+    "log2" (v, _, _, _, _) { of_float(float(v).log2()) }
+    "log10" (v, _, _, _, _) { of_float(float(v).log10()) }
+    "sin" (v, _, _, _, _) { of_float(float(v).sin()) }
+    "cos" (v, _, _, _, _) { of_float(float(v).cos()) }
+    "tan" (v, _, _, _, _) { of_float(float(v).tan()) }
+    "asin" (v, _, _, _, _) { of_float(float(v).asin()) }
+    "acos" (v, _, _, _, _) { of_float(float(v).acos()) }
+    "atan" (v, _, _, _, _) { of_float(float(v).atan()) }
+    "atan2" (y, x, _, _, _) { of_float(float(y).atan2(float(x))) }
+    "bit_and" (a, b, _, _, _) { a & b }
+    "bit_or" (a, b, _, _, _) { a | b }
+    "bit_xor" (a, b, _, _, _) { a ^ b }
+    "bit_not" (a, _, _, _, t) { bits_of(t as usize, !a) }
+    "shift_left" (a, by, _, _, t) { bits_of(t as usize, a.checked_shl(shift(by)).unwrap_or(0)) }
+    "shift_right" (a, by, _, _, t) {
+        // An unsigned number of 64 bits can look like a negative one.
+        if let Form::Sized { signed: false, .. } = ty(t as usize).form { return (a as u64).checked_shr(shift(by)).unwrap_or(0) as i64 }
+        a >> shift(by).min(63)
+    }
+    "bit_count" (a, _, _, _, t) {
+        match ty(t as usize).form {
+            Form::Sized { bits, .. } if bits < 64 => (a & ((1 << bits) - 1)).count_ones() as i64,
+            _ => a.count_ones() as i64,
+        }
+    }
     "parse_int" (s, _, _, r, _) {
         option(text::str(s).trim_matches(blank).parse().ok(), r)
+    }
+    "parse_int_in" (s, base, _, r, _) {
+        if !(2..=36).contains(&base) { crash(format!("a base goes from 2 to 36, and not to {base}")) }
+        option(i64::from_str_radix(text::str(s).trim_matches(blank), base as u32).ok(), r)
     }
     "parse_float" (s, _, _, r, _) {
         // Rust also reads `inf`, `.5` and `5.`.
@@ -865,6 +989,12 @@ library! {
         if sep.is_empty() { return texts(s.char_indices().map(|(i, c)| &s[i..i + c.len_utf8()]), r) }
         texts(s.split(sep), r)
     }
+    "words" (s, _, _, r, _) { texts(text::str(s).split(blank).filter(|w| !w.is_empty()), r) }
+    "code_points" (s, _, _, r, _) { list::make(r as usize, &text::str(s).chars().map(|c| c as i64).collect::<Vec<_>>()) }
+    "from_code_points" (l, _, _, r, _) {
+        let all: Option<String> = list::items(l).iter().map(|n| u32::try_from(*n).ok().and_then(char::from_u32)).collect();
+        option(all.map(|s| text::make(&s)), r)
+    }
     "chars" (s, _, _, r, _) {
         let s = text::str(s);
         texts(s.char_indices().map(|(i, c)| &s[i..i + c.len_utf8()]), r)
@@ -883,6 +1013,10 @@ library! {
         let s = text::str(s);
         option(s.find(text::str(part)).map(|i| s[..i].chars().count() as i64), r)
     }
+    "find_last" (s, part, _, r, _) {
+        let s = text::str(s);
+        option(s.rfind(text::str(part)).map(|i| s[..i].chars().count() as i64), r)
+    }
     "slice" (v, from, to, _, t) {
         let Form::Text = ty(t as usize).form else { return list::slice(v, from, to) };
         let (s, from) = (text::str(v), from.max(0));
@@ -899,6 +1033,7 @@ library! {
     "bytes_at" (b, i, _, r, _) { option(usize::try_from(i).ok().and_then(|i| bytes::data(b).get(i)).map(|b| *b as i64), r) }
     "bytes_slice" (b, from, to, _, _) { bytes::slice(b, from, to) }
     "bytes_find" (b, part, _, r, _) { option(bytes::find(bytes::data(b), bytes::data(part)).map(|i| i as i64), r) }
+    "bytes_find_last" (b, part, _, r, _) { option(bytes::find_last(bytes::data(b), bytes::data(part)).map(|i| i as i64), r) }
     "bytes_starts_with" (b, start, _, _, _) { bytes::data(b).starts_with(bytes::data(start)) as i64 }
     "bytes_join" (l, _, _, _, _) { bytes::make(&list::items(l).iter().map(|b| bytes::data(*b)).collect::<Vec<_>>().concat()) }
     "bytes_from_list" (l, _, _, _, _) { bytes::make(&list::items(l).iter().map(|b| *b as u8).collect::<Vec<_>>()) }
@@ -1023,6 +1158,13 @@ library! {
         let at = NOTES.lock().unwrap().iter().find(|n| (n.0, n.1) == (place, id)).map(|n| n.2);
         option(at.map(|at| kept(actors::global(at), shapes(r as usize)[0].fields[0].1)), r)
     }
+    "csv_build" (header, cells, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        result(careful(|| data::fit_cells(list::items(header), list::items(cells), t)), r)
+    }
+    "csv_header" (_, _, _, r, t) { texts(data::columns(list::item_type(t as usize)).iter().map(String::as_str), r) }
+    "csv_cells" (v, _, _, r, t) { texts(or_crash(data::cells(v, t as usize)).iter().map(String::as_str), r) }
+
     "reflection_build" (fields, _, _, r, t) { built(fields, t, r, data::PLAIN) }
     "args_fit" (fields, _, _, r, t) { built(fields, t, r, data::TEXTS) }
     "yaml_parse" (s, _, _, r, _) { parsed(s, r, |s, t| data::build(&only_document(s)?, t)) }
@@ -1096,8 +1238,20 @@ library! {
     "http_length_of" (b, _, _, _, _) { bytes::data(b).len() as i64 }
     "http_joined" (l, _, _, _, _) { bytes::make(&list::items(l).iter().map(|b| bytes::data(*b)).collect::<Vec<_>>().concat()) }
     "http_dial" (request, _, _, r, _) { result(actors::dial_socket(asked(request)).map(i64::from), r) }
-    "http_encode" (s, _, _, _, _) { text::make(&http::encoded(text::str(s))) }
-    "http_decode" (s, _, _, _, _) { text::make(&http::plain(text::str(s))) }
+    "urls_split" (s, _, _, r, _) {
+        let split = careful(|| url::split(text::str(s))).map(|p| {
+            let (user, port) = (p.user.map(String::from), p.port.map(|p| p.to_string()));
+            let l = shapes(r as usize)[0].fields[0].1;
+            let one = list::item_type(l) as i64;
+            let all = [Some(p.scheme), user, Some(p.host), port, Some(p.path), p.query, p.fragment];
+            list::make(l, &all.map(|part| option(part.map(|s| text::make(&s)), one)))
+        });
+        result(split, r)
+    }
+    "urls_join" (base, to, _, r, _) { result(careful(|| url::join(text::str(base), text::str(to))).map(|s| text::make(&s)), r) }
+    "urls_pairs" (s, _, _, r, _) { result(careful(|| http::form(text::str(s))).map(|all| pairs(&all, shapes(r as usize)[0].fields[0].1)), r) }
+    "urls_encode" (s, _, _, _, _) { text::make(&http::encoded(text::str(s))) }
+    "urls_decode" (s, _, _, _, _) { text::make(&http::plain(text::str(s))) }
     "http_phrase" (status, _, _, _, _) { text::make(u16::try_from(status).map_or("", http::phrase)) }
     "http_begin" (fd, _, _, _, _) { actors::begin_http(fd as i32); 0 }
     "http_read" (fd, _, _, r, _) {
@@ -1402,7 +1556,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
         text::concat, 2; bytes::concat, 2; bytes::is_around, 2; bytes::between, 2; bytes::part, 3; bytes::skip, 3; bytes::is_at, 3; bytes::length, 3; bytes::number, 4; template, 3; html, 3; print, 3;
         list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
-        new_map, 2; map::put, 3; map::remove, 2; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
+        new_map, 2; map::put, 3; map::remove, 2; list::put, 3; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
         own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 4; spawn_function, 2; delegate, 3;
         send, 6; ask, 6; watch, 2; receive, 1; c::call, 3;

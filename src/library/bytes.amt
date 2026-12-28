@@ -29,6 +29,9 @@ pub extern fn slice(data: Bytes, from: Int, to: Int) Bytes
 ## ```
 pub extern fn find(data: Bytes, part: Bytes) Option[Int]
 
+## Returns the index of the last occurrence of `part`, or `None` if there is none.
+pub extern fn find_last(data: Bytes, part: Bytes) Option[Int]
+
 ## Returns `true` if `data` starts with the prefix `start`.
 pub extern fn starts_with(data: Bytes, start: Bytes) Bool
 
@@ -54,6 +57,26 @@ pub extern fn to_base64(data: Bytes) String
 
 ## Decodes Base64. Returns an `Err` if `text` is invalid.
 pub extern fn from_base64(text: String) Result[Bytes, String]
+
+## Encodes bytes as Base64 for URLs and file names, as in a JSON Web Token: with `-` and `_` instead of `+` and `/`, and without `=`
+## at the end.
+##
+## ```amerta
+## bytes.to_base64_url(b"\xfb\xff~")  # => "-_9-"
+## ```
+pub fn to_base64_url(data: Bytes) String do
+  to_base64(data) |> strings.replace("+", "-") |> strings.replace("/", "_") |> strings.replace("=", "")
+end
+
+## Decodes Base64 for URLs, with or without `=` at the end. Returns an `Err` if `text` is invalid.
+pub fn from_base64_url(text: String) Result[Bytes, String] do
+  if strings.contains(text, "+") or strings.contains(text, "/") do
+    return Err("this is no Base64 for URLs")
+  end
+  plain = regex.replace(text, r"=+$", "") |> strings.replace("-", "+") |> strings.replace("_", "/")
+  missing = math.mod(-strings.length(plain), 4)
+  from_base64(plain + strings.repeat("=", missing)) |> results.map_err(_ -> "this is no Base64 for URLs")
+end
 
 ## Compresses bytes with gzip, the format of `.gz` files. Data with repetitions gets small, like text and JSON, while
 ## pictures and videos are compressed already.

@@ -5,6 +5,7 @@ import io
 import maps
 import options
 import strings
+import urls
 import validations
 
 struct Order do
@@ -37,7 +38,7 @@ fn main() do
   read("")
   read("name=%zz")
 
-  io.print(http.encode("a b/ö&=~"))
+  io.print(urls.encode("a b/ö&=~"))
   cookie = http.Cookie(name: "who", value: "Ada; Löw=1", lifetime: Some(90_000))
   io.print(http.with_cookie(http.status(204), cookie).headers)
   open = http.Cookie(name: "a", value: "", path: "/x", is_secure: false, is_readable: true)

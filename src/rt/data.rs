@@ -11,10 +11,11 @@ use std::borrow::Cow;
 pub const JSON: usize = 0;
 pub const YAML: usize = 1;
 pub const SQLITE: usize = 2;
+pub const CSV: usize = 3;
 /// The names of the program itself.
-pub const PLAIN: usize = 3;
+pub const PLAIN: usize = 4;
 /// The same, where every value was written as a text, as on the command line.
-pub const TEXTS: usize = 4;
+pub const TEXTS: usize = 5;
 
 /// How many lists and objects may stand in each other.
 pub const DEEPEST: usize = 128;
@@ -363,7 +364,7 @@ impl Drop for Parts {
 }
 
 fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
-    if format == TEXTS && let Data::Text(s) = d {
+    if matches!(format, TEXTS | CSV) && let Data::Text(s) = d {
         let is_number = |s: &str| json::parse_exactly(s).is_ok_and(|d| matches!(d, Data::Int(_) | Data::Digits(_)));
         let meant = match &ty(t).form {
             Form::Int | Form::Sized { .. } | Form::Float | Form::Decimal if is_number(s) => json::parse_exactly(s).ok(),
@@ -507,6 +508,49 @@ pub fn of_form(sent: Vec<(String, String)>, t: usize) -> Data<'static> {
     }
     all.extend(left.into_iter().map(|(name, s)| (name.into(), Data::Text(s.into()))));
     Data::Map(all)
+}
+
+/// A struct made of the cells of a row, by the names of its columns.
+pub fn fit_cells(header: &[i64], cells: &[i64], t: usize) -> Result<i64, String> {
+    let Some(shape) = struct_of(t) else { return Err("a row only fits in a struct".into()) };
+    let fields = shape.fields.iter().enumerate().filter_map(|(i, (_, of))| {
+        let name = shape.field_in(CSV, i);
+        let at = header.iter().position(|n| text::str(*n) == name)?;
+        let cell = text::str(*cells.get(at)?);
+        let (of, is_option) = match &ty(base(*of)).form {
+            Form::Shapes { name, shapes, .. } if name == "Option" => (base(shapes[0].fields[0].1), true),
+            _ => (base(*of), false),
+        };
+        Some((name.into(), match &ty(of).form {
+            _ if is_option && cell.is_empty() => Data::Null,
+            Form::Int | Form::Sized { .. } | Form::Float | Form::Decimal => Data::Text(cell.trim().into()),
+            // Spreadsheets write TRUE.
+            Form::Bool => Data::Text(cell.trim().to_ascii_lowercase().into()),
+            _ => Data::Text(cell.into()),
+        }))
+    }).collect();
+    fit(&Data::Map(fields), t, CSV)
+}
+
+fn struct_of(t: usize) -> Option<&'static Shape> {
+    match &ty(base(t)).form { Form::Shapes { is_struct: true, shapes, .. } => shapes.first(), _ => None }
+}
+
+/// The names of the columns for a struct.
+pub fn columns(t: usize) -> Vec<String> {
+    let shape = struct_of(t);
+    shape.iter().flat_map(|s| (0..s.fields.len()).map(|i| s.field_in(CSV, i).into())).collect()
+}
+
+/// What stands in the cells for a struct.
+pub fn cells(w: i64, t: usize) -> Result<Vec<String>, String> {
+    let Some(shape) = struct_of(t) else { return Err("only a struct can be a row".into()) };
+    shape.fields.iter().enumerate().map(|(i, (_, of))| Ok(match read(word(w, i), *of, CSV)? {
+        Data::Null => String::new(),
+        Data::Text(s) => s.into_owned(),
+        Data::List(_) | Data::Map(_) => return Err(format!("`{}` has parts, and a cell holds a single value", shape.field_in(CSV, i))),
+        other => seen(&other),
+    })).collect()
 }
 
 pub fn is_whole(digits: &str) -> bool {

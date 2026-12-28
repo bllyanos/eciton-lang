@@ -1866,6 +1866,11 @@ impl Builder<'_, '_, '_> {
                 let given: Vec<Value> = self.values(&list, |_| true).into_iter().map(|v| v.v).collect();
                 return owned(self.rt(if name == "put" { "map::put" } else { "list::append" }, &given));
             }
+            "list_put" => {
+                let given: Vec<Value> = self.values(&list, |_| true).into_iter().map(|v| v.v).collect();
+                self.at(line);
+                return owned(self.rt("list::put", &given));
+            }
             "remove" => {
                 let given = self.values(&list, |i| i == 0);
                 let out = self.rt("map::remove", &[given[0].v, given[1].v]);

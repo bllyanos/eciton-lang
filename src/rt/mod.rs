@@ -36,6 +36,7 @@ mod stack;
 pub mod system;
 mod table;
 mod tls;
+mod url;
 pub mod text;
 pub mod traces;
 pub mod values;

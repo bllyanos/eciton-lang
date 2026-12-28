@@ -3,7 +3,7 @@
 use super::data::Data;
 use super::http::{self, Pulled};
 use super::values::{Form, Shape};
-use super::{decimal::Decimal, gzip, hpack, http2, json, key, regex, text, values, websocket, wire, yaml};
+use super::{decimal::Decimal, gzip, hpack, http2, json, key, regex, text, url, values, websocket, wire, yaml};
 use crate::fuzz::{Random, Target};
 use std::sync::Once;
 
@@ -27,7 +27,7 @@ pub fn targets() -> Vec<Target> {
         ("yaml", read_yaml, &[b"# c\n--- &a\nx: &b [1, 'it''s', {k: v}]\ny: *b\nz:\n- |+2\n   t\n\n- >-\n  a\n  b\n- ? k\n  : \"q\\x41\\\n   r\"\n<<: {m: !!str 1}\n...\n%YAML 1.2\n---\nplain\n more\n"], &[b"- ", b": ", b"? ", b"&a ", b"*a", b"|", b">", b"\n", b"  ", b"---\n", b"...\n", b"<<: ", b"!!str ", b"{", b"}", b"[", b"]", b"\"", b"'", b"\\", b"#"]),
         ("regex", find_all, &[b"(a|b)*c?[^x-z\\d]{2,5}$\nabacus 12", b"(?i)(\\w+)@(\\w+)\\.com\nana@example.com", b"^(a+)+$\naaaaaaaaaaaaaaaaaaaaaaaaaaaa!"], &[b"(", b")", b"*", b"+", b"?", b"{1000}", b"{0,1000}", b"[^", b"]", b"\\b", b"(?i)", b"(?:", b"|", b"\\p", b"\\x{", b"\n"]),
         ("client", super::client::fuzz, &[b"\x00HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello", b"\x05HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\nx: a\r\n b\r\n\r\n5;x\r\nhello\r\n0\r\n\r\n", b"\x01HTTP/1.1 302 Found\r\nlocation: ../a/./b?x#y\r\ncontent-length: 0\r\n\r\n", b"\x03HTTP/1.0 200\r\n\r\nall of it", b"\x00https://user.example.com:8443/a/b?c=d#e\n//other/x"], &[b"\r\n", b"\n", b"transfer-encoding: chunked\r\n", b"content-length: 5\r\n", b"location: ", b"/", b"../", b"./", b"//", b"?", b"ffffffffffffffff\r\n", b"http://", b"[::1]"]),
-        ("address", address, &[b"/a%20b/c?x=1&y=%F0%9F%98%80", b"a=1&b=+2", b"[::1]:80", b"gzip;q=0.5, *;q=0"], &[b"%2e", b"%00", b"/", b"&", b"=", b"+", b"%"]),
+        ("address", address, &[b"/a%20b/c?x=1&y=%F0%9F%98%80", b"a=1&b=+2", b"[::1]:80", b"gzip;q=0.5, *;q=0", b"https://a:b%40@c.d:81/e/../f?g=h#i"], &[b"%2e", b"%00", b"/", b"&", b"=", b"+", b"%"]),
         ("numbers", numbers, &[b"12.50", b"-1e-20", b"\x82\x04\x06", b"\x02a\0\xff\0\0"], &[b"e", b".", b"-", b"e999999999", b"0000000000", b"\0\xff", b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"]),
         ("source", source, &[
             b"import io\n\nstruct A do\n  x: Int = 1\nend\n\nfn main() do\n  a = [1, 2] |> lists.map(x -> x * 2)\n  io.print(\"a #{a} b\", A(x: 1) with (x: 2))\nend\n",
@@ -275,8 +275,8 @@ fn types() {
     ONCE.call_once(|| {
         let field = |n: &str, t| (n.to_string(), t);
         let fields = vec![field("n", INT), field("x", 1), field("s", TEXT), field("all", 5), field("map", 6), field("d", DECIMAL)];
-        let part = Shape { name: "Part".into(), fields, names: [None, None, None], rules: vec![], defaults: vec![] };
-        let pair = Shape { name: "Pair".into(), fields: vec![field("0", TEXT), field("1", INT), field("2", 2)], names: [None, None, None], rules: vec![], defaults: vec![] };
+        let part = Shape { name: "Part".into(), fields, names: Default::default(), rules: vec![], defaults: vec![] };
+        let pair = Shape { name: "Pair".into(), fields: vec![field("0", TEXT), field("1", INT), field("2", 2)], names: Default::default(), rules: vec![], defaults: vec![] };
         values::set_types(vec![
             Form::Int, Form::Float, Form::Bool, Form::Text, Form::Decimal, Form::List(INT), Form::Map(TEXT, PART),
             Form::Shapes { name: "Part".into(), is_struct: true, shapes: vec![part] },
@@ -368,6 +368,14 @@ fn address(data: &[u8]) {
     let s = http::readable(data);
     http::is_host(&s);
     http::form(&s).ok();
+    if let Ok(p) = url::split(&s) {
+        assert!(http::is_host(&url::place(&p.host, p.port)) && !p.path.contains([' ', '\n', '?', '#']));
+        // Whoever looks at a link again sees the same host.
+        let again = url::join(&s, "").expect("an address leads to itself");
+        let q = url::split(&again).expect("what it made itself");
+        assert_eq!((q.scheme, q.user, q.host, q.port), (p.scheme, p.user, p.host, p.port));
+    }
+    if let Ok(to) = url::join("http://a.b/c/d?e", &s) { url::split(&to).expect("what it made itself"); }
     http::accepts_gzip(&s);
     http::visitor_of(&s);
     websocket::is_key(&s);

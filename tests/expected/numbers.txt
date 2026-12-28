@@ -1,0 +1,32 @@
+3.141592653589793 2.7183 true false
+2 -3 -3 3 -2 2 7
+2.68 -0.12 true 2.500 nan 12
+0 0.5 f
+2 -2 1 0 1.5 1.5
+4611686018427387904 -27 -1 1 1.4142135623730951 0.5 1.62889462677744140625 0.25 243
+1.0 1.0 3.0 3.0 -inf inf
+0.0 1.0 0.0 true 0.0 true true
+3.00 1.01 0.00 1000000000000000000000 10.00 0 inf
+["0", "999", "1,000", "123,456", "-1,234,567"] -1.234,50 inf
+0 -ff -1y2p0ij32e8e8 true
+Some(255) Some(-5) None None None
+8 14 6 -1 254 -2
+-9223372036854775808 0 240 -2 -4 -1 1 25
+3 64 8 16
+pow Err("a task crashed: 9223372036854775808 does not fit in an Int, which has 64 bits")
+pow Err("a task crashed: a negative power of an integer is no integer: use a Float or a Decimal")
+pow Err("a task crashed: this power has more than 10000 digits")
+pow Err("a task crashed: 256 does not fit in a U8, which goes from 0 to 255")
+round Err("a task crashed: a number can be rounded to 0 up to 1000 decimals, and not to 9000000")
+clamp Err("a task crashed: math.clamp needs a range, and 3 is more than 2")
+shift Err("a task crashed: bits cannot be shifted by -1: use the other direction")
+to_base Err("a task crashed: a base goes from 2 to 36, and not to 1")
+--- errors
+[a task crashed: 9223372036854775808 does not fit in an Int, which has 64 bits. Stopped] numbers.amt:28
+[a task crashed: a negative power of an integer is no integer: use a Float or a Decimal. Stopped] numbers.amt:29
+[a task crashed: this power has more than 10000 digits. Stopped] numbers.amt:30
+[a task crashed: 256 does not fit in a U8, which goes from 0 to 255. Stopped] numbers.amt:31
+[a task crashed: a number can be rounded to 0 up to 1000 decimals, and not to 9000000. Stopped] numbers.amt:32
+[a task crashed: math.clamp needs a range, and 3 is more than 2. Stopped] numbers.amt:33
+[a task crashed: bits cannot be shifted by -1: use the other direction. Stopped] numbers.amt:34
+[a task crashed: a base goes from 2 to 36, and not to 1. Stopped] numbers.amt:35

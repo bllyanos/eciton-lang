@@ -102,6 +102,8 @@ end
 
 - **A key** is a string, an integer, a Bool, Bytes, or a tuple of them. `kv.list` takes a prefix of the
   tuple, and the compiler checks its type.
+- **New keys** come from the module [`ids`](../library/ids.md): `ids.v7().value` begins with the time, so `kv.list` returns the entries in
+  the order in which they were made, to the millisecond.
 - **`kv.update` is atomic**: nobody else can change the value between reading and writing.
 - **`kv.put_for`** stores a value that expires, like a session, and `kv.update_for` counts how often
   something happened in a time window, like log-in attempts.

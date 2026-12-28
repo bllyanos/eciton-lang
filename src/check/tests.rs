@@ -116,7 +116,7 @@ fn finds_mistakes() {
         ("assert.equal(1, \"a\")", "`want` in `equal` expects Int, got String"),
         ("x = lists.map([1], n -> do\n if n > 1 do\n return \"big\"\n end\n \"small\"\n end)\n io.print(x)", fine),
         ("print(1)", "`print` belongs to module `io`: write `io.print`"),
-        ("io.print(length([1]))", "`length` belongs to the modules bytes, jobs, kv, lists, maps, strings and tables: write `lists.length`, for example"),
+        ("io.print(length([1]))", "`length` belongs to the modules bytes, jobs, kv, lists, maps, queues, sets, strings and tables: write `lists.length`, for example"),
         ("io.print(str(1))", "`str` is called `strings.from`"),
         ("time.sleep(infinity)", "`infinity` is called `time.infinity`"),
         ("assert(true)", "`assert` is a module: write `assert.` and one of its functions"),
@@ -126,6 +126,12 @@ fn finds_mistakes() {
         ("io.print(lists.sort_by([\"a\"], lists.length))", "`list` in `length` expects List[_], got String"),
         ("io.print(maps.put({}, x -> 1, 2))", "a key has to be comparable, and functions are not"),
         ("io.print(maps.from([(\"a\", 1)]) |> maps.keys |> lists.join(\"\"), options.unwrap(Some(1)), lists.sum([]))", fine),
+        ("io.print(math.pow(2, 3), math.pow(2, 0.5), math.pow(2.5, 2), math.pow(Decimal(2), 3), math.round(2, 1), math.bit_and(U8(1), 3))", fine),
+        ("io.print(math.pow(2, \"a\"))", "the exponent of `pow` is an Int or a Float, not String"),
+        ("io.print(math.pow(\"a\", 2))", "`pow` needs a type that can be calculated with, and String cannot"),
+        ("io.print(math.pow(Decimal(2), 0.5))", "Decimal and Float do not mix by themselves. Convert one of them, as in math.to_float(...)"),
+        ("io.print(math.bit_and(1.5, 2.0))", "`bit_and` works on the bits of integers, not Float"),
+        ("io.print(math.shift_left(Decimal(1), 2))", "`shift_left` works on the bits of integers, not Decimal"),
         ("[1, 2] |> lists.for_each(io.print)\n math.min(1)", "`min` takes 2 arguments, got 1"),
         ("x = json.parse(\"1\") |> results.unwrap\n io.print(json.as_int(x), json.get(x, \"a\"), yaml.write(x), json.write([Some(1)]))", fine),
         ("io.print(json.write(x -> 1))", "fn(Void) Int cannot be written as data"),
@@ -622,6 +628,27 @@ fn checks_annotations() {
     }
     let found = mistakes("notes-open", "match json.read(\"1\") do\n Ok(_) -> io.print(1)\n Err(e) -> io.print(e)\n end");
     assert!(found.len() == 1 && found[0].error.message.starts_with("nothing says what to read here"), "{found:?}");
+}
+
+#[test]
+fn checks_rows_of_csv() {
+    let types = "newtype Cents = Int\ntype Kind =\n | Food\n | Drink\ntype Shape =\n | Dot\n | Round(r: Int)\nstruct Good do\n a: String\n b: Option[Cents]\n c: Kind = Food\n d: U8\nend\nstruct Box[A] do\n item: A\nend\nstruct Bad do\n @csv.Name(\"All tags\") tags: List[String]\nend\n";
+    let read = |t: &str| format!("rows: Result[List[{t}], String] = csv.read(\"\")\n io.print(rows)");
+    let cases = [
+        (read("Good"), ""),
+        (read("Box[Float]"), ""),
+        ("io.print(csv.write([Box(item: 1)]))".into(), ""),
+        (read("Bad"), "`tags` in Bad is a List[String], and a cell of CSV holds a single value"),
+        (read("Box[Shape]"), "`item` in Box[Shape] is a Shape, and a cell of CSV holds a single value"),
+        (read("Int"), "`Int` is no struct, so it has no fields"),
+        ("io.print(csv.write([Box(item: Some([1]))]))".into(), "`item` in Box[Option[List[Int]]] is an Option[List[Int]], and a cell of CSV holds a single value"),
+        ("io.print(csv.read(\"\") |> results.is_ok)".into(), "nothing says what to read here"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let found = mistakes_in(&format!("csv-{i}"), &format!("{types}fn main() do\n {code}\nend\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
 }
 
 #[test]

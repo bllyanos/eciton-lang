@@ -51,6 +51,7 @@ lists.group_by(words, strings.length)        # => {3: ["tea", "jam", "tea"], 4: 
 lists.partition(words, w -> w == "tea")      # => (["tea", "tea"], ["jam", "milk"])
 lists.chunk(words, 3)                        # => [["tea", "jam", "milk"], ["tea"]]
 lists.zip(words, [1, 2])                     # => [("tea", 1), ("jam", 2)]
+lists.window([3, 5, 4], 2)                   # => [[3, 5], [5, 4]]
 ```
 
 `w -> w == "tea"` is an *anonymous function*, also called a lambda: a function without a name. It takes a `w`, and returns whether that is tea. We come to
@@ -78,7 +79,8 @@ words = ["tea", "jam", "tea"]
 words |> lists.reduce({}, (counts, word) -> maps.update(counts, word, 1, n -> n + 1))   # => {"tea": 2, "jam": 1}
 ```
 
-`lists.reduce` iterates over the list with an *accumulator*, a value that each step passes on to the next: here a map that starts empty.
+`lists.reduce` iterates over the list with an *accumulator*, a value that each step passes on to the next: here a map that starts empty. (To
+count is so common that `lists.frequencies` does just this.)
 
 `maps.entries` converts a map to a list of pairs, so that you can use the functions for lists, and `maps.from` converts such a list to a map:
 
@@ -88,6 +90,8 @@ maps.filter(stock, (_, count) -> count > 0)                      # => {"tea": 3}
 maps.map_values(stock, count -> count * 2)                       # => {"tea": 6, "jam": 0}
 maps.entries(stock) |> lists.sort_by((name, _) -> name)          # => [("jam", 0), ("tea", 3)]
 ```
+
+If you only want to know *whether* something is there, take a [set](../types/maps.md#sets), a collection that holds each item once.
 
 ## Tuples
 

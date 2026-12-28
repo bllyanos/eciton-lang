@@ -211,7 +211,7 @@ happens to it, and nothing has to fit into memory:
 ```amerta
 fn route(request: Request) Response
 fn route(Request(method: "PUT", path: ["videos", id], ..) as request) do
-  match http.save_body(request, "videos/#{http.encode(id)}", 5_000_000_000) do
+  match http.save_body(request, "videos/#{urls.encode(id)}", 5_000_000_000) do
     Ok(size) -> http.text("#{size} bytes")
     Err(why) -> http.text(why) with (status: 422)
   end
@@ -313,7 +313,7 @@ fn color_of(request: Request) Option[String], do: http.cookies(request) |> maps.
 - Authentication is for the [module `sessions`](web-apps.md#sessions-and-authentication).
 - A cookie is `Secure`, `HttpOnly` and `SameSite=Lax` by default, so other sites cannot
   submit forms in the name of a user. Browsers also accept it from `http://localhost`.
-- `http.encode` encodes a string for a URL.
+- `urls.encode` encodes a string for a URL.
 
 ## HTML templates
 

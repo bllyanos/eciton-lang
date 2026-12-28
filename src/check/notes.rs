@@ -4,7 +4,7 @@ use super::builtins::no_data;
 use super::*;
 
 /// The modules of the library with an annotation `Name`.
-pub const FORMATS: [&str; 3] = ["json", "yaml", "sqlite"];
+pub const FORMATS: [&str; 4] = ["json", "yaml", "sqlite", "csv"];
 
 const NEEDS_NOTE: &str = "`note` needs the name of an annotation, as in `reflection.note(field, json.Name)`";
 
@@ -115,7 +115,8 @@ impl Checker<'_> {
                 self.offers.extend(self.modules.iter().filter(|m| m.annotations.borrow().values().any(|a| a.is_pub)).map(|m| (m.name, Thing::Module(*m))));
             }
             if found.is_none() {
-                let home = self.modules.iter().copied().find(|m| find(*m).is_some_and(|a| a.is_pub));
+                // Several have a `Name`, and JSON is what most programs mean.
+                let home = self.modules.iter().copied().filter(|m| find(*m).is_some_and(|a| a.is_pub)).min_by_key(|m| FORMATS.iter().position(|f| *f == m.name));
                 let hint = home.map_or(String::new(), |m| format!(": write `@{}.{name}`", m.name));
                 self.report(n.loc, format!("there is no annotation called `{name}` here{hint}"));
             }

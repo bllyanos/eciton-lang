@@ -1,0 +1,49 @@
+# Lists that are searched, changed and taken apart, and sets.
+
+import io
+import lists
+import maps
+import sets
+import strings
+
+struct Item do
+  name: String
+  price: Int
+end
+
+fn swap(list: List[Int], i: Int, j: Int) List[Int] do
+  a = list[i]
+  b = list[j]
+  list |> lists.put(i, b) |> lists.put(j, a)
+end
+
+fn turn(list: List[Int], i: Int) List[Int] do
+  if i >= lists.length(list) / 2 do list else turn(swap(list, i, lists.length(list) - 1 - i), i + 1) end
+end
+
+fn main() do
+  words = ["to", "be", "or", "not", "to", "be"]
+  io.print(lists.frequencies(words), lists.find_index(words, w -> w == "or"), lists.find_index(words, w -> w == "?"))
+  changed = words |> lists.put(5, "go")
+  io.print(changed, words, lists.put([1, 2, 3] |> lists.drop(1), 0, 9))
+  io.print(lists.insert([1, 3], 1, 2), lists.insert([1], 9, 2), lists.insert([1], -9, 0), lists.remove([1, 2, 3], 0), lists.remove([1], 5), lists.remove([1], -1))
+  io.print(lists.repeat("a", 3), lists.repeat(1, 0), lists.window([1, 2, 3], 2), lists.window([1], 2), lists.scan([1, 2, 3], 10, (sum, n) -> sum + n))
+  io.print(lists.take_while([1, 2, 9, 1], n -> n < 5), lists.drop_while([1, 2, 9, 1], n -> n < 5), lists.take_while([1], n -> n < 5), lists.drop_while([1], n -> n < 5))
+  io.print(lists.unzip([(1, "a"), (2, "b")]), lists.unique_by(words, strings.length), lists.index_by(words, strings.length))
+
+  sorted = [1, 3, 3, 3, 7]
+  io.print([0, 1, 3, 4, 7, 9] |> lists.map(n -> lists.binary_search(sorted, n)), lists.insert_sorted(sorted, 5), lists.insert_sorted([], 5))
+  items = [Item(name: "jam", price: 3), Item(name: "tea", price: 5)]
+  io.print(lists.binary_search_by(items, 5, i -> i.price), lists.binary_search_by(items, "milk", i -> i.name))
+
+  # In place, or this takes minutes.
+  long = turn(1..200_000, 0)
+  io.print(lists.first(long), lists.last(long), lists.length(long))
+
+  a = sets.from(["read", "write", "read"])
+  b = sets.from(["write", "admin"])
+  io.print(sets.to_list(a), sets.length(a), sets.contains(a, "write"), sets.is_empty(sets.remove(sets.from([1]), 1)))
+  io.print(sets.union(a, b) |> sets.to_list, sets.intersection(a, b) |> sets.to_list, sets.difference(a, b) |> sets.to_list)
+  io.print(sets.is_subset(sets.from(["read"]), a), sets.is_subset(b, a), sets.from([1, 2]) == sets.from([2, 1]), sets.filter(sets.from(1..5), n -> n > 3) |> sets.to_list)
+  io.print(maps.merge({"a": 1, "b": 2}, {"b": 3, "c": 4}, (x, y) -> x * 10 + y))
+end

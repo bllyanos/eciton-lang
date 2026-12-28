@@ -94,6 +94,16 @@ pub fn find(all: &[u8], part: &[u8]) -> Option<usize> {
     None
 }
 
+/// The last place, and the end for no bytes at all.
+pub fn find_last(all: &[u8], part: &[u8]) -> Option<usize> {
+    let Some(first) = part.first() else { return Some(all.len()) };
+    let mut end = (all.len() + 1).checked_sub(part.len())?;
+    loop {
+        end = all[..end].iter().rposition(|b| b == first)?;
+        if all[end..].starts_with(part) { return Some(end) }
+    }
+}
+
 /// As it is written in a program.
 pub fn show(data: &[u8], out: &mut String) {
     use std::fmt::Write;

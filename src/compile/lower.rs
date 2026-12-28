@@ -641,7 +641,7 @@ impl Lowerer {
             }
             "reflection_name" => return text(self, t.to_string()),
             "reflection_docs" => return text(self, def.map_or(String::new(), |d| d.module.comment(d.notes_begin))),
-            "reflection_shapes" => {
+            "reflection_variants" => {
                 let def = def.filter(|d| !d.is_new());
                 let item = e.ty.now().args[0];
                 let fields_type = item.def().unwrap().shapes.all()[0].fields[3].ty;
@@ -885,7 +885,7 @@ impl Lowerer {
                 Op::Call(self.instance(*f, types.clone()), args)
             }
             Kind::CallValue(f, args) => Op::CallValue(self.part(f), self.all(args)),
-            Kind::Builtin("reflection_name" | "reflection_field" | "reflection_docs" | "reflection_fields" | "reflection_shapes", args) => return self.about_type(e, args[0].ty, line),
+            Kind::Builtin("reflection_name" | "reflection_field" | "reflection_docs" | "reflection_fields" | "reflection_variants", args) => return self.about_type(e, args[0].ty, line),
             // Only the type of the example matters.
             Kind::Builtin("openapi_schema", args) => {
                 let t = self.filled(args[0].ty);

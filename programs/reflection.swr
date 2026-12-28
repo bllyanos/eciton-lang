@@ -41,8 +41,8 @@ fn main() do
     io.print(field)
     io.print(reflection.note(field, Column), reflection.note(field, json.Name), reflection.note(field, Hidden))
   end
-  for shape in reflection.shapes(Form) do
-    io.print(shape.name, shape.docs, lists.map(shape.fields, f -> "#{f.name}: #{f.kind}"))
+  for variant in reflection.variants(Form) do
+    io.print(variant.name, variant.docs, lists.map(variant.fields, f -> "#{f.name}: #{f.kind}"))
   end
   io.print(count(User))
   io.print(reflection.build(User, {"name": Text("ada"), "age": Whole(3)}))

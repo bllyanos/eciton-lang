@@ -17,6 +17,8 @@ the sources. `swarm build <program> <file>` gives it another name.
 - All arguments are for the program. `SWARM_THREADS=2` limits its threads.
 - Templates, migrations and other files that the program embeds with [`assets`](command-line.md#embedded-files)
   are in it too. What it reads with `files`, like settings, is not.
+- If you distribute it, add `THIRD-PARTY-LICENSES.txt` from the repository of swarm. The runtime in it contains other open source libraries,
+  whose licenses ask for that.
 
 ### Cross-compiling
 

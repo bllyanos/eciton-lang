@@ -41,7 +41,7 @@ Circular imports are not allowed: two modules cannot import each other. If you f
 ### Organizing modules
 
 There is no rule for how large a file should be. A good question is: *what would change together?* The seats of a hall and the rules for holding them belong together. How a seat looks in the browser does not. In
-[the guessing game](guessing-game.md#a-test-that-does-not-have-to-guess), the rules were one file, and talking was another.
+[the deploy pipeline](deploy-pipeline.md#testing-the-pipeline), the transitions were one file, and talking was another.
 
 ## Constants
 

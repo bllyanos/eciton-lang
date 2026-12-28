@@ -56,5 +56,5 @@ The language can be followed by a file name and a caption in quotes. The block t
 the numbers continue through all pages of a chapter:
 
 ~~~text
-```amerta src/main.amt "Asks for a guess"
+```amerta src/main.amt "Says hello"
 ~~~

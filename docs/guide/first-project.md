@@ -91,5 +91,5 @@ You are already off to a great start! In this chapter you
 - read your first compiler errors,
 - made a project with `amerta new`, and ran its test with `amerta test`.
 
-This is a good time to write something larger. In the next chapter we make [a game](guessing-game.md). If you would rather know the
-parts first, go on with [chapter 3](common.md), and come back to the game later.
+This is a good time to write something larger. In the next chapter we build [a deploy pipeline](deploy-pipeline.md). If you would rather know the
+parts first, go on with [chapter 3](common.md), and come back to the pipeline later.

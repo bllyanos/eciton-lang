@@ -11,8 +11,9 @@ PAGES = assets.folder("pages")
 pub fn site(request: Request) Response do
   response = http.asset(request, PAGES, request.path)
   # Browsers and proxies ask every time whether a file is still the same, so nobody sees a new page with an old style.
+  # And they leave it as it is: otherwise Cloudflare hides the email addresses in the examples.
   response with (headers: response.headers + [
-    ("cache-control", "no-cache"),
+    ("cache-control", "no-cache, no-transform"),
     ("x-content-type-options", "nosniff"),
     ("referrer-policy", "strict-origin-when-cross-origin"),
   ])

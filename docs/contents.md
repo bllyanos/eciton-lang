@@ -1,12 +1,44 @@
 # swarm
 
-## Learn
+## Book
 
-### First of all
+- [Introduction](guide/index.md)
 
-- [Learn by building](learn/index.md)
+### [Getting started](guide/start.md)
 
-### The ticket shop
+- [Hello, world!](guide/hello.md)
+- [Hello, project!](guide/first-project.md)
+
+### [A guessing game](guide/guessing-game.md)
+
+### [Common ideas](guide/common.md)
+
+- [Names and values](guide/values.md)
+- [What types are](guide/types.md)
+- [Lists, maps and tuples](guide/collections.md)
+- [Functions](guide/functions.md)
+- [Control flow](guide/control-flow.md)
+
+### [Data of your own](guide/data-types.md)
+
+- [One of several shapes](guide/variants.md)
+- [Types with open parts](guide/generics.md)
+
+### [What can fail](guide/errors.md)
+
+### [Servers and messages](guide/servers.md)
+
+- [A server and time](guide/server-time.md)
+- [Replies that come later](guide/later-replies.md)
+- [Names for servers](guide/registries.md)
+
+### [When something crashes](guide/supervision.md)
+
+### [Tasks, tables and topics](guide/tasks.md)
+
+### [Protocols and traits](guide/protocols-and-traits.md)
+
+### [Project: a ticket shop](learn/index.md)
 
 - [Two people, one seat](learn/one-seat.md)
 - [Ten minutes to pay](learn/ten-minutes.md)
@@ -15,50 +47,35 @@
 - [Opening the doors](learn/opening.md)
 - [Everybody watches](learn/watching.md)
 
-### Thinking in actors
+### [Projects that grow](guide/projects.md)
+
+- [Packages](guide/packages.md)
+- [While you work](guide/tools.md)
+
+### [Files and the command line](guide/command-line.md)
+
+### [JSON, YAML and rules](guide/data.md)
+
+- [Databases and jobs](guide/storage.md)
+
+### [Web servers](guide/web.md)
+
+- [Web applications](guide/web-apps.md)
+- [Mail](guide/mail.md)
+- [Other servers and TCP](guide/network.md)
+
+### [Thinking in actors](learn/thinking.md)
 
 - [Do you need a server?](learn/need-a-server.md)
 - [Designing a chat](learn/designing-a-chat.md)
 - [A dashboard that never waits](learn/dashboard.md)
 
-## Guide
+### [Running it for real](guide/production.md)
 
-### First steps
-
-- [Introduction](guide/index.md)
-- [Getting started](guide/start.md)
-- [Values](guide/values.md)
-- [Functions](guide/functions.md)
-- [Data types](guide/data-types.md)
-- [Errors](guide/errors.md)
-
-### Actors
-
-- [Servers and messages](guide/servers.md)
-- [When something crashes](guide/supervision.md)
-- [Tasks, tables and topics](guide/tasks.md)
-- [Protocols and traits](guide/protocols-and-traits.md)
-
-### Programs
-
-- [Projects and tests](guide/projects.md)
-- [Files and the command line](guide/command-line.md)
-- [JSON, YAML and rules](guide/data.md)
-- [Databases and jobs](guide/storage.md)
-- [Calling C](guide/c.md)
-
-### The web
-
-- [Web servers](guide/web.md)
-- [Web applications](guide/web-apps.md)
-- [Mail](guide/mail.md)
-- [Other servers and TCP](guide/network.md)
-
-### In production
-
-- [Running it for real](guide/production.md)
 - [Several machines](guide/cluster.md)
 - [When something goes wrong](guide/trouble.md)
+
+### [Calling C](guide/c.md)
 
 ## Reference
 

@@ -1,0 +1,13 @@
+import assert
+import guessing.game
+
+test "says how a guess compares" do
+  assert.equal(game.judge("10", 50), game.TooSmall)
+  assert.equal(game.judge("90", 50), game.TooBig)
+  assert.equal(game.judge("50", 50), game.Right)
+end
+
+test "takes spaces, but no words" do
+  assert.equal(game.judge(" 50 ", 50), game.Right)
+  assert.equal(game.judge("fifty", 50), game.NoNumber)
+end

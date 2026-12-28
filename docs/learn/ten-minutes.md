@@ -8,7 +8,7 @@ Blue Room makes a rule: a seat is held for ten minutes, and then it is free agai
 So far a seat was taken or not. Now there are three cases, and each knows something else. That is what a type with
 [variants](../guide/data-types.md) is for:
 
-```swarm
+```swarm "Three kinds of seat"
 type Seat =
   | Free
   | Held(by: String)
@@ -51,7 +51,7 @@ end
 A server can send itself a message later: `cast ... on self after`. So the hall sets an alarm for every seat that it holds.
 Ten minutes are a long time for an example, so here they are 50 milliseconds:
 
-```swarm
+```swarm "An alarm for every seat"
 #| type Seat =
 #|   | Free
 #|   | Held(by: String)
@@ -104,7 +104,7 @@ Then the Blue Room gets a letter from Bob. He had held A1 for *two* minutes when
 What happened? Ada had held A1 before. After eight minutes she changed her mind and gave it back, and Bob got it at once. But
 nobody told her alarm. Two minutes later it rang, and the hall did what it always does. We only need one more message to see it:
 
-```swarm
+```swarm "The wrong alarm"
 #| type Seat =
 #|   | Free
 #|   | Held(by: String)
@@ -142,7 +142,7 @@ io.print(call Look("A1") on hall)             # => Free
 #| end
 ```
 
-This is the mistake of the first chapter in other clothes. The alarm carries a decision, "this seat should be free", from a
+This is the mistake of the first part in other clothes. The alarm carries a decision, "this seat should be free", from a
 time when it was right.
 
 ## Which hold do you mean?
@@ -150,7 +150,7 @@ time when it was right.
 The alarm says which *seat* it is about, but it is really about one *hold*. So each hold gets a number, and an alarm for an
 old one finds nothing to do:
 
-```swarm
+```swarm "An alarm that knows its hold"
 type Seat =
   | Free
   | Held(by: String, number: Int)

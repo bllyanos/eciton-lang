@@ -7,7 +7,8 @@ to do about it stands under **Changed**.
 
 ### New
 
-- **[Learn by building](docs/learn/index.md)**, a new part of the documentation: a ticket shop in six chapters that goes wrong first, and three pages about which actors a program should have. The guide has more worked examples.
+- **[The book](docs/contents.md)**: the guide is now one book in 17 chapters, from the first line to several machines. It has two projects, a guessing game and a ticket shop, and three pages about which actors a program should have.
+- `swarm docs` has a new shape: parts with menus at the top, chapters with numbers at the left, what is on the page at the right, listings with the name of a file and a number, and going to another page keeps the menu where it is. On a phone the bar is at the bottom, and the menu comes up from there. Modules begin with a summary, and every name leads to its code. `### [Title](page.md)` in `docs/contents.md` makes a chapter, and [Comments and documentation](docs/reference/comments.md) says how the rest is written.
 - **Topics**: `topics.watch(ORDERS, order -> page |> cast Changed(order))` listens, and `topics.publish(ORDERS, order)` tells everybody who does. `ORDERS: Topic[Order]` has one type, whoever ends is forgotten, and a slow listener holds back nobody. `topics.across_nodes` reaches the listeners of all nodes of a cluster. The [guide](docs/guide/tasks.md) has more.
 - Metrics about topics: `swarm.topics.listeners`, `.published` and `.lost`.
 - `http.limit_connections(all, from_one)` and `tcp.limit_connections` say how many connections may be open: at all, and from one address. Without them there are limits too, by files and memory. Whoever comes when it is full hears 503. `swarm.connections.refused` counts them, and the log says so once a minute.
@@ -24,6 +25,7 @@ to do about it stands under **Changed**.
 ### Fixed
 
 - A body in very many tiny chunks costs little: those that are there together go on as one piece of up to 64 KB. Before, each was a message of its own, and 12 MB of them could keep a core busy for 15 seconds.
+- In the pages of `swarm docs`, a link to a part of a page went too far down, as the space for the bar was counted twice.
 - The pages of `swarm docs` on a phone: the menu covers the page and shows where one is, what is found stays on the screen, texts are smaller, and an iPhone does not zoom in at the search. Browsers no longer show a new page with an old style.
 - A request with chunks was refused if the line with a size had exactly 1,024 bytes and arrived without its last one.
 - **Memory that stayed behind** when a connection ended in the middle of something: two pieces of every `http.stream` that the other side broke off, 32 bytes of each WebSocket that said goodbye, and about 100 of each connection to an HTTPS port that does not speak TLS. Also a message whose sender was stopped while it waited for room. And an actor that lives long and opens many connections with `http.connect` kept a note about each of those that were over.

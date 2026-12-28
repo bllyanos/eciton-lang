@@ -1,9 +1,8 @@
-# Values
+# Names and values
 
-## Names
+## Names do not change
 
-A name gets its value with `=`, and keeps it. A name can be used again for another value: the old
-value does not change, and is only out of reach.
+A name gets its value with `=`. From then on it stands for that value, and nothing can change that:
 
 ```swarm
 price = 4
@@ -11,7 +10,44 @@ price = price * 2
 io.print(price)      # => 8
 ```
 
-The type is found out. It can be written too, where that helps: `price: Int = 4`.
+Wait, did we not just change `price`? It looks like it, but no. The second line makes a *new* name that happens to be called the same. The
+old value is still a 4, we just cannot reach it by that name any more. The difference sounds like splitting hairs. You see it as soon as
+a function has kept the old one:
+
+```swarm
+price = 4
+show = () -> "it costs #{price}"
+price = 100
+io.print(show())     # => it costs 4
+io.print(price)      # => 100
+```
+
+In a language where names are boxes that can be filled again, `show` could say 100, and it would depend on what happened in between.
+Here you can read a function, and know that its values stay what they were when it got them.
+
+That is not a small thing. Many programs do several things at once, and most of the worst mistakes in them come from two parts that change
+the same value. In swarm there is no such value. So then, how does anything ever change? That is the business of
+[servers](servers.md), and it is worth a chapter of its own.
+
+## Everything has a type
+
+Every value has a type, and the compiler knows it before the program runs. Mostly it finds it out by itself. You can write it too, where
+that helps whoever reads it:
+
+```swarm
+price: Int = 4
+name = "Ada"             # a String, of course
+io.print(name, price)
+```
+
+Types do not turn into each other behind your back. Think of an age that was read from a form, and so is a text:
+
+```swarm
+age = "36"
+io.print(age + 1)      # error: cannot apply `+` to String and Int; convert with strings.from(...)
+```
+
+Should that be 37, or `"361"`? Different languages have different opinions. swarm asks you.
 
 ## Numbers
 
@@ -20,15 +56,27 @@ The type is found out. It can be written too, where that helps: `price: Int = 4`
 7 % 2                              # => 1
 7.0 / 2                            # => 3.5
 1_000_000                          # => 1000000
+```
+
+An `Int` is a whole number with 64 bits. Two of them divide into a whole number, and `%` is what is left. An `Int` next to a `Float`
+becomes a `Float`, as nothing can go wrong there.
+
+What if a number gets too large? In many languages it silently starts over at the other end, and a bank balance is suddenly negative. In
+swarm that is a crash. A program that stops is bad, but one that goes on with a wrong number is worse.
+
+And then there is the famous sum:
+
+```swarm
+0.1 + 0.2                          # => 0.30000000000000004
 Decimal("0.1") + Decimal("0.2")    # => 0.3
 ```
 
-- An `Int` has 64 bits. What does not fit is a crash, and never a wrong number.
-- Two whole numbers divide into a whole number. An `Int` next to a `Float` becomes one.
-- `Decimal` is exact, for money. `Float` is not.
-- `U8`, `I32` and the others have a fixed size, for files and networks.
+A `Float` is fast and nearly right, which is fine for measuring. For money there is `Decimal`, which is exact. Then there are `U8`, `I32`
+and others, for files and networks, where the size matters. The [reference](../reference/types.md) lists them all.
 
 ## Texts
+
+A text stands between double quotes, and `#{...}` puts any value into it:
 
 ```swarm
 name = "Zoë"
@@ -39,21 +87,21 @@ strings.split("a,b,c", ",")        # => ["a", "b", "c"]
 strings.split_once("a=b=c", "=")   # => Some(("a", "b=c"))
 strings.slice("teapot", 0, 3)      # => "tea"
 strings.find("teapot", "pot")      # => Some(3)
-strings.pad_start("7", 3, "0")     # => "007"
 strings.parse_float("2.5")         # => Some(2.5)
-strings.parse_decimal("0.10")      # => Some(0.10)
 ```
 
-Positions count characters from 0, and a character is a code point of Unicode. What people see as one can
-be several of them: 👍🏽 is a thumb and a color.
+A value has no methods, so it is `strings.upper(name)` and not `name.upper()`. Everything about texts is in the module `strings`. Two of
+these lines give an `Option`, because there may be no `=` in the text, or no `pot` in the teapot.
 
-A text over several lines stands between `"""`, and loses its indentation. In `'single quotes'`,
-`#{` means nothing.
+Positions count characters from 0, and a character is a code point of Unicode. What people see as one can be several of them: 👍🏽 is a thumb and a
+color.
 
-### Patterns
+A text over several lines stands between `"""`, and loses its indentation. In `'single quotes'`, `#{` means nothing.
 
-The module `regex` looks for patterns, also known as regular expressions. They stand in `r"..."`, where
-a backslash is only a backslash:
+### Patterns in texts
+
+To look for *something like a date*, there is the module `regex`. Its patterns, also known as regular expressions, stand in `r"..."`,
+where a backslash is only a backslash:
 
 ```swarm
 regex.matches("2026-12-24", r"\d+-\d+-\d+")                      # => true
@@ -61,96 +109,38 @@ regex.find_all("tea 3, jam 12", r"\d+") |> lists.map(m -> m.text)  # => ["3", "1
 regex.replace("2026-12-24", r"(\d+)-(\d+)-(\d+)", "$3.$2.$1")    # => "24.12.2026"
 ```
 
-`matches` wants all of the text, and `contains` any part of it. A pattern with a mistake does not
-compile. Any pattern takes time in proportion to the text, so it is safe on what strangers send.
+`matches` wants all of the text, and `contains` any part of it. A pattern with a mistake in it does not compile. And no pattern can hang on a
+clever text, so they are safe on what strangers send.
 
-## Lists
+## From one type to another
 
-```swarm
-numbers = [3, 1, 2]
-lists.sort(numbers)                # => [1, 2, 3]
-numbers + [4]                      # => [3, 1, 2, 4]
-[0 | numbers]                      # => [0, 3, 1, 2]
-numbers[0]                         # => 3
-lists.get(numbers, 9)              # => None
-```
-
-`numbers[9]` would be a crash, and `lists.get` asks first. Nothing changes a list: `lists.sort` gives
-a new one.
-
-What most programs do with lists is there already:
+As types never turn into each other behind your back, you do it yourself. There is no general *cast*. Each way has a function whose name says what happens:
 
 ```swarm
-words = ["tea", "jam", "milk", "tea"]
-lists.count(words, w -> w == "tea")          # => 2
-lists.unique(words)                          # => ["tea", "jam", "milk"]
-lists.max_by(words, strings.length)          # => Some("milk")
-lists.group_by(words, strings.length)        # => {3: ["tea", "jam", "tea"], 4: ["milk"]}
-lists.partition(words, w -> w == "tea")      # => (["tea", "tea"], ["jam", "milk"])
-lists.slice(words, 1, 3)                     # => ["jam", "milk"]
-lists.chunk(words, 3)                        # => [["tea", "jam", "milk"], ["tea"]]
-lists.zip(words, [1, 2])                     # => [("tea", 1), ("jam", 2)]
+math.to_float(3)                   # => 3.0
+math.to_int(2.7)                   # => 2
+math.round(2.7)                    # => 3
+strings.parse_int("36")            # => Some(36)
+strings.from(36)                   # => "36"
+U8(200)                            # => 200
+math.to_int(U8(200))               # => 200
 ```
 
-## Maps
+Look at the two ways from 2.7 to a whole number. One cuts off, the other rounds, and you have to say which one you mean. A text may not be a number at all, so
+`strings.parse_int` gives an `Option`. And `U8(300)` is a crash, as a `U8` only goes up to 255.
 
-```swarm
-stock = {"tea": 3, "jam": 0}
-stock["tea"]                       # => 3
-maps.get(stock, "milk")            # => None
-maps.put(stock, "milk", 1)         # => {"tea": 3, "jam": 0, "milk": 1}
-```
-
-Any value can be a key. A map keeps the order in which its keys were added.
-
-`maps.update` works out one entry from what it was, or puts a first value there. So this counts:
-
-```swarm
-words = ["tea", "jam", "tea"]
-words |> lists.reduce({}, (counts, word) -> maps.update(counts, word, 1, n -> n + 1))   # => {"tea": 2, "jam": 1}
-```
-
-`maps.entries` gives a list of pairs, for all that lists can do, and `maps.from` makes a map of one:
-
-```swarm
-#| stock = {"tea": 3, "jam": 0}
-maps.filter(stock, (_, count) -> count > 0)                      # => {"tea": 3}
-maps.map_values(stock, count -> count * 2)                       # => {"tea": 6, "jam": 0}
-maps.entries(stock) |> lists.sort_by((name, _) -> name)          # => [("jam", 0), ("tea", 3)]
-```
-
-## Tuples
-
-Some values that belong together, without a name for them:
-
-```swarm
-links = [("home", "/"), ("news", "/news")]
-for (title, url) in links do
-  io.print(title, "is at", url)
-end
-```
-
-```output
-home is at /
-news is at /news
-```
-
-Tuples have an order: the first parts that differ decide. So a list can be sorted by several things at
-once, here the most visits first, and by name where they are equal:
-
-```swarm
-#| struct Page do
-#|   name: String
-#|   count: Int
-#| end
-pages = [Page(name: "/shop", count: 3), Page(name: "/cart", count: 5), Page(name: "/login", count: 3)]
-sorted = pages |> lists.sort_by(page -> (-page.count, page.name))
-io.print(sorted |> lists.map(page -> page.name))      # => ["/cart", "/login", "/shop"]
-```
+The one thing that happens by itself is `1 + 0.5`, where nothing can get lost.
 
 ## One step after the other
 
-A value has no methods. `|>` hands it to the next function, as its first argument:
+Programs often do several things to one value. Written as calls, that reads from the inside to the outside:
+
+```swarm
+lists.join(lists.map(lists.sort(["b", "a"]), strings.upper), "-")      # => "A-B"
+```
+
+Which comes first? You have to look for it. `|>` turns it around. It hands the value on its left to the function on its right, as the
+first argument, so `x |> f(y)` is `f(x, y)`:
 
 ```swarm
 ["b", "a"]
@@ -159,13 +149,12 @@ A value has no methods. `|>` hands it to the next function, as its first argumen
   |> lists.join("-")               # => "A-B"
 ```
 
-`x |> f(y)` is `f(x, y)`. A dot only stands before a field, or after a module.
+*Take the list, sort it, make it loud, join it.* You will see this everywhere in swarm.
 
 ## Looking at values
 
-`io.print` is for people who use the program: it writes text without quotes. `io.inspect` writes a
-value as it is made in a program, and gives it back. So it can stand in the middle of a chain, and be
-taken out again without changing anything:
+When something is not what you expect, look at it. `io.print` is for people who use the program: it writes texts without quotes. `io.inspect`
+is for you. It writes a value as it stands in a program, and gives it back, so it can sit in the middle of a chain:
 
 ```swarm
 sorted = [3, 1, 2]
@@ -179,31 +168,6 @@ before: [3, 1, 2]
 sorted: [1, 2, 3]
 ```
 
-## An example: who drinks the most coffee?
+When you have found it, take the line out again. Nothing else changes.
 
-Somebody has kept a list in the kitchen. Each line is a name and a number of cups, and not everybody wrote neatly:
-
-```swarm
-LIST = "ada 3\nbob 1\n\neve two\nada 2\nbob 1"
-
-fn cups(line: String) Option[(String, Int)] do
-  match strings.split_once(line, " ")? do
-    (name, count) -> Some((name, strings.parse_int(count)?))
-  end
-end
-
-fn main() do
-  LIST
-    |> strings.split("\n")
-    |> lists.filter_map(cups)                       # leaves out what cannot be read
-    |> lists.group_by((name, _) -> name)
-    |> maps.map_values(all -> lists.sum(lists.map(all, (_, n) -> n)))
-    |> io.print                                    # => {"ada": 5, "bob": 2}
-end
-```
-
-Read it from top to bottom, and each step is one sentence: cut it into lines, read each, put those of one name together, and add
-them up. To see what is on the way, put a `|> io.inspect` between two steps.
-
-The empty line and the "two" of Eve are silently left out. Whether that is right is a question for the kitchen. [Errors](errors.md)
-shows how to say what was wrong instead.
+You have seen a few types by now. Before we go on, let us look at [what a type is](types.md).

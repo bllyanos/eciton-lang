@@ -1,75 +1,105 @@
 # Files and the command line
 
-## A new project
+Some of the most useful programs have no window and no web page. They take some words, read some files, and print something. You will build one of these in this chapter: a small program that keeps notes.
 
-```sh
-swarm new hello            # a program and its test
-swarm new --web shop       # an HTTP server with one route, and its tests
+On the way there you learn how to read and write files, how to take a program's words apart, and how to get by with time.
+
+## Words behind the program
+
+What somebody writes behind the name of your program comes as a list of texts, `system.args()`. And for lists there are patterns:
+
+```swarm
+#| fn add(text: String), do: io.print("added", text)
+fn main() do
+  match system.args() do
+    ["add", text] -> add(text)
+    _ -> do
+      io.print("usage: swarm run notes.swr add <text>")
+      system.exit(2)
+    end
+  end
+end
 ```
 
-Both make a folder with a `swarm.toml`, a `Dockerfile` as in [In Docker](production.md#in-docker), and what
-Git and Docker should leave out. The folder has to be new, so nothing gets written over.
+- What stands behind the file is for the program, so `--time` stands before it:
+  `swarm run --time notes.swr add milk`.
+- `system.env("PORT")` is an `Option`. `io.read_line()` gives the next line somebody types, and `None`
+  at the end.
+- `time.now()` is a moment: milliseconds since 1970. `time.date` makes a `Date` of it, in UTC or in a
+  [zone](#time-zones), and `time.moment` goes back. `time.ticks()` measures how long something takes.
+- `random.int(1, 6)`, `random.pick(list)` and the others cannot be guessed, so they are good for
+  tokens too.
 
-## While you work on it
+That is all you need for one or two words. When there are switches and numbers, let somebody else do the reading.
 
-```sh
-swarm run --watch          # what follows is for the program, as always
-swarm test --watch
+## Options
+
+`args` reads the command line into a struct. The type of a field says what fits, and its comment is
+the help:
+
+```swarm
+## Greets people.
+struct Options do
+  ## Who to greet.
+  @args.Positional
+  names: List[String]
+  ## How often.
+  @args.Short("t")
+  @validations.Max(Fixed(5))
+  times: Int = 1
+  loud: Bool
+end
+
+fn main() do
+  options: Result[Options, Stop] = args.parse(Options, ["ada", "grace", "-t", "2", "--loud"])
+  io.print(options)
+end
 ```
 
-This starts the program again when one of its files changes, and says so:
-
-```
-watch: src/users.swr has changed, so the program starts again
+```output
+Ok(Options { names: ["ada", "grace"], times: 2, loud: true })
 ```
 
-- **What counts is what the program is made of**: the modules it imports, also those of
-  [packages in folders](projects.md#from-a-folder), `swarm.toml` and `swarm.lock`, and everything in
-  [`assets`](#files-inside-of-the-program). What it only reads or writes with `files` does not. With `test`, new
-  files in `tests/` count too.
-- **The old one ends as with [SIGTERM](production.md#when-it-has-to-end)**, so servers hear `on Shutdown`. The new one
-  is ready by then, and starts once the old one is gone, so its ports are free. What only was in memory
-  is lost.
-- **With mistakes nothing ends.** They are shown, and the old program goes on until they are gone.
-- Several changes within a moment count once. Ctrl-C ends all of it.
+- A program takes `args.read(Options) |> args.or_exit`, which prints the help or what is wrong and
+  ends, with 0 for help and 2 for a mistake. `args.parse` reads any list of words, for tests.
+- Between options there can be rules too, with an [`impl Rules`](data.md#rules-of-your-own).
+- A field needs a value, unless it has a default or is an `Option`, a `List` or a `Bool`. A `Bool` is
+  a switch, and `--no-loud` turns it off.
 
-## Trying things out
+## Several commands
 
-`swarm repl` runs what you type, line by line, and shows each value with its type:
+`clib` is for programs like `git add` and `git log`. Each command has a struct for its options:
 
+```swarm notes.swr "A program that keeps notes"
+## Adds a note.
+struct Add do
+  @args.Positional
+  text: String
+end
+
+fn add(options: Add) Result[Void, String], do: files.append("notes.txt", options.text + "\n")
+
+fn list() Result[Void, String] do
+  files.lines("notes.txt")? |> lists.for_each(io.print)
+  Ok()
+end
+
+fn main() do
+  clib.run("notes", "Keeps notes in a file.", [
+    clib.command("add", Add, add),
+    clib.simple("list", "Shows all notes.", list),
+  ])
+end
 ```
-$ swarm repl
-1> prices = [3, 5]
-prices: List[Int] = [3, 5]
-2> prices |> lists.map(price -> price * 2)
-[6, 10] : List[Int]
-3> fn total(list: List[Int]) Int do
- |   lists.sum(list)
- | end
-6> total(prices)
-8 : Int
-7> 1 / 0
-crashed: division by zero
-  at repl:7
-```
 
-- **Everything can be declared**: functions, types, traits, servers and registries. The modules of swarm are there
-  without an import. In a project, or with `swarm repl <folder>`, `import shop.users` brings in a file of it.
-- **Every line runs once.** A name keeps its value, and another line with the same name puts a new one in its
-  place. Functions go on with what they were written with: if `total` is written again, a function that calls
-  the old one has to be written again too.
-- Functions that call each other have to come in one go. That is so for versions of a function too: they
-  end with an empty line.
-- **Mistakes and crashes only end the line.** Ctrl-C does so too, and Ctrl-D ends everything. Actors that you
-  spawned go on, also while you type.
-- The arrows bring back earlier lines and move in the line. Ctrl-A and Ctrl-E go to its ends.
-- What comes from a file is read as well: `swarm repl < lines.txt`. `io.read_line()` then takes the next line.
+`notes --help` shows the commands, and `notes add --help` what one of them takes. The program ends
+with 0, with 1 after an `Err`, and with 2 if the words make no sense.
 
-Every value that has a name or was shown stays in the memory until the end, so this is no place for a service. A
-file that was imported is not read again when it changes, a function of C cannot be stopped with Ctrl-C, and
-values are only shown up to 2,000 characters.
+This is a whole program, and it is really useful. Try to add a `clear`, that asks first.
 
 ## Files
+
+A file may not be there, so everything about files is a [`Result`](errors.md):
 
 ```swarm
 fn main() do
@@ -129,30 +159,6 @@ end
 
 [`http.asset`](web.md#files-for-a-browser) sends them to a browser.
 
-## Around a program
-
-```swarm
-#| fn add(text: String), do: io.print("added", text)
-fn main() do
-  match system.args() do
-    ["add", text] -> add(text)
-    _ -> do
-      io.print("usage: swarm run notes.swr add <text>")
-      system.exit(2)
-    end
-  end
-end
-```
-
-- What stands behind the file is for the program, so `--time` stands before it:
-  `swarm run --time notes.swr add milk`.
-- `system.env("PORT")` is an `Option`. `io.read_line()` gives the next line somebody types, and `None`
-  at the end.
-- `time.now()` is a moment: milliseconds since 1970. `time.date` makes a `Date` of it, in UTC or in a
-  [zone](#time-zones), and `time.moment` goes back. `time.ticks()` measures how long something takes.
-- `random.int(1, 6)`, `random.pick(list)` and the others cannot be guessed, so they are good for
-  tokens too.
-
 ## Time zones
 
 A moment is the same everywhere, so programs keep and send moments. A zone is only needed to show one,
@@ -168,65 +174,13 @@ time.date(moment, jakarta).day        # => 25
 `time.local_zone()` is the one of this computer. The zones come from the system. In a small container,
 install its package `tzdata`.
 
-## Options
+## Summary
 
-`args` reads the command line into a struct. The type of a field says what fits, and its comment is
-the help:
+- `system.args()` is a list, and patterns take it apart. `args` reads options into a struct, and `clib` is for several commands.
+- Everything about files is a `Result`. `files.read` and `files.write` are for whole files, and `files.open` for going through them step by step.
+- `assets` takes files into the program when it is compiled.
+- Keep moments, and use zones only to show them.
 
-```swarm
-## Greets people.
-struct Options do
-  ## Who to greet.
-  @args.Positional
-  names: List[String]
-  ## How often.
-  @args.Short("t")
-  @validations.Max(Fixed(5))
-  times: Int = 1
-  loud: Bool
-end
+The example [log_report](../examples/log_report.md) is a larger program of this kind. It reads several logs at once, each in a task of its own.
 
-fn main() do
-  options: Result[Options, Stop] = args.parse(Options, ["ada", "grace", "-t", "2", "--loud"])
-  io.print(options)
-end
-```
-
-```output
-Ok(Options { names: ["ada", "grace"], times: 2, loud: true })
-```
-
-- A program takes `args.read(Options) |> args.or_exit`, which prints the help or what is wrong and
-  ends, with 0 for help and 2 for a mistake. `args.parse` reads any list of words, for tests.
-- Between options there can be rules too, with an [`impl Rules`](data.md#rules-of-your-own).
-- A field needs a value, unless it has a default or is an `Option`, a `List` or a `Bool`. A `Bool` is
-  a switch, and `--no-loud` turns it off.
-
-## Several commands
-
-`clib` is for programs like `git add` and `git log`. Each command has a struct for its options:
-
-```swarm
-## Adds a note.
-struct Add do
-  @args.Positional
-  text: String
-end
-
-fn add(options: Add) Result[Void, String], do: files.append("notes.txt", options.text + "\n")
-
-fn list() Result[Void, String] do
-  files.lines("notes.txt")? |> lists.for_each(io.print)
-  Ok()
-end
-
-fn main() do
-  clib.run("notes", "Keeps notes in a file.", [
-    clib.command("add", Add, add),
-    clib.simple("list", "Shows all notes.", list),
-  ])
-end
-```
-
-`notes --help` shows the commands, and `notes add --help` what one of them takes. The program ends
-with 0, with 1 after an `Err`, and with 2 if the words make no sense.
+Next, we look at what comes from outside as [JSON](data.md), and how to be sure that it is what you expect.

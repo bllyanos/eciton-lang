@@ -1,5 +1,7 @@
 # Mail
 
+Somebody has forgotten a password, or bought a ticket. Then a program has to write a mail.
+
 The module `mail` hands mails to a mail server, which brings them to everybody. Every provider of mail has one,
 and says which address, user and password it takes:
 

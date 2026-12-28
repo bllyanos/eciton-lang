@@ -31,6 +31,8 @@ def main():
     p.add_argument('--quick', action='store_true')
     p.add_argument('--stress', type=int, default=60, metavar='seconds')
     a = p.parse_args()
+    # A shell that starts this with `&` lets it ignore Ctrl-C, and so would every program that a test wants to stop like that.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     folder = copy_of(a.commit) if a.commit else HOME
     start, wrong = time.time(), []
 

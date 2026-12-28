@@ -1,80 +1,55 @@
 # Getting started
 
-## Install it
+Every journey starts somewhere. In this chapter we
 
-swarm is one program. It is built from its sources with Rust, and has to be found on the `PATH`:
+- install swarm,
+- write a program that prints `Hello, world!`,
+- and let `swarm new` make a project, with a test in it.
 
-```sh
-cargo build --release
-ln -s "$PWD/target/release/swarm" ~/.local/bin/swarm
-```
+## Installation
 
-## A first program
+swarm is one program. The compiler, the formatter, the tests, the library and this book are all inside of it, so there is nothing
+else to install afterwards.
 
-Save this as `hello.swr`:
-
-```swarm
-import io
-
-fn main() do
-  name = "Ada"
-  io.print("Hello, #{name}!")      # => Hello, Ada!
-end
-```
+For now it is built from its sources. That needs [Rust](https://rustup.rs) and a few minutes. In the folder of swarm:
 
 ```sh
-swarm run hello.swr
+$ cargo build --release
+$ ln -s "$PWD/target/release/swarm" ~/.local/bin/swarm
 ```
 
-A program starts in `main`. `io` is a module of the library, and has to be imported like any other.
-`#{name}` puts a value into a text.
+The second line puts it where your shell looks for programs. To see whether that worked, ask for its version:
 
-## The commands
+```sh
+$ swarm version
+swarm 0.4.0
+```
 
-| Command | What it does |
-| --- | --- |
-| `swarm new hello` | makes a [small project](command-line.md#a-new-project) that runs. `--web` makes a web server |
-| `swarm run hello.swr` | runs a file, or the project in a folder. What follows is for the program |
-| `swarm check` | only looks for mistakes |
-| `swarm repl` | runs [what you type](command-line.md#trying-things-out), line by line |
-| `swarm test` | runs the tests of a project |
-| `swarm format` | writes files in the one style of swarm |
-| `swarm build` | makes [one file](production.md#a-program-as-one-file) of a program, which runs without swarm |
-| `swarm docs --serve` | shows these pages, and those of your project, at `http://localhost:4400` |
-| `swarm lsp` | answers an editor |
+If you see a number, everything is ready. If your shell does not know `swarm`, then `~/.local/bin` is not on your `PATH`.
 
-`swarm run --watch` starts a program again [when its files change](command-line.md#while-you-work-on-it), and
-`swarm run --time hello.swr` also says how long it took, and how much memory it needed. With
-`--profile` it says [which functions the time went to](production.md#where-the-time-goes).
+> In this book, lines that you type in a terminal start with a `$`. You do not type the `$` itself. Lines without one are what the
+> program answers.
 
 ## Your editor
 
-`swarm lsp` works with every editor that knows the Language Server Protocol. It shows mistakes while
-you type, types and comments on hover, completes names, adds missing imports, formats, finds every use
-of a name, and renames it in the whole project. `editors/README.md` says how to set up Neovim and
-VS Code.
+You can write swarm in anything that writes text. It is nicer in an editor that knows it, though. `swarm lsp` works with every editor
+that speaks the Language Server Protocol: it shows mistakes while you type, types when you point at a name, completes, adds missing
+imports, and gives a name another one in the whole project. `editors/README.md` says how to set up Neovim and VS Code.
 
-## Mistakes
+## All commands
 
-The compiler says what is wrong, and often what to write instead:
+You will meet most of these on the way, one at a time:
 
-```swarm
-fn main() do
-  total = 3
-  io.print(totl)      # error: `totl` is not defined
-end
-```
+| Command | What it does |
+| --- | --- |
+| `swarm new hello` | makes a [small project](first-project.md) that runs. `--web` makes a web server |
+| `swarm run hello.swr` | runs a file, or the project in a folder. What follows is for the program |
+| `swarm check` | only looks for mistakes |
+| `swarm repl` | runs [what you type](tools.md#trying-things-out), line by line |
+| `swarm test` | runs the [tests](projects.md#tests) of a project |
+| `swarm format` | writes files in the one style of swarm |
+| `swarm build` | makes [one file](production.md#a-program-as-one-file) of a program, which runs without swarm |
+| `swarm docs --serve` | shows this book, and the pages of your project, at `http://localhost:4400` |
+| `swarm top` | looks into a [program that runs](production.md#looking-into-it) |
 
-A name that is never used does not compile either. If that is meant, the line ends with a comment,
-which can have a reason behind it:
-
-```swarm
-prices = [3, 4]
-total = lists.sum(prices) # --ignore: shown in the next version
-```
-
-## And now?
-
-- **You like to see things grow:** [Two people, one seat](../learn/one-seat.md) sells the same ticket twice, and then never again. It
-  is the first of six chapters about one program.
-- **You like to know the parts first:** go on with [Values](values.md).
+Now that swarm is there, let us write something with it.

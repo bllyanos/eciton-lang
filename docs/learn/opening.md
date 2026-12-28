@@ -16,7 +16,7 @@ Before any code, on paper. Three things are enough:
 Every line will be one line of code. In swarm a route is a function, and each path is a
 [pattern](../guide/web.md) for its parameters:
 
-```swarm
+```swarm "Three routes, as on paper"
 #| fn main(), do: io.print(route(http.Request(method: "GET", path: ["seats"], query: {}, headers: {}, peer: "")).status)
 fn route(request: Request) Response
 fn route(Request(method: "GET", path: ["seats"], ..)), do: http.text("the map")
@@ -33,10 +33,10 @@ The first line that fits is taken. `seat` stands in the pattern, so what was in 
 
 ## The whole shop
 
-Here is all of it, with the hall of the last chapters. It is the longest piece of code in these pages, and there is nothing in
+Here is all of it, with the hall of the last parts. It is the longest piece of code in these pages, and there is nothing in
 it that you have not seen:
 
-```swarm
+```swarm "The whole shop"
 registry halls: Hall
 
 HOLD = 600_000
@@ -154,7 +154,7 @@ $ curl localhost:8080/seats
 {"A1":"held","A2":"free","B1":"free","B2":"free"}
 ```
 
-> The database of the last chapter is left out here, to keep it on one page: the `insert` goes into `Pay`, right before its
+> The database of the last part is left out here, to keep it on one page: the `insert` goes into `Pay`, right before its
 > `reply`.
 
 ## Who does what
@@ -188,7 +188,7 @@ test "the map is for everybody, and other pages are not there" do
 end
 ```
 
-And the most important test of this shop is the first chapter, once more. Fifty people, one seat:
+And the most important test of this shop is the first part, once more. Fifty people, one seat:
 
 ```swarm
 #| server Hall do
@@ -215,7 +215,7 @@ end
 
 ## Try it yourself
 
-To keep the code short, the receipts here still have the numbers 1, 2 and 3. [The last chapter](the-crash.md#the-numbers-of-the-holds)
+To keep the code short, the receipts here still have the numbers 1, 2 and 3. [The last part](the-crash.md#the-numbers-of-the-holds)
 said why that is a hole. Put `crypto.token()` in their place. What else gets simpler, now that nobody has to count?
 
 On Friday at ten it works. At one minute past ten the first angry mail arrives. [Everybody watches](watching.md)

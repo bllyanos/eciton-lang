@@ -1,9 +1,14 @@
 # Tasks, tables and topics
 
-Not everything is a server. Three smaller tools are for three questions: how do I do several things at once? How can very many read the
-same? And how do I tell something to whoever wants to know?
+Not everything is a server. Sometimes you only want an answer, or a place to look something up, or somebody to tell. In this chapter there are three smaller tools for three questions:
+
+- How do I do several things at once? With a **task**.
+- How can very many actors read the same thing? In a **table**.
+- How do I tell something to whoever wants to know? Over a **topic**.
 
 ## Tasks
+
+Your program has to ask three other servers for a price, and each takes a second. One after the other, that is three seconds. But most of that time is waiting, and one can wait for three things at once.
 
 A task runs a function in an actor of its own, and gives back what comes out:
 
@@ -20,12 +25,14 @@ fn main() do
 end
 ```
 
+`tasks.async` starts it and goes on. You get something like a ticket for the answer, and `tasks.await` hands in the ticket.
+
 - `tasks.await` gives a `Result`. A task that crashed, or takes more than 5 seconds, is an `Err` that
   says why. A second argument is another limit.
 - Only the actor that started a task can wait for it, and once. If that actor ends, its tasks end too.
 - `spawn work()` is for what nobody waits for.
 
-`tasks.map` does something for every item of a list, all at once, and keeps the order:
+The three prices are a list, and for lists there is a shorter way. `tasks.map` is like `lists.map`, only that it does everything at once. The answers still come in the order of the list:
 
 ```swarm
 fn slow_double(n: Int) Int do
@@ -40,8 +47,10 @@ end
 
 ## Tables
 
-A server answers one question after the other. That is right for most things. What very many actors
-look up all the time can stand in a table instead:
+Now think of a list of exchange rates. It changes once an hour, and every request looks something up in it. If a server had it, all of them would queue, only to *read* something that is not even changing. That is
+the wrong place to wait.
+
+A table can be read by everybody at once, and still only one actor writes to it:
 
 ```swarm
 server Rates(table: Table[String, Float]) do
@@ -79,8 +88,10 @@ Everybody at the same key is slower: 18 to 26 million, however many cores there 
 
 ## Topics
 
-One actor has news, and it does not know who wants them: a page that shows an order, a cache that holds an
-old one, a dashboard. They all listen to a topic:
+The last one is about news. An order was paid. A page wants to show that, a cache has to forget the old one, and a dashboard counts it. Should the order know all of them? Then it would have to be changed whenever
+somebody new is interested.
+
+With a topic, it tells the topic, and that is all it knows. Whoever wants to hear about it listens:
 
 ```swarm
 struct Order do
@@ -129,3 +140,12 @@ other way around, what happens in between is missed.
 
 One listener takes about 1.3 million small values each second, and 200 values reach 10,000 listeners in less
 than half a second, on a Ryzen 5 5600G.
+
+## Summary
+
+- `tasks.map` does the same thing for many, all at once. `tasks.async` and `tasks.await` are for one thing on the side.
+- A table is for what everybody reads and one actor writes.
+- A topic is for news, when whoever tells them should not know who listens.
+- For everything that has an owner, a server is still the right thing.
+
+You have all the parts for programs that do many things at once. One more idea is missing before we build something large: how to say that different things [have something in common](protocols-and-traits.md).

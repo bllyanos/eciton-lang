@@ -27,11 +27,15 @@ def conn():
     s=socket.create_connection(('127.0.0.1',port),timeout=60)
     if TLS: c=ssl._create_unverified_context(); s=c.wrap_socket(s)
     return s
-for _ in range(100):
+# To compile it takes more than a second of work, and next to many others that can be a minute.
+began=time.time()
+while True:
     try: conn().close(); break
-    except OSError: time.sleep(.1)
-else:
-    p.kill(); sys.exit(f'the server does not listen on {port}, ended with {p.wait()}: '+open(d+'/said').read()[-2000:])
+    except OSError as e: why=e
+    if p.poll() is not None or time.time()-began>300:
+        state='still runs' if p.poll() is None else f'ended with {p.poll()}'
+        p.kill(); p.wait(); sys.exit(f'the server does not listen on {port} after {time.time()-began:.0f} s ({why}), and {state}: '+open(d+'/said').read()[-2000:])
+    time.sleep(.1)
 def req(path,more='',body=b'',m='GET'): return f'{m} {path} HTTP/1.1\r\nhost: a\r\n{more}\r\n'.encode()+body
 WS='upgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n'
 def ask(path):

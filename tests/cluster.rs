@@ -239,12 +239,13 @@ fn comes_together_again() {
     let mut a = Node::start("a", pa, &[to_b.port]);
     let mut b = Node::start("b", pb, &[to_a.port]);
     for n in [&mut a, &mut b] { assert_eq!(n.asks("wait 2"), "= Ok()") }
-    a.asks("open both");
+    assert_eq!(a.asks("open both"), "= a");
     to_a.cut();
     to_b.cut();
     a.hears("down b");
     b.hears("down a");
-    // Both go on alone, and each has a lobby now.
+    // Both go on alone, and each has a lobby now. Within one millisecond nobody would be older.
+    std::thread::sleep(Duration::from_millis(50));
     assert_eq!([b.asks("open lobby"), b.asks("open both")], ["= b"; 2]);
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(a.asks("open lobby"), "= a");

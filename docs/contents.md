@@ -77,6 +77,29 @@
 
 ### [Calling C](guide/c.md)
 
+## Types
+
+- [The built-in types](types/index.md)
+
+### Single values
+
+- [Numbers](types/numbers.md)
+- [Bool](types/bool.md)
+- [String](types/strings.md)
+- [Bytes](types/bytes.md)
+
+### Many values
+
+- [List](types/lists.md)
+- [Map](types/maps.md)
+- [Tuples](types/tuples.md)
+
+### Maybe, and how
+
+- [Option and Result](types/options-and-results.md)
+- [Functions](types/function-values.md)
+- [Address](types/addresses.md)
+
 ## Reference
 
 ### The text

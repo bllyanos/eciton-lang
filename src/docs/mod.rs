@@ -229,7 +229,7 @@ impl Site {
             if let Some(name) = line.strip_prefix("# ") { self.name = name.trim().into() }
             if let Some(title) = line.strip_prefix("## ") {
                 self.menu.push(Section { title: title.trim().into(), pages: vec![] });
-                (chapter, part) = (0, 0);
+                (chapter, part, is_in_chapter) = (0, 0, false);
             }
             // The name of a group is a chapter if it leads to a page.
             let is_chapter = line.starts_with("### [");

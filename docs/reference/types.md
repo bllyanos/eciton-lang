@@ -6,6 +6,8 @@ as `name: Type = value`.
 
 ## Types of the language
 
+This is the short list. What each of them is like, and how to use it well, stands in [The built-in types](../types/index.md).
+
 | Type | What it is |
 | --- | --- |
 | `Int` | a whole number with 64 bits |

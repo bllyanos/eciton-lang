@@ -16,7 +16,7 @@ numbers                            # => [3, 1, 2]
 Look at the last line. After sorting and adding, `numbers` is still what it was. Every function gives a *new* list. Whoever else has the old
 one does not notice a thing.
 
-> Is that not slow? Only if somebody still has the old list. If nobody does, swarm changes it in place, and you cannot tell the
+> Is that not slow? A [list in swarm](../types/lists.md) is no linked list, but a window to a row of items. Only if somebody still has the old list, something has to be copied. If nobody does, swarm changes it in place, and you cannot tell the
 > difference.
 
 To get at one item, there are two ways:

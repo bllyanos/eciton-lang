@@ -536,8 +536,12 @@ fn sorted<T: Copy + Send + 'static>(all: Vec<T>, key: impl Fn(&T) -> i64, t: usi
         Form::Int => actors::sorted(all, |a, b| key(a).cmp(&key(b))),
         Form::Text if all.len() <= sort::PART => actors::sorted(all, |a, b| text::raw(key(a)).cmp(text::raw(key(b)))),
         Form::Text => {
-            // Their first bytes mostly decide, and with those at hand nobody has to look at each text again and again.
+            // The first bytes after what all have in common mostly decide, and with those at hand nobody has to look
+            // at each text again and again.
+            let first = text::raw(key(&all[0]));
+            let same = all.iter().fold(first.len(), |n, x| first[..n].iter().zip(text::raw(key(x))).take_while(|(a, b)| a == b).count());
             let start = |s: &[u8]| {
+                let s = &s[same..];
                 let n = s.len().min(8);
                 let mut first = [0; 8];
                 first[..n].copy_from_slice(&s[..n]);

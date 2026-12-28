@@ -1,0 +1,28 @@
+# The game of the second chapter of the book: it thinks of a number, and you guess.
+#
+#   amerta run examples/guessing
+
+import guessing.game
+import io
+import random
+
+fn main() do
+  io.print("Guess the number! It is between 1 and 100.")
+  play(random.int(1, 100), 1)
+end
+
+fn play(secret: Int, turn: Int) do
+  io.write("> ")
+  match io.read_line() do
+    Some(line) -> do
+      answer = game.judge(line, secret)
+      io.print(game.say(answer))
+      match answer do
+        game.Right -> io.print("It took you #{turn} guesses.")
+        game.NoNumber -> play(secret, turn)
+        _ -> play(secret, turn + 1)
+      end
+    end
+    None -> io.print("Bye!")
+  end
+end

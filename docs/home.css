@@ -38,8 +38,8 @@
 .front .try pre.output { margin: 1.2rem 0 0; min-height: 4.6rem; padding: .3rem 0 .3rem 1.2rem; border: 0; border-left: 2px solid var(--line); border-radius: 0; color: var(--accent); }
 
 /* the field of actors */
-.swarm.night { padding: 0; border-top: 1px solid var(--line); overflow: hidden; }
-.swarm .wide { position: relative; min-height: 27rem; display: flex; align-items: center; }
+.amerta.night { padding: 0; border-top: 1px solid var(--line); overflow: hidden; }
+.amerta .wide { position: relative; min-height: 27rem; display: flex; align-items: center; }
 .said { position: relative; z-index: 1; max-width: 25rem; pointer-events: none; }
 .said button { pointer-events: auto; }
 .said p { color: var(--soft); margin: 1rem 0 1.6rem; font-size: 1.1rem; }
@@ -86,6 +86,6 @@
   .use { gap: 1.3rem; padding: 2rem 0; }
   .tries label { padding: .4rem .75rem .6rem; font-size: .92rem; }
   .said p { font-size: 1rem; }
-  .swarm .wide { display: block; padding-top: 2.6rem; }
+  .amerta .wide { display: block; padding-top: 2.6rem; }
   #field { position: static; width: 100%; height: 17rem; }
 }

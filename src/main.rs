@@ -1,4 +1,4 @@
-//! The one tool of swarm: it reads and checks programs, turns them into machine code,
+//! The one tool of Amerta: it reads and checks programs, turns them into machine code,
 //! and runs them.
 
 mod bundle;
@@ -27,32 +27,32 @@ use std::time::Instant;
 use watch::{Look, Seen};
 
 const USAGE: &str = "usage:
-  swarm new [--web] <name>             makes a folder with a small project that runs, or with an HTTP server
-  swarm run [file.swr | folder] ...    runs a program. What follows is for the program
-  swarm build [file.swr | folder] [to]   makes it a file of its own, which runs without swarm.
+  amerta new [--web] <name>             makes a folder with a small project that runs, or with an HTTP server
+  amerta run [file.amt | folder] ...    runs a program. What follows is for the program
+  amerta build [file.amt | folder] [to]   makes it a file of its own, which runs without amerta.
                                        --for aarch64-linux or x86_64-linux makes it for that system
-  swarm test [folder]                  runs the tests of a project
-  swarm repl [folder]                  runs what you type, line by line. It can import the files of a project
-  swarm check [file.swr | folder]      only looks for mistakes
-  swarm format [--check] [file | folder] ...   writes files in the style of swarm
-  swarm parse [--json] file.swr ...    shows what is in a file
-  swarm docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
+  amerta test [folder]                  runs the tests of a project
+  amerta repl [folder]                  runs what you type, line by line. It can import the files of a project
+  amerta check [file.amt | folder]      only looks for mistakes
+  amerta format [--check] [file | folder] ...   writes files in the style of Amerta
+  amerta parse [--json] file.amt ...    shows what is in a file
+  amerta docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
                                        for mistakes in there, and --serve shows them at http://localhost:4400
-  swarm add <git>[@version]            adds a package, like github.com/ana/greetings, to swarm.toml
-  swarm add [--local] ../folder        takes one from a folder. --local does so only on this computer
-  swarm remove [--local] <name>        takes it out again
-  swarm update [name] ...              takes the newest versions that are compatible
-  swarm fetch                          looks at every package again. run, test, check and build fetch what is missing
-  swarm top [pid] [--once] [--json]    looks into a program that runs here: its actors, messages, memory and requests
-  swarm version                        says which swarm this is
-  swarm lsp                            answers an editor over stdin and stdout
+  amerta add <git>[@version]            adds a package, like github.com/ana/greetings, to amerta.toml
+  amerta add [--local] ../folder        takes one from a folder. --local does so only on this computer
+  amerta remove [--local] <name>        takes it out again
+  amerta update [name] ...              takes the newest versions that are compatible
+  amerta fetch                          looks at every package again. run, test, check and build fetch what is missing
+  amerta top [pid] [--once] [--json]    looks into a program that runs here: its actors, messages, memory and requests
+  amerta version                        says which Amerta this is
+  amerta lsp                            answers an editor over stdin and stdout
 
 run and test also take --watch, which starts them again when a file of the program changes,
 --time and --ir, to see how long it took and what Cranelift is given, and --threads=1 or more.
 Without that one, all cores are used. For run they stand before the file.
 run --profile says which functions the time went to, and writes profile.folded for https://speedscope.app.
 --profile=other.folded names that file.
-test --coverage says how much of each file the tests came to. --coverage=src/users.swr or a folder shows the
+test --coverage says how much of each file the tests came to. --coverage=src/users.amt or a folder shows the
 lines that they missed, and --coverage=lcov.info writes that file for other tools.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
@@ -70,13 +70,13 @@ pub fn fail(what: impl std::fmt::Display) -> ! {
     exit(1)
 }
 
-/// Runs the program that `swarm build` put into this file.
+/// Runs the program that `amerta build` put into this file.
 fn run_own(project: Project, args: Vec<String>) -> i32 {
     rt::system::ARGS.set(args).unwrap();
-    let threads = match std::env::var("SWARM_THREADS").map(|t| t.parse()) {
+    let threads = match std::env::var("AMERTA_THREADS").map(|t| t.parse()) {
         Err(_) => cores(),
         Ok(Ok(n @ 1..=1024)) => n,
-        Ok(_) => fail("SWARM_THREADS has to be a number from 1 to 1024"),
+        Ok(_) => fail("AMERTA_THREADS has to be a number from 1 to 1024"),
     };
     let program = check::check(&project).unwrap_or_else(|problems| {
         show(&project, &problems, "");
@@ -111,14 +111,14 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
 }
 
 fn build(project: &Project, program: check::Program, to: Option<&String>, system: Option<&str>) -> i32 {
-    let swarm = bundle::swarm_for(system).unwrap_or_else(|e| fail(e));
+    let amerta = bundle::amerta_for(system).unwrap_or_else(|e| fail(e));
     let to = to.cloned().unwrap_or_else(|| own_name(project));
     let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).map(|m| (m.file, m.code)).collect();
     let assets = program.assets.clone();
     // Some mistakes only show up here, and must not wait for the first start.
     compile::lower(program).unwrap_or_else(|e| fail(e));
-    for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as swarm.local.toml says") }
-    let size = bundle::write(project, &files, &assets, swarm, Path::new(&to)).unwrap_or_else(|e| fail(e));
+    for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as amerta.local.toml says") }
+    let size = bundle::write(project, &files, &assets, amerta, Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0
 }
@@ -131,7 +131,7 @@ fn run() -> i32 {
         println!("{}", release::shown());
         return 0;
     }
-    // What stands behind the program is its own, also if it looks like something for swarm.
+    // What stands behind the program is its own, also if it looks like something for Amerta.
     let mut words = (0..all.len()).filter(|i| !all[*i].starts_with("--"));
     if let (Some(command), Some(file)) = (words.next(), words.next()) && all[command] == "run" {
         rt::system::ARGS.set(all.split_off(file + 1)).unwrap();
@@ -174,7 +174,7 @@ fn run() -> i32 {
         "repl" if args.len() < 2 => {
             let path = args.first().map_or(".", |a| a);
             let here = Path::new(path).canonicalize().ok().filter(|p| p.is_dir()).unwrap_or_else(|| fail(format!("there is no folder {path}")));
-            let root = here.ancestors().find(|p| p.join("swarm.toml").is_file()).unwrap_or(&here);
+            let root = here.ancestors().find(|p| p.join("amerta.toml").is_file()).unwrap_or(&here);
             release::hand_over(root);
             packages::ensure(root).unwrap_or_else(|e| fail(e));
             let project = Project { root: root.into(), name: name_of(root), calls_c: packages::may_call_c(root), ..Project::default() };
@@ -215,7 +215,7 @@ fn run() -> i32 {
     show(&project, &program.warnings, "warning: ");
     if command == "check" { return 0 }
     if matches!(command.as_str(), "run" | "build") && program.main.is_none() {
-        eprintln!("this file is a part of swarm itself, and nothing to run");
+        eprintln!("this file is a part of Amerta itself, and nothing to run");
         return 1;
     }
     if command == "build" { return build(&project, program, args.get(1), system.as_deref()) }
@@ -241,7 +241,7 @@ fn most_memory() -> u64 {
 }
 
 fn packages(command: &str, args: &[String], is_local: bool) -> i32 {
-    if let Ok(here) = std::env::current_dir() && let Some(root) = here.ancestors().find(|d| d.join("swarm.toml").is_file()) { release::hand_over(root) }
+    if let Ok(here) = std::env::current_dir() && let Some(root) = here.ancestors().find(|d| d.join("amerta.toml").is_file()) { release::hand_over(root) }
     packages::run(command, args, is_local).unwrap_or_else(|e| fail(e));
     0
 }
@@ -251,7 +251,7 @@ fn usage() -> i32 {
     2
 }
 
-/// Finds a program: one file, or a folder with src/main.swr.
+/// Finds a program: one file, or a folder with src/main.amt.
 fn find(path: &str, command: &str) -> Result<Project, String> {
     let full = Path::new(path).canonicalize().map_err(|_| format!("there is no {path}"))?;
     if full.is_file() {
@@ -259,27 +259,27 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
         let (root, main) = home_of(&full);
         return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), calls_c: packages::may_call_c(root), ..Project::default() });
     }
-    let mut p = Project { name: name_of(&full), main: Some("src/main.swr".into()), calls_c: packages::may_call_c(&full), root: full, ..Project::default() };
+    let mut p = Project { name: name_of(&full), main: Some("src/main.amt".into()), calls_c: packages::may_call_c(&full), root: full, ..Project::default() };
     if matches!(command, "run" | "build") { return Ok(p) }
     // A package that others import does not have to start anywhere.
-    if command == "check" && !p.root.join("src/main.swr").is_file() && p.root.join(format!("src/{}.swr", p.name)).is_file() {
-        return Ok(names::whole(&p.root.join(format!("src/{}.swr", p.name)), &Default::default()));
+    if command == "check" && !p.root.join("src/main.amt").is_file() && p.root.join(format!("src/{}.amt", p.name)).is_file() {
+        return Ok(names::whole(&p.root.join(format!("src/{}.amt", p.name)), &Default::default()));
     }
     find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
     p.tests.sort();
     if command == "test" {
         p.main = None; // tests stand on their own
-        if p.tests.is_empty() { return Err("there are no tests: they go into files like tests/users_test.swr".into()) }
+        if p.tests.is_empty() { return Err("there are no tests: they go into files like tests/users_test.amt".into()) }
     }
     Ok(p)
 }
 
 /// The root of the project that a file stands in, and the path from there. Without a
-/// swarm.toml, that is the folder around src, or else its own.
+/// amerta.toml, that is the folder around src, or else its own.
 fn home_of(file: &Path) -> (&Path, String) {
     let folder = file.parent().unwrap_or(file);
     let above = |test: &dyn Fn(&Path) -> bool| folder.ancestors().find(|p| test(p));
-    let root = above(&|p| p.join("swarm.toml").is_file()).or(above(&|p| p.ends_with("src")).and_then(Path::parent)).unwrap_or(folder);
+    let root = above(&|p| p.join("amerta.toml").is_file()).or(above(&|p| p.ends_with("src")).and_then(Path::parent)).unwrap_or(folder);
     (root, file.strip_prefix(root).unwrap_or(file).to_string_lossy().into_owned())
 }
 
@@ -290,16 +290,16 @@ fn find_tests(root: &Path, dir: &str, out: &mut Vec<String>) -> std::io::Result<
         let file = format!("{dir}/{}", entry.file_name().to_string_lossy());
         if entry.file_type()?.is_dir() {
             find_tests(root, &file, out)?;
-        } else if file.ends_with("_test.swr") {
+        } else if file.ends_with("_test.amt") {
             out.push(file);
         }
     }
     Ok(())
 }
 
-/// What swarm.toml calls the project, or else the name of its folder.
+/// What amerta.toml calls the project, or else the name of its folder.
 pub fn name_of(root: &Path) -> String {
-    let text = std::fs::read_to_string(root.join("swarm.toml")).unwrap_or_default();
+    let text = std::fs::read_to_string(root.join("amerta.toml")).unwrap_or_default();
     let mut section = "";
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') { section = line }
@@ -337,7 +337,7 @@ pub fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 
     (failed > 0) as i32
 }
 
-/// Writes files in the style of swarm, or only says which ones are not. `-` stands for
+/// Writes files in the style of Amerta, or only says which ones are not. `-` stands for
 /// what comes in, which goes out again.
 fn format(paths: &[String], only_checks: bool) -> i32 {
     if paths == ["-"] {
@@ -375,13 +375,13 @@ fn format(paths: &[String], only_checks: bool) -> i32 {
     (is_wrong || only_checks && changed > 0) as i32
 }
 
-/// The files of swarm in a folder. Packages belong to somebody else.
+/// The files of Amerta in a folder. Packages belong to somebody else.
 fn find_files(path: &Path, is_asked_for: bool, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
     if path.is_dir() {
         let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
         if !is_asked_for && (name.starts_with('.') || name == "packages" || name == "target" || path.is_symlink()) { return Ok(()) }
         for entry in path.read_dir()? { find_files(&entry?.path(), false, out)? }
-    } else if is_asked_for || path.extension().is_some_and(|e| e == "swr") {
+    } else if is_asked_for || path.extension().is_some_and(|e| e == "amt") {
         path.metadata()?;
         out.push(path.into());
     }

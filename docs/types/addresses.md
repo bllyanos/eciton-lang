@@ -4,7 +4,7 @@
 
 ## Sending messages
 
-```swarm
+```amerta
 actor Room do
   state guests: Int = 0
 

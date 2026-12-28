@@ -1,0 +1,89 @@
+# Holds more and more connections to server.amt, until there are enough or one more fails.
+#   amerta run client.amt <most> <step>
+# After each step every connection sends a text and gets it back. Prints a line for each step:
+# connections, ms for the new ones, ms until all texts were back, or why it ended.
+
+import http
+import io
+import lists
+import options
+import strings
+import system
+import tasks
+import time
+
+pub DIALERS = 16
+pub PATIENCE = 60_000
+
+actor Hub do
+  state sockets: List[Address[WebSocket]] = []
+  state heard: Int = 0
+
+  on Add(socket: Address[WebSocket]), do: next with (sockets: lists.append(sockets, socket))
+  on Received(_: String), do: next with (heard: heard + 1)
+
+  on Round() do
+    for socket in sockets do
+      cast Send("hello") on socket
+    end
+    next with (heard: 0)
+  end
+
+  on Heard() Int, do: heard
+end
+
+fn main() do
+  match system.args() |> lists.map(a -> strings.parse_int(a) |> options.unwrap_or(0)) do
+    [most, step] -> grow(spawn Hub(), 0, most, step)
+    _ -> io.print("usage: amerta run client.amt <most> <step>")
+  end
+end
+
+fn grow(hub: Address[Hub], count: Int, most: Int, step: Int) do
+  start = time.now()
+  made = tasks.map(1..DIALERS, n -> dial(hub, count + n, count + step))
+  connected = time.now()
+  match made do
+    Err(why) -> io.print("failed", count, why)
+    Ok(results) -> match lists.find(results, r -> r != "") do
+      Some(why) -> io.print("failed", count, why)
+      None -> do
+        cast Round on hub
+        if is_back(hub, count + step, connected + PATIENCE) do
+          io.print(count + step, connected - start, time.now() - connected)
+          if count + step < most do
+            grow(hub, count + step, most, step)
+          end
+        else
+          io.print("silent", count + step, call Heard on hub)
+        end
+      end
+    end
+  end
+end
+
+# Every address of this computer has ports of its own, and one has too few.
+fn dial(hub: Address[Hub], n: Int, last: Int) String do
+  if n > last do
+    ""
+  else
+    match http.connect("ws://127.0.0.#{1 + n % 16}:18210/", _ -> hub) do
+      Ok(socket) -> do
+        cast Add(socket) on hub
+        dial(hub, n + DIALERS, last)
+      end
+      Err(why) -> why
+    end
+  end
+end
+
+fn is_back(hub: Address[Hub], count: Int, until: Int) Bool do
+  if call Heard on hub >= count do
+    true
+  elsif time.now() > until do
+    false
+  else
+    time.sleep(10)
+    is_back(hub, count, until)
+  end
+end

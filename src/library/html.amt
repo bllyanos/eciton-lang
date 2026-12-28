@@ -1,0 +1,37 @@
+# HTML templates for web pages. `html"..."` has the type `Html`, and interpolated values are escaped,
+# which prevents cross-site scripting (XSS):
+#
+# ```amerta
+# name = "<script>alert(1)</script>"
+# html"<p>Hello #{name}</p>".value      # => "<p>Hello &lt;script&gt;alert(1)&lt;/script&gt;</p>"
+# ```
+#
+# A value of type `Html` is inserted unescaped, and so is a list of them:
+#
+# ```amerta
+# rows = ["tea", "cake"] |> lists.map(name -> html"<li>#{name}</li>")
+# html"<ul>#{rows}</ul>".value          # => "<ul><li>tea</li><li>cake</li></ul>"
+# ```
+#
+# In a quoted attribute, a Bool or an Option decides whether the attribute is there: `checked="#{is_done}"`. Where
+# escaping is not enough, like in a `<script>`, a value does not compile.
+
+import json
+import strings
+
+## A fragment of HTML. `html.Html(text)` converts any string, without escaping. Use it only for trusted content that
+## contains no user input, for example a file of the program:
+## `html.Html(assets.text("templates/page.html"))`.
+pub newtype Html = String
+
+## Embeds a value for the scripts of a page, as JSON in an element with this `id`. A script reads it with
+## `JSON.parse(document.getElementById("cart").textContent)`.
+##
+## ```amerta
+## html.data("cart", ["</script>"]).value  # => "<script type=\"application/json\" id=\"cart\">[\"\\u003c/script>\"]</script>"
+## ```
+pub fn data[A](id: String, value: A) Html do
+  # In JSON a `<` only occurs in strings. Without one, nothing can close the element.
+  text = Html(json.write(value) |> strings.replace("<", "\\u003c"))
+  Html("<script type=\"application/json\" id=\"#{html"#{id}".value}\">#{text.value}</script>")
+end

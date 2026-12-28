@@ -72,12 +72,12 @@ def lines(series, about, tell, ticks, H=330, tells=None, is_log=False):
     return '\n'.join(out) + '</svg>'
 
 
-SERVERS = {'swarm': 'swarm', 'go': 'Go', 'plug': 'Plug (Elixir)', 'axum': 'axum (Rust)'}
+SERVERS = {'amerta': 'amerta', 'go': 'Go', 'plug': 'Plug (Elixir)', 'axum': 'axum (Rust)'}
 legend = '<p class="legend">' + ''.join(f'<span><i class="{key}"></i>{name}</span>' for key, name in SERVERS.items()) + '</p>'
 
 
 def is_other(a, b):
-    """Whether swarm itself changed between two commits. If not, two runs only differ by chance."""
+    """Whether Amerta itself changed between two commits. If not, two runs only differ by chance."""
     return subprocess.run(['git', 'diff', '--quiet', a, b, '--', 'src', 'Cargo.lock'], cwd=root).returncode == 1
 
 
@@ -85,7 +85,7 @@ def ramp_charts():
     """Connections, and what they do to both servers, one chart below the other."""
     every = runs(table('ramp.csv'))
     (when, commit, threads), rows = every[-1]
-    shape = lambda rows: [r['connections'] for r in rows if r['server'] == 'swarm']
+    shape = lambda rows: [r['connections'] for r in rows if r['server'] == 'amerta']
     # The run before, if it went up and down in the same way.
     before = [(k, r) for k, r in every[:-1] if shape(r) == shape(rows) and k[2] == threads][-1:]
     before = [b for b in before if is_other(b[0][1], commit)]
@@ -95,8 +95,8 @@ def ramp_charts():
 
     def chart(title, key, unit, H=210):
         points = lambda rows, server: [(int(r['second']), float(r[key])) for r in rows if r['server'] == server and (key == 'mb' or int(r['connections']))]
-        series = [(f'swarm at {k[1]}', 'old', points(old, 'swarm')) for k, old in before] + [(name, server, points(rows, server)) for server, name in SERVERS.items() if points(rows, server)]
-        if key == 'connections': series = [('both', 'plain', [(int(r['second']), int(r['connections'])) for r in rows if r['server'] == 'swarm'])]
+        series = [(f'Amerta at {k[1]}', 'old', points(old, 'amerta')) for k, old in before] + [(name, server, points(rows, server)) for server, name in SERVERS.items() if points(rows, server)]
+        if key == 'connections': series = [('both', 'plain', [(int(r['second']), int(r['connections'])) for r in rows if r['server'] == 'amerta'])]
         # Names at the end of lines that nearly meet would cover each other, so the legend has them.
         named = [('', kind, points) for _, kind, points in series]
         words = dict((kind, name) for name, kind, _ in series)
@@ -104,14 +104,14 @@ def ramp_charts():
         return f'<h3>{title}</h3>' + lines(named, title, None, ticks, H, [tell(kind) for _, kind, _ in series], key == 'p99')
 
     return f'''<h3 class="big">From 0 to {most:,} connections and back</h3>
-<p class="muted">Route and JSON, {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each. Every connection asks again as soon as it has its answer.{f" The dashed line is swarm at <code>{before[0][0][1]}</code>." if before else ""}</p>
+<p class="muted">Route and JSON, {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each. Every connection asks again as soon as it has its answer.{f" The dashed line is Amerta at <code>{before[0][0][1]}</code>." if before else ""}</p>
 {legend}
 {chart("Connections", "connections", "connections", 150)}
 {chart("Time the server spends on a request, in µs. Less is better", "us", "µs")}
 {chart("Requests per second. More is better", "rps", "requests")}
 {chart("Latency at the 99th percentile, in ms. Less is better, and each line is ten times the one below", "p99", "ms")}
 {chart("Memory, in MB. Less is better", "mb", "MB")}
-<p class="muted">This is what the program holds, not what it uses. The allocator that swarm and axum have in common (glibc) keeps what was freed for the next time. Go gives memory back bit by bit, and swarm all at once, after a second with little to do.</p>'''
+<p class="muted">This is what the program holds, not what it uses. The allocator that Amerta and axum have in common (glibc) keeps what was freed for the next time. Go gives memory back bit by bit, and Amerta all at once, after a second with little to do.</p>'''
 
 
 cases = runs(table('cases.csv'))
@@ -122,44 +122,44 @@ memory = runs(table('memory.csv'))
 points = lambda rows, server: [(int(r['requests']), float(r['mb'])) for r in rows if r['server'] == server]
 curves = [(f'{name.split()[0]} {p[-1][1]:.0f} MB', server, p) for server, name in SERVERS.items() if (p := points(memory[-1][1], server))]
 old = [m for m in memory[:-1] if is_other(m[0][1], memory[-1][0][1])][-1:] if len(memory) > 1 and is_other(memory[-2][0][1], memory[-1][0][1]) else []
-curves = [(f'swarm at {k[1]}', 'old', points(m, 'swarm')) for k, m in old] + curves
+curves = [(f'Amerta at {k[1]}', 'old', points(m, 'amerta')) for k, m in old] + curves
 requests = curves[-1][2][-1][0]
 
 names = list(dict.fromkeys(r['case'] for r in last))
-history = ''.join(f'<tr><td>{d}</td><td><code>{c}</code></td><td>{t}</td>' + ''.join('<td>' + (f'{v:,.0f}' if (v := value(rows, n, 'swarm', 'rps')) else '') + '</td>' for n in names) + '</tr>' for (d, c, t), rows in reversed(cases))
+history = ''.join(f'<tr><td>{d}</td><td><code>{c}</code></td><td>{t}</td>' + ''.join('<td>' + (f'{v:,.0f}' if (v := value(rows, n, 'amerta', 'rps')) else '') + '</td>' for n in names) + '</tr>' for (d, c, t), rows in reversed(cases))
 full = ''.join(f'<tr><td>{r["case"]}</td><td>{r["server"]}</td><td>{int(r["rps"]):,}</td><td>{r["us"]}</td><td>{r["p50"]}</td><td>{r["p99"]}</td><td>{r["mb"]}</td><td>{r["errors"]}</td></tr>' for r in last)
 
 
 def compared():
-    """How much time swarm needs for a request, if another server needs 1."""
-    rivals = [k for k in SERVERS if k != 'swarm' and value(last, names[0], k, 'us')]
+    """How much time Amerta needs for a request, if another server needs 1."""
+    rivals = [k for k in SERVERS if k != 'amerta' and value(last, names[0], k, 'us')]
     cell = lambda x: f'<td class="{"good" if x < 0.9 else "bad" if x > 1.1 else ""}">{x:.2f}</td>'
-    rows = ''.join(f'<tr><td>{n}</td>' + ''.join(cell(value(last, n, 'swarm', 'us') / value(last, n, k, 'us')) for k in rivals) + '</tr>' for n in names)
-    return '<div class="wide"><table><tr><th>Time of swarm, if the other needs 1</th>' + ''.join(f'<th>{SERVERS[k]}</th>' for k in rivals) + f'</tr>{rows}</table></div>'
+    rows = ''.join(f'<tr><td>{n}</td>' + ''.join(cell(value(last, n, 'amerta', 'us') / value(last, n, k, 'us')) for k in rivals) + '</tr>' for n in names)
+    return '<div class="wide"><table><tr><th>Time of Amerta, if the other needs 1</th>' + ''.join(f'<th>{SERVERS[k]}</th>' for k in rivals) + f'</tr>{rows}</table></div>'
 
 
 def websockets():
     """How many of them are held, and what they take, from bench/websocket/run.py --save."""
     everyone = list(csv.DictReader(read('bench/websocket/results.csv').splitlines()))
-    rows = [r for r in everyone if r['server'] == 'swarm']
+    rows = [r for r in everyone if r['server'] == 'amerta']
     line = lambda key: [(int(r['connections']), float(r[key])) for r in rows]
     most, last = int(rows[-1]['connections']), rows[-1]
     each = float(last['memory_mb']) * 1000 / most
     timed = list(csv.DictReader(read('bench/websocket/latency.csv').splitlines()))
-    slow = [r for r in timed if r['server'] == 'swarm']
+    slow = [r for r in timed if r['server'] == 'amerta']
     tenth = [r for r in slow if int(r['senders']) * 10 == int(r['connections'])]
     fixed = list({r['connections']: r for r in slow if r['senders'] == '1000'}.values())
     pick = lambda rows, key: [(int(r['connections']), int(r[key])) for r in rows]
-    late = [('p99, a tenth sends', 'swarm', pick(tenth, 'p99')), ('p50, a tenth sends', 'go', pick(tenth, 'p50')), ('p99, 1,000 send', 'plain', pick(fixed, 'p99'))]
+    late = [('p99, a tenth sends', 'amerta', pick(tenth, 'p99')), ('p50, a tenth sends', 'go', pick(tenth, 'p50')), ('p99, 1,000 send', 'plain', pick(fixed, 'p99'))]
     far = int(tenth[-1]['connections'])
-    names = {'swarm': 'swarm', 'plug': 'Bandit (Elixir)', 'plug-small': 'Bandit, saving memory'}
+    names = {'amerta': 'amerta', 'plug': 'Bandit (Elixir)', 'plug-small': 'Bandit, saving memory'}
     of = lambda all_, who: [r for r in all_ if r['server'] == who]
     ends = [(name, {'plug-small': 'go'}.get(who, who), pick_mb) for who, name in names.items() if (pick_mb := [(int(r['connections']), float(r['memory_mb'])) for r in of(everyone, who)])]
     cells = lambda who, n: next(('<td>{p50} / {p99} ms</td><td>{server_cpu} %</td><td>{memory_mb} MB</td>'.format(**r) for r in of(timed, who) if int(r['connections']) == n and int(r['senders']) * 10 == n), '<td colspan="3">out of memory</td>')
     against = ''.join(f'<tr><td>{n:,}</td>' + ''.join(cells(who, n) for who in names) + '</tr>' for n in sorted({int(r['connections']) for r in timed}))
-    series = [('with the system', 'plain', line('memory_mb')), ('the program', 'swarm', line('program_mb'))]
+    series = [('with the system', 'plain', line('memory_mb')), ('the program', 'amerta', line('program_mb'))]
     return f'''<h2 id="websockets">WebSockets held at once</h2>
-<p>One core and 1 GB for the server, {rows[0]['date']}. The client is written in swarm too, and shares that core.</p>
+<p>One core and 1 GB for the server, {rows[0]['date']}. The client is written in Amerta too, and shares that core.</p>
 <h3>{most:,} connections, with {each:.1f} KB for each</h3>
 <p class="muted">Behind every one is a server of the program that sends back what it gets, and all of them said something after every {int(rows[0]['connections']):,}. With {int(rows[0]['connections']):,} more, the system stopped the server, as its memory was full. About half of the memory is what Linux itself keeps for a connection.</p>
 <h3>Memory by connections, in MB</h3>
@@ -171,13 +171,13 @@ def websockets():
 <h3>Against Elixir: memory by connections, in MB, until 1 GB is full</h3>
 <p class="muted">The same client and the same limits, with <code>Bandit</code> on Erlang/OTP 27 with one scheduler. It gives back the memory of a process after 15 s of silence, and where it saves memory, after 0.5 s.</p>
 <p class="legend">{''.join(f'<span><i class="{kind}"></i>{name}</span>' for name, kind, _ in ends)}</p>
-{lines([('', kind, p) for _, kind, p in ends], 'Memory of swarm and Elixir', None, [(v, short(v)) for v in range(0, most + 1, 20_000)], tells=[lambda _, x, y, name=name: f'{name}: {y:,.0f} MB for {x:,} connections' for name, _, _ in ends])}
+{lines([('', kind, p) for _, kind, p in ends], 'Memory of Amerta and Elixir', None, [(v, short(v)) for v in range(0, most + 1, 20_000)], tells=[lambda _, x, y, name=name: f'{name}: {y:,.0f} MB for {x:,} connections' for name, _, _ in ends])}
 <h3>Against Elixir: p50 and p99, CPU and memory, where a tenth sends every second</h3>
 <div class="wide"><table><tr><th>Connections</th>{''.join(f'<th colspan="3">{name}</th>' for name in names.values())}</tr>{against}</table></div>'''
 
 
 def more_cores():
-    """Two versions of swarm with 1, 2 and 4 threads, from bench/cores/run.py --save."""
+    """Two versions of Amerta with 1, 2 and 4 threads, from bench/cores/run.py --save."""
     rows = list(csv.DictReader(read('bench/cores/results.csv').splitlines()))
     of = {(r['case'], r['version'], r['threads']): r for r in rows}
     cases, versions, threads = (list(dict.fromkeys(r[k] for r in rows)) for k in ('case', 'version', 'threads'))
@@ -194,8 +194,8 @@ def more_cores():
 def languages():
     """Servers with 2 cores and 1 GB, from bench/languages/run.py --save."""
     speed, held = (list(csv.DictReader(read(f'bench/languages/{f}.csv').splitlines())) for f in ('speed', 'hold'))
-    names = {'swarm': 'swarm', 'go': 'Go', 'axum': 'Rust, axum', 'axum-small': 'axum, small buffers', 'plug': 'Elixir, Bandit', 'plug-small': 'Bandit, saves memory', 'go-small': 'Go, small buffers'}
-    main = ['swarm', 'go', 'axum', 'axum-small', 'plug']
+    names = {'amerta': 'amerta', 'go': 'Go', 'axum': 'Rust, axum', 'axum-small': 'axum, small buffers', 'plug': 'Elixir, Bandit', 'plug-small': 'Bandit, saves memory', 'go-small': 'Go, small buffers'}
+    main = ['amerta', 'go', 'axum', 'axum-small', 'plug']
     of = {(r['case'], r['server']): r for r in speed}
     cell = lambda r: f'<td>{float(r["per_s"]):,.0f}</td><td>{float(r["p99_us"]) / 1000:.1f}</td>' if r else '<td></td><td></td>'
     fast = ''.join(f'<tr><td>{c}</td>' + ''.join(cell(of.get((c, s))) for s in main) + '</tr>' for c in dict.fromkeys(r['case'] for r in speed))
@@ -214,10 +214,10 @@ page = f'''<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>swarm: progress and benchmarks</title>
+<title>amerta: progress and benchmarks</title>
 <style>
-:root {{ color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --swarm: #64906c; --go: #0093bd; --axum: #b5451f; --plug: #7a4fa8; --old: #9a9ca1; --good: #41714b; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --swarm: #a3c4a4; --go: #1fb4de; --axum: #e58a61; --plug: #8f62cc; --old: #7d828b; --good: #a3c4a4; }} }}
+:root {{ color-scheme: light dark; --page: #fcfcfb; --panel: #f4f4f1; --edge: #dcdbd4; --text: #1d1f23; --muted: #5c5f66; --amerta: #64906c; --go: #0093bd; --axum: #b5451f; --plug: #7a4fa8; --old: #9a9ca1; --good: #41714b; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --page: #1a1c20; --panel: #212429; --edge: #373b42; --text: #e8eaed; --muted: #a9adb5; --amerta: #a3c4a4; --go: #1fb4de; --axum: #e58a61; --plug: #8f62cc; --old: #7d828b; --good: #a3c4a4; }} }}
 * {{ box-sizing: border-box; }}
 body {{ margin: 0; background: var(--page); color: var(--text); font: 16px/1.55 system-ui, sans-serif; }}
 main {{ max-width: 940px; margin: 0 auto; padding: 40px 24px 80px; }}
@@ -232,12 +232,12 @@ progress {{ width: 100%; height: 10px; margin: 24px 0 4px; accent-color: var(--g
 .box {{ flex: none; width: 18px; height: 18px; margin-top: 3px; border: 1.5px solid var(--old); border-radius: 4px; }}
 .done .box {{ border-color: var(--good); }} .box svg {{ display: block; fill: none; stroke: var(--good); stroke-width: 2; }}
 .legend {{ display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }} .legend i {{ width: 12px; height: 12px; border-radius: 3px; }} .legend span {{ display: flex; align-items: center; gap: 6px; margin-right: 14px; }}
-i.swarm {{ background: var(--swarm); }} i.go {{ background: var(--go); }} i.axum {{ background: var(--axum); }} i.plug {{ background: var(--plug); }}
+i.amerta {{ background: var(--amerta); }} i.go {{ background: var(--go); }} i.axum {{ background: var(--axum); }} i.plug {{ background: var(--plug); }}
 .case {{ display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; padding: 7px 0; font-size: 15px; }}
 .bar {{ display: flex; align-items: center; gap: 8px; height: 18px; margin: 2px 0; padding-right: 70px; }} .bar i {{ height: 14px; border-radius: 0 4px 4px 0; }} .bar span {{ font-size: 13px; color: var(--muted); margin-right: -70px; }}
 .lines {{ display: block; width: 100%; height: auto; font-size: 13px; fill: var(--muted); }} .grid {{ stroke: var(--edge); }} .name {{ fill: var(--text); }}
-polyline {{ fill: none; stroke-width: 2; stroke-linejoin: round; }} polyline.swarm {{ stroke: var(--swarm); }} polyline.go {{ stroke: var(--go); }} polyline.axum {{ stroke: var(--axum); }} polyline.plug {{ stroke: var(--plug); }} polyline.plain {{ stroke: var(--muted); }} polyline.old {{ stroke: var(--old); stroke-dasharray: 5 4; }}
-circle {{ fill: transparent; }} circle.swarm:hover {{ fill: var(--swarm); }} circle.go:hover {{ fill: var(--go); }} circle.axum:hover {{ fill: var(--axum); }} circle.plug:hover {{ fill: var(--plug); }} circle.old:hover, circle.plain:hover {{ fill: var(--old); }}
+polyline {{ fill: none; stroke-width: 2; stroke-linejoin: round; }} polyline.amerta {{ stroke: var(--amerta); }} polyline.go {{ stroke: var(--go); }} polyline.axum {{ stroke: var(--axum); }} polyline.plug {{ stroke: var(--plug); }} polyline.plain {{ stroke: var(--muted); }} polyline.old {{ stroke: var(--old); stroke-dasharray: 5 4; }}
+circle {{ fill: transparent; }} circle.amerta:hover {{ fill: var(--amerta); }} circle.go:hover {{ fill: var(--go); }} circle.axum:hover {{ fill: var(--axum); }} circle.plug:hover {{ fill: var(--plug); }} circle.old:hover, circle.plain:hover {{ fill: var(--old); }}
 .wide {{ overflow-x: auto; }} table {{ border-collapse: collapse; font-size: 14px; width: 100%; font-variant-numeric: tabular-nums; }}
 th, td {{ text-align: right; padding: 6px 10px; border-top: 1px solid var(--edge); }} th {{ font-weight: 600; border: 0; vertical-align: bottom; }} th:first-child, td:first-child {{ text-align: left; padding-left: 0; }}
 .good {{ color: var(--good); font-weight: 600; }} .bad {{ color: var(--axum); font-weight: 600; }}
@@ -245,7 +245,7 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 @media (max-width: 600px) {{ .case {{ grid-template-columns: 1fr; gap: 2px; }} }}
 </style>
 <main>
-<h1>swarm: progress and benchmarks</h1>
+<h1>amerta: progress and benchmarks</h1>
 <p class="muted">As of {state}. {tests} tests.</p>
 <nav><a href="#next">Not done yet</a><a href="#bench">Benchmarks</a><a href="#websockets">WebSockets</a><a href="#cores">Cores</a><a href="#languages">Languages</a><a href="#limits">Known limits</a><a href="#done">Done</a></nav>
 <progress max="{total}" value="{len(done)}"></progress>
@@ -258,7 +258,7 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 {checklist(later, False)}
 
 <h2 id="bench">HTTP server against Go, Elixir and Rust</h2>
-<p>The same three routes in swarm, in Go's <code>net/http</code>, in Elixir with <code>Plug</code> on <code>Bandit</code>, and in Rust with <code>axum</code>. {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each.</p>
+<p>The same three routes in Amerta, in Go's <code>net/http</code>, in Elixir with <code>Plug</code> on <code>Bandit</code>, and in Rust with <code>axum</code>. {when}, commit <code>{commit}</code>, {threads} thread{"s" if threads != "1" else ""} each.</p>
 {compared()}
 <p class="muted">Green is less, red is more. Runs differ by about 10 %, so what is closer to 1 counts as the same.</p>
 
@@ -276,10 +276,10 @@ details {{ margin-top: 16px; }} summary {{ cursor: pointer; color: var(--muted);
 <h3>Most memory during a run, in MB. Less is better</h3>
 {legend}{bars(last, 'mb', 'MB')}
 <h3>Memory as requests go by, in MB</h3>
-<p class="muted">JSON echo with 100 connections, {memory[-1][0][0]}.{f" The dashed line is swarm at <code>{old[0][0][1]}</code>." if old else ""}</p>
+<p class="muted">JSON echo with 100 connections, {memory[-1][0][0]}.{f" The dashed line is Amerta at <code>{old[0][0][1]}</code>." if old else ""}</p>
 {lines(curves, 'Memory by requests', lambda name, x, y: f'{name}: {y:g} MB after {short(x)} requests', [(v, short(v)) for v in range(0, requests + 1, requests // 5)])}
 <details><summary>All numbers of the last run</summary><div class="wide"><table><tr><th>Case</th><th>Server</th><th>req/s</th><th>µs per request</th><th>p50 ms</th><th>p99 ms</th><th>MB</th><th>Errors</th></tr>{full}</table></div></details>
-<h3>Requests per second of swarm, run by run</h3>
+<h3>Requests per second of Amerta, run by run</h3>
 <div class="wide"><table><tr><th>When</th><th>Commit</th><th>Threads</th>{"".join(f"<th>{n}</th>" for n in names)}</tr>{history}</table></div>
 
 {websockets()}

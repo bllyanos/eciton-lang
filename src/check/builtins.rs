@@ -5,11 +5,11 @@ use super::call::Arg;
 use super::*;
 
 macro_rules! modules {
-    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../library/", $name, ".swr")))),*] };
+    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../library/", $name, ".amt")))),*] };
 }
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
-/// `rt/library.rs`, and the rest in swarm.
+/// `rt/library.rs`, and the rest in Amerta.
 pub const LIBRARY: &[(&str, &str)] = modules!["actors" "args" "assert" "assets" "bytes" "clib" "cluster" "crypto" "files" "html" "http" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "random" "reflection" "regex" "results" "sessions" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
@@ -103,7 +103,7 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Address", "type Address[A]", "A typed reference to an actor, to which messages are sent."),
 ];
 
-/// What swarm itself tells an actor: the name, how the handler is written, and when it comes.
+/// What Amerta itself tells an actor: the name, how the handler is written, and when it comes.
 pub const NEWS: &[(&str, &str, &str)] = &[
     ("Start", "Start", "Runs once when the actor starts, before its first message, and again after every restart. Nobody can send it."),
     ("Down", "Down(who, reason)", "A monitored actor has terminated."),

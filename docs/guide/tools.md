@@ -5,28 +5,28 @@ Writing a program is a loop: change something, start it, look, change something.
 ## A new project
 
 ```sh
-swarm new hello            # a program and its test
-swarm new --web shop       # an HTTP server with one route, and its tests
+amerta new hello            # a program and its test
+amerta new --web shop       # an HTTP server with one route, and its tests
 ```
 
-Both make a folder with a `swarm.toml`, a `Dockerfile` as in [In Docker](production.md#in-docker), and the
+Both make a folder with an `amerta.toml`, a `Dockerfile` as in [In Docker](production.md#in-docker), and the
 ignore files for Git and Docker. The folder has to be new, so nothing gets overwritten.
 
 ## Watch mode
 
 ```sh
-swarm run --watch          # what follows is for the program, as always
-swarm test --watch
+amerta run --watch          # what follows is for the program, as always
+amerta test --watch
 ```
 
 This restarts the program when one of its files changes, and says so:
 
 ```
-watch: src/users.swr has changed, so the program starts again
+watch: src/users.amt has changed, so the program starts again
 ```
 
 - **It watches the sources of the program**: the modules it imports, also those of
-  [packages in folders](packages.md#local-packages), `swarm.toml` and `swarm.lock`, and everything in
+  [packages in folders](packages.md#local-packages), `amerta.toml` and `amerta.lock`, and everything in
   [`assets`](command-line.md#embedded-files). What it only reads or writes at runtime with `files` does not count. With `test`, new
   files in `tests/` count too.
 - **The old one ends as with [SIGTERM](production.md#graceful-shutdown)**, so actors get `on Shutdown`. The new one
@@ -37,10 +37,10 @@ watch: src/users.swr has changed, so the program starts again
 
 ## The REPL
 
-`swarm repl` is an interactive shell (*read-eval-print loop*). It evaluates what you type, line by line, and shows each value with its type:
+`amerta repl` is an interactive shell (*read-eval-print loop*). It evaluates what you type, line by line, and shows each value with its type:
 
 ```text
-$ swarm repl
+$ amerta repl
 1> prices = [3, 5]
 prices: List[Int] = [3, 5]
 2> prices |> lists.map(price -> price * 2)
@@ -56,7 +56,7 @@ crashed: division by zero
 ```
 
 - **Everything can be declared**: functions, types, traits, actors and registries. The modules of the library are there
-  without an import. In a project, or with `swarm repl <folder>`, `import shop.users` brings in a file of it.
+  without an import. In a project, or with `amerta repl <folder>`, `import shop.users` brings in a file of it.
 - **Every line runs once.** A variable keeps its value, and a second binding with the same name shadows the
   first. Functions keep the definitions that they were compiled with: if `total` is defined again, a function
   that calls the old one has to be defined again too.
@@ -65,7 +65,7 @@ crashed: division by zero
 - **Errors and crashes only end the line.** Ctrl-C does so too, and Ctrl-D ends everything. Actors that you
   spawned go on, also while you type.
 - The arrow keys go through the history and move the cursor. Ctrl-A and Ctrl-E go to the ends of the line.
-- Standard input can be a file as well: `swarm repl < lines.txt`. `io.read_line()` then takes the next line.
+- Standard input can be a file as well: `amerta repl < lines.txt`. `io.read_line()` then takes the next line.
 
 Every value that was bound or shown stays in memory until the end, so this is no place for a service. A
 file that was imported is not read again when it changes, a function of C cannot be stopped with Ctrl-C, and
@@ -73,5 +73,5 @@ values are only shown up to 2,000 characters.
 
 ## Formatting
 
-`swarm format` formats every file of a project in the one style of swarm. There are no settings. An editor with the language server `swarm lsp` can do it whenever you save. In CI, `swarm format --check` says which files are not formatted, and changes
+`amerta format` formats every file of a project in the one style of Amerta. There are no settings. An editor with the language server `amerta lsp` can do it whenever you save. In CI, `amerta format --check` says which files are not formatted, and changes
 nothing.

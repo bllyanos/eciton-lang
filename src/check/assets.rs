@@ -1,5 +1,5 @@
 //! Files that become part of a program: `assets.text("page.html")`. The path is written out, so all of
-//! this happens before the program runs, and `swarm build` knows what belongs to it.
+//! this happens before the program runs, and `amerta build` knows what belongs to it.
 
 use super::*;
 use crate::syntax::keep;

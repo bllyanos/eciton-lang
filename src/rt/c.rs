@@ -20,7 +20,7 @@ pub enum What {
     Whole { bits: u32, signed: bool },
     Bool,
     Double,
-    Float, // which is a Float with 64 bits in swarm
+    Float, // which is a Float with 64 bits in Amerta
     Text,
     Bytes,
     Pointer,
@@ -152,7 +152,7 @@ impl Lane {
         let mut q = self.queue.lock().unwrap();
         q.jobs.push_back(job);
         if q.jobs.len() > q.idle && q.threads < self.most {
-            match std::thread::Builder::new().name("swarm-c".into()).stack_size(STACK).spawn(|| self.work()) {
+            match std::thread::Builder::new().name("amerta-c".into()).stack_size(STACK).spawn(|| self.work()) {
                 Ok(_) => q.threads += 1,
                 Err(_) if q.threads == 0 => {
                     let job = q.jobs.pop_back().unwrap();
@@ -241,7 +241,7 @@ fn run(c: &'static Loaded, given: *const i64, t: i64) -> Result<i64, String> {
     Ok(w)
 }
 
-/// Turns values of swarm into what C takes.
+/// Turns values of Amerta into what C takes.
 fn ready(c: &Loaded, mut given: *const i64) -> Result<Call, String> {
     let (f, n) = (c.of, c.of.params.len());
     let back = f.params.iter().filter(|p| p.way != Way::In).count();

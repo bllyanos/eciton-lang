@@ -7,7 +7,7 @@ Ok("no limit any more")
 0 1
 down: this took longer than 30 ms. `actors.limit_time` sets another limit
 --- errors
-[a task crashed: this needs more than 1000 KB of memory, the most that one actor may have. `actors.limit_memory` sets another limit. Stopped] limits.swr:9
-[a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit. Stopped] limits.swr:11
-[a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit. Stopped] limits.swr:60
-[Worker crashed: this took longer than 30 ms. `actors.limit_time` sets another limit. Stopped] limits.swr:11
+[a task crashed: this needs more than 1000 KB of memory, the most that one actor may have. `actors.limit_memory` sets another limit. Stopped] limits.amt:9
+[a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit. Stopped] limits.amt:11
+[a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit. Stopped] limits.amt:60
+[Worker crashed: this took longer than 30 ms. `actors.limit_time` sets another limit. Stopped] limits.amt:11

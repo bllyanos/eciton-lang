@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Writes THIRD-PARTY-LICENSES.txt: the licenses of all crates that are compiled into swarm.
+"""Writes THIRD-PARTY-LICENSES.txt: the licenses of all crates that are compiled into Amerta.
 
     ci/licenses.py            writes the file. Run it whenever Cargo.lock changes
     ci/licenses.py --check    fails if the file is out of date, or if a license is not on the list below
 
-Everybody who passes on swarm, or a program made with `swarm build`, has to include these texts.
+Everybody who passes on Amerta, or a program made with `amerta build`, has to include these texts.
 """
 import glob, json, os, re, subprocess, sys
 
@@ -40,7 +40,7 @@ for p in sorted(crates.values(), key=lambda p: (p['name'], p['version'])):
 if odd: sys.exit('licenses that nobody has looked at yet:\n  ' + '\n  '.join(odd))
 
 line = '=' * 80
-out = ['swarm itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.\nSQLite, which `libsqlite3-sys` brings, is in the public domain.\n']
+out = ['amerta itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.\nSQLite, which `libsqlite3-sys` brings, is in the public domain.\n']
 for text, names in sorted(texts.items(), key=lambda t: t[1]): out.append(f'{line}\n' + '\n'.join(dict.fromkeys(names)) + f'\n{line}\n\n{text}\n')
 new = '\n'.join(out)
 old = open(FILE).read() if os.path.exists(FILE) else ''

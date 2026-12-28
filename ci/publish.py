@@ -25,10 +25,10 @@ subprocess.run(['ci/dist.py'], check=True)
 
 files = []
 for system in ['x86_64-linux', 'aarch64-linux']:
-    name = f'swarm-{version}-{system}'
+    name = f'amerta-{version}-{system}'
     out = f'target/dist/{name}.tar.gz'
     with tarfile.open(out, 'w:gz') as tar:
-        tar.add(f'target/dist/{name}', f'{name}/swarm')
+        tar.add(f'target/dist/{name}', f'{name}/amerta')
         for f in ['README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-LICENSES.txt']: tar.add(f, f'{name}/{f}')
     open(out + '.sha256', 'w').write(f'{hashlib.sha256(open(out, "rb").read()).hexdigest()}  {name}.tar.gz\n')
     files += [out, out + '.sha256']
@@ -36,7 +36,7 @@ for system in ['x86_64-linux', 'aarch64-linux']:
 
 news = re.search(rf'^## {re.escape(version)} .*?\n(.*?)(?=^## |\Z)', open('CHANGELOG.md').read(), re.M | re.S)[1].strip()
 # Links in there are paths in the repository.
-news = re.sub(r'\]\((docs/[^)]*)\)', rf'](https://github.com/bllyanos/swarmlang/blob/{tag}/\1)', news)
-command = ['gh', 'release', 'create', tag, '--verify-tag', '--prerelease', '--title', f'swarm {version}', '--notes', news, *files]
+news = re.sub(r'\]\((docs/[^)]*)\)', rf'](https://github.com/bllyanos/amerta-lang/blob/{tag}/\1)', news)
+command = ['gh', 'release', 'create', tag, '--verify-tag', '--prerelease', '--title', f'Amerta {version}', '--notes', news, *files]
 if '--try' in sys.argv: print('would run:', *command[:4], '...', *files)
 else: subprocess.run(command, check=True)

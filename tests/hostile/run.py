@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Does to a server what somebody would who wants it to fail, and looks whether it stands. Each of these worked once.
 
-    tests/hostile/run.py target/release/swarm [names,...]
+    tests/hostile/run.py target/release/amerta [names,...]
 
 A server for each, some of them at the same time. The limits have much room, as other things run along.
 """
 import concurrent.futures as cf, os, re, select, socket, struct, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SWARM = os.path.abspath(sys.argv[1])
+AMERTA = os.path.abspath(sys.argv[1])
 FOLDER = tempfile.mkdtemp(prefix='hostile-')
 BIG = os.path.join(FOLDER, 'big.bin')
 open(BIG, 'wb').write(bytes(3_000_000))
-SOURCE = open(os.path.join(HERE, 'server.swr')).read()
+SOURCE = open(os.path.join(HERE, 'server.amt')).read()
 
 
 def free(port):
@@ -27,9 +27,9 @@ class Server:
     def __init__(self, name, number, **env):
         # Others have those below, see `free_port` in tests/cluster.rs.
         self.port = next(p for n in range(100) if free(p := 26000 + (os.getpid() * 97 + n * 100) % 6000 + number * 2) and free(p + 1))
-        code, self.log = os.path.join(FOLDER, name + '.swr'), os.path.join(FOLDER, name + '.log')
+        code, self.log = os.path.join(FOLDER, name + '.amt'), os.path.join(FOLDER, name + '.log')
         open(code, 'w').write(SOURCE.replace('18871', str(self.port)).replace('18872', str(self.port + 1)))
-        self.job = subprocess.Popen([SWARM, 'run', '--threads=2', code], env={**os.environ, 'BIG': BIG, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.log, 'w'))
+        self.job = subprocess.Popen([AMERTA, 'run', '--threads=2', code], env={**os.environ, 'BIG': BIG, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.log, 'w'))
         while self.job.poll() is None:
             try: return self.connect().close()
             except OSError: time.sleep(0.05)

@@ -3,13 +3,13 @@
 A shop tells people when their parcel is on the way. Some want a mail, some a message on their phone, and in a test it should only be written down somewhere. The part that says *your parcel is on the way* does
 not want to know which one it is.
 
-swarm has two kinds of interfaces for that. A *protocol* is an interface for the messages of actors, and a *trait* is one for functions on data.
+Amerta has two kinds of interfaces for that. A *protocol* is an interface for the messages of actors, and a *trait* is one for functions on data.
 
 ## Protocols
 
 A protocol declares messages. Every actor that accepts all of them implements it. It does not have to say so, or even know that the protocol exists. This is called *structural typing*, and it works like an interface in TypeScript:
 
-```swarm
+```amerta
 protocol Receiver do
   on Received(data: String)
   on Seen Int
@@ -49,7 +49,7 @@ This is most useful for tests. Give the shop a *mock*, an actor that only record
 
 Data has no messages, but functions. A trait declares functions that many types can implement, each in its own way. An `impl` is the implementation for one type:
 
-```swarm
+```amerta
 trait Shape do
   fn area(shape: Self) Float
 end
@@ -83,7 +83,7 @@ Look at the second `impl`. A list of shapes has an area too, namely that of all 
 - A trait is not the type of a value. For a list of different shapes, make a sum type (`type`) out of them.
 - Which impl runs is known at compile time (*static dispatch*), so it costs nothing at runtime.
 
-There are longer examples in `programs/protocols.swr` and `programs/traits.swr`.
+There are longer examples in `programs/protocols.amt` and `programs/traits.amt`.
 
 ## Which one do I need?
 

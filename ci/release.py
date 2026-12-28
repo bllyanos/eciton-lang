@@ -6,7 +6,7 @@
 
 What is new has to stand in CHANGELOG.md under `## Unreleased`. Nothing leaves this computer: at
 the end it says how to push. The result is in `target/dist`, and also where projects with
-`swarm = "0.2"` find it, beside older versions: ~/.local/share/swarm/0.2.0/swarm
+`amerta = "0.2"` find it, beside older versions: ~/.local/share/amerta/0.2.0/amerta
 """
 import datetime, hashlib, os, platform, re, shutil, subprocess, sys
 
@@ -43,31 +43,31 @@ if others: print(f'Not a part of it, as nobody committed them:\n{others}\n')
 
 if not is_try and subprocess.run(['ci/run.py', '--commit']).returncode: sys.exit('no version, as something is wrong')
 change('Cargo.toml', r'^version = ".*"', f'version = "{version}"')
-change('Cargo.lock', r'(name = "swarm"\nversion = )".*"', rf'\1"{version}"')
+change('Cargo.lock', r'(name = "amerta"\nversion = )".*"', rf'\1"{version}"')
 change('CHANGELOG.md', r'^## Unreleased\n', f'## Unreleased\n\n## {version} - {datetime.date.today()}\n')
 if is_try: sys.exit()
 
 git('add', '--', *FILES)
 # What else the message has to say, if anything.
 note = os.environ.get('RELEASE_NOTE', '')
-git('commit', '-m', f'swarm {version}', *(['-m', note] if note else []))
-git('tag', '-a', tag, '-m', f'swarm {version}')
+git('commit', '-m', f'Amerta {version}', *(['-m', note] if note else []))
+git('tag', '-a', tag, '-m', f'Amerta {version}')
 
 # From the commit alone, so whoever has the number knows what is in it.
 copy = os.path.join(HOME, 'target', 'dist', 'copy')
 shutil.rmtree(copy, ignore_errors=True)
 os.makedirs(copy)
 subprocess.run(f'git archive {tag} | tar -xm -C "{copy}"', shell=True, check=True)
-env = {**os.environ, 'CARGO_TARGET_DIR': os.path.join(HOME, 'target', 'ci'), 'SWARM_COMMIT': git('rev-parse', '--short', 'HEAD')}
+env = {**os.environ, 'CARGO_TARGET_DIR': os.path.join(HOME, 'target', 'ci'), 'AMERTA_COMMIT': git('rev-parse', '--short', 'HEAD')}
 subprocess.run(['cargo', 'build', '--release', '--locked'], cwd=copy, env=env, check=True)
 shutil.rmtree(copy)
-name = f'swarm-{version}-{platform.machine()}-linux'
+name = f'amerta-{version}-{platform.machine()}-linux'
 out = os.path.join('target', 'dist', name)
-subprocess.run(['strip', '-o', out, 'target/ci/release/swarm'], check=True)
+subprocess.run(['strip', '-o', out, 'target/ci/release/amerta'], check=True)
 open(out + '.sha256', 'w').write(f'{hashlib.sha256(open(out, "rb").read()).hexdigest()}  {name}\n')
-shelf = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'swarm', version)
+shelf = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'amerta', version)
 os.makedirs(shelf, exist_ok=True)
-shutil.copy2(out, shelf + '/swarm.new')
-os.replace(shelf + '/swarm.new', shelf + '/swarm')
-print(subprocess.run([shelf + '/swarm', 'version'], check=True, capture_output=True, text=True).stdout.strip())
+shutil.copy2(out, shelf + '/amerta.new')
+os.replace(shelf + '/amerta.new', shelf + '/amerta')
+print(subprocess.run([shelf + '/amerta', 'version'], check=True, capture_output=True, text=True).stdout.strip())
 print(f'{out}  {os.path.getsize(out) / 1e6:.1f} MB\n\nTo publish it: git push origin main {tag}\nFor other and older computers: ci/dist.py --test')

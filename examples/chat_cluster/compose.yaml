@@ -5,7 +5,7 @@ services:
     build:
       context: .
       args:
-        SWARM: ${SWARM:-swarm:0.4}
+        AMERTA: ${AMERTA:-amerta:0.4}
     init: true
     environment:
       NODES: chat:7000

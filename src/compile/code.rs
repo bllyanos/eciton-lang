@@ -47,7 +47,7 @@ fn trusted() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
-/// Every program that comes later is added to the ones before, see `swarm repl`.
+/// Every program that comes later is added to the ones before, see `amerta repl`.
 pub struct Compiler {
     module: JITModule,
     runtime: HashMap<&'static str, FuncId>,

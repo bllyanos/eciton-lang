@@ -31,7 +31,7 @@
 
 <div class="try">
 
-```swarm
+```amerta
 "To be, or not to be"
 |> strings.lower
 |> strings.replace(",", "")
@@ -48,7 +48,7 @@
 </div>
 <div class="try">
 
-```swarm
+```amerta
 #| actor Counter do
 #|   on Add(n: Int), do: io.print(n)
 #| end
@@ -70,7 +70,7 @@ strings.upper(name)       # error: expects String
 </div>
 <div class="try">
 
-```swarm
+```amerta
 actor Counter do
   state count: Int = 0
 
@@ -93,7 +93,7 @@ end
 </div>
 <div class="try">
 
-```swarm
+```amerta
 #| registry tills: Till
 #| 
 actor Till do
@@ -133,7 +133,7 @@ till is back
 </div>
 </div></section>
 
-<section class="swarm night"><div class="wide">
+<section class="Amerta night"><div class="wide">
 <div class="said">
 
 ## Go on, crash one
@@ -148,7 +148,7 @@ supervisor restarts it, and the others never notice.
 
 <section class="why"><div class="wide">
 
-## Why swarm?
+## Why Amerta?
 
 <div class="cells">
 <div>
@@ -180,7 +180,7 @@ says what should happen, and not everything that could go wrong.
 ### Batteries included
 
 Formatter, test runner, documentation generator, a web server, SQLite and background jobs are built in.
-`swarm build` makes [a single executable](guide/production.md#building-an-executable) that runs without swarm.
+`amerta build` makes [a single executable](guide/production.md#building-an-executable) that runs without Amerta.
 
 </div>
 </div>
@@ -188,7 +188,7 @@ Formatter, test runner, documentation generator, a web server, SQLite and backgr
 
 <section class="uses night"><div class="wide">
 
-## Use swarm for
+## Use Amerta for
 
 <div class="use">
 <div>
@@ -203,7 +203,7 @@ sessions and OpenAPI are there.
 </div>
 <div>
 
-```swarm
+```amerta
 struct User do
   name: String
 end
@@ -229,7 +229,7 @@ Chats, games, dashboards. Every WebSocket connection is an actor of its own, wit
 </div>
 <div>
 
-```swarm
+```amerta
 actor Guest(socket: Address[WebSocket]) do
   state heard: Int = 0
 
@@ -254,7 +254,7 @@ Mails, invoices, reports. The job queue is persistent in SQLite, survives a rest
 </div>
 <div>
 
-```swarm
+```amerta
 #| struct Email do
 #|   to: String
 #| end
@@ -292,7 +292,7 @@ fails, the others go on.
 </div>
 <div>
 
-```swarm
+```amerta
 #| actor Room(name: String) do
 #|   on Say(text: String), do: io.print(name, text)
 #| end
@@ -316,16 +316,16 @@ end
 <div class="shell">
 
 ```sh
-swarm new --web shop
+amerta new --web shop
 cd shop
-swarm run --watch      # http://localhost:8080
+amerta run --watch      # http://localhost:8080
 ```
 
 </div>
 
 <div class="go">
 
-[Install swarm](guide/start.md)
+[Install Amerta](guide/start.md)
 [See whole programs](examples/users_api.md)
 
 </div>

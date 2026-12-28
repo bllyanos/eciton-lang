@@ -1,0 +1,105 @@
+# Publish/subscribe (pub/sub). The publisher does not know the subscribers, and nobody has
+# to keep a list: a page shows an order as soon as it changes, a cache invalidates its entries.
+#
+# ```amerta
+# ORDERS: Topic[Order] = topics.topic("orders")
+#
+# #| struct Order do
+# #|   id: Int
+# #|   is_paid: Bool = false
+# #| end
+# actor Page do
+#   on Start, do: follow(self)
+#   on Changed(order: Order), do: io.print("order #{order.id} is paid: #{order.is_paid}")
+# end
+#
+# fn follow(page: Address[Page]) do
+#   topics.watch(ORDERS, order -> page |> cast Changed(order))
+# end
+#
+# fn pay(order: Order) do
+#   topics.publish(ORDERS, order with (is_paid: true))
+# end
+# ```
+#
+# Messages only reach current subscribers, and are not stored. For delivery that must not fail, use
+# `jobs`, and what is needed later belongs in a database.
+
+import results
+
+## A topic with messages of type `T`. The same name always means the same topic, so a
+## constant is a good place for it.
+pub struct Topic[T] do
+  name: String
+  is_across: Bool
+end
+
+extern fn opener() Address
+# No value is sent at first, but the runtime needs to know its type.
+extern fn begin[T](topic: Topic[T]) Result[Option[T], String]
+extern fn take[T](topic: Topic[T]) Option[T]
+extern fn send[T](value: T, topic: Topic[T])
+
+## Returns the topic with this name in this program. Its values can be of any type, except for those that only have a
+## meaning locally, like functions and tables.
+pub fn topic[T](name: String) Topic[T], do: Topic(name:, is_across: false)
+
+## Returns a topic for all nodes of a cluster: subscribers on other nodes get the messages too. Without a cluster
+## it is like `topic`.
+pub fn across_nodes[T](name: String) Topic[T], do: Topic(name:, is_across: true)
+
+## Publishes a value to all subscribers, including the calling actor if it is one. It does not block, and costs next
+## to nothing without subscribers.
+pub fn publish[T](topic: Topic[T], value: T), do: send(value, topic)
+
+## Subscribes to a topic, until the calling actor ends, or the returned address gets a `Close`.
+## `tell` is called for every value, and usually sends a message, of a type that the receiver chooses:
+## `topics.watch(ORDERS, order -> page |> cast Changed(order))`.
+##
+## - The values that one actor publishes arrive in order.
+## - `tell` runs in its own actor. If it is too slow, up to 1,000 values or 16 MB are buffered. After
+##   that the oldest ones are dropped, with a warning in the log. The publisher and other subscribers are not affected.
+## - Values from another node can be lost if the connection to it breaks.
+pub fn watch[T](topic: Topic[T], tell: fn(T)) Address[Watch] do
+  watch = spawn Watch(opener(), () -> results.map(begin(topic), _ -> true), () -> tell_some(topic, tell, AT_ONCE))
+  match call Begin on watch do
+    Ok(_) -> watch
+    Err(why) -> panic(why)
+  end
+end
+
+# The batch size: after this many values it checks whether it should end.
+AT_ONCE = 100
+
+# Returns whether there may be more values.
+fn tell_some[T](topic: Topic[T], tell: fn(T), left: Int) Bool do
+  if left == 0 do
+    return true
+  end
+  match take(topic) do
+    Some(value) -> do
+      tell(value)
+      tell_some(topic, tell, left - 1)
+    end
+    None -> false
+  end
+end
+
+## A subscription, as returned by `watch`.
+pub actor Watch(owner: Address, begin: fn() Result[Bool, String], work: fn() Bool) do
+  on Start, do: monitor owner
+
+  on Begin Result[Bool, String], do: begin()
+
+  # The runtime sends this when there are new values.
+  on Ready() do
+    if work() do
+      cast Ready() on self
+    end
+  end
+
+  ## Cancels the subscription.
+  on Close(), do: stop
+
+  on Down(_, _), do: stop
+end

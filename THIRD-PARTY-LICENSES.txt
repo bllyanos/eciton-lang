@@ -1,4 +1,4 @@
-swarm itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.
+amerta itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.
 SQLite, which `libsqlite3-sys` brings, is in the public domain.
 
 ================================================================================

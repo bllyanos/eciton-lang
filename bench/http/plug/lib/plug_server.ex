@@ -1,4 +1,4 @@
-# The same server as ../server.swr, to compare the two, and with WEBSOCKETS=15000 as ../../websocket/server.swr.
+# The same server as ../server.amt, to compare the two, and with WEBSOCKETS=15000 as ../../websocket/server.amt.
 defmodule PlugServer do
   use Application
 

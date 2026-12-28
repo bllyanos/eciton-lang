@@ -2,9 +2,9 @@
 
 It is a tradition to say hello to the world in every new language. We will not break it.
 
-Make a file called `hello.swr`. All files of swarm end in `.swr`:
+Make a file called `hello.amt`. All files of Amerta end in `.amt`:
 
-```swarm hello.swr "A program that prints a greeting"
+```amerta hello.amt "A program that prints a greeting"
 import io
 
 fn main() do
@@ -15,17 +15,17 @@ end
 Save it, and run it:
 
 ```sh
-$ swarm run hello.swr
+$ amerta run hello.amt
 Hello, world!
 ```
 
-Congratulations, you have written a swarm program!
+Congratulations, you have written an Amerta program!
 
 ## Anatomy of a program
 
 Let us look at the pieces. The most important one is this:
 
-```swarm
+```amerta
 fn main() do
 
 end
@@ -38,13 +38,13 @@ Inside of it there is one line that does all the work: `io.print("Hello, world!"
 functions. A module of the library has to be imported before it is used, and that is what `import io` at the top is for.
 
 There are no semicolons. A line ends where it ends. The body of a block is indented by two spaces, and if you do not feel like
-counting, `swarm format hello.swr` does it for you. There is one style, and nothing to configure, so nobody has to argue about it.
+counting, `amerta format hello.amt` does it for you. There is one style, and nothing to configure, so nobody has to argue about it.
 
 ## Variables
 
 A program that always says the same gets boring. So let us greet somebody:
 
-```swarm hello.swr "A greeting for somebody"
+```amerta hello.amt "A greeting for somebody"
 import io
 
 fn main() do
@@ -60,20 +60,20 @@ not say that `name` is a `String`. The compiler infers it.
 
 What happens if we get it wrong? Let us write `totl` where we mean `total`:
 
-```swarm hello.swr "A name that is not there"
+```amerta hello.amt "A name that is not there"
 fn main() do
   total = 3
   io.print(totl)      # error: `totl` is not defined
 end
 ```
 
-Nothing runs. swarm checks the whole program at compile time, and only starts it if there are no errors. You will see many of these messages. They
+Nothing runs. Amerta checks the whole program at compile time, and only starts it if there are no errors. You will see many of these messages. They
 name the file, the line and the column, show the place, and often say what to write instead. For example, here is what it says
 about an unused variable:
 
 ```sh
-$ swarm run hello.swr
-hello.swr:2:3: `total` is never used. Take it out, write `_` for it, or end the line with `# --ignore`
+$ amerta run hello.amt
+hello.amt:2:3: `total` is never used. Take it out, write `_` for it, or end the line with `# --ignore`
  2 |   total = 3
    |   ^
 ```
@@ -83,9 +83,9 @@ compiler.
 
 ## Compiling and running
 
-You may have wondered where the compiled executable went. There is none. `swarm run` compiles everything in memory, which takes a
+You may have wondered where the compiled executable went. There is none. `amerta run` compiles everything in memory, which takes a
 few milliseconds, and runs it at once. The result is machine code, as in Rust or Go, but there is no separate build step to think about.
 
-If you want an executable to give to somebody else, `swarm build` makes [one](production.md#building-an-executable).
+If you want an executable to give to somebody else, `amerta build` makes [one](production.md#building-an-executable).
 
 One file is enough for a small program. Real ones have more, and tests. That is what a [project](first-project.md) is for.

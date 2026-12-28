@@ -3,5 +3,5 @@ put off, after 40000
 at the bottom
 stack overflow
 --- errors
-[Sum crashed: at the bottom. Stopped] deep.swr:58
-[Endless crashed: stack overflow. Stopped] deep.swr:71
+[Sum crashed: at the bottom. Stopped] deep.amt:58
+[Endless crashed: stack overflow. Stopped] deep.amt:71

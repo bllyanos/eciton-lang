@@ -332,7 +332,7 @@ fn mistake(asked: &Asked) -> Option<String> {
 fn head_of(url: &Url, asked: &Asked, hopes: bool) -> String {
     let Asked { method, headers, body, .. } = asked;
     let mut out = format!("{method} {} HTTP/1.1\r\nhost: {}\r\n", url.target, url.place());
-    for (name, value) in [("user-agent", "swarm"), ("accept", "*/*")] {
+    for (name, value) in [("user-agent", "amerta"), ("accept", "*/*")] {
         if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) { out.push_str(&format!("{name}: {value}\r\n")) }
     }
     match body {
@@ -1112,7 +1112,7 @@ mod tests {
         assert_eq!((page.status, &page.body[..], page.url), (200, &b"here"[..], format!("{other}/d")));
         let sent = run.join().unwrap();
         let host = at.strip_prefix("http://").unwrap();
-        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nuser-agent: swarm\r\naccept: */*\r\ncontent-length: 3\r\naccept-encoding: gzip\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-one: 1\r\n\r\nn=1"));
+        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nuser-agent: amerta\r\naccept: */*\r\ncontent-length: 3\r\naccept-encoding: gzip\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-one: 1\r\n\r\nn=1"));
         assert!(sent[1].starts_with("GET /b?c HTTP/1.1\r\n") && sent[1].contains("secret") && !sent[1].contains("content-"));
         let last = &there.join().unwrap()[0];
         assert!(last.starts_with("GET /d HTTP/1.1\r\n") && last.contains("x-one") && !last.contains("secret"));

@@ -10,7 +10,7 @@ fn examples() -> Vec<(String, Str)> {
     for dir in dirs {
         for f in std::fs::read_dir(dir).unwrap() {
             let path = f.unwrap().path();
-            if path.extension().is_some_and(|e| e == "swr") { out.push((path.display().to_string(), keep(std::fs::read_to_string(&path).unwrap()))) }
+            if path.extension().is_some_and(|e| e == "amt") { out.push((path.display().to_string(), keep(std::fs::read_to_string(&path).unwrap()))) }
         }
     }
     assert!(out.len() > 8);
@@ -28,7 +28,7 @@ fn reads_the_examples() {
 fn explains_mistakes() {
     deep(|| {
         for (code, want) in [
-            ("let x = 1", "1:5: `let` is not a word in swarm"),
+            ("let x = 1", "1:5: `let` is not a word in Amerta"),
             ("fn main() do\n  print(1", "expected `)`"),
             ("fn main() do\n  x = 1\n", "to close the block opened on line 1"),
             ("x = \"abc", "1:5: unterminated string"),
@@ -48,7 +48,7 @@ fn explains_mistakes() {
             ("x = html\"a#{}\"", "1:5: nothing to insert here"),
             ("fn f() do\n match x do\n  html\"a\" -> 1\n end\nend", "3:3: a page cannot be a pattern"),
             ("x = b\"\\xg0\"", "needs two digits"),
-            ("x = n => n", "1:5: functions without a name look like `n -> n * 2` in swarm"),
+            ("x = n => n", "1:5: functions without a name look like `n -> n * 2` in Amerta"),
             ("x = @", "1:5: unexpected `@`"),
             ("x = $", "1:5: unexpected character"),
             ("match x do \"#{y}\" -> 1 end", "a string in a pattern holds no values"),
@@ -65,7 +65,7 @@ fn explains_mistakes() {
 fn an_error_points_at_its_place() {
     let code = "fn main() do\n\tprint(\"👋\", )\n  x = = 2\nend\n";
     let e = parse(code).err().unwrap();
-    assert_eq!(e.show("a.swr", code), "a.swr:3:7: unexpected `=`\n 3 |   x = = 2\n   |       ^");
+    assert_eq!(e.show("a.amt", code), "a.amt:3:7: unexpected `=`\n 3 |   x = = 2\n   |       ^");
 }
 
 fn deep(f: impl FnOnce() + Send + 'static) {
@@ -73,10 +73,10 @@ fn deep(f: impl FnOnce() + Send + 'static) {
 }
 
 /// The programs in oracle.json and their trees come from PL Studio, where the
-/// language was designed. SWARM_ORACLE names another file of that kind.
+/// language was designed. AMERTA_ORACLE names another file of that kind.
 #[test]
 fn makes_the_same_trees_as_pl_studio() {
-    let file = std::env::var("SWARM_ORACLE").unwrap_or("tests/oracle.json".into());
+    let file = std::env::var("AMERTA_ORACLE").unwrap_or("tests/oracle.json".into());
     let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
     let mut wrong = vec![];
     for c in &cases {

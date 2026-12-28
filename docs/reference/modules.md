@@ -8,16 +8,16 @@ used with a qualified name:
 | Import | Resolves to |
 | --- | --- |
 | `import io` | a module of [the library](../library/index.md) |
-| `import hello.users` | `src/users.swr` of the project `hello` |
-| `import hello.db.users` | `src/db/users.swr`, which is used as `users` |
-| `import greetings` | the main module of a [package](../guide/packages.md), `packages/greetings/src/greetings.swr` |
+| `import hello.users` | `src/users.amt` of the project `hello` |
+| `import hello.db.users` | `src/db/users.amt`, which is used as `users` |
+| `import greetings` | the main module of a [package](../guide/packages.md), `packages/greetings/src/greetings.amt` |
 
 - Functions and constants are qualified with the module: `users.find(1)`. Types, their variants and traits need no
   qualifier, as long as only one imported module has that name.
 - Circular imports are not allowed.
 - A module of the program cannot have the name of a library module. A variable can, and shadows it.
 - A missing import is reported once for each module, and editors can add it.
-- A file without a `swarm.toml` around it runs too. Its imports start with the name of its folder.
+- A file without an `amerta.toml` around it runs too. Its imports start with the name of its folder.
 
 ## Visibility
 
@@ -29,7 +29,7 @@ A public function can still return a value of a private type: other modules can 
 
 ## Constants
 
-```swarm
+```amerta
 pub LIMIT = 3
 GREETING: String = "hello, " + strings.upper("ada")
 
@@ -43,7 +43,7 @@ file only contains declarations.
 
 An annotation is metadata for a type, a variant or a field:
 
-```swarm
+```amerta
 annotation Column(name: String, width: Int)
 
 struct User do
@@ -59,7 +59,7 @@ end
 
 ## Tests
 
-```swarm
+```amerta
 import assert
 
 test "one and one" do
@@ -67,6 +67,6 @@ test "one and one" do
 end
 ```
 
-- Tests are only allowed in files below `tests/` that end in `_test.swr`.
+- Tests are only allowed in files below `tests/` that end in `_test.amt`.
 - Such a file is a module like any other: it imports what it tests, and only sees the public API.
-- `swarm test` runs each test in isolation, as a program of its own. A test fails if it crashes.
+- `amerta test` runs each test in isolation, as a program of its own. A test fails if it crashes.

@@ -1,5 +1,5 @@
-//! The same server as ../server.swr, to compare the two, and with WEBSOCKETS=usual or WEBSOCKETS=small
-//! as ../../websocket/server.swr.
+//! The same server as ../server.amt, to compare the two, and with WEBSOCKETS=usual or WEBSOCKETS=small
+//! as ../../websocket/server.amt.
 
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};

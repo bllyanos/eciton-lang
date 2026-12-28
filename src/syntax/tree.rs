@@ -28,7 +28,7 @@ pub enum Kind {
     // ---- declarations
     Import(Str),
     Fn(Fn),
-    /// Of the library of swarm itself.
+    /// Of the library of Amerta itself.
     Extern(Fn),
     C(C),
     Type(TypeDecl),
@@ -44,7 +44,7 @@ pub enum Kind {
 
     // ---- statements
     Let(Let),
-    /// Changes something, which swarm does not have. The checker says so.
+    /// Changes something, which Amerta does not have. The checker says so.
     Assign(N, N),
     Return(Option<N>),
     Defer(N),

@@ -24,7 +24,7 @@ binding.
 
 Patterns can be nested as deep as needed:
 
-```swarm
+```amerta
 fn route(path: String, user: Option[String]) String
 fn route("/", _), do: "home"
 fn route("/users/" + name, Some(me)) when name == me, do: "your page"
@@ -48,7 +48,7 @@ does not count towards exhaustiveness.
 
 `pattern as name` also binds the whole value:
 
-```swarm
+```amerta
 fn first_two(list: List[Int]) String
 fn first_two([a, b | _] as all), do: "#{a} and #{b} of #{lists.length(all)}"
 fn first_two(all), do: "only #{lists.length(all)}"
@@ -65,7 +65,7 @@ name, and a pattern seldom needs a qualified name.
 
 A binding can destructure a value if the pattern is irrefutable, as for structs and tuples:
 
-```swarm
+```amerta
 #| struct Point do
 #|   x: Int
 #|   y: Int

@@ -7,21 +7,27 @@ to do about it stands under **Changed**.
 
 ### New
 
-- swarm is licensed under MIT or Apache-2.0, whichever you prefer. `THIRD-PARTY-LICENSES.txt` has the licenses of what is in it.
+- Amerta is licensed under MIT or Apache-2.0, whichever you prefer. `THIRD-PARTY-LICENSES.txt` has the licenses of what is in it.
 - **[The book](docs/contents.md)**: the guide is now one book in 17 chapters, from the first line to several machines. It has two projects, a guessing game and a ticket shop, and three pages about which actors a program should have.
 - The documentation, the compiler and the editor use the established terms: a `type` has variants, a function has clauses, and messages say `an integer` and `a string`. Only the wording is different, also in what JSON, validations and forms say about wrong input.
 - [The built-in types](docs/types/index.md): a page for each, with what it looks like in memory, how to write it and take it apart, what is cheap, and good habits.
-- `swarm docs` has a new shape: parts with menus at the top, chapters with numbers at the left, what is on the page at the right, listings with the name of a file and a number, and going to another page keeps the menu where it is. On a phone the bar is at the bottom, and the menu comes up from there. Modules begin with a summary, and every name leads to its code. `### [Title](page.md)` in `docs/contents.md` makes a chapter, and [Comments and documentation](docs/reference/comments.md) says how the rest is written.
+- `amerta docs` has a new shape: parts with menus at the top, chapters with numbers at the left, what is on the page at the right, listings with the name of a file and a number, and going to another page keeps the menu where it is. On a phone the bar is at the bottom, and the menu comes up from there. Modules begin with a summary, and every name leads to its code. `### [Title](page.md)` in `docs/contents.md` makes a chapter, and [Comments and documentation](docs/reference/comments.md) says how the rest is written.
 - **Topics**: `topics.watch(ORDERS, order -> page |> cast Changed(order))` listens, and `topics.publish(ORDERS, order)` tells everybody who does. `ORDERS: Topic[Order]` has one type, whoever ends is forgotten, and a slow listener holds back nobody. `topics.across_nodes` reaches the listeners of all nodes of a cluster. The [guide](docs/guide/tasks.md) has more.
-- Metrics about topics: `swarm.topics.listeners`, `.published` and `.lost`.
-- `http.limit_connections(all, from_one)` and `tcp.limit_connections` say how many connections may be open: at all, and from one address. Without them there are limits too, by files and memory. Whoever comes when it is full hears 503. `swarm.connections.refused` counts them, and the log says so once a minute.
+- Metrics about topics: `amerta.topics.listeners`, `.published` and `.lost`.
+- `http.limit_connections(all, from_one)` and `tcp.limit_connections` say how many connections may be open: at all, and from one address. Without them there are limits too, by files and memory. Whoever comes when it is full hears 503. `amerta.connections.refused` counts them, and the log says so once a minute.
 - [When something goes wrong](docs/guide/trouble.md) in the guide: copies of the data and how they come back, the way back to the version before, rules for alarms, and what belongs to a program that is open to everybody.
 - `cluster.Settings(..., observer: true)` lets a program look at a cluster without being a part of it, like a dashboard. The other nodes do not count it, and it needs none of their code.
-- `cluster.watch_reports(report -> ...)` hears once a second what each node is at, with all that `swarm top` shows. Nodes do nothing for it while nobody listens. The [guide](docs/guide/cluster.md) has more.
-- Reports of `cluster.watch_reports`, and `swarm top --json`, say why actors crashed: the reason, where in the source, and how often.
+- `cluster.watch_reports(report -> ...)` hears once a second what each node is at, with all that `amerta top` shows. Nodes do nothing for it while nobody listens. The [guide](docs/guide/cluster.md) has more.
+- Reports of `cluster.watch_reports`, and `amerta top --json`, say why actors crashed: the reason, where in the source, and how often.
 
 ### Changed
 
+- **swarm is now Amerta.** The name was taken by others, and *amerta*, "what cannot die", says what supervisors are for. For a program:
+  - files end in `.amt` instead of `.swr`, and the project has an `amerta.toml` with `amerta = "0.5"`, and an `amerta.lock`
+  - the command is `amerta`, and environment variables begin with `AMERTA_`, like `AMERTA_THREADS`
+  - metrics begin with `amerta.`, like `amerta.actors`, so dashboards and alarms need the new names
+  - PostgreSQL is in `amerta-pg`, and the ORM in `amerta-orm`, with the module `orm` instead of `sworm`
+  - the old names are not understood any more. Below, in the versions before this one, they stand as they were.
 - **`server Counter do` is now `actor Counter do`.** A "server" is a machine, or what speaks HTTP, and everybody calls the other thing an actor. Replace the word where something is declared. Nothing else is different, and the compiler says so where the old word stands. `HttpServer` and `HttpsServer` keep their names. In the documentation, the chapter is now [Actors and message passing](docs/guide/actors.md).
 - `reflection.shapes` is `reflection.variants`, and gives a `Variant` instead of a `Shape`. Only the names are different.
 - Nodes of this version and of 0.4 do not make one cluster, and say so in the log.
@@ -30,13 +36,13 @@ to do about it stands under **Changed**.
 ### Fixed
 
 - A body in very many tiny chunks costs little: those that are there together go on as one piece of up to 64 KB. Before, each was a message of its own, and 12 MB of them could keep a core busy for 15 seconds.
-- In the pages of `swarm docs`, a link to a part of a page went too far down, as the space for the bar was counted twice.
-- The pages of `swarm docs` on a phone: the menu covers the page and shows where one is, what is found stays on the screen, texts are smaller, and an iPhone does not zoom in at the search. Browsers no longer show a new page with an old style.
+- In the pages of `amerta docs`, a link to a part of a page went too far down, as the space for the bar was counted twice.
+- The pages of `amerta docs` on a phone: the menu covers the page and shows where one is, what is found stays on the screen, texts are smaller, and an iPhone does not zoom in at the search. Browsers no longer show a new page with an old style.
 - A request with chunks was refused if the line with a size had exactly 1,024 bytes and arrived without its last one.
 - **Memory that stayed behind** when a connection ended in the middle of something: two pieces of every `http.stream` that the other side broke off, 32 bytes of each WebSocket that said goodbye, and about 100 of each connection to an HTTPS port that does not speak TLS. Also a message whose sender was stopped while it waited for room. And an actor that lives long and opens many connections with `http.connect` kept a note about each of those that were over.
 - When `main` ended while its tasks still ran on other threads, one of them could be taken apart in the middle of its work, and the program ended with a panic of the runtime. Now they stop first.
 - **What somebody could do to a server from outside**, found by going through everything that reads what others send:
-  - `{&a` as YAML ended the whole program. A mistake of swarm itself with such data now ends one actor.
+  - `{&a` as YAML ended the whole program. A mistake of Amerta itself with such data now ends one actor.
   - Many log-ins at once started a thread for each, until the system had none left. Now there are as many hashes at the same time as cores, and the others wait.
   - Somebody who asked over HTTP/2 and never read an answer could fill the memory.
   - Keys of JSON that were made for it kept a core busy for seconds or minutes.
@@ -44,7 +50,7 @@ to do about it stands under **Changed**.
   - 256 strangers who never finished their greeting kept nodes out of a cluster. All of it has 5 seconds now, and one address gets 32 at a time.
   - `(?:(?i){1000}){1000}` and more of that in a regular expression never came to an end, in `regex.check` too.
   - The message of a crash could look like other lines of the log.
-  - In a body in chunks, a line could have an end that others see and swarm did not. That is a 400 now, and so are headers after the body that are none.
+  - In a body in chunks, a line could have an end that others see and Amerta did not. That is a 400 now, and so are headers after the body that are none.
   - Many empty lines and very small chunks in one packet took far more time than others.
   - `range: bytes=0-9223372036854775807` was a 500.
 - Decimals with very many digits took minutes to round, and long to compare and add. Now a million of them take a moment. JSON, YAML and forms refuse more than 1,000 digits for a `Decimal`, as to multiply them takes the square of that.

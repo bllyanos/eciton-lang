@@ -1,8 +1,8 @@
-# One file in a small image, as every program in swarm can run.
-ARG SWARM=0.4
-FROM swarm:${SWARM} AS build
+# One file in a small image, as every program in Amerta can run.
+ARG AMERTA=0.4
+FROM amerta:${AMERTA} AS build
 COPY . .
-RUN swarm build . /soak
+RUN amerta build . /soak
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*

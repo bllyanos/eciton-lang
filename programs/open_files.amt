@@ -1,0 +1,93 @@
+# Files that are actors: read, written and shared by messages.
+
+import actors
+import files
+import io
+import lists
+import results
+import strings
+import tasks
+
+PATH = "/tmp/amerta-open-files.txt"
+
+actor Holder do
+  state file: Option[Address[OpenFile]] = None
+
+  on Open(path: String) Address[OpenFile] do
+    opened = files.open(path, Reading) |> results.unwrap
+    reply opened with (file: Some(opened))
+  end
+
+  on End() do
+    stop
+  end
+end
+
+fn show(file: Address[OpenFile]) Result[Void, String] do
+  match call ReadLine on file? do
+    Some(line) -> do
+      io.print("-", line)
+      show(file)
+    end
+    None -> Ok(io.print("the end"))
+  end
+end
+
+# Starts with an empty file, and reads what it wrote.
+fn write() Result[Void, String] do
+  file = files.open(PATH, Writing)?
+  call WriteLine("one") on file?
+  call Write(b"two\r\nthr") on file?
+  call WriteLine("ee") on file?
+  io.print(call Size on file, call ReadLine on file)
+  call Seek(0) on file?
+  show(file)?
+  call Seek(4) on file?
+  call Write(b"TWO") on file?
+  io.print(call Read(100) on file, call Read(100) on file, call Read(0) on file, call Seek(-1) on file)
+  cast Close on file
+  Ok(io.print("closed"))
+end
+
+# Many actors write into one file, and no line is broken.
+fn add() Result[Void, String] do
+  log = files.open(PATH, Adding)?
+  io.print(call ReadLine on log)
+  1..200
+    |> tasks.map(n -> call WriteLine("line #{n} of many") on log |> results.unwrap)
+    |> results.unwrap
+  # Where it reads has not changed.
+  io.print(call ReadLine on log)
+  lines = files.lines(PATH)?
+  whole = lines |> lists.filter(l -> strings.starts_with(l, "line "))
+  Ok(io.print(lists.length(lines), lists.length(whole)))
+end
+
+fn main() do
+  io.print(write())
+  io.print(add())
+  file = files.open(PATH, Changing) |> results.unwrap
+  io.print(call Read(3) on file, call Write(b"!") on file, call ReadLine on file, call ReadLine on file)
+
+  # What does not work is an Err.
+  io.print(files.open("/tmp/amerta-is-not-here.txt", Reading))
+  io.print(files.open("/tmp/amerta-is-not-here/a.txt", Adding))
+  io.print(files.open("/tmp", Reading), files.open("/tmp", Writing))
+  only = files.open(PATH, Reading) |> results.unwrap
+  io.print(call WriteLine("x") on only)
+  latin = files.open("programs/files/latin.txt", Reading) |> results.unwrap
+  io.print(call ReadLine on latin)
+  nothing = files.open("/dev/null", Changing) |> results.unwrap
+  io.print(call WriteLine("x") on nothing, call ReadLine on nothing)
+
+  # The file is closed along with whoever started it.
+  holder = spawn Holder()
+  held = call Open(PATH) on holder
+  io.print(call ReadLine on held, actors.alive(held))
+  monitor held
+  cast End on holder
+  receive do
+    Down(_, reason) -> io.print("gone:", reason, actors.alive(held))
+  end
+  io.print(files.delete(PATH))
+end

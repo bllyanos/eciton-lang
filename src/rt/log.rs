@@ -79,17 +79,17 @@ pub fn write(level: Level, message: &str, fields: Fields, module: &str, of: Opti
     if let Some(export) = &SETTINGS.export { export.add(Record { fields: record.fields.into_iter().map(|(k, v)| (k, v.owned())).collect(), ..record }) }
 }
 
-/// What swarm itself says when something crashed: `line` as people know it, with what the program said made `plain`, and a collector
+/// What Amerta itself says when something crashed: `line` as people know it, with what the program said made `plain`, and a collector
 /// gets it as well.
 pub fn crash(line: &str, of: Option<(u128, u64)>) {
-    let record = || Record { time: system::now(), level: Level::Error, module: "swarm".into(), message: line.into(), fields: vec![], of };
+    let record = || Record { time: system::now(), level: Level::Error, module: "amerta".into(), message: line.into(), fields: vec![], of };
     if SETTINGS.is_json { show(&record()) } else { put(NODE.get().map_or(line.into(), |n| format!("{line} @{n}"))) }
     if let Some(export) = &SETTINGS.export { export.add(record()) }
 }
 
-/// What swarm says about the way to the collector. It does not go there.
+/// What Amerta says about the way to the collector. It does not go there.
 pub fn complain(message: &str, fields: Fields) {
-    show(&Record { time: system::now(), level: Level::Warn, module: "swarm".into(), message: message.into(), fields, of: None });
+    show(&Record { time: system::now(), level: Level::Warn, module: "amerta".into(), message: message.into(), fields, of: None });
 }
 
 fn show(record: &Record) {

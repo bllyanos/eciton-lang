@@ -1,3 +1,0 @@
-# Which packages this project has, and which files. swarm writes this. It belongs into Git.
-pg 0.5.0 git@github.com:bllyanos/swarm-pg.git 8d871b82e5b43bf5d1806884722dae9d34b25c46 sha256:9a8a3f08860843c62079a6d2fb053b3069f0bd3659d314a0e9e6a28b338580c9
-sworm 0.5.0 git@github.com:bllyanos/sworm.git 7d6d463ec2f2cd9d03e5964312aaf565e2d03cfb sha256:2f481f5191d61a9668dc08cbb56dd165cc3a21675ef979d303df1af95b642922

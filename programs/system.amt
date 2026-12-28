@@ -1,0 +1,102 @@
+# Files that are written, clocks, chance, and what a program finds around it.
+
+import bytes
+import files
+import io
+import lists
+import random
+import results
+import strings
+import system
+import tasks
+import time
+
+fn folder() String, do: "/tmp/amerta-system-#{bytes.to_hex(random.bytes(8))}"
+
+fn writes(home: String) Result[Void, String] do
+  files.make_folder("#{home}/a/b")?
+  files.make_folder("#{home}/a/b")?
+  path = "#{home}/a/one.txt"
+  files.write(path, "a long first text")?
+  files.write(path, "one\n")?
+  files.append(path, "two")?
+  files.append("#{home}/a/new.txt", "made")?
+  io.inspect(files.read(path)?)
+  files.write_bytes(path, b"\xff\x00")?
+  io.print(files.read_bytes(path)?, files.exists(path), files.list("#{home}/a")?)
+
+  # Many at once.
+  1..200
+    |> tasks.map(i -> files.write("#{home}/a/b/#{i}", "#{i}"))
+    |> results.unwrap
+    |> lists.for_each(results.unwrap)
+  io.print(files.list("#{home}/a/b")? |> lists.length)
+  files.list("#{home}/a/b")? |> lists.for_each(name -> results.unwrap(files.delete("#{home}/a/b/#{name}")))
+
+  # What does not work says why.
+  shown = why -> strings.replace(why, home, "~")
+  io.print(files.write("#{home}/none/x", "") |> results.map_err(shown))
+  io.print(files.write("#{home}/a", "") |> results.map_err(shown))
+  io.print(files.delete("#{home}/a") |> results.map_err(shown))
+  io.print(files.delete("#{home}/none") |> results.map_err(shown))
+  io.print(files.list("#{home}/none") |> results.map_err(shown))
+  io.print(files.list(path) |> results.map_err(shown))
+
+  for name in ["a/b", "a/new.txt", "a/one.txt", "a", ""] do
+    files.delete("#{home}/#{name}")?
+  end
+  io.print(files.exists(home))
+  Ok(io.print("gone"))
+end
+
+fn clocks() do
+  moment = 1_798_097_255_599
+  date = time.date(moment)
+  io.print(date)
+  io.print(time.to_iso(moment), time.weekday(moment), time.moment(date) == moment)
+  io.print(time.to_iso(time.moment(date with (day: date.day + 30))))
+  io.print(time.to_iso(time.moment(date with (month: date.month + 14, day: 1, hour: -1))))
+  io.print(time.parse_iso("2026-12-24T07:27:35+07:00") == Some(1_798_072_055_000), time.parse_iso("yesterday"))
+  io.print(time.moment(time.Date(year: 1970)), time.weekday(-1), time.to_iso(-1))
+  before = time.ticks()
+  time.sleep(30)
+  passed = time.ticks() - before
+  io.print(passed >= 29 and passed < 5000, time.now() > moment - 100_000_000_000)
+end
+
+fn chance() do
+  dice = 1..1000 |> lists.map(_ -> random.int(1, 6))
+  io.print(1..6 |> lists.map(n -> lists.contains(dice, n)), lists.sum(dice) > 3000)
+  io.print(random.int(3, 3), random.int(-5, -5), bytes.length(random.bytes(100)))
+  x = random.float()
+  io.print(x >= 0.0 and x < 1.0)
+  cards = 1..100 |> lists.map(n -> n)
+  mixed = random.shuffle(cards)
+  io.print(lists.sort(mixed) == cards, mixed != cards)
+  nothing: List[Int] = []
+  io.print(random.pick(["a"]), random.pick(nothing))
+end
+
+actor Late do
+  on Say() do
+    time.sleep(50)
+    io.print("too late")
+  end
+end
+
+fn main() do
+  home = folder()
+  results.unwrap(writes(home))
+  clocks()
+  chance()
+  io.print(system.args(), system.env("AMERTA_NOBODY_HAS_THIS"), system.env("a=b"), system.env("PATH") != None)
+  io.write("no end")
+  io.write(", then one\n")
+  cast Say on (spawn Late())
+  code = if lists.is_empty(system.args()) do
+    3
+  else
+    system.exit(300)
+  end
+  system.exit(code)
+end

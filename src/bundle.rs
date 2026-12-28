@@ -1,4 +1,4 @@
-//! `swarm build`: a program as a file of its own. It is this program again, with the sources of
+//! `amerta build`: a program as a file of its own. It is this program again, with the sources of
 //! the other one behind it, which it compiles when it starts, and the files it has in `assets`.
 
 use crate::check::{Assets, Project};
@@ -7,12 +7,12 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// What the file ends with, after the length of what is behind the program.
-const MARK: &[u8; 16] = b"swarm program 2\n";
+const MARK: &[u8; 16] = b"amerta bundle 2\n";
 const END: usize = 8 + MARK.len();
 
-/// Stands in every swarm, so another one can tell whether it understands what is put behind it.
-const TAKES: &str = concat!("swarm ", env!("CARGO_PKG_VERSION"), " takes programs 2");
-/// The systems there can be a swarm for, and their numbers in an ELF file.
+/// Stands in every Amerta, so another one can tell whether it understands what is put behind it.
+const TAKES: &str = concat!("amerta ", env!("CARGO_PKG_VERSION"), " takes programs 2");
+/// The systems there can be an Amerta for, and their numbers in an ELF file.
 const SYSTEMS: &[(&str, u8)] = &[("x86_64-linux", 62), ("aarch64-linux", 183)];
 
 /// Where this program itself is. On Linux that also works if somebody has replaced the file.
@@ -27,7 +27,7 @@ fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
     let mut end = [0; END];
     file.seek(SeekFrom::End(-(END as i64)))?;
     file.read_exact(&mut end)?;
-    // Those of an older swarm start with the same words, and can be written over.
+    // Those of an older Amerta start with the same words, and can be written over.
     if end[8..22] != MARK[..14] { return Ok(None) }
     let length = u64::from_le_bytes(end[..8].try_into().unwrap());
     let Some(start) = (size - END as u64).checked_sub(length) else { return Ok(None) };
@@ -37,7 +37,7 @@ fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
     Ok(Some(data))
 }
 
-/// The program that is in this file, if it was made by `swarm build`.
+/// The program that is in this file, if it was made by `amerta build`.
 pub fn inside() -> Option<Project> {
     let mut rest: &'static [u8] = behind(&mut own_file().ok()?).ok()??.leak();
     let mut next = || {
@@ -53,41 +53,41 @@ pub fn inside() -> Option<Project> {
     while let Some(file) = next().filter(|f| !f.is_empty()) { open.insert(text(file)?, text(next()?)?); }
     while let Some(file) = next() { assets.insert(text(file)?, next()?); }
     // Nothing can be in this folder, so no file from outside gets into the program.
-    Some(Project { root: "/dev/null/swarm".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() })
+    Some(Project { root: "/dev/null/amerta".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() })
 }
 
-/// The swarm that a program for this system starts with. For its own system that is this one, unless
+/// The Amerta that a program for this system starts with. For its own system that is this one, unless
 /// there is another, which can be made for older computers.
-pub fn swarm_for(system: Option<&str>) -> Result<Vec<u8>, String> {
+pub fn amerta_for(system: Option<&str>) -> Result<Vec<u8>, String> {
     let own = || {
         let mut data = vec![];
-        own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read swarm itself: {e}"))?;
+        own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read Amerta itself: {e}"))?;
         Ok(data)
     };
     let Some(system) = system else { return own() };
     let Some((_, machine)) = SYSTEMS.iter().find(|s| s.0 == system) else {
-        return Err(format!("swarm cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
+        return Err(format!("Amerta cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
     };
     let version = crate::release::own();
-    let file = crate::release::shelf().ok_or("there is no folder for other versions of swarm: set HOME or XDG_DATA_HOME")?.join(format!("{version}/swarm-{system}"));
+    let file = crate::release::shelf().ok_or("there is no folder for other versions of Amerta: set HOME or XDG_DATA_HOME")?.join(format!("{version}/amerta-{system}"));
     let data = match std::fs::read(&file) {
         Ok(data) => data,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && system == format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS) => return own(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the swarm {version} of that system, and there is none at {}. In the sources of swarm, `ci/dist.py --install {system}` makes it", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the Amerta {version} of that system, and there is none at {}. In the sources of Amerta, `ci/dist.py --install {system}` makes it", file.display())),
         Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
     };
     if !data.starts_with(b"\x7fELF\x02\x01") || data.get(18..20) != Some(&[*machine, 0]) { return Err(format!("{} is no program for {system}", file.display())) }
     // Seen through, the compiler would take it apart, and it would stand nowhere.
     let takes = std::hint::black_box(TAKES).as_bytes();
-    if !data.windows(takes.len()).any(|w| w == takes) || data.ends_with(MARK) { return Err(format!("{} is not swarm {version}. `ci/dist.py --install {system}` in its sources makes the right one", file.display())) }
+    if !data.windows(takes.len()).any(|w| w == takes) || data.ends_with(MARK) { return Err(format!("{} is not Amerta {version}. `ci/dist.py --install {system}` in its sources makes the right one", file.display())) }
     Ok(data)
 }
 
-/// Writes a program into a file that needs nothing else to run. It begins with this swarm.
+/// Writes a program into a file that needs nothing else to run. It begins with this Amerta.
 pub fn write(project: &Project, files: &[(&str, &str)], assets: &Assets, mut data: Vec<u8>, to: &Path) -> Result<u64, String> {
     if let Ok(mut old) = File::open(to) {
         let is_ours = to.is_file() && behind(&mut old).is_ok_and(|b| b.is_some());
-        if !is_ours { return Err(format!("{} is there already, and not from `swarm build`. Give another name: swarm build <program> <file>", to.display())) }
+        if !is_ours { return Err(format!("{} is there already, and not from `amerta build`. Give another name: amerta build <program> <file>", to.display())) }
     }
     strip(&mut data);
     let start = data.len();

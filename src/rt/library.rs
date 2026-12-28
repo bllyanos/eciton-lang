@@ -531,10 +531,10 @@ fn about(v: i64, t: i64) -> otlp::Fields {
 }
 
 /// Reads a text and makes a Result of it.
-/// For what works on data of strangers. A mistake of swarm itself there should end one actor, and not everything.
+/// For what works on data of strangers. A mistake of Amerta itself there should end one actor, and not everything.
 fn careful<T>(f: impl FnOnce() -> T) -> T {
     // Whoever crashes in there never comes back, so this only sees such mistakes. The hook said already where.
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| crash("swarm itself made a mistake with this data"))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| crash("Amerta itself made a mistake with this data"))
 }
 
 fn parsed(s: i64, r: i64, make: impl Fn(&str, usize) -> Result<i64, String>) -> i64 {
@@ -658,7 +658,7 @@ fn awaited(task: i64, limit: i64, t: i64) -> i64 {
 
 macro_rules! library {
     ($($name:literal ($a:pat, $b:pat, $c:pat, $r:pat, $t:pat) $body:block)*) => {
-        /// The functions that are written here and not in swarm, by their name.
+        /// The functions that are written here and not in Amerta, by their name.
         pub fn find(name: &str) -> Option<Std> {
             match name {
                 $($name => {

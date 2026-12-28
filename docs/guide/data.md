@@ -10,7 +10,7 @@ There is one idea behind all of it. **Validate once, at the boundary, and make a
 `json.read` and `yaml.read` decode (*deserialize*) a string into a type that is known at compile time. What
 does not match the type is an `Err` that says where:
 
-```swarm
+```amerta
 struct User do
   @json.Name("userName")
   name: String
@@ -40,7 +40,7 @@ end
 
 A type says what is in a value, and a validation rule says which values are valid:
 
-```swarm
+```amerta
 @validations.Email
 newtype Email = String
 
@@ -82,7 +82,7 @@ email - is no email address
 What no annotation can express, a type expresses with an implementation of the trait `Rules`: a list of
 conditions, each with its error message.
 
-```swarm
+```amerta
 newtype Username = String
 
 impl Rules for Username do
@@ -143,7 +143,7 @@ Whether a name is taken is no rule of a value, as only the database knows. A che
 *race condition*: the answer can be another one a moment later. So the code that saves the value has to find
 out anyway, and returns it as a `Problem` too:
 
-```swarm
+```amerta
 struct Guest do
   name: String
 end
@@ -168,7 +168,7 @@ end
 If the structure is not known at compile time, both formats are parsed into the same dynamic type, `Json`, so a
 program accesses them in the same way:
 
-```swarm
+```amerta
 fn port_of(config: Json) Option[Int] do
   config |> json.get("server")? |> json.get("port")? |> json.as_int
 end
@@ -190,7 +190,7 @@ end
 `json`, `args` and `sqlite` are built on `reflection`, which inspects a type at runtime.
 With a custom annotation, a program can do the same:
 
-```swarm
+```amerta
 annotation Column(name: String, width: Int)
 
 struct User do
@@ -214,7 +214,7 @@ A reference to a field is written like a field of a value, with the type in fron
 `FieldOf[User, Int]`, so a library can ask for a field and a value of the matching type, and the compiler
 finds a wrong name or a type mismatch. Editors complete, find and rename it like any other field:
 
-```swarm
+```amerta
 struct User do
   name: String
   age: Option[Int]

@@ -1,9 +1,0 @@
-[package]
-name = "soak"
-version = "0.1.0"
-swarm = "0.4"
-description = "A bank that has to stay right for days, and customers that keep it busy"
-
-[dependencies]
-pg = { git = "git@github.com:bllyanos/swarm-pg.git", version = "0.5.0" }
-sworm = { git = "git@github.com:bllyanos/sworm.git", version = "0.5.0" }

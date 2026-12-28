@@ -1,4 +1,4 @@
-// What programs/c.swr calls. tests/run.rs makes a library of it.
+// What programs/c.amt calls. tests/run.rs makes a library of it.
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>

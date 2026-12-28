@@ -1,0 +1,80 @@
+# Cryptography: hashes, passwords, tokens, signatures and encryption. Inputs and outputs are `Bytes`, and
+# `bytes.to_hex` or `bytes.to_base64` convert them to strings.
+#
+# ```amerta
+# stored = crypto.hash_password("correct horse")
+# crypto.is_password("correct horse", stored)     # => true
+# ```
+#
+# Always use `hash_password` for passwords: a plain hash of one is cracked in no time.
+
+## Returns the SHA-256 hash of `data`, which has 32 bytes.
+pub extern fn sha256(data: Bytes) Bytes
+
+## Returns the SHA-512 hash of `data`, which has 64 bytes.
+pub extern fn sha512(data: Bytes) Bytes
+
+## Returns a message authentication code: HMAC with SHA-256. Only holders of the key can compute it, so it proves
+## that data comes from one of them, as with webhooks and signed cookies.
+pub extern fn hmac(key: Bytes, data: Bytes) Bytes
+
+## Returns `true` if `code` is the valid HMAC for this key and data.
+pub extern fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool
+
+## Compares two secrets in constant time: the duration does not depend on where the first
+## difference is, so a timing attack learns nothing.
+pub extern fn is_same(one: Bytes, other: Bytes) Bool
+
+## Hashes a password for storage, with Argon2id and a random salt, so the result differs every time. It is
+## slow on purpose: about 20 ms and 19 MB. Other actors keep running meanwhile.
+pub extern fn hash_password(password: String) String
+
+## Returns `true` if `password` matches a hash from `hash_password`. Argon2id hashes from other programs
+## work too.
+pub extern fn is_password(password: String, hash: String) Bool
+
+## Returns `true` if `hash_password` uses stronger parameters today than this hash. Then create a new hash at
+## the next login of the user, as only then the password is available.
+pub extern fn is_outdated(hash: String) Bool
+
+## Derives a key from a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and
+## rounds. Some protocols of other systems require it. To store passwords, use
+## `hash_password`.
+pub extern fn derive_key(password: String, salt: Bytes, rounds: Int) Bytes
+
+## Returns a random token that cannot be guessed, for sessions, links and API keys. It is safe to use in a URL.
+pub extern fn token() String
+
+## Returns a random key for `seal` and `hmac`, with 32 bytes.
+pub fn new_key() Bytes, do: random.bytes(32)
+
+## A key pair for signatures. What `secret` signs, everybody with `public` can verify, and
+## the public key alone cannot sign.
+pub struct Keys do
+  secret: Bytes
+  public: Bytes
+end
+
+## Returns a random key pair for `sign` and `is_signed`, with 32 bytes for each key.
+pub fn new_keys() Keys do
+  secret = random.bytes(32)
+  match public_key(secret) do
+    Ok(public) -> Keys(secret:, public:)
+    Err(why) -> panic(why)
+  end
+end
+
+## Returns the public key for a secret key, so only the secret key has to be stored.
+pub extern fn public_key(secret: Bytes) Result[Bytes, String]
+
+## Signs data with Ed25519. The signature has 64 bytes. Unlike with `hmac`, verifying it needs no secret.
+pub extern fn sign(secret: Bytes, data: Bytes) Result[Bytes, String]
+
+## Returns `true` if `signature` is valid: the owner of the secret key signed exactly this data.
+pub extern fn is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool
+
+## Encrypts data with AES-256-GCM, so only somebody with the key can read it. The key has 32 bytes.
+pub extern fn seal(key: Bytes, data: Bytes) Result[Bytes, String]
+
+## Decrypts the output of `seal`. Returns an `Err` if the key is wrong, or the data was changed.
+pub extern fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]

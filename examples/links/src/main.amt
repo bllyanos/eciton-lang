@@ -1,0 +1,35 @@
+# Makes short links, sends people on, and counts how many came.
+#
+#   amerta run examples/links
+#   curl localhost:8080/links -d '{"url": "https://example.com/a/long/way", "code": "way"}'
+#   curl -i localhost:8080/way
+#   curl localhost:8080/links
+
+import http
+import links.clicks
+import links.links_http
+import links.links_store
+import log
+import options
+import system
+import time
+
+supervisor App(store: Store) do
+  restart one
+  child clicks.Clicks(store) as counters("clicks")
+  child HttpServer(8080, request -> links_http.route(request, store))
+end
+
+fn main() do
+  match links_store.open(options.unwrap_or(system.env("LINKS_DB"), "/tmp/links.db")) do
+    Ok(store) -> do
+      spawn App(store)
+      log.info("listening", {"url": "http://localhost:8080/links"})
+      time.sleep(time.infinity)
+    end
+    Err(problem) -> do
+      log.error("cannot start", {"reason": problem})
+      system.exit(1)
+    end
+  end
+end

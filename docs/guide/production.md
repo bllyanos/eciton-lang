@@ -7,45 +7,45 @@ wrong](trouble.md).
 
 ## Building an executable
 
-`swarm build examples/users_api` writes `users_api`, a standalone executable of about 12 MB that needs neither swarm nor
-the sources. `swarm build <program> <file>` gives it another name.
+`amerta build examples/users_api` writes `users_api`, a standalone executable of about 12 MB that needs neither Amerta nor
+the sources. `amerta build <program> <file>` gives it another name.
 
-- It is swarm itself with the sources appended, and compiles them when it starts, which takes about
+- It is Amerta itself with the sources appended, and compiles them when it starts, which takes about
   0.1 s. So anybody who has the file can also read the sources.
-- It runs on the same operating system and CPU architecture as the swarm that built it, or on [another
+- It runs on the same operating system and CPU architecture as the Amerta that built it, or on [another
   one](#cross-compiling) if you say so.
-- All arguments are for the program. `SWARM_THREADS=2` limits its threads.
+- All arguments are for the program. `AMERTA_THREADS=2` limits its threads.
 - Templates, migrations and other files that the program embeds with [`assets`](command-line.md#embedded-files)
   are in it too. What it reads with `files`, like settings, is not.
-- If you distribute it, add `THIRD-PARTY-LICENSES.txt` from the repository of swarm. The runtime in it contains other open source libraries,
+- If you distribute it, add `THIRD-PARTY-LICENSES.txt` from the repository of Amerta. The runtime in it contains other open source libraries,
   whose licenses ask for that.
 
 ### Cross-compiling
 
 ```sh
-swarm build --for aarch64-linux examples/users_api     # an ARM server, a Raspberry Pi with 64 bits
-swarm build --for x86_64-linux examples/users_api      # Intel and AMD
+amerta build --for aarch64-linux examples/users_api     # an ARM server, a Raspberry Pi with 64 bits
+amerta build --for x86_64-linux examples/users_api      # Intel and AMD
 ```
 
-This needs swarm for the target platform, in the same version, as `~/.local/share/swarm/<version>/swarm-aarch64-linux`.
-With the sources of swarm and Docker, you can build it with `ci/dist.py --install aarch64-linux`. Nothing
+This needs Amerta for the target platform, in the same version, as `~/.local/share/amerta/<version>/amerta-aarch64-linux`.
+With the sources of Amerta and Docker, you can build it with `ci/dist.py --install aarch64-linux`. Nothing
 else changes: the program is compiled on the target machine when it starts, and not here.
 
 **An older Linux** may refuse a program, and say that a version of `GLIBC` is not found. A program needs a
-glibc that is not older than the one its swarm was made with. What `ci/dist.py` makes needs only
+glibc that is not older than the one its Amerta was made with. What `ci/dist.py` makes needs only
 2.27 of 2018, which every Debian since 10 and Ubuntu since 18.04 has. With one for your own system in the same
 place, `--for` takes that one too. Alpine has no glibc, so programs do not run there.
 
-There is no swarm for macOS and Windows yet.
+There is no Amerta for macOS and Windows yet.
 
 ## In Docker
 
-With a *multi-stage build*, one image has swarm and builds the program, and another one only has the program:
+With a *multi-stage build*, one image has Amerta and builds the program, and another one only has the program:
 
 ```dockerfile
-FROM swarm:0.4 AS build
+FROM amerta:0.4 AS build
 COPY . .
-RUN swarm build . /server
+RUN amerta build . /server
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
@@ -58,27 +58,27 @@ ENTRYPOINT ["server"]
 docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
 ```
 
-- `ci/image.py --install` in the sources of swarm makes the image `swarm:0.4`. It is on no server yet, so it
+- `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.4`. It is on no server yet, so it
   has to be on the computer that builds. `docker save shop | ssh server docker load` copies the finished one
   to a server, without an image registry in between.
-- **Packages** are copied if they were fetched already, so `swarm fetch` before `docker build` is enough, and no
+- **Packages** are copied if they were fetched already, so `amerta fetch` before `docker build` is enough, and no
   key for private ones gets into the image.
 - `ca-certificates` is for requests to others over HTTPS, and `tzdata` for time zones. If you need neither,
   leave that line out. Alpine has no glibc, so it does not work there.
-- swarm respects the resource limits of the container: `--memory` sets how much an actor may have, and `--cpus` how many
+- Amerta respects the resource limits of the container: `--memory` sets how much an actor may have, and `--cpus` how many
   threads there are.
 - `docker stop` causes a [graceful shutdown](#graceful-shutdown).
 
 ## Graceful shutdown
 
 `docker stop`, systemd and Kubernetes ask a program to end with the signal SIGTERM, and Ctrl-C asks with SIGINT.
-swarm then lets it finish its open work:
+Amerta then lets it finish its open work:
 
 1. An `HttpServer` accepts no more connections, finishes open requests, and closes WebSockets with 1001.
 2. A `jobs.Worker` begins no more jobs, and finishes those it has.
 3. Every actor of yours that has `on Shutdown` gets that message, and can persist what it only has in memory:
 
-```swarm
+```amerta
 actor Clicks(file: String) do
   state waiting: Map[String, Int] = {}
 
@@ -94,7 +94,7 @@ end
 
 - **Actors shut down in reverse order of their start**, so start dependencies first, as in a
   supervisor: first the store, then the web server. Actors of the same kind get it together.
-- **The timeout for all of them together is 9 seconds**, as Docker waits for 10. `SWARM_SHUTDOWN_TIMEOUT` sets
+- **The timeout for all of them together is 9 seconds**, as Docker waits for 10. `AMERTA_SHUTDOWN_TIMEOUT` sets
   another one in milliseconds. If that is not enough, the log says who was not done, and the exit code is 1
   instead of 0.
 - **A second signal ends the program at once.** So does the first, if nobody has `on Shutdown`.
@@ -112,7 +112,7 @@ One faulty actor should not affect the others, so there are limits to the resour
 An actor that exceeds a limit crashes: a request gets a 500, a supervisor restarts an actor, and
 `tasks.await` returns an `Err`. A route is run by the actor of its request, so it can set its own:
 
-```swarm
+```amerta
 fn route(request: Request) Response
 fn route(Request(path: ["report"], ..)) do
   actors.limit_time(300_000)
@@ -131,7 +131,7 @@ fn route(_), do: http.status(404)
 
 Incoming connections have two limits: how many there are in total, and how many from one IP address.
 
-```swarm
+```amerta
 #| fn main() do
 http.limit_connections(10_000, 200)
 #| end
@@ -146,13 +146,13 @@ http.limit_connections(10_000, 200)
 - An IPv6 address counts by its first half (the /64 prefix), as one network has all of the second.
 - systemd allows 524,288 open files, and Docker mostly more. `LimitNOFILE=` and `--ulimit nofile=` change that.
 - The limit is for all ports of the program together. `tcp.limit_connections` sets the same one.
-- `swarm.connections.refused` counts them.
+- `amerta.connections.refused` counts them.
 
 ## Logs
 
 Log messages go to standard error, with the time and the module:
 
-```swarm
+```amerta
 struct SlowAnswer do
   url: String
   took: Int
@@ -185,15 +185,15 @@ end
 | `OTEL_METRIC_EXPORT_INTERVAL` | how often metrics are exported, in milliseconds. The default is `60000` |
 | `OTEL_LOGS_EXPORTER=none` | does not export the logs. The same goes for `METRICS` and `TRACES` |
 | `SSL_CERT_FILE` | the certificates that requests to other servers trust |
-| `SWARM_SHUTDOWN_TIMEOUT` | the timeout of a graceful shutdown, in milliseconds |
-| `SWARM_THREADS` | how many threads a built program has |
+| `AMERTA_SHUTDOWN_TIMEOUT` | the timeout of a graceful shutdown, in milliseconds |
+| `AMERTA_THREADS` | how many threads a built program has |
 
 ## Observability
 
-`swarm top` shows what a program on the same computer is doing, updated every second:
+`amerta top` shows what a program on the same computer is doing, updated every second:
 
 ```
-$ swarm top
+$ amerta top
 shop  4711  up 3 h 12 min  cpu 34%  memory 91 MB  threads 4  connections 212
 requests 1840/s  half under 5 ms  99 of 100 under 25 ms  with 5xx -
 
@@ -204,7 +204,7 @@ Stock                               1         -      1840    4.1        7       
 
 - **`LONGEST` is the one to watch.** It is the length of the longest mailbox among these actors. If it grows,
   that actor is too slow for the messages it gets.
-- `swarm top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
+- `amerta top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
   scripts.
 - In a [cluster](cluster.md#monitoring) it shows the other nodes too.
 - It opens no port. It sends the signal SIGUSR1, and the program writes one file that only its own user
@@ -212,36 +212,36 @@ Stock                               1         -      1840    4.1        7       
 
 ### Profiling
 
-`swarm run --profile` is a sampling CPU profiler. It shows at the end which functions used the time, also after Ctrl-C:
+`amerta run --profile` is a sampling CPU profiler. It shows at the end which functions used the time, also after Ctrl-C:
 
 ```
-$ swarm run --profile
+$ amerta run --profile
 profile: 2674 ms of work, looked at 2670 times
                 own    with what it calls
     1712 ms  64.0 %      1712 ms  64.0 %  (sort)
-     521 ms  19.5 %       521 ms  19.5 %  price_of  src/orders.swr:31
-     204 ms   7.6 %      2437 ms  91.1 %  report  src/orders.swr:12
+     521 ms  19.5 %       521 ms  19.5 %  price_of  src/orders.amt:31
+     204 ms   7.6 %      2437 ms  91.1 %  report  src/orders.amt:12
 ```
 
 - The first time is that of the function itself, and the second includes everything that it calls. What stands in
-  parentheses is swarm itself. An anonymous function is named after the one around it, as in `report ->`.
+  parentheses is Amerta itself. An anonymous function is named after the one around it, as in `report ->`.
 - `profile.folded` has all call stacks, by kinds of actors, for a flame graph. Open it at <https://speedscope.app>, which
   keeps it in the browser, or give it to `flamegraph.pl`. `--profile=other.folded` names another file.
 - **It measures CPU time and not waiting.** An actor that waits for a database, a file or another actor uses none
-  then. `swarm top` shows how full mailboxes are.
+  then. `amerta top` shows how full mailboxes are.
 - A function that ends with a tail call is not on the stack any more, so it does not appear as the caller. Of a
   deep recursion only the innermost 250 calls are kept.
 - Files, requests to other servers, and C libraries `on one thread` have threads of their own, which
   it does not see.
 - Each thread takes a sample after every millisecond of work, or after 4 on some systems. So the profile is
   about the total time, and says nothing about a single call. Without the option there is no overhead.
-- A program from `swarm build` does not have it.
+- A program from `amerta build` does not have it.
 
 ### Metrics
 
 The same numbers, and custom metrics of the program, go to an OpenTelemetry collector or to Prometheus:
 
-```swarm
+```amerta
 #| fn charge(id: String) Int, do: strings.length(id)
 fn route(request: Request) Response
 fn route(Request(path: ["orders", id], ..)) do
@@ -258,7 +258,7 @@ fn route(_), do: http.status(404)
 - **For Prometheus**, a route returns `metrics.text()`. Everybody who can open it sees all metrics, so do not
   expose it to the internet.
 - **For a collector**, `OTEL_EXPORTER_OTLP_ENDPOINT` is enough.
-- `swarm.topics.lost` goes up when a subscriber of a [topic](tasks.md#topics) is too slow.
+- `amerta.topics.lost` goes up when a subscriber of a [topic](tasks.md#topics) is too slow.
 - `http.server.request.duration` ends when the response is sent. For `http.stream` and `http.events` that
   is when it begins.
 
@@ -269,7 +269,7 @@ A trace shows one request with everything that followed from it, and how long ea
 actors and tasks are spans by themselves, and the header `traceparent` connects them with other programs
 (*distributed tracing*). You can add more where it helps:
 
-```swarm
+```amerta
 #| fn charge(id: String) Int, do: strings.length(id)
 #| fn work(id: String) Int do
 traces.rename("POST /orders/:id")

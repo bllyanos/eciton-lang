@@ -5,7 +5,7 @@ buffer. In Elixir, this is a binary, with its sub-binaries.
 
 ## Literals
 
-```swarm
+```amerta
 b"PNG\x00\xff"                          # => b"PNG\x00\xff"
 strings.bytes("é") |> bytes.length      # => 2
 bytes.to_hex(b"tea")                    # => "746561"
@@ -17,7 +17,7 @@ bytes.to_hex(b"tea")                    # => "746561"
 
 Like the bit syntax of Erlang and Elixir, a binary pattern describes the layout of a message, and binds its fields:
 
-```swarm
+```amerta
 fn read(message: Bytes) String
 fn read(<<1: U8, size: U16, name: Bytes(size) | _>>), do: "a name of #{size} bytes, #{bytes.to_hex(name)}"
 fn read(<<2: U8, x: I32, y: I32>>), do: "a point at #{x}, #{y}"

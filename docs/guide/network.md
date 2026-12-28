@@ -4,7 +4,7 @@ So far, our program was the server. Now it is the client: of another service ove
 
 ## HTTP requests
 
-```swarm
+```amerta
 #| struct User do
 #|   name: String
 #|   age: Int
@@ -44,7 +44,7 @@ http.send(http.Outgoing(
 `http.upload` streams a file of any size, and `http.with_pieces` a body that is generated on the fly, like
 `http.stream` [in a server](web.md#large-bodies):
 
-```swarm
+```amerta
 #| url = "https://example.com/films/7"
 http.Outgoing(method: "PUT", url:) |> http.upload("film.mp4")?
 
@@ -66,7 +66,7 @@ http.Outgoing(method: "POST", url:)
 - **A server that responds early** with a status from 300 on, like 413, ends the body. The function is
   stopped, its `defer` still runs, and `http.send` returns the response.
 - **The function can run twice**: if the server redirects the request with a 307 or 308, the new URL needs
-  the body too. With 1 MB or more, or without a size, swarm first asks whether the server wants the body
+  the body too. With 1 MB or more, or without a size, Amerta first asks whether the server wants the body
   (`expect: 100-continue`), and waits a second at most. So mostly it only runs for the right one.
 - **`timeout` applies to each chunk**, and then once more to the response. How long the function takes to generate
   a chunk does not count.
@@ -79,7 +79,7 @@ http.Outgoing(method: "POST", url:)
 A connection is an actor like any other: a `Listener` accepts connections, and each gets a `Socket` and
 an actor of the program.
 
-```swarm
+```amerta
 registry listeners: Listener
 
 actor Echo(socket: Address[Socket]) do
@@ -112,14 +112,14 @@ end
 - Both listen on all network interfaces of the machine.
 - `tcp.limit_connections(all, from_one)` says [how many there can be](production.md#connections).
 
-A longer example is in `programs/tcp.swr`.
+A longer example is in `programs/tcp.amt`.
 
 ### Request and response over TCP
 
 In many protocols, one side sends a request and the other a response. For those, `tcp.open` returns a connection
 that is read like a file, one chunk at a time on request:
 
-```swarm
+```amerta
 #| host = "example.com"
 connection = tcp.open(host, 7)?
 call Write(b"hello") on connection?

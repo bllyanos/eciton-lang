@@ -76,7 +76,7 @@ pub struct Type {
     pub rules: Option<usize>,
 }
 
-/// Where they are, and how many. `swarm repl` puts more in their place while others look, and never fewer. So
+/// Where they are, and how many. `amerta repl` puts more in their place while others look, and never fewer. So
 /// whoever reads the number first is right with either place.
 static TYPES: (AtomicPtr<Type>, AtomicUsize) = (AtomicPtr::new(std::ptr::null_mut()), AtomicUsize::new(0));
 

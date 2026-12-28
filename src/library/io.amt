@@ -1,0 +1,18 @@
+# Standard input and output.
+
+## Writes its arguments on one line, with spaces between them.
+pub extern fn print[A](values: A)
+
+## Writes a string without a line break, for example for a prompt.
+pub extern fn write(text: String)
+
+## Reads the next line from standard input. Returns `None` at the end of the input.
+pub extern fn read_line() Option[String]
+
+## Reads standard input until its end: `amerta run count.amt < words.txt`.
+pub extern fn read_all() String
+
+## Prints a value for debugging, in the syntax of the language with the names of its fields, and returns
+## it unchanged. So it can be used in the middle of a pipeline. `label` is printed in front.
+pub extern fn inspect[A](value: A) A
+pub extern fn inspect[A](value: A, label: String) A

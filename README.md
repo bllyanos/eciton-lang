@@ -1,9 +1,11 @@
-# swarm
+# Amerta
 
 A small, statically typed programming language with actors built in: the concurrency model of Erlang, with typed
 messages, and compiled to machine code.
 
-```swarm
+*Amerta* is Indonesian for "what cannot die", from Sanskrit *amṛta*. Actors may crash. The system lives on.
+
+```amerta
 actor Counter do
   state count: Int = 0
 
@@ -30,7 +32,7 @@ end
 > **This is an experiment.** The language changes with every version, nobody has audited it, and it runs on Linux only. Try it, but do
 > not build your company on it yet.
 
-**[Read the book](https://swarm-lang.coreogram.my.id)**, which starts with the installation and a first program.
+**[Read the book](https://amerta.coreogram.my.id)**, which starts with the installation and a first program.
 
 ## Building it
 
@@ -38,32 +40,32 @@ With [Rust](https://rustup.rs) on Linux:
 
 ```sh
 cargo build --release
-ln -s "$PWD/target/release/swarm" ~/.local/bin/swarm
+ln -s "$PWD/target/release/amerta" ~/.local/bin/amerta
 
-swarm run programs/crashes.swr          # a single file
-swarm run examples/chat                 # a project
-swarm test examples/chat
-swarm build examples/users_api          # an executable that runs without swarm
+amerta run programs/crashes.amt          # a single file
+amerta run examples/chat                 # a project
+amerta test examples/chat
+amerta build examples/users_api          # an executable that runs without amerta
 ```
 
 ## Documentation
 
 ```sh
-swarm docs --serve      # http://localhost:4400
+amerta docs --serve      # http://localhost:4400
 ```
 
 It has a guide, a language reference, and the API of the standard library. The sources are in
-`docs/`, the doc comments of `src/library/`, and `swarm-spec.md`. All code in there is compiled and run by
+`docs/`, the doc comments of `src/library/`, and `amerta-spec.md`. All code in there is compiled and run by
 the tests, so it stays correct.
 
 - [Getting started](docs/guide/start.md), and [the rest of the book](docs/contents.md)
 - [A ticket shop](docs/learn/index.md): a whole program in six parts, that goes wrong first
-- [Actors and message passing](docs/guide/actors.md): what is special about swarm
+- [Actors and message passing](docs/guide/actors.md): what is special about Amerta
 - [Comments and documentation](docs/reference/comments.md): doc comments, and generated pages for your own project
 
 ## Where things are
 
-- `swarm-spec.md`: the language, exported from PL Studio
+- `amerta-spec.md`: the language, exported from PL Studio
 - `examples/`: whole projects, each with tests
   - `users_api`: users in a database, over HTTP. The place to start
   - `reminders`: accounts, sessions and forms in a browser, and scheduled jobs that survive a restart
@@ -76,11 +78,11 @@ the tests, so it stays correct.
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
 - `src/check/`: modules, type checking, and exhaustiveness checking
-- `src/bundle.rs`: `swarm build`
+- `src/bundle.rs`: `amerta build`
 - `src/library/`: the standard library, with a file for each module
 - `src/compile/`: monomorphization, last-use analysis, code generation
 - `src/rt/`: the runtime
-- `src/docs/`: `swarm docs`
+- `src/docs/`: `amerta docs`
 - `docs/`: the book and the reference
 - `src/lsp.rs`, `editors/`: the language server and editor support, see `editors/README.md`
 - `tests/`: whole programs and their expected output
@@ -93,9 +95,9 @@ the tests, so it stays correct.
 
 ## Related projects
 
-- [swarm-pg](https://github.com/bllyanos/swarm-pg): a client for PostgreSQL
-- [sworm](https://github.com/bllyanos/sworm): an experimental ORM for SQLite and PostgreSQL
-- [swarm-dashboard](https://github.com/bllyanos/swarm-dashboard): monitors a cluster in the browser
+- [amerta-pg](https://github.com/bllyanos/amerta-pg): a client for PostgreSQL
+- [amerta-orm](https://github.com/bllyanos/amerta-orm): an experimental ORM for SQLite and PostgreSQL
+- [amerta-dashboard](https://github.com/bllyanos/amerta-dashboard): monitors a cluster in the browser
 - [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
 
 ## Contributing
@@ -109,5 +111,5 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT l
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
-[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licenses of the crates that are compiled into swarm, and so into every program
-made with `swarm build`.
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licenses of the crates that are compiled into Amerta, and so into every program
+made with `amerta build`.

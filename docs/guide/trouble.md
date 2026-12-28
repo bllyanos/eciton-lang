@@ -9,7 +9,7 @@ previous version, and alerts when the metrics look bad.
 
 `vacuum into` writes a consistent snapshot of the database into a new file while the program goes on:
 
-```swarm
+```amerta
 fn backup(db: Address[Database], file: String) Result[Int, String] do
   call Run("vacuum into ?", file) on db within 600_000
 end
@@ -93,7 +93,7 @@ groups:
         for: 5m
       # A supervisor starts them again, but somebody should know why.
       - alert: Crashes
-        expr: sum by (actor) (increase(swarm_actor_crashes_total{job="shop", actor!="HttpRequest"}[10m])) > 5
+        expr: sum by (actor) (increase(amerta_actor_crashes_total{job="shop", actor!="HttpRequest"}[10m])) > 5
       # About 80 of 100 of what the container has.
       - alert: Memory
         expr: process_memory_usage_bytes{job="shop"} > 800e6
@@ -106,16 +106,16 @@ groups:
         for: 1h
       # An actor gets more messages than it can process.
       - alert: TooSlow
-        expr: max by (actor) (swarm_mailbox_longest{job="shop"}) > 1000
+        expr: max by (actor) (amerta_mailbox_longest{job="shop"}) > 1000
         for: 2m
       - alert: Refused
-        expr: increase(swarm_connections_refused_total{job="shop"}[5m]) > 0
+        expr: increase(amerta_connections_refused_total{job="shop"}[5m]) > 0
 ```
 
 Without Prometheus, an external service that requests a *health check* every minute is the minimum. It should be a
 route that needs the database:
 
-```swarm
+```amerta
 #| registry databases: Database
 fn route(request: Request) Response
 fn route(Request(path: ["health"], ..)) do
@@ -129,10 +129,10 @@ fn route(_), do: http.status(404)
 
 | Symptom | Where to look first |
 | --- | --- |
-| Everything is slow | `swarm top`: a `LONGEST` that grows is the actor that all others wait for |
+| Everything is slow | `amerta top`: a `LONGEST` that grows is the actor that all others wait for |
 | One core is busy, the others are not | the same one. [Split it](actors.md), or let others read from a `Table` |
 | Responses with 500 | the log. Each crash has the reason and the line of the program, and the trace shows what led there |
-| Memory grows | `swarm top`: `ALIVE` that grows is actors that nobody ends, `LARGEST` one that keeps too much |
+| Memory grows | `amerta top`: `ALIVE` that grows is actors that nobody ends, `LARGEST` one that keeps too much |
 | Connections are refused | `ss -tn state established` says from where. Then the [limits](production.md#connections) |
 | It ends with code 137 | the system killed it, mostly because it was out of memory. `dmesg` or `docker inspect` says so |
 
@@ -146,7 +146,7 @@ in memory, but no data that was written to a database.
 - **Secrets come from environment variables** or from files that only the program can read, and `UMask=0077` in systemd
   makes the files that it writes private. The secret of a cluster is a random one: `openssl rand -base64 32`.
 - **A log-in needs a [rate limit](web-apps.md#rate-limiting)** for each name and each visitor. A password hash takes a
-  core for some 20 ms by design. swarm only computes as many at the same time as there are cores, so other requests
+  core for some 20 ms by design. Amerta only computes as many at the same time as there are cores, so other requests
   still get their responses, but the log-ins wait.
 - **Hash the password also if nobody has that name.** Otherwise the response time reveals who has an account (a
   *timing attack*).

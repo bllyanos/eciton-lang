@@ -1,0 +1,57 @@
+# How many messages go through in a second, with more and more threads:
+#   amerta run --threads=4 bench/messages.amt
+
+import io
+import lists
+import tasks
+import time
+
+actor Counter do
+  state n: Int = 0
+  on Add(x: Int) Int, do: reply n + x with (n: n + x)
+end
+
+fn ask(c: Address[Counter], left: Int) Int do
+  if left == 0 do 0 else
+    _ = call Add(1) on c
+    ask(c, left - 1)
+  end
+end
+
+fn told(c: Address[Counter], left: Int) Int do
+  if left == 0 do call Add(0) on c else
+    cast Add(1) on c
+    told(c, left - 1)
+  end
+end
+
+fn work(left: Int, x: Int) Int do
+  if left == 0 do x else work(left - 1, (x * 31 + left) % 1000003) end
+end
+
+fn worked(c: Address[Counter], left: Int) Int do
+  if left == 0 do 0 else
+    _ = call Add(work(2000, left)) on c
+    worked(c, left - 1)
+  end
+end
+
+fn run(name: String, actors: Int, total: Int, f: fn(Int) Int) do
+  each = total / actors
+  start = time.ticks()
+  all = 1..actors |> lists.map(_ -> tasks.async(() -> f(each)))
+  for t in all do _ = tasks.await(t, 60000) end
+  ms = time.ticks() - start
+  io.print(name, total / (ms + 1), "k/s", ms, "ms")
+end
+
+fn main() do
+  one = spawn Counter()
+  run("one actor, 32 ask      ", 32, 400000, n -> ask(one, n))
+  run("one actor, 1000 ask    ", 1000, 400000, n -> ask(one, n))
+  run("one actor, 1 asks      ", 1, 200000, n -> ask(one, n))
+  run("one actor, 8 cast      ", 8, 400000, n -> told(one, n))
+  run("one actor, 5 us of work ", 32, 200000, n -> worked(one, n))
+  run("32 pairs               ", 32, 800000, n -> ask(spawn Counter(), n))
+  run("32 pairs, 5 us of work ", 32, 200000, n -> worked(spawn Counter(), n))
+end

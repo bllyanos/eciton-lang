@@ -1,5 +1,5 @@
 server,connections,mb,kb_each,new_per_s,echo_ms,why
-swarm,100000,839,8.3,13831,1106,out of memory (-9)
+amerta,100000,839,8.3,13831,1106,out of memory (-9)
 go,40000,899,22.3,13175,549,out of memory (-9)
 axum,0,,,,,out of memory (-9)
 plug,30000,841,25.9,8446,1012,out of memory (-9)

@@ -205,7 +205,7 @@ fn look_at(project: &Project) -> Result<(Checker<'_>, Option<Ref<Func>>), Proble
     for file in &project.tests { l.load(file.trim_end_matches(".amt"), "", nowhere)?.is_test.set(true) }
     l.order.extend(l.library.iter());
     let mut c = Checker::new(project, l.order.clone());
-    let main = c.run(main, project.is_part);
+    let main = c.run(main, project.is_part, module::within_reach(&l.order));
     c.report_missing();
     c.report_unused();
     for p in &mut c.errors { if let Some(better) = with_import(&l, p) { p.error.message = better } }
@@ -307,7 +307,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn run(&mut self, main: Option<Ref<Module>>, is_part: bool) -> Option<Ref<Func>> {
+    /// Looks at all declarations, and into the functions and actors of what is `near`.
+    fn run(&mut self, main: Option<Ref<Module>>, is_part: bool, near: Vec<Ref<Module>>) -> Option<Ref<Func>> {
         self.each(Self::declare_trait);
         self.each(Self::declare_type);
         self.each(Self::declare_fields);
@@ -319,6 +320,7 @@ impl<'a> Checker<'a> {
         self.each(|c, n| if let Syntax::Let(l) = &n.kind { c.constant(l, n.loc) });
         let is_new = |f: &Ref<Func>| f.in_rust.is_none() && f.in_c.is_none() && f.body.get().is_none();
         for (m, _) in self.work.clone() {
+            if !near.contains(&m) { continue }
             self.m = m;
             let funcs = m.all_funcs.borrow().clone();
             for f in funcs.into_iter().filter(is_new) { self.function(f, None, &f.node.unwrap().body) }
@@ -327,6 +329,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.each(|c, n| match &n.kind {
+            _ if !near.contains(&c.m) => {}
             Syntax::Server(s) => if let Some(a) = c.own_actor(s.name, n) { c.server(a, s) },
             Syntax::Supervisor(s) => if let Some(a) = c.own_actor(s.name, n) { c.supervisor(a, s) },
             Syntax::Test(name, body) => {
@@ -345,6 +348,8 @@ impl<'a> Checker<'a> {
             self.find_main()
         });
         self.order_of_constants();
+        // Their values may need functions that nobody looked into.
+        self.constants.retain(|k| near.contains(&k.module));
         main
     }
 

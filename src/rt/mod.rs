@@ -2,6 +2,7 @@
 //! It all runs in one thread, so it keeps its state in plain statics.
 
 pub mod actors;
+pub mod archive;
 pub mod bytes;
 pub mod c;
 mod data;
@@ -10,6 +11,7 @@ mod database;
 pub mod fuzz;
 pub mod decimal;
 mod dial;
+mod folders;
 pub mod heap;
 mod client;
 mod guests;

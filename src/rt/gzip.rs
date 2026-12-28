@@ -25,7 +25,7 @@ const BLOCK: usize = 1 << 15;
 /// The most that can stand in a block without any codes.
 const PLAIN: usize = 65_535;
 
-const HEAD: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
+pub const HEAD: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
 const END: usize = 256;
 /// The order in which the lengths of the codes for lengths are written.
 const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
@@ -65,7 +65,8 @@ const SUMS: [[u32; 256]; 8] = {
     all
 };
 
-fn sum(before: u32, data: &[u8]) -> u32 {
+/// The sum at the end of a gzip, which a zip has too.
+pub fn sum(before: u32, data: &[u8]) -> u32 {
     let mut c = !before;
     let (eights, rest) = data.as_chunks::<8>();
     for e in eights {

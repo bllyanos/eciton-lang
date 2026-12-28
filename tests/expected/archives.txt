@@ -1,0 +1,25 @@
+true true
+true true 7168
+Ok(["a.txt", "empty", "folder/b.txt"])
+Ok({}) Ok({})
+Err("there are more than 1000 bytes in this archive") Err("there are more than 1000 bytes in this archive")
+Err("`../x` cannot be the name of a file in an archive")
+Err("`/x` cannot be the name of a file in an archive")
+Err("`a/../b` cannot be the name of a file in an archive")
+Err("`a//b` cannot be the name of a file in an archive")
+Err("`a/` cannot be the name of a file in an archive")
+Err("`` cannot be the name of a file in an archive")
+Err("`.` cannot be the name of a file in an archive")
+Err("this is no zip, or its end is missing") Err("this is no tar") Err("there are more than 0 bytes in this archive")
+zip [("/films", Folder), ("/films/first", Link), ("/films/run.sh", File), ("/index.html", File), ("/nothing", Folder)]
+Ok("<h1>Films</h1>") 755
+tar [("/films", Folder), ("/films/first", Link), ("/films/run.sh", File), ("/index.html", File), ("/nothing", Folder)]
+Ok("<h1>Films</h1>") 755
+tar.gz [("/films", Folder), ("/films/first", Link), ("/films/run.sh", File), ("/index.html", File), ("/nothing", Folder)]
+Ok("<h1>Films</h1>") 755
+tgz [("/films", Folder), ("/films/first", Link), ("/films/run.sh", File), ("/index.html", File), ("/nothing", Folder)]
+Ok("<h1>Films</h1>") 755
+true
+true
+true false
+--- errors

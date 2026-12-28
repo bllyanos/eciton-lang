@@ -12,6 +12,18 @@ pub fn env(name: &str) -> Option<String> {
     std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
 }
 
+/// All variables, without those that are no text.
+pub fn environment() -> Vec<(String, String)> {
+    std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect()
+}
+
+pub fn host_name() -> String {
+    let mut name = [0u8; 256];
+    // Always ends with a zero, as the last place is not given away.
+    if unsafe { libc::gethostname(name.as_mut_ptr().cast(), 255) } != 0 { return "localhost".into() }
+    std::ffi::CStr::from_bytes_until_nul(&name).map_or("localhost".into(), |n| n.to_string_lossy().into_owned())
+}
+
 /// How much memory the program may have: what the environment says, what its container allows, or all that there is.
 pub fn memory() -> usize {
     if let Some(n) = env("AMERTA_MEMORY").and_then(|n| n.parse().ok()).filter(|n| *n > 0) { return n }

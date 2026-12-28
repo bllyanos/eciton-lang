@@ -32,7 +32,7 @@ fn opened(i: i64) -> Failing<Arc<Open>> {
     found.ok_or("this file is already closed".into())
 }
 
-fn reason(path: &str, e: std::io::Error) -> String {
+pub fn reason(path: &str, e: std::io::Error) -> String {
     if e.kind() == ErrorKind::NotFound { return format!("there is no file {path}") }
     let text = e.to_string();
     format!("{path}: {}", text.split(" (os error").next().unwrap().to_lowercase())

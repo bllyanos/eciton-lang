@@ -39,7 +39,43 @@ fn read(base: &str, code: Str) -> Result<Module, Problem> {
 /// The modules that come with Amerta. They have no file, so a crash in there belongs to
 /// whoever called.
 pub fn library() -> Vec<Ref<Module>> {
-    LIBRARY.iter().map(|(name, code)| Ref::new(made(name, "", code, true).expect("a module of the library"))).collect()
+    // Whoever looks at many programs reads it only once.
+    thread_local!(static READ: Vec<&'static syntax::Program> = LIBRARY.iter().map(|(_, code)| &*Box::leak(Box::new(syntax::parse(code).expect("a module of the library")))).collect());
+    READ.with(|all| LIBRARY.iter().zip(all).map(|((name, code), program)| Ref::new(new(name, "", code, program, true))).collect())
+}
+
+/// The modules that a program can come to. The library is large, and most programs need little of it, so nobody looks
+/// into the functions of the others. Any word counts that is the name of a module, or of a type or an actor in one: some
+/// are used without an import, and one module too many does no harm.
+pub fn within_reach(all: &[Ref<Module>]) -> Vec<Ref<Module>> {
+    let (library, mut found): (Vec<_>, Vec<_>) = all.iter().copied().partition(|m| m.is_library && m.file.is_empty());
+    let mut homes: HashMap<Str, Vec<Ref<Module>>> = HashMap::new();
+    for m in library {
+        homes.entry(m.name).or_default().push(m);
+        for n in &m.get().program.body {
+            let name = match &n.kind {
+                Kind::Type(t) => t.name,
+                Kind::Alias(a) => a.name,
+                Kind::Server(s) => s.name,
+                Kind::Supervisor(s) => s.name,
+                Kind::Protocol(p) => p.name,
+                Kind::Trait(t) => t.name,
+                _ => continue,
+            };
+            homes.entry(name).or_default().push(m);
+        }
+    }
+    let mut add = |word: &str, found: &mut Vec<Ref<Module>>| for m in homes.remove(word).into_iter().flatten() { if !found.contains(&m) { found.push(m) } };
+    // Written with a type, and not with its name.
+    add("reflection", &mut found);
+    let mut next = 0;
+    while let Some(m) = found.get(next).copied() {
+        next += 1;
+        for line in m.code.lines().filter(|l| !l.trim_start().starts_with('#')) {
+            for word in line.split(|c: char| !(c.is_alphanumeric() || c == '_')) { add(word, &mut found) }
+        }
+    }
+    found
 }
 
 /// Marks a folder with a copy of the library, which editors show.
@@ -87,17 +123,23 @@ pub fn own_library(project: &Project, library: &mut [Ref<Module>]) -> Result<boo
     Ok(true)
 }
 
+/// A file without anything in it.
+pub fn nothing() -> &'static syntax::Program {
+    thread_local!(static NOTHING: &'static syntax::Program = Box::leak(Box::new(syntax::Program { body: vec![] })));
+    NOTHING.with(|n| *n)
+}
+
 /// What stands before the dot when a function of a trait is called.
 pub fn of_trait(name: Str, home: Ref<Module>) -> Module {
-    Module { is_trait: true, code: home.code, ..new(name, home.file, "", syntax::Program { body: vec![] }, home.is_library) }
+    Module { is_trait: true, code: home.code, ..new(name, home.file, "", nothing(), home.is_library) }
 }
 
 fn made(base: &str, file: Str, code: Str, is_library: bool) -> Result<Module, Problem> {
     let program = syntax::parse(code).map_err(|error| Problem { file, error })?;
-    Ok(new(keep(last_part(base).into()), file, code, program, is_library))
+    Ok(new(keep(last_part(base).into()), file, code, Box::leak(Box::new(program)), is_library))
 }
 
-pub fn new(name: Str, file: Str, code: Str, program: syntax::Program, is_library: bool) -> Module {
+pub fn new(name: Str, file: Str, code: Str, program: &'static syntax::Program, is_library: bool) -> Module {
     Module {
         name, file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
         all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(), annotations: Default::default(),

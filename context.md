@@ -131,6 +131,10 @@ It uses all cores.
 - [x] Modules `sets`, `queues`, `ids`, all in Amerta. `lists.put` changes a list in place if nobody else has it, and the heap of `queues` rests on that
 - [x] Module `csv`: the parser is Amerta, and cells become structs in `fit_cells` in `src/rt/data.rs`, with CSV as a fourth format of names
 - [x] Module `urls`: one parser for programs and the HTTP client (`src/rt/url.rs`), with the fuzz target `address`
+- [x] What the system has: `paths`, more of `files` (`src/rt/folders.rs`), `processes` (`src/rt/actors/processes.rs`), `udp`, `dns` and Unix sockets (`src/rt/actors/sockets.rs`), `archives` (`src/rt/archive.rs`, with the fuzz target `archive`) and `cron`
+  - An actor of the library watches its owner with `watch(owner)` and not with `monitor`, as the owner can be gone already. `http.amt` still uses `monitor` for that
+  - Other programs are signalled and asked for their end only with the lock of `CHILDREN`, so a number is never used after another process has it
+  - The `Drop` of what an actor holds must not wait, as somebody may have the whole world for itself: use `aside`
 
 ## Next
 
@@ -261,6 +265,7 @@ To choose from:
 - **Slow work has two pools of threads**: 512 for what mostly waits, and one for each core for hashes of passwords. The first is large, as readers and writers of pipes can wait for each other.
 - **The hash of map keys has a secret that is made anew at each start.** `judge_of` in `far.rs` uses `mix`, which stays the same everywhere, as nodes have to agree.
 - **A node that observes is one bit in the greeting** (`observes` in `src/rt/actors/far.rs`). It has links like any other, but nobody counts it, and it never decides who gets a name, as it comes and goes. It is as trusted as others, since it has the secret.
+- **Nobody looks into a module of the library that the program cannot come to** (`within_reach` in `src/check/module.rs`). It goes by the words in the code, so a module too many is possible and one too few is not. The test `the_whole_library_is_right` looks into all of them. What the checker makes is never given back, so `docs --check`, with its thousand programs in one process, needs memory for each.
 - **Reports are a topic**, so nobody has to know who looks, and they cost nothing without a listener. They only have sums since the start, as a topic can lose a value.
 - **Texts use the established terms** (variant, clause, guard, integer, string), in the documentation, the library and the messages. The sources still say `shape` and `versions` inside.
 - **MIT or Apache-2.0**, like Rust, for all repositories of Amerta. Dependencies have to be permissive: `ci/licenses.py --check` is a part of `ci/run.py`, and fails for a license that is new.

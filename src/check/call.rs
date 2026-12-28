@@ -105,7 +105,7 @@ impl Checker<'_> {
             let args = self.args(name, &names, &wants, args, loc);
             if self.errors.len() > before { types.iter().for_each(|t| t.give_up()) }
             let Some(mut args) = args else { return self.nothing(loc) };
-            if within.is_library && let Some(i) = names.iter().position(|n| *n == "pattern") { self.pattern_fits(&args[i]) }
+            if within.is_library && within.name == "regex" && let Some(i) = names.iter().position(|n| *n == "pattern") { self.pattern_fits(&args[i]) }
             // The runtime also wants to know who says it, and first of all what has any type.
             if within.is_library && within.name == "log" {
                 args.reverse();

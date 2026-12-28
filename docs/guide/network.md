@@ -125,10 +125,48 @@ end
 - `TlsListener(8443, start, tcp.Certificate(chain: "chain.pem", key: "key.pem"))` does the same with TLS, and
   `start` is called after the TLS handshake. The files can change [as for a web
   server](web.md#https).
-- Both listen on all network interfaces of the machine.
+- Both listen on all network interfaces of the machine. `ListenerAt("127.0.0.1", 8080, start)` listens at one address
+  only, so other machines cannot connect.
 - `tcp.limit_connections(all, from_one)` says [how many there can be](production.md#connections).
 
 A longer example is in `programs/tcp.amt`.
+
+### Lines
+
+Many protocols send lines. A `LineSocket` between the socket and the actor of the program puts them together:
+
+```amerta
+actor Greets(lines: Address[LineSocket]) do
+  on Line(text: String), do: cast Send("hello #{text}") on lines
+end
+
+fn main() do
+  spawn Listener(7000, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+  time.sleep(time.infinity)
+end
+```
+
+- The actor implements the protocol `LineReceiver`. A line arrives without its line break, `\n` or `\r\n`.
+- A line can have 64 KB, so nobody can fill the memory with one that never ends. A longer one closes the connection, and
+  so does one that is not valid UTF-8.
+
+### Unix sockets
+
+A Unix socket is a path in the file system instead of a port. Only programs on the same machine can connect, and only
+those that may write to the file:
+
+```amerta
+#| actor Echo(socket: Address[Socket]) do
+#|   on Received(data: Bytes), do: cast Send(data) on socket
+#| end
+fn main() do
+  listener = spawn UnixListener("/run/shop/admin.sock", socket -> spawn Echo(socket))
+  _ = call Path on listener      # from here on, others can connect
+  time.sleep(time.infinity)
+end
+```
+
+`tcp.connect_unix(path, start)` and `tcp.open_unix(path)` connect to one. The file is deleted when the listener ends.
 
 ### Request and response over TCP
 
@@ -145,7 +183,39 @@ io.print(answer)
 
 - `call Read(2_000)` has a timeout in milliseconds, and returns an `Err` after that. `call Read` waits as long
   as it takes, so it needs a `within`.
+- `call ReadLine(2_000)` reads one line, with the same limits as a `LineSocket`.
 - `call Secure(host) on connection` switches to TLS, for protocols that start without (as with STARTTLS). The server
   has to prove with a certificate that it is `host`.
 - `call IsQuiet on connection` says whether an idle connection can be reused.
 - It closes along with the actor that opened it.
+
+## UDP
+
+UDP sends single packets, without a connection. A packet arrives whole or not at all, and nobody is notified when one
+is lost. `udp.ask` sends one and waits for the response, and a `UdpSocket` receives them:
+
+```amerta
+actor Echo(socket: Address[UdpSocket]) do
+  on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
+end
+
+fn main() do
+  echo = spawn UdpSocket("127.0.0.1", 0, socket -> spawn Echo(socket))
+  io.print(udp.ask("localhost", call Port on echo, b"hello", 5_000))  # => Ok(b"hello")
+end
+```
+
+- The first argument is the address to listen at, and `"::"` is all of them.
+- The next packet is read when `Received` is done. If they come faster, the operating system drops some.
+- **The sender of a packet can be forged.** So never send much more back than what came, or others use the program to
+  flood somebody else.
+
+## Looking up names
+
+`http` and `tcp` look up hosts by themselves. `dns` is for programs that want to know more:
+
+```amerta
+addresses = dns.addresses("localhost")?        # the IP addresses of a host
+servers = dns.mail_servers("example.com")?     # MX records, the preferred server first
+texts = dns.texts("example.com")?              # TXT records, for example to check who owns a domain
+```

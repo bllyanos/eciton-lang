@@ -1,0 +1,80 @@
+# Schedules like those of cron, in any time zone.
+
+import cron
+import io
+import lists
+import options
+import results
+import time
+
+# Counts its runs, and holds up the first one.
+actor Runs do
+  state count: Int = 0
+  on Add Int, do: reply count + 1 with (count: count + 1)
+  on Count Int, do: count
+end
+
+fn main() do
+  io.print("- due")
+  for (text, zone, after) in [
+    ("0 3 * * *", "Asia/Jakarta", "2026-12-24T07:27:35Z"),
+    ("*/15 9-17 * * mon-fri", "UTC", "2026-12-25T17:44:00Z"),
+    ("*/15 9-17 * * mon-fri", "UTC", "2026-12-25T17:45:00Z"),
+    ("0 0 29 2 *", "UTC", "2026-01-01"),
+    ("0 0 29 feb *", "UTC", "2096-03-01"),
+    ("0 0 30 2 *", "UTC", "2026-01-01"),
+    # The 13th or a Friday, whatever comes first. And a day that is only named by one of the two.
+    ("0 0 13 * fri", "UTC", "2026-12-01"),
+    ("0 0 13 * fri", "UTC", "2026-12-12"),
+    ("0 0 */2 * 5", "UTC", "2026-12-01"),
+    ("30 8 1 jan,jul *", "Europe/Berlin", "2026-01-01T08:00:00Z"),
+    ("5/20 * * * 7", "UTC", "2026-12-20T23:45:00Z"),
+    ("@yearly", "Asia/Kolkata", "2026-12-24"),
+    ("  0  12 * * *  ", "UTC", "1969-12-31T13:00:00Z"),
+    ("* * * * *", "UTC", "1969-12-31T23:59:59.999Z"),
+  ] do
+    io.print(text, zone, shown(text, zone, after, 1))
+  end
+
+  io.print("- when clocks change")
+  # At 2:00 it is 3:00.
+  io.print(shown("30 2 * * *", "Europe/Berlin", "2026-03-28T00:00:00Z", 3))
+  io.print(shown("*/30 * * * *", "Europe/Berlin", "2026-03-29T00:00:00Z", 4))
+  io.print(shown("*/30 1-3 * * *", "Europe/Berlin", "2026-03-28T23:00:00Z", 5))
+  # At 3:00 it is 2:00 again.
+  io.print(shown("30 2 * * *", "Europe/Berlin", "2026-10-24T00:00:00Z", 3))
+  io.print(shown("*/30 * * * *", "Europe/Berlin", "2026-10-24T23:30:00Z", 6))
+
+  io.print("- wrong")
+  for text in ["", "* * * *", "* * * * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * 8", "a * * * *", "1- * * * *", "5-1 * * * *", "*/0 * * * *", "1/2/3 * * * *", "1,,2 * * * *", "-1 * * * *", "* * * * montag", "@never", "99999999999999999999 * * * *"] do
+    match cron.parse(text) do
+      Err(why) -> io.print(why)
+      Ok(_) -> io.print("NO ERROR", text)
+    end
+  end
+
+  io.print("- an actor")
+  runs = spawn Runs()
+  yearly = spawn Cron(parse("@yearly"), utc(), () -> do
+    _ = call Add on runs
+  end)
+  due = call Due on yearly |> options.unwrap
+  io.print(due > time.now(), time.date(due).month, call Count on runs)
+  never = spawn Cron(parse("0 0 30 2 *"), utc(), () -> io.print("never"))
+  io.print(call Due on never)
+end
+
+fn parse(text: String) Schedule, do: cron.parse(text) |> results.unwrap
+fn utc() Zone, do: time.zone("UTC") |> results.unwrap
+
+fn shown(text: String, zone: String, after: String, count: Int) List[String] do
+  zone = time.zone(zone) |> results.unwrap
+  times(parse(text), zone, time.parse_iso(after) |> options.unwrap, count) |> lists.map(at -> time.to_iso(at, zone))
+end
+
+fn times(schedule: Schedule, zone: Zone, after: Int, count: Int) List[Int] do
+  match cron.next_after(schedule, after, zone) do
+    Some(at) when count > 0 -> [at] + times(schedule, zone, at, count - 1)
+    _ -> []
+  end
+end

@@ -1,11 +1,11 @@
 //! What compiled code calls. Everything is a word. Unless it says otherwise, a
 //! function leaves its arguments with the caller and gives a value of its own.
 
-use crate::rt::actors::{self, crash, Place, Plan, Restart};
+use crate::rt::actors::{self, crash, processes::{self, Heard}, sockets, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, c, client, crypto, data, database, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, text, url, websocket, world, yaml, zone};
+use crate::rt::{archive, bytes, c, client, crypto, data::{self, filled}, database, folders, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, text, url, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -543,6 +543,30 @@ fn with_large<T: Send + 'static>(data: &[u8], large: i64, f: impl FnOnce(&[u8]) 
     actors::elsewhere("a lot of data to be packed", move || f(&data))
 }
 
+type Files = Vec<(String, Vec<u8>)>;
+
+/// Files by their names become one archive.
+fn archived(files: i64, make: fn(&[(String, Vec<u8>)]) -> Result<Vec<u8>, String>, r: i64) -> i64 {
+    let mut all: Files = map::entries(files).map(|(name, data)| (text::str(name).into(), bytes::data(data).to_vec())).collect();
+    all.sort();
+    result(actors::elsewhere("files to be packed", move || make(&all)).map(|b| bytes::make(&b)), r)
+}
+
+fn unarchived(data: i64, most: i64, open: fn(&[u8], u64) -> Result<std::collections::BTreeMap<String, Vec<u8>>, String>, r: i64) -> i64 {
+    let (data, most) = (bytes::data(data), most.max(0) as u64);
+    // The other thread has all of this by itself.
+    let found = if data.len() < LARGE as usize / 16 {
+        actors::with_room(|| careful(|| open(data, most)))
+    } else {
+        let data = data.to_vec();
+        actors::elsewhere("an archive to be unpacked", move || open(&data, most))
+    };
+    result(found.map(|all| {
+        let t = shapes(r as usize)[0].fields[0].1;
+        all.iter().fold(map::empty(t, all.len()), |m, (k, v)| map::put(m, text::make(k), bytes::make(v)))
+    }), r)
+}
+
 /// How many bytes the body has that is made piece by piece, if that is known.
 fn size_of(response: i64) -> Option<u64> {
     let size = word(response, 6);
@@ -695,6 +719,31 @@ fn step(s: &rules::Step, t: usize) -> i64 {
             w
         }
     }
+}
+
+/// A `processes.Command`.
+fn order(command: i64) -> processes::Order {
+    let string = |w: i64| text::str(w).to_string();
+    let folder = word(command, 2);
+    processes::Order {
+        program: string(word(command, 0)),
+        args: list::items(word(command, 1)).iter().map(|a| string(*a)).collect(),
+        folder: is_object(folder).then(|| string(word(folder, 0))),
+        variables: map::entries(word(command, 3)).map(|(k, v)| (string(k), string(v))).collect(),
+        inherits: word(command, 4) != 0,
+        has_input: !bytes::data(word(command, 5)).is_empty() || word(command, 6) != 0,
+    }
+}
+
+/// A `files.Info`.
+fn about_file(i: &folders::Info, t: usize) -> i64 {
+    filled(t, 0, &[text::make(&i.path), i.kind as i64 + 1, i.size, i.changed, text::make(&i.mode)])
+}
+
+/// Works on one or two paths where that can take long.
+fn at_files<T: Send + 'static>(a: i64, b: i64, f: impl FnOnce(&str, &str) -> T + Send + 'static) -> T {
+    let (a, b) = (text::str(a).to_string(), text::str(b).to_string());
+    actors::elsewhere("a file", move || f(&a, &b))
 }
 
 fn values_for(v: i64, t: i64) -> Result<database::Given, String> {
@@ -1364,6 +1413,40 @@ library! {
     "http_accept" (fd, _, _, r, _) { option(actors::accept(fd as i32, true).map(i64::from), r) }
     "limit_connections" (all, each, _, _, _) { or_crash(guests::limit(all, each)); 0 }
     "tcp_dial" (host, port, _, r, _) { result(actors::dial(text::str(host), port).map(i64::from), r) }
+    "tcp_bind_at" (address, port, _, _, _) { or_crash(sockets::bind_at(text::str(address), port)) as i64 }
+    "tcp_bind_unix" (path, _, _, _, _) { or_crash(sockets::bind_unix(text::str(path))) as i64 }
+    "tcp_dial_unix" (path, _, _, r, _) { result(sockets::dial_unix(text::str(path)).map(i64::from), r) }
+    "tcp_pull_line" (fd, limit, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1 as i64;
+        result(sockets::pull_line(fd as i32, limit).map(|l| option(l.map(|l| text::make(&l)), t)), r)
+    }
+    "tcp_leave_because" (owner, reason, _, _, _) { actors::leave(owner, text::str(reason).into()) }
+    "udp_bind" (address, port, _, _, _) { or_crash(sockets::bind_udp(text::str(address), port)) as i64 }
+    "udp_port_of" (fd, _, _, _, _) { sockets::udp_port(fd as i32) }
+    "udp_next_packet" (fd, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        option(sockets::receive_packet(fd as i32).map(|(data, from, port)| {
+            let from = filled(base(shapes(t)[0].fields[1].1), 0, &[text::make(&from), port]);
+            filled(t, 0, &[bytes::make(&data), from])
+        }), r)
+    }
+    "udp_send" (fd, data, to, r, _) { done(sockets::send_packet(fd as i32, bytes::data(data), text::str(word(to, 0)), word(to, 1)), r) }
+    "udp_exchange" (to, data, limit, r, _) { result(sockets::ask_packet(text::str(word(to, 0)), word(to, 1), bytes::data(data), limit).map(|b| bytes::make(&b)), r) }
+    "dns_addresses" (host, _, _, r, _) {
+        result(sockets::addresses(text::str(host)).map(|all| texts(all.iter().map(String::as_str), shapes(r as usize)[0].fields[0].1 as i64)), r)
+    }
+    "archives_zip" (files, _, _, r, _) { archived(files, archive::zip, r) }
+    "archives_tar" (files, _, _, r, _) { archived(files, archive::tar, r) }
+    "archives_unzip" (data, most, _, r, _) { unarchived(data, most, archive::unzip, r) }
+    "archives_untar" (data, most, _, r, _) { unarchived(data, most, archive::untar, r) }
+    "archives_pack" (folder, path, _, r, _) {
+        let (folder, path) = (text::str(folder).to_string(), text::str(path).to_string());
+        done(actors::elsewhere("a folder to be packed", move || archive::pack(&folder, &path)), r)
+    }
+    "archives_unpack" (path, folder, most, r, _) {
+        let (path, folder) = (text::str(path).to_string(), text::str(folder).to_string());
+        done(actors::elsewhere("an archive to be unpacked", move || archive::unpack(&path, &folder, most.max(0) as u64)), r)
+    }
     "tcp_own" (fd, _, _, _, _) { actors::own_connection(fd as i32); 0 }
     "tcp_await" (fd, _, _, _, _) { actors::await_connection(fd as i32); 0 }
     "tcp_look_again" (fd, _, _, _, _) { actors::look_again(fd as i32); 0 }
@@ -1390,6 +1473,7 @@ library! {
     "tcp_say_end" (fd, _, _, _, _) { actors::say_end(fd as i32); 0 }
     "tcp_with_receipt" (_, _, _, _, _) { actors::with_receipt(); 0 }
     "tcp_tell_end" (owner, _, _, _, _) { actors::tell_end(owner); 0 }
+    "tcp_watch" (owner, _, _, _, _) { actors::watch_owner(owner); 0 }
     "tcp_leave" (owner, _, _, _, _) { actors::leave(owner, "normal".into()) }
 
     "files_read" (path, _, _, r, _) { result(actors::read_file(text::str(path)).map(|s| text::make(&s)), r) }
@@ -1421,12 +1505,54 @@ library! {
     "files_list" (path, _, _, r, _) {
         result(world::list(text::str(path)).map(|l| texts(l.iter().map(String::as_str), shapes(r as usize)[0].fields[0].1 as i64)), r)
     }
+    "processes_attach" (command, _, _, r, _) { result(processes::attach(order(command)), r) }
+    "processes_launch" (command, _, _, r, _) { result(processes::launch(order(command)), r) }
+    "processes_hand_over" (number, _, _, _, _) { processes::hand_over(number); 0 }
+    "processes_own" (number, _, _, _, _) { processes::own(number); 0 }
+    "processes_next_heard" (number, _, _, r, _) {
+        let t = shapes(r as usize)[0].fields[0].1;
+        option(processes::next(number).map(|heard| {
+            let (tag, part) = match heard { Heard::Output(b) => (0, bytes::make(&b)), Heard::Errors(b) => (1, bytes::make(&b)), Heard::End(code) => (2, code) };
+            filled(t, tag, &[part])
+        }), r)
+    }
+    "processes_signal" (number, signal, _, _, _) { processes::signal(number, signal); 0 }
+    "processes_id" (number, _, _, _, _) { processes::id(number) }
+    "processes_take_input" (number, _, _, _, _) { processes::take_input(number) }
+
+    "files_info" (path, _, _, r, _) { result(folders::info(text::str(path), true).map(|i| about_file(&i, shapes(r as usize)[0].fields[0].1)), r) }
+    "files_link_info" (path, _, _, r, _) { result(folders::info(text::str(path), false).map(|i| about_file(&i, shapes(r as usize)[0].fields[0].1)), r) }
+    "files_entries" (path, _, _, r, _) {
+        let l = shapes(r as usize)[0].fields[0].1;
+        let found = at_files(path, path, |path, _| folders::entries(path));
+        result(found.map(|all| list::make(l, &all.iter().map(|i| about_file(i, base(list::item_type(l)))).collect::<Vec<_>>())), r)
+    }
+    "files_delete_all" (path, _, _, r, _) { done(at_files(path, path, |path, _| folders::delete_all(path)), r) }
+    "files_copy" (from, to, _, r, _) { done(at_files(from, to, folders::copy), r) }
+    "files_copy_all" (from, to, _, r, _) { done(at_files(from, to, folders::copy_all), r) }
+    "files_rename" (from, to, _, r, _) { done(folders::rename(text::str(from), text::str(to)), r) }
+    "files_write_atomic" (path, s, _, r, _) { done(at_files(path, s, |path, s| folders::write_atomic(path, s.as_bytes())), r) }
+    "files_write_bytes_atomic" (path, data, _, r, _) {
+        let (path, data) = (text::str(path).to_string(), bytes::data(data).to_vec());
+        done(actors::elsewhere("a file", move || folders::write_atomic(&path, &data)), r)
+    }
+    "files_temp_folder" (_, _, _, r, _) { result(folders::temp(true).map(|p| text::make(&p)), r) }
+    "files_temp_file" (_, _, _, r, _) { result(folders::temp(false).map(|p| text::make(&p)), r) }
+    "files_link" (path, target, _, r, _) { done(folders::link(text::str(path), text::str(target)), r) }
+    "files_link_target" (path, _, _, r, _) { result(folders::link_target(text::str(path)).map(|p| text::make(&p)), r) }
+    "files_resolve" (path, _, _, r, _) { result(folders::resolve(text::str(path)).map(|p| text::make(&p)), r) }
+    "files_set_mode" (path, mode, _, r, _) { done(folders::set_mode(text::str(path), text::str(mode)), r) }
     "files_make_folder" (path, _, _, r, _) { done(world::make_folder(text::str(path)), r) }
     "io_write" (s, _, _, _, _) { actors::write_out(text::str(s)); 0 }
     "io_read_line" (_, _, _, r, _) { option(or_crash(actors::read_input_line()).map(|s| text::make(&s)), r) }
     "io_read_all" (_, _, _, _, _) { text::make(&or_crash(actors::read_input())) }
 
     "system_args" (_, _, _, r, _) { texts(system::ARGS.get().map_or(&[][..], |a| a).iter().map(String::as_str), r) }
+    "system_environment" (_, _, _, r, _) { map_of(&system::environment(), r as usize) }
+    "system_current_folder" (_, _, _, _, _) { text::make(&std::env::current_dir().map_or("/".into(), |p| p.to_string_lossy().into_owned())) }
+    "system_host_name" (_, _, _, _, _) { text::make(&system::host_name()) }
+    "system_cores" (_, _, _, _, _) { std::thread::available_parallelism().map_or(1, |n| n.get() as i64) }
+    "system_process_id" (_, _, _, _, _) { std::process::id() as i64 }
     "system_env" (name, _, _, r, _) { option(system::env(text::str(name)).map(|s| text::make(&s)), r) }
     "system_exit" (code, _, _, _, _) {
         if !(0..=255).contains(&code) { crash(format!("a program ends with a number from 0 to 255, not {code}")) }

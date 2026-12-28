@@ -557,6 +557,15 @@ impl Site {
         format!("<pre class=\"code\"><code>{}</code></pre>\n{bad}", paint(&shown, &spots).join("\n"))
     }
 
+    /// Stands behind the names of styles and scripts, so a browser does not take old ones for a new page.
+    fn stamp(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::hash::DefaultHasher::new();
+        (STYLE, SCRIPT).hash(&mut hash);
+        for file in ["home.css", "home.js"] { std::fs::read(self.root.join("docs").join(file)).ok().hash(&mut hash) }
+        format!("{:08x}", hash.finish() as u32)
+    }
+
     fn frame(&self, page: &Page, body: &str, parts: &[(HeadingLevel, String, String)]) -> String {
         let at = page.path.as_str();
         let to = |path: &str| relative(at, path);
@@ -599,10 +608,10 @@ impl Site {
         let title = if page.title == self.name { escape(&self.name) } else { format!("{} · {}", escape(&page.title), escape(&self.name)) };
         let beside = |file: &str, tag: &str| if kind == "front" && self.root.join("docs").join(file).is_file() { tag.to_string() } else { String::new() };
         include_str!("page.html")
-            .replace("{look}", &beside("home.css", "<link rel=\"stylesheet\" href=\"home.css\">")).replace("{moves}", &beside("home.js", "<script src=\"home.js\" defer></script>"))
+            .replace("{look}", &beside("home.css", "<link rel=\"stylesheet\" href=\"home.css?{stamp}\">")).replace("{moves}", &beside("home.js", "<script src=\"home.js?{stamp}\" defer></script>"))
             .replace("{title}", &title).replace("{name}", &escape(&self.name)).replace("{root}", &"../".repeat(at.matches('/').count()))
             .replace("{tabs}", &tabs).replace("{crumb}", &crumb).replace("{kind}", kind).replace("{alone}", if own.is_empty() { " alone" } else { "" }).replace("{menu}", &menu).replace("{side}", &side).replace("{steps}", &steps).replace("{source}", &source)
-            .replace("{version}", env!("CARGO_PKG_VERSION")).replace("{body}", body)
+            .replace("{stamp}", &self.stamp()).replace("{version}", env!("CARGO_PKG_VERSION")).replace("{body}", body)
     }
 }
 

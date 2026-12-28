@@ -8,5 +8,5 @@ RUN swarm docs . site/pages && swarm build site /server
 FROM debian:trixie-slim
 COPY --from=build /server /usr/local/bin/server
 USER 1000
-EXPOSE 8791 8792
+EXPOSE 8792
 ENTRYPOINT ["server"]

@@ -135,24 +135,45 @@ footer { margin-top: 5rem; padding-top: 1.5rem; border-top: 1px solid var(--line
 
 @media (max-width: 76rem) { .columns { grid-template-columns: 14rem minmax(0, 46rem); justify-content: start; } .parts { display: none; } }
 @media (max-width: 56rem) {
-  body { font-size: 1rem; }
-  header { padding: 0 1rem; gap: .5rem; }
+  html { scroll-padding-top: 4.25rem; }
+  body { font-size: .94rem; line-height: 1.62; }
+  header { height: 3.25rem; padding: 0 1rem; gap: .4rem; }
   header .tabs { display: none; }
-  .search { width: auto; flex: 1; margin-left: .5rem; }
+  .name { font-size: 1.08rem; }
+  .search { position: static; width: auto; flex: 1; margin-left: .5rem; }
+  /* With less than 16 pixels an iPhone zooms in, and stays there. */
+  #search { font-size: 16px; padding: .25rem .7rem; }
   .search kbd { display: none; }
-  #open-menu { display: block; font-size: 1.4rem; line-height: 1; }
+  #found { left: .75rem; right: .75rem; top: calc(100% + .4rem); width: auto; }
+  #open-menu { display: block; width: 2.2rem; font-size: 1.25rem; line-height: 1; padding-inline: 0; }
+  #open-menu[aria-expanded="true"] { font-size: 0; }
+  #open-menu[aria-expanded="true"]::before { content: "✕"; font-size: 1.1rem; }
   .columns, .alone .columns { display: block; padding: 0 1.1rem; }
   .front .columns { padding: 0; }
-  .menu, .alone .menu { display: none; position: fixed; inset: 4rem 0 0; z-index: 4; max-height: none; background: var(--paper); padding: 1rem 1.1rem 3rem; }
-  .menu .tabs { display: flex; flex-wrap: wrap; gap: .4rem; padding-bottom: 1.2rem; }
-  .menu .tabs a { border: 1px solid var(--line); }
-  .menu a { padding: .5rem .75rem; }
+  .menu, .alone .menu { display: none; position: fixed; inset: 3.25rem 0 0; z-index: 4; align-self: stretch; max-height: none; background: var(--paper); padding: 1rem 1.1rem 3rem; font-size: .92rem; overscroll-behavior: contain; }
+  .menu .tabs { display: flex; flex-wrap: wrap; gap: .35rem; padding-bottom: 1.1rem; }
+  .menu .tabs a { border: 1px solid var(--line); padding: .35rem .65rem; }
+  .menu a { padding: .45rem .75rem; }
   .menu.open { display: block; }
-  h1 { font-size: 1.95rem; }
-  h2 { font-size: 1.4rem; margin-top: 2.6rem; }
-  main { padding-top: 1.5rem; }
-  pre { padding: .9rem 1rem; }
+  /* What is behind the menu stays where it is. */
+  html:has(.menu.open) { overflow: hidden; }
+  main { padding: 1.3rem 0 3.5rem; }
+  .crumb { font-size: .85rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .8rem; }
+  h2 { font-size: 1.25rem; margin: 2.2rem 0 .7rem; }
+  h3 { font-size: 1.06rem; margin: 1.8rem 0 .5rem; }
+  article > h1 + p { font-size: 1rem; line-height: 1.6; }
+  table { font-size: .86rem; line-height: 1.5; }
+  th { font-size: .82rem; }
+  th, td { padding: .5rem .8rem .5rem 0; }
+  td:first-child { min-width: 6.5rem; }
+  pre { padding: .75rem .85rem; }
+  pre code { font-size: .8rem; }
   .copy { display: none; }
+  .names article > h3 { font-size: .98rem; }
   .names td:first-child { white-space: normal; min-width: 7rem; }
+  .steps { gap: .6rem; font-size: .92rem; }
+  .steps a { padding: .6rem .8rem; }
+  footer { margin-top: 3rem; }
 }
 @media print { header, .menu, .parts, .copy, footer { display: none; } .columns { display: block; } }

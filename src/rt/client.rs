@@ -528,6 +528,8 @@ pub struct Coming {
 const PIECE: usize = 256 * 1024;
 /// So long more is added to a piece. A server that never stops would else keep the first one back.
 const GATHERING: Duration = Duration::from_millis(10);
+/// And so long anybody waits for the rest of an answer that only leads somewhere else.
+const SOON: Duration = Duration::from_millis(250);
 
 impl Coming {
     fn new(url: &Url, asked: &Asked, line: BufReader<Line>, head: Head) -> Result<Coming, String> {
@@ -557,6 +559,16 @@ impl Coming {
         let Some(line) = self.line.take() else { return };
         // It is empty if the size was known. Otherwise nobody knows whether more would come.
         if self.stays && self.rest == Rest::Bytes(0) && line.buffer().is_empty() { keep(self.at.clone(), line) }
+    }
+
+    /// Nobody wants this answer. Its connection can be used again if the rest of it is small and comes soon.
+    fn skip(mut self) {
+        let Some(line) = self.line.as_mut().filter(|_| self.stays && self.rest != Rest::All) else { return };
+        let timed = line.get_mut().timed();
+        timed.until = timed.until.min(Instant::now() + SOON);
+        let mut seen = vec![];
+        while seen.len() < PIECE && self.rest.next(line, &mut seen) == Ok(true) {}
+        self.end();
     }
 
     /// The next piece of the body: what is there, but at least something. None is the end.
@@ -651,6 +663,13 @@ fn send_with(asked: Asked, trust: Trust, keeps: bool) -> Result<Page, String> {
     Way::new(asked).and_then(|way| way.go(trust, keeps)?.all()).map_err(|why| failed(&start, why))
 }
 
+/// Whether a header can go to another server than the one that it was written for. A secret can have any name,
+/// like `x-api-key`, so only those go along that say what is asked for, and in what form.
+fn is_for_all(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["accept", "content-", "if-"].iter().any(|s| name.starts_with(s)) || ["user-agent", "range", "cache-control", "traceparent", "tracestate"].contains(&&*name)
+}
+
 /// A request, and where it goes next.
 struct Way {
     asked: Asked,
@@ -681,8 +700,7 @@ impl Way {
         self.steps += 1;
         if self.steps > MOST_STEPS { return Err(format!("it was sent on more than {MOST_STEPS} times")) }
         let next = self.url.join(to).map_err(|e| format!("it leads to `{}`, and {e}", to.escape_debug()))?;
-        // Then the connection is free again. What stands there is for nobody.
-        if coming.stays { let _ = coming.all(); }
+        coming.skip();
         let asked = &mut self.asked;
         // After a form was sent, the next page is only looked at.
         if (status == 303 && asked.method != "HEAD") || (matches!(status, 301 | 302) && asked.method == "POST") {
@@ -690,10 +708,7 @@ impl Way {
             asked.body = Body::Whole(vec![]);
             asked.headers.retain(|(n, _)| !n.to_ascii_lowercase().starts_with("content-"));
         }
-        // What proves who we are is for one server, and not for others it knows.
-        if !self.url.is_same_place(&next) {
-            asked.headers.retain(|(n, _)| !["authorization", "cookie", "proxy-authorization"].iter().any(|s| n.eq_ignore_ascii_case(s)));
-        }
+        if !self.url.is_same_place(&next) { asked.headers.retain(|(n, _)| is_for_all(n)) }
         self.url = next;
         Ok(None)
     }
@@ -1106,16 +1121,16 @@ mod tests {
         let (other, there) = server(vec!["HTTP/1.1 200 OK\r\n\r\nhere".into()]);
         let (at, run) = server(vec!["HTTP/1.1 303 See\r\nlocation: /b?c\r\ncontent-length: 0\r\n\r\n".into(), format!("HTTP/1.1 302 Found\r\nlocation: {other}/d\r\n\r\n")]);
         let mut form = asked("POST", &format!("{at}/a"));
-        form.headers = vec![("Authorization".into(), "secret".into()), ("content-type".into(), "text/plain".into()), ("x-one".into(), "1".into())];
+        form.headers = vec![("Authorization".into(), "secret".into()), ("content-type".into(), "text/plain".into()), ("x-api-key".into(), "secret too".into()), ("accept".into(), "a/b".into())];
         form.body = Body::Whole(b"n=1".to_vec());
         let page = send(form).unwrap();
         assert_eq!((page.status, &page.body[..], page.url), (200, &b"here"[..], format!("{other}/d")));
         let sent = run.join().unwrap();
         let host = at.strip_prefix("http://").unwrap();
-        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nuser-agent: amerta\r\naccept: */*\r\ncontent-length: 3\r\naccept-encoding: gzip\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-one: 1\r\n\r\nn=1"));
-        assert!(sent[1].starts_with("GET /b?c HTTP/1.1\r\n") && sent[1].contains("secret") && !sent[1].contains("content-"));
+        assert_eq!(sent[0], format!("POST /a HTTP/1.1\r\nhost: {host}\r\nuser-agent: amerta\r\ncontent-length: 3\r\naccept-encoding: gzip\r\nAuthorization: secret\r\ncontent-type: text/plain\r\nx-api-key: secret too\r\naccept: a/b\r\n\r\nn=1"));
+        assert!(sent[1].starts_with("GET /b?c HTTP/1.1\r\n") && sent[1].contains(": secret\r\n") && sent[1].contains("secret too") && !sent[1].contains("content-"));
         let last = &there.join().unwrap()[0];
-        assert!(last.starts_with("GET /d HTTP/1.1\r\n") && last.contains("x-one") && !last.contains("secret"));
+        assert!(last.starts_with("GET /d HTTP/1.1\r\n") && last.contains("accept: a/b") && !last.contains("secret"));
         let (at, _run) = server(vec!["HTTP/1.1 302 Found\r\nlocation: /b\r\n\r\n".into()]);
         assert_eq!(send(Asked { follows: false, ..asked("GET", &at) }).unwrap().status, 302);
     }
@@ -1280,6 +1295,22 @@ mod tests {
             assert_eq!(page(going), Err(format!("cannot fetch {at}: {why}")));
         }
         assert_eq!(page(Going::begin(put(&at, Some(0))).unwrap()), Ok((200, "2 0 known".into())));
+    }
+
+    #[test]
+    fn does_not_wait_for_what_leads_elsewhere() {
+        // Nobody says where the first one ends, the next one is too large, and the last one stops in the middle.
+        for start in ["\r\n", "content-length: 99999999999\r\n\r\n", "transfer-encoding: chunked\r\n\r\n5\r\nhi"] {
+            let (at, _) = each(move |i, mut stream| {
+                let what = head(&mut BufReader::new(&stream));
+                if what.starts_with("GET /there") { return stream.write_all(OK).unwrap() }
+                assert_eq!(i, 0);
+                write!(stream, "HTTP/1.1 302 There\r\nlocation: /there\r\n{start}").unwrap();
+                let _ = stream.read(&mut [0]); // until the other side hangs up
+            });
+            let got = send(Asked { timeout: Duration::from_secs(60), ..asked("GET", &at) }).unwrap();
+            assert_eq!((got.status, &got.body[..]), (200, &b"ok"[..]));
+        }
     }
 
     #[test]

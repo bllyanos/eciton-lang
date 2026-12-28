@@ -26,8 +26,9 @@ http.send(http.Outgoing(
 - **An `Err` means there was no response**, and says why. A status like 404 is a response.
 - **`timeout` is for the whole request**, including the DNS lookup, and is 30 seconds by
   default. If a host has several addresses and one does not answer, the next one is tried 0.25 seconds later.
-- **Redirects are followed**, up to 10 times, and not with `follow: false`. The headers `authorization` and
-  `cookie` are not sent on to another server.
+- **Redirects are followed**, up to 10 times, and not with `follow: false`. Another server only gets
+  the headers that describe the request, like `accept` and `content-type`, and none that could be a secret, like
+  `authorization`, `cookie` or `x-api-key`.
 - **`https` only trusts the certificates of the system**, or those in the file `SSL_CERT_FILE`.
 - Only the calling actor waits. A connection is reused if the next request to the same server comes
   within 30 seconds.

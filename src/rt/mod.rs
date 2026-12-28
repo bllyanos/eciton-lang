@@ -31,6 +31,7 @@ mod nodes;
 pub mod otlp;
 pub mod regex;
 pub mod rules;
+mod sort;
 mod stack;
 pub mod system;
 mod table;

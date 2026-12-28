@@ -133,7 +133,7 @@ It uses all cores.
 
 To choose from:
 
-- [ ] Less work for each request in general: axum shows what is possible, with half the time of Amerta
+- [ ] Less work for each request in general: axum shows what is possible, with half the time of Amerta. Looked at on 2026-12-28: one `recv` and one `send` for each, half of the time is in the system, no function has more than 3 %, and allocating 10 to 15 %. A read buffer that is used again brought nothing. What is left are fewer allocations
 - [ ] Less work for each request with very many connections: from 200 to 1,000 it goes from 20 to 28 µs, and Go stays at 24. Probably memory that is not in the cache, but nobody has looked yet
 - [ ] More for `tcp`: whole lines instead of pieces, listening at one address only
 
@@ -149,7 +149,7 @@ To choose from:
 
 - One actor that very many others ask at once is its own limit: 32 actors that do nothing else ask it 2.0 million times a second with 1 thread, 3.6 million with 4 and 1.8 million with 8, where the threads mostly wait for its mailbox. If each does 1 µs of its own work between, more threads help up to 8.
 - A start with a name or under a supervisor, a link and a crash still need the world for themselves for a moment. A program that mostly does those gains little from more cores.
-- A function of the library, like `sort` on a very long list, is not interrupted halfway.
+- A function of the library, like `strings.replace` on a very long text, is not interrupted halfway.
 - What different actors print at the same time can come in any order. `--threads=1` always gives the same.
 - One expression with 100,000 terms takes about 5 s and 1.1 GB to compile.
 - The script that made `tests/oracle.json` is not in this repository, so the file cannot be made again without writing it anew.

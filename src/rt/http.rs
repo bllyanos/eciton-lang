@@ -75,6 +75,8 @@ impl Came {
 
     fn skip(&mut self, n: usize) {
         self.at += n;
+        // Something large does not keep its memory, as the connection may be silent from here on.
+        if self.at > MOST_GATHERED { self.data = self.data.split_off(std::mem::take(&mut self.at)) }
         if self.at == self.data.len() { self.data.clear(); self.at = 0; }
     }
 
@@ -240,7 +242,7 @@ impl Reader {
     pub fn next(&mut self) -> Res<Option<Request>> {
         if self.is_over || self.is_pulled || self.is_other { return Ok(None) }
         let found = self.step();
-        if found.is_err() { self.stays = false }
+        if found.is_err() { self.give_up() }
         found
     }
 
@@ -488,6 +490,7 @@ impl Reader {
 
     /// The beginning of an answer whose body is made piece by piece, and whether there will be one.
     pub fn begin_pieces(&mut self, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> (Vec<u8>, bool) {
+        let size = if status == 205 { Some(0) } else { size };
         // Otherwise only the end of the connection says where the body ends.
         self.stays &= !self.is_old || size.is_some();
         self.has_chunks = !self.is_old && size.is_none();
@@ -511,6 +514,22 @@ impl Reader {
         self.is_over |= self.is_last;
         self.has_news = true;
         if self.has_chunks { b"0\r\n\r\n" } else { b"" }
+    }
+
+    /// How many bytes wait here until something is complete.
+    pub fn held(&self) -> usize { self.came.len() + self.body.len() }
+
+    /// The next answer is about a request that is not complete, and never will be.
+    pub fn refuse(&mut self) {
+        // Without a head nobody knows what it asks for.
+        self.is_head &= self.head.is_some();
+        self.give_up();
+    }
+
+    /// Forgets what is here. The next answer is the last one.
+    fn give_up(&mut self) {
+        (self.came, self.body, self.head) = (Came::default(), vec![], None);
+        self.stays = false;
     }
 
     /// Whether more of the next requests can wait here.
@@ -822,6 +841,23 @@ mod tests {
         assert!(all.contains("\r\nconnection: keep-alive, upgrade\r\n"));
         let all = String::from_utf8(r.answer(205, &[], b"abc")).unwrap();
         assert!(all.starts_with("HTTP/1.1 205 Reset Content\r\ncontent-length: 0\r\n") && all.ends_with("\r\n\r\n"));
+        // Nor does one that is made in pieces have a body, and whoever reads it has to know that.
+        for size in [None, Some(5)] {
+            let (head, has_body) = r.begin_pieces(205, &[], size);
+            assert!(String::from_utf8(head).unwrap().contains("\r\ncontent-length: 0\r\n") && !has_body);
+        }
+    }
+
+    #[test]
+    fn gives_memory_back() {
+        let mut r = Reader::new(SMALL_BODY);
+        let body = vec![b'x'; SMALL_BODY];
+        for behind in ["", "GET / HT"] {
+            r.add(format!("POST / HTTP/1.1\r\nhost: h\r\ncontent-length: {SMALL_BODY}\r\n\r\n").as_bytes());
+            for piece in [&body, behind.as_bytes()].concat().chunks(10_000) { r.add(piece) }
+            assert!(r.next().unwrap().unwrap().body == body && r.next().unwrap().is_none());
+            assert!(r.came.data.capacity() < 2 * MOST_GATHERED && &r.came[..] == behind.as_bytes());
+        }
     }
 
     #[test]

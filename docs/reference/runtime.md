@@ -22,7 +22,7 @@
 - Actors are scheduled on one thread per core, or on the number of threads in `--threads=4`. An actor can move to
   another thread.
 - Scheduling is preemptive: an actor is preempted after 20,000 function calls and loop iterations, so none can
-  starve the others. Only a library function, like `lists.sort` on a very long list, or [one of C](c.md#threads)
+  starve the others. Only a library function, like `strings.replace` on a very long text, or [one of C](c.md#threads)
   is not preempted halfway.
 - Actors that wait for a timer, a message or a connection use no CPU time.
 - Every thread has its own run queue. The receiver of a message is queued on the thread of the sender, and idle

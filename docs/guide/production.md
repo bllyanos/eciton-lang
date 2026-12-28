@@ -122,7 +122,8 @@ fn route(_), do: http.status(404)
 #| fn long_report() String, do: ""
 ```
 
-- What the program may have is the limit of its container, or else the memory of the machine.
+- What the program may have is the limit of its container, or else the memory of the machine. `AMERTA_MEMORY` sets
+  another number, in bytes.
 - `main` has no limit, so a program that works on a lot of data can do that there.
 - A single function of the library is not interrupted, so it can exceed the limit for a moment.
 - Messages in the mailbox and the contents of a `Table` do not count.
@@ -146,6 +147,9 @@ http.limit_connections(10_000, 200)
 - An IPv6 address counts by its first half (the /64 prefix), as one network has all of the second.
 - systemd allows 524,288 open files, and Docker mostly more. `LimitNOFILE=` and `--ulimit nofile=` change that.
 - The limit is for all ports of the program together. `tcp.limit_connections` sets the same one.
+- **All connections together may buffer a quarter of the memory**: requests and WebSocket messages that did not arrive
+  completely yet, and with HTTP/2 also responses that the client did not read yet. Above it, each connection that has
+  more than an equal share is closed, a request with a 503 and a WebSocket with the code 1013.
 - `amerta.connections.refused` counts them.
 
 ## Logs
@@ -187,6 +191,7 @@ end
 | `SSL_CERT_FILE` | the certificates that requests to other servers trust |
 | `AMERTA_SHUTDOWN_TIMEOUT` | the timeout of a graceful shutdown, in milliseconds |
 | `AMERTA_THREADS` | how many threads a built program has |
+| `AMERTA_MEMORY` | how much memory the program may have, in bytes, where the [limits](#resource-limits) depend on it |
 
 ## Observability
 

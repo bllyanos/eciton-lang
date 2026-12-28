@@ -5,10 +5,11 @@
 
 A server for each, some of them at the same time. The limits have much room, as other things run along.
 """
-import concurrent.futures as cf, os, re, select, socket, struct, subprocess, sys, tempfile, threading, time
+import concurrent.futures as cf, os, re, select, socket, ssl, struct, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AMERTA = os.path.abspath(sys.argv[1])
+SECRETS = os.path.join(HERE, '../tls')
 FOLDER = tempfile.mkdtemp(prefix='hostile-')
 BIG = os.path.join(FOLDER, 'big.bin')
 open(BIG, 'wb').write(bytes(3_000_000))
@@ -37,6 +38,13 @@ class Server:
 
     def connect(self, port=None):
         return socket.create_connection(('127.0.0.1', port or self.port), timeout=60)
+
+    def socket(self):
+        """A WebSocket."""
+        s = self.connect()
+        s.sendall(b'GET /socket HTTP/1.1\r\nhost: a\r\nupgrade: websocket\r\nconnection: upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n')
+        assert s.recv(999).startswith(b'HTTP/1.1 101')
+        return s
 
     def said(self): return open(self.log, errors='replace').read()
 
@@ -164,6 +172,76 @@ def ranges(s):
         assert head.startswith(b'HTTP/1.1 %d' % status) and (status == 416 or len(body) == length), (of, head[:300], len(body))
 
 
+def endless(s):
+    """Small things without an end, from more connections than there are threads. Everybody else still gets answers."""
+    def refused():
+        c = s.connect()
+        c.sendall(b'GET nonsense\r\n\r\n')
+        return c
+
+    def streaming():
+        c = s.connect()
+        c.sendall(b'GET /stream HTTP/1.1\r\nhost: a\r\nconnection: close\r\n\r\n')
+        c.recv(99)
+        return c
+
+    def keep_sending(c, unit):
+        try:
+            while True: c.sendall(unit)
+        except OSError: pass
+
+    def keep_reading(c):
+        try:
+            while c.recv(1 << 20): pass
+        except OSError: pass
+
+    for what, begin, unit in [('pings', s.socket, b'\x89\x80\0\0\0\0'), ('pongs', s.socket, b'\x8a\x80\0\0\0\0'), ('nothing', s.socket, b'\0\x80\0\0\0\0'), ('what is refused', refused, b'xxxxxx'), ('more during an answer', streaming, b'xxxxxx')]:
+        cs = [begin() for _ in range(4)]
+        if what == 'nothing':
+            for c in cs: c.sendall(b'\x01\x80\0\0\0\0')
+        for c in cs:
+            threading.Thread(target=keep_sending, args=(c, unit * 10_000), daemon=True).start()
+            threading.Thread(target=keep_reading, args=(c,), daemon=True).start()
+        time.sleep(0.3)
+        least(f'seconds for an answer next to {what}', max(s.ask('/')[1] for _ in range(10)), 5)
+        for c in cs: c.shutdown(socket.SHUT_RDWR); c.close()
+
+
+def incomplete(s):
+    """Requests and messages that never become complete, from very many. The program may have 200 MB, and they a quarter of it."""
+    before, cs = s.memory, []
+    for i in range(400):
+        c = s.socket() if i % 2 else s.connect()
+        c.sendall(b'\x81\xff' + struct.pack('>Q', 9_000_000) + bytes(4) if i % 2 else b'POST /body HTTP/1.1\r\nhost: a\r\ncontent-length: 900000\r\n\r\n')
+        try: c.sendall(b'x' * 800_000)
+        except OSError: pass
+        cs.append(c)
+        # Small ones still find room.
+        if i % 50 == 49: assert s.ask('/body', b'x' * 10_000)[0].startswith(b'HTTP/1.1 200')
+    said = b''
+    for c in cs:
+        c.setblocking(False)
+        try: said += c.recv(999)
+        except OSError: pass
+    assert b'HTTP/1.1 503' in said and b'\x03\xf5there is no room' in said, said[:500]
+    # What was given back can still count for a while.
+    least('memory', s.memory, before + 180)
+    for c in cs: c.close()
+    # Everything that was counted for them is free again.
+    until = time.time() + 30
+    while not s.ask('/body', b'x' * 900_000)[0].startswith(b'HTTP/1.1 200'): assert time.time() < until; time.sleep(0.2)
+
+
+def remembered(s):
+    """One long message each, and then silence."""
+    before, cs = s.memory, [s.socket() for _ in range(40)]
+    for c in cs:
+        c.sendall(b'\x81\xff' + struct.pack('>Q', 9_000_000) + bytes(4) + b'x' * 9_000_000)
+        assert c.recv(99)
+    time.sleep(3)
+    least('memory', s.memory, before + 150)
+
+
 def silent_reader(s):
     """Asks over HTTP/2 again and again, and never reads an answer."""
     before = s.memory
@@ -184,6 +262,60 @@ def silent_reader(s):
         except BlockingIOError: pass
         except OSError: break
     least('memory', s.memory, before + 30)
+
+
+def handshakes(s):
+    """Over TLS: what is none, halves of a beginning, very small pieces, and thousands who hang up. Others go on."""
+    out = ssl.MemoryBIO()
+    context = ssl.create_default_context(cafile=os.path.join(SECRETS, 'ca.pem'))
+    context.verify_flags &= ~ssl.VERIFY_X509_STRICT # the certificate for the tests is a plain one
+    try: context.wrap_bio(ssl.MemoryBIO(), out, server_hostname='localhost').do_handshake()
+    except ssl.SSLWantReadError: hello = out.read()
+
+    def asks():
+        start = time.time()
+        with context.wrap_socket(s.connect(s.port + 1), server_hostname='localhost') as c:
+            c.sendall(b'GET / HTTP/1.1\r\nhost: a\r\nconnection: close\r\n\r\n')
+            assert c.recv(999).startswith(b'HTTP/1.1 200')
+        return time.time() - start
+
+    asks()
+    before, held = s.memory, []
+    for i in range(300):
+        c = s.connect(s.port + 1)
+        # A record that says it has 16 KB, and a message in there that says it has 16 MB.
+        c.sendall([hello[:1 + i % len(hello)], b'\x16\x03\x01\x40\x00\x01\xff\xff\xff' + bytes(9000), hello[:-1]][i % 3])
+        held.append(c)
+    slowest = asks()
+
+    def bad(i):
+        c = s.connect(s.port + 1)
+        try:
+            c.sendall([os.urandom(3000), b'GET / HTTP/1.1\r\nhost: a\r\n\r\n', hello, hello + os.urandom(500), b'\x16\x03\x01\x00\x00' * 2000][i % 5])
+            if i % 5 != 2:
+                while c.recv(65536): pass
+        except ConnectionError: pass
+        c.close()
+
+    busy = s.busy
+    with cf.ThreadPoolExecutor(20) as pool:
+        all = [pool.submit(bad, i) for i in range(3000)]
+        while not all[-1].done(): slowest = max(slowest, asks())
+        for f in all: f.result()
+    least('seconds for one who asks properly', slowest, 5)
+    least('CPU seconds for 3000 of them', s.busy - busy, 15)
+    # One byte in each record.
+    with context.wrap_socket(s.connect(s.port + 1), server_hostname='localhost') as c:
+        for b in b'GET / HTTP/1.1\r\nhost: a\r\nconnection: close\r\nx: ' + b'a' * 5000 + b'\r\n\r\n': c.sendall(bytes([b]))
+        assert c.recv(999).startswith(b'HTTP/1.1 200')
+    least('memory', s.memory, before + 60)
+    asks()
+    # Those who never went on are not kept.
+    held[0].settimeout(60)
+    for c in held:
+        try:
+            while c.recv(999): pass
+        except ConnectionError: pass
 
 
 def crowd(s):
@@ -225,7 +357,7 @@ def strangers(s):
     assert not ss, f'{len(ss)} are still there after 7 seconds'
 
 
-ALL = {f.__name__: (f, env) for f, env in [(yaml, {}), (json, {}), (prices, {}), (patterns, {}), (logins, {}), (log, {}), (chunks, {}), (pieces, {}), (opened, {}), (ranges, {}), (silent_reader, {}), (crowd, {'LIMIT': '1'}), (strangers, {'CLUSTER': '1'})]}
+ALL = {f.__name__: (f, env) for f, env in [(yaml, {}), (json, {}), (prices, {}), (patterns, {}), (logins, {}), (log, {}), (chunks, {}), (pieces, {}), (opened, {}), (ranges, {}), (silent_reader, {}), (endless, {}), (incomplete, {'AMERTA_MEMORY': '200000000'}), (remembered, {}), (handshakes, {'SECRETS': SECRETS}), (crowd, {'LIMIT': '1'}), (strangers, {'CLUSTER': '1'})]}
 
 
 def run(name):

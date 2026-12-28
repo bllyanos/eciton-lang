@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, Place, Plan, Restart};
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{bytes, c, client, crypto, data, database, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, system, table, text, websocket, world, yaml, zone};
+use crate::rt::{bytes, c, client, crypto, data, database, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, text, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -530,6 +530,31 @@ fn about(v: i64, t: i64) -> otlp::Fields {
     otlp::fields(or_crash(actors::with_room(|| data::read(v, t as usize, data::JSON))).owned())
 }
 
+/// In the order of their keys, which are of type t. What most lists have does not ask for the type each time.
+fn sorted<T: Copy + Send + 'static>(all: Vec<T>, key: impl Fn(&T) -> i64, t: usize) -> Vec<T> {
+    match ty(values::base(t)).form {
+        Form::Int => actors::sorted(all, |a, b| key(a).cmp(&key(b))),
+        Form::Text if all.len() <= sort::PART => actors::sorted(all, |a, b| text::raw(key(a)).cmp(text::raw(key(b)))),
+        Form::Text => {
+            // The first bytes after what all have in common mostly decide, and with those at hand nobody has to look
+            // at each text again and again.
+            let first = text::raw(key(&all[0]));
+            let same = all.iter().fold(first.len(), |n, x| first[..n].iter().zip(text::raw(key(x))).take_while(|(a, b)| a == b).count());
+            let start = |s: &[u8]| {
+                let s = &s[same..];
+                let n = s.len().min(8);
+                let mut first = [0; 8];
+                first[..n].copy_from_slice(&s[..n]);
+                u64::from_be_bytes(first)
+            };
+            let all = all.into_iter().map(|x| (start(text::raw(key(&x))), x)).collect();
+            let all = actors::sorted(all, |a: &(u64, T), b| a.0.cmp(&b.0).then_with(|| text::raw(key(&a.1)).cmp(text::raw(key(&b.1)))));
+            all.into_iter().map(|x| x.1).collect()
+        }
+        _ => actors::sorted(all, |a, b| values::order(key(a), key(b), t)),
+    }
+}
+
 /// Reads a text and makes a Result of it.
 /// For what works on data of strangers. A mistake of Amerta itself there should end one actor, and not everything.
 fn careful<T>(f: impl FnOnce() -> T) -> T {
@@ -778,15 +803,12 @@ library! {
     }
     "sort" (l, _, _, r, _) {
         let item = list::item_type(r as usize);
-        let mut all = list::items(l).to_vec();
-        all.sort_by(|a, b| compare(*a, *b, item).unwrap_or(Ordering::Equal));
-        list::of(r as usize, &all)
+        list::of(r as usize, &sorted(list::items(l).to_vec(), |x| *x, item))
     }
     "sort_with" (l, keys, _, r, _) {
         let item = list::item_type(head(keys).ty as usize);
-        let mut all: Vec<(i64, i64)> = list::items(keys).iter().copied().zip(list::items(l).iter().copied()).collect();
-        all.sort_by(|a, b| compare(a.0, b.0, item).unwrap_or(Ordering::Equal));
-        list::of(r as usize, &all.iter().map(|p| p.1).collect::<Vec<_>>())
+        let all: Vec<(i64, i64)> = list::items(keys).iter().copied().zip(list::items(l).iter().copied()).collect();
+        list::of(r as usize, &sorted(all, |x| x.0, item).iter().map(|p| p.1).collect::<Vec<_>>())
     }
     "reverse" (l, _, _, r, _) { list::of(r as usize, &list::items(l).iter().rev().copied().collect::<Vec<_>>()) }
     "contains" (l, x, _, _, t) {

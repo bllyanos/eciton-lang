@@ -229,6 +229,14 @@ impl Session {
         self.frame(kind::GOAWAY, 0, 0, &[&last.to_be_bytes(), &code.to_be_bytes(), why.as_bytes()].concat());
     }
 
+    /// How many bytes wait here, in both directions.
+    pub fn held(&self) -> usize {
+        self.came.len() + self.block.as_ref().map_or(0, |b| b.data.len()) + self.streams.values().map(|s| s.body.len() + s.waiting()).sum::<usize>()
+    }
+
+    /// There is no room for all of that.
+    pub fn give_up(&mut self) { if !self.is_over { self.break_off(CALM, "there is no room for this now") } }
+
     /// Nobody wants the answers any more.
     fn lose(&mut self) {
         self.came = vec![];
@@ -472,9 +480,9 @@ impl Session {
 
     /// Headers after a body. Nobody reads them.
     fn end_with_trailer(&mut self, stream: u32, ends: bool, head: Head) -> Res<()> {
-        let Some(s) = self.streams.get_mut(&stream) else {
-            return if self.forgotten.contains(&stream) { Ok(()) } else { Err(Fatal(CLOSED, "a request goes on after its end")) };
-        };
+        // Somebody can still work on one that ended early, and the other side may not know yet that it did.
+        if self.forgotten.contains(&stream) { return Ok(()) }
+        let Some(s) = self.streams.get_mut(&stream) else { return Err(Fatal(CLOSED, "a request goes on after its end")) };
         if s.is_whole { return Err(Fatal(CLOSED, "a request goes on after its end")) }
         if !ends || head.has_pseudo || head.is_malformed || s.length.is_some_and(|n| n != s.got) { return self.reset(stream, PROTOCOL) }
         s.is_whole = true;
@@ -578,7 +586,7 @@ impl Session {
 
     /// The beginning of an answer whose body is made piece by piece, and whether there will be one.
     pub fn begin_pieces(&mut self, stream: u32, status: u16, headers: &[(&str, &str)], size: Option<u64>) -> bool {
-        self.begin(stream, status, headers, "application/octet-stream", size);
+        self.begin(stream, status, headers, "application/octet-stream", if status == 205 { Some(0) } else { size });
         let has_body = self.streams.get(&stream).is_some_and(|s| !s.is_made);
         if !has_body { self.tidy(stream) }
         has_body
@@ -586,7 +594,7 @@ impl Session {
 
     fn begin(&mut self, stream: u32, status: u16, headers: &[(&str, &str)], kind: &str, length: Option<u64>) {
         let Some(s) = self.streams.get_mut(&stream).filter(|s| !s.is_answered) else { return };
-        let is_empty = s.is_head || !http::can_have_body(status) || length.is_none() && status == 205 || length == Some(0);
+        let is_empty = s.is_head || !http::can_have_body(status) || length == Some(0);
         s.is_answered = true;
         // What was not read by now never is.
         let held = std::mem::take(&mut s.body).len();
@@ -1027,6 +1035,25 @@ mod tests {
             c.s.answer(stream, 200, &[], b"no");
             assert!(c.resets() == [(stream, NO_ERROR)] && !c.s.is_over, "{stream}");
         }
+    }
+
+    #[test]
+    fn a_trailer_can_come_too_late() {
+        let mut c = Client::new();
+        c.ask(1, false, &[("content-length", "5000")]);
+        assert!(c.s.next().is_some());
+        c.s.works_on(1, 7, false);
+        c.s.answer(1, 200, &[], b"enough");
+        assert_eq!(c.resets(), [(1, NO_ERROR)]);
+        // The route is still at it, and the other side did not hear yet that nobody wants the rest.
+        let trailer = c.block(&[("x-sum", "1")]);
+        c.send(kind::DATA, 0, 1, b"more");
+        c.send(kind::HEADERS, END_HEADERS | END_STREAM, 1, &trailer);
+        assert_eq!((c.end(), c.s.ended(7)), (None, None));
+        // And a body in pieces is none with this status.
+        c.ask(3, true, &[]);
+        assert!(c.s.next().is_some_and(|r| r.0 == 3));
+        assert!(!c.s.begin_pieces(3, 205, &[], Some(5)) && c.s.streams.is_empty());
     }
 
     #[test]

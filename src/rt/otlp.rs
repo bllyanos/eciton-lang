@@ -64,11 +64,26 @@ pub fn written(data: &Data) -> String {
 
 /// What came with a message. Only a struct and a map have names for what is in them.
 pub fn fields(data: Data<'static>) -> Fields {
-    match data {
+    match with_numbers(data) {
         Data::Null => vec![],
         Data::Map(all) => all.into_iter().map(|(k, v)| (k.into_owned(), v)).collect(),
         other => vec![("value".into(), other)],
     }
+}
+
+/// JSON has no NaN and no infinity. OTLP writes them as texts, and one of them must not spoil the whole line or
+/// batch that it stands in.
+fn with_numbers(data: Data<'static>) -> Data<'static> {
+    match data {
+        Data::Float(f) => float(f),
+        Data::List(all) => Data::List(all.into_iter().map(with_numbers).collect()),
+        Data::Map(all) => Data::Map(all.into_iter().map(|(k, v)| (k, with_numbers(v))).collect()),
+        other => other,
+    }
+}
+
+pub fn float(f: f64) -> Data<'static> {
+    if f.is_finite() { Data::Float(f) } else { text(if f.is_nan() { "NaN" } else if f > 0.0 { "Infinity" } else { "-Infinity" }) }
 }
 
 /// A value the way OTLP writes it in JSON.

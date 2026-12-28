@@ -22,6 +22,7 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- The pages of `amerta docs` are in the blue of rain instead of sage green.
 - **swarm is now Amerta.** The name was taken by others, and *amerta*, "what cannot die", says what supervisors are for. For a program:
   - files end in `.amt` instead of `.swr`, and the project has an `amerta.toml` with `amerta = "0.5"`, and an `amerta.lock`
   - the command is `amerta`, and environment variables begin with `AMERTA_`, like `AMERTA_THREADS`

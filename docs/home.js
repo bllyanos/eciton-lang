@@ -3,7 +3,7 @@
 const field = document.getElementById("field");
 const pen = field.getContext("2d");
 const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
-const GREEN = "#7fb089", LIGHT = "#d5efda", RED = "#ee9a88", LINE = "#29352d";
+const BLUE = "#7ea7ca", LIGHT = "#d4eafd", RED = "#ee9a88", LINE = "#28333c";
 const COUNT = 46, NEAR = 0.2, DOWN = 900, FLIGHT = 700;
 
 let wide = 0, high = 0, isSeen = false, before = 0;
@@ -58,7 +58,7 @@ function draw(now) {
       continue;
     }
     const grown = Math.min(1, (gone - DOWN) / 250);
-    pen.fillStyle = now - a.lit < 220 || gone < DOWN + 500 ? LIGHT : GREEN;
+    pen.fillStyle = now - a.lit < 220 || gone < DOWN + 500 ? LIGHT : BLUE;
     dot(x, y, a.size * grown);
   }
 }

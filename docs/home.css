@@ -15,8 +15,8 @@
 .go a, #crash { font: 500 1.02rem/1.3 var(--plain); padding: .8rem 1.4rem; border: 1px solid var(--faint); border-radius: 4px; transition: translate .1s, background .2s, border-color .2s; color: var(--ink); background: none; text-decoration: none; cursor: pointer; }
 .go a:hover, #crash:hover { border-color: var(--ink); }
 .go a:active, #crash:active { translate: 1px 1px; }
-.go a:first-child { background: #a9d3b1; border-color: #a9d3b1; color: #101412; }
-.go a:first-child:hover { background: #c4e4ca; border-color: #c4e4ca; }
+.go a:first-child { background: #a8cbe9; border-color: #a8cbe9; color: #101316; }
+.go a:first-child:hover { background: #c3def5; border-color: #c3def5; }
 
 /* the first thing to see */
 .hero.night { padding: 5.5rem 0 4.5rem; }
@@ -62,8 +62,8 @@
 .start .wide { display: flex; flex-direction: column; align-items: center; gap: 2rem; text-align: center; }
 .start div.shell { width: min(34rem, 100%); padding: 0; background: none; text-align: left; }
 .start .wide > p { margin: 0; color: var(--soft); font-size: .97rem; }
-.start .go a:first-child { background: #3d6846; border-color: #3d6846; color: #fff; }
-.start .go a:first-child:hover { background: #30543a; }
+.start .go a:first-child { background: #3c607e; border-color: #3c607e; color: #fff; }
+.start .go a:first-child:hover { background: #304e65; }
 .front footer { margin: 0; padding: 1.5rem; text-align: center; }
 
 @media (max-width: 70rem) { .hero .wide { grid-template-columns: minmax(0, 1fr); gap: 3rem; } }

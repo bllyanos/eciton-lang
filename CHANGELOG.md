@@ -7,6 +7,7 @@ to do about it stands under **Changed**.
 
 ### New
 
+- swarm is licensed under MIT or Apache-2.0, whichever you prefer. `THIRD-PARTY-LICENSES.txt` has the licenses of what is in it.
 - **[The book](docs/contents.md)**: the guide is now one book in 17 chapters, from the first line to several machines. It has two projects, a guessing game and a ticket shop, and three pages about which actors a program should have.
 - The documentation, the compiler and the editor use the established terms: a `type` has variants, a function has clauses, and messages say `an integer` and `a string`. Only the wording is different, also in what JSON, validations and forms say about wrong input.
 - [The built-in types](docs/types/index.md): a page for each, with what it looks like in memory, how to write it and take it apart, what is cheap, and good habits.
@@ -21,6 +22,7 @@ to do about it stands under **Changed**.
 
 ### Changed
 
+- `reflection.shapes` is `reflection.variants`, and gives a `Variant` instead of a `Shape`. Only the names are different.
 - Nodes of this version and of 0.4 do not make one cluster, and say so in the log.
 - `\x{` and `\u{` without a `}` in a regular expression are mistakes. The end of the pattern counted as one before.
 

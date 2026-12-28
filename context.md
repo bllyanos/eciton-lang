@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-25
+Last updated: 2026-12-28
 
 ## Now
 
@@ -259,6 +259,8 @@ To choose from:
 - **The hash of map keys has a secret that is made anew at each start.** `judge_of` in `far.rs` uses `mix`, which stays the same everywhere, as nodes have to agree.
 - **A node that observes is one bit in the greeting** (`observes` in `src/rt/actors/far.rs`). It has links like any other, but nobody counts it, and it never decides who gets a name, as it comes and goes. It is as trusted as others, since it has the secret.
 - **Reports are a topic**, so nobody has to know who looks, and they cost nothing without a listener. They only have sums since the start, as a topic can lose a value.
+- **Texts use the established terms** (variant, clause, guard, integer, string), in the documentation, the library and the messages. The sources still say `shape` and `versions` inside.
+- **MIT or Apache-2.0**, like Rust, for all repositories of swarm. Dependencies have to be permissive: `ci/licenses.py --check` is a part of `ci/run.py`, and fails for a license that is new.
 
 ## Numbers
 

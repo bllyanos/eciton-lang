@@ -171,7 +171,7 @@ impl Checker<'_> {
             let why = match t.now().head {
                 Head::Invalid | Head::Param(_) => return,
                 Head::Def(def) if def.is_struct() => return,
-                Head::Def(def) if !def.is_new() => format!("`{t}` has several variants, and each has its own fields: use `reflection.shapes`"),
+                Head::Def(def) if !def.is_new() => format!("`{t}` has several variants, and each has its own fields: use `reflection.variants`"),
                 _ => format!("`{t}` is no struct, so it has no fields"),
             };
             c.report(loc, why);
@@ -202,7 +202,7 @@ impl Checker<'_> {
             Head::Def(def) => def.module.is_library && def.module.name == "reflection",
             _ => false,
         };
-        if !fits { return self.report(what.loc, format!("`note` looks at a type, or at a `Field` or `Shape` of `reflection`, not at {}", what.ty)) }
+        if !fits { return self.report(what.loc, format!("`note` looks at a type, or at a `Field` or `Variant` of `reflection`, not at {}", what.ty)) }
         let types: Vec<Ty> = a.params.all().iter().map(|p| p.ty).collect();
         let ty = match types[..] { [] => basic(Head::Unit), [one] => one, _ => of(Head::Tuple, types) };
         Expr { loc, ty: of(Head::Option, vec![ty]), kind: Kind::NoteOf(Box::new(what), a) }

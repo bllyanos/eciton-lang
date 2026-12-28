@@ -719,7 +719,7 @@ fn looks_at_types() {
         ("io.print(reflection.fields(Nope))", "there is no type called `Nope`"),
         ("io.print(reflection.name(3))", "`of` in `name` expects Type[_], got Int"),
         ("io.print(reflection.note(A, Nope))", "there is no annotation called `Nope` here"),
-        ("io.print(reflection.note(3, json.Name))", "`note` looks at a type, or at a `Field` or `Shape`"),
+        ("io.print(reflection.note(3, json.Name))", "`note` looks at a type, or at a `Field` or `Variant`"),
         ("io.print(Shape.area(1))\n\ntrait Shape do\n fn area(x: Self) Int\nend\nimpl Shape for Int do\n fn area(x), do: x\nend", ""),
         ("io.print(args.read(B))", "`B` has several variants"),
         ("io.print(args.read(C))", "Address, which is in C, cannot be read from data"),

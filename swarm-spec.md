@@ -8,7 +8,7 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- | --- |
 | Primary paradigm | Functional-First | Expressions, composition and immutable data. |
 | Execution model | Transpiled | Emits another language and borrows its ecosystem. TypeScript, Gleam. |
-| Which language comes out | Go | Brings goroutines, a collector and a network library. Borgo |
+| Target language | Go | Brings goroutines, a garbage collector and a network library. Borgo |
 | Target domain | General Purpose | Balanced defaults for most software. |
 
 ## 2. Syntax & Grammar
@@ -18,179 +18,179 @@ Files end in `.swr`. Generated with PL Studio.
 | Block structure | Keyword blocks | Reads like prose, as in Ruby and Lua. |
 | Statement terminator | Newline / optional | A line break ends the statement. |
 | Line comments | # | Python, Ruby, shell. |
-| Identifier convention | snake\_case | Python, Rust, C. |
+| Naming convention | snake\_case | Python, Rust, C. |
 
 ## 3. Variables, Types & Values
 
 | Decision | Choice | What it means |
 | --- | --- | --- |
-| Binding keyword | Implicit | The first assignment declares, as in Python. |
+| Binding keyword | Implicit | The first assignment declares the variable, as in Python. |
 | Mutability | Purely immutable | No reassignment anywhere in the language. |
-| Shadowing: a second value for a name | Anywhere | Also in an inner block, where it is gone at the end. The old value itself never changes. Rust, Elixir, Gleam. |
-| A value nobody uses | Does not compile | Strict, also while trying something out. Go, Zig. |
-| When that is meant | A comment: --ignore | At the end of the line, with room for a reason. The name stays what it is. Like eslint-disable-line. |
+| Shadowing | Anywhere | Also in an inner block, where the new binding goes out of scope at the end. The old value itself never changes. Rust, Elixir, Gleam. |
+| Unused variables | Compile error | Strict, also while trying something out. Go, Zig. |
+| Marking a variable as unused | A comment: --ignore | At the end of the line, with room for a reason. The name stays the same. Like eslint-disable-line. |
 | Assignment operator | = | Universal, easy to confuse with ==. |
-| Absence of a value | Option\<T\> | Some / None, unwrapped explicitly. |
-| Typing discipline | Static | Checked before the program runs. |
+| Nullability | Option\<T\> | Some / None, unwrapped explicitly. |
+| Typing discipline | Static | Checked at compile time. |
 | Type inference | Local | Signatures annotated, bodies inferred. |
-| Annotation syntax | x: Int | Name first, type after a colon. |
+| Type annotation syntax | x: Int | Name first, type after a colon. |
 | Type compatibility | Nominal | Types match by declared name. |
 | Generics | List\[T\] | Unambiguous to parse. |
-| What generic code may do with a value | What its signature asks for | T: Ord can be compared, T: Num can be added. Rust, Haskell, Swift. |
-| Types for whole numbers | Int and fixed sizes | Also I8 to I64 and U8 to U64, for files, networks and C. Rust, Go, Swift. |
-| When a whole number gets too big | The program stops | Int has 64 bits, and leaving that range is a crash. Swift. |
-| Dividing whole numbers | Gives a whole number | Int stays Int, and the rest is dropped. C, Rust, Go. |
-| Below zero, the rest is dropped | Towards zero | As if the sign was not there, so -7 % 2 is -1. C, Rust, Go, Java. |
-| Int and Float in one calculation | Int becomes Float | Works without a word, but large numbers may lose digits. C, Java, Python. |
-| Dividing a Float by zero | The program stops | The mistake shows where it happens. Python, Erlang. |
-| Exact decimal numbers | A Decimal type | Slower than Float, and right to the last digit. C#, Swift, SQL. |
-| Values inside text | Hash and braces | Ruby, Elixir. |
-| Joining two texts or lists | a + b | The sign for adding does both. Java, Python, Rust. |
-| What counts as one character | A Unicode code point | Simple and quick, but some emoji count as several. Python. |
-| The type of one character | A short text | One type less to learn, and both quotes mean the same. Python, JavaScript, Gleam. |
-| Looking into a text | As a list of characters | chars(...) makes the list, so nobody expects it to be free. Rust, Gleam, Elixir. |
-| Text without escapes | r"..." | A backslash stands for itself there, and one without a meaning in any other text is a mistake. Python, Rust. |
-| Raw bytes | A Bytes type | Compact, with b"..." in source. Python, Elixir, C#. |
-| Pages for a browser | html"..." | A type of its own, in which every value is only text, whatever somebody typed. A value where that is not enough, like in a script, does not compile. JSX, HEEx, html/template in Go. |
+| Bounds on type parameters | Declared in the signature | T: Ord can be compared, T: Num can be added. Rust, Haskell, Swift. |
+| Integer types | Int and fixed-size integers | Also I8 to I64 and U8 to U64, for files, networks and C. Rust, Go, Swift. |
+| Integer overflow | Crash | Int has 64 bits, and overflow is a crash. Swift. |
+| Integer division | Gives an Int | Int / Int stays Int, and the remainder is dropped. C, Rust, Go. |
+| Rounding of negative quotients | Truncated, towards zero | The remainder has the sign of the dividend, so -7 % 2 is -1. C, Rust, Go, Java. |
+| Mixing Int and Float | Implicit conversion | Int becomes Float, but large integers may lose precision. C, Java, Python. |
+| Float division by zero | Crash | The mistake shows where it happens. Python, Erlang. |
+| Decimal numbers | A Decimal type | Slower than Float, but exact. C#, Swift, SQL. |
+| String interpolation | Hash and braces | Ruby, Elixir. |
+| String and list concatenation | a + b | The addition operator is overloaded. Java, Python, Rust. |
+| Character unit | Unicode code point | Simple and fast, but some emoji count as several. Python. |
+| Character type | A String of length one | One type fewer to learn, and both quotes mean the same. Python, JavaScript, Gleam. |
+| String indexing | Through a list of characters | chars(...) makes the list, so nobody expects O(1) access. Rust, Gleam, Elixir. |
+| Raw strings | r"..." | A backslash is literal there, and an unknown escape sequence in any other string is an error. Python, Rust. |
+| Binary data | A Bytes type | Compact, with b"..." literals. Python, Elixir, C#. |
+| HTML templates | html"..." | A type of its own, which escapes every interpolated value. A value where escaping is not enough, like in a script, does not compile. JSX, HEEx, html/template in Go. |
 
 ## 4. Functions, Control Flow & Data
 
 | Decision | Choice | What it means |
 | --- | --- | --- |
 | Function keyword | fn | Rust, Zig. |
-| Different cases | One version per case | Versions have patterns for parameters and are tried from top to bottom. Elixir, Haskell. |
-| Functions on one line | Like a block | The usual block, opened and closed on one line. Elixir, Python. |
-| Functions without a name | x -\> … | A thin arrow. Java, Haskell, Julia. |
-| A tuple for a function without a name | Every part has a name | Several names take one tuple apart, and next to other values it has parentheses of its own, to any depth. Loops that name the parts of a tuple go as deep. Kotlin, close to Rust and Elixir. |
-| Return style | Last expression | The final expression is the result. |
+| Function clauses | Multiple clauses | Clauses have patterns for parameters and are tried from top to bottom. Elixir, Haskell. |
+| One-line functions | Like a block | The usual block, opened and closed on one line. Elixir, Python. |
+| Anonymous functions | x -\> … | A thin arrow. Java, Haskell, Julia. |
+| Tuple parameters of anonymous functions | Destructured | Several names destructure one tuple, and next to other parameters it has parentheses of its own, to any depth. Loops that destructure tuples go as deep. Kotlin, close to Rust and Elixir. |
+| Return style | Last expression | The last expression is the return value. |
 | Return type notation | Type | Go. |
-| Passing arguments | By position | One way to call a function. C, Go, Erlang. |
+| Argument passing | Positional | One way to call a function. C, Go, Erlang. |
 | Pipeline operator | \|\> enabled | Elixir, F#, Gleam. Steps read in order. |
 | Branching | match | Exhaustive pattern matching, usable as an expression. |
-| Between pattern and result | -\> | OCaml, Kotlin |
-| Condition on a pattern | n when n \> 0 | A word of its own. Elixir, C#, OCaml. |
-| First item and the rest | \[first \| rest\] | Elixir, Erlang, Prolog. |
-| A name for the whole value | Circle(r) as shape | Reads like a sentence. Python, Gleam, OCaml, F#. |
-| The start of a text | "GET " + path | Joining, read backwards. One part is open, with known text before it, after it or both. Elixir and Gleam know the start only. |
-| Numbers in bytes | \<\<size: U16, data: Bytes(size)\>\> | Each part has a name and says how it is stored. The same form makes the bytes. After Erlang, Elixir and Gleam. |
-| Further conditions | elsif | Reads almost like English. Ruby, Perl, Ada. |
-| Choosing a value | if is an expression | One construct for both uses. Rust, Kotlin. |
-| Leaving early | A plain if | Test for the bad case and return. |
-| Main way to loop | for x in iter | Iterate any collection. |
-| Ranges | 1..3 | Both ends count. Ruby, Kotlin. |
-| Looping with an index | for i, x in items | The loop counts by itself. Go, Odin. |
-| Looping over tuples | for (a, b) in pairs | Every part has a name at once. Rust, Python, Swift. |
-| Building lists | map and filter | No extra syntax. |
-| Endless loops | loop | Says it on purpose, and the compiler knows. Rust. |
-| Leaving nested loops | break the inner loop | For more, move the loops into a function. C, Python. |
-| Types with several fields | Types + Functions | Only data. Behaviour is in ordinary functions. Haskell, OCaml, Gleam. |
-| A type with one shape | A struct | Tells one shape and several apart at first sight. Rust, Zig. |
-| One function for many types | trait and impl | A trait lists functions, and an impl has them for one type. Values still have no methods. Haskell classes, Elixir protocols. |
-| What such a shape can be | Only fields of its own | A type that exists goes inside, as one of the fields. Rust, Haskell, Gleam. |
-| The type of nothing at all | Void, and Ok() without a value | A name that many know, and what only worked has nothing to carry. Swift. |
-| A new name for a type | Both | Two words, so everyone sees which is meant. Rust, Go, Kotlin. |
-| Making a value, and taking it apart | By name | Like a call with named arguments. Kotlin, Swift, Gleam. |
-| Leaving the names out | Also in shapes of a type | Rect(3, 4) reads like a message. A struct still needs its names. Swift. |
-| A variable with the name of the field | Is written once | Rust, JavaScript. |
-| Fields a pattern leaves out | Shown with .. | Rust, Gleam. |
-| Fields with a default value | In the declaration | A value can leave them out. Kotlin, Swift, Python, Elixir. |
-| Changing one field | With | The old value comes first. C#, F#, OCaml. |
-| Which of two values is smaller | Only tuples, part by part | Good for sorting by several things: by (-count, name). A struct says nothing about its order. Swift. |
+| Separator in match arms | -\> | OCaml, Kotlin |
+| Pattern guards | n when n \> 0 | A keyword of its own. Elixir, C#, OCaml. |
+| Head and tail of a list | \[first \| rest\] | Elixir, Erlang, Prolog. |
+| As-patterns | Circle(r) as shape | Reads like a sentence. Python, Gleam, OCaml, F#. |
+| String prefix patterns | "GET " + path | Concatenation as a pattern. One part is a variable, with a literal before it, after it or both. Elixir and Gleam only match a prefix. |
+| Binary patterns | \<\<size: U16, data: Bytes(size)\>\> | Each segment has a name and a type for its encoding. The same syntax constructs bytes. After the bit syntax of Erlang, Elixir and Gleam. |
+| Else-if keyword | elsif | Reads almost like English. Ruby, Perl, Ada. |
+| Conditional expressions | if is an expression | One construct for statements and values. Rust, Kotlin. |
+| Early exit | A plain if | Test for the bad case and return. |
+| Primary loop | for x in iter | Iterate any collection. |
+| Range syntax | 1..3 | Both ends are included. Ruby, Kotlin. |
+| Looping with an index | for i, x in items | The index is built into the loop. Go, Odin. |
+| Destructuring in loops | for (a, b) in pairs | The loop header destructures the tuple. Rust, Python, Swift. |
+| List comprehensions | map and filter | No extra syntax. |
+| Infinite loops | loop | Infinite on purpose, and the compiler knows. Rust. |
+| Breaking out of nested loops | break the inner loop | To leave more, extract the loops into a function. C, Python. |
+| Data model | Types + Functions | Only data. Behaviour is in ordinary functions. Haskell, OCaml, Gleam. |
+| Types with one variant | A struct | Product types and sum types look different at first sight. Rust, Zig. |
+| Ad-hoc polymorphism | trait and impl | A trait lists functions, and an impl implements them for one type. Values still have no methods. Haskell type classes, Elixir protocols. |
+| What a variant can be | Only its own fields | An existing type is wrapped, as one of the fields. Rust, Haskell, Gleam. |
+| Return type without a value | Void, and Ok() without a value | A familiar name, and a success without a value has nothing to carry. Swift. |
+| Type aliases and newtypes | Both | Two keywords, so everyone sees which is meant. Rust, Go, Kotlin. |
+| Construction and destructuring | Named fields | Like a call with named arguments. Kotlin, Swift, Gleam. |
+| Omitting field names | In variants | Rect(3, 4) reads like a message. A struct still needs its field names. Swift. |
+| Field shorthand | Name written once | A variable with the name of the field is enough. Rust, JavaScript. |
+| Omitted fields in a pattern | Marked with .. | Rust, Gleam. |
+| Default field values | In the declaration | Construction can omit them. Kotlin, Swift, Python, Elixir. |
+| Record update syntax | With | The old value comes first. C#, F#, OCaml. |
+| Default ordering | Only tuples | Lexicographic, good for sorting by several keys: by (-count, name). A struct has no ordering. Swift. |
 | Visibility | pub | Private unless marked pub. |
-| Fields seen from another module | All of them | Whoever knows the type knows its fields. Elixir, C, TypeScript. |
-| Writing a map | Braces | Familiar from JSON. Python, JavaScript. |
-| Sets, where every value is there once | Not built in | A map does the same with an unused value. Go, C. |
-| An index or key that does not exist | The program stops | items\[9\] is a mistake. get(items, 9) asks first. Rust, Go, Python. |
+| Field visibility | Always public | Every module that knows the type knows its fields. Elixir, C, TypeScript. |
+| Map literals | Braces | Familiar from JSON. Python, JavaScript. |
+| Sets | Not built in | A map with unused values does the same. Go, C. |
+| Missing index or key | Crash | items\[9\] out of range is a bug. get(items, 9) is the safe lookup. Rust, Go, Python. |
 
 ## 5. Memory, Errors & Concurrency
 
 | Decision | Choice | What it means |
 | --- | --- | --- |
 | Memory management | Tracing GC | Automatic, with occasional pauses. |
-| Closing files and connections | Defer | Says right after opening what runs when the function ends. Go, Zig, Swift. |
-| An open file | An actor | It gets messages like any other, so many can use one file, and a failure is a reply. Close to Erlang. |
+| Resource cleanup | Defer | Written right after opening, runs when the function returns. Go, Zig, Swift. |
+| Open files | An actor | It receives messages like any other actor, so many can share one file, and a failure is a reply. Close to Erlang. |
 | Error handling | Result\<T, E\> + ? | Errors are values, propagated with ?. |
-| A Result nobody looks at | Does not compile | Give it to \_ to ignore it on purpose. Zig, close to Rust. |
-| Concurrency model | Actors | Isolated state, talking only through messages. |
-| What an actor is | A server | State plus handlers; the loop is built in. This is GenServer as syntax. |
-| Kinds of messages | One kind: on | A server only says what it does on a message. Whoever sends it decides whether to wait. Akka. |
-| Changing the state | At the end, with the reply | reply left with (count: left). One place says how a message ends, and all of the change happens at once. Akka, gen\_server in Erlang. |
-| Replies that take long | delegate work(n) | A process of its own works out the reply and gives it to whoever waits, while the server goes on with the next message. If it crashes, the server does not. GenServer.reply from a Task, in one word. |
-| Replies that wait for something | on Take Item from caller | The handler names whoever waits, the server keeps that in its state, and \`actors.reply(caller, item)\` replies when the time has come. It says whether somebody still waited. The \`from\` of handle\_call and GenServer.reply, with types. |
-| What a server does first | on Start | A handler that runs once before the first message, and again after every restart. It can plan messages to itself, load what takes a while and set the state. Nobody can send \`Start\`. The \`handle\_continue\` of GenServer. |
-| How an actor is addressed | Name in a registry | Registries are global, and each holds its own names. Names are plain strings, so programs can build them. Elixir Registry. |
-| Writing the address | users("user:1") | The registry turns a name into an address, so it always shows which actor is meant. |
-| Starting an actor whose name is in use | unless taken | \`spawn Room(name) as rooms(name) unless taken\` starts an actor if the name is free, and gives the address of whoever has it either way. The \`whereis\_or\_start\` that many write by hand in Erlang. |
-| Names on several machines | across nodes | \`registry rooms: Room across nodes\` has the same names on all machines that joined a cluster, and messages go wherever the actor is. The \`global\` of Erlang, and Horde in Elixir. Here a program that joins runs as three nodes. |
-| What can be sent to an actor | Only what it accepts | Every message, address and registry has a type, and receiving has to cover everything that can arrive. Gleam, Akka Typed. |
-| An address of more than one kind of server | protocol | A protocol names some messages. Every server that accepts them fits, without saying so. TypeScript interfaces, for messages. |
-| Types a message leaves open | on Query\[A\](text: String) List\[A\] | Whoever sends it settles them, like with a generic function. The same server answers with users here and with orders there. |
-| An address of an unknown kind | actors.as(who, Guest) | Gives the address with its kind, if it is one of those. Also for an actor that is gone. |
-| Sending a message | Operators | ! sends and moves on, !? waits for the reply. Erlang, Scala. |
-| Sending with words too | call Total() on counter | Reads like a sentence. The operators stay as short forms. |
-| A message with nothing in it | Total | Only its name, where it is declared and where it is sent. The parentheses may still be there. |
-| Sending with a function too | actors.cast, actors.call | Take the address first, so they stand in a chain of \|\>. The operators stay as short forms. GenServer. |
-| How long a call waits | Five seconds | A single call can set its own limit. GenServer. |
-| When a call gets no answer | The caller crashes too | Its own supervisor deals with it. GenServer. |
-| A message to an actor that is gone | Disappears | The sender never knows, as on a network. Erlang, Akka. |
-| Mailbox | Bounded | Holds 16 messages, then senders wait. |
-| When an actor crashes | Its supervisor decides | Supervisors are part of the language: they start actors and know which ones to restart. Erlang, Elixir. |
-| Words in a supervisor | one, on\_crash | Everyday words |
-| Watching another actor | monitor and link | monitor hears that an actor ended. link makes two actors end together. Erlang, Elixir. |
-| How a server hears it | As a message | Down is handled like any other message. Akka. |
-| Work that gives a value back | tasks.async, tasks.await | A function runs in an actor of its own, and whoever started it waits for what comes out. Elixir Task. |
-| Values that many actors look up | tables.get, tables.put | A table stands outside of all actors, and those who have it look at the same time. A View of it can only be read. ETS in Erlang and Elixir. |
-| Data sent to another task | Handed over | The data moves without being copied, and is copied only if the sender still needs it. Programs cannot tell, because nothing ever changes. |
-| How tasks share the processor | Everyone gets a turn | The compiler adds checks to loops and calls, so nobody can hog a core. Erlang, Go. |
-| When main is done | The program ends | Whatever still runs is cut off. Go, Rust, C. |
+| Unused results | Compile error | Assign it to \_ to ignore it on purpose. Zig, close to Rust. |
+| Concurrency model | Actors | Isolated state, communicating only through messages. |
+| Form of an actor | A server | State plus message handlers; the receive loop is built in. This is GenServer as syntax. |
+| Message handlers | One kind: on | The server only declares a handler, and the sender decides whether to wait for the reply. Akka. |
+| State updates | Together with the reply | reply left with (count: left). One place ends the handler, and all changes are applied at once. Akka, gen\_server in Erlang. |
+| Delegated replies | delegate work(n) | A separate process computes the reply and sends it to the caller, while the server handles the next message. If it crashes, the server does not. GenServer.reply from a Task, in one keyword. |
+| Deferred replies | on Take Item from caller | The handler names the caller, the server keeps it in its state, and \`actors.reply(caller, item)\` replies later. It returns whether the caller was still waiting. The \`from\` of handle\_call and GenServer.reply, with types. |
+| Initialization | on Start | A handler that runs once before the first message, and again after every restart. It can schedule messages to itself, load what takes a while and set the state. Nobody can send \`Start\`. The \`handle\_continue\` of GenServer. |
+| Actor addresses | Name in a registry | Registries are global, and each is its own namespace. Names are plain strings, so programs can build them. Elixir Registry. |
+| Address syntax | users("user:1") | The registry maps a name to an address, so it always shows which actor is meant. |
+| Name conflicts | unless taken | \`spawn Room(name) as rooms(name) unless taken\` starts an actor if the name is free, and returns the registered address either way. The \`whereis\_or\_start\` that many write by hand in Erlang. |
+| Distributed registries | across nodes | \`registry rooms: Room across nodes\` has the same names on all nodes of a cluster, and messages are routed to the node of the actor. The \`global\` of Erlang, and Horde in Elixir. Here a program that joins runs as three nodes. |
+| Message typing | Statically checked | Every message, address and registry has a type, and receive has to be exhaustive. Gleam, Akka Typed. |
+| Protocols | protocol | A protocol lists messages. Every server that accepts them conforms, without declaring it. TypeScript interfaces, for messages. |
+| Generic messages | on Query\[A\](text: String) List\[A\] | The sender determines the type arguments, as with a generic function. The same server replies with users here and with orders there. |
+| Downcasting an address | actors.as(who, Guest) | Returns the address with its type, if it is one of those. Also for an actor that has ended. |
+| Message syntax | Operators | ! sends without waiting, !? waits for the reply. Erlang, Scala. |
+| Keywords for messages | call Total() on counter | Reads like a sentence. The operators stay as shorthand. |
+| Messages without arguments | Total | Only its name, in the declaration and where it is sent. Parentheses are still allowed. |
+| Functions for messages | actors.cast, actors.call | Take the address first, so they work in a pipeline with \|\>. The operators stay as shorthand. GenServer. |
+| Call timeout | Five seconds | Each call can set its own timeout. GenServer. |
+| Failed calls | The caller crashes too | Its own supervisor handles it. GenServer. |
+| Messages to an actor that has ended | Dropped | The sender never knows, as on a network. Erlang, Akka. |
+| Mailbox | Bounded | Holds 16 messages, then senders wait: backpressure. |
+| Crash handling | Its supervisor decides | Supervisors are part of the language: they start actors and know which ones to restart. Erlang, Elixir. |
+| Supervisor keywords | one, on\_crash | Everyday words |
+| Monitors and links | monitor and link | A monitor is notified when an actor ends. A link makes two actors end together. Erlang, Elixir. |
+| Down notifications | As a message | Down is handled like any other message. Akka. |
+| Tasks with a result | tasks.async, tasks.await | A function runs in an actor of its own, and the actor that started it awaits the result. Elixir Task. |
+| Shared tables | tables.get, tables.put | A table lives outside of all actors and is read concurrently. A View of it is read-only. ETS in Erlang and Elixir. |
+| Passing data between tasks | Moved | The data moves without being copied, and is copied only if the sender still needs it. Programs cannot tell, because all data is immutable. |
+| Scheduling | Preemptive | The compiler adds checks to loops and calls, so no task can hog a core. Erlang, Go. |
+| When main returns | The program exits | Tasks that still run are killed. Go, Rust, C. |
 
 ## 6. Modules, Packages & Tooling
 
 | Decision | Choice | What it means |
 | --- | --- | --- |
-| What is a module | Each file | The file name is the module name. Python, JavaScript. |
-| What an import brings in | The module | Every use says where it comes from. Go, Elixir. |
-| How imports find files | From the project root | The same path everywhere. Go, Rust. |
+| Module unit | Each file | The file name is the module name. Python, JavaScript. |
+| Import style | Qualified names | The import brings in the module, and every use names it. Go, Elixir. |
+| Import resolution | From the project root | The same path everywhere. Go, Rust. |
 | Import cycles | Not allowed | Two modules cannot import each other. Go, Elm. |
-| Where a program starts | In main | Outside functions there are only declarations and constants. C, Go, Rust. |
-| Where dependencies are listed | TOML file | Easy to read and edit by hand. Rust, Python. |
-| Where packages come from | Git repositories | No server to run. Names are repository URLs. |
-| Which version is chosen | Newest compatible | Picks up fixes by itself. Needs a lockfile. Cargo, npm. |
+| Entry point | main function | The top level only has declarations and constants. C, Go, Rust. |
+| Package manifest | TOML file | Easy to read and edit by hand. Rust, Python. |
+| Package source | Git repositories | No server to run. Names are repository URLs. |
+| Version selection | Newest compatible | Picks up fixes automatically. Needs a lockfile. Cargo, npm. |
 | Lockfile | Written automatically | Records exact versions and checksums. |
-| Where packages are stored | Inside the project | Easy to inspect, uses more disk. npm. |
+| Package storage | Inside the project | Easy to inspect, uses more disk. npm. |
 | Command line | One command | Build, test and format in one install. Go, Cargo. |
-| Tests | test blocks | A word of its own, and a sentence says what is tested. Zig, Elixir. |
-| Where tests stand | In a tests folder | src holds only the program. Elixir, Gleam, Python. |
+| Tests | test blocks | A keyword of its own, and a string describes what is tested. Zig, Elixir. |
+| Test location | In a tests folder | src holds only the program. Elixir, Gleam, Python. |
 | Formatter | One style, no options | Ends style debates. gofmt, Black. |
 | Editor support | Language server | Completion, errors and renames in every editor. |
-| How something is described | Doc comments | A comment with one more sign, line by line above what it describes. Rust, Gleam, C#. |
-| Describing a whole module | At the top of its file | The first thing a reader sees says what the file is for. Rust, Elixir, Go. |
-| What the text is written in | Markdown | Code, lists and links look right in the editor and on a page. Rust, Elixir, Swift. |
-| Parameters and results | In sentences | Only what the signature does not say already. Rust, Go, Elixir. |
-| Examples in the text | They are tested | An example says what comes out, and the tests check it, so it cannot get old. Rust, Elixir, Python. |
-| Something public without a description | Is fine | People describe what needs it. Go, Python. |
-| Where people read it | In the editor and on a website | One command makes pages with search and links. rustdoc, ExDoc, Javadoc. |
+| Documentation syntax | Doc comments | A line comment with one more character, above what it documents. Rust, Gleam, C#. |
+| Module documentation | At the top of its file | The first thing a reader sees says what the file is for. Rust, Elixir, Go. |
+| Markup | Markdown | Code, lists and links look right in the editor and on a page. Rust, Elixir, Swift. |
+| Parameters and return values | In prose | Only what the signature does not say already. Rust, Go, Elixir. |
+| Examples | Doctests | An example states its result, and the tests check it, so it cannot go stale. Rust, Elixir, Python. |
+| Missing documentation | Allowed | People document what needs it. Go, Python. |
+| Generated documentation | In the editor and on a website | One command generates pages with search and links. rustdoc, ExDoc, Javadoc. |
 
-## 7. Data as Text, Standard Library & Evolution
+## 7. Serialization, Standard Library & Evolution
 
 | Decision | Choice | What it means |
 | --- | --- | --- |
-| Reading JSON | Right into a declared type | The type says what is expected, and the error says where something does not fit. serde in Rust, encoding/json in Go, Codable in Swift. |
-| A field that is missing in the text | Is its default value, or None | Old data stays readable when a type gets another field. Without a default or an Option it is an error. serde, Codable. |
-| A field that the type does not have | Is left out | The other side can add fields without breaking anybody. serde, Go, Swift. |
-| What fields are called there | Like in the program | Searching for a name finds it everywhere. serde, Jackson. |
-| A type with several shapes | A field says which one | {"type": "Card", "number": 4}. Easy to read for other languages, but no field can be called type. TypeScript, OpenAPI. |
-| Notes about types and fields | Declared annotations | @json.Name("userName") before a field. An annotation is declared with its parameters, so a mistake in one does not compile. Java, C#, Kotlin. |
-| Looking at types while running | Reading them and making values | Libraries can fill any type themselves, like json does. Only data: nothing is called by its name, and no value changes. Go, Java, C#. |
-| A field on its own | User.age | The field itself, as a value that knows its type: a \`FieldOf\` of the user and of a number. So a library can take a field and a value for it, and a wrong name or a mix-up does not compile. Close to key paths in Swift and to Kotlin's User::age. |
-| What comes with the language | Files and network too | Most programs need no packages. Go, Python. |
-| Where its functions stand | In modules | io.print(x), lists.map(list, f). Only what makes a value or crashes stands on its own. Elixir, Erlang. |
-| Using one of these modules | They are imported | import io at the top, like any other module. The first lines of a file say whether it touches files or the network. Go, Python, Gleam. |
-| Programs that run as a service | All of it comes along | An HTTP server with WebSockets, TCP, SQLite, a store, jobs, YAML, rules for data, cryptography, command lines, logs and metrics, all made of the actors and types of the language. Erlang, Go. |
-| Calling them on a value | Only as functions | length(list), or list \|\> length(). A dot stands before a field or after a module, and nowhere else. Elixir, Gleam, F#. |
-| Calling C | Blocks for each library | A block names the library, its functions and the types that only C can make. What C writes to a pointer comes back as a part of the result. Swarm. |
-| Code that writes code | Not possible | Code does what it says. Go, Gleam. |
-| When the language changes | Never breaks | Whatever compiles today always will. Go, C. |
+| JSON decoding | Into a declared type | The type is the schema, and the error says where a value does not match. serde in Rust, encoding/json in Go, Codable in Swift. |
+| Missing fields | Default value or None | Old data stays readable when a type gets another field. Without a default or an Option it is an error. serde, Codable. |
+| Unknown fields | Ignored | The sender can add fields without breaking anybody. serde, Go, Swift. |
+| Field names in JSON | Same as in the program | Searching for a name finds it everywhere. serde, Jackson. |
+| Encoding of sum types | Internally tagged | {"type": "Card", "number": 4}. Easy to read for other languages, but no field can be called type. TypeScript, OpenAPI. |
+| Annotations | Typed annotations | @json.Name("userName") before a field. An annotation is declared with its parameters, so a mistake in one does not compile. Java, C#, Kotlin. |
+| Reflection | Read and construct | Libraries can construct any type themselves, like json does. Only data: no function is called by name, and no value is mutated. Go, Java, C#. |
+| Field references | User.age | A typed reference to the field: a \`FieldOf\` of the user and of a number. So a library can take a field and a value for it, and a wrong name or a mix-up does not compile. Close to key paths in Swift and to Kotlin's User::age. |
+| Standard library | With files and network | Batteries included: most programs need no packages. Go, Python. |
+| Library namespaces | In modules | io.print(x), lists.map(list, f). Only constructors and functions that crash are global. Elixir, Erlang. |
+| Importing library modules | Explicit imports | import io at the top, like any other module. The first lines of a file say whether it touches files or the network. Go, Python, Gleam. |
+| Library for services | Built in | An HTTP server with WebSockets, TCP, SQLite, a store, jobs, YAML, validation, cryptography, command-line parsing, logs and metrics, all made of the actors and types of the language. Erlang, Go. |
+| Method call syntax | Only as functions | length(list), or list \|\> length(). A dot stands before a field or after a module, and nowhere else. Elixir, Gleam, F#. |
+| Foreign function interface (C) | Blocks for each library | A block names the library, its functions and its opaque pointer types. Out parameters become part of the return value. Swarm. |
+| Metaprogramming | None | Code does what it says. Go, Gleam. |
+| Language evolution | Backward compatible forever | Whatever compiles today always will. Go, C. |
 
 ### Without a module
 
@@ -198,7 +198,7 @@ Files end in `.swr`. Generated with PL Studio.
 | --- | --- |
 | `panic(A)` | Crashes with a message |
 | `Decimal(String) -> Decimal` | An exact decimal number from a string like "1.10", or from an integer |
-| `U8(Int) -> U8` | The same number in another size. Crashes if it does not fit. There is one for every size |
+| `U8(Int) -> U8` | Converts to a fixed-size integer. Crashes on overflow. There is one for every size |
 
 ### actors
 
@@ -1599,7 +1599,7 @@ end
 `reflection.note` accepts it like a `Field`.
 
 ```swr
-pub struct Shape do
+pub struct Variant do
   place: Place
   name: String
   docs: String
@@ -1613,8 +1613,8 @@ A variant of a type. A struct has one.
 | --- | --- |
 | `fn name[A](of: Type[A]) String` | Returns the name of a type, as written in source code. |
 | `fn docs[A](of: Type[A]) String` | Returns the `##` documentation comment of a type. |
-| `fn fields[A](of: Type[A]) List[Field]` | Returns the fields of a struct, in declaration order. For a type with several variants, use `shapes`. |
-| `fn shapes[A](of: Type[A]) List[Shape]` | Returns the variants of a type, in declaration order. |
+| `fn fields[A](of: Type[A]) List[Field]` | Returns the fields of a struct, in declaration order. For a type with several variants, use `variants`. |
+| `fn variants[A](of: Type[A]) List[Variant]` | Returns the variants of a type, in declaration order. |
 | `fn note[A, B](of: A, annotation: B) Option[Void]` | Returns the arguments of an annotation on a field, a variant or a type: `reflection.note(field, Column)`. With one parameter it is that value, and with several a tuple of them, so this one returns an `Option[(String, Int)]` for `annotation Column(name: String, width: Int)`. It is `None` if the annotation is missing. |
 | `fn build[A](of: Type[A], fields: Map[String, Json]) Result[A, String]` | Creates a value from a map of its fields, and checks their types, as `json.read` does. The names are those in the source code, and not those of `@json.Name`. |
 
@@ -2254,215 +2254,215 @@ These have one sensible answer, so the design does not ask. An implementation ha
 
 ### Values and types
 
-- `==` compares contents, never identity.
+- `==` is structural equality, never identity.
 - Comparing two types that can never be equal does not compile.
-- Only Int turns into Float or Decimal by itself, and they are compared by value. Every other conversion is written out, as in `math.to_int(x)` or `strings.from(x)`.
-- Int has 64 bits and a sign. Float is a 64-bit IEEE 754 number.
-- I8 to I64 and U8 to U64 have exactly that many bits. A result that does not fit is a crash, and converting a number that does not fit is always one. They mix neither with Int nor with each other.
-- Decimal keeps every digit, so 1.10 stays 1.10 and equals 1.1. Only a division that never ends is cut off, after 28 digits. It is made from a text or a whole number, never from a Float in passing.
-- Dividing by zero is a crash.
-- `%` takes the sign of the left side.
-- Text is UTF-8 and never changes. Positions start at 0.
-- Bytes never change, and never turn into a text by themselves. A byte is a number from 0 to 255, and `\xff` writes one that is no letter.
-- In `r"\d+"` nothing is special, so a backslash stands for itself and there are no values in it. If it has quotes, it stands in `r"""..."""`. In any other text, a backslash before a letter or digit has to mean something.
-- `html"..."` and `html"""..."""` are a piece of a page, of the type `Html` in the module `html`. In `html"<p>#{name}</p>"` the value is only text, whatever is in it. An `Html` goes in as it is, and so does a list of them or an Option of one. `html.Html(text)` makes one of any text, as it is.
-- A value stands between tags, or in the quotes of an attribute. There a Bool or an Option can be all of it, and says whether there is an attribute at all: `checked="#{is_done}"`. In `<script>`, in `<style>`, in the name of a tag or an attribute, and in one like `onclick`, a value does not compile. In `style` only a number does.
-- An address that a value begins, as in `href`, is checked when the page is made: one that could run something, like `javascript:`, becomes `about:invalid#`. Whose scripts run has to be written out: `src="/assets/...`. A page that ends inside of a tag, a comment or quotes does not compile.
-- A backslash before `#{` makes it ordinary text. Text over several lines stands between `"""` and loses its indentation.
-- Maps keep the order in which keys were added, and are equal without it. Any value can be a key.
-- A condition has to be Bool. Nothing else counts as true or false.
-- Type parameters are found out from the arguments and never written in a call. `List[Int]` is not a `List[Float]`.
+- The only implicit conversion is from Int to Float or Decimal, and they are compared by value. Every other conversion is explicit, as in `math.to_int(x)` or `strings.from(x)`.
+- Int is a signed 64-bit integer. Float is a 64-bit IEEE 754 number.
+- I8 to I64 and U8 to U64 have exactly that many bits. Overflow is a crash, and a conversion that overflows is always a crash. They mix neither with Int nor with each other.
+- Decimal keeps every digit, so 1.10 stays 1.10 and equals 1.1. Only a division with a repeating result is truncated, after 28 digits. It is made from a string or an integer, never implicitly from a Float.
+- Division by zero is a crash.
+- `%` takes the sign of the dividend.
+- Strings are UTF-8 and immutable. Indexes start at 0.
+- Bytes are immutable, and never convert to a String implicitly. A byte is an integer from 0 to 255, and `\xff` is the escape sequence for one.
+- `r"\d+"` is a raw string, so a backslash is literal and there is no interpolation. One with quotes in it is written `r"""..."""`. In any other string, an unknown escape sequence with a letter or digit is an error.
+- `html"..."` and `html"""..."""` are HTML templates, of the type `Html` in the module `html`. In `html"<p>#{name}</p>"` the value is escaped, whatever is in it. An `Html` is inserted as it is, and so does a list of them or an Option of one. `html.Html(text)` makes one of any string, without escaping.
+- A value stands between tags, or in the quotes of an attribute. There a Bool or an Option can be the whole value, and decides whether the attribute is present: `checked="#{is_done}"`. In `<script>`, in `<style>`, in the name of a tag or an attribute, and in event handlers like `onclick`, a value does not compile. In `style` only a number does.
+- A URL that starts with a value, as in `href`, is checked at runtime: one that could run code, like `javascript:`, becomes `about:invalid#`. The URL of a script has to start with a literal: `src="/assets/...`. A template that ends inside of a tag, a comment or quotes does not compile.
+- A backslash escapes `#{`, so there is no interpolation. Multiline strings stand between `"""` and lose their indentation.
+- Maps keep insertion order, which does not matter for equality. Any value can be a key.
+- A condition has to be Bool. There are no truthy or falsy values.
+- Type arguments are inferred and never written in a call. `List[Int]` is not a `List[Float]`.
 
 ### Data types
 
-- Fields that every variant has can be read directly. Others need a look at the variant first.
-- A tuple has an order if all of its parts do: the first parts that differ decide. Lists and structs have none, and `lists.sort_by` takes a tuple to sort them by several things.
-- A function that says no type gives `Void`. `Ok()` is a result that worked and has nothing to carry.
-- A default value is worked out again for every value that needs it. It can use constants and functions, but not the other fields.
+- Fields that every variant has can be read directly. Others need a match on the variant first.
+- A tuple has a lexicographic ordering if all of its elements have one. Lists and structs have none, and `lists.sort_by` takes a tuple to sort them by several keys.
+- A function without a return type returns `Void`. `Ok()` is a success without a value.
+- A default value is evaluated again for every value that needs it. It can use constants and functions, but not the other fields.
 - Fields can be given in any order.
-- A shape of a type can be made and taken apart in order, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be left out.
-- A pattern looks for the name of a shape in the type of its value. So two modules can have shapes with the same name, and no pattern has to say which one is meant. It can, with the module in front: `Err(users.NotFound)`. Making such a value takes the module if the name alone is not clear.
-- A type can have its module in front, as in `row: users.Row`. It needs that where two imported modules have a type with this name.
-- What a message carries is given and taken apart in order, like the arguments of a function.
-- A binding can take a value apart if its type has one shape. Several shapes need branches.
-- A new type can do nothing its inner type can: no adding, no joining. `UserId(5)` makes one, and `.value` or a pattern takes it out. It costs nothing at run time.
-- A trait lists functions without their bodies. `Self` stands for the type that has the trait, and every function takes at least one value of it: that value decides which impl runs.
-- An impl has all functions of one trait for one type, and nothing else. It can leave out the types, because the trait has them. There is one impl for every trait and type, and nothing has a trait without one.
+- A variant can be constructed and destructured by position, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be omitted.
+- A pattern resolves the name of a variant in the type of its value. So two modules can have variants with the same name, and no pattern has to qualify it. It can, with the module in front: `Err(users.NotFound)`. Constructing such a value needs the module if the name alone is ambiguous.
+- A type can be qualified with its module, as in `row: users.Row`. It has to be where two imported modules have a type with this name.
+- The arguments of a message are positional, like those of a function.
+- A binding can destructure a value if its type has one variant. Several variants need a match.
+- A newtype has none of the operations of its inner type: no addition, no concatenation. `UserId(5)` wraps a value, and `.value` or a pattern unwraps it. It has no runtime cost.
+- A trait lists functions without their bodies. `Self` is the type that implements the trait, and every function takes at least one value of it: that value decides which impl runs.
+- An impl has all functions of one trait for one type, and nothing else. It can omit the types, because the trait has them. There is at most one impl for every trait and type, and no type implements a trait without one.
 - A function of a trait is called by the name of the trait: `Shape.area(circle)`. Values still have no methods, and `area` alone means nothing.
 - An impl stands in the module of its trait or in the module of its type. Types that come with the language, like Int and List, get theirs next to the trait.
 - A module that imports the one with the trait can use the trait by its own name, without the name of the module.
-- A bound asks for a trait: `T: Shape` takes every type with an impl. An impl for a type that holds others can ask for one too, so a list has a trait if what it holds has it.
-- A trait is no type of a value, so a list cannot hold different types that have it. A type with several shapes does that.
+- A type parameter can have a trait as a bound: `T: Shape` takes every type with an impl. An impl for a generic type can have bounds too, so a list implements a trait if its items do.
+- There are no trait objects, so a list cannot hold different types that implement a trait. A sum type does that.
 
 ### Names and order
 
 - Functions and types can be used before the line that declares them. Variables cannot.
-- A new binding counts until the end of its block. After that, the name means what it meant before.
-- Functions of the library stand in modules, and a file imports those it uses, like `import io`. What makes a value or crashes, like `Some` and `panic`, needs no import, and neither do the types of the language. A module of the program cannot have the name of one, and a variable with such a name hides it.
-- Values have no methods from the library. A dot stands before a field, or after a module.
-- `|>` hands a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.
-- `?` right after a message counts for its reply: `file !? ReadLine()?` is `(file !? ReadLine())?`, and the expression can go on from there. With `within` it needs the parentheses.
-- `?` after a step of `|>` counts for the whole step: `x |> f(y)?` is `f(x, y)?`.
-- A name nobody uses does not compile, unless its line ends with `# --ignore`. A reason can follow. Parameters may stay unused, and `_` alone is a place for a value nobody needs.
-- The versions of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.
-- The types of a function with versions are written once, in a line above them. Modifiers like visibility go there too.
-- Versions that miss a case do not compile, and neither does one that can never run.
-- The same name with another number of parameters is a function of its own, and so it is with messages. Methods always have one number.
-- Handlers can have versions as well, one for each kind of content a message can have.
-- A branch with a condition may not apply, so it covers nothing.
-- `[first | rest]` takes a list apart in a pattern, and puts one together anywhere else.
-- `"GET " + path` fits a text that starts like this, and `"/users/" + id + ".json"` one that ends like that as well. One part is open, and may be empty. Bytes work the same: `b"\x89PNG" + rest`.
-- `<<size: U16, data: Bytes(size) | rest>>` takes bytes apart in a pattern, and makes them anywhere else. Parts are `U8` to `U64`, `I8` to `I64`, `Bits(4)` and `Bytes(4)`, or bytes as they are. The first byte of a number is the highest one, and `Little(U16)` turns that around.
-- A size can use the parts before it, with `+`, `-` and `*`. Bytes that are too short or too long do not fit, which is no crash. Without a rest, nothing may be left. Bits have to fill whole bytes.
-- A number that does not fit in its part is a crash where bytes are made.
-- `pattern as name` also names the whole value, with the type it had before. It can stand at any part of a pattern. A name alone or `_` needs none.
-- A function on one line holds one statement.
-- A function without a name holds one value or a whole block. `return` leaves that function, and not the one around it.
-- Where one tuple comes, a function without a name can have a name for each of its parts: `(name, price) -> price`. Next to other values the tuple has parentheses of its own, to any depth: `(sum, (name, price)) -> sum + price`. Loops do the same: `for (name, (first, last)) in ...`.
-- If nothing says what comes, several names for one value make it a tuple. A part that nobody uses is like any other name nobody uses, and `_` leaves it out.
-- `?` leaves the function it stands in as well, with or without a name.
-- A function without a name has no types written in it. They follow from the function it is given to.
-- Arguments and operands are evaluated from left to right. `and` and `or` stop as soon as the answer is known.
+- A binding is in scope until the end of its block. After that, a shadowed one is visible again.
+- Library functions stand in modules, and a file imports those it uses, like `import io`. Constructors like `Some`, functions that crash like `panic`, and the built-in types need no import. A module of the program cannot have the name of one, and a variable with such a name shadows it.
+- Values have no methods from the library. A dot is for field access, or for a name in a module.
+- `|>` passes a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.
+- `?` right after a message applies to its reply: `file !? ReadLine()?` is `(file !? ReadLine())?`, and the expression can go on from there. With `within` it needs the parentheses.
+- `?` after a step of `|>` applies to the whole step: `x |> f(y)?` is `f(x, y)?`.
+- An unused variable does not compile, unless its line ends with `# --ignore`. A reason can follow. Parameters may stay unused, and `_` is the wildcard for a value to ignore.
+- The clauses of a function stand together and are tried from top to bottom. They differ in their patterns, never in their types.
+- The signature of a multi-clause function is written once, in a line above the clauses. Modifiers like visibility go there too.
+- Clauses have to be exhaustive, and an unreachable one does not compile.
+- The same name with another arity is a function of its own, and so it is with messages. Methods always have one arity.
+- Handlers can have multiple clauses as well, with patterns for the arguments of a message.
+- An arm with a guard may not apply, so exhaustiveness checking ignores it.
+- `[first | rest]` destructures a list in a pattern, and constructs one anywhere else.
+- `"GET " + path` matches a string with this prefix, and `"/users/" + id + ".json"` one with this suffix as well. One part is a variable, and may be empty. Bytes work the same: `b"\x89PNG" + rest`.
+- `<<size: U16, data: Bytes(size) | rest>>` is a binary pattern, and constructs bytes anywhere else. Segments are `U8` to `U64`, `I8` to `I64`, `Bits(4)` and `Bytes(4)`, or bytes as they are. Numbers are big-endian, and `Little(U16)` is little-endian.
+- A size can use the segments before it, with `+`, `-` and `*`. Bytes that are too short or too long do not match, which is no crash. Without a rest, the pattern has to match all bytes. Bits have to fill whole bytes.
+- A number that overflows its segment is a crash where bytes are constructed.
+- `pattern as name` also binds the whole value, with the type it had before. It can stand anywhere in a pattern. A name alone or `_` needs none.
+- A one-line function holds one statement.
+- The body of an anonymous function is one expression or a block. `return` returns from that function, and not from the enclosing one.
+- Where the argument is one tuple, an anonymous function can destructure it in its parameters: `(name, price) -> price`. Next to other parameters the tuple has parentheses of its own, to any depth: `(sum, (name, price)) -> sum + price`. Loops do the same: `for (name, (first, last)) in ...`.
+- If the type of the argument is unknown, several names for one value make it a tuple. An unused element is like any other unused variable, and `_` ignores it.
+- `?` returns early from the innermost function, anonymous or not.
+- An anonymous function has no type annotations. Its types are inferred from the function it is passed to.
+- Arguments and operands are evaluated from left to right. `and` and `or` short-circuit.
 - `&&`, `||` and `!` can be written for `and`, `or` and `not`. A formatter picks one.
 - A new line ends a statement, except inside ( ) and [ ], after an operator or a comma, and before `|>` or `.`.
-- Constants outside functions are computed before `main` runs, imported files first.
-- Branches are tried from top to bottom, and the first that fits is taken.
-- A `match` that misses a case does not compile.
+- Top-level constants are initialized before `main` runs, imported files first.
+- Branches are tried from top to bottom, and the first match is taken.
+- A `match` has to be exhaustive, or it does not compile.
 
-### When something goes wrong
+### Errors and crashes
 
 - A crash ends the actor it happens in. In `main` it ends the program with exit code 1.
-- A crash cannot be caught. It is for mistakes in the program, and errors are for everything that can be expected.
-- `?` works in functions that return a Result with the same kind of error, or an Option. `results.map_err` turns one error into another.
+- A crash cannot be caught. It is for bugs in the program, and errors are for everything that can be expected.
+- `?` works in functions that return a Result with the same error type, or an Option. `results.map_err` converts one error into another.
 - An open file is an actor. `files.open(path, Adding)` gives an `Address[OpenFile]`, which takes ReadLine, Read, Write, WriteLine, Seek, Size and Close, and every reply is a Result. It is opened for Reading, Writing, Adding or Changing, and closes when the actor that opened it ends.
-- What was put off last runs first.
+- Deferred calls run in reverse order, the last one first.
 
 ### Tasks and messages
 
 - Messages from one actor to another arrive in the order they were sent. Between different senders there is no order.
 - An actor handles one message at a time.
-- A handler that changes the state ends by saying so: `reply left with (count: left)` in a call, and `next with (count: left)` where nobody waits for a reply. Both leave the handler, like `return`.
-- What is not named there stays as it is. If nothing changes, the value alone is the reply.
-- The reply and all changes are worked out with the old state, and only then does it change. An error handed on in there, or a crash, changes nothing.
-- `reply` and `next` only stand in a handler, and not in a function inside of it or in what is put off.
-- A message can leave types open, like a generic function. What it carries, or what its reply is used as, settles them. A server cannot keep a value of an open type in its state.
-- `delegate work(n)` ends a handler: a process of its own works out the reply, and the server goes on with the next message. It sees the state as it was, and `with` changes that at once, as in `delegate work(n) with (started: started + 1)`.
-- A handler with `from caller` after its reply has whoever waits as a value, a `Caller` of the type of that reply. It can end with `next`, with or without changes, and then the reply comes later: `actors.reply(caller, value)` gives it, from any actor that has the `Caller`. A value or `reply` still replies at once.
-- `actors.reply` says whether somebody still waited: not after another reply, not when the time of the call was over, not when whoever waited is gone, and not after a cast. The first reply counts.
-- A message without a reply has a `Caller` without a value, and whoever called waits until `actors.reply(caller)`, also when the handler just ends.
-- If the server ends, or nobody has the `Caller` any more, whoever waits hears that no reply comes. `from` does not go with `delegate`, nor with a message that leaves types open. With versions, it stands in the line with the types.
-- `on Start` of a server is no message: it runs by itself, once and before the first message. It takes nothing, replies nothing, and can do what other handlers can, like `next with`, `stop` or sending the server itself a message for later. Nobody can send `Start`, and no protocol lists it.
-- Whoever starts a server does not wait for `on Start`. Messages that come meanwhile wait until it is done. A crash in there is a crash of the server, and after a restart it runs again.
-- If what was delegated crashes, whoever waits hears that, and the server goes on. Replies that were delegated come in the order in which they are done.
-- Whoever sends a message decides whether to wait for its reply. If nobody does, the reply is dropped, also one that says what went wrong. Waiting for a message without a reply takes until it was handled.
-- A message that carries nothing is only its name: `Total` is `Total()`, where it is declared and where it is sent.
-- `call Total() on counter` is `counter !? Total()`, and `cast Add(1) on counter` is `counter ! Add(1)`. The time comes last: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. A `?` at the end is about the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses. What follows is about the reply too, so `call Total() on counter + 1` adds to it. In a chain the address comes from `|>`, so there is no `on`, and `cast` gives it back: `counter |> cast Add(1) |> call Total()`.
-- `actors.cast(to, Message())` is `to ! Message()` and gives the address back, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the time for `after` or `within`. The message is written right there, as it is no value of its own.
-- A task is an actor that runs one function. If it crashed, `tasks.await` gives an `Err` that says why, and the same goes for one that takes more than 5 seconds. A second argument is another limit in milliseconds. A task that is not done yet can be asked again. `tasks.map` waits as long as it takes.
-- Only the actor that started a task can wait for it, and once. When that actor ends, its tasks end too. A task that crashes does not take that actor along.
-- A table stands outside of all actors, and everybody who has it sees the same, at the same time and without a message. What goes in or comes out is a copy. It is there as long as anybody has it, also when the actor that made it is gone, and only in memory.
-- Every call on a table does one thing as a whole. Between two calls others can change it, so a value that depends on the one before belongs to one server, or to `tables.add`.
-- A `Table` goes wherever a `View` of the same types is wanted, and never the other way. A program cannot make either by itself, and they are no data that can be written.
-- `actors.as(who, Guest)` gives the address with its kind if it leads to a Guest, and else nothing. It also knows this for an actor that is gone. A name that nobody has counts as what its registry holds. With a protocol, it fits every server that keeps it.
-- A message is checked where it is sent: the actor has to accept it, with values of the right types. An actor whose kind is unknown can be compared and watched, but gets no messages.
-- The handlers of a server are all it accepts, so no message arrives that nobody handles.
-- A protocol names messages, with their values and answers. Every server that accepts them all in the same way keeps it, without saying so, and it may accept more. Its address then goes wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may hold a protocol as well, and then takes every server that keeps it.
-- A protocol starts nothing and has no state. It is no type of a value either: only addresses lead to it.
-- A registry is a function from names to addresses, and works wherever a function does. `address.name` gives the name back. Two addresses are equal if registry and name are.
-- With `unless taken`, an actor only starts if its name is free. The address leads to whoever has the name, so everybody can ask for a room without knowing whether it is open. The values of the call are worked out either way.
-- The names in a registry `across nodes` are the same on all nodes of a cluster, and its actors get messages from everywhere. Functions, callers and tables only mean something where they were made, so no message of such an actor can carry them. An actor stays on the node that started it. When that is gone, whoever monitors the actor gets `Down`, and the name is free again. Without a cluster, such a registry is like any other.
-- A registry holds one kind of actor, so whatever `users` gives is of the type `Address[User]`.
+- A handler that changes the state ends with the new values: `reply left with (count: left)` in a call, and `next with (count: left)` where no caller waits for a reply. Both leave the handler, like `return`.
+- State that is not named there stays the same. If nothing changes, the value alone is the reply.
+- The reply and all changes are evaluated with the old state, and applied at once. An error propagated in there, or a crash, changes nothing.
+- `reply` and `next` only stand in a handler, and not in an anonymous function or a `defer` inside of it.
+- A message can have type parameters, like a generic function. They are inferred from its arguments, or from how the reply is used. A server cannot keep a value of a type parameter in its state.
+- `delegate work(n)` ends a handler: a separate process computes the reply, and the server handles the next message. It sees the old state, and `with` changes the state at once, as in `delegate work(n) with (started: started + 1)`.
+- A handler with `from caller` after its reply type has the caller as a value, a `Caller` of that type. It can end with `next`, with or without changes, and then the reply is deferred: `actors.reply(caller, value)` sends it, from any actor that has the `Caller`. A value or `reply` still replies at once.
+- `actors.reply` returns whether the caller was still waiting: not after another reply, not after the timeout of the call, not when the caller has ended, and not after a cast. The first reply counts.
+- A message without a reply type has a `Caller` without a value, and the caller waits until `actors.reply(caller)`, also when the handler just ends.
+- If the server ends, or nobody has the `Caller` any more, the call fails. `from` cannot be combined with `delegate`, nor with a generic message. With multiple clauses, it stands in the line with the types.
+- `on Start` of a server is no message but its initialization: it runs once, before the first message. It has no parameters and no reply, and can do what other handlers can, like `next with`, `stop` or sending the server itself a message for later. Nobody can send `Start`, and no protocol lists it.
+- `spawn` does not wait for `on Start`. Messages that arrive meanwhile wait in the mailbox. A crash in there is a crash of the server, and after a restart it runs again.
+- If a delegated call crashes, the call fails for the caller, and the server keeps running. Delegated replies are sent in the order in which they finish.
+- The sender of a message decides whether to wait for its reply. If it does not, the reply is dropped, also an error. A call without a reply type waits until the message was handled.
+- A message without arguments is only its name: `Total` is `Total()`, where it is declared and where it is sent.
+- `call Total() on counter` is `counter !? Total()`, and `cast Add(1) on counter` is `counter ! Add(1)`. The timeout or delay comes last: `call Total() on counter within 500` and `cast Add(1) on counter after 500`. A `?` at the end applies to the reply: `call ReadLine() on file?`. An address that needs one of its own stands in parentheses. What follows applies to the reply too, so `call Total() on counter + 1` adds to it. In a pipeline the address comes from `|>`, so there is no `on`, and `cast` returns it: `counter |> cast Add(1) |> call Total()`.
+- `actors.cast(to, Message())` is `to ! Message()` and returns the address, and `actors.call(to, Message())` is `to !? Message()`. A third argument is the delay for `after` or the timeout for `within`. The message is written right there, as messages are not first-class values.
+- A task is an actor that runs one function. If it crashed, `tasks.await` returns an `Err` with the reason, and the same goes for one that takes more than 5 seconds. A second argument is another timeout in milliseconds. A task that is not done yet can be awaited again. `tasks.map` has no timeout.
+- Only the actor that started a task can await it, and once. When that actor ends, its tasks end too. A task that crashes does not crash that actor.
+- A table lives outside of all actors, and every actor that has it can access it concurrently, without a message. Values are copied in and out. It lives as long as there is a reference to it, also when the actor that created it has ended, and only in memory.
+- Every operation on a table is atomic. Between two of them other actors can change it, so read-modify-write belongs to one server, or to `tables.add`.
+- A `Table` is a subtype of the `View` with the same types, and never the other way. A program cannot construct either directly, and they cannot be serialized.
+- `actors.as(who, Guest)` returns the typed address if it points to a Guest, and else no value. That also works for an actor that has ended. An unregistered name has the type of its registry. With a protocol, it accepts every server that conforms to it.
+- A message is type-checked where it is sent: the actor has to accept it, with arguments of the right types. An address of an unknown type can be compared and monitored, but not sent to.
+- A server accepts exactly the messages it has handlers for, so there are no unhandled messages.
+- A protocol lists messages, with their parameters and replies. Protocols are structural: every server that accepts all of them conforms, without declaring it, and it may accept more. Its address is then accepted wherever one of the protocol is expected. Through that only the messages of the protocol can be sent. A registry may have a protocol as its type as well, and then takes every server that conforms to it.
+- A protocol cannot be started and has no state. It is no type of a value either: only addresses have it.
+- A registry is a function from names to addresses, and works wherever a function does. `address.name` returns the name. Two addresses are equal if registry and name are.
+- With `unless taken`, an actor only starts if its name is free. The address points to the actor registered under the name, so there is no race between looking a room up and starting it. The arguments of the call are evaluated either way.
+- The names in a registry `across nodes` are the same on all nodes of a cluster, and its actors get messages from every node. Functions, callers and tables are local to a node, so no message of such an actor can carry them. An actor stays on the node that started it. When that node is gone, every actor that monitors it gets `Down`, and the name is free again. Without a cluster, such a registry is like any other.
+- A registry has one type of actor, so `users` always returns the type `Address[User]`.
 - An actor that monitors others has to handle `Down`.
-- After a restart an actor has its first state again. The message that crashed it is gone, and the others are still waiting.
-- A mailbox holds 16 messages. Whoever sends to a full one waits.
-- A call gives up after 5 seconds. The answer is dropped if it still comes.
+- After a restart an actor has its initial state again. The message that crashed it is gone, and the mailbox keeps the others.
+- A mailbox holds 16 messages. The sender waits while it is full (backpressure).
+- A call has a timeout of 5 seconds. A late reply is dropped.
 - A supervisor starts its actors in the order they are listed, and stops them in reverse.
-- It gives up after more than 3 restarts in 5 seconds, unless it says otherwise. An actor is always restarted, unless its line says otherwise.
+- By default, it gives up after more than 3 restarts in 5 seconds, and always restarts its actors.
 - An address belongs to one actor at a time. Taking one that is in use is a crash.
-- When the system asks the program to end, every server that handles `Shutdown` gets this message, the last that started first. The program waits until they are done, but not for ever. It carries nothing, and a program can send it too.
-- When every task waits for another one, the program stops and says so.
-- `time.sleep(time.infinity)` never comes back. At the end of `main` it keeps a service running until somebody stops the program.
-- `time.infinity` goes wherever a number of milliseconds goes, so it also takes the limit off a call. It is no number, so nothing can be calculated with it.
+- For a graceful shutdown, every server that handles `Shutdown` gets this message when the system asks the program to end, in reverse start order. The program waits until they are done, but not forever. It has no arguments, and a program can send it too.
+- When every task waits for another one, the program stops and reports a deadlock.
+- `time.sleep(time.infinity)` never returns. At the end of `main` it keeps a service running until somebody stops the program.
+- `time.infinity` is accepted wherever a number of milliseconds is, so it also disables the timeout of a call. It is no number, so there is no arithmetic with it.
 
 ### Tests
 
-- Every test runs in a program of its own, so none depends on what another one did. It fails if it crashes.
-- A file with tests is a module of its own. It imports what it tests and sees only what is public.
+- Every test runs isolated, in a program of its own. It fails if it crashes.
+- A file with tests is a module of its own. It imports what it tests and sees only the public API.
 - A test in any other file does not compile. Everything in `tests` is for tests only, and never becomes part of the program.
 
-### Data as text
+### Serialization
 
-- The type that `json.read` gives has to be known where it is called: from a type that is written there, or from what the function around it gives back. A type parameter is not enough.
-- What does not fit is an `Err` and never a crash. It starts with the place, as in `tags[1]: expected a string, got 2`.
-- Of two fields with the same name in the text, the last one counts.
-- A default value of a field is used where the field is missing, and has to be written out for that. `null` is None, and nothing else.
-- Whole numbers have to fit in their type. A Decimal keeps every digit of the text. The keys of a Map are texts or whole numbers.
-- A type with several shapes is an object with the name of its shape in `type`. A shape without fields is only its name, as a text.
-- A type with one value inside, like `UserId`, is written as that value. Functions, addresses and open files are no data: a type with one of them does not compile where it is read.
-- `Bytes` are a text in Base64 there, as JSON has no place for them.
-- An annotation is declared like a type with fields: `annotation Column(name: String)`. `@Column("id")` stands before a type, a shape or a field, and each one only once.
-- Annotations are only data. They change nothing by themselves, and take values that are written out, not calculated.
-- `@json.Name("userName")` says what a field or a shape is called in JSON. Two of them cannot have the same name there.
-- `User.age` is the field itself, a `FieldOf[User, Int]` of the module `reflection`, and so is `users.User.age` with a module in front. A field that is an Option of an Int is a `FieldOf[User, Int]` too, as one compares it with what is inside, and its `kind` says the rest.
-- That works for structs and other names for them. If a variable, a constant or a trait has the name of the type, that one is meant.
-- The module `reflection` gives the fields of a type with their names, types, comments and annotations, and makes a value from a map with one entry for each. That checks everything a literal would, and gives a Result. It cannot call a function by its name, or change a value.
+- The return type of `json.read` has to be known where it is called: from an annotation, or from the return type of the enclosing function. A type parameter is not enough.
+- A mismatch is an `Err` and never a crash. It starts with the path, as in `tags[1]: expected a string, got 2`.
+- Of duplicate keys in the JSON, the last one counts.
+- A default value of a field is used where the field is missing, and has to be a literal for that. `null` is None, and nothing else.
+- Integer overflow is an error. A Decimal keeps every digit of the JSON. The keys of a Map are strings or integers.
+- A sum type is internally tagged: an object with the name of its variant in `type`. A variant without fields is only its name, as a string.
+- A newtype like `UserId` is serialized as its inner value. Functions, addresses and open files cannot be serialized: a type with one of them does not compile where it is read.
+- `Bytes` are a Base64 string there, as JSON has no binary type.
+- An annotation is declared like a type with fields: `annotation Column(name: String)`. `@Column("id")` stands before a type, a variant or a field, and each one only once.
+- Annotations are only metadata. They change nothing by themselves, and their arguments are literals.
+- `@json.Name("userName")` sets the name of a field or a variant in JSON. Those names have to be unique.
+- `User.age` is a reference to the field, a `FieldOf[User, Int]` of the module `reflection`, and so is `users.User.age` with a module in front. A field that is an Option of an Int is a `FieldOf[User, Int]` too, as one compares it with what is inside, and its `kind` says the rest.
+- That works for structs and their aliases. A variable, a constant or a trait with the name of the type takes precedence.
+- The module `reflection` returns the fields of a type with their names, types, comments and annotations, and constructs a value from a map with one entry for each. That checks everything a literal would, and returns a Result. It cannot call a function by its name, or mutate a value.
 
 ### Documentation
 
-- A description belongs to the declaration right below it. With an empty line in between it is an ordinary comment.
-- A function with several versions is described once, above the first.
-- The ordinary comment at the top of a file describes its module, if an empty line follows it.
-- The text is CommonMark.
-- An example says what it gives behind `# =>`. The tests run it with the names of its module, and compare what comes out.
-- The manual has only what is public, module by module, in the order of the file.
+- A doc comment belongs to the declaration right below it. With an empty line in between it is an ordinary comment.
+- A multi-clause function is documented once, above the first clause.
+- The ordinary comment at the top of a file documents its module, if an empty line follows it.
+- Doc comments are CommonMark.
+- A doctest has its expected result after `# =>`. The tests run it in the scope of its module, and compare the result.
+- The generated documentation has only the public API, module by module, in the order of the file.
 
 ### Calling C
 
-- A block names a C library, as the system finds it (`"libz.so.1"`) or as a whole path that begins with `/`. It stands at the top level of a file, any number of times, and has at least one function. What the program can reach has to be there when it starts, or it ends before anything runs.
-- Its functions belong to their file and are never public. There they work like any other, also as values and after `|>`. They have no type parameters, defaults or bodies. `as "name"` says what a function is called in C, if that is something else.
-- A `type` in a block is a pointer that only C can make. It can be compared with `==`, be a key, be sent and be stored. It has no order, and is no data that can be written. A public one can be named by other modules.
-- These go over: I8 to I64 and U8 to U64, `Int` as 64 bits, `Float` as double, `F32` as float, `Bool` as bool, `String` as text with a 0 at its end, `Bytes` as a pointer to them, a `type` of a block, and new types around any of these. Nothing else does. `F32` only has this name in a block, and is a Float everywhere else.
-- A pointer that can be NULL is written `Option[Stream]`. NULL from a function that does not say so is a crash. So is a text with a `\0` in it, or one from C that is no UTF-8. A text that comes back is a copy, and what C has stays as it was.
-- `Out[I32]` is a parameter that C writes to. Nothing is given for it, and what is there afterwards comes back. `InOut[I32]` is also given. For `Out[Bytes]` a call says how many bytes there is room for, and all of them come back. The result comes first and these follow in their order, as a tuple if it is more than one value. A pointer in there says that it can be NULL, and a text cannot stand in there, because nobody could say who frees it.
-- A call runs at once and is not interrupted. With `on other threads` one of up to 256 other threads does it, and with `on one thread` always the same one for this library, one call after the other. Only the task that calls waits then.
-- Functions that take any number of values at their end, like `printf`, are refused. Nobody can check whether the rest of a declaration is true, and a wrong one can take the whole program along.
+- A block names a C library, as the system finds it (`"libz.so.1"`) or as an absolute path. It stands at the top level of a file, any number of times, and has at least one function. Libraries are loaded at startup, and the program does not start without them.
+- Its functions belong to their file and are never public. There they work like any other, also as first-class values and after `|>`. They have no type parameters, defaults or bodies. `as "name"` is the C symbol of a function, if it has another name.
+- A `type` in a block is an opaque pointer that only C can create. It can be compared with `==`, be a key, be sent and be stored. It has no ordering, and cannot be serialized. Other modules can use a public one.
+- These types can cross the boundary: I8 to I64 and U8 to U64, `Int` as 64 bits, `Float` as double, `F32` as float, `Bool` as bool, `String` as a null-terminated string, `Bytes` as a pointer to them, a `type` of a block, and newtypes of any of these. Nothing else can. `F32` only has this name in a block, and is a Float everywhere else.
+- A pointer that can be NULL is written `Option[Stream]`. NULL from a function that does not declare it is a crash. So is a string with a `\0` in it, or one from C that is no UTF-8. A returned string is a copy, and the memory of C is untouched.
+- `Out[I32]` is an out parameter. It is omitted in the call, and its value is returned. `InOut[I32]` is also passed in. For `Out[Bytes]` a call takes the size of the buffer, and returns all of it. The return value comes first and these follow in their order, as a tuple if it is more than one value. A pointer in there has to declare that it can be NULL, and a string is not allowed there, because its ownership would be unclear.
+- A call runs on the scheduler thread and is not preempted. With `on other threads` it runs in a pool of up to 256 threads, and with `on one thread` always on the same one for this library, one call after the other. Then it only blocks the task that calls.
+- Variadic functions like `printf` are rejected. No other part of a declaration can be checked against the library, and a wrong one can crash the whole program.
 - A package can only have such blocks if the project lists its name in `calls_c`.
 
 ### The library for services
 
-- The modules are written in the language itself, as anybody could write them, on top of a few `extern` functions that ask the system. So their servers and types follow every rule here, and what they give away is in their signatures.
-- A call that is the last thing a function does takes no more room, so a function can go on for ever by calling itself or another one like this. That does not hold while the function has something put off with `defer`.
-- What comes from outside is never trusted. It can be wrong, and is an Err then, but it cannot crash the program, and it cannot make it take more than a fixed amount of memory for each connection.
-- A web server takes 64 KB of headers and 100 of them. A body with more than 1 MB is given in pieces, and a route may take 60 seconds, without the time it waits for the body. A text over a WebSocket has at most 10 MB, and an answer from another server at most 100 MB.
-- JSON and YAML can have 128 levels inside each other. More is an Err.
+- The modules are written in the language itself, as anybody could write them, on top of a few `extern` functions for system calls. So their servers and types follow every rule here, and their signatures are their whole API.
+- Tail calls are optimized: they need no more stack, so tail recursion can run forever, also between several functions. That does not hold while the function has a pending `defer`.
+- External input is never trusted. Invalid input is an Err, but it cannot crash the program, and memory for each connection is bounded.
+- A web server takes 64 KB of headers and 100 of them. A body with more than 1 MB is streamed, and a route has a timeout of 60 seconds, without the time it waits for the body. A WebSocket message has at most 10 MB, and a response from another server at most 100 MB.
+- JSON and YAML can be nested 128 levels deep. More is an Err.
 - A connection belongs to one server, and is closed when that server ends, however it ends.
-- A message about a connection is only sent when the last one was dealt with, so whoever is slow makes the other side wait, and not the memory full.
+- A message about a connection is only sent when the last one was handled. This backpressure slows the other side down instead of filling the memory.
 
 ## 9. Design Notes
 
-- **Note: An address can lead nowhere.** The checker knows the registries, but not who is in them. Whether "user:7" is there only shows when the message is sent.
-- **Note: Full mailboxes can block each other.** Two servers that send to each other while both are full wait forever. The simulator reports it as a deadlock.
-- **Note: A goroutine cannot be stopped from outside.** Whoever stops an actor has to wait until it is done with its message.
-- **Note: Too deep a call ends everything.** A stack overflow in Go ends the whole program, and no supervisor can help. The output has to count how deep calls go.
-- **Note: C goes through cgo.** Such calls are slower, and building for another system needs a C compiler for it.
-- **Note: A name can be hidden by mistake.** total = total + n inside a loop makes a new total. The compiler notices because nobody uses the new one, but not if the loop prints it as well.
-- **Note: A service needs main to stay.** Everything stops when main is done, supervisors included. End main with sleep(infinity).
-- **Note: C code does not take turns.** The compiler adds no checks to a C function, so a slow one holds its core. Say \`on other threads\` for those.
-- **Note: C does not know your memory rules.** A value that C holds on to has to be kept alive by hand.
-- **Synergy: No message without a handler.** What an actor does not accept cannot be sent, and what it accepts has to be handled.
-- **Synergy: One way to look at values.** Functions, branches and messages take values apart with the same patterns, and the compiler finds the case that is missing.
-- **Synergy: The scheduler is already there.** Go gives everyone a turn, also in the middle of a loop.
-- **Synergy: Nothing fails in silence.** Every failure is looked at, and files close whichever way a function ends.
+- **Note: Dangling addresses.** The checker knows the registries, but not their entries. Whether "user:7" is registered only shows at runtime.
+- **Note: Full mailboxes can deadlock.** Two servers that send to each other while both mailboxes are full wait forever. The simulator reports it as a deadlock.
+- **Note: A goroutine cannot be killed from outside.** Stopping an actor has to wait until it has handled its message.
+- **Note: A stack overflow ends everything.** A stack overflow in Go ends the whole program, and no supervisor can help. The output has to count the call depth.
+- **Note: C goes through cgo.** Such calls are slower, and cross-compiling needs a C compiler for the target.
+- **Note: Accidental shadowing.** total = total + n inside a loop is a new binding. The compiler notices because the new one is unused, but not if the loop prints it as well.
+- **Note: A service needs main to stay.** Everything stops when main returns, supervisors included. End main with sleep(infinity).
+- **Note: C code is not preempted.** The compiler adds no checks to a C function, so a slow one blocks its core. Say \`on other threads\` for those.
+- **Note: C does not know your memory model.** A value that C keeps a pointer to has to be kept alive by hand.
+- **Synergy: No unhandled messages.** A message that an actor does not accept does not compile, and every accepted one has a handler.
+- **Synergy: Pattern matching everywhere.** Functions, match and message handlers destructure values with the same patterns, and the compiler checks that they are exhaustive.
+- **Synergy: The scheduler is already there.** Go preempts tasks, also in the middle of a loop.
+- **Synergy: No silent failures.** Every error has to be handled, and files are closed however a function returns.
 - **Synergy: Reliable by construction.** Static types, Option and Result together make absent values and failures impossible to ignore.
 - **Synergy: LL(1)-friendly generics.** List\[T\] parses with a single token of lookahead.
-- **Synergy: Ids cannot be mixed up.** An order number where a user number belongs does not compile, and costs nothing at run time.
-- **Synergy: Variants meet matching.** The compiler can point at every place that forgot a new shape.
-- **Synergy: Let it crash.** Actors need no code for every failure: a supervisor starts them again, and whoever depends on them is told.
-- **Synergy: Names outlive crashes.** An address leads to whoever holds the name now, so callers never have to look an actor up again.
+- **Synergy: IDs cannot be mixed up.** An order number where a user number belongs does not compile, and newtypes have no runtime cost.
+- **Synergy: Exhaustiveness checking.** The compiler can point at every match that misses a new variant.
+- **Synergy: Let it crash.** Actors need no code for every failure: a supervisor restarts them, and their monitors are notified.
+- **Synergy: Names outlive crashes.** An address always resolves to the actor registered now, so callers never have to look one up again.
 - **Synergy: Nothing to set up.** Building, testing and formatting work the same in every project from the first day.
-- **Synergy: Descriptions stay true.** An example that no longer works fails like any other test.
+- **Synergy: Examples stay correct.** A doctest that no longer works fails like any other test.
 - **Synergy: No data races.** What one task reads, another cannot change at the same time.
-- **Synergy: Data flows left to right.** Pipelines keep composed functions readable in the order they run.
+- **Synergy: Data flows left to right.** Pipelines show function composition in the order it runs.
 
 ## 10. Sample Code
 
@@ -2834,7 +2834,7 @@ import io
 ## What several of the same cost.
 ## `price` is what one costs, in cents.
 ## `count` is how many there are.
-## Gives the sum.
+## Returns the sum.
 ##
 ## ```
 ## total(10, 3)  # => 30
@@ -2883,7 +2883,7 @@ signature     = [ visibility ] , "fn" , identifier , [ type_params ] , "(" , [ p
                 ")" , [ type ] ;
 function      = signature , body
                 | [ signature , terminator ] , version , { version }   (* one name, one
-                number of parameters *) ;
+                arity *) ;
 version       = [ visibility ] , "fn" , identifier , "(" , [ patterns ] , ")" , [
                 condition ] , body ;
 patterns      = pattern , { "," , pattern } ;
@@ -2909,12 +2909,12 @@ field_decl    = { note } , typed_name , [ "=" , expression ] ;
 annotation    = [ visibility ] , "annotation" , type_name , [ "(" , params , ")" ] ,
                 terminator ;
 note          = "@" , [ identifier , "." ] , type_name , [ "(" , [ literal , { "," ,
-                literal } ] , ")" ] , [ NEWLINE ]   (* `literal` is any value that is
-                written out *) ;
+                literal } ] , ")" ] , [ NEWLINE ]   (* `literal` is any value without a
+                calculation *) ;
 alias         = [ visibility ] , "alias" , type_name , [ type_params ] , "=" , type ,
                 terminator   (* the same type *) ;
 newtype       = { note } , [ visibility ] , "newtype" , type_name , [ type_params ] , "=" ,
-                type , terminator   (* a type of its own *) ;
+                type , terminator   (* a distinct type *) ;
 trait         = [ visibility ] , "trait" , type_name , "do" , { signature , ( "," | ";" |
                 NEWLINE ) } , "end" ;
 impl          = "impl" , type_name , "for" , type_name , [ type_params ] , "do" , {
@@ -2937,7 +2937,7 @@ limit         = "limit" , number , "per" , number   (* milliseconds *) ;
 child         = "child" , postfix , [ "as" , address ] , [ "always" | "on_crash" |
                 "never" ] ;
 registry      = "registry" , typed_name , [ "across" , "nodes" ] , terminator ;
-address       = or   (* registry(name), or anything else that gives an address *) ;
+address       = or   (* registry(name), or any other expression with an address *) ;
 type          = type_name , [ "[" , type , { "," , type } , "]" ]
                 | "(" , type , { "," , type } , ")"
                 | "fn" , "(" , [ type , { "," , type } ] , ")" , [ type ]   (* a function
@@ -2984,8 +2984,8 @@ joined        = known , "+" , part , [ "+" , known ]
                 | part , "+" , known ;
 known         = string | bytes ;
 part          = "_" | identifier ;
-packed        = "<<" , stored , { "," , stored } , [ "|" , sum ] , ">>"   (* parts are
-                sums where bytes are made, and names, "_" or numbers in a pattern *) ;
+packed        = "<<" , stored , { "," , stored } , [ "|" , sum ] , ">>"   (* segments are
+                sums in an expression, and names, "_" or numbers in a pattern *) ;
 stored        = bytes | sum , ":" , unit ;
 unit          = number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number ,
                 ")" | "Bytes" , [ "(" , sum , ")" ] ;
@@ -3036,16 +3036,16 @@ string        = '"' , { character | hole } , '"' | "'" , { character } , "'"
                 | '"""' , { character | newline | hole } , '"""'   (* loses its
                 indentation *) ;
 raw_string    = 'r"' , { any , except '"' } , '"' | 'r"""' , { any | newline } , '"""'  
-                (* a backslash stands for itself *) ;
+                (* no escape sequences *) ;
 hole          = "#{" , expression , "}" ;
-html          = "html" , string   (* without a space between them. A value in it is only
-                text *) ;
+html          = "html" , string   (* without a space between them. Interpolated values
+                are escaped *) ;
 bytes         = 'b"' , { character | "\x" , hex , hex } , '"' ;
 character     = any , except quotes and "\" | "\" , ( "n" | "t" | "r" | "0" | "u{" , hex ,
                 { hex } , "}" | any , except letter and digit ) ;
 boolean       = "true" | "false" ;
 comment       = "#" , { any } , newline ;
-doc_comment   = "##" , { any } , newline   (* describes what follows *) ;
+doc_comment   = "##" , { any } , newline   (* documents what follows *) ;
 ```
 
 ## 12. Scorecard & Recommended Stack
@@ -3062,18 +3062,18 @@ Closest real-world cousins: Gleam (65%), F# (60%), Elixir (60%), OCaml (58%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.
-- **Backend:** Emit Go and call go build. Name the original file and line with //line, so errors lead there. Turn functions that end by calling themselves into loops, and count how deep the others go: a stack overflow ends the whole program.
-- **Memory:** Left to Go. Its collector does the work. Values never change, so find a list that can grow without being copied every time.
-- **Concurrency:** A goroutine and a channel with 16 places for every actor. Recover from a panic in the loop of the actor, so only that one ends and whoever watches it is told. A goroutine cannot be stopped from outside: look for a stop between two messages, and wherever it waits.
+- **Backend:** Emit Go and call go build. Name the original file and line with //line, so errors lead there. Turn tail recursion into loops, and count the call depth of the rest: a stack overflow ends the whole program.
+- **Memory:** Left to Go. Its garbage collector does the work. Values are immutable, so use a persistent data structure for lists, which can grow without a full copy.
+- **Concurrency:** A goroutine and a channel with a buffer of 16 for every actor. Recover from a panic in the loop of the actor, so only that one ends and its monitors are notified. A goroutine cannot be killed from outside: check for a stop signal between two messages, and wherever it blocks.
 - **Packages:** PubGrub version solver. It explains conflicts in plain language. Cargo and uv use the same idea.
-- **Tooling:** Language server on the compiler front end. Keep parsing after an error, so completion works in half-written code.
+- **Tooling:** Language server on the compiler front end. Add error recovery to the parser, so completion works in incomplete code.
 
 ### Roadmap
 
 1. **Lexer and parser** (Weeks 1–3). Turn the exported EBNF into a Pratt parser. Use the sample programs as golden tests.
 2. **Semantics** (Weeks 4–9). Add a bidirectional type checker with exhaustiveness checking for match, and Result with ? propagation.
 3. **Execution** (Weeks 8–16). Build a Go emitter. Prototype with a tree-walk evaluator first, so semantics settle before code generation.
-4. **Runtime** (After that). Add servers with mailboxes, then supervisors, in a small Go library that every program uses. Call one small C library early, as it tests how values are laid out.
-5. **Standard library** (Along the way). Start with text, lists and maps. Then files and the network, which people will expect from the first day.
+4. **Runtime** (After that). Add servers with mailboxes, then supervisors, in a small Go library that every program uses. Call one small C library early, as it tests the memory layout of values.
+5. **Standard library** (Along the way). Start with strings, lists and maps. Then files and the network, which people will expect from the first day.
 6. **Modules and packages** (Before others use it). Resolve imports from the project root and fetch packages from Git. Write the lockfile from the first version on.
 7. **Tooling** (Before 1.0). Ship a test runner, a formatter, a documentation generator and a language server, all behind one command.

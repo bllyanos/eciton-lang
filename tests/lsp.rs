@@ -192,7 +192,7 @@ fn knows_every_name() {
         (9, 22, "first: Int", ("main.amt", 8, 14)),
         (23, 10, "Circle(radius: Float)\n# a shape of Shape", ("main.amt", 5, 13)),
         (24, 35, "r: Float", ("main.amt", 24, 19)),
-        (24, 29, "fn print(values, ...)\n\nfrom `io`\n\nWrites its arguments on one line, with spaces between them.", ("io.amt", 3, 14)),
+        (24, 29, "fn print(values, ...)\n\nfrom `io`\n\nWrites its arguments on one line, with spaces between them. It takes any number of values, of any types, which only\nthis function can. A function of your own takes a list or a tuple.", ("io.amt", 4, 14)),
         (18, 0, "", ("", 0, 0)),
     ];
     for (line, col, show, (file, to, at)) in cases {

@@ -93,6 +93,8 @@ All types are made in one of these ways, and each has its place in this book:
 | functions | something that can be called | `fn(Int) Int` |
 | [Address](servers.md) | the way to a server | `Address[Counter]` |
 
+Each of those that come with the language has [a page of its own](../types/index.md): what it looks like in memory, how to take it apart, what is cheap and what is not, and what are good habits.
+
 ## What it costs
 
 Nothing, while the program runs. The checks are done by then, and a `newtype` around a number *is* just that number.

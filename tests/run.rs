@@ -44,6 +44,8 @@ programs! {
     values "programs/values.amt" 0
     data_types "programs/data_types.amt" 0
     tuples "programs/tuples.amt" 0
+    taken_apart "programs/taken_apart.amt" 0
+    many_branches "programs/many_branches.amt" 0
     crypto "programs/crypto.amt" 0
     data_bytes "programs/data_bytes.amt" 0
     asking "programs/asking.amt" 0

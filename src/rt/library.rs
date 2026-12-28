@@ -143,6 +143,11 @@ pub extern "C" fn make(n: i64, t: i64, tag: i64) -> i64 {
     new(Kind::Parts, t as usize, tag as usize, n as usize * 8)
 }
 
+/// The end of an object whose parts went to somebody else.
+extern "C" fn end_shell(w: i64) {
+    drop_shell(w)
+}
+
 extern "C" fn list_of(t: i64, p: i64, n: i64) -> i64 {
     list::make(t as usize, words(p, n))
 }
@@ -214,10 +219,6 @@ extern "C" fn stop() -> i64 {
 extern "C" fn next_state(i: i64, v: i64) -> i64 {
     actors::next_state(i, v);
     0
-}
-
-extern "C" fn global(i: i64) -> i64 {
-    actors::global(i as usize)
 }
 
 extern "C" fn set_global(i: i64, v: i64) -> i64 {
@@ -1678,12 +1679,12 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
     macro_rules! table { ($($f:path, $n:literal;)*) => { vec![$((stringify!($f), $f as *const u8, $n)),*] } }
     table! {
         turn, 0; grow, 3; no_branch, 0; stop, 0; no_division, 0; no_item, 2;
-        values::destroy, 1; values::unique, 1; make, 3; equals, 3; compares, 3; compares_mixed, 2;
+        values::destroy, 1; values::unique, 1; make, 3; end_shell, 1; equals, 3; compares, 3; compares_mixed, 2;
         bad_number, 4; float_rest, 2; decimal, 3; decimal_negative, 1; decimal_of, 2;
         text::concat, 2; bytes::concat, 2; bytes::is_around, 2; bytes::between, 2; bytes::part, 3; bytes::skip, 3; bytes::is_at, 3; bytes::length, 3; bytes::number, 4; template, 3; html, 3; print, 3;
-        list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2;
+        list_of, 3; list::append, 2; list::concat, 2; list::prepend, 3; list::rest, 2; list::into_rest, 2;
         new_map, 2; map::put, 3; map::remove, 2; list::put, 3; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
-        next_state, 2; global, 1; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
+        next_state, 2; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
         own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 4; spawn_function, 2; delegate, 3;
         send, 6; ask, 6; watch, 2; receive, 1; c::call, 3;
     }

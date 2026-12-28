@@ -1,0 +1,85 @@
+# A value that nobody else holds gives its parts away when a pattern takes it apart. If somebody does hold it,
+# it has to stay as it was.
+
+import io
+import lists
+import strings
+
+type Tree = Leaf | Node(left: Tree, name: String, right: Tree)
+
+type Shape = Dot(at: Point) | Line(from: Point, to: Point) | Named(name: String, of: Shape, notes: List[String])
+
+struct Point do
+  x: Float
+  y: Float
+end
+
+# These belong to the program, and never go.
+LONG = Node(left: Leaf, name: "long", right: Node(left: Leaf, name: "ago", right: Leaf))
+WORDS = ["to", "be", "or"]
+
+fn turned(t: Tree) Tree
+fn turned(Leaf), do: Leaf
+fn turned(Node(left:, name:, right:)), do: Node(left: turned(right), name: name + "!", right: turned(left))
+
+fn shown(t: Tree) String
+fn shown(Leaf), do: "."
+fn shown(Node(left: Leaf, name:, right: Leaf)), do: name
+fn shown(Node(left:, name:, ..)) when name == "only left", do: shown(left)
+fn shown(Node(left:, name:, right:)), do: "(" + shown(left) + " #{name} " + shown(right) + ")"
+
+# Two in one, where the inner one can belong to somebody else.
+fn lifted(t: Tree) Tree
+fn lifted(Node(left: Node(left: a, name: x, right: b), name: y, right: c)), do: Node(left: a, name: x, right: Node(left: b, name: y, right: c))
+fn lifted(other), do: other
+
+fn moved(s: Shape, by: Float) Shape
+fn moved(Dot(at: Point(x:, y:)), by), do: Dot(at: Point(x: x + by, y:))
+fn moved(Line(from: Point(x:, ..), to:), by), do: Line(from: to, to: Point(x:, y: by))
+fn moved(Named(name:, of: Dot(..), ..), _), do: Named(name:, of: Dot(at: Point(x: 0.0, y: 0.0)), notes: ["no dot"])
+fn moved(Named(name:, of:, notes: [first | rest]), by), do: Named(name: name + first, of: moved(of, by), notes: rest)
+fn moved(Named(of:, ..), by), do: moved(of, by)
+
+fn joined(list: List[String], out: String) String
+fn joined([], out), do: out
+fn joined([a, _, c | rest], out), do: joined(rest, out + a + c)
+fn joined([a | rest], out), do: joined(rest, out + a)
+
+fn split(list: List[String], odd: List[String], even: List[String]) (List[String], List[String]) do
+  match (list, odd) do
+    ([], _) -> (lists.reverse(odd), even)
+    ([a, b | rest], _) -> split(rest, [a | odd], even + [b])
+    ([a], more) -> split([], [a | more], even)
+  end
+end
+
+fn pair(p: (String, Option[(String, List[Int])])) String
+fn pair((a, Some((b, [n | _])))), do: a + b + strings.from(n)
+fn pair((a, Some((b, _)))), do: b + a
+fn pair((a, None)), do: a
+
+fn main() do
+  left = Node(left: Leaf, name: "a", right: Leaf)
+  tree = Node(left:, name: "b", right: Node(left: Leaf, name: "c", right: Node(left: Leaf, name: "d", right: Leaf)))
+  io.print(shown(turned(tree)))
+  io.print(shown(turned(turned(lifted(tree)))))
+  io.print(shown(tree), shown(left), shown(lifted(lifted(Node(left: tree, name: "top", right: left)))))
+  io.print(shown(turned(LONG)), shown(LONG), shown(Node(left: LONG, name: "only left", right: LONG)))
+  # Memory that was just given back is used again for something else.
+  io.print(lists.map(1..3, n -> turned(Node(left: Leaf, name: "n#{n}", right: turned(LONG)))) |> lists.map(shown))
+  io.print(shown(tree))
+
+  line = Line(from: Point(x: 1.5, y: 2.5), to: Point(x: 3.5, y: 4.5))
+  io.print(moved(line, 1.0), moved(moved(line, 1.0), 2.0), line)
+  named = Named(name: "n", of: Named(name: "m", of: line, notes: []), notes: ["1", "2", "3"])
+  io.print(moved(moved(named, 9.0), 8.0))
+  io.print(moved(Named(name: "dot", of: Dot(at: Point(x: 1.0, y: 1.0)), notes: WORDS), 1.0), moved(Dot(at: Point(x: 1.0, y: 1.0)), 1.0))
+  io.print(named)
+
+  words = lists.map(1..7, n -> "w#{n} ")
+  few = lists.drop(words, 2)
+  io.print(joined(words, ""), joined(few, ""), joined(WORDS, ""))
+  io.print(split(words, [], []), split(WORDS, WORDS, WORDS))
+  io.print(words, few, WORDS)
+  io.print(pair(("a", Some(("b", [1, 2])))), pair(("a", Some(("b", [])))), pair(("a", None)))
+end

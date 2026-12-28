@@ -85,6 +85,9 @@ pub struct Ctx {
     pub link: *const Link,
 }
 
+/// Where the heap of an actor is, seen from the Ctx that compiled code has.
+pub const HEAP_AT: i32 = std::mem::offset_of!(Mine, heap) as i32 - std::mem::offset_of!(Mine, ctx) as i32;
+
 const NO_TOP: Top = Top { frame: null(), calls: 0 };
 
 /// A function with its arguments in memory.
@@ -846,7 +849,9 @@ static ALL_MINE: AtomicBool = AtomicBool::new(false);
 static OVER: Condvar = Condvar::new();
 static mut WORLD: *mut World = std::ptr::null_mut();
 static mut DESKS: Vec<Desk> = Vec::new();
-static GLOBALS: AtomicPtr<Vec<AtomicI64>> = AtomicPtr::new(null_mut());
+/// The constants of the program, which compiled code reads as well, and how many there are.
+pub static GLOBALS: AtomicPtr<AtomicI64> = AtomicPtr::new(null_mut());
+static GLOBAL_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 static TIMERS: Mutex<Timers> = Mutex::new(Timers { all: BTreeMap::new(), count: 0 });
 /// When the next of them is due.
@@ -3565,11 +3570,16 @@ fn heed_signals() {
 }
 
 fn globals() -> &'static [AtomicI64] {
-    unsafe { &*GLOBALS.load(Ordering::Acquire) }
+    // There are never fewer than before.
+    let count = GLOBAL_COUNT.load(Ordering::Acquire);
+    if count == 0 { return &[] }
+    unsafe { std::slice::from_raw_parts(GLOBALS.load(Ordering::Acquire), count) }
 }
 
 fn set_globals(all: impl Iterator<Item = i64>) {
-    GLOBALS.store(Box::leak(Box::new(all.map(AtomicI64::new).collect())), Ordering::Release);
+    let all: &'static mut [AtomicI64] = Box::leak(all.map(AtomicI64::new).collect());
+    GLOBALS.store(all.as_mut_ptr(), Ordering::Release);
+    GLOBAL_COUNT.store(all.len(), Ordering::Release);
 }
 
 pub fn global(i: usize) -> i64 {

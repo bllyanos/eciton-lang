@@ -182,6 +182,21 @@ pub extern "C" fn rest(w: i64, n: i64) -> i64 {
     part(w, n, word(w, LEN) - n)
 }
 
+/// The same, but takes w, which becomes the rest itself if nobody else holds it.
+pub extern "C" fn into_rest(w: i64, n: i64) -> i64 {
+    let b = word(w, ITEMS);
+    if head(w).count != 1 || lasts(b) {
+        let out = rest(w, n);
+        release(w);
+        return out;
+    }
+    set(w, START, word(w, START) + n);
+    set(w, LEN, word(w, LEN) - n);
+    if head(b).count == 1 { trim(w, release) }
+    set(b, NEWEST, w);
+    w
+}
+
 /// From one place up to another, which is not part of it. Places outside count as the ends. Leaves w.
 pub fn slice(w: i64, from: i64, to: i64) -> i64 {
     let from = from.clamp(0, word(w, LEN));

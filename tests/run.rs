@@ -12,7 +12,7 @@ struct Ran {
 }
 
 fn amerta(args: &[&str]) -> Ran {
-    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").env("AMERTA_VERIFY", "1").output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
 }

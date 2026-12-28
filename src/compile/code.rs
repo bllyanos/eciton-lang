@@ -17,13 +17,16 @@ use crate::syntax::Str;
 use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F32, F64, I16, I32, I64, I8};
 use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
+use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{ArenaMemoryProvider, JITBuilder, JITModule};
-use cranelift_module::{FuncId, Linkage, Module};
+use cranelift_module::{FuncId, Linkage, Module, ModuleReloc};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Mutex;
 
 // Offsets in actors::Ctx.
 const STACK_LIMIT: i32 = 0;
@@ -61,6 +64,7 @@ pub struct Compiler {
     files: Vec<String>,
     supervisors: HashMap<usize, usize>, // which function plans them
     dump: bool,
+    waiting: Vec<(FuncId, Context, u32)>, // functions that have no machine code yet, with their labels
     code: Vec<(FuncId, usize, u32)>, // for a profile: how long each is, and its label
     labels: Vec<Label>,
     label_at: HashMap<Label, u32>,
@@ -84,6 +88,9 @@ impl Compiler {
     pub fn new(dump: bool, grows: bool) -> Self {
         let mut flags = settings::builder();
         flags.set("opt_level", "speed").unwrap();
+        // It takes a fifth of the time and only finds mistakes of this file, so the tests ask for it.
+        let checks = cfg!(debug_assertions) || std::env::var_os("AMERTA_VERIFY").is_some();
+        flags.set("enable_verifier", if checks { "true" } else { "false" }).unwrap();
         flags.set("preserve_frame_pointers", "true").unwrap(); // real tail calls need them
         let isa = cranelift_native::builder().unwrap().finish(settings::Flags::new(flags)).unwrap();
         let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
@@ -98,7 +105,7 @@ impl Compiler {
             sig.returns = vec![AbiParam::new(I64)];
             (name, module.declare_function(name, Linkage::Import, &sig).unwrap())
         }).collect();
-        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new() }
+        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, waiting: vec![], code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new() }
     }
 
     fn label(&mut self, label: Label) -> u32 {
@@ -108,10 +115,36 @@ impl Compiler {
         })
     }
 
-    fn define(&mut self, id: FuncId, mut context: Context, label: u32) {
-        let name = |c: &mut Self| c.module.declarations().get_function_decl(id).linkage_name(id).into_owned();
-        self.module.define_function(id, &mut context).unwrap_or_else(|e| panic!("{}: {e:?}", name(self)));
-        if profile::is_on() { self.code.push((id, context.compiled_code().unwrap().code_info().total_size as usize, label)) }
+    /// Makes machine code of all functions that wait for it, on several cores. That is where most of the time goes.
+    fn make_all(&mut self) {
+        let waiting: Vec<_> = std::mem::take(&mut self.waiting).into_iter().map(|w| Mutex::new(Some(w))).collect();
+        let (isa, next, names) = (self.module.isa(), AtomicUsize::new(0), self.module.declarations());
+        let work = || {
+            let (mut out, mut control) = (vec![], ControlPlane::default());
+            while let Some(one) = waiting.get(next.fetch_add(1, Relaxed)) {
+                let (id, mut context, label) = one.lock().unwrap().take().unwrap();
+                if let Err(e) = context.compile(isa, &mut control) { panic!("{}: {:?}", names.get_function_decl(id).linkage_name(id), e.inner) }
+                let code = context.compiled_code().unwrap();
+                let relocs: Vec<_> = code.buffer.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &context.func, id)).collect();
+                out.push((id, label, code.buffer.min_alignment as u64, code.code_buffer().to_vec(), relocs));
+            }
+            out
+        };
+        // A few functions are done before another thread is there.
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(waiting.len() / 16);
+        let mut made = std::thread::scope(|s| {
+            let others: Vec<_> = (1..cores).map(|_| std::thread::Builder::new().stack_size(crate::STACK).spawn_scoped(s, work).unwrap()).collect();
+            let own = work();
+            others.into_iter().flat_map(|t| t.join().unwrap()).chain(own).collect::<Vec<_>>()
+        });
+        made.sort_by_key(|m| m.0);
+        for (id, label, align, bytes, relocs) in made {
+            self.module.define_function_bytes(id, align, &bytes, &relocs).unwrap();
+            if profile::is_on() { self.code.push((id, bytes.len(), label)) }
+        }
+        // The other threads leave a lot of free memory behind, which would stay with the program.
+        drop(waiting);
+        unsafe { libc::malloc_trim(0) };
     }
 
     /// Says where everything went.
@@ -177,6 +210,7 @@ impl Compiler {
             let id = self.to_c(i, f, &mut again);
             self.to_c.push(id);
         }
+        self.make_all();
         self.module.finalize_definitions().unwrap();
         if profile::is_on() { self.hand_over() }
 
@@ -223,7 +257,7 @@ impl Compiler {
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, 0);
+        self.waiting.push((id, context, 0));
     }
 
     /// Lets the runtime call a function with its arguments in memory, or without
@@ -260,7 +294,7 @@ impl Compiler {
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, 0);
+        self.waiting.push((id, context, 0));
         id
     }
 
@@ -316,7 +350,7 @@ impl Compiler {
         b.ins().return_(&[out]);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, 0);
+        self.waiting.push((id, context, 0));
         id
     }
 
@@ -369,7 +403,7 @@ impl Compiler {
         let config = g.c.module.target_config();
         g.b.finalize(config);
         if self.dump { eprintln!("; {}\n{}", f.name, context.func.display()) }
-        self.define(self.ids[i], context, label);
+        self.waiting.push((self.ids[i], context, label));
     }
 
     /// A function that takes nothing along, as a value that never goes.
@@ -396,7 +430,7 @@ impl Compiler {
         b.ins().return_call(f, &args);
         b.seal_all_blocks();
         b.finalize(self.module.target_config());
-        self.define(id, context, profile::HIDDEN);
+        self.waiting.push((id, context, profile::HIDDEN));
     }
 }
 

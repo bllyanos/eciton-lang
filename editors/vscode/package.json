@@ -4,13 +4,14 @@
   "description": "Mistakes, types, definitions and completion for the Tetramorium language",
   "version": "0.0.1",
   "publisher": "bllyanos",
+  "icon": "icon.png",
   "private": true,
   "repository": "https://github.com/bllyanos/tetramorium-lang",
   "engines": { "vscode": "^1.82.0" },
   "main": "extension.js",
   "activationEvents": ["onLanguage:terium"],
   "contributes": {
-    "languages": [{ "id": "terium", "extensions": [".terium"], "configuration": "language.json" }],
+    "languages": [{ "id": "terium", "extensions": [".terium"], "configuration": "language.json", "icon": { "light": "./icon-light.svg", "dark": "./icon-dark.svg" } }],
     "grammars": [{ "language": "terium", "scopeName": "source.terium", "path": "grammar.json" }],
     "configurationDefaults": { "[terium]": { "editor.formatOnSave": true } },
     "configuration": {

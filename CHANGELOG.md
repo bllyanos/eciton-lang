@@ -8,6 +8,7 @@ to do about it stands under **Changed**.
 ### New
 
 - `curl -fsSL https://terium.editiano.com/install.sh | sh` installs the newest version on Linux with x86-64, and updates it.
+- Tetramorium has a logo, the head of an ant. It is on the pages of `terium docs`, and on `.terium` files in VS Code.
 
 ## 0.6.0 - 2026-12-29
 

@@ -32,8 +32,8 @@ kbd { font: .72rem/1 var(--plain); color: var(--faint); letter-spacing: .02em; }
 /* ---- the bar */
 header { position: sticky; top: 0; z-index: 10; display: flex; align-items: stretch; height: var(--bar); padding: 0 1.5rem 0 2.1rem; background: var(--paper); border-bottom: 1px solid var(--line); box-shadow: 0 1px 6px var(--shade); font: 1rem/1.5 var(--plain); view-transition-name: bar; }
 .name { display: flex; align-items: center; margin-right: 1.4rem; font-size: 1.15rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--strong); text-decoration: none; }
-.name::before { content: ""; width: .95rem; height: .95rem; margin-right: .7rem; border-radius: 50%; background: var(--brand); box-shadow: .42rem -.38rem 0 -.28rem var(--accent), -.46rem .3rem 0 -.32rem var(--accent); transition: rotate .6s var(--ease); }
-.name:hover::before { rotate: 180deg; }
+.name svg { width: 1.55rem; height: 1.55rem; margin-right: .6rem; fill: currentColor; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; color: var(--brand); color: light-dark(var(--brand), var(--accent)); transition: rotate .3s; }
+.name:hover svg { rotate: -10deg; }
 .tabs { display: flex; }
 .tab { position: relative; display: flex; }
 .tab > a { position: relative; display: flex; align-items: center; padding: 0 .7rem; color: var(--ink); text-decoration: none; }

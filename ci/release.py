@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes a version: number, changelog, commit, tag, and a file to give away.
 
-    ci/release.py 0.2.0             looks at everything first, for about two minutes
+    ci/release.py 0.2.0             looks at everything first, unless ci/run.py --commit has done so for the same files
     ci/release.py 0.2.0 --try       says what it would do
 
 What is new has to stand in CHANGELOG.md under `## Unreleased`. Nothing leaves this computer: at
@@ -9,6 +9,7 @@ the end it says how to push. The result is in `target/dist`, and also where proj
 `terium = "0.2"` find it, beside older versions: ~/.local/share/terium/0.2.0/terium
 """
 import datetime, hashlib, os, platform, re, shutil, subprocess, sys
+import run
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(HOME)
@@ -44,7 +45,8 @@ print(f'{tag}:\n{news[1].strip()}\n')
 others = git('diff', '--name-only')
 if others: print(f'Not a part of it, as nobody committed them:\n{others}\n')
 
-if not is_try and subprocess.run(['ci/run.py', '--commit']).returncode: sys.exit('no version, as something is wrong')
+if run.is_done('HEAD'): print('ci/run.py was all right for these files already')
+elif not is_try and subprocess.run(['ci/run.py', '--commit']).returncode: sys.exit('no version, as something is wrong')
 change('Cargo.toml', r'^version = ".*"', f'version = "{version}"')
 change('Cargo.lock', r'(name = "terium"\nversion = )".*"', rf'\1"{version}"')
 change('CHANGELOG.md', r'^## Unreleased\n', f'## Unreleased\n\n## {version} - {datetime.date.today()}\n')

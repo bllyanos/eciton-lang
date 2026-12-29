@@ -26,6 +26,9 @@ const SCRIPT: &str = include_str!("script.js");
 /// The letters of headings, made of `font/serif.woff2`. It stands in the text, so all files of a site are texts.
 const FONT: &str = include_str!("font.css");
 
+/// Where the library is described, for pages that only have a part of it.
+const ELSEWHERE: &str = "https://terium.editiano.com/";
+
 /// The page in front of all others. It has the whole width, and `home.css` and `home.js` beside it.
 const FRONT: &str = "docs/home.md";
 
@@ -72,6 +75,7 @@ struct Site {
     menu: Vec<Section>,
     library: Vec<Ref<Module>>,
     own: HashMap<Str, String>, // the page of a file of the project
+    described: Vec<Ref<Module>>, // the modules with those pages
     problems: Vec<String>,
     links: Vec<(String, String, String)>, // where it stands, the page, and where it leads
     anchors: BTreeSet<String>,            // `page` and `page#part`
@@ -186,11 +190,32 @@ impl Site {
         let is_project = root.join("terium.toml").is_file();
         let home = if is_project { Home { root: root.clone(), name: name.clone() } } else { Home::default() };
         let mut site = Site {
-            name, root, home, pages: vec![], menu: vec![], library: library_modules(), own: HashMap::new(),
+            name, root, home, pages: vec![], menu: vec![], library: library_modules(), own: HashMap::new(), described: vec![],
             problems: vec![], links: vec![], anchors: BTreeSet::new(), index: vec![], listings: HashMap::new(), known: BTreeSet::new(), right: BTreeSet::new(),
         };
         site.written();
         if is_project { site.project() }
+        site.library_pages();
+        site.examples();
+        site
+    }
+
+    /// The pages of `docs/contents.md` that are made from a module, like `library/sqlite.md`.
+    fn asked_for(&self, part: &str) -> Vec<String> {
+        self.menu.iter().flat_map(|s| &s.pages).filter_map(|p| p.path.strip_prefix(part)).map(str::to_string).collect()
+    }
+
+    /// All of the library, or only the modules that the contents ask for.
+    fn library_pages(&mut self) {
+        let site = self;
+        let asked = site.asked_for("library/");
+        for name in &asked {
+            if !site.library.iter().any(|m| m.name == name) { site.problems.push(format!("docs/contents.md: there is no module `{name}` in the library")) }
+        }
+        if !asked.is_empty() {
+            for m in site.library.clone().into_iter().filter(|m| asked.iter().any(|a| a == m.name)) { site.library_page(m) }
+            return;
+        }
         let mut list = "# The library\n\nWhat comes with Tetramorium. A file imports the modules it uses, like `import io`.\n\nWhat is there in every file stands under [Without a module](builtins.md).\n".to_string();
         let mut all = vec![Entry::page("Overview", "library/index"), Entry::page("Without a module", "library/builtins")];
         for (group, names) in GROUPS {
@@ -201,16 +226,16 @@ impl Site {
                 list += &format!("| [`{0}`]({0}.md) | {1} |\n", m.name, library::first_sentence(&m.about()));
             }
         }
-        for m in &site.library.clone() {
-            let path = format!("library/{}", m.name);
-            site.source_page(*m, &path);
-            site.pages.push(Page { text: library::markdown(*m, m.name, &path), path, title: m.name.into(), file: None });
-        }
+        for m in site.library.clone() { site.library_page(m) }
         site.pages.push(Page { path: "library/index".into(), title: "The library".into(), text: list, file: None });
         site.pages.push(Page { path: "library/builtins".into(), title: "Without a module".into(), text: library::builtins(), file: None });
         site.menu.push(Section { title: "Library".into(), pages: all });
-        site.examples();
-        site
+    }
+
+    fn library_page(&mut self, m: Ref<Module>) {
+        let path = format!("library/{}", m.name);
+        self.source_page(m, &path);
+        self.pages.push(Page { text: library::markdown(m, m.name, &path), path, title: m.name.into(), file: None });
     }
 
     /// The pages in docs/, in the order of docs/contents.md, or else only the README.
@@ -249,6 +274,8 @@ impl Site {
                 format!("{chapter}.{part}.")
             } else { String::new() };
             self.menu.last_mut().unwrap().pages.push(Entry { title: title.into(), path: path.clone(), number });
+            // Those are made from the comments of a module.
+            if path.starts_with("library/") || path.starts_with("modules/") { continue }
             let file = format!("docs/{file}");
             match std::fs::read_to_string(self.root.join(&file)) {
                 Ok(text) => {
@@ -284,21 +311,35 @@ impl Site {
         out.join("\n")
     }
 
-    /// The modules of the project itself.
+    /// The modules of the project itself, and those of its packages that the contents ask for.
     fn project(&mut self) {
-        let look = check::look(&self.files_of(&self.root));
-        for p in &look.errors { self.problems.push(format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)) }
+        let asked = self.asked_for("modules/");
+        let is_named = |file: Str, name: &String| [format!("packages/{name}/{name}.terium"), format!("packages/{name}/src/{name}.terium")].iter().any(|f| f == file);
+        let mut own = vec![];
+        if self.root.join("src").is_dir() {
+            let look = check::look(&self.files_of(&self.root));
+            for p in &look.errors { self.problems.push(format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)) }
+            own.extend(look.modules.iter().filter(|m| m.file.starts_with("src/")).copied());
+        }
+        if !asked.is_empty() {
+            let look = Snippet::new(&asked.iter().map(|m| format!("import {m}\n")).collect::<String>()).look(&self.home).0;
+            own.extend(look.modules.iter().filter(|m| asked.iter().any(|a| is_named(m.file, a))).copied());
+        }
         let mut pages = vec![];
-        for m in look.modules.iter().filter(|m| m.file.starts_with("src/")) {
-            let inner = m.file.trim_start_matches("src/").trim_end_matches(".terium");
+        for m in own {
+            let inner = if m.file.starts_with("packages/") { m.name } else { m.file.trim_start_matches("src/").trim_end_matches(".terium") };
             let name = inner.replace('/', ".");
             let path = format!("modules/{inner}");
-            let text = library::markdown(*m, &name, &path);
+            let text = library::markdown(m, &name, &path);
             if !text.contains("\n## ") { continue }
-            pages.push(Entry::page(&name, &path));
-            self.source_page(*m, &path);
+            self.source_page(m, &path);
             self.own.insert(m.file, path.clone());
+            self.described.push(m);
+            if !asked.iter().any(|a| a == inner) { pages.push(Entry::page(&name, &path)) }
             self.pages.push(Page { path, title: name, text, file: None });
+        }
+        for name in asked {
+            if !self.pages.iter().any(|p| p.path == format!("modules/{name}")) { self.problems.push(format!("docs/contents.md: there is no module `{name}` in this project or its packages")) }
         }
         pages.sort_by(|a, b| a.title.cmp(&b.title));
         if !pages.is_empty() { self.menu.push(Section { title: "Modules".into(), pages }) }
@@ -366,7 +407,7 @@ impl Site {
             _ if is_upper(name) => "t",
             _ => "",
         };
-        let href = self.page_of(thing, used_in).map(|to| relative(page, &to));
+        let href = self.page_of(thing, used_in).map(|to| self.way(page, &to));
         Spot { place, length: name.chars().count(), class, href, title: thing.show() }
     }
 
@@ -406,7 +447,8 @@ impl Site {
     fn named(&self, page: &str, text: &str) -> Option<String> {
         let text = text.strip_suffix("()").unwrap_or(text);
         let is_name = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || c == '_');
-        let own = page.strip_prefix("library/").and_then(|n| self.library.iter().find(|m| m.name == n)).copied();
+        let own = page.strip_prefix("library/").and_then(|n| self.library.iter().find(|m| m.name == n))
+            .or_else(|| self.described.iter().find(|m| self.own.get(m.file).is_some_and(|p| p == page))).copied();
         let part = |m: Ref<Module>, name: &str| {
             let f = m.funcs.borrow().get(name).and_then(|all| all.iter().find(|f| f.is_pub)).map(|f| Thing::Func(*f));
             let t = || m.types.borrow().get(name).map(|t| Thing::Type(*t));
@@ -417,7 +459,7 @@ impl Site {
         };
         if let Some((module, name)) = text.split_once('.') {
             if (module, name) == ("time", "infinity") { return Some("library/time#infinity".into()) }
-            return part(*self.library.iter().find(|m| m.name == module)?, name).filter(|_| is_name(name));
+            return part(*self.library.iter().chain(&self.described).find(|m| m.name == module)?, name).filter(|_| is_name(name));
         }
         if !is_name(text) { return None }
         if let Some(to) = own.and_then(|m| part(m, text)) { return Some(to) }
@@ -426,11 +468,9 @@ impl Site {
             return self.page_of(&if *is_type { Thing::BuiltinType(name) } else { Thing::Builtin(name) }, self.library[0]);
         }
         if let Some(m) = self.library.iter().find(|m| m.name == text) { return Some(format!("library/{}", m.name)) }
+        if let Some(to) = self.described.iter().find(|m| m.name == text).and_then(|m| self.own.get(m.file)) { return Some(to.clone()) }
         if !is_upper(text) { return None }
-        self.library.iter().find_map(|m| part(*m, text)).or_else(|| {
-            // Types of the project itself stand on its pages.
-            self.pages.iter().find(|p| p.path.starts_with("modules/") && p.text.contains(&format!("{{#{text}}}"))).map(|p| format!("{}#{text}", p.path))
-        })
+        self.library.iter().chain(&self.described).find_map(|m| part(*m, text))
     }
 
     fn make(&mut self) -> BTreeMap<String, String> {
@@ -545,7 +585,7 @@ impl Site {
                     words.last_mut().unwrap().2 += &format!("{text} ");
                     match self.named(at, text).filter(|to| !in_link && !to.split_once('#').is_some_and(|(p, a)| p == at && parts.last().is_some_and(|l| l.1 == a))) {
                         Some(to) => {
-                            out.push(Event::Start(Tag::Link { link_type: LinkType::Inline, dest_url: relative(at, &to).into(), title: CowStr::from(""), id: CowStr::from("") }));
+                            out.push(Event::Start(Tag::Link { link_type: LinkType::Inline, dest_url: self.way(at, &to).into(), title: CowStr::from(""), id: CowStr::from("") }));
                             out.push(event.clone());
                             out.push(Event::End(TagEnd::Link));
                         }
@@ -597,15 +637,26 @@ impl Site {
             return to.into();
         };
         let target = format!("{target}{part}");
-        self.links.push((at.into(), page.path.clone(), target.clone()));
-        relative(&page.path, &target)
+        if !self.is_elsewhere(&target) { self.links.push((at.into(), page.path.clone(), target.clone())) }
+        self.way(&page.path, &target)
+    }
+
+    /// Whether it is a part of the library that has no page here.
+    fn is_elsewhere(&self, to: &str) -> bool {
+        let page = to.split('#').next().unwrap();
+        let asked = self.asked_for("library/");
+        page.strip_prefix("library/").is_some_and(|name| !asked.is_empty() && !asked.iter().any(|a| a == name) && (name == "index" || name == "builtins" || self.library.iter().any(|m| m.name == name)))
+    }
+
+    fn way(&self, from: &str, to: &str) -> String {
+        if self.is_elsewhere(to) { format!("{ELSEWHERE}{}", relative("", to)) } else { relative(from, to) }
     }
 
     fn signature(&self, page: &str, code: &str) -> String {
         let here = page.strip_prefix("library/").or(page.strip_prefix("modules/"));
         let spots: Vec<Spot> = pieces(keep(code.into())).into_iter().filter(|(_, text, kind)| *kind == Some(TokenKind::Type) && text.len() > 1).filter_map(|(place, text, _)| {
             let href = self.named(page, text).filter(|to| here.is_none() || !code.lines().next().unwrap().contains(&format!(" {text}")) || !to.starts_with(page))?;
-            Some(Spot { place, length: text.chars().count(), class: "t", href: Some(relative(page, &href)), title: String::new() })
+            Some(Spot { place, length: text.chars().count(), class: "t", href: Some(self.way(page, &href)), title: String::new() })
         }).collect();
         format!("<pre class=\"signature\"><code>{}</code></pre>\n", paint(code, &spots).join("\n"))
     }
@@ -624,7 +675,9 @@ impl Site {
             self.problems.push(format!("{}: {why}", place(at)));
         }
         let print = s.print(output);
-        if wrong.is_empty() && !self.known.contains(&print) && let Some(why) = s.compare(&home, output) {
+        // What stands in the library was run when Tetramorium was made, in the folder that it is about.
+        let is_tried = page.starts_with("library/") && !self.root.join("src/library").is_dir();
+        if wrong.is_empty() && !is_tried && !self.known.contains(&print) && let Some(why) = s.compare(&home, output) {
             self.problems.push(format!("{}: {why}", place(line)));
             bad.push(why);
         }

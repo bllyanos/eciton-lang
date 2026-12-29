@@ -8,3 +8,6 @@ terium docs . site/pages && terium run site
 ```
 
 It listens on port 8792, or on the one in `PORT`.
+
+The documentation of the ORM is in the folder `site/pages/orm`. It comes from
+[tetramorium-orm](https://github.com/bllyanos/tetramorium-orm): `manual/make.sh <this folder>/pages/orm` writes it there.

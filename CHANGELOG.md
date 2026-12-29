@@ -9,6 +9,11 @@ to do about it stands under **Changed**.
 
 - `curl -fsSL https://terium.editiano.com/install.sh | sh` installs the newest version on Linux with x86-64, and updates it.
 - Tetramorium has a logo, the head of an ant. It is on the pages of `terium docs`, and on `.terium` files in VS Code.
+- `terium docs` can describe packages: with `modules/pg.md` or `library/sqlite.md` in `docs/contents.md`, a site has the pages of a package, or only some modules of the library. The [documentation of the ORM](https://terium.editiano.com/orm/) is made that way.
+
+### Fixed
+
+- `terium docs` no longer runs the examples of the library for other projects. One of them always failed there.
 
 ## 0.6.0 - 2026-12-29
 

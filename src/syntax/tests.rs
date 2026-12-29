@@ -10,7 +10,7 @@ fn examples() -> Vec<(String, Str)> {
     for dir in dirs {
         for f in std::fs::read_dir(dir).unwrap() {
             let path = f.unwrap().path();
-            if path.extension().is_some_and(|e| e == "amt") { out.push((path.display().to_string(), keep(std::fs::read_to_string(&path).unwrap()))) }
+            if path.extension().is_some_and(|e| e == "terium") { out.push((path.display().to_string(), keep(std::fs::read_to_string(&path).unwrap()))) }
         }
     }
     assert!(out.len() > 8);
@@ -28,7 +28,7 @@ fn reads_the_examples() {
 fn explains_mistakes() {
     deep(|| {
         for (code, want) in [
-            ("let x = 1", "1:5: `let` is not a word in Amerta"),
+            ("let x = 1", "1:5: `let` is not a word in Tetramorium"),
             ("fn main() do\n  print(1", "expected `)`"),
             ("fn main() do\n  x = 1\n", "to close the block opened on line 1"),
             ("x = \"abc", "1:5: unterminated string"),
@@ -48,19 +48,19 @@ fn explains_mistakes() {
             ("x = html\"a#{}\"", "1:5: nothing to insert here"),
             ("fn f() do\n match x do\n  html\"a\" -> 1\n end\nend", "3:3: a page cannot be a pattern"),
             ("x = b\"\\xg0\"", "needs two digits"),
-            ("x = n => n", "1:5: functions without a name look like `n -> n * 2` in Amerta"),
+            ("x = n => n", "1:5: functions without a name look like `n -> n * 2` in Tetramorium"),
             ("x = @", "1:5: unexpected `@`"),
             // What people write who come from another language.
             ("x = fn(a) -> a end", "1:5: functions without a name look like"),
-            ("x = a ? 1 : 2", "Amerta has no `a ? b : c`"),
-            ("x = a ++ b", "Amerta has no `++`"),
+            ("x = a ? 1 : 2", "Tetramorium has no `a ? b : c`"),
+            ("x = a ++ b", "Tetramorium has no `++`"),
             ("x = a <> b", "`+` joins strings"),
-            ("x = a === b", "Amerta has no `===`"),
-            ("x = a ** b", "Amerta has no `**`"),
+            ("x = a === b", "Tetramorium has no `===`"),
+            ("x = a ** b", "Tetramorium has no `**`"),
             ("x = 1 << 2", "no signs for single bits"),
             ("x = f(1 & 2)", "no signs for single bits"),
             ("x = f(1 as Float)", "`math.to_float(n)`"),
-            ("x = :ok", "Amerta has no `:ok`"),
+            ("x = :ok", "Tetramorium has no `:ok`"),
             ("x = %{a: 1}", "without a `%`"),
             ("x = {1, 2}", "A tuple looks like `(1, 2)`"),
             ("x = .5", "write `0.5`"),
@@ -72,14 +72,14 @@ fn explains_mistakes() {
             ("x = a |> b -> b", "a function that has a name"),
             ("x = y = 1", "only one name can stand before a `=`"),
             ("// a", "comments begin with `#`"),
-            ("fn f() do\n x += 1\nend", "Amerta has no `+=`"),
-            ("fn f() do\n x++\nend", "Amerta has no `++`"),
+            ("fn f() do\n x += 1\nend", "Tetramorium has no `+=`"),
+            ("fn f() do\n x++\nend", "Tetramorium has no `++`"),
             ("fn f() do\n go g()\nend", "`spawn work()`"),
             ("fn f() do\n print \"a\"\nend", "called with parentheses, like `print(...)`"),
             ("fn f() do\n (a, b) = g()\nend", "without parentheses: `a, b = pair`"),
             ("fn f() do\n [a, b] = g()\nend", "`match` takes it apart"),
             ("fn f() do\n match a, b do\n  1, 2 -> 3\n end\nend", "`match (a, b) do`"),
-            ("fn f() { 1 }", "a block begins with `do` and ends with `end` in Amerta"),
+            ("fn f() { 1 }", "a block begins with `do` and ends with `end` in Tetramorium"),
             ("fn f() do\n if a then 1\nend", "a block begins with `do`"),
             ("fn f() do\n if a = 1 do 1 end\nend", "`==` compares two values"),
             ("fn f() do\n if a in b do 1 end\nend", "lists.contains"),
@@ -107,7 +107,7 @@ fn explains_mistakes() {
 fn an_error_points_at_its_place() {
     let code = "fn main() do\n\tprint(\"👋\", )\n  x = = 2\nend\n";
     let e = parse(code).err().unwrap();
-    assert_eq!(e.show("a.amt", code), "a.amt:3:7: unexpected `=`\n 3 |   x = = 2\n   |       ^");
+    assert_eq!(e.show("a.terium", code), "a.terium:3:7: unexpected `=`\n 3 |   x = = 2\n   |       ^");
 }
 
 fn deep(f: impl FnOnce() + Send + 'static) {
@@ -115,10 +115,10 @@ fn deep(f: impl FnOnce() + Send + 'static) {
 }
 
 /// The programs in oracle.json and their trees come from PL Studio, where the
-/// language was designed. AMERTA_ORACLE names another file of that kind.
+/// language was designed. TERIUM_ORACLE names another file of that kind.
 #[test]
 fn makes_the_same_trees_as_pl_studio() {
-    let file = std::env::var("AMERTA_ORACLE").unwrap_or("tests/oracle.json".into());
+    let file = std::env::var("TERIUM_ORACLE").unwrap_or("tests/oracle.json".into());
     let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
     let mut wrong = vec![];
     for c in &cases {

@@ -9,7 +9,7 @@ ways to defer a reply, which means to send it after the handler has ended, and t
 
 The first is to send somebody else to the cellar. That is `delegate`:
 
-```amerta reports.amt "A report that takes long"
+```terium reports.terium "A report that takes long"
 fn build_report(id: Int) String do
   time.sleep(20)
   "report #{id}"
@@ -43,7 +43,7 @@ A hotel has three rooms. Five guests come. The first three get a key, and the ot
 
 `from caller` binds the caller, who waits for the reply, to a variable of the type `Caller`. The actor puts it into its state, as one would write a name on a waiting list, and replies when it can, with `actors.reply`:
 
-```amerta hotel.amt "Guests who wait in the lobby"
+```terium hotel.terium "Guests who wait in the lobby"
 actor Hotel(rooms: List[Int]) do
   state free: List[Int] = rooms
   state waiting: List[Caller[Int]] = []

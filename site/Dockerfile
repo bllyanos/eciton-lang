@@ -1,9 +1,9 @@
 # From the root of the repository, with nothing in it that is not committed:
-#   git archive HEAD | docker build -f site/Dockerfile --build-arg AMERTA=amerta:0.5 -t amerta-site -
-ARG AMERTA=amerta:0.5
-FROM ${AMERTA} AS build
+#   git archive HEAD | docker build -f site/Dockerfile --build-arg TERIUM=terium:0.5 -t terium-site -
+ARG TERIUM=terium:0.5
+FROM ${TERIUM} AS build
 COPY . .
-RUN amerta docs . site/pages && amerta build site /server
+RUN terium docs . site/pages && terium build site /server
 
 FROM debian:trixie-slim
 COPY --from=build /server /usr/local/bin/server

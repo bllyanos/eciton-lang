@@ -1,0 +1,3 @@
+[package]
+name = "deploy"
+terium = "0.5"

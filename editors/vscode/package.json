@@ -1,22 +1,22 @@
 {
-  "name": "amerta",
-  "displayName": "amerta",
-  "description": "Mistakes, types, definitions and completion for the Amerta language",
+  "name": "terium",
+  "displayName": "Tetramorium",
+  "description": "Mistakes, types, definitions and completion for the Tetramorium language",
   "version": "0.0.1",
   "publisher": "bllyanos",
   "private": true,
-  "repository": "https://github.com/bllyanos/amerta-lang",
+  "repository": "https://github.com/bllyanos/tetramorium-lang",
   "engines": { "vscode": "^1.82.0" },
   "main": "extension.js",
-  "activationEvents": ["onLanguage:amerta"],
+  "activationEvents": ["onLanguage:terium"],
   "contributes": {
-    "languages": [{ "id": "amerta", "extensions": [".amt"], "configuration": "language.json" }],
-    "grammars": [{ "language": "amerta", "scopeName": "source.amerta", "path": "grammar.json" }],
-    "configurationDefaults": { "[amerta]": { "editor.formatOnSave": true } },
+    "languages": [{ "id": "terium", "extensions": [".terium"], "configuration": "language.json" }],
+    "grammars": [{ "language": "terium", "scopeName": "source.terium", "path": "grammar.json" }],
+    "configurationDefaults": { "[terium]": { "editor.formatOnSave": true } },
     "configuration": {
-      "title": "amerta",
+      "title": "Tetramorium",
       "properties": {
-        "amerta.path": { "type": "string", "default": "amerta", "description": "Where the Amerta program is", "scope": "machine" }
+        "terium.path": { "type": "string", "default": "terium", "description": "Where the Tetramorium program is", "scope": "machine" }
       }
     }
   },

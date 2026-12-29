@@ -1,0 +1,268 @@
+# Files and folders. `files.read` and `files.write` take a path and read or write a whole
+# file. To read or write step by step, open the file with `files.open`. An open file is an actor, so
+# several actors can share it, one message after the other, and it is closed when the actor that opened it ends:
+#
+# ```terium
+# log = files.open("app.log", Adding)?
+# call WriteLine("ready") on log?
+# ```
+#
+# `files.walk` and `files.glob` find files, and the module `paths` takes paths apart.
+
+import lists
+import paths
+import strings
+
+## Reads a whole file as a string. An `Err` says why it cannot be read.
+pub extern fn read(path: String) Result[String, String]
+
+## Reads a whole file as bytes, for binary files. An `Err` says why it cannot be read.
+pub extern fn read_bytes(path: String) Result[Bytes, String]
+
+## Reads the lines of a file, without their line breaks. An `Err` says why it cannot be read.
+pub extern fn lines(path: String) Result[List[String], String]
+
+## Writes `text` to a file, which is created or overwritten. An `Err` says why it
+## cannot be written.
+pub extern fn write(path: String, text: String) Result[Void, String]
+
+## Writes bytes to a file, which is created or overwritten.
+pub extern fn write_bytes(path: String, data: Bytes) Result[Void, String]
+
+## Appends `text` to a file, and creates the file if it does not exist.
+pub extern fn append(path: String, text: String) Result[Void, String]
+
+## Returns `true` if a file or folder exists at `path`.
+pub extern fn exists(path: String) Bool
+
+## Deletes a file or an empty folder.
+pub extern fn delete(path: String) Result[Void, String]
+
+## Deletes a file, or a folder with everything in it. Symbolic links in there are deleted, and what they lead to
+## stays. It is no error if nothing exists at `path`. After an `Err` a part may be gone.
+pub extern fn delete_all(path: String) Result[Void, String]
+
+## Returns the names of the entries of a folder, sorted.
+pub extern fn list(folder: String) Result[List[String], String]
+
+## Creates a folder and its parent folders. It is no error if it exists already.
+pub extern fn make_folder(path: String) Result[Void, String]
+
+## Copies a file with its permissions. An existing file at `to` is overwritten.
+pub extern fn copy(from: String, to: String) Result[Void, String]
+
+## Copies a file, or a folder with everything in it. Files that exist only in `to` stay there. Symbolic links are
+## copied as links. Sockets, pipes and devices are an `Err`.
+pub extern fn copy_all(from: String, to: String) Result[Void, String]
+
+## Renames or moves a file or folder, in one step. An existing file at `to` is replaced. Both have to be on the same
+## file system: otherwise use `copy_all` and `delete_all`.
+pub extern fn rename(from: String, to: String) Result[Void, String]
+
+## Writes `text` to a file in one step: another program, or this one after a power failure, finds either the old
+## contents or all of the new ones. It takes longer than `write`, as it waits until the disk has everything.
+pub extern fn write_atomic(path: String, text: String) Result[Void, String]
+
+## Writes bytes to a file in one step, like `write_atomic`.
+pub extern fn write_bytes_atomic(path: String, data: Bytes) Result[Void, String]
+
+## Creates an empty folder for temporary files and returns its path. Only this user can open it, and it is deleted
+## with everything in it when the actor that called this ends.
+##
+## ```terium
+## folder = files.temp_folder()?
+## files.write("#{folder}/notes.txt", "gone soon")?
+## ```
+pub extern fn temp_folder() Result[String, String]
+
+## Creates an empty temporary file and returns its path. Only this user can open it, and it is deleted
+## when the actor that called this ends.
+pub extern fn temp_file() Result[String, String]
+
+## What can be at a path. `Other` is a socket, a pipe or a device.
+pub type Kind =
+  | File
+  | Folder
+  | Link
+  | Other
+
+## The metadata of a file or folder. `size` is in bytes, `changed` the Unix timestamp in milliseconds of the last
+## change of its contents, and `mode` its permissions as in `chmod`, like `644`.
+pub struct Info do
+  path: String
+  kind: Kind
+  size: Int
+  changed: Int
+  mode: String
+end
+
+## Returns the metadata of a file or folder. Symbolic links are followed.
+##
+## ```terium
+## files.info("/")?.kind  # => Folder
+## ```
+pub extern fn info(path: String) Result[Info, String]
+
+## Returns the metadata of the link itself, if there is a symbolic link at `path`.
+pub extern fn link_info(path: String) Result[Info, String]
+
+## Returns the metadata of all entries of a folder, sorted by name. Symbolic links are not followed.
+pub extern fn entries(folder: String) Result[List[Info], String]
+
+## Returns everything in a folder, recursively and sorted, each folder before what is in it. Symbolic links
+## are not followed.
+##
+## ```terium
+## #| import maps
+## entries = files.walk("programs")?
+## sources = entries |> lists.filter(one -> paths.extension(one.path) == "terium")
+## #| _ = sources
+## ```
+pub fn walk(folder: String) Result[List[Info], String], do: walk(folder, _ -> true)
+
+## Returns everything in a folder like `walk`, but only enters the folders for which `enters` returns `true`:
+## `files.walk(".", folder -> paths.name(folder.path) != ".git")`. The others are in the result, without what is
+## in them.
+pub fn walk(folder: String, enters: fn(Info) Bool) Result[List[Info], String], do: walk_on(entries(folder)?, 0, enters, [])
+
+fn walk_on(all: List[Info], at: Int, enters: fn(Info) Bool, found: List[Info]) Result[List[Info], String] do
+  match lists.get(all, at) do
+    Some(one) when one.kind == Folder and enters(one) ->
+      walk_on(all, at + 1, enters, walk_on(entries(one.path)?, 0, enters, lists.append(found, one))?)
+    Some(one) -> walk_on(all, at + 1, enters, lists.append(found, one))
+    None -> Ok(found)
+  end
+end
+
+## Returns the paths of all files and folders that match a pattern as in `paths.matches`, sorted. Folders that
+## cannot be read are skipped. `**` does not follow symbolic links.
+##
+## ```terium
+## files.glob("docs/guide/w*.md")  # => ["docs/guide/web-apps.md", "docs/guide/web.md"]
+## ```
+pub fn glob(pattern: String) List[String] do
+  parts = paths.normalize(pattern) |> strings.split("/") |> lists.filter(part -> part != "")
+  search(if paths.is_absolute(pattern) do "/" else "" end, parts) |> lists.unique |> lists.sort
+end
+
+fn search(folder: String, parts: List[String]) List[String]
+fn search(_, []), do: []
+fn search(folder, ["**" | rest]) do
+  inner = entries_of(folder) |> lists.filter(one -> not strings.starts_with(paths.name(one.path), "."))
+  deeper = inner |> lists.filter(one -> one.kind == Folder) |> lists.flat_map(one -> search(one.path, ["**" | rest]))
+  here = if rest == [] do lists.map(inner, one -> one.path) else search(folder, rest) end
+  here + deeper
+end
+
+fn search(folder, [part | rest]) do
+  found = if has_pattern(part) do
+    entries_of(folder)
+      |> lists.map(one -> one.path)
+      |> lists.filter(path -> paths.matches_name(paths.name(path), part))
+  else
+    [paths.join(folder, strings.replace(part, "\\", ""))] |> lists.filter(exists)
+  end
+  if rest == [] do found else lists.flat_map(found, path -> search(path, rest)) end
+end
+
+fn has_pattern(part: String) Bool, do: lists.any(["*", "?", "[", "{"], sign -> strings.contains(part, sign))
+
+fn entries_of(folder: String) List[Info] do
+  match entries(if folder == "" do "." else folder end) do
+    Ok(all) when folder == "" -> lists.map(all, one -> one with (path: paths.normalize(one.path)))
+    Ok(all) -> all
+    Err(_) -> []
+  end
+end
+
+## Creates a symbolic link at `path` that leads to `target`. A relative target starts at the folder of the link, and
+## does not have to exist.
+pub extern fn link(path: String, target: String) Result[Void, String]
+
+## Returns where a symbolic link leads, as it is written in the link.
+pub extern fn link_target(path: String) Result[String, String]
+
+## Returns the absolute path without any symbolic links and `..`. Everything in it has to exist. So
+## `paths.is_inside(files.resolve(path)?, files.resolve(folder)?)` is `true` only if the file really is in the
+## folder.
+pub extern fn resolve(path: String) Result[String, String]
+
+## Sets the permissions of a file or folder, as in `chmod`: `files.set_mode("deploy.sh", "755")`.
+pub extern fn set_mode(path: String, mode: String) Result[Void, String]
+
+## The mode in which a file is opened.
+pub type Access =
+  ## Read only, from the start. The file has to exist.
+  | Reading
+  ## Truncates the file: it starts empty.
+  | Writing
+  ## Keeps the contents and appends: writes go to the end, wherever it reads.
+  | Adding
+  ## Keeps the contents, and reads and writes at one position.
+  | Changing
+
+# Private to this module, so every OpenFile has a file.
+struct Handle do
+  number: Int
+end
+
+extern fn attach(path: String, access: Int) Result[Int, String]
+extern fn own(file: Int)
+extern fn opener() Address
+extern fn next_line(file: Int) Result[Option[String], String]
+extern fn next_bytes(file: Int, most: Int) Result[Option[Bytes], String]
+extern fn put(file: Int, data: Bytes) Result[Void, String]
+extern fn put_line(file: Int, line: String) Result[Void, String]
+extern fn move(file: Int, position: Int) Result[Void, String]
+extern fn size(file: Int) Result[Int, String]
+
+## An open file. It processes one message after the other, so lines of several actors never interleave. It ends,
+## and closes the file, along with the actor that started it.
+pub actor OpenFile(handle: Handle, owner: Address) do
+  state file: Int = begin(handle.number, owner)
+
+  ## Reads the next line, without its line break. Returns `None` at the end of the file.
+  on ReadLine() Result[Option[String], String], do: next_line(file)
+
+  ## Reads the next bytes, at most as many as given. Returns `None` at the end of the file.
+  on Read(most: Int) Result[Option[Bytes], String], do: next_bytes(file, most)
+
+  ## Writes bytes. When the reply comes, the operating system has them.
+  on Write(data: Bytes) Result[Void, String], do: put(file, data)
+
+  ## Writes a string and a line break.
+  on WriteLine(line: String) Result[Void, String], do: put_line(file, line)
+
+  ## Moves to another position, in bytes from the start.
+  on Seek(position: Int) Result[Void, String], do: move(file, position)
+
+  ## Returns the size of the file in bytes.
+  on Size() Result[Int, String], do: size(file)
+
+  ## Closes the file, after all messages that were sent before.
+  on Close() do
+    stop
+  end
+
+  on Down(_, _) do
+    stop
+  end
+end
+
+## Opens a file as an actor. An `Err` says why it cannot be opened.
+pub fn open(path: String, access: Access) Result[Address[OpenFile], String] do
+  number = attach(path, code(access))?
+  Ok(spawn OpenFile(Handle(number:), opener()))
+end
+
+fn code(access: Access) Int
+fn code(Reading), do: 0
+fn code(Writing), do: 1
+fn code(Adding), do: 2
+fn code(Changing), do: 3
+
+fn begin(number: Int, owner: Address) Int do
+  own(number)
+  monitor owner
+  number
+end

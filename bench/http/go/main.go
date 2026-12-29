@@ -1,5 +1,5 @@
-// The same server as ../server.amt, to compare the two, and with WEBSOCKETS=usual or WEBSOCKETS=small as
-// ../../websocket/server.amt.
+// The same server as ../server.terium, to compare the two, and with WEBSOCKETS=usual or WEBSOCKETS=small as
+// ../../websocket/server.terium.
 package main
 
 import (

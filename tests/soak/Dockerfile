@@ -1,8 +1,8 @@
-# One file in a small image, as every program in Amerta can run.
-ARG AMERTA=0.5
-FROM amerta:${AMERTA} AS build
+# One file in a small image, as every program in Tetramorium can run.
+ARG TERIUM=0.5
+FROM terium:${TERIUM} AS build
 COPY . .
-RUN amerta build . /soak
+RUN terium build . /soak
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*

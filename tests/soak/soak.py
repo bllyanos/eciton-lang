@@ -11,7 +11,7 @@
                                24 hours of steady work, then 24 with faults, then notes/report.txt.
                                It goes on where it was if the computer starts again
 
-Everything that this makes is called amerta-soak-..., and it touches nothing else. No port is open,
+Everything that this makes is called terium-soak-..., and it touches nothing else. No port is open,
 the network leads nowhere, and the disk that gets full is one of 64 MB in memory. Notes go to the
 folder `notes` beside this file.
 """
@@ -19,10 +19,10 @@ import contextlib, datetime, io, json, os, re, statistics, subprocess, sys, thre
 
 HOME = os.path.dirname(os.path.abspath(__file__))
 NOTES = os.path.join(HOME, 'notes')
-IMAGE = os.environ.get('SOAK_IMAGE', 'amerta-soak:latest')
+IMAGE = os.environ.get('SOAK_IMAGE', 'terium-soak:latest')
 CUSTOMERS = os.environ.get('CUSTOMERS', '100')
 PLACE = os.environ.get('CPUSET')  # the cores that all of it may use
-A = 'amerta-soak-'
+A = 'terium-soak-'
 NET, DB, BANK, WHO, DATA, HOLD = A + 'net', A + 'db', A + 'bank', A + 'customers', A + 'data', A + 'holder'
 RUNNER = A + 'runner'
 OURS = [RUNNER, WHO, BANK, HOLD, DB]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""How many WebSockets the server of Amerta holds at once, or Bandit, which is Elixir. Needs `amerta`,
+"""How many WebSockets the server of Tetramorium holds at once, or Bandit, which is Elixir. Needs `terium`,
 systemd, and `mix` for Elixir.
 
     bench/websocket/run.py                    one core and 1 GB for the server, until it can hold no more
@@ -16,7 +16,7 @@ import argparse, csv, datetime, glob, os, signal, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 a = argparse.ArgumentParser()
-a.add_argument('--server', choices=['amerta', 'plug', 'plug-small'], default='amerta', help='`plug-small` has processes that give back memory after 0.5 s of silence, and not after 15 s')
+a.add_argument('--server', choices=['terium', 'plug', 'plug-small'], default='terium', help='`plug-small` has processes that give back memory after 0.5 s of silence, and not after 15 s')
 a.add_argument('--most', type=int, default=1_000_000)
 a.add_argument('--step', type=int, default=10_000)
 a.add_argument('--memory', default='1G', help='for the server')
@@ -42,11 +42,11 @@ def elixir(silence):
             '-eval', '{ok, _} = application:ensure_all_started(plug_server)']
 
 
-AMERTA = ['amerta', 'run', '--threads=1']
+TERIUM = ['terium', 'run', '--threads=1']
 
 
 def limited(name, memory, cpu, *command):
-    unit = f'amerta-bench-{name}-{os.getpid()}'
+    unit = f'terium-bench-{name}-{os.getpid()}'
     p = subprocess.Popen(['systemd-run', '--user', '--scope', '-q', f'--unit={unit}', '-p', f'MemoryMax={memory}', '-p', 'MemorySwapMax=0', '-p', 'CPUQuota=100%',
                           'taskset', '-c', cpu, *command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for _ in range(100):
@@ -66,7 +66,7 @@ def cpu(group):
     return int(open(f'{group}/cpu.stat').readline().split()[1]) / 1e6
 
 
-server, at = limited('server', a.memory, a.server_cpu, *(elixir(500 if a.server == 'plug-small' else 15_000) if a.server != 'amerta' else [*AMERTA, f'{here}/server.amt']))
+server, at = limited('server', a.memory, a.server_cpu, *(elixir(500 if a.server == 'plug-small' else 15_000) if a.server != 'terium' else [*TERIUM, f'{here}/server.terium']))
 time.sleep(3)
 empty = memory(at)
 
@@ -83,7 +83,7 @@ def save(name, rows):
 
 
 if a.latency:
-    client, there = limited('client', a.client_memory, a.client_cpu, *AMERTA, f'{here}/latency.amt', *a.latency.split(','))
+    client, there = limited('client', a.client_memory, a.client_cpu, *TERIUM, f'{here}/latency.terium', *a.latency.split(','))
     rows = []
     print('connections  senders   sent   back  p50 ms  p90 ms  p99 ms  slowest  server CPU %  client CPU %  server MB')
     try:
@@ -108,7 +108,7 @@ if a.latency:
     save('latency.csv', rows)
     sys.exit()
 
-client, there = limited('client', a.client_memory, a.client_cpu, *AMERTA, f'{here}/client.amt', str(a.most), str(a.step))
+client, there = limited('client', a.client_memory, a.client_cpu, *TERIUM, f'{here}/client.terium', str(a.most), str(a.step))
 rows, used = [], cpu(at)
 print(f'empty: {empty[0]:.0f} MB, {empty[1]:.0f} MB of it the program')
 print('connections  server MB  program MB  KB each  client MB  new per s  all echoed in ms  server CPU s')

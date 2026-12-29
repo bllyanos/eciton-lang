@@ -22,11 +22,11 @@ clamp Err("a task crashed: math.clamp needs a range, and 3 is more than 2")
 shift Err("a task crashed: bits cannot be shifted by -1: use the other direction")
 to_base Err("a task crashed: a base goes from 2 to 36, and not to 1")
 --- errors
-[a task crashed: 9223372036854775808 does not fit in an Int, which has 64 bits. Stopped] numbers.amt:28
-[a task crashed: a negative power of an integer is no integer: use a Float or a Decimal. Stopped] numbers.amt:29
-[a task crashed: this power has more than 10000 digits. Stopped] numbers.amt:30
-[a task crashed: 256 does not fit in a U8, which goes from 0 to 255. Stopped] numbers.amt:31
-[a task crashed: a number can be rounded to 0 up to 1000 decimals, and not to 9000000. Stopped] numbers.amt:32
-[a task crashed: math.clamp needs a range, and 3 is more than 2. Stopped] numbers.amt:33
-[a task crashed: bits cannot be shifted by -1: use the other direction. Stopped] numbers.amt:34
-[a task crashed: a base goes from 2 to 36, and not to 1. Stopped] numbers.amt:35
+[a task crashed: 9223372036854775808 does not fit in an Int, which has 64 bits. Stopped] numbers.terium:28
+[a task crashed: a negative power of an integer is no integer: use a Float or a Decimal. Stopped] numbers.terium:29
+[a task crashed: this power has more than 10000 digits. Stopped] numbers.terium:30
+[a task crashed: 256 does not fit in a U8, which goes from 0 to 255. Stopped] numbers.terium:31
+[a task crashed: a number can be rounded to 0 up to 1000 decimals, and not to 9000000. Stopped] numbers.terium:32
+[a task crashed: math.clamp needs a range, and 3 is more than 2. Stopped] numbers.terium:33
+[a task crashed: bits cannot be shifted by -1: use the other direction. Stopped] numbers.terium:34
+[a task crashed: a base goes from 2 to 36, and not to 1. Stopped] numbers.terium:35

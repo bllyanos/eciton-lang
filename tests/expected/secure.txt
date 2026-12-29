@@ -17,7 +17,7 @@ cannot use the certificate in tests/tls/server.key: there is none. It begins wit
 cannot use the key in tests/tls/server.pem: there is none, or it has a password
 true
 --- errors
-[HttpRequest crashed: asked to. Stopped] secure.amt:54
+[HttpRequest crashed: asked to. Stopped] secure.terium:54
 [HttpsServer crashed: cannot use the certificate in tests/tls/nowhere.pem: no such file or directory. Stopped]
 [HttpsServer crashed: cannot use the key in tests/tls/nowhere.key: no such file or directory. Stopped]
 [HttpsServer crashed: cannot use the key in tests/tls/next.key: it belongs to another certificate than the one in tests/tls/server.pem. Stopped]

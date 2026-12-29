@@ -10,7 +10,7 @@ b 2 [(1, "x"), (1, "x")]
 4 9
 still here 2
 --- errors
-[Reports.Broken crashed: no paper. Stopped] delegate.amt:18
-[Reports.Broken crashed: no paper. Stopped] delegate.amt:18
+[Reports.Broken crashed: no paper. Stopped] delegate.terium:18
+[Reports.Broken crashed: no paper. Stopped] delegate.terium:18
 main crashed: Reports.Broken crashed while answering: no paper
-  at delegate.amt:81
+  at delegate.terium:81

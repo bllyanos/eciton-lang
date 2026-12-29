@@ -7,7 +7,7 @@ use std::fmt::Write;
 
 /// The heading of something, with the same anchor everywhere.
 fn entry(out: &mut String, name: &str, anchor: &str, source: &str, code: &str, about: &str) {
-    write!(out, "\n### {name} {{#{anchor}}}\n{source}\n```amerta signature\n{code}\n```\n\n{about}\n").unwrap();
+    write!(out, "\n### {name} {{#{anchor}}}\n{source}\n```terium signature\n{code}\n```\n\n{about}\n").unwrap();
 }
 
 /// A declaration as it stands in the file, up to its end.
@@ -98,7 +98,7 @@ pub fn markdown(m: Ref<Module>, name: &str, path: &str) -> String {
         messages.sort_by_key(|h| h.func.loc);
         for h in messages {
             // One line each: the reply and what it carries say most of it.
-            write!(text, "\n```amerta signature\n{}\n```\n\n{}\n", Thing::Handler(h).show(), about(Thing::Handler(h))).unwrap();
+            write!(text, "\n```terium signature\n{}\n```\n\n{}\n", Thing::Handler(h).show(), about(Thing::Handler(h))).unwrap();
         }
         made.push((a.loc, text));
     }

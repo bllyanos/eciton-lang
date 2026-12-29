@@ -82,7 +82,7 @@ impl Parser {
         } else {
             return Ok(None);
         }
-        if !self.eat("->") { return self.fail_at(t, "functions without a name look like `n -> n * 2` in Amerta") }
+        if !self.eat("->") { return self.fail_at(t, "functions without a name look like `n -> n * 2` in Tetramorium") }
         // `(a, (b, c)) -> ...` takes two values, and begins with `b, c = second`.
         let mut first = vec![];
         let params = params.into_iter().enumerate().map(|(i, part)| take_apart(part, keep(format!("({i})")), &mut first)).collect::<Res<_>>()?;
@@ -104,8 +104,8 @@ impl Parser {
         while self.at_one(signs) {
             let t = self.next();
             let op = match t.value {
-                "??" => return self.fail_at(t, "Amerta has no `??`: write `unwrap_or(value, other)`"),
-                "..<" => return self.fail_at(t, "ranges in Amerta look like `1..3`"),
+                "??" => return self.fail_at(t, "Tetramorium has no `??`: write `unwrap_or(value, other)`"),
+                "..<" => return self.fail_at(t, "ranges in Tetramorium look like `1..3`"),
                 "or" => "||",
                 "and" => "&&",
                 op => op,
@@ -138,7 +138,7 @@ impl Parser {
                 let under = if p.eat("under") { Some(p.unary()?) } else { None };
                 return Ok(node(t.loc, Kind::Spawn { value, address, under, unless_taken }));
             }
-            if p.at("&") { return p.fail("Amerta has no `&`: values never change, so they are simply passed on") }
+            if p.at("&") { return p.fail("Tetramorium has no `&`: values never change, so they are simply passed on") }
             let n = p.primary()?;
             p.postfix(n, &mut None)
         })
@@ -274,7 +274,7 @@ impl Parser {
         self.list(")", "to close the arguments", |p| {
             let t = p.tok();
             if p.at("..") {
-                return p.fail_at(p.prev().unwrap(), "`..` does not copy fields in Amerta: write `value with (field: ...)`");
+                return p.fail_at(p.prev().unwrap(), "`..` does not copy fields in Tetramorium: write `value with (field: ...)`");
             }
             let name = (t.is_name() && p.peek(1).is(":")).then_some(t.value);
             if name.is_some() { p.skip(2) }
@@ -330,7 +330,7 @@ impl Parser {
             (_, "[") => {
                 self.next();
                 let (items, rest) = self.items(Self::expression)?;
-                if self.at(":") && items.len() == 1 && rest.is_none() { return self.fail("maps in Amerta look like `{\"tea\": 3}`") }
+                if self.at(":") && items.len() == 1 && rest.is_none() { return self.fail("maps in Tetramorium look like `{\"tea\": 3}`") }
                 if self.at_word("for") { return self.fail("a list is made from another by a function: `lists.map(1..3, n -> n * 2)`") }
                 self.expect("]", "to close the list")?;
                 made(Kind::List(items, rest))

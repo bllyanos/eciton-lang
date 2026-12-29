@@ -1,4 +1,4 @@
-# The same server as ../server.amt, to compare the two, and with WEBSOCKETS=15000 as ../../websocket/server.amt.
+# The same server as ../server.terium, to compare the two, and with WEBSOCKETS=15000 as ../../websocket/server.terium.
 defmodule PlugServer do
   use Application
 

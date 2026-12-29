@@ -2,13 +2,13 @@
 
 Every program has a bug that nobody has found yet. You can try to catch it everywhere, in advance, without knowing what it is. Or you can see to it that it does little harm when it comes.
 
-Amerta is made for the second way, which is called *fault tolerance*. In this chapter, things break. You will see what a crash affects, how a *supervisor* restarts an actor, and how one actor *monitors* another.
+Tetramorium is made for the second way, which is called *fault tolerance*. In this chapter, things break. You will see what a crash affects, how a *supervisor* restarts an actor, and how one actor *monitors* another.
 
 ## Crash isolation
 
 Here is the till of a shop. It does not like negative amounts, and crashes:
 
-```amerta till.amt "A till that crashes"
+```terium till.terium "A till that crashes"
 actor Till do
   state sum: Int = 0
 
@@ -32,8 +32,8 @@ end
 ```
 
 ```sh
-$ amerta run till.amt
-[Till crashed: negative amount. Stopped] till.amt:9
+$ terium run till.terium
+[Till crashed: negative amount. Stopped] till.terium:9
 main goes on
 ```
 
@@ -46,7 +46,7 @@ So a crash is small. But a shop without a till is still a problem. We need someb
 
 A supervisor is an actor with one job: it starts other actors, its *children*, and restarts them when they crash.
 
-```amerta shop.amt "Somebody who puts up a new till"
+```terium shop.terium "Somebody who puts up a new till"
 registry tills: Till
 
 #| actor Till do
@@ -119,7 +119,7 @@ A crash propagates up only as far as it has to. Mostly, it stops one level above
 
 Not every actor that depends on another is its supervisor. A chat room wants to know when a guest leaves, whether they said goodbye or fell off the network. With `monitor`, it is notified when the other actor ends:
 
-```amerta guests.amt "A room that knows who has left"
+```terium guests.terium "A room that knows who has left"
 actor Guest do
   on Hello String, do: "hello"
   on Leave do
@@ -177,4 +177,4 @@ So a handler says what should happen. What you expect to fail is a [`Result`](er
 - `restart one`, `all` or `rest` is the restart strategy. `limit` says when to give up.
 - `monitor` notifies you when an actor ends. `link` ends you with it.
 
-You have the two large ideas of Amerta now. The next chapter has [three smaller tools](tasks.md) that go with them.
+You have the two large ideas of Tetramorium now. The next chapter has [three smaller tools](tasks.md) that go with them.

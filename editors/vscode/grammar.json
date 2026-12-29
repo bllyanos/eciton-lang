@@ -1,26 +1,26 @@
 {
-  "scopeName": "source.amerta",
+  "scopeName": "source.terium",
   "patterns": [{ "include": "#all" }],
   "repository": {
     "all": {
       "patterns": [
-        { "name": "comment.line.number-sign.amerta", "match": "#.*$" },
-        { "name": "string.quoted.double.amerta", "begin": "\\bb\"", "end": "\"", "patterns": [{ "match": "\\\\." }] },
-        { "name": "string.quoted.triple.html.amerta", "begin": "\\b(html)(\"\"\")", "end": "\"\"\"", "beginCaptures": { "1": { "name": "storage.type.string.amerta" } }, "patterns": [{ "include": "#page" }] },
-        { "name": "string.quoted.double.html.amerta", "begin": "\\b(html)(\")", "end": "\"", "beginCaptures": { "1": { "name": "storage.type.string.amerta" } }, "patterns": [{ "include": "#page" }] },
-        { "name": "string.quoted.triple.amerta", "begin": "\\br\"\"\"", "end": "\"\"\"" },
-        { "name": "string.quoted.double.amerta", "begin": "\\br\"", "end": "\"" },
-        { "name": "string.quoted.triple.amerta", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
-        { "name": "string.quoted.double.amerta", "begin": "\"", "end": "\"", "patterns": [{ "include": "#inside" }] },
-        { "name": "constant.language.amerta", "match": "\\b(None|true|false|infinity)\\b" },
-        { "name": "keyword.control.amerta", "match": "\\b(across(?=\\s+nodes\\b)|unless(?=\\s+taken\\b))" },
-        { "name": "keyword.control.amerta", "match": "\\bfrom(?=\\s+\\p{Ll}\\w*(\\s+(do|when)\\b|,|\\s*$))" },
-        { "name": "keyword.control.amerta", "match": "\\b(actor|alias|and|annotation|as|break|call|cast|child|continue|defer|delegate|do|else|elsif|end|extern|fn|for|if|impl|import|in|limit|link|loop|match|monitor|newtype|next|not|on|or|protocol|pub|receive|registry|reply|return|self|spawn|state|stop|struct|supervisor|test|trait|type|under|when|while|with|within)\\b(?!\\s*[:=](?!=))" },
-        { "name": "entity.name.type.amerta", "match": "\\b\\p{Lu}\\w*" },
-        { "name": "constant.numeric.amerta", "match": "\\b\\d[\\d_]*(\\.\\d+)?" },
-        { "name": "entity.name.function.amerta", "match": "\\b[\\p{Ll}_]\\w*(?=[(\\[])" },
-        { "name": "storage.type.annotation.amerta", "match": "@(\\p{Ll}\\w*\\.)?\\p{Lu}\\w*" },
-        { "name": "keyword.operator.amerta", "match": "\\|>|->|=>|!\\?|[-+*/%=<>!?&|]+" }
+        { "name": "comment.line.number-sign.terium", "match": "#.*$" },
+        { "name": "string.quoted.double.terium", "begin": "\\bb\"", "end": "\"", "patterns": [{ "match": "\\\\." }] },
+        { "name": "string.quoted.triple.html.terium", "begin": "\\b(html)(\"\"\")", "end": "\"\"\"", "beginCaptures": { "1": { "name": "storage.type.string.terium" } }, "patterns": [{ "include": "#page" }] },
+        { "name": "string.quoted.double.html.terium", "begin": "\\b(html)(\")", "end": "\"", "beginCaptures": { "1": { "name": "storage.type.string.terium" } }, "patterns": [{ "include": "#page" }] },
+        { "name": "string.quoted.triple.terium", "begin": "\\br\"\"\"", "end": "\"\"\"" },
+        { "name": "string.quoted.double.terium", "begin": "\\br\"", "end": "\"" },
+        { "name": "string.quoted.triple.terium", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
+        { "name": "string.quoted.double.terium", "begin": "\"", "end": "\"", "patterns": [{ "include": "#inside" }] },
+        { "name": "constant.language.terium", "match": "\\b(None|true|false|infinity)\\b" },
+        { "name": "keyword.control.terium", "match": "\\b(across(?=\\s+nodes\\b)|unless(?=\\s+taken\\b))" },
+        { "name": "keyword.control.terium", "match": "\\bfrom(?=\\s+\\p{Ll}\\w*(\\s+(do|when)\\b|,|\\s*$))" },
+        { "name": "keyword.control.terium", "match": "\\b(actor|alias|and|annotation|as|break|call|cast|child|continue|defer|delegate|do|else|elsif|end|extern|fn|for|if|impl|import|in|limit|link|loop|match|monitor|newtype|next|not|on|or|protocol|pub|receive|registry|reply|return|self|spawn|state|stop|struct|supervisor|test|trait|type|under|when|while|with|within)\\b(?!\\s*[:=](?!=))" },
+        { "name": "entity.name.type.terium", "match": "\\b\\p{Lu}\\w*" },
+        { "name": "constant.numeric.terium", "match": "\\b\\d[\\d_]*(\\.\\d+)?" },
+        { "name": "entity.name.function.terium", "match": "\\b[\\p{Ll}_]\\w*(?=[(\\[])" },
+        { "name": "storage.type.annotation.terium", "match": "@(\\p{Ll}\\w*\\.)?\\p{Lu}\\w*" },
+        { "name": "keyword.operator.terium", "match": "\\|>|->|=>|!\\?|[-+*/%=<>!?&|]+" }
       ]
     },
     "page": {
@@ -33,8 +33,8 @@
     },
     "inside": {
       "patterns": [
-        { "name": "constant.character.escape.amerta", "match": "\\\\." },
-        { "name": "meta.interpolation.amerta", "begin": "#\\{", "end": "\\}", "patterns": [{ "include": "#all" }] }
+        { "name": "constant.character.escape.terium", "match": "\\\\." },
+        { "name": "meta.interpolation.terium", "begin": "#\\{", "end": "\\}", "patterns": [{ "include": "#all" }] }
       ]
     }
   }

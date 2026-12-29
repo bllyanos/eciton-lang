@@ -12,7 +12,7 @@ Your program has to ask three other servers for a price, and each takes a second
 
 A task runs a function in an actor of its own, and returns its result:
 
-```amerta
+```terium
 fn count_words(text: String) Int, do: text |> strings.split(" ") |> lists.length
 
 fn main() do
@@ -34,7 +34,7 @@ end
 
 The three prices are a list, and for lists there is a shorter way. `tasks.map` is like `lists.map`, only that it runs all calls concurrently. The results still come in the order of the list:
 
-```amerta
+```terium
 fn slow_double(n: Int) Int do
   time.sleep(20)
   n * 2
@@ -52,7 +52,7 @@ the wrong place to wait.
 
 A table is a key-value table in memory. All actors can read it concurrently, and still only one writes to it:
 
-```amerta
+```terium
 actor Rates(table: Table[String, Float]) do
   on Save(code: String, rate: Float), do: tables.put(table, code, rate)
 end
@@ -93,7 +93,7 @@ somebody new is interested.
 
 A topic is for *publish/subscribe*: the order publishes the event to the topic, and that is all it knows. Everybody who is interested subscribes to the topic:
 
-```amerta
+```terium
 struct Order do
   id: Int
   is_paid: Bool = false

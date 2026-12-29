@@ -2,13 +2,13 @@
 """Lets actors end in the middle of everything, and looks whether memory stays behind. Whoever ends does so where
 it stands, and nobody clears its stack, so what only stood there is lost (see `hold` in `src/rt/actors.rs`).
 
-    tests/leaks/run.py target/release/amerta [names,... or 1/4]      what grows with every round, and where that was made
+    tests/leaks/run.py target/release/terium [names,... or 1/4]      what grows with every round, and where that was made
 
 Needs a C compiler and addr2line. Timers that wait for 30 seconds are left out; REST=31 waits for them instead.
 """
 import subprocess,socket,ssl,sys,os,time,signal,collections,threading,re,tempfile,shutil
-amerta=sys.argv[1]; want=sys.argv[2] if len(sys.argv)>2 else ''; TLS=os.environ.get('TLS')
-here=os.path.dirname(os.path.abspath(__file__)); amerta=os.path.abspath(amerta); d=tempfile.mkdtemp(prefix='leak-'); 
+terium=sys.argv[1]; want=sys.argv[2] if len(sys.argv)>2 else ''; TLS=os.environ.get('TLS')
+here=os.path.dirname(os.path.abspath(__file__)); terium=os.path.abspath(terium); d=tempfile.mkdtemp(prefix='leak-'); 
 shim=os.path.join(d,'count.so')
 def free_port():
     # Others have those below and above, see `free_port` in tests/cluster.rs. Parts that run side by side are far apart.
@@ -20,9 +20,9 @@ def free_port():
             except OSError: pass
     sys.exit('no port is free')
 port=free_port()
-subprocess.run(['cc','-O2','-shared','-fPIC','-o',shim,here+'/count.c','-lpthread'],check=True); code=os.path.join(d,'many.amt'); open(code,'w').write(open(here+'/many.amt').read().replace('18741',str(port)))
+subprocess.run(['cc','-O2','-shared','-fPIC','-o',shim,here+'/count.c','-lpthread'],check=True); code=os.path.join(d,'many.terium'); open(code,'w').write(open(here+'/many.terium').read().replace('18741',str(port)))
 env={**os.environ,'LD_PRELOAD':shim,'LEAKS':d+'/dump','LOG_LEVEL':'error'}
-p=subprocess.Popen([amerta,'run','--threads=2',code],env=env,cwd=os.path.join(here,'../..'),stdout=subprocess.DEVNULL,stderr=open(d+'/said','w'))
+p=subprocess.Popen([terium,'run','--threads=2',code],env=env,cwd=os.path.join(here,'../..'),stdout=subprocess.DEVNULL,stderr=open(d+'/said','w'))
 def conn():
     s=socket.create_connection(('127.0.0.1',port),timeout=60)
     if TLS: c=ssl._create_unverified_context(); s=c.wrap_socket(s)
@@ -86,7 +86,7 @@ def chosen():
     if m:=re.fullmatch(r'(\d)/(\d)',want): return (list(R)+I)[int(m[1])-1::int(m[2])]
     return [x for x in list(R)+I if not want or x in want.split(',')]
 maps=open(f'/proc/{p.pid}/maps').read().splitlines()
-exe=os.path.realpath(amerta); base=int([l for l in maps if l.endswith(exe)][0].split('-')[0],16)
+exe=os.path.realpath(terium); base=int([l for l in maps if l.endswith(exe)][0].split('-')[0],16)
 cache={}
 def names(at):
     a=[int(x,16)-base for x in at.split()]; a=[x for x in a if 0<x<1<<28]

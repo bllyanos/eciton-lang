@@ -1,6 +1,6 @@
 # The type system
 
-The word *type* has come up on every page so far. It is worth stopping for a moment to say what one is, because the type system of Amerta has a
+The word *type* has come up on every page so far. It is worth stopping for a moment to say what one is, because the type system of Tetramorium has a
 character of its own, and most compiler errors are about types.
 
 ## What a type is
@@ -18,7 +18,7 @@ The best types say as much as possible. Think of the state of a traffic light. A
 
 ## Static typing
 
-Amerta is **statically** typed: every type is known and checked at compile time. A type error is a message on your screen, and not a crash next week. Python,
+Tetramorium is **statically** typed: every type is known and checked at compile time. A type error is a message on your screen, and not a crash next week. Python,
 JavaScript and Elixir are dynamically typed: they mostly find out at runtime.
 
 That includes code that your tests never reach, and [the messages between actors](actors.md#typed-messages).
@@ -28,7 +28,7 @@ That includes code that your tests never reach, and [the messages between actors
 It is also **strongly** typed: a value of one type is never silently treated as another. A string does not become a number, a number is not *truthy*, and there is no
 `null` that belongs to every type:
 
-```amerta
+```terium
 count = 3
 if count do      # error: a condition must be Bool, got Int
   io.print("some")
@@ -44,7 +44,7 @@ You have to write `count > 0`. There is no dynamic type either, one that turns t
 If everything has a type, why do we write so few? Because the compiler *infers* them. `price = 4` can only be an `Int`, and `lists.map(prices, p -> p * 2)` returns a list
 of the return type of the function. There is no guessing in it. If a type is ambiguous, or does not match, you get an error:
 
-```amerta
+```terium
 fn pick(is_new: Bool) Int do
   price = if is_new do 4 else "free" end      # error: this value is Int or String
   price
@@ -57,7 +57,7 @@ You do annotate types in signatures and definitions: for parameters, return type
 
 Here are two structs with the same fields:
 
-```amerta
+```terium
 struct Meter do
   value: Float
 end
@@ -80,7 +80,7 @@ The exception is a [protocol](protocols-and-traits.md#protocols). Protocols are 
 
 ## Kinds of types
 
-These are the kinds of types in Amerta, and each has its place in this book:
+These are the kinds of types in Tetramorium, and each has its place in this book:
 
 | Kind | It is for | Example |
 | --- | --- | --- |

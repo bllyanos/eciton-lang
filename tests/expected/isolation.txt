@@ -4,5 +4,5 @@ calm says 6
 dive again 20
 grow again 40
 --- errors
-[Worker crashed: 9223372036854775808 does not fit in an Int, which has 64 bits. App restarted it] isolation.amt:21
-[Worker crashed: stack overflow. App restarted it] isolation.amt:34
+[Worker crashed: 9223372036854775808 does not fit in an Int, which has 64 bits. App restarted it] isolation.terium:21
+[Worker crashed: stack overflow. App restarted it] isolation.terium:34

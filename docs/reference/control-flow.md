@@ -2,7 +2,7 @@
 
 ## If
 
-```amerta
+```terium
 n = 5
 size = if n > 9 do "large" elsif n > 3 do "medium" else "small" end
 io.print(size)      # => medium
@@ -13,7 +13,7 @@ io.print(size)      # => medium
 
 ## Match
 
-```amerta
+```terium
 fn describe(list: List[Int]) String do
   match list do
     [] -> "nothing"
@@ -36,7 +36,7 @@ end
 
 ## Loops
 
-```amerta
+```terium
 for i in 1..3 do io.write("#{i} ") end
 for name in ["ada", "bob"] do io.write("#{name} ") end
 for i, name in ["ada", "bob"] do io.write("#{i}#{name} ") end
@@ -68,7 +68,7 @@ function is its return value, so `return` is only needed to return early.
 `defer` postpones an expression until the function exits: at its end, with `return`, with `?`, and after a
 crash too. Deferred expressions run in reverse order (last in, first out):
 
-```amerta
+```terium
 fn work() do
   defer io.print("first in, last out")
   defer io.print("last in, first out")

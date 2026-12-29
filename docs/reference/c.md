@@ -1,6 +1,6 @@
 # Foreign functions (C)
 
-```amerta
+```terium
 extern "libm.so.6" do
   fn cos(x: Float) Float
   fn split(x: Float, exponent: Out[I32]) Float as "frexp"
@@ -31,7 +31,7 @@ end
 
 ## Types
 
-| Amerta | C, on 64-bit Linux |
+| Tetramorium | C, on 64-bit Linux |
 | --- | --- |
 | `I8`, `I16`, `I32`, `I64` | `int8_t`, `int16_t`, `int32_t` or `int`, `int64_t` or `long` |
 | `U8`, `U16`, `U32`, `U64` | `uint8_t`, `uint16_t`, `uint32_t` or `unsigned`, `uint64_t` or `size_t` |
@@ -85,15 +85,15 @@ the arguments then. If the actor ends before that, the call still completes, and
 ## Symbol resolution
 
 Every library with a reachable function is loaded at startup, before the constants are evaluated. A library or a
-symbol that is missing ends the program with exit code 1, before any of its code has run. `amerta check` and
-`amerta build` do not look for them.
+symbol that is missing ends the program with exit code 1, before any of its code has run. `terium check` and
+`terium build` do not look for them.
 
 ## Rejected signatures
 
 - Variadic functions: `...` in the parameters, and functions that are known to be variadic in C, like `printf`, `open`, `ioctl` and
   `curl_easy_setopt`.
 - Every type that is not listed above, among them structs, lists and functions (callbacks).
-- An `extern` in a package whose name is not in `calls_c` of the project's `amerta.toml`.
+- An `extern` in a package whose name is not in `calls_c` of the project's `terium.toml`.
 
 Not checked: whether the declared signature matches the one in C, whether a buffer is large enough, and whether a
 pointer is still valid.

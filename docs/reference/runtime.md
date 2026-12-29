@@ -1,6 +1,6 @@
 # Runtime
 
-`amerta run` parses and type-checks all files of a program, compiles them to machine code in memory with
+`terium run` parses and type-checks all files of a program, compiles them to machine code in memory with
 [Cranelift](https://cranelift.dev), and starts it. That takes less than 0.1 s for most programs.
 
 ## Memory

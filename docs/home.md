@@ -2,7 +2,7 @@
 
 # A programming language for servers that stay up
 
-Amerta is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
+Tetramorium is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
 program crashes, that part is restarted, and everything else keeps running.
 
 <p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.5</a></p>
@@ -12,7 +12,7 @@ program crashes, that part is restarted, and everything else keeps running.
 
 <section class="word"><div class="wide">
 
-**amerta** /a·mer·ta/ *adjective, Indonesian.* That cannot die. From Sanskrit *amṛta*: *a-*, not, and *mṛta*, dead. Actors die, the system lives on.
+**Tetramorium** *noun.* A genus of small ants, among them the pavement ant. Every ant is small and can be lost, and the colony carries on. Actors are like that too. The command is `terium`.
 
 </div></section>
 
@@ -23,7 +23,7 @@ program crashes, that part is restarted, and everything else keeps running.
 An *actor* is a small process with memory of its own. Others can only send it messages: `cast` sends one and goes on,
 `call` waits for the answer. So there are no locks, and no data races.
 
-```amerta
+```terium
 actor Counter do
   state count: Int = 0
 
@@ -54,7 +54,7 @@ end
 A *supervisor* starts actors, and starts them again when they crash. Here a till crashes on a negative amount.
 It gets a payment of -1, and then one of 5:
 
-```amerta
+```terium
 #| registry tills: Till
 #| 
 actor Till do
@@ -103,7 +103,7 @@ The second payment went to a new till, with the same name and a clean state. No 
 The compiler knows every type, and infers most of them. It rejects a message that an actor does not handle.
 There is no `null`: a value that can be absent is an `Option`, and an operation that can fail returns a `Result`.
 
-```amerta
+```terium
 #| actor Counter do
 #|   on Add(n: Int), do: io.print(n)
 #| end
@@ -133,7 +133,7 @@ strings.upper(name)       # error: expects String
 Nodes discover each other, and a registry `across nodes` finds an actor by its name on any of them. The code that
 sends the message stays the same.
 
-```amerta
+```terium
 #| actor Room(name: String) do
 #|   on Say(text: String), do: io.print(name, text)
 #| end
@@ -154,7 +154,7 @@ end
 
 ## What is included
 
-All of this comes with `amerta`, which is a single file. Nothing else has to be installed.
+All of this comes with `terium`, which is a single file. Nothing else has to be installed.
 
 | | |
 |---|---|
@@ -169,14 +169,14 @@ All of this comes with `amerta`, which is a single file. Nothing else has to be 
 
 ## Getting started
 
-**Amerta is experimental.** The language still changes with every version. It runs on Linux, on x86-64 and ARM64.
+**Tetramorium is experimental.** The language still changes with every version. It runs on Linux, on x86-64 and ARM64.
 
 This creates a web server, and restarts it whenever you save a file:
 
 ```sh
-amerta new --web shop
+terium new --web shop
 cd shop
-amerta run --watch      # http://localhost:8080
+terium run --watch      # http://localhost:8080
 ```
 
 <p class="next"><a href="guide/start.html">Install it</a> <a href="guide/index.html">Read the book</a> <a href="examples/users_api.html">Look at a whole program</a></p>

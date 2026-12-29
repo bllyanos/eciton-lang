@@ -108,6 +108,6 @@ connection: close
 the length of the body is said in two ways
 b"home" true
 --- errors
-[HttpRequest crashed: asked to. Stopped] http.amt:43
-[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.amt:44
-[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.amt:45
+[HttpRequest crashed: asked to. Stopped] http.terium:43
+[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.terium:44
+[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.terium:45

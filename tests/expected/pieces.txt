@@ -106,5 +106,5 @@ data: two
 
 b"event: x\nid: 7\ndata: a\ndata: b\n\n"
 --- errors
-[StreamMaker crashed: asked to. Stopped] pieces.amt:72
-[StreamMaker crashed: asked to. Stopped] pieces.amt:72
+[StreamMaker crashed: asked to. Stopped] pieces.terium:72
+[StreamMaker crashed: asked to. Stopped] pieces.terium:72

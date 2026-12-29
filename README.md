@@ -1,11 +1,12 @@
-# Amerta
+# Tetramorium
 
 A small, statically typed programming language with actors built in: the concurrency model of Erlang, with typed
 messages, and compiled to machine code.
 
-*Amerta* is Indonesian for "what cannot die", from Sanskrit *amṛta*. Actors may crash. The system lives on.
+*Tetramorium* is a genus of small ants, among them the pavement ant. Every ant is small and can be lost, and the colony
+carries on. Actors are like that too. The command is `terium`.
 
-```amerta
+```terium
 actor Counter do
   state count: Int = 0
 
@@ -40,32 +41,32 @@ With [Rust](https://rustup.rs) on Linux:
 
 ```sh
 cargo build --release
-ln -s "$PWD/target/release/amerta" ~/.local/bin/amerta
+ln -s "$PWD/target/release/terium" ~/.local/bin/terium
 
-amerta run programs/crashes.amt          # a single file
-amerta run examples/chat                 # a project
-amerta test examples/chat
-amerta build examples/users_api          # an executable that runs without amerta
+terium run programs/crashes.terium          # a single file
+terium run examples/chat                 # a project
+terium test examples/chat
+terium build examples/users_api          # an executable that runs without terium
 ```
 
 ## Documentation
 
 ```sh
-amerta docs --serve      # http://localhost:4400
+terium docs --serve      # http://localhost:4400
 ```
 
 It has a guide, a language reference, and the API of the standard library. The sources are in
-`docs/`, the doc comments of `src/library/`, and `amerta-spec.md`. All code in there is compiled and run by
+`docs/`, the doc comments of `src/library/`, and `tetramorium-spec.md`. All code in there is compiled and run by
 the tests, so it stays correct.
 
 - [Getting started](docs/guide/start.md), and [the rest of the book](docs/contents.md)
 - [A ticket shop](docs/learn/index.md): a whole program in six parts, that goes wrong first
-- [Actors and message passing](docs/guide/actors.md): what is special about Amerta
+- [Actors and message passing](docs/guide/actors.md): what is special about Tetramorium
 - [Comments and documentation](docs/reference/comments.md): doc comments, and generated pages for your own project
 
 ## Where things are
 
-- `amerta-spec.md`: the language, exported from PL Studio
+- `tetramorium-spec.md`: the language, exported from PL Studio
 - `examples/`: whole projects, each with tests
   - `users_api`: users in a database, over HTTP. The place to start
   - `reminders`: accounts, sessions and forms in a browser, and scheduled jobs that survive a restart
@@ -78,11 +79,11 @@ the tests, so it stays correct.
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
 - `src/check/`: modules, type checking, and exhaustiveness checking
-- `src/bundle.rs`: `amerta build`
+- `src/bundle.rs`: `terium build`
 - `src/library/`: the standard library, with a file for each module
 - `src/compile/`: monomorphization, last-use analysis, code generation
 - `src/rt/`: the runtime
-- `src/docs/`: `amerta docs`
+- `src/docs/`: `terium docs`
 - `docs/`: the book and the reference
 - `src/lsp.rs`, `editors/`: the language server and editor support, see `editors/README.md`
 - `tests/`: whole programs and their expected output
@@ -95,9 +96,9 @@ the tests, so it stays correct.
 
 ## Related projects
 
-- [amerta-pg](https://github.com/bllyanos/amerta-pg): a client for PostgreSQL
-- [amerta-orm](https://github.com/bllyanos/amerta-orm): an experimental ORM for SQLite and PostgreSQL
-- [amerta-dashboard](https://github.com/bllyanos/amerta-dashboard): monitors a cluster in the browser
+- [tetramorium-pg](https://github.com/bllyanos/tetramorium-pg): a client for PostgreSQL
+- [tetramorium-orm](https://github.com/bllyanos/tetramorium-orm): an experimental ORM for SQLite and PostgreSQL
+- [tetramorium-dashboard](https://github.com/bllyanos/tetramorium-dashboard): monitors a cluster in the browser
 - [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
 
 ## Contributing
@@ -111,5 +112,5 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT l
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
-[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licenses of the crates that are compiled into Amerta, and so into every program
-made with `amerta build`.
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licenses of the crates that are compiled into Tetramorium, and so into every program
+made with `terium build`.

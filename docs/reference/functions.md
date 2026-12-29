@@ -2,7 +2,7 @@
 
 ## Declaration
 
-```amerta
+```terium
 fn area(width: Int, height: Int) Int do
   width * height
 end
@@ -21,7 +21,7 @@ fn hello(name: String), do: io.print("hello", name)
 A function can have several clauses. A signature without a body declares the types, and the clauses follow
 directly below it, with [patterns](patterns.md) in place of the parameters:
 
-```amerta
+```terium
 fn fact(n: Int) Int
 fn fact(0), do: 1
 fn fact(n) when n > 0, do: n * fact(n - 1)
@@ -34,7 +34,7 @@ They are tried from top to bottom. The clauses must be exhaustive, and an unreac
 
 ## Anonymous functions
 
-```amerta
+```terium
 add = [1, 2, 3] |> lists.reduce(0, (sum, n) -> sum + n)
 io.print(add)      # => 6
 
@@ -69,7 +69,7 @@ overflows, which is a crash.
 
 ## Generic functions
 
-```amerta
+```terium
 fn swap[A, B](pair: (A, B)) (B, A) do
   match pair do
     (a, b) -> (b, a)
@@ -92,7 +92,7 @@ end
 
 ## Traits
 
-```amerta
+```terium
 trait Titled do
   fn title(item: Self) String
 end

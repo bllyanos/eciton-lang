@@ -4,7 +4,7 @@ Most web applications need the same things around their [routes](web.md): authen
 protection against requests from other sites. This is the job of *middleware*. A route is a function from a
 `Request` to a `Response`, and middleware is a function that takes a route and returns another:
 
-```amerta
+```terium
 #| struct Site do
 #|   sessions: Sessions[Int]
 #| end
@@ -26,7 +26,7 @@ end
 
 The last one in the pipeline is the outermost, so it sees a request first. There is nothing else to it, so custom middleware looks the same:
 
-```amerta
+```terium
 fn with_time(route: fn(Request) Response) fn(Request) Response do
   request -> do
     start = time.ticks()
@@ -44,7 +44,7 @@ And if only some paths need it, the route calls it for those: `http.limit(api, l
 The browser keeps a session token in a cookie, and a [database](storage.md) has the data of the session: here the ID
 of the user, but any type will do.
 
-```amerta
+```terium
 #| struct User do
 #|   id: Int
 #| end
@@ -101,7 +101,7 @@ a form to ours, and that would act in the name of the user. This attack is calle
 A browser does not let a page read responses of another origin, unless that one allows it (*cross-origin resource
 sharing*). `http.cors` does, for the origins that you list:
 
-```amerta
+```terium
 #| fn route(_: Request) Response, do: http.status(404)
 RULES = http.Cors(origins: ["https://app.example.com"], headers: ["authorization"], with_cookies: true)
 
@@ -118,7 +118,7 @@ fn main(), do: http.serve(8080, route |> http.cors(RULES))
 A `Limiter` counts requests per key. `Limiter(10, 60_000)` allows a burst of ten, and after that one every six
 seconds, so there is no fixed window after which all of them start over:
 
-```amerta
+```terium
 registry limiters: Limiter
 
 fn log_in(request: Request, email: String) Response do
@@ -147,7 +147,7 @@ documentation, or generate a client in another language. Each operation is a val
 derived from their types: the fields, the [validation rules](data.md), the names of `@json.Name`, and the doc
 comments above them.
 
-```amerta
+```terium
 #| import openapi
 struct NewUser do
   ## What others call them.

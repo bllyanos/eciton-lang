@@ -1,0 +1,80 @@
+# Sets: immutable collections of distinct items, in insertion order. Lookup, adding and removing take constant time.
+#
+# ```terium
+# seen = sets.from(["tea", "jam", "tea"])
+# sets.length(seen)              # => 2
+# sets.contains(seen, "jam")     # => true
+# ```
+#
+# Two sets are equal if they have the same items, in any order. To iterate, or to use the functions of `lists`, convert with
+# `sets.to_list`. Do that for JSON too, as a set would become an object.
+
+import lists
+import maps
+
+## A set of items of one type.
+pub newtype Set[A] = Map[A, Bool]
+
+## Creates a set from a list. Duplicates are dropped.
+##
+## ```terium
+## sets.from([2, 1, 2]) |> sets.to_list  # => [2, 1]
+## ```
+pub fn from[A](list: List[A]) Set[A], do: lists.reduce(list, Set({}), put)
+
+## Returns the items as a list, in insertion order.
+pub fn to_list[A](set: Set[A]) List[A], do: maps.keys(set.value)
+
+## Returns the number of items, in constant time.
+pub fn length[A](set: Set[A]) Int, do: maps.length(set.value)
+
+## Returns `true` if `set` has no items.
+pub fn is_empty[A](set: Set[A]) Bool, do: maps.is_empty(set.value)
+
+## Returns `true` if `item` is in `set`. Takes constant time.
+pub fn contains[A](set: Set[A], item: A) Bool, do: maps.has_key(set.value, item)
+
+## Returns `set` with `item` in it.
+##
+## ```terium
+## sets.from([1]) |> sets.put(2) |> sets.to_list  # => [1, 2]
+## ```
+pub fn put[A](set: Set[A], item: A) Set[A], do: Set(maps.put(set.value, item, true))
+
+## Returns `set` without `item`.
+##
+## ```terium
+## sets.from([1, 2]) |> sets.remove(1) |> sets.to_list  # => [2]
+## ```
+pub fn remove[A](set: Set[A], item: A) Set[A], do: Set(maps.remove(set.value, item))
+
+## Returns the items that are in at least one of the sets.
+##
+## ```terium
+## sets.union(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1, 2, 3]
+## ```
+pub fn union[A](set: Set[A], other: Set[A]) Set[A], do: Set(maps.merge(set.value, other.value))
+
+## Returns the items that are in both sets.
+##
+## ```terium
+## sets.intersection(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [2]
+## ```
+pub fn intersection[A](set: Set[A], other: Set[A]) Set[A], do: filter(set, item -> contains(other, item))
+
+## Returns the items of `set` that are not in `other`.
+##
+## ```terium
+## sets.difference(sets.from([1, 2]), sets.from([2, 3])) |> sets.to_list  # => [1]
+## ```
+pub fn difference[A](set: Set[A], other: Set[A]) Set[A], do: filter(set, item -> not contains(other, item))
+
+## Returns the items for which `f` returns `true`.
+pub fn filter[A](set: Set[A], f: fn(A) Bool) Set[A], do: from(lists.filter(to_list(set), f))
+
+## Returns `true` if every item of `set` is in `other`.
+##
+## ```terium
+## sets.from(["read"]) |> sets.is_subset(sets.from(["read", "write"]))  # => true
+## ```
+pub fn is_subset[A](set: Set[A], other: Set[A]) Bool, do: lists.all(to_list(set), item -> contains(other, item))

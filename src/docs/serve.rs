@@ -1,4 +1,4 @@
-//! `amerta docs --serve`: the pages on this computer only, made anew when a file has changed.
+//! `terium docs --serve`: the pages on this computer only, made anew when a file has changed.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -22,7 +22,7 @@ pub fn serve(root: &Path) -> i32 {
             return 1;
         }
     };
-    let mut pages = Pages { root: root.into(), to: std::env::temp_dir().join(format!("amerta-docs-{}", std::process::id())), made_from: None };
+    let mut pages = Pages { root: root.into(), to: std::env::temp_dir().join(format!("terium-docs-{}", std::process::id())), made_from: None };
     pages.refresh();
     println!("http://localhost:{port}  (Ctrl+C ends it)");
     for stream in listener.incoming().flatten() { let _ = pages.answer(stream); }
@@ -35,7 +35,7 @@ fn state_of(path: &Path, out: &mut (usize, SystemTime)) {
     if path.is_dir() {
         if name.starts_with(['.', '_']) || matches!(name.as_ref(), "target" | "node_modules") { return }
         for entry in path.read_dir().into_iter().flatten().flatten() { state_of(&entry.path(), out) }
-    } else if name.ends_with(".amt") || name.ends_with(".md") || name.ends_with(".css") || name.ends_with(".js") || name == "amerta.toml" {
+    } else if name.ends_with(".terium") || name.ends_with(".md") || name.ends_with(".css") || name.ends_with(".js") || name == "terium.toml" {
         out.0 += 1;
         if let Ok(time) = path.metadata().and_then(|m| m.modified()) { out.1 = out.1.max(time) }
     }
@@ -46,11 +46,11 @@ impl Pages {
     fn refresh(&mut self) {
         let mut state = (0, SystemTime::UNIX_EPOCH);
         for entry in self.root.read_dir().into_iter().flatten().flatten() { state_of(&entry.path(), &mut state) }
-        // A new Amerta can have another library.
+        // A new Tetramorium can have another library.
         if let Ok(time) = std::env::current_exe().and_then(|f| f.metadata()).and_then(|m| m.modified()) { state.1 = state.1.max(time) }
         if self.made_from == Some(state) { return }
         self.made_from = Some(state);
-        let exe = std::env::current_exe().unwrap_or("amerta".into());
+        let exe = std::env::current_exe().unwrap_or("terium".into());
         let _ = Command::new(exe).arg("docs").arg(&self.root).arg(&self.to).stdout(std::process::Stdio::null()).status();
     }
 

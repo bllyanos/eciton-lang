@@ -1,0 +1,49 @@
+# Files that are a part of the program: the same ones with `terium run` and in a built file.
+
+import assets
+import bytes
+import http
+import io
+import lists
+import maps
+import options
+import parts
+import sqlite
+import strings
+
+PAGE = assets.text("templates/page.html")
+PUBLIC = assets.folder("public")
+MIGRATIONS = assets.folder("migrations")
+
+struct Person do
+  name: String
+end
+
+fn main() do
+  io.write(strings.replace(PAGE, "{name}", "Ada"))
+  io.print(assets.bytes("public/icons/logo.PNG"), parts.note())
+  io.print(maps.keys(PUBLIC))
+  [[], ["app.css"], ["icons"], ["icons", "logo.PNG"], [".hidden"], ["..", "terium.toml"]] |> lists.for_each(show)
+  io.print(people())
+end
+
+fn show(path: List[String]) do
+  request = http.Request(method: "GET", path:, query: {}, headers: {}, peer: "")
+  answer = http.asset(request, PUBLIC, path)
+  io.print(path, answer.status, answer.headers, bytes.length(answer.body))
+  # Who has it already hears so, and somebody else gets a part of it.
+  tag = maps.get(maps.from(answer.headers), "etag") |> options.unwrap_or("")
+  again = http.asset(request with (headers: {"if-none-match": tag}), PUBLIC, path)
+  part = http.asset(request with (headers: {"range": "bytes=2-3"}), PUBLIC, path)
+  io.print(again.status, again.body, part.status, part.body)
+end
+
+# The names are in order, so the first migration goes first.
+fn people() Result[List[Person], String] do
+  db = sqlite.open(":memory:")?
+  for name in maps.keys(MIGRATIONS) do
+    sql = maps.get(MIGRATIONS, name) |> options.unwrap |> strings.from_bytes
+    call Run(sql?) on db?
+  end
+  call Query("select name from users order by name") on db
+end

@@ -1,6 +1,6 @@
 # Security
 
-Amerta is an experiment, and nobody has audited it. Think twice before you put something important on the open internet with it,
+Tetramorium is an experiment, and nobody has audited it. Think twice before you put something important on the open internet with it,
 and read [Exposing it to the internet](docs/guide/production.md#exposing-it-to-the-internet) first.
 
 ## Reporting a vulnerability

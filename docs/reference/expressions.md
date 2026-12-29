@@ -22,7 +22,7 @@ By precedence, from lowest to highest:
 Operators of the same precedence are left-associative. Arguments and operands are evaluated from left to right
 too.
 
-```amerta
+```terium
 2 + 3 * 4                   # => 14
 "tea" + "pot"               # => "teapot"
 not true or 1 < 2           # => true
@@ -39,7 +39,7 @@ A message can be a step too. The piped value is the address then: `counter |> ca
 `value?` unwraps an `Ok` or a `Some`. If it is an `Err` or `None`, the function returns early with
 it, and so propagates the error. The function must return a `Result` with the same error type, or an `Option`:
 
-```amerta
+```terium
 fn first_word(text: String) Option[String] do
   word = strings.split(text, " ") |> lists.first?
   Ok(word)      # error: Option[String]
@@ -56,7 +56,7 @@ end
 `value with (field: other)` is an update expression: it returns a copy with some fields changed. The original is
 immutable:
 
-```amerta
+```terium
 #| struct Point do
 #|   x: Int
 #|   y: Int

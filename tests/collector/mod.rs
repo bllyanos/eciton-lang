@@ -35,7 +35,7 @@ impl Collector {
     }
 
     pub fn run(&self, file: &str, env: &[(&str, &str)]) -> String {
-        let out = Command::new(env!("CARGO_BIN_EXE_amerta")).args(["run", file]).env("OTEL_EXPORTER_OTLP_ENDPOINT", &self.at).envs(env.iter().copied()).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", file]).env("OTEL_EXPORTER_OTLP_ENDPOINT", &self.at).envs(env.iter().copied()).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8(out.stdout).unwrap()
     }

@@ -80,6 +80,8 @@ fn main() do
   io.print(bytes.length(results.unwrap(files.read_bytes("editors/README.md"))) > 100, files.read_bytes("nothing"))
 
   io.print(bytes.find_last(b"a\nb\nc", b"\n"), bytes.find_last(b"abab", b"ab"), bytes.find_last(b"ab", b"abc"), bytes.find_last(b"ab", b"c"), bytes.find_last(b"ab", b""))
+  raw = bytes.deflate(b"many many many words")
+  io.print(bytes.length(raw) < 20, bytes.inflate(raw + b"more", 20), bytes.inflate(raw, 19), bytes.inflate(b"\xff", 9), bytes.inflate(b"", 9))
   url_safe = [b"", b"a", b"ab", b"abc", b"\xfb\xff~"] |> lists.map(bytes.to_base64_url)
   io.print(url_safe, url_safe |> lists.map(bytes.from_base64_url))
   io.print(["YQ==", "-_9+", "Y", "Y=Q", "ü"] |> lists.map(bytes.from_base64_url))

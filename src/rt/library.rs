@@ -1095,6 +1095,11 @@ library! {
         let most = usize::try_from(most).unwrap_or(0);
         result(with_large(bytes::data(b), LARGE / 16, move |b| gzip::unpack(b, most)).map(|b| bytes::make(&b)), r)
     }
+    "bytes_deflate" (b, _, _, _, _) { bytes::make(&with_large(bytes::data(b), LARGE, gzip::deflate)) }
+    "bytes_inflate" (b, most, _, r, _) {
+        let most = usize::try_from(most).unwrap_or(0);
+        result(with_large(bytes::data(b), LARGE / 16, move |b| gzip::inflate(b, most)).map(|b| bytes::make(&b)), r)
+    }
     "bytes_to_hex" (b, _, _, _, _) { text::make(&bytes::hex(bytes::data(b))) }
     "bytes_from_hex" (s, _, _, r, _) { result(bytes::from_hex(text::str(s)).map(|b| bytes::make(&b)).ok_or("bytes have two digits each, from 0 to f".into()), r) }
 

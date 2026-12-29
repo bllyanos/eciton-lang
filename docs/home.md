@@ -1,4 +1,4 @@
-<section class="sky night"><canvas id="rain" aria-hidden="true"></canvas><div class="wide">
+<section class="sky night"><canvas id="ants" aria-hidden="true"></canvas><div class="wide">
 
 # A programming language for servers that stay up
 
@@ -7,7 +7,7 @@ program crashes, that part is restarted, and everything else keeps running.
 
 <p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.5</a></p>
 
-<p class="count">Each drop is an actor. It ends, and the rain goes on.</p>
+<p class="count">Each ant is an actor. One falls, another takes its place, and the block moves on.</p>
 </div></section>
 
 <section class="word"><div class="wide">

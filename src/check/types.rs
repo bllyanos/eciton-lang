@@ -505,10 +505,13 @@ pub fn fits(want: Ty, got: Ty) -> bool {
     })
 }
 
+/// Two types with the same name are told apart by their modules, for messages. `{:#}` only has the names, which stay
+/// the same whatever other modules have.
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         if let Some(to) = self.to.get() { return to.fmt(f) }
-        let all = |types: &[Ty]| types.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", ");
+        let is_plain = f.alternate();
+        let all = |types: &[Ty]| types.iter().map(|t| if is_plain { format!("{t:#}") } else { t.to_string() }).collect::<Vec<_>>().join(", ");
         let name = match self.head {
             Head::Open => "_",
             Head::Number | Head::Int => "Int",
@@ -530,12 +533,12 @@ impl fmt::Display for Type {
             Head::Function => {
                 let (ret, args) = self.args.split_last().unwrap();
                 write!(f, "fn({})", all(args))?;
-                return if ret.is(Head::Unit) { Ok(()) } else { write!(f, " {ret}") };
+                return if ret.is(Head::Unit) { Ok(()) } else { f.write_str(" ")?; ret.fmt(f) };
             }
             Head::Address(None) => "Address",
-            Head::Address(Some(a)) if a.is_twice.get() => return write!(f, "Address[{}.{}]", a.module.name, a.name),
+            Head::Address(Some(a)) if a.is_twice.get() && !is_plain => return write!(f, "Address[{}.{}]", a.module.name, a.name),
             Head::Address(Some(a)) => return write!(f, "Address[{}]", a.name),
-            Head::Def(d) if d.is_twice.get() => {
+            Head::Def(d) if d.is_twice.get() && !is_plain => {
                 write!(f, "{}.", d.module.name)?;
                 d.name
             }

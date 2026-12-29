@@ -99,6 +99,7 @@ fn mistakes(db: Address[Database]) do
   problem(call Run("delete from users where id = :id", {"id": [1]}) on db)
   problem(call Run("delete from notes; delete from users", []) on db)
   problem(call Run("begin") on db)
+  problem(call Run("savepoint s; insert into nowhere values (1); release s") on db)
   problem(call Run("", []) on db)
   none: Result[List[Int], String] = call Query("delete from notes") on db
   problem(none)

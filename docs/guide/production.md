@@ -20,6 +20,30 @@ the sources. `terium build <program> <file>` gives it another name.
 - If you distribute it, add `THIRD-PARTY-LICENSES.txt` from the repository of Tetramorium. The runtime in it contains other open source libraries,
   whose licenses ask for that.
 
+### Scripts in the executable
+
+What `terium do` runs on your computer, like a migration, often has to run on the server too. `terium build` puts the
+[scripts](tools.md#scripts) into the executable that `terium.toml` lists:
+
+```toml
+[build]
+scripts = ["migrate"]
+```
+
+```sh
+terium build . server
+./server do migrate     # runs scripts/migrate.terium
+./server do             # says which scripts it has
+./server                # starts the program, as always
+```
+
+- **Only what is listed is inside.** So nobody can run `seed` on the database of your customers by mistake.
+- **A name that is not there is an error**, and the program does not start instead.
+- **The word `do` is reserved only if there are scripts.** Otherwise your program gets it like every other argument.
+- Files that a script embeds with `assets` are in the executable too. A script of a package is listed as `"orm.check"`.
+
+Tetramorium 0.6 and older ignore `[build]`, so write at least `terium = "0.7"` under `[package]`.
+
 ### Cross-compiling
 
 ```sh

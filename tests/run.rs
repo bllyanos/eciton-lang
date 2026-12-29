@@ -564,6 +564,82 @@ fn asks_before_a_package_calls_c() {
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
+#[test]
+fn names_of_types_stay_as_they_are() {
+    // Another module with a type of the same name changes nothing: libraries make names of tables from it.
+    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-names", std::process::id())) };
+    y.put("app/terium.toml", "[package]\nname = \"app\"\n");
+    y.put("app/src/other.terium", "pub struct Club do\n  a: Int\nend\n\npub struct Has do\n  club: Option[Club]\n  f: fn(Club) List[Club]\nend\n");
+    y.put("app/src/main.terium", "import app.other\nimport io\nimport lists\nimport reflection\n\nstruct Club do\n  id: Int\nend\n\nfn main() do\n  io.print(reflection.name(Club), reflection.name(other.Club))\n  io.print(lists.map(reflection.fields(other.Has), f -> f.kind))\nend\n");
+    let ran = y.terium(&["run"]);
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("Club Club\n[\"Option[Club]\", \"fn(Club) List[Club]\"]\n", ""));
+    // Messages do say which one they mean.
+    y.put("app/src/main.terium", "import app.other\nimport io\n\nstruct Club do\n  id: Int\nend\n\nfn show(club: Club), do: io.print(club)\n\nfn main(), do: show(other.Club(a: 1))\n");
+    let ran = y.terium(&["run"]);
+    assert!(ran.err.contains("expects main.Club, got other.Club") || ran.err.contains("expects app.Club, got other.Club"), "{}", ran.err);
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
+#[test]
+fn runs_scripts() {
+    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-scripts", std::process::id())) };
+    let manifest = "[package]\nname = \"app\"\n\n[dependencies]\ntools = { path = \"../tools\" }\n";
+    y.put("app/terium.toml", manifest);
+    y.put("app/src/main.terium", "import io\nimport system\n\nfn main(), do: io.print(\"main\", system.args())\n");
+    y.put("app/src/store.terium", "pub fn name() String, do: \"store\"\n");
+    y.put("app/steps/1.sql", "one");
+    y.put("app/scripts/migrate.terium", "# Applies the steps.\n\nimport app.store\nimport assets\nimport io\nimport maps\nimport system\n\nfn main(), do: io.print(store.name(), assets.folder(\"steps\") |> maps.keys, system.args())\n");
+    y.put("app/scripts/seed.terium", "import files\nimport io\n\nfn main(), do: io.print(files.read(\"steps/1.sql\"))\n");
+    y.put("tools/terium.toml", "[package]\nname = \"tools\"\n");
+    y.put("tools/src/tools.terium", "pub fn hi() String, do: \"hi\"\n");
+    y.put("tools/scripts/hello.terium", "import io\nimport tools\n\nfn main(), do: io.print(tools.hi())\n");
+
+    let ran = y.terium(&["do"]);
+    assert_eq!((ran.code, ran.out.as_str()), (0, "  migrate      Applies the steps.\n  seed\n  tools.hello\n"), "{}", ran.err);
+    // What follows the name is for the script.
+    let ran = y.terium(&["do", "--threads=1", "migrate", "--now", "x"]);
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("store [\"1.sql\"] [\"--now\", \"x\"]\n", ""));
+    assert_eq!(y.terium(&["do", "tools.hello"]).out, "hi\n");
+    // It runs in the folder of the project, wherever somebody stands.
+    let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(["do", "seed"]).current_dir(y.root.join("app/src")).output().unwrap();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "Ok(\"one\")\n");
+    for name in ["sed", "tools.no", "../seed", "src/main"] {
+        let ran = y.terium(&["do", name]);
+        assert_eq!((ran.code, ran.err), (1, format!("there is no script `{name}`. This project has migrate, seed, tools.hello\n")));
+    }
+
+    // A program only has those that it lists, and without any, `do` is a word like others.
+    let built = |args: &[&str]| {
+        let out = start_built(&y.root.join("program"), args, &y.root);
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    assert_eq!(y.terium(&["build", ".", "../program"]).code, 0);
+    assert_eq!(built(&["do", "migrate"]).1, "main [\"do\", \"migrate\"]\n");
+    y.put("app/terium.toml", &format!("{manifest}\n[build]\nscripts = [\"migrate\", \"tools.hello\"]\n"));
+    let ran = y.terium(&["build", ".", "../program"]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert_eq!(built(&["migrate"]).1, "main [\"migrate\"]\n");
+    assert_eq!(built(&["do"]).1, "  migrate      Applies the steps.\n  tools.hello\n");
+    assert_eq!(built(&["do", "migrate", "--now"]).1, "store [\"1.sql\"] [\"--now\"]\n");
+    assert_eq!(built(&["do", "tools.hello"]).1, "hi\n");
+    assert_eq!(built(&["do", "seed"]), (1, String::new(), "there is no script `seed`. This program has migrate, tools.hello\n".into()));
+
+    // Mistakes show up before anybody runs it.
+    y.put("app/scripts/seed.terium", "fn main(), do: nothing()\n");
+    assert!(y.terium(&["check"]).err.starts_with("scripts/seed.terium:1:16: `nothing` is not defined"));
+    assert_eq!(y.terium(&["build", ".", "../program"]).code, 0);
+    y.put("app/terium.toml", &format!("{manifest}\n[build]\nscripts = [\"seed\"]\n"));
+    let ran = y.terium(&["build", ".", "../program"]);
+    assert!(ran.code == 1 && ran.err.starts_with("scripts/seed.terium:1:16: "), "{}", ran.err);
+    y.put("app/scripts/seed.terium", "import io\n\nfn main(), do: io.print(1)\n");
+    y.put("app/terium.toml", &format!("{manifest}\n[build]\nscripts = [\"sed\"]\n"));
+    for command in ["check", "build"] {
+        let ran = y.terium(&[command]);
+        assert!(ran.code == 1 && ran.err.contains("terium.toml, `[build]`: there is no script `sed`"), "{}", ran.err);
+    }
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 /// A folder with repositories, and a project that takes packages from them.
 struct Yard {
     root: std::path::PathBuf,
@@ -907,7 +983,7 @@ fn builds_for_other_systems() {
     std::fs::write(&there, &foreign).unwrap();
     assert_eq!(build(&["--for", other]), (true, String::new()));
     let made = std::fs::read(folder.join("fib")).unwrap();
-    assert!(made[18] == foreign[18] && made.ends_with(b"terium bundle 2\n"));
+    assert!(made[18] == foreign[18] && made.ends_with(b"terium bundle 3\n"));
     std::fs::remove_dir_all(folder).unwrap();
 }
 

@@ -57,6 +57,7 @@ pub fn whole(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     let own = p.main.take().or(p.tests.pop()).unwrap();
     find(&p.root, "src", &mut p.also);
     find(&p.root, "tests", &mut p.tests);
+    p.also.extend(crate::scripts::own(&p.root));
     if !p.also.contains(&own) && !p.tests.contains(&own) { p.also.push(own) }
     p
 }

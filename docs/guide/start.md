@@ -51,6 +51,7 @@ You will meet most of these on the way, one at a time:
 | `terium run hello.terium` | runs a file, or the project in a folder. What follows are the command-line arguments of the program |
 | `terium check` | type checks, and runs nothing |
 | `terium repl` | evaluates [what you type](tools.md#the-repl), line by line |
+| `terium do seed` | runs a [script](tools.md#scripts) of the project, `scripts/seed.terium` |
 | `terium test` | runs the [tests](projects.md#tests) of a project |
 | `terium format` | writes files in the one style of Tetramorium |
 | `terium build` | builds a [standalone executable](production.md#building-an-executable), which runs without Tetramorium |

@@ -126,6 +126,7 @@ It uses all cores.
 - [x] What strangers send: a review of everything that reads it, with 13 mistakes that are fixed, `tests/hostile/run.py`, which does all of it again, and `tests/fuzz.py`, which throws broken input at 12 parts of Tetramorium and learns from where it comes by. Both belong to `ci/run.py`
 - [x] Limits for connections, at all and from one address
 - [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
+- [x] `terium do` and `[build] scripts` (`src/scripts.rs`): programs in `scripts/`, also inside of what `terium build` makes. Each is compiled with a `main` of its own, and the executable has the files of all
 - [x] `observer` and `cluster.watch_reports`: the numbers of `terium top` for other nodes, over a topic of all nodes (`Reporter` in `src/library/cluster.terium`, `report` in `src/rt/metrics.rs`)
 - [x] Why actors crashed, by place (`note_crash` in `src/rt/metrics.rs`), for reports and `terium top --json`
 - [x] Modules `sets`, `queues`, `ids`, all in Tetramorium. `lists.put` changes a list in place if nobody else has it, and the heap of `queues` rests on that

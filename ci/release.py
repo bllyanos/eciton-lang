@@ -13,15 +13,18 @@ import datetime, hashlib, os, platform, re, shutil, subprocess, sys
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(HOME)
 FILES = ['Cargo.toml', 'Cargo.lock', 'CHANGELOG.md']
+# These say which version they are for, and an example does not even start with another one.
+NAMED = ['docs/guide/production.md', 'docs/guide/start.md', 'docs/home.md', 'examples/chat_cluster/Dockerfile', 'examples/chat_cluster/compose.yaml', 'examples/deploy/amerta.toml', 'site/Dockerfile']
+FILES += NAMED
 
 
 def git(*args): return subprocess.run(['git', *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def change(file, pattern, by):
+def change(file, pattern, by, most=1):
     text = open(file).read()
-    new, n = re.subn(pattern, by, text, count=1, flags=re.M)
-    if n != 1: sys.exit(f'{file} does not look as it should')
+    new, n = re.subn(pattern, by, text, count=most, flags=re.M)
+    if not n: sys.exit(f'{file} does not look as it should')
     if not is_try: open(file, 'w').write(new)
 
 
@@ -45,6 +48,9 @@ if not is_try and subprocess.run(['ci/run.py', '--commit']).returncode: sys.exit
 change('Cargo.toml', r'^version = ".*"', f'version = "{version}"')
 change('Cargo.lock', r'(name = "amerta"\nversion = )".*"', rf'\1"{version}"')
 change('CHANGELOG.md', r'^## Unreleased\n', f'## Unreleased\n\n## {version} - {datetime.date.today()}\n')
+before = '.'.join(map(str, max(older))) if older else '0.0.0'
+line = lambda v: v.rpartition('.')[0]
+for file in NAMED: change(file, rf'(amerta:|amerta = "|amerta |Install ){re.escape(line(before))}(\.\d+)?\b', lambda m: m[1] + (version if m[2] else line(version)), 0)
 if is_try: sys.exit()
 
 git('add', '--', *FILES)

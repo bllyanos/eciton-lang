@@ -1,16 +1,14 @@
-// Ants, seen from above. They wander about as they like, and some of them push blocks. Now and then one of
-// those falls. The nearest one takes its place, and the block moves on.
+// Ants, seen from above. They wander about as they like, and some of them push blocks together.
 
 const sheet = document.getElementById("ants");
 const pen = sheet.getContext("2d");
 const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 
 const STUD = 17; // how wide a block is for each of its studs
-const REACH = 4.5; // how far a foot goes to the front and to the back
-const EVERY = 2600; // so often one of them falls
+const REACH = 3; // how far a foot goes to the front and to the back
 
-let wide = 0, high = 0, isSeen = false, isRunning = false, before = 0, next = 1500;
-let ants = [], blocks = [], fallen = [], words = [];
+let wide = 0, high = 0, isSeen = false, isRunning = false, before = 0;
+let ants = [], blocks = [], words = [];
 let middle = []; // around all words but the last ones, for what is large
 
 const some = (from, to) => from + Math.random() * (to - from);
@@ -19,7 +17,7 @@ const one = (list) => list[Math.floor(Math.random() * list.length)];
 const between = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const toward = (o, turn, most) => (o.turn += Math.max(-most, Math.min(most, between(o.turn, turn))));
 
-const newAnt = (x, y) => ({ x, y, turn: some(-3, 3), bend: 0, size: some(0.8, 1.1), pace: some(0.04, 0.065), way: some(0, 20), rest: 0, block: null, slot: 0, holds: false });
+const newAnt = (x, y) => ({ x, y, turn: some(-3, 3), bend: 0, size: some(0.8, 1.1), pace: some(0.04, 0.065), way: some(0, 20), rest: 0, block: null, slot: 0 });
 
 // It moves to where its longer side looks, and they push from behind.
 function newBlock(x, y) {
@@ -27,9 +25,9 @@ function newBlock(x, y) {
   return { x, y, turn: some(-3, 3), bend: 0, studs, slots: studs > 4 ? 5 : studs, far: Math.hypot(studs, 2) * STUD * 0.5 };
 }
 
-function slot(b, i, behind = 0) {
+function slot(b, i) {
   const side = ((i + 0.5) / b.slots - 0.5) * b.studs * STUD;
-  const back = -STUD - 12 - behind;
+  const back = -STUD - 12.5;
   const [c, s] = [Math.cos(b.turn), Math.sin(b.turn)];
   return [b.x + back * c - side * s, b.y + back * s + side * c];
 }
@@ -47,28 +45,19 @@ function spot(room) {
 function fill() {
   const room = wide * high;
   blocks = [];
-  fallen = [];
   const many = Math.max(3, Math.min(9, Math.round(room / 120000)));
   for (let i = 0; i < many; i++) blocks.push(newBlock(...spot(60)));
-  ants = Array.from({ length: Math.max(24, Math.min(80, Math.round(room / 13000))) }, () => newAnt(...spot(16)));
-  for (const b of blocks) for (let i = 0; i < b.slots; i++) take(b, i);
-  for (const a of ants) if (a.block) hold(a);
-}
-
-// The nearest one that has nothing to do comes to help.
-function take(b, i) {
-  let best = null, least = Infinity;
-  for (const a of ants) {
-    const far = Math.hypot(a.x - b.x, a.y - b.y);
-    if (!a.block && far < least) [best, least] = [a, far];
+  ants = Array.from({ length: Math.max(14, Math.min(52, Math.round(room / 20000))) }, () => newAnt(...spot(16)));
+  for (const b of blocks) for (let i = 0; i < b.slots; i++) {
+    const a = Object.assign(newAnt(0, 0), { block: b, slot: i });
+    hold(a);
+    ants.push(a);
   }
-  if (best) Object.assign(best, { block: b, slot: i, holds: false, rest: 0 });
 }
 
 function hold(a) {
   [a.x, a.y] = slot(a.block, a.slot);
   a.turn = a.block.turn;
-  a.holds = true;
 }
 
 // Turns away from the words on the page, which somebody wants to read.
@@ -83,8 +72,7 @@ function leaveWords(o, rects, ahead, room, most) {
 }
 
 function moveBlock(b, passed) {
-  const holding = ants.filter((a) => a.block === b && a.holds).length;
-  const speed = (0.024 * holding) / b.slots;
+  const speed = 0.024;
   b.bend = Math.max(-1, Math.min(1, b.bend + some(-0.05, 0.05)));
   if (!leaveWords(b, middle, 70, b.far + 8, 0.0014 * passed)) {
     const near = blocks.find((o) => o !== b && Math.hypot(o.x - b.x, o.y - b.y) < o.far + b.far + 60);
@@ -99,24 +87,14 @@ function moveBlock(b, passed) {
   const dy = b.y < -out ? high + 2 * out : b.y > high + out ? -high - 2 * out : 0;
   b.x += dx;
   b.y += dy;
-  for (const a of ants) if (a.block === b && a.holds) {
+  for (const a of ants) if (a.block === b) {
     a.way += speed * passed;
     hold(a);
   }
 }
 
 function moveAnt(a, passed) {
-  let speed = a.pace;
-  if (a.block) {
-    // First to a place behind the block, and then up to it.
-    const [sx, sy] = slot(a.block, a.slot);
-    const side = Math.hypot(a.x - sx, a.y - sy);
-    const front = (a.x - a.block.x) * Math.cos(a.block.turn) + (a.y - a.block.y) * Math.sin(a.block.turn) > -STUD - 6;
-    const [x, y] = side < 34 && !front ? [sx, sy] : slot(a.block, a.slot, front ? 60 : 24);
-    if (side < 4) return hold(a);
-    speed = side < 34 ? 0.05 : 0.1;
-    toward(a, Math.atan2(y - a.y, x - a.x), 0.007 * passed);
-  } else if (a.rest > 0) {
+  if (a.rest > 0) {
     a.rest -= passed;
     a.turn += some(-0.004, 0.004) * passed;
     return;
@@ -130,10 +108,9 @@ function moveAnt(a, passed) {
       else a.turn += a.bend * 0.0011 * passed;
     }
   }
-  a.x += Math.cos(a.turn) * speed * passed;
-  a.y += Math.sin(a.turn) * speed * passed;
-  a.way += speed * passed;
-  if (a.block) return;
+  a.x += Math.cos(a.turn) * a.pace * passed;
+  a.y += Math.sin(a.turn) * a.pace * passed;
+  a.way += a.pace * passed;
   a.x = a.x < -20 ? wide + 20 : a.x > wide + 20 ? -20 : a.x;
   a.y = a.y < -20 ? high + 20 : a.y > high + 20 ? -20 : a.y;
 }
@@ -150,28 +127,39 @@ function line(...points) {
   pen.stroke();
 }
 
-// It looks to the right. `curl` is 1 when it lies on its back, with the legs drawn in.
-function drawAnt(a, curl = 0) {
+// It looks to the right.
+function drawAnt(a) {
   pen.save();
   pen.translate(a.x, a.y);
   pen.rotate(a.turn);
   pen.scale(a.size, a.size);
-  pen.lineWidth = 1.25;
+  pen.lineWidth = 0.85;
   for (const side of [-1, 1]) for (let leg = 0; leg < 3; leg++) {
     // Three feet stand while the other three move, as with real ones.
     const turn = (a.way / (REACH * 4) + ((leg + (side > 0)) % 2) / 2) % 1;
-    const step = (turn < 0.5 ? REACH - turn * 4 * REACH : -REACH + (turn - 0.5) * 4 * REACH) * (1 - curl);
-    const at = 1 - curl * 0.55;
-    const hip = 2.2 - leg * 2.2;
-    line([hip, side * 1.5], [[6, 0, -5.5][leg] * at + step * 0.4, side * [6.5, 7.5, 7][leg] * at], [[10, 0.5, -11][leg] * at * (1 - curl * 0.6) + step, side * [10, 12.5, 12][leg] * at * (1 - curl * 0.45)]);
+    const step = (turn < 0.5 ? REACH - turn * 4 * REACH : -REACH + (turn - 0.5) * 4 * REACH);
+    const hip = 3.4 - leg * 1.9;
+    line([hip, side], [hip + [2.6, -0.6, -3.2][leg] + step * 0.35, side * [4.6, 5.2, 4.8][leg]], [hip + [5, -1.6, -8][leg] + step, side * [7, 8.2, 7.8][leg]]);
   }
-  oval(-9, 0, 6.6, 4.5);
-  oval(0, 0, 4.2, 2.4);
-  oval(7, 0, 3.5, 3.3);
-  pen.lineWidth = 0.95;
-  const feel = Math.sin(a.way / 5) * 1.3;
-  line([9.3, -1.6], [12.5, -4], [16.5, -4.6 + feel]);
-  line([9.3, 1.6], [12.5, 4], [16.5, 4.6 + feel]);
+  // From behind: the abdomen, which ends in a point, a waist as thin as a thread, the chest and the head.
+  pen.beginPath();
+  pen.moveTo(-4.6, 0);
+  pen.bezierCurveTo(-5.4, -3.6, -11.5, -4, -15.5, 0);
+  pen.bezierCurveTo(-11.5, 4, -5.4, 3.6, -4.6, 0);
+  pen.fill();
+  oval(-3, 0, 1.1, 1);
+  oval(1.4, 0, 3.8, 1.45);
+  oval(3.4, 0, 2, 1.75);
+  pen.beginPath();
+  pen.moveTo(5.6, 0);
+  pen.bezierCurveTo(5.8, -3.4, 9, -3, 11, -1.1);
+  pen.quadraticCurveTo(11.6, 0, 11, 1.1);
+  pen.bezierCurveTo(9, 3, 5.8, 3.4, 5.6, 0);
+  pen.fill();
+  pen.lineWidth = 0.75;
+  const feel = Math.sin(a.way / 5) * 1.1;
+  line([10, -1.3], [12.6, -4.2], [17.6, -3.6 + feel]);
+  line([10, 1.3], [12.6, 4.2], [17.6, 3.6 + feel]);
   pen.restore();
 }
 
@@ -201,13 +189,9 @@ function draw() {
   pen.clearRect(0, 0, wide, high);
   pen.lineCap = pen.lineJoin = "round";
   pen.fillStyle = pen.strokeStyle = ink;
-  for (const f of fallen) {
-    pen.globalAlpha = Math.min(1, (1 - f.age) * 2.5);
-    drawAnt(f, Math.min(1, f.age * 8));
-  }
   for (const a of ants) {
     // One that has to cross the words is hardly there.
-    pen.globalAlpha = words.some((r) => isIn(r, a.x, a.y, 4)) || (a.holds && isBehind(a.block)) ? 0.14 : 1;
+    pen.globalAlpha = words.some((r) => isIn(r, a.x, a.y, 4)) || (a.block && isBehind(a.block)) ? 0.14 : 1;
     drawAnt(a);
   }
   for (const b of blocks) {
@@ -217,26 +201,9 @@ function draw() {
   pen.globalAlpha = 1;
 }
 
-function fall() {
-  const seen = ants.filter((a) => a.holds && a.x > 30 && a.x < wide - 30 && a.y > 30 && a.y < high - 30);
-  if (!seen.length) return;
-  const a = one(seen);
-  ants = ants.filter((o) => o !== a);
-  fallen.push({ ...a, turn: a.turn + some(-0.8, 0.8), age: 0 });
-  take(a.block, a.slot);
-  // Another one starts at the edge.
-  ants.push(Math.random() < 0.5 ? newAnt(one([-18, wide + 18]), some(0, high)) : newAnt(some(0, wide), one([-18, high + 18])));
-}
-
 function move(passed) {
   for (const b of blocks) moveBlock(b, passed);
-  for (const a of ants) if (!a.holds) moveAnt(a, passed);
-  for (const f of fallen) f.age += passed / 6000;
-  fallen = fallen.filter((f) => f.age < 1);
-  next -= passed;
-  if (next > 0) return;
-  next = EVERY;
-  fall();
+  for (const a of ants) if (!a.block) moveAnt(a, passed);
 }
 
 function step(now) {

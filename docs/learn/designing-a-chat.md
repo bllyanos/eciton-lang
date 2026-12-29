@@ -26,7 +26,7 @@ actor. The person is the interesting one.
 
 The first sketch often looks like this: a `Chat` that has a map of all rooms.
 
-```amerta
+```terium
 actor Chat do
   state rooms: Map[String, List[String]] = {}
 
@@ -59,7 +59,7 @@ queue and the crashes too.
 
 Then the map with the rooms goes away, and it does not go into another actor. It is what a `registry` is:
 
-```amerta
+```terium
 registry rooms: Room
 
 actor Room(name: String) do

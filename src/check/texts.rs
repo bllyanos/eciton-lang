@@ -46,7 +46,7 @@ impl Text {
     }
 }
 
-/// The tags in library/locales.amt.
+/// The tags in library/locales.terium.
 fn tags() -> Vec<Str> {
     let code = LIBRARY.iter().find(|l| l.0 == FOLDER).unwrap().1;
     code.split_once("\nTAGS = [").unwrap().1.split_once(']').unwrap().0.split('"').skip(1).step_by(2).collect()
@@ -285,7 +285,7 @@ pub fn module(project: &Project, home: &str) -> Result<Module, Problem> {
     }
     let source = keep(source);
     // Only a name could be a mistake in there, and those were looked at.
-    let program = syntax::parse(source).or_else(|e| fail(first.file, e.loc.line, format!("Amerta made a mistake with these texts: {}", e.message)))?;
+    let program = syntax::parse(source).or_else(|e| fail(first.file, e.loc.line, format!("Tetramorium made a mistake with these texts: {}", e.message)))?;
     let program = &*Box::leak(Box::new(program));
     Ok(made_from(NAME, first.file, first.code, program, source, all.iter().map(|l| (l.file, l.code)).collect()))
 }

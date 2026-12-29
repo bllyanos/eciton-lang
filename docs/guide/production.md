@@ -7,45 +7,45 @@ wrong](trouble.md).
 
 ## Building an executable
 
-`amerta build examples/users_api` writes `users_api`, a standalone executable of about 12 MB that needs neither Amerta nor
-the sources. `amerta build <program> <file>` gives it another name.
+`terium build examples/users_api` writes `users_api`, a standalone executable of about 12 MB that needs neither Tetramorium nor
+the sources. `terium build <program> <file>` gives it another name.
 
-- It is Amerta itself with the sources appended, and compiles them when it starts, which takes about
+- It is Tetramorium itself with the sources appended, and compiles them when it starts, which takes about
   0.1 s. So anybody who has the file can also read the sources.
-- It runs on the same operating system and CPU architecture as the Amerta that built it, or on [another
+- It runs on the same operating system and CPU architecture as the Tetramorium that built it, or on [another
   one](#cross-compiling) if you say so.
-- All arguments are for the program. `AMERTA_THREADS=2` limits its threads.
+- All arguments are for the program. `TERIUM_THREADS=2` limits its threads.
 - Templates, migrations and other files that the program embeds with [`assets`](command-line.md#embedded-files)
   are in it too. What it reads with `files`, like settings, is not.
-- If you distribute it, add `THIRD-PARTY-LICENSES.txt` from the repository of Amerta. The runtime in it contains other open source libraries,
+- If you distribute it, add `THIRD-PARTY-LICENSES.txt` from the repository of Tetramorium. The runtime in it contains other open source libraries,
   whose licenses ask for that.
 
 ### Cross-compiling
 
 ```sh
-amerta build --for aarch64-linux examples/users_api     # an ARM server, a Raspberry Pi with 64 bits
-amerta build --for x86_64-linux examples/users_api      # Intel and AMD
+terium build --for aarch64-linux examples/users_api     # an ARM server, a Raspberry Pi with 64 bits
+terium build --for x86_64-linux examples/users_api      # Intel and AMD
 ```
 
-This needs Amerta for the target platform, in the same version, as `~/.local/share/amerta/<version>/amerta-aarch64-linux`.
-With the sources of Amerta and Docker, you can build it with `ci/dist.py --install aarch64-linux`. Nothing
+This needs Tetramorium for the target platform, in the same version, as `~/.local/share/terium/<version>/terium-aarch64-linux`.
+With the sources of Tetramorium and Docker, you can build it with `ci/dist.py --install aarch64-linux`. Nothing
 else changes: the program is compiled on the target machine when it starts, and not here.
 
 **An older Linux** may refuse a program, and say that a version of `GLIBC` is not found. A program needs a
-glibc that is not older than the one its Amerta was made with. What `ci/dist.py` makes needs only
+glibc that is not older than the one its Tetramorium was made with. What `ci/dist.py` makes needs only
 2.27 of 2018, which every Debian since 10 and Ubuntu since 18.04 has. With one for your own system in the same
 place, `--for` takes that one too. Alpine has no glibc, so programs do not run there.
 
-There is no Amerta for macOS and Windows yet.
+There is no Tetramorium for macOS and Windows yet.
 
 ## In Docker
 
-With a *multi-stage build*, one image has Amerta and builds the program, and another one only has the program:
+With a *multi-stage build*, one image has Tetramorium and builds the program, and another one only has the program:
 
 ```dockerfile
-FROM amerta:0.5 AS build
+FROM terium:0.5 AS build
 COPY . .
-RUN amerta build . /server
+RUN terium build . /server
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*
@@ -58,27 +58,27 @@ ENTRYPOINT ["server"]
 docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
 ```
 
-- `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.5`. It is on no server yet, so it
+- `ci/image.py --install` in the sources of Tetramorium makes the image `terium:0.5`. It is on no server yet, so it
   has to be on the computer that builds. `docker save shop | ssh server docker load` copies the finished one
   to a server, without an image registry in between.
-- **Packages** are copied if they were fetched already, so `amerta fetch` before `docker build` is enough, and no
+- **Packages** are copied if they were fetched already, so `terium fetch` before `docker build` is enough, and no
   key for private ones gets into the image.
 - `ca-certificates` is for requests to others over HTTPS, and `tzdata` for time zones. If you need neither,
   leave that line out. Alpine has no glibc, so it does not work there.
-- Amerta respects the resource limits of the container: `--memory` sets how much an actor may have, and `--cpus` how many
+- Tetramorium respects the resource limits of the container: `--memory` sets how much an actor may have, and `--cpus` how many
   threads there are.
 - `docker stop` causes a [graceful shutdown](#graceful-shutdown).
 
 ## Graceful shutdown
 
 `docker stop`, systemd and Kubernetes ask a program to end with the signal SIGTERM, and Ctrl-C asks with SIGINT.
-Amerta then lets it finish its open work:
+Tetramorium then lets it finish its open work:
 
 1. An `HttpServer` accepts no more connections, finishes open requests, and closes WebSockets with 1001.
 2. A `jobs.Worker` begins no more jobs, and finishes those it has.
 3. Every actor of yours that has `on Shutdown` gets that message, and can persist what it only has in memory:
 
-```amerta
+```terium
 actor Clicks(file: String) do
   state waiting: Map[String, Int] = {}
 
@@ -94,7 +94,7 @@ end
 
 - **Actors shut down in reverse order of their start**, so start dependencies first, as in a
   supervisor: first the store, then the web server. Actors of the same kind get it together.
-- **The timeout for all of them together is 9 seconds**, as Docker waits for 10. `AMERTA_SHUTDOWN_TIMEOUT` sets
+- **The timeout for all of them together is 9 seconds**, as Docker waits for 10. `TERIUM_SHUTDOWN_TIMEOUT` sets
   another one in milliseconds. If that is not enough, the log says who was not done, and the exit code is 1
   instead of 0.
 - **A second signal ends the program at once.** So does the first, if nobody has `on Shutdown`.
@@ -112,7 +112,7 @@ One faulty actor should not affect the others, so there are limits to the resour
 An actor that exceeds a limit crashes: a request gets a 500, a supervisor restarts an actor, and
 `tasks.await` returns an `Err`. A route is run by the actor of its request, so it can set its own:
 
-```amerta
+```terium
 fn route(request: Request) Response
 fn route(Request(path: ["report"], ..)) do
   actors.limit_time(300_000)
@@ -122,7 +122,7 @@ fn route(_), do: http.status(404)
 #| fn long_report() String, do: ""
 ```
 
-- What the program may have is the limit of its container, or else the memory of the machine. `AMERTA_MEMORY` sets
+- What the program may have is the limit of its container, or else the memory of the machine. `TERIUM_MEMORY` sets
   another number, in bytes.
 - `main` has no limit, so a program that works on a lot of data can do that there.
 - A single function of the library is not interrupted, so it can exceed the limit for a moment.
@@ -132,7 +132,7 @@ fn route(_), do: http.status(404)
 
 Incoming connections have two limits: how many there are in total, and how many from one IP address.
 
-```amerta
+```terium
 #| fn main() do
 http.limit_connections(10_000, 200)
 #| end
@@ -150,13 +150,13 @@ http.limit_connections(10_000, 200)
 - **All connections together may buffer a quarter of the memory**: requests and WebSocket messages that did not arrive
   completely yet, and with HTTP/2 also responses that the client did not read yet. Above it, each connection that has
   more than an equal share is closed, a request with a 503 and a WebSocket with the code 1013.
-- `amerta.connections.refused` counts them.
+- `terium.connections.refused` counts them.
 
 ## Logs
 
 Log messages go to standard error, with the time and the module:
 
-```amerta
+```terium
 struct SlowAnswer do
   url: String
   took: Int
@@ -189,16 +189,16 @@ end
 | `OTEL_METRIC_EXPORT_INTERVAL` | how often metrics are exported, in milliseconds. The default is `60000` |
 | `OTEL_LOGS_EXPORTER=none` | does not export the logs. The same goes for `METRICS` and `TRACES` |
 | `SSL_CERT_FILE` | the certificates that requests to other servers trust |
-| `AMERTA_SHUTDOWN_TIMEOUT` | the timeout of a graceful shutdown, in milliseconds |
-| `AMERTA_THREADS` | how many threads a built program has |
-| `AMERTA_MEMORY` | how much memory the program may have, in bytes, where the [limits](#resource-limits) depend on it |
+| `TERIUM_SHUTDOWN_TIMEOUT` | the timeout of a graceful shutdown, in milliseconds |
+| `TERIUM_THREADS` | how many threads a built program has |
+| `TERIUM_MEMORY` | how much memory the program may have, in bytes, where the [limits](#resource-limits) depend on it |
 
 ## Observability
 
-`amerta top` shows what a program on the same computer is doing, updated every second:
+`terium top` shows what a program on the same computer is doing, updated every second:
 
 ```
-$ amerta top
+$ terium top
 shop  4711  up 3 h 12 min  cpu 34%  memory 91 MB  threads 4  connections 212
 requests 1840/s  half under 5 ms  99 of 100 under 25 ms  with 5xx -
 
@@ -209,7 +209,7 @@ Stock                               1         -      1840    4.1        7       
 
 - **`LONGEST` is the one to watch.** It is the length of the longest mailbox among these actors. If it grows,
   that actor is too slow for the messages it gets.
-- `amerta top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
+- `terium top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
   scripts.
 - In a [cluster](cluster.md#monitoring) it shows the other nodes too.
 - It opens no port. It sends the signal SIGUSR1, and the program writes one file that only its own user
@@ -217,36 +217,36 @@ Stock                               1         -      1840    4.1        7       
 
 ### Profiling
 
-`amerta run --profile` is a sampling CPU profiler. It shows at the end which functions used the time, also after Ctrl-C:
+`terium run --profile` is a sampling CPU profiler. It shows at the end which functions used the time, also after Ctrl-C:
 
 ```
-$ amerta run --profile
+$ terium run --profile
 profile: 2674 ms of work, looked at 2670 times
                 own    with what it calls
     1712 ms  64.0 %      1712 ms  64.0 %  (sort)
-     521 ms  19.5 %       521 ms  19.5 %  price_of  src/orders.amt:31
-     204 ms   7.6 %      2437 ms  91.1 %  report  src/orders.amt:12
+     521 ms  19.5 %       521 ms  19.5 %  price_of  src/orders.terium:31
+     204 ms   7.6 %      2437 ms  91.1 %  report  src/orders.terium:12
 ```
 
 - The first time is that of the function itself, and the second includes everything that it calls. What stands in
-  parentheses is Amerta itself. An anonymous function is named after the one around it, as in `report ->`.
+  parentheses is Tetramorium itself. An anonymous function is named after the one around it, as in `report ->`.
 - `profile.folded` has all call stacks, by kinds of actors, for a flame graph. Open it at <https://speedscope.app>, which
   keeps it in the browser, or give it to `flamegraph.pl`. `--profile=other.folded` names another file.
 - **It measures CPU time and not waiting.** An actor that waits for a database, a file or another actor uses none
-  then. `amerta top` shows how full mailboxes are.
+  then. `terium top` shows how full mailboxes are.
 - A function that ends with a tail call is not on the stack any more, so it does not appear as the caller. Of a
   deep recursion only the innermost 250 calls are kept.
 - Files, requests to other servers, and C libraries `on one thread` have threads of their own, which
   it does not see.
 - Each thread takes a sample after every millisecond of work, or after 4 on some systems. So the profile is
   about the total time, and says nothing about a single call. Without the option there is no overhead.
-- A program from `amerta build` does not have it.
+- A program from `terium build` does not have it.
 
 ### Metrics
 
 The same numbers, and custom metrics of the program, go to an OpenTelemetry collector or to Prometheus:
 
-```amerta
+```terium
 #| fn charge(id: String) Int, do: strings.length(id)
 fn route(request: Request) Response
 fn route(Request(path: ["orders", id], ..)) do
@@ -263,7 +263,7 @@ fn route(_), do: http.status(404)
 - **For Prometheus**, a route returns `metrics.text()`. Everybody who can open it sees all metrics, so do not
   expose it to the internet.
 - **For a collector**, `OTEL_EXPORTER_OTLP_ENDPOINT` is enough.
-- `amerta.topics.lost` goes up when a subscriber of a [topic](tasks.md#topics) is too slow.
+- `terium.topics.lost` goes up when a subscriber of a [topic](tasks.md#topics) is too slow.
 - `http.server.request.duration` ends when the response is sent. For `http.stream` and `http.events` that
   is when it begins.
 
@@ -274,7 +274,7 @@ A trace shows one request with everything that followed from it, and how long ea
 actors and tasks are spans by themselves, and the header `traceparent` connects them with other programs
 (*distributed tracing*). You can add more where it helps:
 
-```amerta
+```terium
 #| fn charge(id: String) Int, do: strings.length(id)
 #| fn work(id: String) Int do
 traces.rename("POST /orders/:id")

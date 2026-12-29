@@ -219,4 +219,4 @@ en-GB -> en-US
 Some("Desember") ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 Err("a task crashed: a currency is a code like `IDR` or `USD`, and not `dollars`")
 --- errors
-[a task crashed: a currency is a code like `IDR` or `USD`, and not `dollars`. Stopped] locales.amt:42
+[a task crashed: a currency is a code like `IDR` or `USD`, and not `dollars`. Stopped] locales.terium:42

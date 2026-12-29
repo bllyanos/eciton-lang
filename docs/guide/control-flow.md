@@ -5,7 +5,7 @@ immutable.
 
 ## If
 
-```amerta
+```terium
 score = 80
 if score >= 75 do
   io.print("passed")      # => passed
@@ -17,7 +17,7 @@ ask for that: `lists.is_empty(list)`.
 
 `if` is an expression: it has a value, so it can stand wherever one is needed:
 
-```amerta
+```terium
 score = 80
 grade = if score >= 90 do "A" elsif score >= 75 do "B" else "C" end
 io.print(grade)      # => B
@@ -30,7 +30,7 @@ That is why there is no ternary operator, as in `score >= 75 ? "B" : "C"`. It wo
 When there are more than two branches, `match` is easier to read. It does *pattern matching*: it compares a value with one pattern after the other, and
 takes the first branch that matches:
 
-```amerta
+```terium
 fn describe(list: List[Int]) String do
   match list do
     [] -> "nothing"
@@ -60,7 +60,7 @@ choice, and `match` if it is one step among others.
 
 `for` iterates over a list, a range, or a map:
 
-```amerta
+```terium
 for i in 1..3 do
   io.print(i)
 end
@@ -84,7 +84,7 @@ With two variables, the first one is the index. That is all there is to `for`: i
 
 Now you may want to add up some prices, and write this:
 
-```amerta
+```terium
 prices = [4, 7, 5]
 sum = 0
 for price in prices do
@@ -99,7 +99,7 @@ loop body. It shadows the outer one, and is gone when the iteration is over. Wit
 
 So how is it done? Mostly with a higher-order function of the library:
 
-```amerta
+```terium
 prices = [4, 7, 5]
 lists.sum(prices)                                          # => 16
 prices |> lists.map(price -> price * 2)                    # => [8, 14, 10]
@@ -114,7 +114,7 @@ is the result so far, and each element. If nothing else fits, this does.
 Not everything is about a list. How often can you double 3 until it is more than 100? The number of steps is not known beforehand. This is a case for *recursion*, a
 function that calls itself:
 
-```amerta
+```terium
 fn doublings(size: Int, times: Int) Int do
   if size > 100 do times else doublings(size * 2, times + 1) end
 end

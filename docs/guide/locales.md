@@ -6,7 +6,7 @@ In Jakarta somebody reads a price of `1.500` as fifteen hundred, and in Singapor
 The value is the same everywhere, only its text is different. So a program keeps a moment as a timestamp and an amount as a
 `Decimal`, and formats them where somebody reads them. That is what the module `locales` is for:
 
-```amerta
+```terium
 import io
 import locales
 import results
@@ -56,7 +56,7 @@ zone](timers.md#schedules), as a locale does not say where somebody is: people r
 
 For what just happened, a distance says more than a date:
 
-```amerta
+```terium
 #| import locales
 #| fn main() do
 indonesian = locales.Locale(tag: "id-ID")
@@ -70,7 +70,7 @@ In a program, `now` is `time.now()`.
 
 ## Money
 
-```amerta
+```terium
 #| import locales
 #| fn main() do
 price = Decimal("1234.5")
@@ -90,7 +90,7 @@ Between a symbol like `Rp` and the number is a non-breaking space, so a line nev
 Browsers send what somebody prefers. `locales.choose` compares it with what your program offers, and takes the first one if
 nothing fits:
 
-```amerta
+```terium
 #| import locales
 #| import options
 OFFERED = [locales.Locale(tag: "en-US"), locales.Locale(tag: "id-ID")]

@@ -24,4 +24,4 @@ Ok(Page { slug: "a-1", color: None })
 Err([Problem { path: "slug", message: "only has small letters, digits and `-`" }, Problem { path: "color", message: "is no color" }])
 --- errors
 main crashed: `(a` is no pattern, at character 1: this group has no `)`
-  at regex.amt:54
+  at regex.terium:54

@@ -42,7 +42,7 @@ fn unescaped(s: &str) -> String {
 fn resource(env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, String)> {
     let mut all = pairs(&env("OTEL_RESOURCE_ATTRIBUTES").unwrap_or_default());
     let named = all.iter().position(|(k, _)| k == "service.name").map(|i| all.remove(i).1);
-    let name = env("OTEL_SERVICE_NAME").or(named).or_else(|| NAME.get().cloned()).unwrap_or_else(|| "amerta".into());
+    let name = env("OTEL_SERVICE_NAME").or(named).or_else(|| NAME.get().cloned()).unwrap_or_else(|| "terium".into());
     all.insert(0, ("service.name".into(), name));
     all
 }

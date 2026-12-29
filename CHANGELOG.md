@@ -10,6 +10,16 @@ to do about it stands under **Changed**.
 - **`locales`**: dates, numbers, percentages, money and distances like "2 days ago" as people of a country write them, for English and all countries of Southeast Asia. `locales.choose` finds the locale that a browser asks for. The [guide](docs/guide/locales.md) has more.
 - **Translations**: `import texts` makes a function of every text in `locales/en.yaml`, `locales/id.yaml` and so on. The compiler finds texts that a language lacks, values that a translation forgot, and names that no text has. See the [guide](docs/guide/texts.md).
 
+### Changed
+
+- **Amerta is now Tetramorium**, and its command is `terium`. *Tetramorium* is a genus of small ants: every ant is small, and the colony carries on. For a program:
+  - files end in `.terium` instead of `.amt`, and the project has a `terium.toml` with `terium = "0.5"`, and a `terium.lock`
+  - environment variables begin with `TERIUM_`, like `TERIUM_THREADS`
+  - metrics begin with `terium.`, like `terium.actors`, so dashboards and alarms need the new names
+  - PostgreSQL is in `tetramorium-pg`, and the ORM in `tetramorium-orm`. Its module is still `orm`
+  - the old names are not understood any more. Below, in the versions before this one, they stand as they were.
+  - nodes of this version and of 0.5 do not make one cluster.
+
 ## 0.5.0 - 2026-12-29
 
 ### New

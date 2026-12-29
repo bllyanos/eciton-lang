@@ -151,7 +151,7 @@ pub fn write_atomic_with(path: &str, write: impl FnOnce(&mut File) -> Failing<()
     if old.as_ref().is_some_and(|m| m.is_dir()) { return Err(format!("{path} is a folder")) }
     if old.as_ref().is_some_and(|m| !m.is_file()) { return Err(format!("{path} is no file but a socket, a pipe or a device")) }
     let folder = to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let new = folder.join(format!(".amerta-{}", chance()));
+    let new = folder.join(format!(".terium-{}", chance()));
     let why = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { format!("there is no folder for {path}") } else { world::reason(path, e) };
     let mut file = OpenOptions::new().write(true).create_new(true).open(&new).map_err(why)?;
     let done = old.map_or(Ok(()), |m| file.set_permissions(m.permissions())).map_err(why)
@@ -246,7 +246,7 @@ pub fn socket_at<T>(path: &str, make: impl FnOnce() -> std::io::Result<T>) -> st
 
 /// Makes a folder or a file that is there as long as the running actor.
 pub fn temp(is_folder: bool) -> Failing<String> {
-    let path = std::env::temp_dir().join(format!("amerta-{}", chance()));
+    let path = std::env::temp_dir().join(format!("terium-{}", chance()));
     let name = path.to_str().ok_or("the folder for temporary files has a name that is no text in UTF-8")?.to_string();
     let made = if is_folder { fs::DirBuilder::new().mode(0o700).create(&path) } else { OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map(|_| ()) };
     made.map_err(|e| if e.kind() == ErrorKind::NotFound { format!("there is no folder {}", std::env::temp_dir().display()) } else { world::reason(&name, e) })?;

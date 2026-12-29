@@ -4,7 +4,7 @@
 
 **Operators:**
 
-```amerta
+```terium
 age = 20
 is_open = true
 age >= 18 and is_open           # => true
@@ -13,14 +13,14 @@ age < 18 or not is_open         # => false
 
 The logical operators are the keywords `and`, `or` and `not`. `and` and `or` use short-circuit evaluation: in `a and b`, `b` is not evaluated if `a` is false. So this is safe with an empty list:
 
-```amerta
+```terium
 list: List[Int] = []
 not lists.is_empty(list) and list[0] > 3      # => false
 ```
 
 **No truthiness:** a condition has to be a `Bool`. Zero, an empty string and an empty list are neither truthy nor falsy, and using them as a condition is a type error. Write the comparison, as in `count > 0`:
 
-```amerta
+```terium
 count = 3
 if count do      # error: a condition must be Bool, got Int
   io.print("some")
@@ -29,7 +29,7 @@ end
 
 **Pattern matching:** `if` is enough most of the time. For a combination of two booleans, a `match` on a tuple is clearer:
 
-```amerta
+```terium
 fn price(is_member: Bool, is_child: Bool) Int do
   match (is_member, is_child) do
     (_, true) -> 0

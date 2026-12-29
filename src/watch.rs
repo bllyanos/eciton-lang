@@ -44,7 +44,7 @@ impl Seen {
             Look::File => std::fs::metadata(&path).ok().map(|m| (m.mtime(), m.mtime_nsec(), m.size(), m.ino())).hash(&mut hash),
             _ => {
                 let mut names = vec![];
-                each_in(&path, &mut |file, is_dir| if !is_dir && (kind == Look::Folder || file.as_os_str().as_bytes().ends_with(b"_test.amt")) { names.push(file.to_path_buf()) });
+                each_in(&path, &mut |file, is_dir| if !is_dir && (kind == Look::Folder || file.as_os_str().as_bytes().ends_with(b"_test.terium")) { names.push(file.to_path_buf()) });
                 names.sort();
                 names.hash(&mut hash);
             }

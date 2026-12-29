@@ -1,0 +1,32 @@
+# Files embedded into the program at compile time: pages, templates, migrations, pictures. So `terium run` and
+# an executable from `terium build` have the same ones, and there are no extra files
+# to deploy.
+#
+# ```terium
+# PAGE = assets.text("templates/page.html")
+#
+# fn main(), do: io.print(strings.replace(PAGE, "{name}", "Ada"))  # => <h1>Hello Ada</h1>
+# ```
+#
+# A path is relative to the folder with the `terium.toml`, or to that of the package that it is written in. It has
+# to be a literal, and a missing file is a compile-time error. Later changes on the disk
+# do not affect a running program.
+#
+# The limit is 64 MB for all of them together, and they stay in memory. A constant holds them once for all
+# actors. For larger files, or paths only known at runtime, there is the module `files`.
+
+## Returns the contents of a file as a string. The file has to be valid UTF-8.
+pub extern fn text(path: String) String
+
+## Returns the contents of a file as bytes, for binary files.
+pub extern fn bytes(path: String) Bytes
+
+## Returns all files in a folder, recursively, as a map from relative path to contents, sorted by
+## name. Hidden files, whose names start with a dot, are left out.
+##
+## ```terium
+## MIGRATIONS = assets.folder("migrations")
+##
+## fn main(), do: io.print(maps.keys(MIGRATIONS))  # => ["1_users.sql", "2_notes.sql"]
+## ```
+pub extern fn folder(path: String) Map[String, Bytes]

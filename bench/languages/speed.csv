@@ -1,36 +1,36 @@
 case,server,per_s,cpu_us,p50_us,p99_us,errors,mb
-text,amerta,102303.1,14.3,924,2520,0,7.8
+text,terium,102303.1,14.3,924,2520,0,7.8
 text,go,75984.1,19.1,1081,4390,0,13.7
 text,axum,147112.6,8.7,621,2181,0,4.4
 text,plug,29962.7,57.9,3316,5290,0,73.5
-route and JSON,amerta,95681.5,15.5,985,2712,0,7.7
+route and JSON,terium,95681.5,15.5,985,2712,0,7.7
 route and JSON,go,69090.3,21.9,1208,4865,0,14.0
 route and JSON,axum,137005.9,9.5,663,2327,0,4.1
 route and JSON,plug,27547.1,63.6,3570,5646,0,77.3
-"route and JSON, 1000 connections",amerta,70731.8,21.8,14720,24991,0,22.0
+"route and JSON, 1000 connections",terium,70731.8,21.8,14720,24991,0,22.0
 "route and JSON, 1000 connections",go,56612.5,25.2,17176,28548,0,48.4
 "route and JSON, 1000 connections",axum,109473.5,12.1,3485,46475,0,28.0
 "route and JSON, 1000 connections",plug,24151.1,72.8,39131,67647,0,139.6
-"JSON echo, 1040 bytes",amerta,49838.3,33.2,1967,4425,0,8.3
+"JSON echo, 1040 bytes",terium,49838.3,33.2,1967,4425,0,8.3
 "JSON echo, 1040 bytes",go,18441.2,95.7,4629,18123,0,14.9
 "JSON echo, 1040 bytes",axum,64028.9,25.4,1524,3182,0,4.6
 "JSON echo, 1040 bytes",plug,16019.0,115.1,6294,11784,0,94.6
-"text, new connections",amerta,26012.9,55.0,3403,11140,0,16.8
+"text, new connections",terium,26012.9,55.0,3403,11140,0,16.8
 "text, new connections",go,23388.2,54.0,3961,10760,0,14.7
 "text, new connections",axum,25878.0,39.3,3425,10689,0,4.7
 "text, new connections",plug,8487.5,203.2,11694,19389,0,72.6
-"route and JSON, 20000 a second",amerta,19997.7,17.9,749,3415,0,8.0
+"route and JSON, 20000 a second",terium,19997.7,17.9,749,3415,0,8.0
 "route and JSON, 20000 a second",go,19980.0,26.1,1095,5182,0,13.5
 "route and JSON, 20000 a second",axum,20010.2,11.5,561,2357,0,4.4
 "route and JSON, 20000 a second",plug,19955.6,70.5,2822,7995,0,78.1
-"WebSocket echo, 100 connections",amerta,158166.0,7.9,597.0,1925.0,0,7.3
+"WebSocket echo, 100 connections",terium,158166.0,7.9,597.0,1925.0,0,7.3
 "WebSocket echo, 100 connections",go,139796.0,8.8,568.0,2986.0,0,11.4
 "WebSocket echo, 100 connections",axum,106477.0,13.6,882.0,2579.0,0,16.1
 "WebSocket echo, 100 connections",plug,60738.0,26.4,1583.0,3456.0,0,72.2
 "WebSocket echo, 100 connections",go-small,142283.0,8.7,597.0,2844.0,0,12.7
 "WebSocket echo, 100 connections",axum-small,183064.0,6.2,516.0,1925.0,0,2.7
 "WebSocket echo, 100 connections",plug-small,61880.0,26.1,1583.0,3456.0,0,72.7
-"WebSocket echo, 1000 connections",amerta,118611.0,11.5,8734.0,11147.0,0,18.9
+"WebSocket echo, 1000 connections",terium,118611.0,11.5,8734.0,11147.0,0,18.9
 "WebSocket echo, 1000 connections",go,108138.0,11.4,9171.0,14938.0,0,46.1
 "WebSocket echo, 1000 connections",axum,58247.0,27.3,7922.0,61487.0,0,147.7
 "WebSocket echo, 1000 connections",plug,56269.0,30.0,18157.0,23174.0,0,125.9

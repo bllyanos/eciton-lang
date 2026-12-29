@@ -3,23 +3,23 @@
 The first programs of this book were one file. The shop of the last chapter had several parts already. In this chapter you learn how to split a program into modules, test it, measure the test coverage, and use what others
 have written.
 
-A program of several files is a folder with an `amerta.toml`:
+A program of several files is a folder with a `terium.toml`:
 
 ```text
 hello/
-  amerta.toml            [package], and name = "hello"
-  src/main.amt          where it starts
-  src/users.amt         a module
-  tests/users_test.amt  its tests
+  terium.toml            [package], and name = "hello"
+  src/main.terium          where it starts
+  src/users.terium         a module
+  tests/users_test.terium  its tests
 ```
 
-`amerta run hello` runs it, `amerta test hello` tests it, and inside of the folder you can leave out the name.
+`terium run hello` runs it, `terium test hello` tests it, and inside of the folder you can leave out the name.
 
 ## Modules
 
 Every file is a module, and has the name of its file. There is nothing to declare. But not everything in a file is meant for others, so only what is `pub` is visible from outside. That is the *public API* of the module:
 
-```amerta src/users.amt "A module, and what it shows"
+```terium src/users.terium "A module, and what it shows"
 pub LIMIT = 3
 
 pub struct User do
@@ -49,9 +49,9 @@ A binding at the top level of a file is a constant. It is evaluated once, before
 
 ## Tests
 
-Tests are in `tests/`, in files that end in `_test.amt`. The name of a test is a sentence that says what should be true:
+Tests are in `tests/`, in files that end in `_test.terium`. The name of a test is a sentence that says what should be true:
 
-```amerta
+```terium
 import assert
 import strings
 
@@ -67,19 +67,19 @@ If the assertion `assert.equal` fails, it shows both values. `assert.is_true` ca
 
 ### Test coverage
 
-`amerta test --coverage` reports how much of each file the tests executed, and `--coverage=src/users.amt`, or a
+`terium test --coverage` reports how much of each file the tests executed, and `--coverage=src/users.terium`, or a
 folder, shows what they missed:
 
 ```
-src/users.amt: no test came to
+src/users.terium: no test came to
   14 |     Err(why) -> log.error("cannot load", {"why": why})
      |
   21 |   if age > 17 do "adult" else "child" end
      |                                ^
 
 what the tests came to
-  src/main.amt     0 %  0 of 4 lines, 0 of 2 branches, and no test imports it
-  src/users.amt   86 %  12 of 14 lines, 5 of 7 branches
+  src/main.terium     0 %  0 of 4 lines, 0 of 2 branches, and no test imports it
+  src/users.terium   86 %  12 of 14 lines, 5 of 7 branches
   together        66 %  12 of 18 lines, 5 of 9 branches
 ```
 
@@ -92,23 +92,23 @@ what the tests came to
 - `--coverage=lcov.info` writes a report that editors and services read. It says whether a line was executed,
   and not how often.
 
-## Pinning the Amerta version
+## Pinning the Tetramorium version
 
-`amerta = "0.1"` in `amerta.toml` says which version of Amerta a project is written for. Until 1.0, the minor version
-changes with every breaking change. Another version of Amerta then does not guess, but says so. If the right
-one is installed in `~/.local/share/amerta/<version>/amerta`, that one takes over by itself.
+`terium = "0.1"` in `terium.toml` says which version of Tetramorium a project is written for. Until 1.0, the minor version
+changes with every breaking change. Another version of Tetramorium then does not guess, but says so. If the right
+one is installed in `~/.local/share/terium/<version>/terium`, that one takes over by itself.
 
-`amerta version` says which one you have, and the `CHANGELOG.md` of Amerta what is new.
+`terium version` says which one you have, and the `CHANGELOG.md` of Tetramorium what is new.
 
 ## Documentation
 
-A comment with `##` is a *doc comment*: it documents the declaration below it. Editors show it, and `amerta docs` generates pages for the public API. This book and the pages of [the library](../library/index.md) are made that way. If there is code in such a comment, it is run,
+A comment with `##` is a *doc comment*: it documents the declaration below it. Editors show it, and `terium docs` generates pages for the public API. This book and the pages of [the library](../library/index.md) are made that way. If there is code in such a comment, it is run,
 so examples cannot get out of date. See [Comments and documentation](../reference/comments.md).
 
 ## Summary
 
 - A file is a module. `pub` exports something, and every use says which module it comes from.
 - Split a program where things change for different reasons.
-- `amerta test` runs what is in `tests/`, and `--coverage` shows what the tests did not execute.
+- `terium test` runs what is in `tests/`, and `--coverage` shows what the tests did not execute.
 
 The next page is about [using what others wrote](packages.md), and the one after it about [working faster](tools.md).

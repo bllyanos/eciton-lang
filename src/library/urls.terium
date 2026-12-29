@@ -1,0 +1,136 @@
+# URLs: their parts, query parameters, and percent-encoding. `http` reads its addresses with the same code, so a host that a program
+# has checked is the one that is connected to.
+#
+# ```terium
+# url = urls.parse("https://shop.example/search?q=green+tea&page=2") |> results.unwrap
+# io.print(url.host, url.path)                      # => shop.example /search
+# urls.get(url, "q")                                # => Some("green tea")
+# url |> urls.put("page", "3") |> urls.write        # => "https://shop.example/search?q=green%20tea&page=3"
+# ```
+
+import lists
+import maps
+import options
+import regex
+import results
+import strings
+
+## The parts of a URL. `path` is as written, so a `/` within a segment stays `%2F`. All others are decoded. `port` is `None` if
+## the URL has none, and the usual one of the scheme applies.
+pub struct Url do
+  scheme: String = "https"
+  host: String
+  port: Option[Int] = None
+  path: String = "/"
+  query: List[(String, String)] = []
+  fragment: Option[String] = None
+  user: Option[String] = None
+  password: Option[String] = None
+end
+
+extern fn split(text: String) Result[List[Option[String]], String]
+
+extern fn pairs(query: String) Result[List[(String, String)], String]
+
+## Parses an absolute URL, with a scheme and `://`. Scheme and host become lower case, and characters that need it are
+## percent-encoded. An address without a host, like `mailto:ada@example.com`, is an `Err`, and so are names
+## with letters outside of ASCII, which have to be written in Punycode.
+##
+## ```terium
+## urls.parse("postgres://app:s%40fe@db:5432/shop") |> results.map(url -> (url.host, url.port, url.password))  # => Ok(("db", Some(5432), Some("s@fe")))
+## urls.parse("shop.example")  # => Err("an address starts with a scheme, like https://")
+## ```
+pub fn parse(text: String) Result[Url, String] do
+  parts = split(text)?
+  part = i -> parts[i]
+  user, password = match part(1) do
+    None -> (None, None)
+    Some(both) -> match strings.split_once(both, ":") do
+      Some((user, password)) -> (Some(decode(user)), Some(decode(password)))
+      None -> (Some(decode(both)), None)
+    end
+  end
+  Ok(Url(
+    scheme: options.unwrap_or(part(0), ""),
+    host: options.unwrap_or(part(2), ""),
+    port: part(3) |> options.then(strings.parse_int),
+    path: options.unwrap_or(part(4), ""),
+    query: decode_query(options.unwrap_or(part(5), ""))?,
+    fragment: options.map(part(6), decode),
+    user:,
+    password:,
+  ))
+end
+
+## Returns a URL as a string. Everything is encoded where it needs to be.
+##
+## ```terium
+## urls.write(urls.Url(host: "shop.example", path: "/tea", query: [("sort", "price & name")]))  # => "https://shop.example/tea?sort=price%20%26%20name"
+## ```
+pub fn write(url: Url) String do
+  user = match (url.user, url.password) do
+    (None, None) -> ""
+    (user, None) -> encode(options.unwrap_or(user, "")) + "@"
+    (user, Some(password)) -> encode(options.unwrap_or(user, "")) + ":" + encode(password) + "@"
+  end
+  host = if strings.contains(url.host, ":") do "[#{url.host}]" else encode(url.host) end
+  port = options.map(url.port, n -> ":#{n}") |> options.unwrap_or("")
+  # What is no part of a path would end it, like a `?`.
+  path = regex.replace_with(url.path, r"[^A-Za-z0-9\-._~!$&'()*+,;=:@%/]", m -> encode(m.text))
+  slash = if path == "" or strings.starts_with(path, "/") do "" else "/" end
+  query = if url.query == [] do "" else "?" + encode_query(url.query) end
+  fragment = options.map(url.fragment, text -> "#" + encode(text)) |> options.unwrap_or("")
+  "#{url.scheme}://#{user}#{host}#{port}#{slash}#{path}#{query}#{fragment}"
+end
+
+## Returns the first query parameter called `name`, or `None` if there is none.
+pub fn get(url: Url, name: String) Option[String] do
+  lists.find(url.query, (key, _) -> key == name) |> options.map(found -> found[1])
+end
+
+## Returns `url` with one query parameter called `name`. Others with this name are removed.
+pub fn put(url: Url, name: String, value: String) Url do
+  others = lists.filter(url.query, (key, _) -> key != name)
+  at = lists.find_index(url.query, (key, _) -> key == name) |> options.unwrap_or(lists.length(others))
+  url with (query: lists.insert(others, at, (name, value)))
+end
+
+## Resolves a link that stands on the page `base`, as a browser does it. A link that leads to no address with a host, like
+## `javascript:...`, is an `Err`.
+##
+## ```terium
+## urls.join("https://shop.example/tea/green", "../cups?new")  # => Ok("https://shop.example/cups?new")
+## ```
+pub extern fn join(base: String, link: String) Result[String, String]
+
+## Encodes a string so that it is safe in any part of a URL.
+##
+## ```terium
+## "/search?q=" + urls.encode("tea & jam")  # => "/search?q=tea%20%26%20jam"
+## ```
+pub extern fn encode(text: String) String
+
+## Decodes percent-encoding, the inverse of `urls.encode`. A string that is not encoded correctly stays as it is.
+##
+## ```terium
+## urls.decode("tea%20%26%20jam")  # => "tea & jam"
+## ```
+pub extern fn decode(text: String) String
+
+## Encodes query parameters. `maps.entries` turns a map into such a list.
+##
+## ```terium
+## urls.encode_query([("q", "tea & jam"), ("page", "2")])  # => "q=tea%20%26%20jam&page=2"
+## ```
+pub fn encode_query(pairs: List[(String, String)]) String do
+  pairs |> lists.map((name, value) -> encode(name) + "=" + encode(value)) |> lists.join("&")
+end
+
+## Decodes query parameters, in their order. A `+` is a space. `maps.from` turns them into a map, where the last one wins.
+##
+## ```terium
+## urls.decode_query("q=green+tea&new")  # => Ok([("q", "green tea"), ("new", "")])
+## ```
+pub fn decode_query(text: String) Result[List[(String, String)], String] do
+  pairs(text) |> results.map_err(_ -> "in this query, a `%` is not followed by two digits, or it is no UTF-8")
+end

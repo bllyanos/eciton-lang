@@ -1,8 +1,8 @@
-amerta itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.
+terium itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.
 SQLite, which `libsqlite3-sys` brings, is in the public domain.
 
 ================================================================================
-CLDR of Unicode, the data in src/library/locales.amt (Unicode-3.0)
+CLDR of Unicode, the data in src/library/locales.terium (Unicode-3.0)
 ================================================================================
 
 UNICODE LICENSE V3

@@ -6,7 +6,7 @@ program ends with it. So is a function started with `spawn work()`: an actor wit
 
 ## Declaring an actor
 
-```amerta
+```terium
 actor Counter(first: Int) do
   state count: Int = first
 
@@ -59,7 +59,7 @@ function, and not after `defer`. A reply that is itself an update with `with` ne
 `from caller`, after the reply type, binds the caller. The handler can store it and end with `next`, and
 `actors.reply` sends the reply later:
 
-```amerta
+```terium
 actor Door do
   state waiting: List[Caller[String]] = []
 
@@ -99,7 +99,7 @@ end
 
 With several clauses, `from` belongs to the signature:
 
-```amerta
+```terium
 #| actor Prices do
 on Price(id: Int) Float from caller
 on Price(0), do: 0.0
@@ -161,7 +161,7 @@ converts it to a typed one at runtime.
 
 ## Registries
 
-```amerta
+```terium
 registry rooms: Room
 
 actor Room do
@@ -189,7 +189,7 @@ so its names never clash with yours.
 
 ## Supervisors
 
-```amerta
+```terium
 #| actor Worker(id: Int) do
 #|   on Id Int, do: id
 #| end
@@ -220,7 +220,7 @@ end
 - An actor that uses `monitor` must have a handler `on Down(who, reason)`, without types.
 - A function gets it with `receive`:
 
-```amerta
+```terium
 #| fn work() do
 #|   time.sleep(5)
 #| end
@@ -236,7 +236,7 @@ end
 
 ## Protocols
 
-```amerta
+```terium
 protocol Named do
   on Name String
 end

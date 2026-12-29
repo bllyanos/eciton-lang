@@ -33,7 +33,7 @@ pub struct Mark {
 
 /// An editor writes one of these names where the cursor is. The checker then offers
 /// what else could stand there. Some places only take names in one of the two forms.
-pub const HERE: [&str; 2] = ["amerta_is_here", "Amerta_is_here"];
+pub const HERE: [&str; 2] = ["terium_is_here", "Tetramorium_is_here"];
 
 pub fn is_here(name: &str) -> bool {
     HERE.contains(&name)

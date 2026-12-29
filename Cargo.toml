@@ -1,10 +1,10 @@
 [package]
-name = "amerta"
+name = "terium"
 version = "0.5.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "A small, statically typed language with actors built in"
-repository = "https://github.com/bllyanos/amerta-lang"
+repository = "https://github.com/bllyanos/tetramorium-lang"
 publish = false
 
 [dependencies]

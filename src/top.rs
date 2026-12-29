@@ -1,4 +1,4 @@
-//! `amerta top`: looks into a program that runs on this computer. It asks with a signal, and the
+//! `terium top`: looks into a program that runs on this computer. It asks with a signal, and the
 //! program writes one file that only its user can read. So nothing listens, and a program that nobody
 //! asks does nothing for this.
 
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 type Res<T> = Result<T, String>;
 
-/// Whether it is a program of Amerta that knows this signal. Any other would end by it.
+/// Whether it is a program of Tetramorium that knows this signal. Any other would end by it.
 fn can_answer(pid: u32) -> bool {
     let names = || std::fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten().find(|t| std::fs::read_to_string(t.path().join("comm")).is_ok_and(|n| n.trim() == LISTENER));
     let caught = || {
@@ -26,7 +26,7 @@ fn command_of(pid: u32) -> String {
 }
 
 fn ask(pid: u32) -> Res<Value> {
-    if !can_answer(pid) { return Err(format!("{pid} is no running program of Amerta, or one of an older version")) }
+    if !can_answer(pid) { return Err(format!("{pid} is no running program of Tetramorium, or one of an older version")) }
     let dir = metrics::folder().ok_or("there is no folder that only you can read. Set XDG_RUNTIME_DIR to one")?;
     let file = dir.join(format!("{pid}.json"));
     let _ = std::fs::remove_file(&file);
@@ -118,15 +118,15 @@ fn rows() -> usize {
 
 pub fn run(pid: Option<&String>, is_once: bool, is_json: bool) -> Res<()> {
     let pid = match pid {
-        Some(p) => p.parse().map_err(|_| format!("`{p}` is no number of a program. `amerta top` alone shows which ones run"))?,
+        Some(p) => p.parse().map_err(|_| format!("`{p}` is no number of a program. `terium top` alone shows which ones run"))?,
         None => {
             let mut all: Vec<u32> = std::fs::read_dir("/proc").map_err(|e| e.to_string())?.flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).filter(|p| can_answer(*p)).collect();
             all.sort();
             match all[..] {
-                [] => return Err("no program of Amerta runs here".into()),
+                [] => return Err("no program of Tetramorium runs here".into()),
                 [one] => one,
                 _ => {
-                    println!("several run here. `amerta top <number>` looks into one:\n");
+                    println!("several run here. `terium top <number>` looks into one:\n");
                     for p in all { println!("{p:>8}  {}", command_of(p)) }
                     return Ok(());
                 }

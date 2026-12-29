@@ -6,14 +6,14 @@ Both are generic sum types with two variants. `Option` represents a value that m
 
 **Variants:** `Some(value)` or `None`. An `Option[String]` is not a `String`, and has to be unwrapped before you can use it as one.
 
-```amerta
+```terium
 strings.parse_int("36")        # => Some(36)
 strings.parse_int("many")      # => None
 ```
 
 **Unwrapping it**, with a `match` or with a combinator:
 
-```amerta
+```terium
 stock = {"tea": 3}
 match maps.get(stock, "tea") do
   Some(n) -> io.print(n, "left")                             # => 3 left
@@ -31,7 +31,7 @@ In a function that returns an `Option` itself, `?` unwraps the value, or returns
 
 **Variants:** `Ok(value)` or `Err(error)`. The error can be of any type. A string is enough for a message to a person, and a [custom error type](../guide/errors.md#custom-error-types) is better if the caller handles different errors differently.
 
-```amerta
+```terium
 fn half(n: Int) Result[Int, String] do
   if n % 2 == 0 do Ok(n / 2) else Err("#{n} is odd") end
 end
@@ -51,7 +51,7 @@ end
 
 ## Converting between them
 
-```amerta
+```terium
 options.ok_or(None, "nobody is there")          # => Err("nobody is there")
 results.ok(Ok(3))                               # => Some(3)
 results.all([Ok(1), Ok(2)])                     # => Ok([1, 2])

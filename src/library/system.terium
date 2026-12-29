@@ -1,0 +1,29 @@
+# What a program finds around it: command-line arguments, environment variables, and the machine it runs on. The module
+# `processes` runs other programs.
+
+## Returns the command-line arguments: `["add", "milk"]` for
+## `terium run notes.terium add milk`.
+pub extern fn args() List[String]
+
+## Returns the value of an environment variable, like `PORT`, or `None` if it is not set.
+pub extern fn env(name: String) Option[String]
+
+## Returns all environment variables. They cannot be changed, but `processes.Command` sets some for another program.
+pub extern fn environment() Map[String, String]
+
+## Returns the current folder of the program, where relative paths start. It is the one in which the program was
+## started, and never changes.
+pub extern fn current_folder() String
+
+## Returns the name of this machine in the network.
+pub extern fn host_name() String
+
+## Returns the number of processor cores that the program may use. A container can have fewer than the machine.
+pub extern fn cores() Int
+
+## Returns the process ID of this program.
+pub extern fn process_id() Int
+
+## Ends the whole program at once, whatever its actors are doing. The exit code 0 means success, and
+## 1 to 255 an error. Pending `defer` expressions do not run.
+pub extern fn exit(code: Int)

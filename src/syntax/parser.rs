@@ -151,7 +151,7 @@ impl Parser {
     pub fn fail_at<T>(&self, t: Token, message: impl Into<String>) -> Res<T> {
         for near in self.prev().into_iter().chain([t]) {
             if let Some(hint) = foreign_hint(near.value).filter(|_| near.is_name()) {
-                return fail(t.loc, format!("`{}` is not a word in Amerta: {hint}", near.value));
+                return fail(t.loc, format!("`{}` is not a word in Tetramorium: {hint}", near.value));
             }
         }
         fail(t.loc, message)
@@ -170,26 +170,26 @@ impl Parser {
             let (Some(a), Some(b)) = (self.toks.get(at), self.toks.get(at + 1)) else { continue };
             if !touch(a, b) { continue }
             let is = |x: &str, y: &str| a.is(x) && b.is(y);
-            if is("+", "+") || is("-", "-") { return Some(format!("Amerta has no `{0}{0}`: `{0} 1` gives a new number, and `+` joins strings and lists", a.value)) }
-            if b.is("=") && a.is_one(&["+", "-", "*", "/", "%"]) { return Some(format!("Amerta has no `{0}=`: values never change, so it is `x = x {0} 1`. A loop that adds up is a function of `lists`, like `lists.sum`", a.value)) }
-            if b.is("=") && a.is_one(&["==", "!="]) { return Some(format!("Amerta has no `{0}=`: `{0}` already compares whole values, and only of one type", a.value)) }
-            if is("<", ">") { return Some("Amerta has no `<>`: `+` joins strings, and `!=` compares".into()) }
-            if is("*", "*") { return Some("Amerta has no `**`: write `n * n`".into()) }
-            if a.is("/") && b.is_one(&["/", "*"]) { return Some("comments begin with `#` in Amerta".into()) }
-            if is("%", "{") { return Some("maps look like `{\"tea\": 3}` in Amerta, without a `%`".into()) }
-            if a.is("..") && b.is(".") { return Some("ranges look like `1..3` in Amerta, and the last number belongs to them".into()) }
-            if a.is(":") && b.is_name() { return Some(format!("Amerta has no `:{}`: write `Ok(...)`, `Err(...)` or a variant of a type of your own", b.value)) }
+            if is("+", "+") || is("-", "-") { return Some(format!("Tetramorium has no `{0}{0}`: `{0} 1` gives a new number, and `+` joins strings and lists", a.value)) }
+            if b.is("=") && a.is_one(&["+", "-", "*", "/", "%"]) { return Some(format!("Tetramorium has no `{0}=`: values never change, so it is `x = x {0} 1`. A loop that adds up is a function of `lists`, like `lists.sum`", a.value)) }
+            if b.is("=") && a.is_one(&["==", "!="]) { return Some(format!("Tetramorium has no `{0}=`: `{0}` already compares whole values, and only of one type", a.value)) }
+            if is("<", ">") { return Some("Tetramorium has no `<>`: `+` joins strings, and `!=` compares".into()) }
+            if is("*", "*") { return Some("Tetramorium has no `**`: write `n * n`".into()) }
+            if a.is("/") && b.is_one(&["/", "*"]) { return Some("comments begin with `#` in Tetramorium".into()) }
+            if is("%", "{") { return Some("maps look like `{\"tea\": 3}` in Tetramorium, without a `%`".into()) }
+            if a.is("..") && b.is(".") { return Some("ranges look like `1..3` in Tetramorium, and the last number belongs to them".into()) }
+            if a.is(":") && b.is_name() { return Some(format!("Tetramorium has no `:{}`: write `Ok(...)`, `Err(...)` or a variant of a type of your own", b.value)) }
             if a.is(".") && b.kind == Tok::Number && at > 0 && touch(&self.toks[at - 1], a) && (self.toks[at - 1].is_name() || self.toks[at - 1].is_one(&[")", "]"])) {
                 return Some(format!("the parts of a tuple are counted from 0: write `[{}]`", b.value));
             }
             if a.is(".") && b.kind == Tok::Number { return Some(format!("a number begins with a digit: write `0.{}`", b.value)) }
         }
-        if t.is("fn") { return Some("functions without a name look like `n -> n * 2` in Amerta".into()) }
+        if t.is("fn") { return Some("functions without a name look like `n -> n * 2` in Tetramorium".into()) }
         let before = before?;
-        if before.is("?") && self.starts_value() { return Some("Amerta has no `a ? b : c`: write `if a do b else c end`".into()) }
-        if t.is_one(&["&", "^"]) || before.is("<") && t.is("<") || before.is(">") && t.is(">") { return Some("Amerta has no signs for single bits. `<<a: 4, b: 4>>` puts parts of bytes together, and takes them apart in a pattern".into()) }
-        if t.is("as") { return Some("`as` does not convert in Amerta: write `math.to_float(n)`, `math.to_int(n)` or `strings.from(value)`".into()) }
-        if t.is("do") && before.is("cond") { return Some("`cond` is not a word in Amerta: write `if` and `elsif`".into()) }
+        if before.is("?") && self.starts_value() { return Some("Tetramorium has no `a ? b : c`: write `if a do b else c end`".into()) }
+        if t.is_one(&["&", "^"]) || before.is("<") && t.is("<") || before.is(">") && t.is(">") { return Some("Tetramorium has no signs for single bits. `<<a: 4, b: 4>>` puts parts of bytes together, and takes them apart in a pattern".into()) }
+        if t.is("as") { return Some("`as` does not convert in Tetramorium: write `math.to_float(n)`, `math.to_int(n)` or `strings.from(value)`".into()) }
+        if t.is("do") && before.is("cond") { return Some("`cond` is not a word in Tetramorium: write `if` and `elsif`".into()) }
         if t.is("{") && before.is_upper() { return Some(format!("a struct is built with parentheses: `{}(field: value)`", before.value)) }
         None
     }
@@ -202,7 +202,7 @@ impl Parser {
         if let Some(message) = self.foreign_sign() { return self.fail(message) }
         let t = self.tok();
         if let Some(name) = self.prev().filter(|b| b.kind == Tok::Name && b.loc.line == t.loc.line && self.starts_value()) {
-            if name.value == "go" { return self.fail("Amerta has no `go`: `spawn work()` starts a function of its own, or an actor") }
+            if name.value == "go" { return self.fail("Tetramorium has no `go`: `spawn work()` starts a function of its own, or an actor") }
             return self.fail(format!("unexpected {}. A function is called with parentheses, like `{}(...)`", t.describe(), name.value));
         }
         if t.is("=") && !self.prev().is_some_and(|b| b.is("=")) { return self.fail("only one name can stand before a `=`, and what is given to it has no `=` in it") }
@@ -299,9 +299,9 @@ impl Parser {
     }
 
     fn open(&mut self) -> Res<Token> {
-        if self.at("{") { return self.fail("a block begins with `do` and ends with `end` in Amerta, without braces") }
+        if self.at("{") { return self.fail("a block begins with `do` and ends with `end` in Tetramorium, without braces") }
         if self.at("in") { return self.fail("`in` belongs to `for`. `lists.contains(list, value)` says whether something is in a list, and `maps.has_key(map, key)` in a map") }
-        if self.tok().is_name() && self.tok().value == "is" { return self.fail("`is` is not a word in Amerta: `==` compares values") }
+        if self.tok().is_name() && self.tok().value == "is" { return self.fail("`is` is not a word in Tetramorium: `==` compares values") }
         if self.at("=") { return self.fail("`==` compares two values. A single `=` gives a value its name, on a line of its own") }
         if self.at(":") || self.tok().value == "then" { return self.fail("a block begins with `do` and ends with `end`") }
         self.expect("do", "to open a block")
@@ -332,7 +332,7 @@ impl Parser {
         let t = self.tok();
         let made = |kind| Ok(node(t.loc, kind));
         if t.is_name() && self.peek(1).is(":") && self.peek(2).kind == Tok::Keyword && self.peek(2).is_one(&["for", "while", "loop"]) {
-            return self.fail("loops in Amerta have no labels");
+            return self.fail("loops in Tetramorium have no labels");
         }
         if t.is("@") { return self.declaration() }
         if t.kind == Tok::Keyword {
@@ -352,7 +352,7 @@ impl Parser {
                 }
                 "break" | "continue" => {
                     self.next();
-                    if self.tok().is_name() && self.tok().loc.line == t.loc.line { return self.fail("loops in Amerta have no labels") }
+                    if self.tok().is_name() && self.tok().loc.line == t.loc.line { return self.fail("loops in Tetramorium have no labels") }
                     return made(if t.value == "break" { Kind::Break } else { Kind::Continue });
                 }
                 "loop" => {
@@ -446,7 +446,7 @@ impl Parser {
         if let Some(n) = self.typed_let()? { return Ok(n) }
         let target = self.expression()?;
         if self.at_one(ASSIGNS) {
-            if !self.at("=") { return self.fail(format!("Amerta assigns with `=`, not `{}`", self.tok().value)) }
+            if !self.at("=") { return self.fail(format!("Tetramorium assigns with `=`, not `{}`", self.tok().value)) }
             return match target.kind {
                 Kind::Name(name) => {
                     self.next();
@@ -566,7 +566,7 @@ impl Parser {
             let mut other = None;
             if p.eat_word("else") {
                 if p.at_word("if") && p.prev().is_some_and(|e| e.loc.line == p.tok().loc.line) {
-                    return p.fail("Amerta writes `elsif` instead of `else if`");
+                    return p.fail("Tetramorium writes `elsif` instead of `else if`");
                 }
                 other = Some(p.statements()?);
             }
@@ -622,7 +622,7 @@ impl Parser {
 
     /// `when n > 0` after a pattern
     fn guard(&mut self) -> Res<Option<N>> {
-        if self.at_word("if") { return self.fail("conditions on a pattern start with `when` in Amerta") }
+        if self.at_word("if") { return self.fail("conditions on a pattern start with `when` in Tetramorium") }
         if !self.eat("when") { return Ok(None) }
         Ok(Some(self.binary(0)?))
     }
@@ -680,7 +680,7 @@ impl Parser {
         let whole = |bits: u32, loc: Loc| if bits % 8 == 0 { Ok(()) } else { fail(loc, format!("the bits before this make {bits}, and a byte has 8")) };
         self.skip_lines();
         while !self.at(">") {
-            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in Amerta") }
+            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in Tetramorium") }
             let t = self.tok();
             let item = read(self)?;
             let kind = look(&item);
@@ -811,7 +811,7 @@ impl Parser {
     pub fn items<T>(&mut self, read: fn(&mut Self) -> Res<T>) -> Res<(Vec<T>, Option<T>)> {
         let mut items = vec![];
         while !self.at("]") {
-            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in Amerta") }
+            if self.at("..") { return self.fail("a list with a rest looks like `[first | rest]` in Tetramorium") }
             items.push(read(self)?);
             if self.eat("|") { return Ok((items, Some(read(self)?))) }
             if !self.eat(",") { break }
@@ -1000,7 +1000,7 @@ impl Parser {
         let loc = self.tok().loc;
         let notes = self.notes()?;
         let t = self.tok();
-        if self.eat_word("pub") { return self.fail_at(t, "fields in Amerta have no visibility of their own") }
+        if self.eat_word("pub") { return self.fail_at(t, "fields in Tetramorium have no visibility of their own") }
         let (name, ann) = self.annotated("a field name")?;
         let mut default = None;
         if self.at_one(ASSIGNS) {
@@ -1100,7 +1100,7 @@ impl Parser {
     fn impl_of(&mut self, t: Token, of: Str, is_pub: bool) -> Res<N> {
         if is_pub { return fail(t.loc, "an impl can be used wherever its trait and its type can, so it does not say who sees it") }
         if !self.eat_word("for") {
-            return self.fail(format!("a function of one type stands on its own in Amerta. An impl belongs to a trait: `impl Trait for {of}`"));
+            return self.fail(format!("a function of one type stands on its own in Tetramorium. An impl belongs to a trait: `impl Trait for {of}`"));
         }
         let target = self.name("a type name")?.value;
         let params = self.type_params()?;
@@ -1201,7 +1201,7 @@ impl Parser {
             f.body = vec![self.statement()?];
             self.unclosed = Some(f.loc);
         } else if self.at("=>") || self.at_one(ASSIGNS) {
-            return self.fail("functions in Amerta fit on one line as `fn double(n), do: n * 2`");
+            return self.fail("functions in Tetramorium fit on one line as `fn double(n), do: n * 2`");
         } else if matches!(self.tok().kind, Tok::NewLine | Tok::End) || self.at(";") {
             f.no_body = true;
             self.unclosed = Some(f.loc);
@@ -1215,7 +1215,7 @@ impl Parser {
         self.expect("(", "before the parameters")?;
         self.list(")", "to close the parameters", |p| {
             let t = p.tok();
-            if p.at("..") { return p.fail("`...` stands for any number of values, and Amerta cannot hand those to C: they can go another way than others. Take a function without it, or write a small one in C around it") }
+            if p.at("..") { return p.fail("`...` stands for any number of values, and Tetramorium cannot hand those to C: they can go another way than others. Take a function without it, or write a small one in C around it") }
             if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
             if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is("+")) {
                 let pattern = Some(p.pattern()?);
@@ -1223,7 +1223,7 @@ impl Parser {
                 return Ok(Param { loc: Some(t.loc), name: "", ann: None, pattern });
             }
             let (name, ann) = p.annotated("a parameter name")?;
-            if p.at_one(ASSIGNS) { return p.fail("parameters in Amerta have no default values") }
+            if p.at_one(ASSIGNS) { return p.fail("parameters in Tetramorium have no default values") }
             Ok(Param { loc: Some(t.loc), name: name.value, ann, pattern: None })
         })
     }

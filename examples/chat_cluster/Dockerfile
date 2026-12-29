@@ -1,8 +1,8 @@
-# `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.5`.
-ARG AMERTA=amerta:0.5
-FROM ${AMERTA} AS build
+# `ci/image.py --install` in the sources of Tetramorium makes the image `terium:0.5`.
+ARG TERIUM=terium:0.5
+FROM ${TERIUM} AS build
 COPY . .
-RUN amerta build . /server
+RUN terium build . /server
 
 FROM debian:trixie-slim
 COPY --from=build /server /usr/local/bin/server

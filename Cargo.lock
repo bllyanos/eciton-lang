@@ -9,25 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
-name = "amerta"
-version = "0.5.0"
-dependencies = [
- "argon2",
- "corosensei",
- "cranelift-codegen",
- "cranelift-frontend",
- "cranelift-jit",
- "cranelift-module",
- "cranelift-native",
- "libc",
- "pulldown-cmark",
- "ring",
- "rusqlite",
- "rustls",
- "serde_json",
-]
-
-[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -754,6 +735,25 @@ name = "target-lexicon"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
+
+[[package]]
+name = "terium"
+version = "0.5.0"
+dependencies = [
+ "argon2",
+ "corosensei",
+ "cranelift-codegen",
+ "cranelift-frontend",
+ "cranelift-jit",
+ "cranelift-module",
+ "cranelift-native",
+ "libc",
+ "pulldown-cmark",
+ "ring",
+ "rusqlite",
+ "rustls",
+ "serde_json",
+]
 
 [[package]]
 name = "thiserror"

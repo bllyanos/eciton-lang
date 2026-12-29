@@ -1,0 +1,203 @@
+# Looks up names in the domain name system (DNS). Programs seldom need it: `http` and `tcp` look up the names of hosts by
+# themselves.
+
+import bytes
+import files
+import lists
+import math
+import options
+import random
+import results
+import strings
+import tcp
+import time
+import udp
+
+## Returns the IP addresses of a host, sorted. The operating system looks them up, so names from `/etc/hosts` are found
+## too. The timeout is 5 seconds.
+##
+## ```terium
+## dns.addresses("127.0.0.1")  # => Ok(["127.0.0.1"])
+## ```
+pub extern fn addresses(host: String) Result[List[String], String]
+
+## A server that receives mail for a domain. The one with the lowest `preference` comes first.
+pub struct MailServer do
+  host: String
+  preference: Int
+end
+
+## Returns the TXT records of a name, for example to check that somebody owns a domain. They come from the name servers in
+## `/etc/resolv.conf`, and nothing proves that they are genuine. A name that does not exist is an `Err`, and one without
+## such records an empty list.
+pub fn texts(name: String) Result[List[String], String], do: read_texts(name, look_up(name, TXT, servers())?)
+
+## Returns the TXT records that a certain name server knows.
+pub fn texts(name: String, server: Peer) Result[List[String], String], do: read_texts(name, look_up(name, TXT, [server])?)
+
+## Returns the mail servers of a domain (MX records), the preferred one first.
+pub fn mail_servers(name: String) Result[List[MailServer], String], do: read_mail(name, look_up(name, MX, servers())?)
+
+## Returns the mail servers that a certain name server knows.
+pub fn mail_servers(name: String, server: Peer) Result[List[MailServer], String], do: read_mail(name, look_up(name, MX, [server])?)
+
+MX = 15
+TXT = 16
+# How long a server may take, in milliseconds. Each is asked twice.
+PATIENCE = 3_000
+BROKEN = "the name server sent something that makes no sense"
+
+# What a server sent, and where the data of the records are in there. Names in the data can lead to other places.
+struct Answer do
+  message: Bytes
+  records: List[(Int, Bytes)]
+end
+
+fn read_texts(name: String, answer: Answer) Result[List[String], String] do
+  answer.records
+    |> lists.map((_, data) -> strings.from_bytes(options.ok_or(joined(data, []), BROKEN)?) |> results.map_err(_ -> BROKEN))
+    |> results.all
+    |> results.map_err(why -> "#{name}: #{why}")
+end
+
+# A text has parts of up to 255 bytes.
+fn joined(data: Bytes, found: List[Bytes]) Option[Bytes]
+fn joined(<<size: U8, part: Bytes(size) | rest>>, found), do: joined(rest, lists.append(found, part))
+fn joined(b"", found), do: Some(bytes.join(found))
+fn joined(_, _), do: None
+
+fn read_mail(name: String, answer: Answer) Result[List[MailServer], String] do
+  found = answer.records |> lists.map((at, data) -> mail_server(answer.message, at, data)) |> options.all
+  Ok(options.ok_or(found, "#{name}: #{BROKEN}")? |> lists.sort_by(one -> one.preference))
+end
+
+fn mail_server(message: Bytes, at: Int, data: Bytes) Option[MailServer] do
+  match data do
+    <<preference: U16 | _>> -> Some(MailServer(host: name_at(message, at + 2, [])?, preference: math.to_int(preference)))
+    _ -> None
+  end
+end
+
+fn servers() List[Peer] do
+  lines = files.lines("/etc/resolv.conf") |> results.unwrap_or([])
+  found = lines |> lists.map(words) |> lists.filter_map(line -> match line do
+    ["nameserver", address | _] -> Some(udp.Peer(address:, port: 53))
+    _ -> None
+  end)
+  if found == [] do [udp.Peer(address: "127.0.0.1", port: 53)] else found end
+end
+
+fn words(line: String) List[String] do
+  strings.replace(line, "\t", " ") |> strings.split(" ") |> lists.filter(word -> word != "")
+end
+
+fn look_up(name: String, kind: Int, servers: List[Peer]) Result[Answer, String] do
+  ask_each(question(name, kind)?, kind, servers + servers, "there is no name server")
+    |> results.map_err(why -> "#{name}: #{why}")
+end
+
+# A server that knows that there is nothing has answered, and one that does not work has not.
+fn ask_each(question: Bytes, kind: Int, servers: List[Peer], why: String) Result[Answer, String]
+fn ask_each(_, _, [], why), do: Err(why)
+fn ask_each(question, kind, [server | rest], _) do
+  id = random.int(0, 65_535)
+  match ask(<<id: U16>> + question, server) |> results.then(message -> read(message, id, kind)) do
+    Ok(Some(answer)) -> Ok(answer)
+    Ok(None) -> Err("there is no such name")
+    Err(why) -> ask_each(question, kind, rest, why)
+  end
+end
+
+# Everything but the number in front. The last part says that a longer answer is welcome.
+fn question(name: String, kind: Int) Result[Bytes, String] do
+  labels = (if strings.ends_with(name, ".") do strings.slice(name, 0, strings.length(name) - 1) else name end)
+    |> strings.split(".")
+    |> lists.map(strings.bytes)
+  is_right = labels |> lists.all(label -> bytes.length(label) > 0 and bytes.length(label) < 64)
+  if not is_right or strings.length(name) > 253 do
+    return Err("`#{name}` cannot be a name in the domain name system")
+  end
+  parts = labels |> lists.map(label -> <<bytes.length(label): U8, label: Bytes>>) |> bytes.join
+  Ok(<<0x0100: U16, 1: U16, 0: U16, 0: U16, 1: U16, parts: Bytes, 0: U8, kind: U16, 1: U16, 0: U8, 41: U16, 1232: U16, 0: U32, 0: U16>>)
+end
+
+fn ask(question: Bytes, server: Peer) Result[Bytes, String] do
+  match udp.ask(server.address, server.port, question, PATIENCE)? do
+    # It was cut, as it is too long for a packet.
+    <<_: U16, flags: U16 | _>> when flags / 512 % 2 == 1 -> ask_long(question, server)
+    message -> Ok(message)
+  end
+end
+
+fn ask_long(question: Bytes, server: Peer) Result[Bytes, String] do
+  connection = tcp.open(server.address, server.port)?
+  defer cast Close on connection
+  call Write(<<bytes.length(question): U16, question: Bytes>>) on connection?
+  receive_all(connection, b"", time.ticks() + PATIENCE)
+end
+
+fn receive_all(connection: Address[OpenConnection], came: Bytes, until: Int) Result[Bytes, String]
+fn receive_all(_, <<size: U16, message: Bytes(size) | _>>, _), do: Ok(message)
+fn receive_all(connection, came, until) do
+  match call Read(until - time.ticks()) on connection within time.infinity? do
+    Some(more) -> receive_all(connection, came + more, until)
+    None -> Err("the name server closed the connection too early")
+  end
+end
+
+# `Ok(None)` is a name that does not exist.
+fn read(message: Bytes, id: Int, kind: Int) Result[Option[Answer], String] do
+  match message do
+    <<same: U16, flags: U16, questions: U16, count: U16, _: U32 | _>> when math.to_int(same) == id and flags >= 0x8000 ->
+      match flags % 16 do
+        0 -> do
+          at = options.ok_or(skip_questions(message, 12, math.to_int(questions)), BROKEN)?
+          Ok(Some(Answer(message:, records: options.ok_or(records(message, at, math.to_int(count), kind, []), BROKEN)?)))
+        end
+        3 -> Ok(None)
+        code -> Err("the name server refused with code #{code}")
+      end
+    _ -> Err(BROKEN)
+  end
+end
+
+fn from(message: Bytes, at: Int) Bytes, do: bytes.slice(message, at, bytes.length(message))
+
+fn skip_questions(message: Bytes, at: Int, count: Int) Option[Int]
+fn skip_questions(_, at, 0), do: Some(at)
+fn skip_questions(message, at, count), do: skip_questions(message, after_name(message, at)? + 4, count - 1)
+
+fn records(message: Bytes, at: Int, count: Int, kind: Int, found: List[(Int, Bytes)]) Option[List[(Int, Bytes)]]
+fn records(_, _, 0, _, found), do: Some(found)
+fn records(message, at, count, kind, found) do
+  start = after_name(message, at)?
+  match from(message, start) do
+    <<own: U16, _: U16, _: U32, size: U16, data: Bytes(size) | _>> -> do
+      found = if math.to_int(own) == kind do lists.append(found, (start + 10, data)) else found end
+      records(message, start + 10 + math.to_int(size), count - 1, kind, found)
+    end
+    _ -> None
+  end
+end
+
+fn after_name(message: Bytes, at: Int) Option[Int] do
+  match from(message, at) do
+    <<0: U8 | _>> -> Some(at + 1)
+    <<size: U8, _: Bytes(size) | _>> when size < 64 -> after_name(message, at + 1 + math.to_int(size))
+    <<size: U8, _: U8 | _>> when size >= 192 -> Some(at + 2)
+    _ -> None
+  end
+end
+
+# The rest of a name can stand further in front. It always goes back, so this ends.
+fn name_at(message: Bytes, at: Int, labels: List[String]) Option[String] do
+  match from(message, at) do
+    <<0: U8 | _>> -> Some(lists.join(labels, "."))
+    <<size: U8, label: Bytes(size) | _>> when size < 64 and lists.length(labels) < 128 -> do
+      text = strings.from_bytes(label) |> results.ok
+      name_at(message, at + 1 + math.to_int(size), lists.append(labels, text?))
+    end
+    <<to: U16 | _>> when to >= 0xc000 and math.to_int(to) - 0xc000 < at -> name_at(message, math.to_int(to) - 0xc000, labels)
+    _ -> None
+  end
+end

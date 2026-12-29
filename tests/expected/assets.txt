@@ -11,7 +11,7 @@ b"\x89PNG\x00\xff" a part of a package
 304 b"" 206 b"NG"
 [".hidden"] 404 [] 9
 404 b"Not Found" 404 b"Not Found"
-["..", "amerta.toml"] 404 [] 9
+["..", "terium.toml"] 404 [] 9
 404 b"Not Found" 404 b"Not Found"
 Ok([Person { name: "ada" }, Person { name: "grace" }])
 --- errors

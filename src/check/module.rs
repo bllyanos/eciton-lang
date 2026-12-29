@@ -34,10 +34,10 @@ fn last_part(base: &str) -> &str {
 }
 
 fn read(base: &str, code: Str) -> Result<Module, Problem> {
-    made(base, keep(format!("{base}.amt")), code, false)
+    made(base, keep(format!("{base}.terium")), code, false)
 }
 
-/// The modules that come with Amerta. They have no file, so a crash in there belongs to
+/// The modules that come with Tetramorium. They have no file, so a crash in there belongs to
 /// whoever called.
 pub fn library() -> Vec<Ref<Module>> {
     // Whoever looks at many programs reads it only once.
@@ -80,21 +80,21 @@ pub fn within_reach(all: &[Ref<Module>]) -> Vec<Ref<Module>> {
 }
 
 /// Marks a folder with a copy of the library, which editors show.
-const IS_LIBRARY: &str = ".amerta-library";
+const IS_LIBRARY: &str = ".terium-library";
 
 /// A file with a module of the library, for somebody who wants to read it: the one that this
-/// Amerta was built from, or else a copy of what is in here.
+/// Tetramorium was built from, or else a copy of what is in here.
 pub fn library_file(name: &str) -> Option<PathBuf> {
     let code = LIBRARY.iter().find(|l| l.0 == name)?.1;
     let is_same = |file: &Path| std::fs::read_to_string(file).is_ok_and(|text| text == code);
-    let file = format!("src/library/{name}.amt");
+    let file = format!("src/library/{name}.terium");
     let own = Path::new(env!("CARGO_MANIFEST_DIR")).join(&file);
     if is_same(&own) { return Some(own) }
     let cache = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?;
-    // Another Amerta has its own copy, so none changes under an editor.
+    // Another Tetramorium has its own copy, so none changes under an editor.
     let mut hash = std::hash::DefaultHasher::new();
     LIBRARY.hash(&mut hash);
-    let root = cache.join(format!("amerta/library-{:016x}", hash.finish()));
+    let root = cache.join(format!("terium/library-{:016x}", hash.finish()));
     let copy = root.join(&file);
     if is_same(&copy) { return Some(copy) }
     std::fs::create_dir_all(copy.parent()?).ok()?;
@@ -108,11 +108,11 @@ pub fn library_file(name: &str) -> Option<PathBuf> {
     Some(copy)
 }
 
-/// Reads a module of the library from its file instead, if the project is Amerta itself and
+/// Reads a module of the library from its file instead, if the project is Tetramorium itself and
 /// starts there. Then somebody works on it.
 pub fn own_library(project: &Project, library: &mut [Ref<Module>]) -> Result<bool, Problem> {
     let Some(file) = &project.main else { return Ok(false) };
-    let name = file.strip_prefix("src/library/").and_then(|f| f.strip_suffix(".amt"));
+    let name = file.strip_prefix("src/library/").and_then(|f| f.strip_suffix(".terium"));
     let Some(m) = library.iter_mut().find(|m| Some(m.name) == name) else { return Ok(false) };
     if !project.root.join("src/rt/library.rs").is_file() && !project.root.join(IS_LIBRARY).is_file() { return Ok(false) }
     let file = keep(file.clone());
@@ -171,7 +171,7 @@ impl<'a> Loader<'a> {
             return fail(from, loc, format!("import cycle: {}. Modules cannot import each other", names.join(" -> ")));
         }
         if let Some(m) = self.modules.get(base) { return Ok(*m) }
-        let path = format!("{base}.amt");
+        let path = format!("{base}.terium");
         let bytes = match self.project.open.get(&path) {
             Some(text) => Ok(text.clone().into_bytes()),
             None => {
@@ -186,10 +186,10 @@ impl<'a> Loader<'a> {
                 Err(e) => {
                     let good = String::from_utf8_lossy(&e.as_bytes()[..e.utf8_error().valid_up_to()]).into_owned();
                     let loc = Loc { line: good.matches('\n').count() as u32 + 1, col: good.rsplit('\n').next().unwrap().encode_utf16().count() as u32 + 1 };
-                    return fail(keep(format!("{base}.amt")), loc, "this file is no UTF-8 text".into());
+                    return fail(keep(format!("{base}.terium")), loc, "this file is no UTF-8 text".into());
                 }
             },
-            Err(e) => return fail(from, loc, format!("cannot read {base}.amt: {e}")),
+            Err(e) => return fail(from, loc, format!("cannot read {base}.terium: {e}")),
         };
         let m = Ref::new(read(base, code)?);
         self.path.push(base.into());
@@ -215,11 +215,11 @@ impl<'a> Loader<'a> {
         }
         let target = self.find(name, base, file, loc)?;
         let other = self.load(&target, file, loc)?;
-        if LIBRARY.iter().any(|l| l.0 == other.name) { return fail(file, loc, format!("`{}` is a module of Amerta itself, so this file needs another name", other.name)) }
+        if LIBRARY.iter().any(|l| l.0 == other.name) { return fail(file, loc, format!("`{}` is a module of Tetramorium itself, so this file needs another name", other.name)) }
         Ok(other)
     }
 
-    /// The texts of the project or a package, which are not in a file of Amerta.
+    /// The texts of the project or a package, which are not in a file of Tetramorium.
     fn texts(&mut self, home: &str) -> Result<Ref<Module>, Problem> {
         // No file is called like that.
         let base = format!("{home}/{}/", texts::FOLDER);
@@ -261,11 +261,11 @@ impl<'a> Loader<'a> {
     /// What a file has to import to get a module with this name, if there is one.
     pub fn import_for(&self, file: &str, name: &str) -> Option<String> {
         if name == texts::NAME && texts::there(self.project, &package_of(file)) { return Some(name.into()) }
-        let (dir, own) = self.owner(file.trim_end_matches(".amt"));
-        let near = if dir.is_empty() { format!("{name}.amt") } else { format!("{dir}/{name}.amt") };
+        let (dir, own) = self.owner(file.trim_end_matches(".terium"));
+        let near = if dir.is_empty() { format!("{name}.terium") } else { format!("{dir}/{name}.terium") };
         if near != file && self.exists(&near) { return Some(format!("{own}.{name}")) }
         let dir = self.package(file, name)?;
-        self.exists(&format!("{}/{name}.amt", self.code_in(&dir))).then(|| name.into())
+        self.exists(&format!("{}/{name}.terium", self.code_in(&dir))).then(|| name.into())
     }
 
     /// Finds a package that a file can import: beside its own, or further out.
@@ -292,23 +292,23 @@ impl<'a> Loader<'a> {
         let inside = |dir: &str, rest: &str| if dir.is_empty() { rest.to_string() } else { format!("{dir}/{rest}") };
         let target = match path.split_once('/') {
             Some((first, rest)) if first == own => inside(&dir, rest),
-            None if path == own && self.exists(&inside(&dir, &format!("{path}.amt"))) => inside(&dir, &path),
+            None if path == own && self.exists(&inside(&dir, &format!("{path}.terium"))) => inside(&dir, &path),
             _ => {
                 let (first, rest) = path.split_once('/').unwrap_or((&path, &path));
                 format!("{}/{rest}", self.package(from, first).map_or(format!("packages/{first}"), |p| self.code_in(&p)))
             }
         };
-        if self.exists(&format!("{target}.amt")) { return Ok(target) }
-        self.project.sees(&self.project.place(&format!("{target}.amt")), Look::File);
+        if self.exists(&format!("{target}.terium")) { return Ok(target) }
+        self.project.sees(&self.project.place(&format!("{target}.terium")), Look::File);
         let hint = if name == texts::NAME {
             ". Texts in several languages are in the folder `locales`, with a file for each, like locales/en.yaml".into()
-        } else if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.amt"))) {
+        } else if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.terium"))) {
             format!(". Files of this project are imported as `{own}.{path}`")
         } else {
             let first = path.split('/').next().unwrap();
             let why = if self.package(from, first).is_none() { crate::packages::why_missing(&self.project.root, first) } else { None };
             why.map_or(String::new(), |why| format!(". {}{}", why.chars().next().unwrap().to_uppercase(), why.chars().skip(1).collect::<String>()))
         };
-        fail(file, loc, format!("cannot find `{name}`. Looked for {}{hint}", self.project.shown(&format!("{target}.amt"))))
+        fail(file, loc, format!("cannot find `{name}`. Looked for {}{hint}", self.project.shown(&format!("{target}.terium"))))
     }
 }

@@ -4,8 +4,8 @@ const { LanguageClient } = require("vscode-languageclient/node");
 let client;
 
 exports.activate = () => {
-  const command = workspace.getConfiguration("amerta").get("path");
-  client = new LanguageClient("amerta", "amerta", { command, args: ["lsp"] }, { documentSelector: [{ scheme: "file", language: "amerta" }] });
+  const command = workspace.getConfiguration("terium").get("path");
+  client = new LanguageClient("terium", "terium", { command, args: ["lsp"] }, { documentSelector: [{ scheme: "file", language: "terium" }] });
   return client.start();
 };
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Compares the HTTP server of Amerta with net/http of Go, with axum, which is Rust, and with
-Plug on Bandit, which is Elixir. Needs `amerta`, `go`, `cargo`, `mix` and `bombardier`.
+"""Compares the HTTP server of Tetramorium with net/http of Go, with axum, which is Rust, and with
+Plug on Bandit, which is Elixir. Needs `terium`, `go`, `cargo`, `mix` and `bombardier`.
 
     bench/http/run.py                                     one thread each, on whatever core is free
     bench/http/run.py --threads 4 --server-cpus 0-3 --client-cpus 4-7
@@ -52,7 +52,7 @@ sleepy = [w for kind in ('', 'dcpu', 'dio') for w in (f'+sbwt{kind}', 'none')]
 beam = ['erl', '-noshell', '+S', f'{a.threads}:{a.threads}', *sleepy, '-pa', *glob.glob(f'{plug}/lib/*/ebin'), *glob.glob(f'{elixir}/../*/ebin'), '-eval', '{ok, _} = application:ensure_all_started(plug_server)']
 if a.ramp: subprocess.run(['go', 'build', '-o', asker, '.'], cwd=f'{here}/load', check=True)
 SERVERS = {
-    'amerta': (18201, ['amerta', 'run', f'--threads={a.threads}', f'{here}/server.amt'], {}),
+    'terium': (18201, ['terium', 'run', f'--threads={a.threads}', f'{here}/server.terium'], {}),
     'go': (18202, [built], {'GOMAXPROCS': str(a.threads)}),
     'plug': (18204, beam, {}),
     'axum': (18203, [f'{here}/axum/target/release/axum-server'], {'THREADS': str(a.threads)}),
@@ -186,6 +186,6 @@ for case, args in CASES.items():
         for name in list(SERVERS)[::-1 if i % 2 else 1]: runs[name].append(measure(name, args))
     for name, all_ in runs.items():
         m = {k: statistics.median(r[k] for r in all_) for k in all_[0]}
-        print(f'{case if name == "amerta" else "":26}{name:7}{m["rps"]:9.0f}{m["us"]:8.1f}{m["p50"]:9.2f}{m["p99"]:9.2f}{m["mb"]:7.0f}{sum(r["bad"] for r in all_):8}   {" ".join(str(round(r["rps"])) for r in all_)}', flush=True)
+        print(f'{case if name == "terium" else "":26}{name:7}{m["rps"]:9.0f}{m["us"]:8.1f}{m["p50"]:9.2f}{m["p99"]:9.2f}{m["mb"]:7.0f}{sum(r["bad"] for r in all_):8}   {" ".join(str(round(r["rps"])) for r in all_)}', flush=True)
         done.append([case, name, round(m['rps']), round(m['us'], 1), round(m['p50'], 2), round(m['p99'], 2), round(m['mb']), sum(r['bad'] for r in all_)])
 save('cases.csv', ['case', 'server', 'rps', 'us', 'p50', 'p99', 'mb', 'errors'], done)

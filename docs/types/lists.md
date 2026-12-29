@@ -13,7 +13,7 @@ Python of an `ArrayList` or a `list`, but immutable.
 
 ## Literals
 
-```amerta
+```terium
 [3, 1, 2]
 [0 | [1, 2]]             # => [0, 1, 2]
 [1, 2] + [3]             # => [1, 2, 3]
@@ -26,7 +26,7 @@ All elements have the same type, so `[1, "a"]` does not compile. For a heterogen
 
 A pattern matches a list of an exact length, or *at least* that many elements and the rest (head and tail):
 
-```amerta
+```terium
 fn describe(list: List[Int]) String
 fn describe([]), do: "nothing"
 fn describe([one]), do: "only #{one}"
@@ -41,7 +41,7 @@ end
 
 `[first | rest]` works as in Elixir, and is just as cheap: `rest` is another slice of the same array, so it is O(1). A recursive function over a list copies nothing:
 
-```amerta
+```terium
 fn largest_step(list: List[Int], found: Int) Int
 fn largest_step([a, b | rest], found), do: largest_step([b | rest], math.max(found, math.abs(b - a)))
 fn largest_step(_, found), do: found
@@ -53,7 +53,7 @@ List patterns are refutable, as a list can have any length. So a destructuring a
 
 ## Accessing elements
 
-```amerta
+```terium
 list = ["a", "b", "c"]
 list[1]                       # => "b"
 lists.get(list, 9)            # => None

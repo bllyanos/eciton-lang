@@ -7,7 +7,7 @@ There are three kinds of numbers: [`Int`](#int) for integers, [`Float`](#float) 
 
 **Representation:** a signed 64-bit integer, from -9,223,372,036,854,775,808 to 9,223,372,036,854,775,807. It is stored in the variable itself, without an allocation.
 
-```amerta
+```terium
 1_000_000           # => 1000000
 0xff                # => 255
 0b101               # => 5
@@ -18,7 +18,7 @@ There are three kinds of numbers: [`Int`](#int) for integers, [`Float`](#float) 
 
 `/` on two integers is an integer division: the result is an `Int`, truncated towards zero. For the fraction, one of the two has to be a `Float`:
 
-```amerta
+```terium
 total = 7
 total / 2                       # => 3
 7.0 / 2                         # => 3.5
@@ -31,27 +31,27 @@ For a value that goes around, like an hour or an index, `math.mod` has the sign 
 
 `math.pow(2, 10)` is a power. There are no operators for bits, but functions: `math.bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left` and `shift_right`.
 
-```amerta
+```terium
 READ = 0b001
 WRITE = 0b010
 rights = math.bit_or(READ, WRITE)
 math.bit_and(rights, WRITE) != 0          # => true
 ```
 
-**Overflow** is checked. C and Java wrap around, and Elixir and Python switch to arbitrary precision. In Amerta, an overflow is a
+**Overflow** is checked. C and Java wrap around, and Elixir and Python switch to arbitrary precision. In Tetramorium, an overflow is a
 crash:
 
 ```sh
-$ amerta run big.amt
+$ terium run big.terium
 main crashed: 9223372036854775808 does not fit in an Int, which has 64 bits
-  at big.amt:3
+  at big.terium:3
 ```
 
 So is a division by zero.
 
 **Pattern matching:** a literal matches that value, and a guard with `when` covers ranges:
 
-```amerta
+```terium
 fn size(n: Int) String
 fn size(0), do: "none"
 fn size(n) when n < 10, do: "few"
@@ -67,7 +67,7 @@ give one of them a [`newtype`](../guide/generics.md#unwrapping-a-newtype).
 
 **Representation:** a double-precision floating-point number (IEEE 754, 64 bits), with about 15 significant decimal digits. It needs no allocation either.
 
-```amerta
+```terium
 7.0 / 2             # => 3.5
 1e3                 # => 1000.0
 0.1 + 0.2 == 0.3    # => false
@@ -77,7 +77,7 @@ The last line is the usual rounding error: 0.1 has no exact binary representatio
 
 **Conversion:** in mixed arithmetic, an `Int` is implicitly converted to a `Float`, as in `7.0 / 2`. That is exact up to 2^53, about 9 quadrillion, and rounded beyond. The other direction loses the fraction, so it is explicit:
 
-```amerta
+```terium
 math.to_int(-2.7)   # => -2
 math.round(2.5)     # => 3
 math.round(-2.5)    # => -2
@@ -87,7 +87,7 @@ math.round(-2.5)    # => -2
 
 For display, `math.format` writes a fixed number of decimals, and separators if they are wanted. `math.round` with a number of decimals gives a number again:
 
-```amerta
+```terium
 math.format(2.5, 2)                       # => "2.50"
 math.format(1234567.891, 2, ",", ".")     # => "1,234,567.89"
 math.round(2.675, 2)                      # => 2.68
@@ -102,7 +102,7 @@ math.round(2.675, 2)                      # => 2.68
 **Representation:** an arbitrary-precision integer and a scale. So `Decimal("0.10")` is 10 with a scale of 2. It is allocated on the heap, and its arithmetic is slower than that of the two
 others.
 
-```amerta
+```terium
 Decimal("0.1") + Decimal("0.2")        # => 0.3
 Decimal("2.50") * 2                    # => 5.00
 Decimal("1") / Decimal("3")            # => 0.3333333333333333333333333333
@@ -123,7 +123,7 @@ to 28 significant digits.
 
 **Representation:** `U8`, `U16`, `U32` and `U64` are unsigned, and `I8`, `I16`, `I32` and `I64` are signed. The number is the width in bits.
 
-```amerta
+```terium
 U8(200) + 5                 # => 205
 math.to_int(U8(200)) * 2    # => 400
 ```
@@ -133,7 +133,7 @@ the width matters.
 
 **Overflow** is a crash, as with an `Int`: `U8(255) + U8(1)` never wraps around to 0. There is no implicit conversion between different sizes:
 
-```amerta
+```terium
 a = U8(1)
 b = I32(1)
 io.print(a + b)      # error: U8 and I32 do not mix by themselves

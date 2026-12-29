@@ -4,7 +4,7 @@
 
 ## Literals
 
-```amerta
+```terium
 {"tea": 3, "jam": 0}                           # => {"tea": 3, "jam": 0}
 points = {(0, 1): "north", (1, 0): "east"}
 points[(1, 0)]                                 # => "east"
@@ -14,11 +14,11 @@ maps.length(seen)                              # => 0
 
 All keys have the same type, and so do all values. **Keys can be of nearly any type**: numbers, tuples, structs, lists, and even addresses of actors. Keys are compared by structural equality.
 
-If the keys are known at compile time, like `name` and `age`, use a [struct](../guide/data-types.md) instead. JavaScript objects and Elixir maps are used for both, Amerta maps are only dictionaries.
+If the keys are known at compile time, like `name` and `age`, use a [struct](../guide/data-types.md) instead. JavaScript objects and Elixir maps are used for both, Tetramorium maps are only dictionaries.
 
 ## Lookup
 
-```amerta
+```terium
 stock = {"tea": 3, "jam": 0}
 stock["tea"]                                          # => 3
 maps.get(stock, "milk")                               # => None
@@ -28,9 +28,9 @@ maps.has_key(stock, "jam")                            # => true
 
 `stock["milk"]` crashes: *there is no "milk" in this map*. Use it if a missing key is a bug, and `maps.get`, which returns an `Option`, otherwise.
 
-Unlike Elixir, Amerta has no map patterns. Match on the result of `maps.get`, or on a tuple of several:
+Unlike Elixir, Tetramorium has no map patterns. Match on the result of `maps.get`, or on a tuple of several:
 
-```amerta
+```terium
 stock = {"tea": 3, "jam": 0}
 match (maps.get(stock, "tea"), maps.get(stock, "jam")) do
   (Some(tea), Some(jam)) -> io.print(tea + jam)      # => 3
@@ -42,7 +42,7 @@ end
 
 Maps are immutable, so every function returns a new one:
 
-```amerta
+```terium
 stock = {"tea": 3, "jam": 0}
 maps.put(stock, "milk", 1)                 # => {"tea": 3, "jam": 0, "milk": 1}
 maps.put(stock, "tea", 9)                  # => {"tea": 9, "jam": 0}
@@ -56,7 +56,7 @@ Overwriting a key keeps its position. A key that is removed and inserted again g
 
 ## Iteration
 
-```amerta
+```terium
 stock = {"tea": 3, "jam": 0}
 for item, count in stock do
   io.print(item, count)
@@ -78,7 +78,7 @@ jam 0
 
 A set holds each item once. The type `Set[A]` of the module [`sets`](../library/sets.md) is a map without values, so it has the same speed, and keeps the insertion order as well:
 
-```amerta
+```terium
 import sets
 admins = sets.from(["ada", "bob"])
 online = sets.from(["bob", "eve", "bob"])
@@ -106,6 +106,6 @@ Unlike the maps of Elixir or Clojure, this is not a persistent data structure wi
 - **Use it as an index.** A list of users that is searched by id should be a `Map[UserId, User]`.
 - **For counting and grouping**, use `maps.update` and `lists.group_by`.
 - **An unbounded map in the state of an actor is a memory leak.** If keys come from user input, define when they expire.
-- **The order is guaranteed only within Amerta.** Other JSON parsers and databases need not preserve it.
+- **The order is guaranteed only within Tetramorium.** Other JSON parsers and databases need not preserve it.
 
 All functions are in [`maps`](../library/maps.md) and [`sets`](../library/sets.md).

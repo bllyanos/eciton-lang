@@ -2,7 +2,7 @@
 """Runs programs with known output over and over, with any number of threads and on any cores, for
 what goes wrong only now and then.
 
-    tests/stress.py target/release/amerta 60        so many seconds
+    tests/stress.py target/release/terium 60        so many seconds
 
 With `--features scatter`, actors move between threads as often as they can, which finds more.
 """
@@ -11,11 +11,11 @@ import concurrent.futures as cf, contextlib, os, random, re, subprocess, sys, th
 # For the program with TLS.
 os.environ['SSL_CERT_FILE'] = 'tests/tls/ca.pem'
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-amerta, end = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__), time.time() + float(sys.argv[2])
+terium, end = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__), time.time() + float(sys.argv[2])
 cores = sorted(os.sched_getaffinity(0))
 programs = [p for p in re.findall(r'"(programs/[^"]+)" \d+', open('tests/run.rs').read()) if not any(x in p for x in ('fib', 'crypto'))]
 # Actors that crash, end and take each other along.
-programs += ['programs/chaos.amt'] * (len(programs) // 2)
+programs += ['programs/chaos.terium'] * (len(programs) // 2)
 # Two that use the same file would find what the other one wrote.
 alone = {p: threading.Lock() for p in programs if os.path.isfile(p) and '"/tmp/' in open(p).read()}
 
@@ -30,9 +30,9 @@ def run(seed):
     path, threads = r.choice(programs), r.choice([1, 2, 3, 4, 8])
     on = r.sample(cores, min(len(cores), r.choice([1, 2, 4, 8])))
     how = f'{path} --threads={threads} on cores {on}'
-    try: out = subprocess.run(['taskset', '-c', ','.join(map(str, on)), amerta, 'run', f'--threads={threads}', path], capture_output=True, text=True, timeout=40)
+    try: out = subprocess.run(['taskset', '-c', ','.join(map(str, on)), terium, 'run', f'--threads={threads}', path], capture_output=True, text=True, timeout=40)
     except subprocess.TimeoutExpired: return f'{how}: hangs'
-    want = f"tests/expected/{path.split('/')[-1].removesuffix('.amt')}.txt"
+    want = f"tests/expected/{path.split('/')[-1].removesuffix('.terium')}.txt"
     got = f'{out.stdout}--- errors\n{out.stderr}'
     is_right = got == open(want).read() if os.path.exists(want) else out.returncode == 0
     return None if is_right else f'{how}: ended with {out.returncode}\n{got[-800:]}'

@@ -5,7 +5,7 @@ do.
 
 A web server is one function from a `Request` to a `Response`. That is really all. There is no router to learn: every route is a clause of that function, and its pattern destructures the request.
 
-```amerta
+```terium
 struct User do
   name: String
 end
@@ -43,7 +43,7 @@ fn main(), do: http.serve(8080, route)
 
 `child HttpServer(8080, route)` puts it under a [supervisor](supervision.md):
 
-```amerta
+```terium
 #| fn route(_: Request) Response, do: http.status(404)
 supervisor App do
   restart one
@@ -66,7 +66,7 @@ As a route is a function, a test can call it without a server:
 
 With a TLS certificate, the same routes are served over `https://` and `wss://`:
 
-```amerta
+```terium
 #| fn route(_: Request) Response, do: http.status(404)
 #| fn main() do
 folder = "/etc/letsencrypt/live/example.com"
@@ -77,7 +77,7 @@ http.serve(443, route, http.Certificate(chain: folder + "/fullchain.pem", key: f
 Under a supervisor it is an `HttpsServer`, and an `HttpServer` beside it redirects every client that comes
 without TLS:
 
-```amerta
+```terium
 #| fn route(_: Request) Response, do: http.status(404)
 supervisor App(certificate: Certificate) do
   restart one
@@ -140,7 +140,7 @@ Text, JSON, CSS, scripts and the like are compressed with gzip, from 1 KB on, fo
 > that way, letter by letter (the attack is called BREACH). So do not put both in one response, or send that one
 > uncompressed:
 
-```amerta
+```terium
 #| fn found(_: String) List[String], do: []
 #| struct Found do
 #|   words: String
@@ -159,7 +159,7 @@ Cookies are not affected, because headers are not compressed together with the b
 `http.asset` responds with a file from a folder that is [embedded in the
 program](command-line.md#embedded-files):
 
-```amerta
+```terium
 PUBLIC = assets.folder("public")
 
 fn route(request: Request) Response
@@ -186,7 +186,7 @@ fn route(_), do: http.status(404)
 
 `http.file` responds with a file of any size, or with a 404:
 
-```amerta
+```terium
 fn route(request: Request) Response
 fn route(Request(method: "GET", path: ["films", name], ..) as request), do: http.file(request, "films/#{name}")
 fn route(Request(method: "GET", path: ["users"], ..) as request), do: http.json(all_users()) |> http.with_etag(request)
@@ -211,7 +211,7 @@ fn route(_), do: http.status(404)
 A body with more than 1 MB is streamed: it is still on its way when the route begins, so the route decides what
 happens to it, and nothing has to fit into memory:
 
-```amerta
+```terium
 fn route(request: Request) Response
 fn route(Request(method: "PUT", path: ["videos", id], ..) as request) do
   match http.save_body(request, "videos/#{urls.encode(id)}", 5_000_000_000) do
@@ -247,7 +247,7 @@ end
 `http.events` keeps a response open and sends events, which a page receives with `new EventSource("/news")`.
 It is simpler than a WebSocket if only the server has something to say:
 
-```amerta
+```terium
 actor News do
   state readers: List[Address[Stream]] = []
 
@@ -288,7 +288,7 @@ end
 
 ## Forms and cookies
 
-```amerta
+```terium
 @validations.Email
 newtype Email = String
 
@@ -323,7 +323,7 @@ fn color_of(request: Request) Option[String], do: http.cookies(request) |> maps.
 A template is written as `html"..."`, or `html"""..."""` over several lines. Interpolated values are escaped, so
 they are only text there. Fragments of a page have the type `Html`, and are inserted as they are, alone or as a list:
 
-```amerta
+```terium
 #| import http
 #| import html
 struct Guest do
@@ -370,7 +370,7 @@ end
 A WebSocket is another response to a request, at the same port. Every connection gets an actor of the
 program, which receives `Received` and sends with `Send`:
 
-```amerta
+```terium
 actor Guest(socket: Address[WebSocket]) do
   on Received(text: String), do: cast Send("You said #{text}") on socket
 end
@@ -392,7 +392,7 @@ fn route(_), do: http.status(404)
 
 `http.connect` opens a WebSocket to another server, with the same kind of actor to receive the messages:
 
-```amerta
+```terium
 actor Listener(socket: Address[WebSocket]) do
   on Received(text: String), do: io.print(text)
 end

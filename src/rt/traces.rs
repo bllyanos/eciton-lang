@@ -205,7 +205,7 @@ fn as_otlp(all: &[Span]) -> String {
         }
         map(one)
     }).collect();
-    otlp::whole(&otlp::RESOURCE, "resourceSpans", "scopeSpans", vec![otlp::scope("amerta", "spans", spans)])
+    otlp::whole(&otlp::RESOURCE, "resourceSpans", "scopeSpans", vec![otlp::scope("terium", "spans", spans)])
 }
 
 pub fn close(until: Instant) {

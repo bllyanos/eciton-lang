@@ -6,7 +6,7 @@
 # It downloads a release from GitHub, compares its SHA-256, and puts the program `terium` into ~/.local/bin.
 # It needs no root, and changes nothing else. To remove it, delete that file.
 #
-#     TERIUM_VERSION=0.6.0      another version
+#     TERIUM_VERSION=0.7.0      another version
 #     TERIUM_BIN=/some/folder   another folder
 
 set -eu
@@ -15,7 +15,7 @@ fail() { echo "install.sh: $*" >&2; exit 1; }
 
 # All of it is in a function, so nothing runs if the download of this script breaks off.
 main() {
-  version=${TERIUM_VERSION:-0.6.0}
+  version=${TERIUM_VERSION:-0.7.0}
   bin=${TERIUM_BIN:-${HOME:?}/.local/bin}
   name=terium-$version-x86_64-linux
   from=https://github.com/bllyanos/tetramorium-lang/releases/download/v$version

@@ -23,7 +23,7 @@ needs no root, and the same line updates it later. You can also download it your
 
 ```sh
 $ terium version
-terium 0.6.0
+terium 0.7.0
 ```
 
 If you see a number, everything is ready. If your shell does not know `terium`, then `~/.local/bin` is not on your `PATH`.

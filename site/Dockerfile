@@ -1,6 +1,6 @@
 # From the root of the repository, with nothing in it that is not committed:
-#   git archive HEAD | docker build -f site/Dockerfile --build-arg TERIUM=terium:0.6 -t terium-site -
-ARG TERIUM=terium:0.6
+#   git archive HEAD | docker build -f site/Dockerfile --build-arg TERIUM=terium:0.7 -t terium-site -
+ARG TERIUM=terium:0.7
 FROM ${TERIUM} AS build
 COPY . .
 RUN terium docs . site/pages && cp install.sh site/pages/ && terium build site /server

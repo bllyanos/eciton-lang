@@ -1428,6 +1428,41 @@ Lists: ordered, immutable collections. Every function that changes a list return
 | `fn zip[A, B](list: List[A], other: List[B]) List[(A, B)]` | Returns a list of tuples with the items at the same index in both lists. It is as long as the shorter list. |
 | `fn unzip[A, B](pairs: List[(A, B)]) (List[A], List[B])` | Splits a list of pairs into two lists, the inverse of `lists.zip`. |
 
+### locales
+
+Dates, numbers and money as people in a country write them. There is English, and the languages of Southeast Asia. A
+program keeps moments as timestamps and amounts as `Decimal`, and only turns them into text where somebody reads them.
+
+```amt
+pub struct Locale do
+  tag: String
+end
+```
+
+A language and a country, like `id-ID`. `locales.get` returns one.
+
+```amt
+pub type Style = Full | Long | Medium | Short
+```
+
+How much of a date is written: `Tuesday, December 29, 2026`, `December 29, 2026`, `Dec 29, 2026` or `12/29/26`.
+
+| Function | What it does |
+| --- | --- |
+| `fn get(tag: String) Result[Locale, String]` | Finds a locale by its tag. A language alone is enough, and `_` works as well as `-`, as in the variable `LANG`. English of a country that is not here is written like in Britain, as most countries do. The tags are `en-US`, `en-GB`, `en-SG`, `en-PH`, `id-ID`, `ms-MY`, `ms-BN`, `fil-PH`, `th-TH`, `vi-VN`, `km-KH`, `lo-LA`, `my-MM` and `pt-TL`. |
+| `fn all() List[Locale]` | Returns all locales. |
+| `fn choose(wanted: String, offered: List[Locale]) Locale` | Chooses the locale that somebody prefers, out of those that a program offers. `wanted` is what a browser sends in the header `accept-language`. If nothing fits, it is the first one. |
+| `fn date(locale: Locale, moment: Int, zone: Zone, style: Style) String` | Writes the date of a timestamp in a time zone. In Thailand the years are those of the Buddhist calendar. |
+| `fn time_of_day(locale: Locale, moment: Int, zone: Zone) String` | Writes the time of day of a timestamp in a time zone, without seconds. |
+| `fn date_time(locale: Locale, moment: Int, zone: Zone, style: Style) String` | Writes the date and the time of day. |
+| `fn months(locale: Locale) List[String]` | Returns the names of the months, beginning with January. |
+| `fn weekdays(locale: Locale) List[String]` | Returns the names of the days of the week, beginning with Monday, as `time.weekday` counts them. |
+| `fn number[A: Num](locale: Locale, n: A) String` | Writes a number, with at most three decimals. |
+| `fn number[A: Num](locale: Locale, n: A, decimals: Int) String` | The same with exactly so many decimals. It is rounded like `math.round`. |
+| `fn percent(locale: Locale, share: Float) String` | Writes a share of one as a percentage, without decimals. |
+| `fn money[A: Num](locale: Locale, amount: A, currency: String) String` | Writes an amount of money. The currency is a code like `IDR`, and says how many decimals there are. The space that belongs between some symbols and the number is a non-breaking one, `\u{a0}`, so a line never ends there. |
+| `fn relative(locale: Locale, moment: Int, now: Int) String` | Says how far a moment is away from another one, which is mostly `time.now()`: in seconds, minutes, hours, days, weeks, months or years, and only in full ones. |
+
 ### log
 
 Structured logging, for people and for other programs.

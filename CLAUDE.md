@@ -23,6 +23,7 @@ Before a release, or whenever it should be sure. Nothing starts it but you:
 ci/run.py                 # every check: warnings, tests, docs, style, examples, a minute of stress
 ci/run.py --commit        # the same for the last commit, without what is not committed
 ci/licenses.py            # after a change of Cargo.lock: THIRD-PARTY-LICENSES.txt
+ci/locales.py             # the data of the module `locales`, from the CLDR of Unicode
 ci/publish.py 0.2.0       # files for the page Releases of GitHub, after the tag is pushed. Every version gets them
 ci/release.py 0.2.0       # a version, from what stands in CHANGELOG.md under `## Unreleased`
 ```

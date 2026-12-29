@@ -2572,6 +2572,75 @@
       ]
     },
     {
+      "title": "locales",
+      "pack": null,
+      "about": "Dates, numbers and money as people in a country write them. There is English, and the languages of Southeast Asia. A\nprogram keeps moments as timestamps and amounts as `Decimal`, and only turns them into text where somebody reads them.",
+      "types": [
+        {
+          "text": "pub struct Locale do\n  tag: String\nend",
+          "about": "A language and a country, like `id-ID`. `locales.get` returns one."
+        },
+        {
+          "text": "pub type Style = Full | Long | Medium | Short",
+          "about": "How much of a date is written: `Tuesday, December 29, 2026`, `December 29, 2026`, `Dec 29, 2026` or `12/29/26`."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn get(tag: String) Result[Locale, String]",
+          "about": "Finds a locale by its tag. A language alone is enough, and `_` works as well as `-`, as in the variable `LANG`. English of\na country that is not here is written like in Britain, as most countries do.\n\nThe tags are `en-US`, `en-GB`, `en-SG`, `en-PH`, `id-ID`, `ms-MY`, `ms-BN`, `fil-PH`, `th-TH`, `vi-VN`, `km-KH`, `lo-LA`,\n`my-MM` and `pt-TL`.\n\n```amerta\nlocales.get(\"id\")     # => Ok(Locale(tag: \"id-ID\"))\nlocales.get(\"en-AU\")  # => Ok(Locale(tag: \"en-GB\"))\nlocales.get(\"fr\")     # => Err(\"there is no locale `fr` yet\")\n```"
+        },
+        {
+          "text": "fn all() List[Locale]",
+          "about": "Returns all locales."
+        },
+        {
+          "text": "fn choose(wanted: String, offered: List[Locale]) Locale",
+          "about": "Chooses the locale that somebody prefers, out of those that a program offers. `wanted` is what a browser sends in the header\n`accept-language`. If nothing fits, it is the first one.\n\n```amerta\noffered = [locales.Locale(tag: \"en-US\"), locales.Locale(tag: \"id-ID\")]\nlocales.choose(\"fr, id;q=0.9, en;q=0.8\", offered)  # => Locale(tag: \"id-ID\")\nlocales.choose(\"\", offered)                        # => Locale(tag: \"en-US\")\n```"
+        },
+        {
+          "text": "fn date(locale: Locale, moment: Int, zone: Zone, style: Style) String",
+          "about": "Writes the date of a timestamp in a time zone. In Thailand the years are those of the Buddhist calendar.\n\n```amerta\njakarta = results.unwrap(time.zone(\"Asia/Jakarta\"))\nlocales.date(locales.Locale(tag: \"id-ID\"), 1798531200000, jakarta, Full)   # => \"Selasa, 29 Desember 2026\"\nlocales.date(locales.Locale(tag: \"en-US\"), 1798531200000, jakarta, Short)  # => \"12/29/26\"\nlocales.date(locales.Locale(tag: \"th-TH\"), 1798531200000, jakarta, Long)   # => \"29 ธันวาคม 2569\"\n```"
+        },
+        {
+          "text": "fn time_of_day(locale: Locale, moment: Int, zone: Zone) String",
+          "about": "Writes the time of day of a timestamp in a time zone, without seconds.\n\n```amerta\njakarta = results.unwrap(time.zone(\"Asia/Jakarta\"))\nlocales.time_of_day(locales.Locale(tag: \"id-ID\"), 1798531200000, jakarta)  # => \"15.00\"\nlocales.time_of_day(locales.Locale(tag: \"en-US\"), 1798531200000, jakarta)  # => \"3:00 PM\"\n```"
+        },
+        {
+          "text": "fn date_time(locale: Locale, moment: Int, zone: Zone, style: Style) String",
+          "about": "Writes the date and the time of day.\n\n```amerta\njakarta = results.unwrap(time.zone(\"Asia/Jakarta\"))\nlocales.date_time(locales.Locale(tag: \"id-ID\"), 1798531200000, jakarta, Long)    # => \"29 Desember 2026 pukul 15.00\"\nlocales.date_time(locales.Locale(tag: \"en-US\"), 1798531200000, jakarta, Medium)  # => \"Dec 29, 2026, 3:00 PM\"\n```"
+        },
+        {
+          "text": "fn months(locale: Locale) List[String]",
+          "about": "Returns the names of the months, beginning with January.\n\n```amerta\nlocales.months(locales.Locale(tag: \"ms-MY\")) |> lists.take(3)  # => [\"Januari\", \"Februari\", \"Mac\"]\n```"
+        },
+        {
+          "text": "fn weekdays(locale: Locale) List[String]",
+          "about": "Returns the names of the days of the week, beginning with Monday, as `time.weekday` counts them.\n\n```amerta\nlocales.weekdays(locales.Locale(tag: \"id-ID\")) |> lists.take(2)  # => [\"Senin\", \"Selasa\"]\n```"
+        },
+        {
+          "text": "fn number[A: Num](locale: Locale, n: A) String",
+          "about": "Writes a number, with at most three decimals.\n\n```amerta\nlocales.number(locales.Locale(tag: \"id-ID\"), 1234567.891)  # => \"1.234.567,891\"\nlocales.number(locales.Locale(tag: \"en-US\"), 1234567)      # => \"1,234,567\"\n```"
+        },
+        {
+          "text": "fn number[A: Num](locale: Locale, n: A, decimals: Int) String",
+          "about": "The same with exactly so many decimals. It is rounded like `math.round`.\n\n```amerta\nlocales.number(locales.Locale(tag: \"vi-VN\"), 1234.5, 2)  # => \"1.234,50\"\n```"
+        },
+        {
+          "text": "fn percent(locale: Locale, share: Float) String",
+          "about": "Writes a share of one as a percentage, without decimals.\n\n```amerta\nlocales.percent(locales.Locale(tag: \"en-US\"), 0.256)  # => \"26%\"\n```"
+        },
+        {
+          "text": "fn money[A: Num](locale: Locale, amount: A, currency: String) String",
+          "about": "Writes an amount of money. The currency is a code like `IDR`, and says how many decimals there are. The space that belongs\nbetween some symbols and the number is a non-breaking one, `\\u{a0}`, so a line never ends there.\n\n```amerta\nlocales.money(locales.Locale(tag: \"id-ID\"), Decimal(\"15000\"), \"IDR\")   # => \"Rp 15.000\"\nlocales.money(locales.Locale(tag: \"id-ID\"), Decimal(\"1234.5\"), \"USD\")  # => \"US$1.234,50\"\nlocales.money(locales.Locale(tag: \"en-US\"), Decimal(\"-9.99\"), \"USD\")   # => \"-$9.99\"\nlocales.money(locales.Locale(tag: \"vi-VN\"), 50000, \"VND\")              # => \"50.000 ₫\"\n```"
+        },
+        {
+          "text": "fn relative(locale: Locale, moment: Int, now: Int) String",
+          "about": "Says how far a moment is away from another one, which is mostly `time.now()`: in seconds, minutes, hours, days, weeks, months\nor years, and only in full ones.\n\n```amerta\nnow = 1798531200000\nlocales.relative(locales.Locale(tag: \"id-ID\"), now - 2 * 86_400_000, now)  # => \"2 hari yang lalu\"\nlocales.relative(locales.Locale(tag: \"en-US\"), now + 3_600_000, now)       # => \"in 1 hour\"\nlocales.relative(locales.Locale(tag: \"en-US\"), now, now)                   # => \"now\"\n```"
+        }
+      ]
+    },
+    {
       "title": "log",
       "pack": null,
       "about": "Structured logging, for people and for other programs.\n\n```amerta\nlog.info(\"link added\", {\"code\": code})\nlog.warn(\"slow answer\", SlowAnswer(url:, took: 1_200))\n```\n\nLogs go to standard error, as text or, with `LOG_FORMAT=json`, as one line of JSON for each\nmessage. `LOG_LEVEL` sets the minimum level: `debug`, `info` (the default), `warn` or\n`error`. With `OTEL_EXPORTER_OTLP_ENDPOINT` everything is also exported to an OpenTelemetry\ncollector at that address.\n\nKeep the message constant, and pass everything variable as values.\nSo a program can count and search the messages. The values are a map, or a struct if they have different\ntypes.",

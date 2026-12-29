@@ -1,3 +1,3 @@
 # Which packages this project has, and which files. Amerta writes this. It belongs into Git.
-pg 0.5.0 git@github.com:bllyanos/amerta-pg.git 8d871b82e5b43bf5d1806884722dae9d34b25c46 sha256:9a8a3f08860843c62079a6d2fb053b3069f0bd3659d314a0e9e6a28b338580c9
-orm 0.5.0 git@github.com:bllyanos/amerta-orm.git 7d6d463ec2f2cd9d03e5964312aaf565e2d03cfb sha256:2f481f5191d61a9668dc08cbb56dd165cc3a21675ef979d303df1af95b642922
+orm 0.6.0 git@github.com:bllyanos/amerta-orm.git f1384c64b25575533ba5644ed225f873cdc21721 sha256:b399957ae1e9152406305fc2563d01e574204bf623d694d44512f1b4623611a1
+pg 0.6.0 git@github.com:bllyanos/amerta-pg.git 4a463852398970bf848492696151a69587ea8d1b sha256:d689885dc065aa6f07a5ffcf23bb4fae0054fc36426ec1d6a8ecb5e41c487095

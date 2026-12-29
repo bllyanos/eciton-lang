@@ -1,5 +1,5 @@
 # One file in a small image, as every program in Amerta can run.
-ARG AMERTA=0.4
+ARG AMERTA=0.5
 FROM amerta:${AMERTA} AS build
 COPY . .
 RUN amerta build . /soak

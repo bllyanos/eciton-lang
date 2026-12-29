@@ -257,6 +257,7 @@ fn unpack(data: &[u8]) {
     // Byte by byte, much more would take long here and nowhere else.
     let data = &data[..data.len().min(50_000)];
     let whole = gzip::unpack(data, MOST);
+    if let Ok(raw) = gzip::inflate(data, MOST) { assert!(gzip::inflate(&gzip::deflate(&raw), MOST).unwrap() == raw) }
     let mut u = gzip::Unpacker::new();
     let mut out = vec![];
     let mut failed = None;

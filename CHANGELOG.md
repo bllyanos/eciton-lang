@@ -5,6 +5,10 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `bytes.inflate` and `bytes.deflate` read and write DEFLATE data without the head of gzip, as it is inside of zlib, PNG and PDF.
+
 ### Changed
 
 - The language server looks at all open files at the same time, and not one after the other. With many open files, mistakes show up several times sooner.

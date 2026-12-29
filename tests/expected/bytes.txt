@@ -17,6 +17,7 @@ b"01122334" b""
 2000000 2097152
 true Err("there is no file nothing")
 Some(3) Some(2) None None Some(2)
+true Ok(b"many many many words") Err("there are more than 19 bytes in this data") Err("this data is not compressed with DEFLATE, or a part of it is broken") Err("the end of the compressed data is missing")
 ["", "YQ", "YWI", "YWJj", "-_9-"] [Ok(b""), Ok(b"a"), Ok(b"ab"), Ok(b"abc"), Ok(b"\xfb\xff~")]
 [Ok(b"a"), Err("this is no Base64 for URLs"), Err("this is no Base64 for URLs"), Err("this is no Base64 for URLs"), Err("this is no Base64 for URLs")]
 --- errors

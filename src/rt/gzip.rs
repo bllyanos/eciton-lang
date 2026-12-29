@@ -454,6 +454,14 @@ pub fn pack(data: &[u8]) -> Vec<u8> {
     to.out
 }
 
+/// Without the head and the sum of a gzip, as zlib, zip and PNG have it inside.
+pub fn deflate(data: &[u8]) -> Vec<u8> {
+    let mut all = pack(data);
+    all.truncate(all.len() - 8);
+    all.drain(..HEAD.len());
+    all
+}
+
 /// What is known between two pieces, as bytes: the sum, the size and the end of what there was so far.
 /// Nothing of it is an empty one.
 pub fn pack_more(known: &[u8], piece: &[u8]) -> (Vec<u8>, Vec<u8>) {
@@ -601,6 +609,8 @@ pub struct Unpacker {
     given: usize,
     sum: u32,
     size: u32,
+    /// Without a sum at the end. What follows is not read.
+    is_raw: bool,
 }
 
 /// Everything that is only read as a whole is shorter.
@@ -610,7 +620,7 @@ pub const SHORT: &str = "the end of the gzip is missing";
 
 impl Unpacker {
     pub fn new() -> Unpacker {
-        Unpacker { came: vec![], bit: 0, stage: Stage::Head, is_last: false, out: vec![], given: 0, sum: 0, size: 0 }
+        Unpacker { came: vec![], bit: 0, stage: Stage::Head, is_last: false, out: vec![], given: 0, sum: 0, size: 0, is_raw: false }
     }
 
     pub fn add(&mut self, data: &[u8]) {
@@ -637,7 +647,7 @@ impl Unpacker {
         match found {
             Err(Stop::Wrong) => Err(BROKEN),
             // Only a name that never ends is so long.
-            Err(Stop::Short) if self.came.len() - self.bit / 8 > MOST_PART => Err(BROKEN),
+            Err(Stop::Short) if !self.is_raw && self.came.len() - self.bit / 8 > MOST_PART => Err(BROKEN),
             _ => Ok(new),
         }
     }
@@ -711,6 +721,7 @@ impl Unpacker {
                 // It did not stop because there was enough, so it was the end of the block.
                 if self.out.len() < full { self.stage = Stage::Block }
             }
+            Stage::Tail if self.is_raw => return Err(Stop::Short),
             Stage::Tail => {
                 let (low, high, size) = (from.take(16)?, from.take(16)?, from.take(16)? | from.take(16)? << 16);
                 if low | high << 16 != self.sum || size != self.size { return Err(Stop::Wrong) }
@@ -785,6 +796,21 @@ pub fn unpack(data: &[u8], most: usize) -> Result<Vec<u8>, String> {
         let new = from.next((most - out.len()).saturating_add(1).min(1 << 20))?;
         if new.is_empty() { return if from.is_done() { Ok(out) } else { Err(SHORT.into()) } }
         if new.len() > most - out.len() { return Err(format!("there are more than {most} bytes in this gzip")) }
+        out.extend(new);
+    }
+}
+
+/// The other direction of `deflate`.
+pub fn inflate(data: &[u8], most: usize) -> Result<Vec<u8>, String> {
+    let mut from = Unpacker::new();
+    from.is_raw = true;
+    from.add(&HEAD);
+    from.add(data);
+    let mut out = vec![];
+    loop {
+        let new = from.next((most - out.len()).saturating_add(1).min(1 << 20)).map_err(|_| "this data is not compressed with DEFLATE, or a part of it is broken")?;
+        if new.is_empty() { return if matches!(from.stage, Stage::Tail) { Ok(out) } else { Err("the end of the compressed data is missing".into()) } }
+        if new.len() > most - out.len() { return Err(format!("there are more than {most} bytes in this data")) }
         out.extend(new);
     }
 }
@@ -865,6 +891,13 @@ mod tests {
             assert!(packed.len() <= data.len() + 40 + data.len() / 5000, "{} of {}", packed.len(), data.len());
             assert!(unpack(&packed, data.len()).as_deref() == Ok(&data[..]));
             assert!(pieces(&packed, 1 + data.len() / 50).as_deref() == Ok(&data[..]));
+            let mut raw = deflate(&data);
+            assert!(inflate(&raw, data.len()).as_deref() == Ok(&data[..]));
+            assert!(inflate(&raw[..raw.len() - 1], data.len()).is_err());
+            assert!(data.is_empty() || inflate(&raw, data.len() - 1).is_err());
+            // What follows does not matter, however much it is.
+            raw.extend(vec![7; 200_000]);
+            assert!(inflate(&raw, data.len()).as_deref() == Ok(&data[..]));
             if let Some(theirs) = gzip(&["-dc"], &packed) { assert!(theirs == data, "gzip reads something else") }
             for level in ["-1", "-6"] {
                 let Some(theirs) = gzip(&[level, "-c"], &data) else { continue };

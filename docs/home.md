@@ -1,4 +1,4 @@
-<section class="sky night"><canvas id="ants" aria-hidden="true"></canvas><div class="wide">
+<section class="sky"><canvas id="ants" aria-hidden="true"></canvas><div class="wide">
 
 # A programming language for servers that stay up
 

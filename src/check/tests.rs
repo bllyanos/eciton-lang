@@ -197,6 +197,20 @@ const TWO: &str = "actor Two do\n on Find Int, do: 1\n on Find[A](a: A) A, do: a
 const OPEN: &str = "protocol Open do\n on Get[A](a: A) A\nend\nactor Any() do\n on Get[B](b: B) B, do: b\nend\nactor Sorted() do\n on Get[B: Ord](b: B) B, do: b\nend\nactor Fixed() do\n on Get(b: Int) Int, do: b\nend\n";
 
 #[test]
+fn wants_a_value_from_every_clause() {
+    let cases = [
+        ("fn f(n: Int) String\nfn f(1) do\nend\nfn f(_), do: \"a\"\nfn main() do\n io.print(f(1))\nend\n", "`f` promises String but gives nothing here"),
+        ("fn f(n: Int) String do\nend\nfn main() do\n io.print(f(1))\nend\n", "`f` promises String but gives nothing"),
+        ("fn f(n: Int)\nfn f(1) do\nend\nfn f(n) do\n io.print(n)\nend\nfn main() do\n f(1)\nend\n", ""),
+    ];
+    for (code, message) in cases {
+        let found: Vec<String> = mistakes_in("clauses", code).into_iter().map(|p| p.error.message).collect();
+        let expected: Vec<&str> = if message.is_empty() { vec![] } else { vec![message] };
+        assert_eq!(found, expected, "{code}");
+    }
+}
+
+#[test]
 fn knows_what_stays_on_a_node() {
     let start = "import io\ntype Shape = Dot | Line(to: Int)\nstruct Work do\n run: fn() Int\nend\nregistry rooms: Room across nodes\nregistry own: Other\nactor Other() do\n on Do(work: fn() Int) Int, do: work()\nend\n";
     let room = |on: &str| format!("actor Room() do\n {on}\nend\nfn main() do\n spawn Room() as rooms(\"a\") unless taken\n spawn Other() as own(\"b\") unless taken under spawn Boss()\n io.print(own(\"b\"))\nend\nsupervisor Boss() do\n restart one\n child Other()\nend\n");

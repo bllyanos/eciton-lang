@@ -1,5 +1,5 @@
-# `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.4`.
-ARG AMERTA=amerta:0.4
+# `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.5`.
+ARG AMERTA=amerta:0.5
 FROM ${AMERTA} AS build
 COPY . .
 RUN amerta build . /server

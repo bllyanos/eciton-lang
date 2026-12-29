@@ -1,3 +1,3 @@
 [package]
 name = "deploy"
-amerta = "0.4"
+amerta = "0.5"

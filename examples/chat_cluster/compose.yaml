@@ -5,7 +5,7 @@ services:
     build:
       context: .
       args:
-        AMERTA: ${AMERTA:-amerta:0.4}
+        AMERTA: ${AMERTA:-amerta:0.5}
     init: true
     environment:
       NODES: chat:7000

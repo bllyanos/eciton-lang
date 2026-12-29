@@ -5,7 +5,7 @@
 Amerta is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
 program crashes, that part is restarted, and everything else keeps running.
 
-<p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.4</a></p>
+<p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.5</a></p>
 
 <p class="count">Each drop is an actor. It ends, and the rain goes on.</p>
 </div></section>

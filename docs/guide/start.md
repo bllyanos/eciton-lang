@@ -22,7 +22,7 @@ The second line links it into a directory where most shells look for programs. T
 
 ```sh
 $ amerta version
-amerta 0.4.0
+amerta 0.5.0
 ```
 
 If you see a number, everything is ready. If your shell does not know `amerta`, then `~/.local/bin` is not on your `PATH`.

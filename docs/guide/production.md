@@ -43,7 +43,7 @@ There is no Amerta for macOS and Windows yet.
 With a *multi-stage build*, one image has Amerta and builds the program, and another one only has the program:
 
 ```dockerfile
-FROM amerta:0.4 AS build
+FROM amerta:0.5 AS build
 COPY . .
 RUN amerta build . /server
 
@@ -58,7 +58,7 @@ ENTRYPOINT ["server"]
 docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
 ```
 
-- `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.4`. It is on no server yet, so it
+- `ci/image.py --install` in the sources of Amerta makes the image `amerta:0.5`. It is on no server yet, so it
   has to be on the computer that builds. `docker save shop | ssh server docker load` copies the finished one
   to a server, without an image registry in between.
 - **Packages** are copied if they were fetched already, so `amerta fetch` before `docker build` is enough, and no

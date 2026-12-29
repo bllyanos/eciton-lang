@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-29
+
 ### New
 
 - `jobs.schedule`: recurring jobs at the times of a cron expression, which survive a restart. A table from before gets the column that it needs.

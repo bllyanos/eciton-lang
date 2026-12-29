@@ -538,9 +538,12 @@ fn checks_files_of_the_library() {
     files.push(("src/rt/library.rs".into(), String::new()));
     let all: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect();
     let mut e = Editor::new("whole-library", &all);
+    // All of them first: the server looks at every open file again after each change.
+    for name in &names { e.open(name) }
     for name in &names {
-        e.open(name);
         assert_eq!(e.messages(name), Vec::<String>::new(), "{name}");
+        // It has been looked at, and did not only say nothing.
+        assert!(e.at("documentSymbol", name, 0, 0).is_array(), "{name}");
     }
     // What is typed counts, and not what this Tetramorium was built with.
     let code = "## Twice.\npub fn twice(n: Int) Int, do: n * 2\n\npub fn more(n: Int) Int, do: twice(n) + lists.length([n])\n\npub extern fn sqrt(x: Float) Float\n";

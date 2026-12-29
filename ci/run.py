@@ -12,6 +12,7 @@ import argparse, concurrent.futures as cf, os, shutil, signal, subprocess, sys, 
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(HOME, 'target', 'ci')
+PASSED = os.path.join(OUT, 'passed') # a line for each commit with nothing wrong
 
 
 def copy_of(commit):
@@ -25,6 +26,18 @@ def copy_of(commit):
     return folder
 
 
+def mark_of(commit):
+    """What was looked at: the files of a commit, whatever it is called, and the compiler."""
+    said = lambda *command: subprocess.run(command, cwd=HOME, check=True, capture_output=True, text=True).stdout.strip()
+    return f"{said('git', 'rev-parse', commit + '^{tree}')} {said('rustc', '--version')}"
+
+
+def is_done(commit):
+    """Whether all of this was right already for exactly these files."""
+    try: return mark_of(commit) in open(PASSED).read().splitlines()
+    except FileNotFoundError: return False
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--commit', nargs='?', const='HEAD', metavar='which')
@@ -33,6 +46,8 @@ def main():
     a = p.parse_args()
     # A shell that starts this with `&` lets it ignore Ctrl-C, and so would every program that a test wants to stop like that.
     signal.signal(signal.SIGINT, signal.default_int_handler)
+    # Now, as somebody may commit while this runs.
+    mark = mark_of(a.commit) if a.commit and not a.quick and a.stress >= 60 else None
     folder = copy_of(a.commit) if a.commit else HOME
     start, wrong = time.time(), []
 
@@ -90,7 +105,9 @@ def main():
         if not a.quick: step('stress', sys.executable, 'tests/stress.py', os.path.join(OUT, 'scatter', 'release', 'terium'), str(a.stress))
         if not a.quick: step('stress of a cluster', sys.executable, 'tests/cluster_stress.py', os.path.join(OUT, 'scatter', 'release', 'terium'), str(a.stress / 2))
     print(f'\n{"all right" if not wrong else "wrong: " + ", ".join(wrong)}, after {time.time() - start:.0f} s')
+    if mark and not wrong:
+        with open(PASSED, 'a') as f: f.write(mark + '\n')
     sys.exit(bool(wrong))
 
 
-main()
+if __name__ == '__main__': main()

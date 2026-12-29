@@ -5,6 +5,10 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### Changed
+
+- The language server looks at all open files at the same time, and not one after the other. With many open files, mistakes show up several times sooner.
+
 ## 0.7.0 - 2026-12-29
 
 ### New

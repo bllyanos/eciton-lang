@@ -97,6 +97,37 @@ fn write(m: Value) {
 /// Works something out in a copy of this process. Gives nothing if that crashes or
 /// takes too long.
 fn apart(work: impl FnOnce() -> Value) -> Option<Value> {
+    begin(work)?.end()
+}
+
+/// A copy that is still at work.
+struct Copy {
+    child: i32,
+    from: std::fs::File,
+}
+
+impl Copy {
+    fn end(mut self) -> Option<Value> {
+        let mut text = vec![];
+        let _ = self.from.read_to_end(&mut text);
+        unsafe { libc::waitpid(self.child, std::ptr::null_mut(), 0) };
+        serde_json::from_slice(&text).ok()
+    }
+}
+
+/// Does something for each of a list, in as many copies at once as there are cores. The answers are in the same order.
+fn apart_each<T>(all: &[T], work: impl Fn(&T) -> Value) -> Vec<Option<Value>> {
+    let most = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let (mut busy, mut done) = (std::collections::VecDeque::new(), vec![]);
+    for one in all {
+        if busy.len() == most { done.push(busy.pop_front().and_then(|c: Option<Copy>| c?.end())) }
+        busy.push_back(begin(|| work(one)));
+    }
+    done.extend(busy.into_iter().map(|c| c?.end()));
+    done
+}
+
+fn begin(work: impl FnOnce() -> Value) -> Option<Copy> {
     let mut ends = [0; 2];
     unsafe {
         if libc::pipe(ends.as_mut_ptr()) != 0 { return None }
@@ -110,12 +141,9 @@ fn apart(work: impl FnOnce() -> Value) -> Option<Value> {
             libc::_exit(!done.unwrap_or(false) as i32);
         }
         libc::close(ends[1]);
-        let mut from = <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(ends[0]);
+        let from = <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(ends[0]);
         if child < 0 { return None }
-        let mut text = vec![];
-        let _ = from.read_to_end(&mut text);
-        libc::waitpid(child, std::ptr::null_mut(), 0);
-        serde_json::from_slice(&text).ok()
+        Some(Copy { child, from })
     }
 }
 
@@ -285,10 +313,12 @@ impl Server {
         if !std::mem::take(&mut self.is_stale) { return }
         let open = self.texts();
         let mut problems: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-        for (path, doc) in &mut self.docs {
+        let paths: Vec<PathBuf> = self.docs.keys().cloned().collect();
+        let looks = apart_each(&paths, |path| look(path, &open));
+        for ((path, doc), found) in self.docs.iter_mut().zip(looks) {
             problems.entry(doc.uri.clone()).or_default();
             let (mut lacks, mut unused) = (vec![], vec![]);
-            let Some(mut found) = apart(|| look(path, &open)) else {
+            let Some(mut found) = found else {
                 eprintln!("terium lsp: could not check {}", path.display());
                 continue;
             };

@@ -13,7 +13,7 @@ to do about it stands under **Changed**.
 ### Changed
 
 - **Amerta is now Tetramorium**, and its command is `terium`. *Tetramorium* is a genus of small ants: every ant is small, and the colony carries on. For a program:
-  - files end in `.terium` instead of `.amt`, and the project has a `terium.toml` with `terium = "0.5"`, and a `terium.lock`
+  - files end in `.terium` instead of `.amt`, and the project has a `terium.toml` with `terium = "0.6"`, and a `terium.lock`
   - environment variables begin with `TERIUM_`, like `TERIUM_THREADS`
   - metrics begin with `terium.`, like `terium.actors`, so dashboards and alarms need the new names
   - PostgreSQL is in `tetramorium-pg`, and the ORM in `tetramorium-orm`. Its module is still `orm`

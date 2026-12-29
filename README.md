@@ -35,15 +35,20 @@ end
 
 **[Read the book](https://terium.editiano.com)**, which starts with the installation and a first program.
 
-## Building it
+## Installing it
 
-With [Rust](https://rustup.rs) on Linux:
+Every [release](https://github.com/bllyanos/tetramorium-lang/releases) has a program for Linux on x86-64. Unpack it, and put `terium` somewhere on your
+`PATH`. Or build it, with [Rust](https://rustup.rs):
 
 ```sh
 cargo build --release
 ln -s "$PWD/target/release/terium" ~/.local/bin/terium
+```
 
-terium run programs/crashes.terium          # a single file
+Then try it:
+
+```sh
+terium run programs/crashes.terium      # a single file
 terium run examples/chat                 # a project
 terium test examples/chat
 terium build examples/users_api          # an executable that runs without terium

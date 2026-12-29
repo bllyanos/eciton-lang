@@ -5,6 +5,10 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `curl -fsSL https://terium.editiano.com/install.sh | sh` installs the newest version on Linux with x86-64, and updates it.
+
 ## 0.6.0 - 2026-12-29
 
 ### New

@@ -3,7 +3,7 @@
 ARG TERIUM=terium:0.6
 FROM ${TERIUM} AS build
 COPY . .
-RUN terium docs . site/pages && terium build site /server
+RUN terium docs . site/pages && cp install.sh site/pages/ && terium build site /server
 
 FROM debian:trixie-slim
 COPY --from=build /server /usr/local/bin/server

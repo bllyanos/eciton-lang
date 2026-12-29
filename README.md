@@ -43,8 +43,14 @@ That is the concurrency model of Erlang, here with messages that the compiler ch
 
 ## Installation
 
-For Linux on x86-64, download the newest [release](https://github.com/bllyanos/tetramorium-lang/releases), unpack it, and put `terium` somewhere on your `PATH`.
-[Getting started](https://terium.editiano.com/guide/start.html) has the commands.
+On Linux with x86-64:
+
+```sh
+curl -fsSL https://terium.editiano.com/install.sh | sh
+```
+
+[The script](install.sh) downloads the newest [release](https://github.com/bllyanos/tetramorium-lang/releases) from GitHub, compares its checksum, and puts `terium` into
+`~/.local/bin`. It needs no root, and the same line updates it later.
 
 Or build it from source, with [Rust](https://rustup.rs). The first time takes some minutes:
 

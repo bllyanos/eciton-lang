@@ -9,6 +9,7 @@ the end it says how to push. The result is in `target/dist`, and also where proj
 `terium = "0.2"` find it, beside older versions: ~/.local/share/terium/0.2.0/terium
 """
 import datetime, hashlib, os, platform, re, shutil, subprocess, sys
+sys.dont_write_bytecode = True # a folder more, and ci/publish.py says that something is not committed
 import run
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

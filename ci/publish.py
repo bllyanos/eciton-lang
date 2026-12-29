@@ -3,6 +3,7 @@
 
     ci/publish.py 0.5.0 --try     makes the files, and says what it would do
     ci/publish.py 0.5.0           needs `gh`, logged in as somebody who may do that
+    ci/publish.py 0.5.0 x86_64-linux      only for one system
 
 First come ci/release.py and `git push`. The files are those of ci/dist.py, for x86-64 and ARM. Each
 is a .tar.gz with the program, the licenses and the README, and beside it is its SHA-256.
@@ -11,8 +12,9 @@ import hashlib, os, re, subprocess, sys, tarfile
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(HOME)
+SYSTEMS = ['x86_64-linux', 'aarch64-linux']
 args = [a for a in sys.argv[1:] if a != '--try']
-if len(args) != 1 or not re.fullmatch(r'\d+\.\d+\.\d+', args[0]): sys.exit(__doc__)
+if not args or not re.fullmatch(r'\d+\.\d+\.\d+', args[0]) or set(args[1:]) - set(SYSTEMS): sys.exit(__doc__)
 version, tag = args[0], 'v' + args[0]
 
 
@@ -21,10 +23,11 @@ def said(*command): return subprocess.run(command, check=True, capture_output=Tr
 
 if said('git', 'rev-parse', 'HEAD') != said('git', 'rev-parse', tag + '^{commit}'): sys.exit(f'this is not {tag}: git switch --detach {tag}')
 if said('git', 'status', '--porcelain'): sys.exit('something here is not committed')
-subprocess.run(['ci/dist.py'], check=True)
+systems = args[1:] or SYSTEMS
+subprocess.run(['ci/dist.py', *systems], check=True)
 
 files = []
-for system in ['x86_64-linux', 'aarch64-linux']:
+for system in systems:
     name = f'amerta-{version}-{system}'
     out = f'target/dist/{name}.tar.gz'
     with tarfile.open(out, 'w:gz') as tar:

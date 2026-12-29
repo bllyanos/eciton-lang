@@ -5,7 +5,7 @@ pub mod actors;
 pub mod archive;
 pub mod bytes;
 pub mod c;
-mod data;
+pub mod data;
 mod database;
 #[cfg(feature = "fuzz")]
 pub mod fuzz;
@@ -45,5 +45,5 @@ pub mod values;
 mod wire;
 mod websocket;
 pub mod world;
-mod yaml;
+pub mod yaml;
 mod zone;

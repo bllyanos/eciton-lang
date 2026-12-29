@@ -1,0 +1,7 @@
+welcome: "Kumusta, {name}!"
+cart:
+  one: "{count} bagay, {price}"
+  other: "{count} na bagay, {price}"
+code: "{name}"
+terms: "Walang ibinabalik."
+empty: ""

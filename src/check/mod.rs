@@ -13,6 +13,7 @@ mod module;
 mod notes;
 mod pattern;
 mod talk;
+mod texts;
 #[cfg(test)]
 mod tests;
 mod traits;
@@ -224,7 +225,9 @@ fn with_import(l: &Loader, p: &Problem) -> Option<String> {
         let name = start.strip_suffix('`')?.rsplit('`').next()?;
         return Some(format!("{message}: {ADD}{}`", l.import_for(p.file, name)?));
     }
-    let name = message.strip_prefix('`')?.split_once("` is not defined")?.0;
+    // A function of the library can have the same name.
+    let (name, rest) = message.strip_prefix('`')?.split_once('`')?;
+    if !rest.starts_with(" is not defined") && !rest.starts_with(" belongs to module ") { return None }
     let module = l.order.iter().find(|m| m.file == p.file)?;
     let line = module.code.split('\n').nth(p.error.loc.line as usize - 1)?;
     if !line.contains(&format!("{name}.")) { return None }

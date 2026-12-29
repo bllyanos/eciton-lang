@@ -1,4 +1,5 @@
-use super::tree::Module;
+use super::texts;
+use super::tree::{Module, Texts};
 use super::types::Ref;
 use super::{builtins::LIBRARY, Project};
 use crate::syntax::{self, keep, Kind, Loc, Str};
@@ -71,7 +72,7 @@ pub fn within_reach(all: &[Ref<Module>]) -> Vec<Ref<Module>> {
     let mut next = 0;
     while let Some(m) = found.get(next).copied() {
         next += 1;
-        for line in m.code.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        for line in m.texts.as_ref().map_or(m.code, |t| t.source).lines().filter(|l| !l.trim_start().starts_with('#')) {
             for word in line.split(|c: char| !(c.is_alphanumeric() || c == '_')) { add(word, &mut found) }
         }
     }
@@ -143,8 +144,13 @@ pub fn new(name: Str, file: Str, code: Str, program: &'static syntax::Program, i
     Module {
         name, file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
         all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(), annotations: Default::default(),
-        actors: Default::default(), all_actors: Default::default(), globals: Default::default(), traits: Default::default(), impls: Default::default(), is_trait: false,
+        actors: Default::default(), all_actors: Default::default(), globals: Default::default(), traits: Default::default(), impls: Default::default(), is_trait: false, texts: None,
     }
+}
+
+/// A module that the compiler wrote, and what it is made of.
+pub fn made_from(name: Str, file: Str, code: Str, program: &'static syntax::Program, source: Str, files: Vec<(Str, Str)>) -> Module {
+    Module { texts: Some(Texts { source, files }), ..new(name, file, code, program, false) }
 }
 
 /// The folder of the package that a file belongs to. Empty for the project itself.
@@ -203,10 +209,27 @@ impl<'a> Loader<'a> {
     /// What an import stands for, in a file with this name.
     pub fn imported(&mut self, name: Str, base: &str, file: Str, loc: Loc) -> Result<Ref<Module>, Problem> {
         if let Some(l) = self.library.iter().find(|l| l.name == name) { return Ok(*l) }
+        if name == texts::NAME {
+            let home = package_of(base);
+            if texts::there(self.project, &home) { return self.texts(&home) }
+        }
         let target = self.find(name, base, file, loc)?;
         let other = self.load(&target, file, loc)?;
         if LIBRARY.iter().any(|l| l.0 == other.name) { return fail(file, loc, format!("`{}` is a module of Amerta itself, so this file needs another name", other.name)) }
         Ok(other)
+    }
+
+    /// The texts of the project or a package, which are not in a file of Amerta.
+    fn texts(&mut self, home: &str) -> Result<Ref<Module>, Problem> {
+        // No file is called like that.
+        let base = format!("{home}/{}/", texts::FOLDER);
+        if let Some(m) = self.modules.get(&base) { return Ok(*m) }
+        let m = Ref::new(texts::module(self.project, home)?);
+        let locales = *self.library.iter().find(|l| l.name == texts::FOLDER).unwrap();
+        m.imports.borrow_mut().insert(locales.name, locales);
+        self.modules.insert(base, m);
+        self.order.push(m);
+        Ok(m)
     }
 
     /// Forgets what came after so many modules.
@@ -237,6 +260,7 @@ impl<'a> Loader<'a> {
 
     /// What a file has to import to get a module with this name, if there is one.
     pub fn import_for(&self, file: &str, name: &str) -> Option<String> {
+        if name == texts::NAME && texts::there(self.project, &package_of(file)) { return Some(name.into()) }
         let (dir, own) = self.owner(file.trim_end_matches(".amt"));
         let near = if dir.is_empty() { format!("{name}.amt") } else { format!("{dir}/{name}.amt") };
         if near != file && self.exists(&near) { return Some(format!("{own}.{name}")) }
@@ -276,7 +300,9 @@ impl<'a> Loader<'a> {
         };
         if self.exists(&format!("{target}.amt")) { return Ok(target) }
         self.project.sees(&self.project.place(&format!("{target}.amt")), Look::File);
-        let hint = if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.amt"))) {
+        let hint = if name == texts::NAME {
+            ". Texts in several languages are in the folder `locales`, with a file for each, like locales/en.yaml".into()
+        } else if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.amt"))) {
             format!(". Files of this project are imported as `{own}.{path}`")
         } else {
             let first = path.split('/').next().unwrap();

@@ -37,6 +37,13 @@ pub struct Module {
     pub traits: RefCell<HashMap<Str, Ref<Trait>>>,
     pub impls: RefCell<Vec<Ref<Impl>>>,
     pub is_trait: bool, // it is no file, but the functions of a trait: `Shape.area`
+    pub texts: Option<Texts>, // it is made of the files in `locales`
+}
+
+/// What the module `texts` comes from. Its `file` is the first of them.
+pub struct Texts {
+    pub source: Str, // the functions, which nobody wrote
+    pub files: Vec<(Str, Str)>, // with what is in them
 }
 
 /// Another name for a type.

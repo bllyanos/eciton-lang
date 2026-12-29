@@ -187,7 +187,7 @@ impl Checker<'_> {
             _ => return self.report(node.loc, NEEDS_NOTE),
         };
         let what = match what {
-            call::Arg::Node(n) => {
+            call::Arg::Node(n) | call::Arg::Named(_, _, n) => {
                 // The name of a type is one, and anything else is a value.
                 let is_type = matches!(n.kind, syntax::Kind::Name(name) if syntax::is_upper(name));
                 let open = self.fresh();

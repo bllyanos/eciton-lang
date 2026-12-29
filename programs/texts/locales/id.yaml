@@ -1,0 +1,8 @@
+terms: |
+  Teh tidak bisa dikembalikan.
+  Kopi juga tidak.
+code: "Tulis {{name}}, \"kutip\", \\ dan #{name}"
+welcome: "Halo, {name}!"
+# One form is enough.
+cart: "{price} untuk {count} barang"
+empty: ""

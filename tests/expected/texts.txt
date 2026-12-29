@@ -1,0 +1,51 @@
+["en-US", "fil-PH", "id-ID"]
+- en-US
+Hello, Billy! Write {name}, "quotes", \ and #x
+Your cart is empty
+1 thing for IDR 15,000
+2 things for IDR 30,000
+4 things for IDR 60,000
+1,500 things for IDR 22,500,000
+No tea is sent back.
+No coffee either.
+
+- id-ID
+Halo, Billy! Tulis {name}, "kutip", \ dan #x
+Rp 0 untuk 0 barang
+Rp 15.000 untuk 1 barang
+Rp 30.000 untuk 2 barang
+Rp 60.000 untuk 4 barang
+Rp 22.500.000 untuk 1.500 barang
+Teh tidak bisa dikembalikan.
+Kopi juga tidak.
+
+- fil-PH
+Kumusta, Billy! x
+0 bagay, IDR 0
+1 bagay, IDR 15,000
+2 bagay, IDR 30,000
+4 na bagay, IDR 60,000
+1,500 bagay, IDR 22,500,000
+Walang ibinabalik.
+- en-GB
+Hello, Billy! Write {name}, "quotes", \ and #x
+Your cart is empty
+1 thing for IDR 15,000
+2 things for IDR 30,000
+4 things for IDR 60,000
+1,500 things for IDR 22,500,000
+No tea is sent back.
+No coffee either.
+
+- th-TH
+Hello, Billy! Write {name}, "quotes", \ and #x
+Your cart is empty
+1 thing for IDR 15,000
+2 things for IDR 30,000
+4 things for IDR 60,000
+1,500 things for IDR 22,500,000
+No tea is sent back.
+No coffee either.
+
+["", "", ""]
+--- errors

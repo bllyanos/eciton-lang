@@ -113,7 +113,7 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
 fn build(project: &Project, program: check::Program, to: Option<&String>, system: Option<&str>) -> i32 {
     let amerta = bundle::amerta_for(system).unwrap_or_else(|e| fail(e));
     let to = to.cloned().unwrap_or_else(|| own_name(project));
-    let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).map(|m| (m.file, m.code)).collect();
+    let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).flat_map(|m| m.texts.as_ref().map_or(vec![(m.file, m.code)], |t| t.files.clone())).collect();
     let assets = program.assets.clone();
     // Some mistakes only show up here, and must not wait for the first start.
     compile::lower(program).unwrap_or_else(|e| fail(e));

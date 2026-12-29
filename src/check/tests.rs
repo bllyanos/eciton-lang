@@ -979,3 +979,65 @@ fn warns_about_what_is_lost() {
         assert!(errors.is_empty() && good, "{code}: {errors:?} {warnings:?}");
     }
 }
+
+/// A program with texts, as an editor could have it.
+fn with_texts(files: &[(&str, &str)], line: &str) -> Vec<String> {
+    let code = format!("import io\nimport locales\nimport texts\n\nfn main() do\n  l = locales.Locale(tag: \"id-ID\")\n  io.print({line})\nend\n");
+    let open = files.iter().map(|(name, text)| (name.to_string(), text.to_string())).chain([("main.amt".to_string(), code)]).collect();
+    let look = look(&Project { root: "/dev/null/amerta".into(), name: "a".into(), main: Some("main.amt".into()), open, ..Project::default() });
+    look.errors.iter().map(|p| format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)).collect()
+}
+
+#[test]
+fn finds_mistakes_in_texts() {
+    let en = "# Hello\nhello: \"Hello, {name}!\"\ncart:\n  one: \"{count} thing\"\n  other: \"{count} things\"\n";
+    let id = "cart: \"{count} barang\"\nhello: \"Halo, {name}!\"\n";
+    let both = "texts.hello(l, name: \"Ana\"), texts.cart(l, count: 2), texts.offered()";
+    let none: &[&str] = &[];
+    assert_eq!(with_texts(&[("locales/en.yaml", en), ("locales/id.yaml", id)], both), none);
+    assert_eq!(with_texts(&[("locales/id-ID.yaml", id)], "l |> texts.hello(name: \"Ana\"), texts.cart(l, count: 1)"), none);
+    // How they are used.
+    for (line, why) in [
+        ("texts.helo(l, name: \"a\")", "main.amt:7: module `texts` has no `helo`. Did you mean `texts.hello`?"),
+        ("texts.helo(l)", "main.amt:7: module `texts` has no `helo`. Did you mean `texts.hello`?"),
+        ("texts.hello(l)", "main.amt:7: `hello` is missing `name: ...`"),
+        ("texts.hello(name: \"a\")", "main.amt:7: `hello` is missing `locale: ...`"),
+        ("texts.hello(l, \"a\")", "main.amt:7: the values in a text are given by name: `texts.hello(locale, name: ...)`"),
+        ("texts.hello(l, name: \"a\", nam: \"b\")", "main.amt:7: the text `hello` has no `{nam}`, only `name`"),
+        ("texts.hello(l, name: \"a\", name: \"b\")", "main.amt:7: `name` is given twice"),
+        ("texts.hello(l, name: 1)", "main.amt:7: `name` in `hello` expects String, got Int"),
+        ("texts.cart(l, count: \"1\")", "main.amt:7: `count` in `cart` expects Int, got String"),
+        ("texts.which(l)", "main.amt:7: `which` is private to module `texts`"),
+    ] { assert_eq!(with_texts(&[("locales/en.yaml", en), ("locales/id.yaml", id)], line), [why], "{line}") }
+    // And how they are written.
+    for (name, text, why) in [
+        ("id.yaml", "hello: \"Halo, {name}!\"", "locales/id.yaml:1: this has no `cart`, and locales/en.yaml does"),
+        ("id.yaml", "cart: a\nhello: \"{name}\"\nmore: a", "locales/id.yaml:3: locales/en.yaml has no `more`"),
+        ("id.yaml", "cart: a\nhello: Halo", "locales/id.yaml:2: `hello` has no `{name}` here, and it does in locales/en.yaml"),
+        ("id.yaml", "cart: a\nhello: \"{name} {nama}\"", "locales/id.yaml:2: `hello` has a `{nama}` here, and not in locales/en.yaml"),
+        ("id.yaml", "cart: a\nhello: \"{name\"", "locales/id.yaml:2: `hello`: a `{` that belongs to the text is written twice, as `{{`"),
+        ("id.yaml", "cart: a\nhello: 5", "locales/id.yaml:2: `hello` is no text: put it into quotes"),
+        ("id.yaml", "cart: a\nhello:", "locales/id.yaml:2: `hello` has no text. One that is empty on purpose is `\"\"`"),
+        ("id.yaml", "hello: a\ncart:\n  one: a", "locales/id.yaml:2: `cart` needs the form `other`, for every number that has none of its own"),
+        ("id.yaml", "hello: a\ncart:\n  title: a", "locales/id.yaml:2: `cart` has the forms `zero`, `one` and `other`, and no `title`. Texts are not in groups: `cart_title` can be one"),
+        ("id.yaml", "Hello: a", "locales/id.yaml:1: `Hello` cannot be the name of a text, as it becomes a function: write it like `order_sent`"),
+        ("id.yaml", "end: a", "locales/id.yaml:1: `end` cannot be the name of a text, as it becomes a function: write it like `order_sent`"),
+        ("id.yaml", "offered: a", "locales/id.yaml:1: the module `texts` needs the name `offered` for itself"),
+        ("id.yaml", "hello: \"{locale}\"", "locales/id.yaml:1: `{locale}` in `hello` needs another name, as the function has a `locale` already"),
+        ("fil.yaml", "cart: a\nhello: \"{name}\"", "locales/fil.yaml:1: `cart` depends on `{count}`, and fil-PH has another form for one thing: write `one` and `other`, or give a number that only stands there another name"),
+        ("id.yml", "", "locales/id.yml:1: the texts of a language are in a file that ends with .yaml: call this one id.yaml"),
+        ("en-US.yaml", "", "locales/en.yaml:1: locales/en-US.yaml is for en-US as well"),
+    ] { assert_eq!(with_texts(&[("locales/en.yaml", en), (&format!("locales/{name}"), text)], both), [why], "{text}") }
+    let wrong = with_texts(&[("locales/fr.yaml", "")], both).remove(0);
+    assert!(wrong.starts_with("locales/fr.yaml:1: there is no locale `fr`"), "{wrong}");
+    assert!(with_texts(&[("locales/en.yaml", "a: \"b\nc")], both)[0].starts_with("locales/en.yaml:"));
+    assert_eq!(with_texts(&[], both), ["main.amt:3: cannot find `texts`. Looked for packages/texts/texts.amt. Texts in several languages are in the folder `locales`, with a file for each, like locales/en.yaml"]);
+}
+
+#[test]
+fn every_language_can_have_texts() {
+    let names = ["en-US", "en-GB", "en-SG", "en-PH", "id", "ms", "ms-BN", "fil", "th", "vi", "km", "lo", "my", "pt"];
+    let files: Vec<_> = names.iter().map(|n| (format!("locales/{n}.yaml"), "a:\n  zero: none\n  one: \"{count} {b}\"\n  other: \"{count} {b}\"\n")).collect();
+    let files: Vec<_> = files.iter().map(|(name, text)| (name.as_str(), *text)).collect();
+    assert!(with_texts(&files, "texts.a(l, count: 1, b: \"x\")").is_empty());
+}

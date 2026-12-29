@@ -105,4 +105,4 @@ fn locale_of(request: Request) Locale, do: locales.choose(options.unwrap_or(maps
 Let people change it as well, and keep that in their [session](web-apps.md#sessions-and-authentication): somebody can sit at the computer of
 another person.
 
-`locales` does not translate the texts of your program, and does not sort words by the rules of a language.
+The texts of your program have [a chapter of their own](texts.md). `locales` does not sort words by the rules of a language.

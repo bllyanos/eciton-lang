@@ -180,7 +180,7 @@ impl Checker<'_> {
 
     /// Only what belongs to the project itself, and no tests.
     fn is_measured(&self) -> bool {
-        self.project.measures && !self.m.is_library && !self.m.is_test.get() && !self.m.file.starts_with("packages/")
+        self.project.measures && !self.m.is_library && self.m.texts.is_none() && !self.m.is_test.get() && !self.m.file.starts_with("packages/")
     }
 
     /// The number of what begins here. Some code is looked at more than once.

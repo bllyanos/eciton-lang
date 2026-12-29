@@ -323,7 +323,7 @@ impl Site {
         for name in names {
             let look = check::look(&self.files_of(&self.root.join("examples").join(&name)));
             for p in &look.errors { self.problems.push(format!("examples/{name}/{}:{}: {}", p.file, p.error.loc.line, p.error.message)) }
-            let mut own: Vec<_> = look.modules.iter().filter(|m| !m.is_library).copied().collect();
+            let mut own: Vec<_> = look.modules.iter().filter(|m| !m.is_library && m.texts.is_none()).copied().collect();
             own.sort_by_key(|m| (m.file != "src/main.amt", m.file.starts_with("tests/"), m.file));
             let path = format!("examples/{name}");
             let mut text = format!("# {name}\n\n{}\n", own.first().map(|m| m.about()).unwrap_or_default().split("\n\n").next().unwrap());

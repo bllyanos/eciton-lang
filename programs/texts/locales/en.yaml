@@ -1,0 +1,13 @@
+# The first language: a definition of a name in `texts` leads here.
+welcome: "Hello, {name}!"
+cart:
+  zero: "Your cart is empty"
+  one: "{count} thing for {price}"
+  other: "{count} things for {price}"
+
+# A brace is written twice, and nothing else has a meaning.
+code: "Write {{name}}, \"quotes\", \\ and #{name}"
+terms: |
+  No tea is sent back.
+  No coffee either.
+empty: ""

@@ -1,0 +1,27 @@
+# The same program in several languages.
+
+import io
+import lists
+import locales
+import results
+import texts
+
+fn cart(locale: Locale, count: Int) String do
+  price = locales.money(locale, count * 15000, "IDR")
+  # The names say what goes where: every language has its own order.
+  texts.cart(locale, price:, count:)
+end
+
+fn main() do
+  io.print(lists.map(texts.offered(), l -> l.tag))
+  for tag in ["en-US", "id-ID", "fil-PH", "en-GB", "th-TH"] do
+    locale = results.unwrap(locales.get(tag))
+    io.print("-", tag)
+    io.print(texts.welcome(locale, name: "Billy"), locale |> texts.code(name: "x"))
+    for count in [0, 1, 2, 4, 1500] do
+      io.print(cart(locale, count))
+    end
+    io.print(texts.terms(locale))
+  end
+  io.print(lists.map(texts.offered(), texts.empty))
+end

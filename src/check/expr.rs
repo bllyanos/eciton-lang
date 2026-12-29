@@ -68,6 +68,7 @@ impl Checker<'_> {
                         args.extend(nodes(more));
                         self.call_named(Some(m), name, args, right.loc, want)
                     }
+                    Syntax::NamedCall(object, name, more) if let Some(m) = self.space(object) => self.call_by_name(m, name, Some(left), more, right.loc, want),
                     _ => self.call(right, args, right.loc, want),
                 }
             }
@@ -75,8 +76,13 @@ impl Checker<'_> {
             Syntax::MethodCall(..) => self.method_call(n, want),
             Syntax::Construct(name, args) => self.construct(None, name, args, loc, want),
             Syntax::NamedCall(object, name, args) => match self.space(object) {
-                Some(m) => self.construct(Some(m), name, args, loc, want),
-                None => self.report(loc, format!("`{name}` takes its arguments by position")),
+                Some(m) => self.call_by_name(m, name, None, args, loc, want),
+                None => {
+                    // What stands before the dot can be a module that is not imported.
+                    let object = self.known(object);
+                    if object.ty.now().is_silent() { return object }
+                    self.report(loc, format!("`{name}` takes its arguments by position"))
+                }
             },
             Syntax::Field(object, name) => {
                 if let Some(m) = self.space(object) { return self.named(Some(m), name, loc, want) }

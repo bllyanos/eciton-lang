@@ -98,7 +98,7 @@ These are whole projects, each with tests:
 ## Related projects
 
 - [tetramorium-pg](https://github.com/bllyanos/tetramorium-pg): a client for PostgreSQL
-- [tetramorium-orm](https://github.com/bllyanos/tetramorium-orm): an experimental ORM for SQLite and PostgreSQL
+- [tetramorium-orm](https://github.com/bllyanos/tetramorium-orm): an experimental ORM for SQLite and PostgreSQL, with [its own documentation](https://terium.editiano.com/orm/)
 - [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
 
 ## The name

@@ -4,6 +4,8 @@ The state of an actor is only in memory. It is gone when the program ends, and a
 
 SQLite is embedded in `terium`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
 
+If you prefer structs over SQL, there is an [ORM](https://terium.editiano.com/orm/) for SQLite and PostgreSQL, with a documentation of its own.
+
 ## SQL
 
 ```terium

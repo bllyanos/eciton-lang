@@ -30,6 +30,9 @@ Doc comments are Markdown. Editors show them on hover, `reflection` can read tho
   `### Title` a group in there, and `- [Title](guide/start.md)` is a page in `docs/`.
 - `### [Title](guide/start.md)` is a chapter: a page with a number, like *3.*, and the pages below it
   are *3.1.*, *3.2.* and so on.
+- `- [sqlite](library/sqlite.md)` is the page of a module of the library. If there is such a line, the site only has the modules that
+  are listed, and links lead to this site for the others. Without one, it has the whole library.
+- `- [pg](modules/pg.md)` does the same for the main module of a package that the project depends on.
 - The page of a module has a summary of its declarations, and `</>` next to a name links to the source.
 - `docs/home.md` is a full-width landing page, before all others. `docs/home.css` and `docs/home.js`
   belong to it. It can contain HTML, as every page can, and its code blocks are checked like any other.

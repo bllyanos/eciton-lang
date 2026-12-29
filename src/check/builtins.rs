@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in Amerta.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "archives" "args" "assert" "assets" "bytes" "clib" "cluster" "cron" "crypto" "csv" "dns" "files" "html" "http" "ids" "io" "jobs" "json" "kv" "lists" "log" "mail" "maps" "math" "metrics" "openapi" "options" "paths" "processes" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "udp" "urls" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "archives" "args" "assert" "assets" "bytes" "clib" "cluster" "cron" "crypto" "csv" "dns" "files" "html" "http" "ids" "io" "jobs" "json" "kv" "lists" "locales" "log" "mail" "maps" "math" "metrics" "openapi" "options" "paths" "processes" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "udp" "urls" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {

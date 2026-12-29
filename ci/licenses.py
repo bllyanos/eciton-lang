@@ -37,6 +37,7 @@ for p in sorted(crates.values(), key=lambda p: (p['name'], p['version'])):
     files = sorted(f for f in glob.glob(folder + '/*') if re.match(r'(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT|UNLICENSE)', os.path.basename(f), re.I) and os.path.isfile(f))
     if not files: texts.setdefault('(The crate has no file with its license. See its repository.)', []).append(f"{name} ({terms}) {p['repository'] or ''}".strip())
     for f in files: texts.setdefault(open(f, encoding='utf-8', errors='replace').read().strip(), []).append(f'{name} ({terms})')
+texts.setdefault(open(os.path.join(HOME, 'ci', 'LICENSE-UNICODE'), encoding='utf-8').read().strip(), []).append('CLDR of Unicode, the data in src/library/locales.amt (Unicode-3.0)')
 if odd: sys.exit('licenses that nobody has looked at yet:\n  ' + '\n  '.join(odd))
 
 line = '=' * 80

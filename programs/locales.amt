@@ -1,0 +1,42 @@
+# Dates, numbers and money as people of a country write them.
+
+import io
+import lists
+import locales
+import results
+import time
+
+fn main() do
+  jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+  now = 1798531200000
+  for locale in locales.all() do
+    io.print("-", locale.tag)
+    for style in [Full, Long, Medium, Short] do
+      io.print(locales.date_time(locale, now, jakarta, style))
+    end
+    io.print(locales.number(locale, -1234567.891), locales.number(locale, 1234), locales.number(locale, 0.5, 2), locales.percent(locale, 0.256))
+    # Some have spaces that no line ends at.
+    for currency in ["IDR", "USD", "KWD"] do
+      io.inspect((locales.money(locale, Decimal("15000"), currency), locales.money(locale, Decimal("-1234.5"), currency)))
+    end
+    for away in [-59, -3600, 86_400, 15 * 86_400, -400 * 86_400] do
+      io.print(locales.relative(locale, now + away * 1000, now))
+    end
+  end
+
+  io.print("- midnight and noon")
+  english = locales.Locale(tag: "en-US")
+  utc = results.unwrap(time.zone("UTC"))
+  io.print(lists.map([0, 11, 12, 23], hour -> locales.time_of_day(english, hour * 3_600_000, utc)))
+
+  io.print("- which one")
+  for tag in ["id", "ID", "id_ID.UTF-8", "en", "en-US", "en-AU", "en_sg", "ms", "ms-Latn-BN", "tl", "fr", ""] do
+    io.print(tag, locales.get(tag))
+  end
+  offered = lists.filter_map(["en-US", "id-ID", "ms-BN"], tag -> results.ok(locales.get(tag)))
+  for wanted in ["id-ID,id;q=0.9,en;q=0.8", "fr;q=1, en;q=0.3, ms;q=0.7", "id;q=0, en", "*", "", "id;q=x, ;;,,q=", "en-GB"] do
+    io.print(wanted, "->", locales.choose(wanted, offered).tag)
+  end
+  io.print(locales.months(offered[1]) |> lists.last, locales.weekdays(offered[1]))
+  io.print(locales.money(english, 5, "dollars"))
+end

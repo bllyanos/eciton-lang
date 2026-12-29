@@ -1,0 +1,219 @@
+- en-US
+Tuesday, December 29, 2026 at 3:00 PM
+December 29, 2026 at 3:00 PM
+Dec 29, 2026, 3:00 PM
+12/29/26, 3:00 PM
+-1,234,567.891 1,234 0.50 26%
+("IDR 15,000", "-IDR 1,234")
+("$15,000.00", "-$1,234.50")
+("KWD 15,000.000", "-KWD 1,234.500")
+59 seconds ago
+1 hour ago
+in 1 day
+in 2 weeks
+1 year ago
+- en-GB
+Tuesday, 29 December 2026 at 15:00
+29 December 2026 at 15:00
+29 Dec 2026, 15:00
+29/12/2026, 15:00
+-1,234,567.891 1,234 0.50 26%
+("IDR 15,000", "-IDR 1,234")
+("US$15,000.00", "-US$1,234.50")
+("KWD 15,000.000", "-KWD 1,234.500")
+59 seconds ago
+1 hour ago
+in 1 day
+in 2 weeks
+1 year ago
+- en-SG
+Tuesday, 29 December 2026 at 3:00 pm
+29 December 2026 at 3:00 pm
+29 Dec 2026, 3:00 pm
+29/12/26, 3:00 pm
+-1,234,567.891 1,234 0.50 26%
+("IDR 15,000", "-IDR 1,234")
+("US$15,000.00", "-US$1,234.50")
+("KWD 15,000.000", "-KWD 1,234.500")
+59 seconds ago
+1 hour ago
+in 1 day
+in 2 weeks
+1 year ago
+- en-PH
+Tuesday, December 29, 2026 at 3:00 PM
+December 29, 2026 at 3:00 PM
+Dec 29, 2026, 3:00 PM
+12/29/26, 3:00 PM
+-1,234,567.891 1,234 0.50 26%
+("IDR 15,000", "-IDR 1,234")
+("$15,000.00", "-$1,234.50")
+("KWD 15,000.000", "-KWD 1,234.500")
+59 seconds ago
+1 hour ago
+in 1 day
+in 2 weeks
+1 year ago
+- id-ID
+Selasa, 29 Desember 2026 pukul 15.00
+29 Desember 2026 pukul 15.00
+29 Des 2026 15.00
+29/12/26 15.00
+-1.234.567,891 1.234 0,50 26%
+("Rp 15.000", "-Rp 1.234")
+("US$15.000,00", "-US$1.234,50")
+("KWD 15.000,000", "-KWD 1.234,500")
+59 detik yang lalu
+1 jam yang lalu
+dalam 1 hari
+dalam 2 minggu
+1 tahun yang lalu
+- ms-MY
+Selasa, 29 Disember 2026 pada 3:00 PTG
+29 Disember 2026 pada 3:00 PTG
+29 Dis 2026, 3:00 PTG
+29/12/26, 3:00 PTG
+-1,234,567.891 1,234 0.50 26%
+("IDR 15,000", "-IDR 1,234")
+("USD 15,000.00", "-USD 1,234.50")
+("KWD 15,000.000", "-KWD 1,234.500")
+59 saat lalu
+1 jam lalu
+dalam 1 hari
+dalam 2 minggu
+1 tahun lalu
+- ms-BN
+29 Disember 2026 pada 3:00 PTG
+29 Disember 2026 pada 3:00 PTG
+29 Dis 2026, 3:00 PTG
+29/12/26, 3:00 PTG
+-1.234.567,891 1.234 0,50 26%
+("IDR 15.000", "-IDR 1.234")
+("USD 15.000,00", "-USD 1.234,50")
+("KWD 15.000,000", "-KWD 1.234,500")
+59 saat lalu
+1 jam lalu
+dalam 1 hari
+dalam 2 minggu
+1 tahun lalu
+- fil-PH
+Martes, Disyembre 29, 2026 nang 3:00 PM
+Disyembre 29, 2026 nang 3:00 PM
+Dis 29, 2026, 3:00 PM
+12/29/26, 3:00 PM
+-1,234,567.891 1,234 0.50 26%
+("IDR 15,000", "-IDR 1,234")
+("$15,000.00", "-$1,234.50")
+("KWD 15,000.000", "-KWD 1,234.500")
+59 segundo ang nakalipas
+1 oras ang nakalipas
+sa 1 araw
+sa 2 linggo
+1 taon ang nakalipas
+- th-TH
+วันอังคารที่ 29 ธันวาคม พ.ศ. 2569 เวลา 15:00 น.
+29 ธันวาคม 2569 เวลา 15:00 น.
+29 ธ.ค. 2569 15:00 น.
+29/12/69 15:00 น.
+-1,234,567.891 1,234 0.50 26%
+("IDR 15,000", "-IDR 1,234")
+("US$15,000.00", "-US$1,234.50")
+("KWD 15,000.000", "-KWD 1,234.500")
+59 วินาทีที่ผ่านมา
+1 ชั่วโมงที่ผ่านมา
+ในอีก 1 วัน
+ในอีก 2 สัปดาห์
+1 ปีที่แล้ว
+- vi-VN
+lúc 15:00 Thứ Ba, 29 tháng 12, 2026
+lúc 15:00 29 tháng 12, 2026
+15:00 29 thg 12, 2026
+15:00 29/12/26
+-1.234.567,891 1.234 0,50 26%
+("15.000 IDR", "-1.234 IDR")
+("15.000,00 US$", "-1.234,50 US$")
+("15.000,000 KWD", "-1.234,500 KWD")
+59 giây trước
+1 giờ trước
+sau 1 ngày nữa
+sau 2 tuần nữa
+1 năm trước
+- km-KH
+អង្គារ 29 ធ្នូ 2026 នៅ​ម៉ោង 3:00 PM
+29 ធ្នូ 2026 នៅ​ម៉ោង 3:00 PM
+29 ធ្នូ 2026, 3:00 PM
+29/12/26, 3:00 PM
+-1,234,567.891 1,234 0.50 26%
+("15,000 IDR", "-1,234 IDR")
+("15,000.00$", "-1,234.50$")
+("15,000.000 KWD", "-1,234.500 KWD")
+59 វិនាទី​មុន
+1 ម៉ោង​មុន
+1 ថ្ងៃទៀត
+2 សប្ដាហ៍ទៀត
+1 ឆ្នាំ​មុន
+- lo-LA
+ວັນອັງຄານ, 29 ທັນວາ 2026, 15:00
+29 ທັນວາ 2026, 15:00
+29 ທ.ວ. 2026, 15:00
+29/12/2026, 15:00
+-1.234.567,891 1.234 0,50 26%
+("IDR 15.000", "IDR-1.234")
+("US$15.000,00", "US$-1.234,50")
+("KWD 15.000,000", "KWD-1.234,500")
+59 ວິນາທີກ່ອນ
+1 ຊົ່ວໂມງກ່ອນ
+ໃນອີກ 1 ມື້
+ໃນອີກ 2 ອາທິດ
+1 ປີກ່ອນ
+- my-MM
+၂၀၂၆ ဒီဇင်ဘာ ၂၉၊ အင်္ဂါ ၁၅:၀၀
+၂၀၂၆ ဒီဇင်ဘာ ၂၉ ၁၅:၀၀
+၂၀၂၆ ဒီ ၂၉ ၁၅:၀၀
+၂၉/၁၂/၂၆ ၁၅:၀၀
+-၁,၂၃၄,၅၆၇.၈၉၁ ၁,၂၃၄ ၀.၅၀ ၂၆%
+("၁၅,၀၀၀ IDR", "-၁,၂၃၄ IDR")
+("၁၅,၀၀၀.၀၀ US$", "-၁,၂၃၄.၅၀ US$")
+("၁၅,၀၀၀.၀၀၀ KWD", "-၁,၂၃၄.၅၀၀ KWD")
+ပြီးခဲ့သည့် ၅၉ စက္ကန့်
+ပြီးခဲ့သည့် ၁ နာရီ
+၁ ရက်အတွင်း
+၂ ပတ်အတွင်း
+ပြီးခဲ့သည့် ၁ နှစ်
+- pt-TL
+terça-feira, 29 de dezembro de 2026 às 15:00
+29 de dezembro de 2026 às 15:00
+29/12/2026, 15:00
+29/12/26, 15:00
+-1 234 567,891 1234 0,50 26%
+("15 000 IDR", "-1234 IDR")
+("15 000,00 US$", "-1234,50 US$")
+("15 000,000 KWD", "-1234,500 KWD")
+há 59 segundos
+há 1 hora
+dentro de 1 dia
+dentro de 2 semanas
+há 1 ano
+- midnight and noon
+["12:00 AM", "11:00 AM", "12:00 PM", "11:00 PM"]
+- which one
+id Ok(Locale { tag: "id-ID" })
+ID Ok(Locale { tag: "id-ID" })
+id_ID.UTF-8 Ok(Locale { tag: "id-ID" })
+en Ok(Locale { tag: "en-US" })
+en-US Ok(Locale { tag: "en-US" })
+en-AU Ok(Locale { tag: "en-GB" })
+en_sg Ok(Locale { tag: "en-SG" })
+ms Ok(Locale { tag: "ms-MY" })
+ms-Latn-BN Ok(Locale { tag: "ms-BN" })
+tl Ok(Locale { tag: "fil-PH" })
+fr Err("there is no locale `fr` yet")
+ Err("there is no locale `` yet")
+id-ID,id;q=0.9,en;q=0.8 -> id-ID
+fr;q=1, en;q=0.3, ms;q=0.7 -> ms-BN
+id;q=0, en -> en-US
+* -> en-US
+ -> en-US
+id;q=x, ;;,,q= -> en-US
+en-GB -> en-US
+Some("Desember") ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]

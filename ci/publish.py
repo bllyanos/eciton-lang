@@ -3,10 +3,10 @@
 
     ci/publish.py 0.5.0 --try     makes the files, and says what it would do
     ci/publish.py 0.5.0           needs `gh`, logged in as somebody who may do that
-    ci/publish.py 0.5.0 x86_64-linux      only for one system
+    ci/publish.py 0.5.0 x86_64-linux aarch64-linux      also for ARM
 
-First come ci/release.py and `git push`. The files are those of ci/dist.py, for x86-64 and ARM. Each
-is a .tar.gz with the program, the licenses and the README, and beside it is its SHA-256.
+First come ci/release.py and `git push`. The files are those of ci/dist.py, for x86-64 if
+nothing else is said, and nothing goes out that does not pass the tests of whole programs. Each is a .tar.gz with the program, the licenses and the README, and beside it is its SHA-256.
 """
 import hashlib, os, re, subprocess, sys, tarfile
 
@@ -23,16 +23,22 @@ def said(*command): return subprocess.run(command, check=True, capture_output=Tr
 
 if said('git', 'rev-parse', 'HEAD') != said('git', 'rev-parse', tag + '^{commit}'): sys.exit(f'this is not {tag}: git switch --detach {tag}')
 if said('git', 'status', '--porcelain'): sys.exit('something here is not committed')
-systems = args[1:] or SYSTEMS
-subprocess.run(['ci/dist.py', *systems], check=True)
+systems = args[1:] or SYSTEMS[:1]
+subprocess.run(['ci/dist.py', '--test', *systems], check=True)
+
+
+def nobodys(entry):
+    entry.uid = entry.gid = 0
+    entry.uname = entry.gname = 'root'
+    return entry
+
 
 files = []
 for system in systems:
     name = f'amerta-{version}-{system}'
     out = f'target/dist/{name}.tar.gz'
     with tarfile.open(out, 'w:gz') as tar:
-        tar.add(f'target/dist/{name}', f'{name}/amerta')
-        for f in ['README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-LICENSES.txt']: tar.add(f, f'{name}/{f}')
+        for file, called in [(f'target/dist/{name}', 'amerta'), *((f, f) for f in ['README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-LICENSES.txt'])]: tar.add(file, f'{name}/{called}', filter=nobodys)
     open(out + '.sha256', 'w').write(f'{hashlib.sha256(open(out, "rb").read()).hexdigest()}  {name}.tar.gz\n')
     files += [out, out + '.sha256']
     print(f'{out}  {os.path.getsize(out) / 1e6:.1f} MB')

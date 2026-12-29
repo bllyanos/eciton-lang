@@ -14,7 +14,7 @@ HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(HOME)
 FILES = ['Cargo.toml', 'Cargo.lock', 'CHANGELOG.md']
 # These say which version they are for, and an example does not even start with another one.
-NAMED = ['docs/guide/production.md', 'docs/guide/start.md', 'docs/home.md', 'examples/chat_cluster/Dockerfile', 'examples/chat_cluster/compose.yaml', 'examples/deploy/terium.toml', 'site/Dockerfile']
+NAMED = ['docs/guide/production.md', 'docs/guide/start.md', 'docs/home.md', 'examples/chat_cluster/Dockerfile', 'examples/chat_cluster/compose.yaml', 'examples/deploy/terium.toml', 'install.sh', 'site/Dockerfile']
 FILES += NAMED
 
 
@@ -50,7 +50,7 @@ change('Cargo.lock', r'(name = "terium"\nversion = )".*"', rf'\1"{version}"')
 change('CHANGELOG.md', r'^## Unreleased\n', f'## Unreleased\n\n## {version} - {datetime.date.today()}\n')
 before = '.'.join(map(str, max(older))) if older else '0.0.0'
 line = lambda v: v.rpartition('.')[0]
-for file in NAMED: change(file, rf'(terium:|terium-|terium = "|terium |download/v|Install ){re.escape(line(before))}(\.\d+)?\b', lambda m: m[1] + (version if m[2] else line(version)), 0)
+for file in NAMED: change(file, rf'(terium:|terium-|terium = "|terium |TERIUM_VERSION=|TERIUM_VERSION:-|Install ){re.escape(line(before))}(\.\d+)?\b', lambda m: m[1] + (version if m[2] else line(version)), 0)
 if is_try: sys.exit()
 
 git('add', '--', *FILES)

@@ -11,16 +11,15 @@ Every journey starts somewhere. In this chapter we
 Tetramorium is one program. The compiler, the formatter, the test runner, the standard library and this book are all inside of it, so there is
 nothing else to install afterwards.
 
-For Linux on x86-64, download it from [GitHub](https://github.com/bllyanos/tetramorium-lang/releases):
+On Linux with x86-64, one line installs it:
 
 ```sh
-$ curl -LO https://github.com/bllyanos/tetramorium-lang/releases/download/v0.6.0/terium-0.6.0-x86_64-linux.tar.gz
-$ tar xzf terium-0.6.0-x86_64-linux.tar.gz
-$ mkdir -p ~/.local/bin
-$ cp terium-0.6.0-x86_64-linux/terium ~/.local/bin/
+$ curl -fsSL https://terium.editiano.com/install.sh | sh
 ```
 
-The last line copies it into a directory where most shells look for programs. To see whether that worked, ask for its version:
+The [script](https://github.com/bllyanos/tetramorium-lang/blob/main/install.sh) downloads the newest release from GitHub, compares its checksum, and puts `terium` into `~/.local/bin`. It
+needs no root, and the same line updates it later. You can also download it yourself, from the page
+[Releases](https://github.com/bllyanos/tetramorium-lang/releases). To see whether it worked, ask for its version:
 
 ```sh
 $ terium version

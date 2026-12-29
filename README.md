@@ -1,12 +1,13 @@
 # Tetramorium
 
-A small, statically typed programming language with actors built in: the concurrency model of Erlang, with typed
-messages, and compiled to machine code.
+**A programming language for servers that stay up.** Statically typed, compiled to machine code, with actors, supervisors and
+clustering built in. When a part of your program crashes, that part is restarted, and everything else keeps running.
 
-*Tetramorium* is a genus of small ants, among them the pavement ant. Every ant is small and can be lost, and the colony
-carries on. Actors are like that too. The command is `terium`.
+[Website and book](https://terium.editiano.com) · [Getting started](https://terium.editiano.com/guide/start.html) · [Standard library](https://terium.editiano.com/library/index.html) · [Releases](https://github.com/bllyanos/tetramorium-lang/releases) · [Changelog](CHANGELOG.md)
 
 ```terium
+import io
+
 actor Counter do
   state count: Int = 0
 
@@ -22,65 +23,90 @@ fn main() do
 end
 ```
 
-- **Static, strong typing with inference.** Sum types, exhaustive pattern matching, generics, traits, no `null`.
-- **Typed actors.** The compiler checks that an actor accepts a message, and that a reply has the type that the caller expects.
-- **Fault tolerance.** Supervisors, links, monitors and registries. A crash ends one actor, and not the program.
-- **Preemptive scheduling** on all cores. An idle actor takes 0.7 KB.
-- **No garbage collector.** Values are immutable and reference counted, and mutated in place when that cannot be observed.
-- **One program** has the compiler, formatter, test runner, language server, REPL, package manager, and a library with HTTP, WebSockets, TLS, SQLite,
-  JSON, clustering, metrics and tracing.
+An *actor* is a small process with memory of its own. Others can only send it messages, so there are no locks and no data races.
+That is the concurrency model of Erlang, here with messages that the compiler checks.
 
+> [!WARNING]
 > **This is an experiment.** The language changes with every version, nobody has audited it, and it runs on Linux only. Try it, but do
 > not build your company on it yet.
 
-**[Read the book](https://terium.editiano.com)**, which starts with the installation and a first program.
+## What it has
 
-## Installing it
+- **Static typing with inference.** Sum types, exhaustive pattern matching, generics, traits, and no `null`.
+- **Typed actors.** The compiler checks that an actor accepts a message, and that a reply has the type that the caller expects.
+- **Fault tolerance.** Supervisors, links, monitors and registries. A crash ends one actor, and not the program.
+- **Clusters.** Nodes find each other, and a registry finds an actor by its name on any of them.
+- **Preemptive scheduling** on all cores. An idle actor takes 0.7 KB.
+- **No garbage collector.** Values are immutable and reference counted, and mutated in place when that cannot be observed.
+- **A library for servers.** HTTP, WebSockets, TLS, SQLite, JSON, background jobs, sessions, metrics, tracing, translations.
+- **One program for everything.** Compiler, formatter, test runner, language server, REPL, profiler and package manager.
 
-Every [release](https://github.com/bllyanos/tetramorium-lang/releases) has a program for Linux on x86-64. Unpack it, and put `terium` somewhere on your
-`PATH`. Or build it, with [Rust](https://rustup.rs):
+## Installation
+
+On Linux with x86-64:
 
 ```sh
+curl -fsSL https://terium.editiano.com/install.sh | sh
+```
+
+[The script](install.sh) downloads the newest [release](https://github.com/bllyanos/tetramorium-lang/releases) from GitHub, compares its checksum, and puts `terium` into
+`~/.local/bin`. It needs no root, and the same line updates it later.
+
+Or build it from source, with [Rust](https://rustup.rs). The first time takes some minutes:
+
+```sh
+git clone https://github.com/bllyanos/tetramorium-lang
+cd tetramorium-lang
 cargo build --release
 ln -s "$PWD/target/release/terium" ~/.local/bin/terium
 ```
 
-Then try it:
+## First steps
 
 ```sh
-terium run programs/crashes.terium      # a single file
-terium run examples/chat                 # a project
-terium test examples/chat
-terium build examples/users_api          # an executable that runs without terium
+terium new hello              # a small project, with a test
+terium run hello
+terium new shop --web         # one with an HTTP server
+terium build hello server     # an executable that runs without terium
+terium docs --serve           # the whole documentation at http://localhost:4400
 ```
 
-## Documentation
+There is support for [Neovim and VS Code](editors/README.md), and for any other editor that speaks the Language Server Protocol.
 
-```sh
-terium docs --serve      # http://localhost:4400
-```
+## Learning it
 
-It has a guide, a language reference, and the API of the standard library. The sources are in
-`docs/`, the doc comments of `src/library/`, and `tetramorium-spec.md`. All code in there is compiled and run by
-the tests, so it stays correct.
+- [The book](https://terium.editiano.com/guide/index.html), from the first program to a cluster in production
+- [A ticket shop](https://terium.editiano.com/learn/index.html): a whole program in six parts, that goes wrong first
+- [Actors and message passing](https://terium.editiano.com/guide/actors.html): what is special about Tetramorium
+- [Running in production](https://terium.editiano.com/guide/production.html): what to know before others depend on it
 
-- [Getting started](docs/guide/start.md), and [the rest of the book](docs/contents.md)
-- [A ticket shop](docs/learn/index.md): a whole program in six parts, that goes wrong first
-- [Actors and message passing](docs/guide/actors.md): what is special about Tetramorium
-- [Comments and documentation](docs/reference/comments.md): doc comments, and generated pages for your own project
+These are whole projects, each with tests:
 
-## Where things are
+| Example | What it is |
+| --- | --- |
+| [`users_api`](examples/users_api) | Users in a database, over HTTP. The place to start |
+| [`reminders`](examples/reminders) | Accounts, sessions and forms in a browser, and scheduled jobs that survive a restart |
+| [`links`](examples/links) | A URL shortener. A table for frequent lookups, and an actor that saves clicks in batches |
+| [`chat`](examples/chat) | Rooms over WebSockets, with an actor for each room and each guest, and the history in a database |
+| [`chat_cluster`](examples/chat_cluster) | The same rooms on several machines, with Docker Compose |
+| [`uptime`](examples/uptime) | Monitors web sites, with a supervisor for each, configuration in YAML, and a status page |
+| [`deploy`](examples/deploy) | The state machine of the second chapter of the book, a deploy pipeline in two small files |
+| [`log_report`](examples/log_report) | A command-line tool that summarizes logs, with a task for each file |
+
+## Related projects
+
+- [tetramorium-pg](https://github.com/bllyanos/tetramorium-pg): a client for PostgreSQL
+- [tetramorium-orm](https://github.com/bllyanos/tetramorium-orm): an experimental ORM for SQLite and PostgreSQL
+- [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
+
+## The name
+
+*Tetramorium* is a genus of small ants, among them the pavement ant. Every ant is small and can be lost, and the colony
+carries on. Actors are like that too. The command is `terium`.
+
+## Inside this repository
 
 - `tetramorium-spec.md`: the language, exported from PL Studio
-- `examples/`: whole projects, each with tests
-  - `users_api`: users in a database, over HTTP. The place to start
-  - `reminders`: accounts, sessions and forms in a browser, and scheduled jobs that survive a restart
-  - `links`: a URL shortener. A table for frequent lookups, and an actor that saves clicks in batches
-  - `chat`: rooms over WebSockets, with an actor for each room and each guest, and the history in a database
-  - `chat_cluster`: the same rooms on several machines, with Docker Compose
-  - `uptime`: monitors web sites, with a supervisor for each, configuration in YAML, and a status page
-  - `deploy`: the state machine of the second chapter of the book, a deploy pipeline in two small files
-  - `log_report`: a command-line tool that summarizes logs, with a task for each file
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
 - `src/check/`: modules, type checking, and exhaustiveness checking
@@ -93,18 +119,7 @@ the tests, so it stays correct.
 - `src/lsp.rs`, `editors/`: the language server and editor support, see `editors/README.md`
 - `tests/`: whole programs and their expected output
 
-## What is missing
-
-[Runtime](docs/reference/runtime.md) is about memory management and scheduling, and
-[Running in production](docs/guide/production.md) about what to know before others depend on it.
-[Backups and troubleshooting](docs/guide/trouble.md) covers backups, rolling back and alerting.
-
-## Related projects
-
-- [tetramorium-pg](https://github.com/bllyanos/tetramorium-pg): a client for PostgreSQL
-- [tetramorium-orm](https://github.com/bllyanos/tetramorium-orm): an experimental ORM for SQLite and PostgreSQL
-- [tetramorium-dashboard](https://github.com/bllyanos/tetramorium-dashboard): monitors a cluster in the browser
-- [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
+All code in the documentation is compiled and run by the tests, so it stays correct.
 
 ## Contributing
 

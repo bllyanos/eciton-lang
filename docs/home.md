@@ -7,7 +7,7 @@ program crashes, that part is restarted, and everything else keeps running.
 
 <p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.5</a></p>
 
-<p class="count">Each ant is an actor. One falls, another takes its place, and the block moves on.</p>
+<p class="count">Each ant is an actor. Together they move what is too big for one.</p>
 </div></section>
 
 <section class="word"><div class="wide">

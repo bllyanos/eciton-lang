@@ -6,8 +6,8 @@
 .front h2 { margin: 0 0 1rem; font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.12; }
 .front .here { display: none; }
 
-.front .sky { position: relative; isolation: isolate; overflow: hidden; min-height: min(46rem, calc(100svh - var(--bar))); display: flex; align-items: center; padding: 5rem 0 6.5rem; background: var(--ground); --ground: #ecd2a6; --ants: #21180f; --said: #4d3a28; }
-:root.is-dark .front .sky { --ground: #251c16; --ants: #cf955c; --said: #cdbba8; }
+.front .sky { position: relative; isolation: isolate; overflow: hidden; min-height: min(46rem, calc(100svh - var(--bar))); display: flex; align-items: center; padding: 5rem 0 6.5rem; background: linear-gradient(#fff, var(--ground)); --ground: #e6eaee; --ants: #0b0c0e; --said: #48525b; }
+:root.is-dark .front .sky { --ground: #2a3036; --ants: #dfe5ea; --said: #b9c3cc; background: linear-gradient(#191c1e, var(--ground)); }
 .front .sky a { color: var(--strong); }
 .sky .wide { width: 100%; }
 .sky .wide > p { max-width: 33rem; font-size: 1.2rem; line-height: 1.6; color: var(--said); }

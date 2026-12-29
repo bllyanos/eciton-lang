@@ -43,7 +43,7 @@ There is no Tetramorium for macOS and Windows yet.
 With a *multi-stage build*, one image has Tetramorium and builds the program, and another one only has the program:
 
 ```dockerfile
-FROM terium:0.5 AS build
+FROM terium:0.6 AS build
 COPY . .
 RUN terium build . /server
 
@@ -58,7 +58,7 @@ ENTRYPOINT ["server"]
 docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
 ```
 
-- `ci/image.py --install` in the sources of Tetramorium makes the image `terium:0.5`. It is on no server yet, so it
+- `ci/image.py --install` in the sources of Tetramorium makes the image `terium:0.6`. It is on no server yet, so it
   has to be on the computer that builds. `docker save shop | ssh server docker load` copies the finished one
   to a server, without an image registry in between.
 - **Packages** are copied if they were fetched already, so `terium fetch` before `docker build` is enough, and no

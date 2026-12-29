@@ -1,5 +1,5 @@
-# `ci/image.py --install` in the sources of Tetramorium makes the image `terium:0.5`.
-ARG TERIUM=terium:0.5
+# `ci/image.py --install` in the sources of Tetramorium makes the image `terium:0.6`.
+ARG TERIUM=terium:0.6
 FROM ${TERIUM} AS build
 COPY . .
 RUN terium build . /server

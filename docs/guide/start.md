@@ -14,17 +14,17 @@ nothing else to install afterwards.
 For Linux on x86-64, download it from [GitHub](https://github.com/bllyanos/tetramorium-lang/releases):
 
 ```sh
-$ curl -LO https://github.com/bllyanos/tetramorium-lang/releases/download/v0.5.0/terium-0.5.0-x86_64-linux.tar.gz
-$ tar xzf terium-0.5.0-x86_64-linux.tar.gz
+$ curl -LO https://github.com/bllyanos/tetramorium-lang/releases/download/v0.6.0/terium-0.6.0-x86_64-linux.tar.gz
+$ tar xzf terium-0.6.0-x86_64-linux.tar.gz
 $ mkdir -p ~/.local/bin
-$ cp terium-0.5.0-x86_64-linux/terium ~/.local/bin/
+$ cp terium-0.6.0-x86_64-linux/terium ~/.local/bin/
 ```
 
 The last line copies it into a directory where most shells look for programs. To see whether that worked, ask for its version:
 
 ```sh
 $ terium version
-terium 0.5.0
+terium 0.6.0
 ```
 
 If you see a number, everything is ready. If your shell does not know `terium`, then `~/.local/bin` is not on your `PATH`.

@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-29
+
 ### New
 
 - **`locales`**: dates, numbers, percentages, money and distances like "2 days ago" as people of a country write them, for English and all countries of Southeast Asia. `locales.choose` finds the locale that a browser asks for. The [guide](docs/guide/locales.md) has more.

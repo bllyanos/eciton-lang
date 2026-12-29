@@ -1,4 +1,4 @@
-/* The page in front: rain, and then one column to read. */
+/* The page in front: ants, and then one column to read. */
 .front .wide { max-width: 50rem; margin: 0 auto; padding: 0 1.5rem; }
 .front section { padding: 4.2rem 0 0; }
 .front section:last-of-type { padding-bottom: 5rem; }
@@ -6,15 +6,14 @@
 .front h2 { margin: 0 0 1rem; font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.12; }
 .front .here { display: none; }
 
-.front .sky { position: relative; overflow: hidden; min-height: min(46rem, calc(100svh - var(--bar))); display: flex; align-items: center; padding: 4rem 0 6.5rem; background: linear-gradient(#1c262e, #131b22 78%); }
-.sky .wide { position: relative; width: 100%; }
+.front .sky { position: relative; isolation: isolate; overflow: hidden; min-height: min(46rem, calc(100svh - var(--bar))); display: flex; align-items: center; padding: 4rem 0 17rem; background: linear-gradient(#1c262e, #19222a calc(100% - 22rem), #6d4d47 calc(100% - 14.5rem), #dd9a63 calc(100% - 10rem)); }
+.sky .wide { width: 100%; }
 .sky .wide > p { max-width: 33rem; font-size: 1.2rem; line-height: 1.6; color: #c3ced7; }
-/* Next to nothing falls through the words. */
-#rain { position: absolute; inset: 0; width: 100%; height: 100%; mask: linear-gradient(90deg, #000, #000) bottom / 100% 6rem no-repeat, linear-gradient(90deg, #000 4%, #0002 16%, #0002 58%, #000 78%); }
+#ants { position: absolute; z-index: -1; inset: auto 0 0; width: 100%; height: 16rem; }
 .front .next { display: flex; flex-wrap: wrap; gap: .5rem 1.8rem; margin: 2.2rem 0 0; font: 500 1.08rem/1.6 var(--plain); }
 .next a { text-decoration-thickness: 2px; text-underline-offset: .35em; transition: text-underline-offset .2s var(--ease); }
 .next a:hover { text-underline-offset: .2em; }
-.front .sky .count { position: absolute; left: 1.5rem; bottom: -5rem; margin: 0; font: .9rem/1.5 var(--plain); color: #93a1ac; }
+.front .sky .count { position: absolute; left: max(1.5rem, calc(50% - 23.5rem)); bottom: 1.1rem; max-width: none; margin: 0; font: .9rem/1.5 var(--plain); color: #93a1ac; }
 
 .front .word { padding-top: 2.2rem; }
 .word p { margin: 0; padding-bottom: 2.2rem; border-bottom: 1px solid var(--line); color: var(--soft); }
@@ -30,10 +29,9 @@
 @media (max-width: 52rem) {
   .front .wide { padding: 0 1.1rem; }
   .front section { padding-top: 3rem; }
-  .front .sky { min-height: calc(100svh - 8rem); padding: 2.5rem 0 5.5rem; }
+  .front .sky { min-height: calc(100svh - 8rem); padding: 2.5rem 0 16rem; }
   .sky .wide > p { font-size: 1.05rem; }
-  #rain { mask: linear-gradient(#000 4%, #0002 14%, #0002 76%, #000 90%); }
-  .front .sky .count { left: 1.1rem; bottom: -4rem; font-size: .82rem; }
+  .front .sky .count { left: 1.1rem; right: 1.1rem; bottom: .7rem; font-size: .8rem; line-height: 1.35; }
   .front pre { font-size: .78rem; }
   .front td:first-child { width: 6.2rem; }
 }

@@ -918,6 +918,7 @@
         "Functions and types can be used before the line that declares them. Variables cannot.",
         "A binding is in scope until the end of its block. After that, a shadowed one is visible again.",
         "Library functions stand in modules, and a file imports those it uses, like `import io`. Constructors like `Some`, functions that crash like `panic`, and the built-in types need no import. A module of the program cannot have the name of one, and a variable with such a name shadows it.",
+        "Translations are in the folder `locales` of a project, with a YAML file for each language, like `locales/en.yaml`. `import texts` makes a module of them, with a function for every text: `welcome: \"Hello, {name}!\"` is `texts.welcome(locale, name: \"Ana\")`. Only these functions take arguments by name. `{count}` is an Int and chooses between the forms `zero`, `one` and `other`, by the rules of the language, and every other value is a String. It is an error if a language lacks a text or a value that another one has. `texts.offered()` returns the locales. The simulator has no such folder.",
         "Values have no methods from the library. A dot is for field access, or for a name in a module.",
         "`|>` passes a value to the function after it, as the first argument: `x |> f(y)` is `f(x, y)`.",
         "`?` right after a message applies to its reply: `file !? ReadLine()?` is `(file !? ReadLine())?`, and the expression can go on from there. With `within` it needs the parentheses.",

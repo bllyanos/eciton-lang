@@ -95,6 +95,7 @@ programs! {
     archives "programs/archives.amt" 0
     cron "programs/cron.amt" 0
     locales "programs/locales.amt" 0
+    texts "programs/texts" 0
     protocols "programs/protocols.amt" 0
     traits "programs/traits.amt" 0
     calls "programs/calls.amt" 0
@@ -2511,6 +2512,14 @@ end
     y.put("app/src/main.amt", "import io\n\nfn main(), do: io.print(1)\n");
     out.until("1");
     err.until("watch: the program ended with 0, and starts again when a file changes");
+    // Texts, and a language that is new.
+    y.put("app/locales/id.yaml", "hello: Halo\n");
+    y.put("app/src/main.amt", "import io\nimport lists\nimport texts\n\nfn main(), do: io.print(lists.map(texts.offered(), texts.hello))\n");
+    out.until("[\"Halo\"]");
+    y.put("app/locales/id.yaml", "hello: Hai\n");
+    out.until("[\"Hai\"]");
+    y.put("app/locales/en.yaml", "hello: Hi\n");
+    out.until("[\"Hi\", \"Hai\"]");
     end(child);
     std::fs::remove_dir_all(&y.root).unwrap();
 }

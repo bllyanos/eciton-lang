@@ -5,6 +5,8 @@ use super::*;
 /// Still to be checked, or a value that is there already.
 pub enum Arg {
     Node(N),
+    /// With its name in front, which only the functions of `texts` take.
+    Named(Str, Loc, N),
     Done(Expr),
 }
 
@@ -18,7 +20,7 @@ fn is_lambda(n: N) -> bool {
 
 impl Checker<'_> {
     pub fn arg(&mut self, a: Arg, want: Option<Ty>) -> Expr {
-        match a { Arg::Node(n) => self.value(n, want), Arg::Done(e) => e }
+        match a { Arg::Node(n) | Arg::Named(_, _, n) => self.value(n, want), Arg::Done(e) => e }
     }
 
     /// Looks at arguments that go nowhere, for mistakes of their own.
@@ -82,6 +84,7 @@ impl Checker<'_> {
     pub fn call_named(&mut self, m: Option<Ref<Module>>, name: Str, args: Vec<Arg>, loc: Loc, want: Option<Ty>) -> Expr {
         let within = m.unwrap_or(self.m);
         let all = within.funcs.borrow().get(name).cloned();
+        if m.is_some_and(|m| m.texts.is_some()) && let Some(all) = &all { return self.call_text(all[0], args, loc) }
         if let Some(all) = all {
             let found = all.iter().find(|f| f.params.len() == args.len() || f.in_rust == Some("print"));
             if found.is_none() && all.len() > 1 {
@@ -160,6 +163,38 @@ impl Checker<'_> {
         if self.is_builtin(name) { return self.builtin(name, args, loc, want) }
         self.drop_args(args);
         self.undefined(name, loc)
+    }
+
+    /// Calls a function of `texts`. The values in a text have names, as each language has them in another order.
+    fn call_text(&mut self, f: Ref<Func>, args: Vec<Arg>, loc: Loc) -> Expr {
+        self.mark(loc, f.name, Thing::Func(f));
+        let shown = |names: &mut dyn Iterator<Item = &Ref<Var>>| names.map(|p| format!("{}: ...", p.name)).collect::<Vec<_>>().join(", ");
+        if !f.is_pub { return { self.drop_args(args); self.report(loc, format!("`{}` is private to module `texts`", f.name)) } }
+        self.b.f.calls.borrow_mut().insert(f);
+        let mut parts: Vec<Option<Expr>> = f.params.iter().map(|_| None).collect();
+        let mut is_fine = true;
+        for (i, a) in args.into_iter().enumerate() {
+            let (at, name) = match a { Arg::Named(name, at, _) => (at, Some(name)), _ => (loc, None) };
+            let place = match name { Some(name) => f.params.iter().position(|p| p.name == name), None => (i == 0 && !f.params.is_empty()).then_some(0) };
+            let Some(place) = place.filter(|p| parts[*p].is_none()) else {
+                self.arg(a, None);
+                is_fine = false;
+                self.report(at, match name {
+                    Some(name) if place.is_some() => format!("`{name}` is given twice"),
+                    Some(name) if f.params.len() < 2 => format!("the text `{}` has no `{{{name}}}`", f.name),
+                    Some(name) => format!("the text `{}` has no `{{{name}}}`, only {}", f.name, f.params[1..].iter().map(|p| quoted(p.name)).collect::<Vec<_>>().join(", ")),
+                    None if f.params.len() < 2 => format!("`{}` takes only a locale, as there are no values in this text", f.name),
+                    None => format!("the values in a text are given by name: `texts.{}(locale, {})`", f.name, shown(&mut f.params[1..].iter())),
+                });
+                continue;
+            };
+            let e = self.arg(a, Some(f.params[place].ty));
+            parts[place] = Some(self.fit(e, f.params[place].ty, &format!("`{}` in `{}`", f.params[place].name, f.name)));
+        }
+        if !is_fine { return self.nothing(loc) }
+        let mut missing = f.params.iter().zip(&parts).filter(|(_, e)| e.is_none()).map(|(p, _)| p).peekable();
+        if missing.peek().is_some() { return self.report(loc, format!("`{}` is missing `{}`", f.name, shown(&mut missing))) }
+        Expr { loc, ty: f.ret, kind: Kind::Call(f, vec![], parts.into_iter().flatten().collect()) }
     }
 
     pub fn call_value(&mut self, f: Expr, args: Vec<Arg>, loc: Loc) -> Expr {
@@ -248,6 +283,16 @@ impl Checker<'_> {
         if shape.name == "At" && shape.def.module.is_library && let Some((_, Some(at))) = parts.iter().find(|p| p.0 == 0) { self.rule_fits(shape.def.module, at) }
         parts.extend(left.into_iter().map(|i| (i, None)));
         Expr { loc, ty, kind: Kind::Make(shape, parts) }
+    }
+
+    /// `module.name(a: 1)`, where something can go in front.
+    pub fn call_by_name(&mut self, m: Ref<Module>, name: Str, before: Option<N>, args: &'static [syntax::Arg], loc: Loc, want: Option<Ty>) -> Expr {
+        if m.texts.is_none() {
+            if let Some(n) = before { self.value(n, None); return self.report(loc, format!("nothing can be piped into `{name}`, as its parts are given by name")) }
+            return self.construct(Some(m), name, args, loc, want);
+        }
+        let named = args.iter().map(|a| a.name.map_or(Arg::Node(a.value), |name| Arg::Named(name, a.loc, a.value)));
+        self.call_named(Some(m), name, before.map(Arg::Node).into_iter().chain(named).collect(), loc, want)
     }
 
     pub fn construct(&mut self, m: Option<Ref<Module>>, name: Str, args: &'static [syntax::Arg], loc: Loc, want: Option<Ty>) -> Expr {

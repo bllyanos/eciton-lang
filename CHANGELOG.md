@@ -8,6 +8,7 @@ to do about it stands under **Changed**.
 ### New
 
 - **`locales`**: dates, numbers, percentages, money and distances like "2 days ago" as people of a country write them, for English and all countries of Southeast Asia. `locales.choose` finds the locale that a browser asks for. The [guide](docs/guide/locales.md) has more.
+- **Translations**: `import texts` makes a function of every text in `locales/en.yaml`, `locales/id.yaml` and so on. The compiler finds texts that a language lacks, values that a translation forgot, and names that no text has. See the [guide](docs/guide/texts.md).
 
 ## 0.5.0 - 2026-12-29
 

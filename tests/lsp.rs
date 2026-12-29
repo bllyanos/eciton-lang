@@ -616,6 +616,25 @@ fn knows_fields_alone() {
     assert_eq!(e.offers("src/main.amt", 8, 36), ["legs"]);
 }
 
+#[test]
+fn knows_texts() {
+    let main = "import io\nimport locales\nimport texts\n\nfn main() do\n  io.print(texts.hello(locales.Locale(tag: \"id-ID\"), name: \"Ana\"))\nend\n";
+    let files = [("amerta.toml", "[package]\nname = \"tea\"\n"), ("src/main.amt", main), ("locales/en.yaml", "# Tea\nbye: Bye\nhello: \"Hello, {name}!\"\n"), ("locales/id.yaml", "bye: Dah\nhello: \"Halo, {name}!\"\n")];
+    let mut e = Editor::new("texts", &files);
+    e.open("src/main.amt");
+    assert_eq!(e.messages("src/main.amt"), [""; 0]);
+    assert!(e.hover("src/main.amt", 5, 19).starts_with("fn hello(locale: Locale, name: String) String"), "{}", e.hover("src/main.amt", 5, 19));
+    let to = e.at("definition", "src/main.amt", 5, 19);
+    assert!(to["uri"].as_str().unwrap().ends_with("locales/en.yaml") && to["range"]["start"]["line"] == 2, "{to}");
+    let refused = renamed(&mut e, "src/main.amt", 5, 19, "hi").unwrap_err();
+    assert!(refused.contains("in every file of the folder `locales`"), "{refused}");
+    e.change("src/main.amt", &main.replace("texts.hello(", "texts.("));
+    assert_eq!(e.offers("src/main.amt", 5, 17), ["bye", "hello", "offered"]);
+    e.change("src/main.amt", &main.replace("import texts\n", ""));
+    let all = e.messages("src/main.amt");
+    assert!(all.iter().any(|m| m.contains("`import texts`")), "{all:?}");
+}
+
 /// The files after an answer to `rename`, put into the editor and checked there.
 fn renamed(e: &mut Editor, file: &str, line: u32, col: u32, new: &str) -> Result<Vec<(String, String)>, String> {
     let uri = e.uri(file);

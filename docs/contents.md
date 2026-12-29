@@ -62,6 +62,7 @@
 
 - [Web applications](guide/web-apps.md)
 - [Dates, numbers and languages](guide/locales.md)
+- [Translations](guide/texts.md)
 - [Email](guide/mail.md)
 - [HTTP clients and TCP](guide/network.md)
 

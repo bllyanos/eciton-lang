@@ -10,6 +10,13 @@ to do about it stands under **Changed**.
 - `curl -fsSL https://terium.editiano.com/install.sh | sh` installs the newest version on Linux with x86-64, and updates it.
 - Tetramorium has a logo, the head of an ant. It is on the pages of `terium docs`, and on `.terium` files in VS Code.
 - `terium docs` can describe packages: with `modules/pg.md` or `library/sqlite.md` in `docs/contents.md`, a site has the pages of a package, or only some modules of the library. The [documentation of the ORM](https://terium.editiano.com/orm/) is made that way.
+- `terium do seed` runs `scripts/seed.terium` of a project, and `terium do` lists all [scripts](docs/guide/tools.md#scripts). A package can have some too: `terium do orm.check`.
+- `terium build` puts the scripts [into the executable](docs/guide/production.md#scripts-in-the-executable) that `[build]` in `terium.toml` lists, like `scripts = ["migrate"]`. Then `./server do migrate` runs it.
+
+### Changed
+
+- `terium check` also looks at the files in `scripts/`.
+- The section `[build]` in `terium.toml` belongs to Tetramorium now, and only takes `scripts`.
 
 ### Fixed
 

@@ -16,6 +16,7 @@ mod profile;
 mod release;
 mod repl;
 mod rt;
+mod scripts;
 mod syntax;
 mod top;
 mod watch;
@@ -31,6 +32,8 @@ const USAGE: &str = "usage:
   terium run [file.terium | folder] ...    runs a program. What follows is for the program
   terium build [file.terium | folder] [to]   makes it a file of its own, which runs without terium.
                                        --for aarch64-linux or x86_64-linux makes it for that system
+  terium do [name] ...                  runs scripts/<name>.terium of this project, or <package>.<name>. Without a name
+                                       it says which there are
   terium test [folder]                  runs the tests of a project
   terium repl [folder]                  runs what you type, line by line. It can import the files of a project
   terium check [file.terium | folder]      only looks for mistakes
@@ -71,7 +74,8 @@ pub fn fail(what: impl std::fmt::Display) -> ! {
 }
 
 /// Runs the program that `terium build` put into this file.
-fn run_own(project: Project, args: Vec<String>) -> i32 {
+fn run_own(mut project: Project, scripts: &[String], mut args: Vec<String>) -> i32 {
+    scripts::inside(&mut project, scripts, &mut args).unwrap_or_else(|e| fail(e));
     rt::system::ARGS.set(args).unwrap();
     let threads = match std::env::var("TERIUM_THREADS").map(|t| t.parse()) {
         Err(_) => cores(),
@@ -113,19 +117,34 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
 fn build(project: &Project, program: check::Program, to: Option<&String>, system: Option<&str>) -> i32 {
     let terium = bundle::terium_for(system).unwrap_or_else(|e| fail(e));
     let to = to.cloned().unwrap_or_else(|| own_name(project));
-    let files: Vec<_> = program.modules.iter().filter(|m| !m.is_library).flat_map(|m| m.texts.as_ref().map_or(vec![(m.file, m.code)], |t| t.files.clone())).collect();
-    let assets = program.assets.clone();
-    // Some mistakes only show up here, and must not wait for the first start.
-    compile::lower(program).unwrap_or_else(|e| fail(e));
+    // They belong to the project, and not to a single file of it.
+    let scripts = if project.main.as_deref() == Some("src/main.terium") { scripts::to_build(project).unwrap_or_else(|e| fail(e)) } else { vec![] };
+    let mut all = vec![program];
+    for file in &scripts {
+        let script = Project { root: project.root.clone(), name: project.name.clone(), main: Some(file.clone()), calls_c: project.calls_c.clone(), ..Project::default() };
+        all.push(check::check(&script).unwrap_or_else(|problems| {
+            show(&script, &problems, "");
+            exit(1)
+        }));
+        show(&script, &all.last().unwrap().warnings, "warning: ");
+    }
+    let (mut files, mut assets) = (std::collections::BTreeMap::new(), check::Assets::new());
+    for program in all {
+        files.extend(program.modules.iter().filter(|m| !m.is_library).flat_map(|m| m.texts.as_ref().map_or(vec![(m.file, m.code)], |t| t.files.clone())));
+        assets.extend(program.assets.clone());
+        // Some mistakes only show up here, and must not wait for the first start.
+        compile::lower(program).unwrap_or_else(|e| fail(e));
+    }
+    let files: Vec<_> = files.into_iter().collect();
     for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as terium.local.toml says") }
-    let size = bundle::write(project, &files, &assets, terium, Path::new(&to)).unwrap_or_else(|e| fail(e));
+    let size = bundle::write(project, &scripts, &files, &assets, terium, Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0
 }
 
 fn run() -> i32 {
     let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-    if let Some(project) = bundle::inside() { return run_own(project, all) }
+    if let Some((project, scripts)) = bundle::inside() { return run_own(project, &scripts, all) }
     if all.len() == 1 && all[0] == docs::PIECE { return docs::piece() }
     if matches!(all[..], [ref one] if ["version", "--version", "-V"].contains(&one.as_str())) {
         println!("{}", release::shown());
@@ -133,7 +152,7 @@ fn run() -> i32 {
     }
     // What stands behind the program is its own, also if it looks like something for Tetramorium.
     let mut words = (0..all.len()).filter(|i| !all[*i].starts_with("--"));
-    if let (Some(command), Some(file)) = (words.next(), words.next()) && all[command] == "run" {
+    if let (Some(command), Some(file)) = (words.next(), words.next()) && ["run", "do"].contains(&all[command].as_str()) {
         rt::system::ARGS.set(all.split_off(file + 1)).unwrap();
     }
     // The only flag whose value can stand behind it.
@@ -144,7 +163,10 @@ fn run() -> i32 {
     if system.as_deref() == Some("") { return usage() }
     let (flags, args): (Vec<String>, Vec<String>) = all.into_iter().partition(|a| a.starts_with("--"));
     let Some((command, args)) = args.split_first() else { return usage() };
-    let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command.as_str(), "run" | "test" | "repl"));
+    // A script runs like every other program, only that its name says where it is.
+    let is_script = command == "do" && args.len() < 2;
+    let command = if is_script { "run" } else { command.as_str() };
+    let (threads, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--threads=") && matches!(command, "run" | "test" | "repl"));
     let threads = match threads.last().map(|t| t["--threads=".len()..].parse()) {
         None => cores(),
         Some(Ok(n @ 1..=1024)) => n,
@@ -154,11 +176,11 @@ fn run() -> i32 {
     let (profile, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--profile" || f.starts_with("--profile=")) && command == "run");
     if let Some(f) = profile.last() { profile::begin(f.strip_prefix("--profile=").unwrap_or("profile.folded").into()) }
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command.as_str() { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
+    let known: &[&str] = match command { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
     #[cfg(feature = "fuzz")]
     if command == "fuzz" { return fuzz::run(&args) }
-    match command.as_str() {
+    match command {
         "parse" if !args.is_empty() => return parse(args, has("--json")),
         "format" | "fmt" => return format(args, has("--check")),
         "new" if args.len() == 1 => {
@@ -188,6 +210,18 @@ fn run() -> i32 {
         _ => return usage(),
     }
     let path = args.first().map_or(".", |a| a);
+    if is_script {
+        let here = std::env::current_dir().unwrap_or_else(|e| fail(format!("cannot tell which folder this is: {e}")));
+        let root = here.ancestors().find(|d| d.join("terium.toml").is_file()).unwrap_or_else(|| fail("scripts belong to a project, and there is no terium.toml here or above"));
+        release::hand_over(root);
+        packages::ensure(root).unwrap_or_else(|e| fail(e));
+        // It finds its files wherever somebody stands.
+        std::env::set_current_dir(root).unwrap_or_else(|e| fail(format!("cannot go to {}: {e}", root.display())));
+    }
+    let find = |path: &str, command: &str| {
+        if !is_script { return find(path, command) }
+        std::env::current_dir().map_err(|e| e.to_string()).and_then(|root| scripts::find(&root, args.first()))
+    };
     let mut gate = None;
     if has("--watch") {
         let project = find(path, command).unwrap_or_else(|e| fail(e));
@@ -213,8 +247,11 @@ fn run() -> i32 {
         }
     };
     show(&project, &program.warnings, "warning: ");
-    if command == "check" { return 0 }
-    if matches!(command.as_str(), "run" | "build") && program.main.is_none() {
+    if command == "check" {
+        if project.main.as_deref() == Some("src/main.terium") { scripts::to_build(&project).unwrap_or_else(|e| fail(e)); }
+        return 0;
+    }
+    if matches!(command, "run" | "build") && program.main.is_none() {
         eprintln!("this file is a part of Tetramorium itself, and nothing to run");
         return 1;
     }
@@ -265,6 +302,7 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
     if command == "check" && !p.root.join("src/main.terium").is_file() && p.root.join(format!("src/{}.terium", p.name)).is_file() {
         return Ok(names::whole(&p.root.join(format!("src/{}.terium", p.name)), &Default::default()));
     }
+    if command == "check" { p.also = scripts::own(&p.root) }
     find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
     p.tests.sort();
     if command == "test" {

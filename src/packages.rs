@@ -87,6 +87,7 @@ pub struct Manifest {
     pub terium: Option<Version>, // the one it is written for
     pub needs: Vec<Need>,
     pub calls_c: Vec<String>, // the packages that may call functions of C
+    pub scripts: Vec<String>, // those that `terium build` puts into the program
 }
 
 impl Manifest {
@@ -123,7 +124,7 @@ impl Manifest {
                 section = name.trim().into();
                 continue;
             }
-            if section != "package" && section != "dependencies" {
+            if !["package", "dependencies", "build"].contains(&section.as_str()) {
                 if section.is_empty() { return Err(wrong("this belongs into a section, like `[package]`".into())) }
                 continue;
             }
@@ -131,6 +132,12 @@ impl Manifest {
             let key = word(&mut rest).filter(|_| eat(&mut rest, '=')).ok_or_else(|| wrong("expected `name = value`".into()))?;
             if section == "package" && key == "calls_c" {
                 m.calls_c = names(&mut rest).filter(|_| rest.trim().is_empty() || rest.trim().starts_with('#')).ok_or_else(|| wrong("`calls_c` lists packages on one line, like [\"zlib\"]".into()))?;
+                continue;
+            }
+            if section == "build" {
+                if key != "scripts" { return Err(wrong(format!("`{key}` means nothing here. `[build]` has `scripts`"))) }
+                m.scripts = names(&mut rest).filter(|_| rest.trim().is_empty() || rest.trim().starts_with('#')).ok_or_else(|| wrong("`scripts` lists files of `scripts/` on one line, like [\"migrate\"]".into()))?;
+                if let Some((_, twice)) = m.scripts.iter().enumerate().find(|(i, s)| m.scripts[..*i].contains(s)) { return Err(wrong(format!("`{twice}` is there twice"))) }
                 continue;
             }
             let values = |rest: &mut &str| -> Res<Vec<(String, String)>> {
@@ -1023,7 +1030,7 @@ mod tests {
         assert_eq!(m.calls_c, ["a_b", "c"]);
         assert_eq!(m.needs, [Need { name: "a_b".into(), source: Source::Git("github.com/ana/a_b".into(), Version(1, 4, 0)) }]);
         for (text, why) in [
-            ("name = \"a\"", "terium.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "terium.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a string in quotes"), ("[package]\ncalls_c = \"a\"", "terium.toml:2: `calls_c` lists packages"), ("[package]\ncalls_c = [\"a\" b]", "`calls_c` lists packages"), ("[package]\nname", "expected `name = value`"),
+            ("name = \"a\"", "terium.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "terium.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a string in quotes"), ("[package]\ncalls_c = \"a\"", "terium.toml:2: `calls_c` lists packages"), ("[package]\ncalls_c = [\"a\" b]", "`calls_c` lists packages"), ("[package]\nname", "expected `name = value`"), ("[build]\nscript = [\"a\"]", "terium.toml:2: `script` means nothing here"), ("[build]\nscripts = \"a\"", "terium.toml:2: `scripts` lists files"), ("[build]\nscripts = [\"a\", \"a\"]", "`a` is there twice"),
             ("[dependencies]\na = \"1.0\"", "a = { git = \"github.com/...\", version = \"1.0\" }"), ("[dependencies]\na = { git = \"x.y/a\" }", "`a` needs a `version`"), ("[dependencies]\na = { git = \"x.y/a\", version = \"new\" }", "`new` is no version"),
             ("[dependencies]\na = { git = \"http://x.y/a\", version = \"1\" }", "is no place for a package"), ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" } b", "`b` does not belong here"), ("[dependencies]\nA = { git = \"x.y/a\", version = \"1\" }", "cannot be the name"),
             ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" }\na = { git = \"x.y/a\", version = \"1\" }", "`a` is there twice"), ("[dependencies]\na = { path = \"../a\", git = \"x.y/a\", version = \"1\" }", "is a folder or comes from Git, and not both"), ("[dependencies]\na = { path = \"\" }", "is no folder"), ("[dependencies]\na = { version = \"1\" }", "needs a `git` or a `path`"),

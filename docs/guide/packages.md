@@ -44,7 +44,8 @@ greetings = { git = "github.com/ana/greetings", version = "1.4.0" }
   have.
 - **What you change in `packages/` does not get lost**: Tetramorium stops instead of overwriting it. A
   folder that you put in there yourself is a package too, and Tetramorium leaves it alone.
-- There are no install scripts. A package is only files, and nothing of it runs before your program does.
+- There are no install scripts. A package is only files, and nothing of it runs before your program does. It can have
+  [scripts](tools.md#scripts) that you run by name.
 - **A package that calls C has to be allowed to**, as [C can do anything](c.md#packages):
   `calls_c = ["zlib"]` under `[package]`.
 

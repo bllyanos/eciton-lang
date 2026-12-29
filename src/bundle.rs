@@ -7,11 +7,11 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// What the file ends with, after the length of what is behind the program.
-const MARK: &[u8; 16] = b"terium bundle 2\n";
+const MARK: &[u8; 16] = b"terium bundle 3\n";
 const END: usize = 8 + MARK.len();
 
 /// Stands in every Tetramorium, so another one can tell whether it understands what is put behind it.
-const TAKES: &str = concat!("terium ", env!("CARGO_PKG_VERSION"), " takes programs 2");
+const TAKES: &str = concat!("terium ", env!("CARGO_PKG_VERSION"), " takes programs 3");
 /// The systems there can be a Tetramorium for, and their numbers in an ELF file.
 const SYSTEMS: &[(&str, u8)] = &[("x86_64-linux", 62), ("aarch64-linux", 183)];
 
@@ -37,8 +37,8 @@ fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
     Ok(Some(data))
 }
 
-/// The program that is in this file, if it was made by `terium build`.
-pub fn inside() -> Option<Project> {
+/// The program that is in this file, if it was made by `terium build`, and the files of its scripts.
+pub fn inside() -> Option<(Project, Vec<String>)> {
     let mut rest: &'static [u8] = behind(&mut own_file().ok()?).ok()??.leak();
     let mut next = || {
         let (length, after) = rest.split_at_checked(8)?;
@@ -49,11 +49,13 @@ pub fn inside() -> Option<Project> {
     let text = |data: &[u8]| String::from_utf8(data.into()).ok();
     let (name, main) = (text(next()?)?, text(next()?)?);
     let (mut open, mut assets) = (std::collections::HashMap::new(), Assets::new());
-    // Two lists, with nothing between them.
+    // Three lists, with nothing between them.
+    let mut scripts = vec![];
+    while let Some(file) = next().filter(|f| !f.is_empty()) { scripts.push(text(file)?); }
     while let Some(file) = next().filter(|f| !f.is_empty()) { open.insert(text(file)?, text(next()?)?); }
     while let Some(file) = next() { assets.insert(text(file)?, next()?); }
     // Nothing can be in this folder, so no file from outside gets into the program.
-    Some(Project { root: "/dev/null/terium".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() })
+    Some((Project { root: "/dev/null/terium".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() }, scripts))
 }
 
 /// The Tetramorium that a program for this system starts with. For its own system that is this one, unless
@@ -84,7 +86,7 @@ pub fn terium_for(system: Option<&str>) -> Result<Vec<u8>, String> {
 }
 
 /// Writes a program into a file that needs nothing else to run. It begins with this Tetramorium.
-pub fn write(project: &Project, files: &[(&str, &str)], assets: &Assets, mut data: Vec<u8>, to: &Path) -> Result<u64, String> {
+pub fn write(project: &Project, scripts: &[String], files: &[(&str, &str)], assets: &Assets, mut data: Vec<u8>, to: &Path) -> Result<u64, String> {
     if let Ok(mut old) = File::open(to) {
         let is_ours = to.is_file() && behind(&mut old).is_ok_and(|b| b.is_some());
         if !is_ours { return Err(format!("{} is there already, and not from `terium build`. Give another name: terium build <program> <file>", to.display())) }
@@ -94,6 +96,8 @@ pub fn write(project: &Project, files: &[(&str, &str)], assets: &Assets, mut dat
     let mut put = |part: &[u8]| { data.extend((part.len() as u64).to_le_bytes()); data.extend(part) };
     put(project.name.as_bytes());
     put(project.main.as_deref().unwrap_or("").as_bytes());
+    for file in scripts { put(file.as_bytes()) }
+    put(b"");
     for (file, code) in files { put(file.as_bytes()); put(code.as_bytes()) }
     put(b"");
     for (file, data) in assets { put(file.as_bytes()); put(data) }

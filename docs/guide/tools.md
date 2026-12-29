@@ -35,6 +35,43 @@ watch: src/users.terium has changed, so the program starts again
 - **A compile error ends nothing.** The errors are shown, and the old program goes on until they are fixed.
 - Several changes in quick succession cause one restart. Ctrl-C ends all of it.
 
+## Scripts
+
+Most projects have small jobs beside the program itself: filling a database with examples, applying migrations, cleaning up. Each of them is a
+file in `scripts/`, with a `main` of its own. It is a program like any other, so it can import the modules of your project, and the
+compiler checks it:
+
+```
+# Fills the database with a few books.
+
+import io
+import shop.books
+import system
+
+fn main() do
+  io.print("adding", books.examples(), "with", system.args())
+end
+```
+
+If that is `scripts/seed.terium`, `terium do` runs it by its name:
+
+```sh
+$ terium do
+  migrate  Applies the migrations.
+  seed     Fills the database with a few books.
+$ terium do seed --small
+```
+
+- **What follows the name is for the script.** Flags for Tetramorium stand before it: `terium do --watch seed`.
+- **It runs in the folder of the project**, whichever of its folders you are in.
+- **The list** shows the first line of the comment on top.
+- **A name** has lowercase letters, digits and `_`. Files in folders below `scripts/` are no scripts.
+- **A package can have scripts too.** With the package `orm`, `terium do orm.check` runs its `scripts/check.terium`. Nothing in a package ever
+  runs unless you ask for it.
+- `terium check` looks at all scripts of the project.
+
+On a server there is no `terium`, but [an executable can have scripts inside](production.md#scripts-in-the-executable).
+
 ## The REPL
 
 `terium repl` is an interactive shell (*read-eval-print loop*). It evaluates what you type, line by line, and shows each value with its type:

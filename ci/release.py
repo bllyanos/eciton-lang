@@ -50,7 +50,7 @@ change('Cargo.lock', r'(name = "terium"\nversion = )".*"', rf'\1"{version}"')
 change('CHANGELOG.md', r'^## Unreleased\n', f'## Unreleased\n\n## {version} - {datetime.date.today()}\n')
 before = '.'.join(map(str, max(older))) if older else '0.0.0'
 line = lambda v: v.rpartition('.')[0]
-for file in NAMED: change(file, rf'(terium:|terium = "|terium |Install ){re.escape(line(before))}(\.\d+)?\b', lambda m: m[1] + (version if m[2] else line(version)), 0)
+for file in NAMED: change(file, rf'(terium:|terium-|terium = "|terium |download/v|Install ){re.escape(line(before))}(\.\d+)?\b', lambda m: m[1] + (version if m[2] else line(version)), 0)
 if is_try: sys.exit()
 
 git('add', '--', *FILES)

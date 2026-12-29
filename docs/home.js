@@ -4,6 +4,7 @@ const sheet = document.getElementById("ants");
 const pen = sheet.getContext("2d");
 const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 
+const SMALL = 0.62; // how large all of it is on the page
 const STUD = 17; // how wide a block is for each of its studs
 const REACH = 3; // how far a foot goes to the front and to the back
 
@@ -45,9 +46,9 @@ function spot(room) {
 function fill() {
   const room = wide * high;
   blocks = [];
-  const many = Math.max(3, Math.min(9, Math.round(room / 120000)));
+  const many = Math.max(3, Math.min(14, Math.round(room / 200000)));
   for (let i = 0; i < many; i++) blocks.push(newBlock(...spot(60)));
-  ants = Array.from({ length: Math.max(14, Math.min(52, Math.round(room / 20000))) }, () => newAnt(...spot(16)));
+  ants = Array.from({ length: Math.max(14, Math.min(90, Math.round(room / 32000))) }, () => newAnt(...spot(16)));
   for (const b of blocks) for (let i = 0; i < b.slots; i++) {
     const a = Object.assign(newAnt(0, 0), { block: b, slot: i });
     hold(a);
@@ -224,18 +225,18 @@ function start() {
 new ResizeObserver(() => {
   const sharp = Math.min(2, devicePixelRatio || 1);
   const was = wide;
-  wide = sheet.clientWidth;
-  high = sheet.clientHeight;
-  sheet.width = wide * sharp;
-  sheet.height = high * sharp;
-  pen.setTransform(sharp, 0, 0, sharp, 0, 0);
+  wide = sheet.clientWidth / SMALL;
+  high = sheet.clientHeight / SMALL;
+  sheet.width = sheet.clientWidth * sharp;
+  sheet.height = sheet.clientHeight * sharp;
+  pen.setTransform(sharp * SMALL, 0, 0, sharp * SMALL, 0, 0);
   const home = sheet.getBoundingClientRect();
   words = [...sheet.parentElement.querySelectorAll("h1, p")].map((e) => {
     // Only as wide as what is written there.
     const inside = document.createRange();
     inside.selectNodeContents(e);
     const r = inside.getBoundingClientRect();
-    return { left: r.left - home.left, right: r.right - home.left, top: r.top - home.top, bottom: r.bottom - home.top };
+    return { left: (r.left - home.left) / SMALL, right: (r.right - home.left) / SMALL, top: (r.top - home.top) / SMALL, bottom: (r.bottom - home.top) / SMALL };
   });
   const all = words.slice(0, -1);
   const most = (side, of) => of(...all.map((r) => r[side]));

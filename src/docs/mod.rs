@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 /// Lies in a folder that was written by this, so it can be written again.
 const MARK: &str = ".terium-docs";
 const STYLE: &str = include_str!("style.css");
+/// Also in `page.html`, where it takes the color of the page.
+const LOGO: &str = include_str!("../../logo/terium.svg");
 const SCRIPT: &str = include_str!("script.js");
 /// The letters of headings, made of `font/serif.woff2`. It stands in the text, so all files of a site are texts.
 const FONT: &str = include_str!("font.css");
@@ -446,6 +448,7 @@ impl Site {
             let part = if let Some(part) = to.strip_prefix('#') { format!("{page}#{part}") } else { to };
             if !self.anchors.contains(&part) { self.problems.push(format!("{at}: nothing is at {part}")) }
         }
+        out.insert("icon.svg".into(), LOGO.into());
         out.insert("style.css".into(), format!("{FONT}{STYLE}"));
         out.insert("script.js".into(), SCRIPT.into());
         for file in ["home.css", "home.js"] {

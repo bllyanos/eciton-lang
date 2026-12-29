@@ -1,3 +1,5 @@
+<img src="logo/terium.svg" width="96" alt="The head of an ant, the logo of Tetramorium">
+
 # Tetramorium
 
 **A programming language for servers that stay up.** Statically typed, compiled to machine code, with actors, supervisors and
@@ -114,6 +116,7 @@ carries on. Actors are like that too. The command is `terium`.
 - `src/library/`: the standard library, with a file for each module
 - `src/compile/`: monomorphization, last-use analysis, code generation
 - `src/rt/`: the runtime
+- `logo/`: the logo, in a color for light and one for dark places
 - `src/docs/`: `terium docs`
 - `docs/`: the book and the reference
 - `src/lsp.rs`, `editors/`: the language server and editor support, see `editors/README.md`

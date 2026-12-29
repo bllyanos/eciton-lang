@@ -2,6 +2,8 @@
 
 import assets
 import http
+import lists
+import maps
 import options
 import strings
 import system
@@ -9,6 +11,16 @@ import system
 PAGES = assets.folder("pages")
 
 pub fn site(request: Request) Response do
+  folder = lists.join(request.path, "/")
+  # The links of a page in a folder only work if the address of that ends with a slash.
+  if folder != "" and maps.has_key(PAGES, folder + "/index.html") and not strings.contains(request.target + "?", "/?") do
+    http.redirect("/#{folder}/") with (status: 308)
+  else
+    page(request)
+  end
+end
+
+fn page(request: Request) Response do
   response = http.asset(request, PAGES, request.path)
   # Browsers and proxies ask every time whether a file is still the same, so nobody sees a new page with an old style.
   response with (headers: response.headers + [

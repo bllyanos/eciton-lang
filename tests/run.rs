@@ -94,7 +94,7 @@ programs! {
     sockets "programs/sockets.amt" 0
     archives "programs/archives.amt" 0
     cron "programs/cron.amt" 0
-    locales "programs/locales.amt" 1
+    locales "programs/locales.amt" 0
     protocols "programs/protocols.amt" 0
     traits "programs/traits.amt" 0
     calls "programs/calls.amt" 0

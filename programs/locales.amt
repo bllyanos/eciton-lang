@@ -4,6 +4,7 @@ import io
 import lists
 import locales
 import results
+import tasks
 import time
 
 fn main() do
@@ -38,5 +39,5 @@ fn main() do
     io.print(wanted, "->", locales.choose(wanted, offered).tag)
   end
   io.print(locales.months(offered[1]) |> lists.last, locales.weekdays(offered[1]))
-  io.print(locales.money(english, 5, "dollars"))
+  io.print(tasks.await(tasks.async(() -> locales.money(english, 5, "dollars"))))
 end

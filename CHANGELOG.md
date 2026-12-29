@@ -13,6 +13,10 @@ to do about it stands under **Changed**.
 
 - The language server looks at all open files at the same time, and not one after the other. With many open files, mistakes show up several times sooner.
 
+### Fixed
+
+- A clause without a body, like `fn f(1) do end`, is a mistake if the function gives a value. Such a program was compiled, and crashed when it used the value.
+
 ## 0.7.0 - 2026-12-29
 
 ### New

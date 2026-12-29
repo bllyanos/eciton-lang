@@ -110,6 +110,7 @@ impl Checker<'_> {
         let subjects = f.params.iter().map(|p| Expr { loc: p.loc, ty: p.ty, kind: Kind::Var(*p) }).collect();
         let types: Vec<Ty> = f.params.iter().map(|p| p.ty).collect();
         let arms: Vec<Arm> = versions.iter().map(|v| {
+            if has_value && v.body.is_empty() { self.report(v.loc, format!("{what} promises {} but gives nothing here", f.ret)); }
             let patterns: Vec<_> = v.patterns.iter().collect();
             self.arm(&patterns, &types, v.when, &v.body, has_value, Some(f.ret), what, true)
         }).collect();

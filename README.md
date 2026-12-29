@@ -33,7 +33,7 @@ end
 > **This is an experiment.** The language changes with every version, nobody has audited it, and it runs on Linux only. Try it, but do
 > not build your company on it yet.
 
-**[Read the book](https://amerta.coreogram.my.id)**, which starts with the installation and a first program.
+**[Read the book](https://terium.editiano.com)**, which starts with the installation and a first program.
 
 ## Building it
 

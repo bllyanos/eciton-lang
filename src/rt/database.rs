@@ -529,6 +529,8 @@ impl Pool {
         // Nobody may leave a transaction open that nobody ends.
         if depth == 0 && !conn.is_autocommit() {
             undo(conn, 0);
+            // If the SQL failed, that is what somebody has to know.
+            made?;
             return Err("a transaction is a function here: `sqlite.transaction(db, tx -> ...)`".into());
         }
         made

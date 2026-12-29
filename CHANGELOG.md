@@ -20,6 +20,8 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- `reflection.name` and `Field.kind` no longer change if another module has a type with the same name. Before, `Club` became `shop.Club`, and the ORM looked for another table.
+- SQL with a `savepoint` or `begin` that fails in SQLite returns its own error, and no longer the one about transactions.
 - `terium docs` no longer runs the examples of the library for other projects. One of them always failed there.
 
 ## 0.6.0 - 2026-12-29

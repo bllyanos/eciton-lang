@@ -565,6 +565,22 @@ fn asks_before_a_package_calls_c() {
 }
 
 #[test]
+fn names_of_types_stay_as_they_are() {
+    // Another module with a type of the same name changes nothing: libraries make names of tables from it.
+    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-names", std::process::id())) };
+    y.put("app/terium.toml", "[package]\nname = \"app\"\n");
+    y.put("app/src/other.terium", "pub struct Club do\n  a: Int\nend\n\npub struct Has do\n  club: Option[Club]\n  f: fn(Club) List[Club]\nend\n");
+    y.put("app/src/main.terium", "import app.other\nimport io\nimport lists\nimport reflection\n\nstruct Club do\n  id: Int\nend\n\nfn main() do\n  io.print(reflection.name(Club), reflection.name(other.Club))\n  io.print(lists.map(reflection.fields(other.Has), f -> f.kind))\nend\n");
+    let ran = y.terium(&["run"]);
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("Club Club\n[\"Option[Club]\", \"fn(Club) List[Club]\"]\n", ""));
+    // Messages do say which one they mean.
+    y.put("app/src/main.terium", "import app.other\nimport io\n\nstruct Club do\n  id: Int\nend\n\nfn show(club: Club), do: io.print(club)\n\nfn main(), do: show(other.Club(a: 1))\n");
+    let ran = y.terium(&["run"]);
+    assert!(ran.err.contains("expects main.Club, got other.Club") || ran.err.contains("expects app.Club, got other.Club"), "{}", ran.err);
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
+#[test]
 fn runs_scripts() {
     let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-scripts", std::process::id())) };
     let manifest = "[package]\nname = \"app\"\n\n[dependencies]\ntools = { path = \"../tools\" }\n";

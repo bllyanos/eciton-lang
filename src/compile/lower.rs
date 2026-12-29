@@ -642,7 +642,7 @@ impl Lowerer {
                 let i = def.unwrap().shapes.all()[0].field(name).unwrap();
                 return self.field_at(t, 0, i, e.ty, line);
             }
-            "reflection_name" => return text(self, t.to_string()),
+            "reflection_name" => return text(self, format!("{t:#}")),
             "reflection_docs" => return text(self, def.map_or(String::new(), |d| d.module.comment(d.notes_begin))),
             "reflection_variants" => {
                 let def = def.filter(|d| !d.is_new());
@@ -693,7 +693,7 @@ impl Lowerer {
             _ => Op::Make(1, vec![]),
         };
         let parts = vec![
-            Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(place), line }, text(self, f.name.into()), text(self, f.ty.fill(&def.params, &t.args).to_string()),
+            Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(place), line }, text(self, f.name.into()), text(self, format!("{:#}", f.ty.fill(&def.params, &t.args))),
             Expr { ty: self.ty(of(Head::Option, vec![basic(Head::Text)])), op: default, line }, text(self, def.module.own_comment(f.begins)),
         ];
         Expr { ty: self.ty(item), op: Op::Make(0, parts.into_iter().enumerate().collect()), line }

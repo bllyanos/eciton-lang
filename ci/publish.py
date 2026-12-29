@@ -6,7 +6,8 @@
     ci/publish.py 0.5.0 x86_64-linux aarch64-linux      also for ARM
 
 First come ci/release.py and `git push`. The files are those of ci/dist.py, for x86-64 if
-nothing else is said, and nothing goes out that does not pass the tests of whole programs. Each is a .tar.gz with the program, the licenses and the README, and beside it is its SHA-256.
+nothing else is said, and nothing goes out that does not pass the tests of whole programs. Each is a
+.tar.gz with the program, the licenses and the README, and beside it is its SHA-256.
 """
 import hashlib, os, re, subprocess, sys, tarfile
 
@@ -46,6 +47,6 @@ for system in systems:
 news = re.search(rf'^## {re.escape(version)} .*?\n(.*?)(?=^## |\Z)', open('CHANGELOG.md').read(), re.M | re.S)[1].strip()
 # Links in there are paths in the repository.
 news = re.sub(r'\]\((docs/[^)]*)\)', rf'](https://github.com/bllyanos/amerta-lang/blob/{tag}/\1)', news)
-command = ['gh', 'release', 'create', tag, '--verify-tag', '--prerelease', '--title', f'Amerta {version}', '--notes', news, *files]
+command = ['gh', 'release', 'create', tag, '--repo', 'bllyanos/amerta-lang', '--verify-tag', '--prerelease', '--title', f'Amerta {version}', '--notes', news, *files]
 if '--try' in sys.argv: print('would run:', *command[:4], '...', *files)
-else: subprocess.run(command, check=True)
+elif subprocess.run(command).returncode: sys.exit('GitHub did not take it')

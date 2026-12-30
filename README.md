@@ -5,7 +5,7 @@
 **A programming language for servers that stay up.** Statically typed, compiled to machine code, with actors, supervisors and
 clustering built in. When a part of your program crashes, that part is restarted, and everything else keeps running.
 
-[Website and book](https://terium.editiano.com) · [Getting started](https://terium.editiano.com/guide/start.html) · [Standard library](https://terium.editiano.com/library/index.html) · [Releases](https://github.com/bllyanos/eciton-lang/releases) · [Changelog](CHANGELOG.md)
+[Website and book](https://eciton.editiano.com) · [Getting started](https://eciton.editiano.com/guide/start.html) · [Standard library](https://eciton.editiano.com/library/index.html) · [Releases](https://github.com/bllyanos/eciton-lang/releases) · [Changelog](CHANGELOG.md)
 
 ```eciton
 import io
@@ -48,7 +48,7 @@ That is the concurrency model of Erlang, here with messages that the compiler ch
 On Linux with x86-64:
 
 ```sh
-curl -fsSL https://terium.editiano.com/install.sh | sh
+curl -fsSL https://eciton.editiano.com/install.sh | sh
 ```
 
 [The script](install.sh) downloads the newest [release](https://github.com/bllyanos/eciton-lang/releases) from GitHub, compares its checksum, and puts `eciton` into
@@ -77,10 +77,10 @@ There is support for [Neovim and VS Code](editors/README.md), and for any other 
 
 ## Learning it
 
-- [The book](https://terium.editiano.com/guide/index.html), from the first program to a cluster in production
-- [A ticket shop](https://terium.editiano.com/learn/index.html): a whole program in six parts, that goes wrong first
-- [Actors and message passing](https://terium.editiano.com/guide/actors.html): what is special about Eciton
-- [Running in production](https://terium.editiano.com/guide/production.html): what to know before others depend on it
+- [The book](https://eciton.editiano.com/guide/index.html), from the first program to a cluster in production
+- [A ticket shop](https://eciton.editiano.com/learn/index.html): a whole program in six parts, that goes wrong first
+- [Actors and message passing](https://eciton.editiano.com/guide/actors.html): what is special about Eciton
+- [Running in production](https://eciton.editiano.com/guide/production.html): what to know before others depend on it
 
 These are whole projects, each with tests:
 
@@ -98,7 +98,7 @@ These are whole projects, each with tests:
 ## Related projects
 
 - [eciton-pg](https://github.com/bllyanos/eciton-pg): a client for PostgreSQL
-- [eciton-orm](https://github.com/bllyanos/eciton-orm): an experimental ORM for SQLite and PostgreSQL, with [its own documentation](https://terium.editiano.com/orm/)
+- [eciton-orm](https://github.com/bllyanos/eciton-orm): an experimental ORM for SQLite and PostgreSQL, with [its own documentation](https://eciton.editiano.com/orm/)
 - [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
 
 ## The name

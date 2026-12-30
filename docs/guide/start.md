@@ -14,7 +14,7 @@ nothing else to install afterwards.
 On Linux with x86-64, one line installs it:
 
 ```sh
-$ curl -fsSL https://terium.editiano.com/install.sh | sh
+$ curl -fsSL https://eciton.editiano.com/install.sh | sh
 ```
 
 The [script](https://github.com/bllyanos/eciton-lang/blob/main/install.sh) downloads the newest release from GitHub, compares its checksum, and puts `eciton` into `~/.local/bin`. It

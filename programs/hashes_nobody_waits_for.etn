@@ -1,0 +1,27 @@
+# Hashes for actors that have ended are not computed any more, so the next one does not wait for them.
+
+import crypto
+import io
+import tasks
+import time
+
+actor Crowd do
+  on Begin() do
+    for _ in 1..3000 do
+      _ = tasks.async(() -> crypto.hash_password("a"))
+    end
+    # Its tasks begin to wait, and end along with it.
+    time.sleep(100)
+    stop
+  end
+end
+
+fn main() do
+  crowd = spawn Crowd()
+  cast Begin on crowd
+  time.sleep(300)
+  start = time.ticks()
+  _ = crypto.hash_password("b")
+  # All of them would take many seconds.
+  io.print(time.ticks() - start < 3000)
+end

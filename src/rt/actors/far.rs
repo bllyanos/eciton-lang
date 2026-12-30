@@ -532,22 +532,50 @@ pub fn join(name: String, port: i64, secret: String, strict: bool, observes: boo
     std::thread::Builder::new().name("eciton-cluster".into()).spawn(move || {
         for socket in door.incoming() {
             let Ok(socket) = socket else { std::thread::sleep(Duration::from_millis(50)); continue };
-            // So many strangers at once are none that want to join.
-            static GUESTS: Mutex<Vec<IpAddr>> = Mutex::new(vec![]);
-            let Ok(from) = socket.peer_addr().map(|a| a.ip().to_canonical()) else { continue };
-            {
-                let mut guests = open(&GUESTS);
-                if guests.len() >= 256 || guests.iter().filter(|g| **g == from).count() >= MOST_FROM_ONE { continue }
-                guests.push(from);
-            }
-            in_thread(move || {
+            let Some(guest) = Guest::new(&socket) else { continue };
+            in_thread(GREETS, move || {
+                let _guest = guest;
                 let _ = meet(socket, false);
-                let mut guests = open(&GUESTS);
-                if let Some(i) = guests.iter().position(|g| *g == from) { guests.swap_remove(i); }
             });
         }
     }).map_err(|e| net::reason(&e))?;
     Ok(())
+}
+
+/// Somebody at the door who has not shown the secret yet. The place is free again when this is dropped, also if there was no
+/// thread for it.
+struct Guest(u64);
+
+/// Who is at the door: a number, where from, and the connection.
+static GUESTS: Mutex<Vec<(u64, IpAddr, TcpStream)>> = Mutex::new(vec![]);
+const MOST_GUESTS: usize = 256;
+
+impl Guest {
+    /// None if there are too many from there. If there are too many in all, the one that is here the longest has to go: a node
+    /// needs a moment, and only those who want to block the door stay.
+    fn new(socket: &TcpStream) -> Option<Guest> {
+        static NUMBER: AtomicU64 = AtomicU64::new(0);
+        let from = origin_of(socket.peer_addr().ok()?.ip());
+        let own = socket.try_clone().ok()?;
+        let mut guests = open(&GUESTS);
+        if guests.iter().filter(|g| g.1 == from).count() >= MOST_FROM_ONE { return None }
+        if guests.len() >= MOST_GUESTS { let _ = guests.remove(0).2.shutdown(std::net::Shutdown::Both); }
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        guests.push((number, from, own));
+        Some(Guest(number))
+    }
+}
+
+impl Drop for Guest {
+    fn drop(&mut self) { open(&GUESTS).retain(|g| g.0 != self.0) }
+}
+
+/// What counts as one: an address, or on the internet with IPv6 all those that one home has.
+fn origin_of(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(ip) if ip.segments()[0] >> 13 == 1 => std::net::Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+        ip => ip,
+    }
 }
 
 fn hostname() -> String {
@@ -557,10 +585,18 @@ fn hostname() -> String {
     Some(String::from_utf8_lossy(&name[..end]).into_owned()).filter(|n| is_there && !n.is_empty()).unwrap_or("a node".into())
 }
 
-fn in_thread(f: impl FnOnce() + Send + 'static) {
-    // Values can be deep. This is only room, and what nobody uses costs nothing.
-    let _ = std::thread::Builder::new().name("eciton-node".into()).stack_size(256 << 20).spawn(f);
+/// Room for the greeting, which anybody can begin.
+const GREETS: usize = 8 << 20;
+/// Values can be deep. This is only room, and what nobody uses costs nothing.
+const TALKS: usize = 256 << 20;
+
+/// Whether there is a thread for it. Otherwise it is only dropped.
+#[must_use]
+fn has_thread(stack: usize, f: impl FnOnce() + Send + 'static) -> bool {
+    std::thread::Builder::new().name("eciton-node".into()).stack_size(stack).spawn(f).is_ok()
 }
+
+fn in_thread(stack: usize, f: impl FnOnce() + Send + 'static) { let _ = has_thread(stack, f); }
 
 /// Tries the addresses where nobody is known to be, and forgets all others.
 pub fn seek(addresses: Vec<String>) {
@@ -569,8 +605,8 @@ pub fn seek(addresses: Vec<String>) {
     for a in addresses {
         let s = all.entry(a.clone()).or_default();
         if s.is_busy || s.uid.is_some_and(|u| u == uid() || open(&MET).contains_key(&u)) { continue }
-        s.is_busy = true;
-        in_thread(move || {
+        // Until this returns, nobody else gets to `all`.
+        s.is_busy = has_thread(GREETS, move || {
             let found = call_on(&a);
             let mut all = open(&SOUGHT);
             let Some(s) = all.get_mut(&a) else { return };
@@ -648,7 +684,10 @@ fn meet(socket: TcpStream, calls: bool) -> Result<u128, Problem> {
         }
         if !is_welcome { return Ok(them) }
     }
-    in_thread(move || live_with(m, hello, fits, address));
+    if !has_thread(TALKS, move || live_with(m, hello, fits, address)) {
+        open(&MET).remove(&them);
+        return Err(Problem::Other("the system has no thread for it".into()));
+    }
     Ok(them)
 }
 
@@ -671,7 +710,7 @@ fn live_with(m: Meeting, hello: Hello, fits: Fits, address: String) {
     topics::tell_all(&link);
     link.push(READY, &[]);
     let writer = link.clone();
-    in_thread(move || { let _seat = Seat::take(); write_all(writer) });
+    if !has_thread(TALKS, move || { let _seat = Seat::take(); write_all(writer) }) { link.end() }
     let why = read_all(&link);
     link.end();
     lose(&link);

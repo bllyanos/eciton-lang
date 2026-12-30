@@ -129,6 +129,8 @@ fn log_in(request: Request, email: String) Response do
 end
 ```
 
+- **A log-in needs a second limit**, by the visitor alone: `call Take(http.visitor(request)) on limiters("visitors")`, with
+  `Limiter(50, 3_600_000)` for example. With the one above alone, somebody could try one password for each of a thousand emails.
 - **`http.limit(route, limiter, key)`** does that for a whole route. The response is a 429 with `retry-after`.
 - **The key is up to you**: `http.visitor` is the IP address of the client, without the port. With IPv6 it is
   the first half (the /64 prefix), as every home has all addresses behind it. A user or an API key works as well.

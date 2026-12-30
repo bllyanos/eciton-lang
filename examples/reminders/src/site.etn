@@ -13,6 +13,7 @@ pub struct Site do
   # Which account is logged in.
   sessions: Sessions[Int]
   tries: Address[Limiter]
+  visitors: Address[Limiter]
 end
 
 pub fn open(path: String) Result[Site, String] do
@@ -25,5 +26,7 @@ pub fn open(path: String) Result[Site, String] do
     sessions: sessions.open(db, "sessions")?,
     # Ten tries for a password, and later one more every 90 seconds.
     tries: spawn Limiter(10, 15 * 60_000),
+    # And 50 in an hour for all emails that one visitor tries.
+    visitors: spawn Limiter(50, 60 * 60_000),
   ))
 end

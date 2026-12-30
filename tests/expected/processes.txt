@@ -9,6 +9,7 @@ Ok("hi")
 Ok("A=1\nB=x = y")
 true 1600000
 Ok(Finished { code: 0, output: b"", errors: b"" })
+200
 Ok("end")
 300000 300000
 Err("cannot run terium-is-no-program: there is no such program")
@@ -40,4 +41,4 @@ before
 attached
 Ok(5)
 --- errors
-[Ends crashed: asked to. Stopped] processes.terium:115
+[Ends crashed: asked to. Stopped] processes.terium:118

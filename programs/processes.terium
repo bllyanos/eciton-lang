@@ -49,6 +49,9 @@ fn runs() Result[Void, String] do
   io.print(back.output == strings.bytes(long), bytes.length(back.output))
   # Nobody reads that input.
   io.print(processes.run(processes.Command(program: "true", input: strings.bytes(long))))
+  # Many of them end before anybody could give them theirs.
+  all = lists.map(1..8, _ -> tasks.async(() -> lists.count(1..25, _ -> results.is_ok(processes.run(processes.Command(program: "true", input: b"tea"))))))
+  io.print(lists.sum(lists.map(all, t -> results.unwrap(tasks.await(t)))))
   io.print(processes.output(sh("cat; echo end", [])))
   both = processes.run(sh("yes | head -c 300000; yes | head -c 300000 >&2", []))?
   io.print(bytes.length(both.output), bytes.length(both.errors))

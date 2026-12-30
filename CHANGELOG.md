@@ -51,7 +51,7 @@ to do about it stands under **Changed**.
   - files end in `.terium` instead of `.amt`, and the project has a `terium.toml` with `terium = "0.6"`, and a `terium.lock`
   - environment variables begin with `TERIUM_`, like `TERIUM_THREADS`
   - metrics begin with `terium.`, like `terium.actors`, so dashboards and alarms need the new names
-  - PostgreSQL is in `tetramorium-pg`, and the ORM in `tetramorium-orm`. Its module is still `orm`
+  - PostgreSQL is in `tm-pg`, and the ORM in `tm-orm`. Its module is still `orm`
   - the old names are not understood any more. Below, in the versions before this one, they stand as they were.
   - nodes of this version and of 0.5 do not make one cluster.
 

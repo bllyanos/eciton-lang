@@ -35,7 +35,7 @@ end
   - `cluster.dns("chat:7000")` takes all addresses of a DNS name. In Docker Compose the name of a service resolves to
     all its containers, and in Kubernetes that of a headless service to all its pods.
   - `cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])` is a static list.
-  - `pg.nodes(db)` of [tetramorium-pg](https://github.com/bllyanos/tetramorium-pg) is for programs that share a Postgres anyway: they
+  - `pg.nodes(db)` of [tm-pg](https://github.com/bllyanos/tm-pg) is for programs that share a Postgres anyway: they
     find each other in a table.
     - Anything else is a function of yours that returns a `List[String]`.
 - **All nodes share the same `secret`**, which authenticates them. `openssl rand -hex 32` generates one. The traffic

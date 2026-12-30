@@ -38,7 +38,8 @@ end
   - `pg.nodes(db)` of [eciton-pg](https://github.com/bllyanos/eciton-pg) is for programs that share a Postgres anyway: they
     find each other in a table.
     - Anything else is a function of yours that returns a `List[String]`.
-- **All nodes share the same `secret`**, which authenticates them. `openssl rand -hex 32` generates one. The traffic
+- **All nodes share the same `secret`**, which authenticates them. `openssl rand -hex 32` generates one. Do not
+  think one up: whoever reaches the port can try guesses at home, as fast as their computers allow. The traffic
   between nodes is always encrypted, and there are no certificates to manage.
 - **`port`** is where a node listens for others, by default 7000. It only has to be open among the nodes.
 - **`name`** is for people who read logs, and is by default the host name of the machine.

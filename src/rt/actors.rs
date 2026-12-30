@@ -2158,16 +2158,31 @@ pub fn aside(f: impl FnOnce() + Send + 'static) {
 }
 
 /// The same for the hash of a password, which keeps a core busy and needs much memory. More at the same time than
-/// there are cores would not be faster.
+/// there are cores would not be faster. What waits for actors that ended meanwhile is left out: otherwise a flood of log-ins
+/// would hold up the others long after everybody gave up.
 pub fn hashing<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
     static HASHERS: Pool = Pool::new("eciton-hashes");
-    in_pool(&HASHERS, std::thread::available_parallelism().map_or(1, |n| n.get()), what, f)
+    let id = me().id;
+    let done = handed_in(what, |give| {
+        let (number, call) = shared(|| (world().number, actor(id).unwrap().calls));
+        HASHERS.run(std::thread::available_parallelism().map_or(1, |n| n.get()), Box::new(move |can_run| {
+            let is_wanted = {
+                let _lock = lock();
+                !unsafe { WORLD }.is_null() && world().number == number && actor(id).is_some_and(|a| !a.is_gone && a.calls == call)
+            };
+            give(if is_wanted { tried(can_run, f) } else { Err("nobody waits for it any more") })
+        }));
+    });
+    done.unwrap_or_else(|why| crash(format!("cannot wait for {what}: {why}")))
+}
+
+fn tried<T>(can_run: bool, f: impl FnOnce() -> T) -> Result<T, &'static str> {
+    if !can_run { return Err("the system has no thread for this") }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "Eciton itself made a mistake")
 }
 
 fn in_pool<T: Send + 'static>(pool: &'static Pool, most: usize, what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
-    let done = handed_in(what, |give| pool.run(most, Box::new(move |can_run| {
-        give(if can_run { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "Eciton itself made a mistake") } else { Err("the system has no thread for this") })
-    })));
+    let done = handed_in(what, |give| pool.run(most, Box::new(move |can_run| give(tried(can_run, f)))));
     done.unwrap_or_else(|why| crash(format!("cannot wait for {what}: {why}")))
 }
 

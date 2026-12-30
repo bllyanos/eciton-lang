@@ -38,6 +38,7 @@
 import bytes
 import crypto
 import http
+import json
 import kv
 import lists
 import maps
@@ -95,9 +96,17 @@ end
 
 ## Ends all sessions for which `is_meant` returns `true`: `sessions.finish_all(all, user -> user == 7)`.
 ## Use it for example when a user changes their password. It checks every session, in linear time.
+## Sessions whose data does not fit `A` any more end too, as nobody can tell whose they are.
 pub fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String] do
-  for (key, value) in kv.list(all.store)? do
-    if is_meant(value) do
+  # One by one, as a single session that an older version of the program wrote would otherwise keep all of them.
+  plain: Store[String, Json] = kv.Store(db: all.store.db, name: all.store.name)
+  for (key, value) in kv.list(plain)? do
+    data: Result[A, String] = json.read(json.write(value))
+    is_over = match data do
+      Ok(data) -> is_meant(data)
+      Err(_) -> true
+    end
+    if is_over do
       kv.remove(all.store, key)?
     end
   end

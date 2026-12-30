@@ -255,10 +255,13 @@ fn login(user: User, password: String, db: Address[Database]) Result[Bool, Strin
 end
 ```
 
+- **If nobody has that name, hash the password all the same**: `crypto.hash_password(password)`. Otherwise the faster response reveals
+  who has an account. And limit the attempts, as in the [launch checklist](trouble.md#launch-checklist).
 - `crypto.token()` generates a random token for links and API keys, which nobody can guess. For
   authentication there is the [module `sessions`](web-apps.md#sessions-and-authentication).
 - `crypto.is_hmac(key, body, signature)` verifies that a webhook really comes from its sender.
-- `crypto.seal(key, data)` encrypts data, so only those with the key can read it.
+- `crypto.seal(key, data)` encrypts data, so only those with the key can read it. Use a key of its own for each purpose: with
+  the same one, somebody could hand in a sealed cookie where a sealed link belongs.
 
 An HMAC has one shared key, so everybody who can verify a code can also create one. **A signature has a key
 pair**: the secret key signs, and with the public key anybody can verify it, like an app that checks whether an

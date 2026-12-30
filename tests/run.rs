@@ -47,6 +47,7 @@ programs! {
     taken_apart "programs/taken_apart.etn" 0
     many_branches "programs/many_branches.etn" 0
     crypto "programs/crypto.etn" 0
+    hashes_nobody_waits_for "programs/hashes_nobody_waits_for.etn" 0
     data_bytes "programs/data_bytes.etn" 0
     asking "programs/asking.etn" 0
     clib "programs/clib.etn" 0

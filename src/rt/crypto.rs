@@ -144,8 +144,27 @@ pub fn sign(secret: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(signer(secret)?.sign(data).as_ref().into())
 }
 
+/// The points of small order, by their y and without the bit for the sign of x. `ring` takes them as keys, and then one
+/// signature fits any data. The last two are 0 and 1 again, written as p and p + 1.
+const WEAK: [&str; 7] = [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+];
+
+/// Whether this is a public key that no secret key has. Neither is a secret, so the time does not matter.
+fn is_weak(public: &[u8]) -> bool {
+    let mut y = public.to_vec();
+    if let Some(last) = y.last_mut() { *last &= 0x7f }
+    WEAK.contains(&bytes::hex(&y).as_str())
+}
+
 pub fn is_signed(public: &[u8], data: &[u8], signature: &[u8]) -> bool {
-    UnparsedPublicKey::new(&ED25519, public).verify(data, signature).is_ok()
+    !is_weak(public) && UnparsedPublicKey::new(&ED25519, public).verify(data, signature).is_ok()
 }
 
 /// 256 bits by chance, with letters that can stand in an address.
@@ -227,6 +246,11 @@ mod tests {
             assert!(!is_signed(&of(public), b"r!", &of(signature)) && !is_signed(&[7; 32], &of(data), &of(signature)) && !is_signed(b"", &of(data), &of(signature)) && !is_signed(&of(public), &of(data), b""));
         }
         assert!(sign(b"short", b"").is_err() && public_key(&[0; 64]).is_err());
+        // With this key, R = 1 and s = 0 would be a signature of everything.
+        let one = [&[1][..], &[0; 31]].concat();
+        let all = [&one[..], &[0; 32]].concat();
+        assert!(UnparsedPublicKey::new(&ED25519, &one).verify(b"anything", &all).is_ok() && !is_signed(&one, b"anything", &all));
+        for weak in WEAK { for sign in [0, 0x80] { let mut key = of(weak); key[31] |= sign; assert!(is_weak(&key)) } }
     }
 
     #[test]

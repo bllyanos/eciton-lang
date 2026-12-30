@@ -33,6 +33,15 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- `crypto.is_signed` returned `true` for forged signatures if the public key was one of the few of *small order*, which belong to no
+  secret key. Only programs that take public keys from strangers could notice.
+- Password hashes were still computed for requests that had ended, for example over their time limit. After a flood of log-ins, the
+  next ones waited for all of that.
+- `sessions.finish_all` ended no session at all if the data of a single one did not fit its type any more, as after an update of the
+  program. Such sessions end too now.
+- Strangers at the port of a cluster could keep nodes from joining, with 256 connections that say nothing. The oldest of them has to go
+  now, and an IPv6 network of a home counts as one address.
+- If the system had no thread left for a new connection between nodes, that address was locked out until a restart.
 - A task crashed with "this program has no input that is open" if a program with an `input` ended before it got that. Its outcome was right all the same.
 - A large upload over a kept connection that had just closed could end with the status 417 of a server that does not know `Expect: 100-continue`. It is sent without the question now, as over a new connection.
 - A clause without a body, like `fn f(1) do end`, is a mistake if the function gives a value. Such a program was compiled, and crashed when it used the value.

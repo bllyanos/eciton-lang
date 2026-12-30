@@ -92,7 +92,7 @@ end
 fn log_in(request: Request, site: Site) Result[Response, String] do
   given: Result[LogIn, List[Problem]] = form(request)
   match given do
-    Ok(given) -> match call Take("#{http.visitor(request)} #{strings.lower(given.email)}") on site.tries do
+    Ok(given) -> match may_try(request, given, site) do
       Ok(_) -> match accounts_store.find(site.db, given)? do
         Some(account) -> welcome(request, site, account)
         None -> Ok(page.log_in([problem("the email or the password is wrong")]) with (status: 401))
@@ -101,6 +101,12 @@ fn log_in(request: Request, site: Site) Result[Response, String] do
     end
     Err(problems) -> Ok(page.log_in(problems) with (status: 422))
   end
+end
+
+fn may_try(request: Request, given: LogIn, site: Site) Result[Void, Int] do
+  visitor = http.visitor(request)
+  call Take(visitor) on site.visitors?
+  call Take("#{visitor} #{strings.lower(given.email)}") on site.tries
 end
 
 fn welcome(request: Request, site: Site, account: Account) Result[Response, String] do

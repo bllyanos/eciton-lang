@@ -112,6 +112,11 @@ fn logged_in() Result[Void, String] do
   other = sessions.start(people, stranger, Person(name: "Cleo"))?
   sessions.finish_all(people, one -> one.name == "Bob")?
   io.print(sessions.find(people, with_cookie(third)), sessions.find(people, with_cookie(other)))
+  # One that nobody can read any more does not keep the others.
+  old: Store[String, String] = kv.store(db, "sessions")?
+  kv.put(old, "0", "of another version")?
+  sessions.finish_all(people, one -> one.name == "Cleo")?
+  io.print(sessions.find(people, with_cookie(other)), kv.length(people.store))
   short = people with (lifetime: 50, cookie: "short")
   last = sessions.start(short, stranger, Person(name: "Dan"))?
   time.sleep(60)

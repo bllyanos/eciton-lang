@@ -32,8 +32,9 @@ false Ok(None) Ok(Some(Person { name: "Ada", visits: 0 }))
  Some(0) Ok(None)
 1 false Ok(None)
 Ok(None) Ok(Some(Person { name: "Cleo", visits: 0 }))
+Ok(None) Ok(0)
 Ok(None)
 Ok()
 --- errors
 main crashed: with cookies, `http.Cors` has to name its origins: a `*` would let every page act as whoever looks at it
-  at around.etn:127
+  at around.etn:132

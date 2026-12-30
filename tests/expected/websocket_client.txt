@@ -8,4 +8,4 @@ cannot connect to localhost: an address starts with ws:// or wss://
 cannot connect to ftp://localhost: an address starts with ws:// or wss://
 cannot connect to ws://nowhere.invalid/: there is no such host
 --- errors
-[Echo crashed: asked to. Stopped] websocket_client.terium:15
+[Echo crashed: asked to. Stopped] websocket_client.etn:15

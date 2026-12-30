@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes the data in src/library/locales.terium: how people of a country write dates, numbers and money.
+"""Writes the data in src/library/locales.etn: how people of a country write dates, numbers and money.
 
-    ci/locales.py             after a change of LOCALES or VERSION, and then `terium format` on that file
+    ci/locales.py             after a change of LOCALES or VERSION, and then `eciton format` on that file
 
 It comes from the CLDR of Unicode, out of https://github.com/unicode-org/cldr-json, and is only fetched for this.
 Everything below the line `# ---- data` in that file is replaced.
@@ -9,7 +9,7 @@ Everything below the line `# ---- data` in that file is replaced.
 import json, os, re, sys, urllib.request
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILE = os.path.join(HOME, 'src', 'library', 'locales.terium')
+FILE = os.path.join(HOME, 'src', 'library', 'locales.etn')
 VERSION = '49.1.0'
 # English, and the countries of Southeast Asia: how the locale is called here, and there.
 LOCALES = {'en-US': 'en', 'en-GB': 'en-GB', 'en-SG': 'en-SG', 'en-PH': 'en-PH', 'id-ID': 'id', 'ms-MY': 'ms', 'ms-BN': 'ms-BN', 'fil-PH': 'fil', 'th-TH': 'th', 'vi-VN': 'vi', 'km-KH': 'km', 'lo-LA': 'lo', 'my-MM': 'my', 'pt-TL': 'pt-TL'}

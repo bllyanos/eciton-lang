@@ -1,0 +1,140 @@
+# Validation rules for the values of a type, as annotations in its declaration.
+#
+# ```eciton
+# struct SignUp do
+#   @validations.Min(Fixed(3))
+#   @validations.Max(Config("MAX_NAME_LENGTH"))
+#   name: String
+#   @validations.Email
+#   email: String
+# end
+# ```
+#
+# On their own the annotations do nothing. `validations.json`, `validations.form` and `validations.check` evaluate them,
+# and report all errors, not only the first one. A rule is written before a field or
+# before a `newtype`, and then it applies wherever that type is used. For an `Option` it only applies
+# to a value in `Some`.
+#
+# For rules that no annotation can express, implement the trait `Rules`. All of these functions evaluate it too:
+#
+# ```eciton
+# struct Trip do
+#   from: Int
+#   to: Int
+# end
+#
+# impl Rules for Trip do
+#   fn of(trip), do: [At("to", trip.from <= trip.to, "is before the start")]
+# end
+# ```
+
+import lists
+import maps
+
+## The source of the limit in a rule: a constant, or a configuration key that is looked up
+## each time a value is validated.
+pub type Limit =
+  | Fixed(value: Int)
+  | Config(key: String)
+
+## The minimum of a number, or the minimum number of characters, bytes, items or entries.
+pub annotation Min(limit: Limit)
+
+## The maximum of a number, or the maximum number of characters, bytes, items or entries.
+pub annotation Max(limit: Limit)
+
+## A string in the format of an email address. Only sending a mail tells whether it exists.
+pub annotation Email
+
+## A string that is a URL, with `http://` or `https://`.
+pub annotation Url
+
+## A string that matches a pattern of the module `regex` as a whole, and the error message if it does not:
+## `@validations.Pattern(r"[a-z0-9-]+", "only has small letters, digits and `-`")`.
+pub annotation Pattern(pattern: String, message: String)
+
+## A condition that has to be true, and the error message if it is not. The problem of `Holds` is reported for the
+## whole value, and that of `At` for a field of it, or for something in there, like `lines[2]`.
+pub type Rule =
+  | Holds(is_true: Bool, message: String)
+  | At(field: String, is_true: Bool, message: String)
+
+## Custom rules of a type, for a value or between its fields. They apply wherever the
+## type is used. All of them are evaluated each time, also if others have failed already.
+pub trait Rules do
+  fn of(value: Self) List[Rule]
+end
+
+## A validation error, with its path: `address.lines[2]`. The path of the whole value is empty.
+pub struct Problem do
+  path: String
+  message: String
+end
+
+extern fn read[A](text: String) Result[A, List[Problem]]
+extern fn read_form[A](text: String) Result[A, List[Problem]]
+extern fn keys[A](value: A) List[String]
+
+# A step of the validation, in the order of the fields: an error, or a value whose type
+# has an `impl Rules`. `names` maps fields to their names in JSON, if those differ.
+type Step =
+  | Broken(problem: Problem)
+  | Ask(path: String, names: Map[String, String], rules: fn() List[Rule])
+
+extern fn steps[A](value: A, limits: Map[String, Int], is_json: Bool) List[Step]
+extern fn placed(path: String, at: String, names: Map[String, String]) String
+
+## Decodes JSON directly into a type, and validates it. The rules are evaluated after
+## all types have been checked.
+pub fn json[A](text: String) Result[A, List[Problem]], do: checked(read(text)?, _ -> None, true)
+
+## The same for rules with a `Config`: `look` returns the limit for a key, for example by calling
+## an actor. It is called once for every key. If it returns `None`, the rule counts as failed.
+pub fn json[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]] do
+  checked(read(text)?, look, true)
+end
+
+## Decodes and validates the body of an HTML form. An empty field is `None` in an `Option`, a
+## checkbox is a `Bool`, and a `List` has all fields with its name.
+pub fn form[A](text: String) Result[A, List[Problem]], do: checked(read_form(text)?, _ -> None, false)
+
+## The same for rules with a `Config`.
+pub fn form[A](text: String, look: fn(String) Option[Int]) Result[A, List[Problem]] do
+  checked(read_form(text)?, look, false)
+end
+
+## Validates an existing value, and returns it.
+pub fn check[A](value: A) Result[A, List[Problem]], do: checked(value, _ -> None, false)
+
+## The same for rules with a `Config`.
+pub fn check[A](value: A, look: fn(String) Option[Int]) Result[A, List[Problem]] do
+  checked(value, look, false)
+end
+
+fn checked[A](value: A, look: fn(String) Option[Int], is_json: Bool) Result[A, List[Problem]] do
+  found = steps(value, limits(keys(value), look, {}), is_json)
+  match lists.reduce(found, [], (all, step) -> all + problems(step)) do
+    [] -> Ok(value)
+    all -> Err(all)
+  end
+end
+
+fn problems(step: Step) List[Problem]
+fn problems(Broken(problem)), do: [problem]
+fn problems(Ask(path, names, rules)) do
+  rules()
+    |> lists.filter(rule -> not rule.is_true)
+    |> lists.map(rule -> match rule do
+      Holds(_, message) -> Problem(path:, message:)
+      At(field, _, message) -> Problem(path: placed(path, field, names), message:)
+    end)
+end
+
+fn limits(keys: List[String], look: fn(String) Option[Int], found: Map[String, Int]) Map[String, Int]
+fn limits([], _, found), do: found
+fn limits([key | rest], look, found) do
+  match look(key) do
+    Some(n) -> limits(rest, look, maps.put(found, key, n))
+    None -> limits(rest, look, found)
+  end
+end

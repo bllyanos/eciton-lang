@@ -6,7 +6,7 @@
 
 What is new has to stand in CHANGELOG.md under `## Unreleased`. Nothing leaves this computer: at
 the end it says how to push. The result is in `target/dist`, and also where projects with
-`terium = "0.2"` find it, beside older versions: ~/.local/share/terium/0.2.0/terium
+`eciton = "0.2"` find it, beside older versions: ~/.local/share/eciton/0.2.0/eciton
 """
 import datetime, hashlib, os, platform, re, shutil, subprocess, sys
 sys.dont_write_bytecode = True # a folder more, and ci/publish.py says that something is not committed
@@ -16,7 +16,7 @@ HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(HOME)
 FILES = ['Cargo.toml', 'Cargo.lock', 'CHANGELOG.md']
 # These say which version they are for, and an example does not even start with another one.
-NAMED = ['docs/guide/production.md', 'docs/guide/start.md', 'docs/home.md', 'examples/chat_cluster/Dockerfile', 'examples/chat_cluster/compose.yaml', 'examples/deploy/terium.toml', 'install.sh', 'site/Dockerfile']
+NAMED = ['docs/guide/production.md', 'docs/guide/start.md', 'docs/home.md', 'examples/chat_cluster/Dockerfile', 'examples/chat_cluster/compose.yaml', 'examples/deploy/eciton.toml', 'install.sh', 'site/Dockerfile']
 FILES += NAMED
 
 
@@ -49,34 +49,34 @@ if others: print(f'Not a part of it, as nobody committed them:\n{others}\n')
 if run.is_done('HEAD'): print('ci/run.py was all right for these files already')
 elif not is_try and subprocess.run(['ci/run.py', '--commit']).returncode: sys.exit('no version, as something is wrong')
 change('Cargo.toml', r'^version = ".*"', f'version = "{version}"')
-change('Cargo.lock', r'(name = "terium"\nversion = )".*"', rf'\1"{version}"')
+change('Cargo.lock', r'(name = "eciton"\nversion = )".*"', rf'\1"{version}"')
 change('CHANGELOG.md', r'^## Unreleased\n', f'## Unreleased\n\n## {version} - {datetime.date.today()}\n')
 before = '.'.join(map(str, max(older))) if older else '0.0.0'
 line = lambda v: v.rpartition('.')[0]
-for file in NAMED: change(file, rf'(terium:|terium-|terium = "|terium |TERIUM_VERSION=|TERIUM_VERSION:-|Install ){re.escape(line(before))}(\.\d+)?\b', lambda m: m[1] + (version if m[2] else line(version)), 0)
+for file in NAMED: change(file, rf'(eciton:|eciton-|eciton = "|eciton |ECITON_VERSION=|ECITON_VERSION:-|Install ){re.escape(line(before))}(\.\d+)?\b', lambda m: m[1] + (version if m[2] else line(version)), 0)
 if is_try: sys.exit()
 
 git('add', '--', *FILES)
 # What else the message has to say, if anything.
 note = os.environ.get('RELEASE_NOTE', '')
-git('commit', '-m', f'Tetramorium {version}', *(['-m', note] if note else []))
-git('tag', '-a', tag, '-m', f'Tetramorium {version}')
+git('commit', '-m', f'Eciton {version}', *(['-m', note] if note else []))
+git('tag', '-a', tag, '-m', f'Eciton {version}')
 
 # From the commit alone, so whoever has the number knows what is in it.
 copy = os.path.join(HOME, 'target', 'dist', 'copy')
 shutil.rmtree(copy, ignore_errors=True)
 os.makedirs(copy)
 subprocess.run(f'git archive {tag} | tar -xm -C "{copy}"', shell=True, check=True)
-env = {**os.environ, 'CARGO_TARGET_DIR': os.path.join(HOME, 'target', 'ci'), 'TERIUM_COMMIT': git('rev-parse', '--short', 'HEAD')}
+env = {**os.environ, 'CARGO_TARGET_DIR': os.path.join(HOME, 'target', 'ci'), 'ECITON_COMMIT': git('rev-parse', '--short', 'HEAD')}
 subprocess.run(['cargo', 'build', '--release', '--locked'], cwd=copy, env=env, check=True)
 shutil.rmtree(copy)
-name = f'terium-{version}-{platform.machine()}-linux'
+name = f'eciton-{version}-{platform.machine()}-linux'
 out = os.path.join('target', 'dist', name)
-subprocess.run(['strip', '-o', out, 'target/ci/release/terium'], check=True)
+subprocess.run(['strip', '-o', out, 'target/ci/release/eciton'], check=True)
 open(out + '.sha256', 'w').write(f'{hashlib.sha256(open(out, "rb").read()).hexdigest()}  {name}\n')
-shelf = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'terium', version)
+shelf = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'eciton', version)
 os.makedirs(shelf, exist_ok=True)
-shutil.copy2(out, shelf + '/terium.new')
-os.replace(shelf + '/terium.new', shelf + '/terium')
-print(subprocess.run([shelf + '/terium', 'version'], check=True, capture_output=True, text=True).stdout.strip())
+shutil.copy2(out, shelf + '/eciton.new')
+os.replace(shelf + '/eciton.new', shelf + '/eciton')
+print(subprocess.run([shelf + '/eciton', 'version'], check=True, capture_output=True, text=True).stdout.strip())
 print(f'{out}  {os.path.getsize(out) / 1e6:.1f} MB\n\nTo publish it: git push origin main {tag}\nThen the files to download, which every version has: git switch --detach {tag} && ci/publish.py {version}')

@@ -1,4 +1,4 @@
-//! `terium run --profile`: which functions the time goes to.
+//! `eciton run --profile`: which functions the time goes to.
 //!
 //! Each thread that runs actors gets a signal after every millisecond that it was busy, and then looks at what
 //! it runs. Compiled code keeps frame pointers, but the runtime and C do not. So with this option compiled code
@@ -116,7 +116,7 @@ pub fn watch_me() {
         let mut event: libc::sigevent = std::mem::zeroed();
         event.sigev_notify = libc::SIGEV_THREAD_ID;
         event.sigev_signo = libc::SIGPROF;
-        // `gettid` of libc is younger than some systems that Tetramorium runs on.
+        // `gettid` of libc is younger than some systems that Eciton runs on.
         event.sigev_notify_thread_id = libc::syscall(libc::SYS_gettid) as libc::pid_t;
         let mut timer: libc::timer_t = std::mem::zeroed();
         let every = libc::timespec { tv_sec: 0, tv_nsec: EVERY.as_nanos() as _ };
@@ -278,19 +278,19 @@ pub fn report() {
     let labels = &CODE.get().unwrap().labels;
     let all: u64 = sum.stacks.values().sum::<u64>() + sum.rest;
     let mut times: HashMap<u32, (u64, u64)> = HashMap::new(); // own, and with everything they call
-    let mut itself = 0; // the time of Tetramorium outside of all functions
+    let mut itself = 0; // the time of Eciton outside of all functions
     let mut lines = vec![];
     for (stack, took) in &sum.stacks {
         let (kind, frames) = stack.split_first().unwrap();
         match frames.first() { Some(f) => times.entry(*f).or_default().0 += took, None => itself += took }
         for f in frames.iter().collect::<HashSet<_>>() { times.entry(*f).or_default().1 += took }
-        let mut parts = vec![if *kind == NOBODY { "(terium)".into() } else { actors::kind_named(*kind as usize) }];
+        let mut parts = vec![if *kind == NOBODY { "(eciton)".into() } else { actors::kind_named(*kind as usize) }];
         parts.extend(frames.iter().rev().map(|f| match labels.get(*f as usize) {
             None => "(more)".into(),
             Some((name, place)) if place.is_empty() => name.clone(),
             Some((name, place)) => format!("{name} {place}"),
         }));
-        if frames.is_empty() && *kind != NOBODY { parts.push("(terium)".into()) }
+        if frames.is_empty() && *kind != NOBODY { parts.push("(eciton)".into()) }
         lines.push(format!("{} {}\n", parts.join(";").replace('\n', " "), took / 1000));
     }
     if sum.rest > 0 { lines.push(format!("(stacks of too many kinds) {}\n", sum.rest / 1000)) }
@@ -306,7 +306,7 @@ pub fn report() {
         let (name, place) = &labels[*l as usize];
         out += &row(*own, *total, format!("{name}  {place}").trim_end());
     }
-    if share(itself) >= 0.5 { out += &row(itself, itself, "(terium: messages, turns and connections)") }
+    if share(itself) >= 0.5 { out += &row(itself, itself, "(eciton: messages, turns and connections)") }
     if rows.len() > ROWS { out += &format!("and {} more functions\n", rows.len() - ROWS) }
     out += &match std::fs::write(file, lines.concat()) {
         Ok(()) => format!("{file} has all of it, for https://speedscope.app or flamegraph.pl\n"),

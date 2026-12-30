@@ -3,7 +3,7 @@
 Your shop speaks English, and now it should speak Indonesian too. Somebody translates the texts, and has never seen your code.
 Next week a new text comes in, and one of the two files does not get it.
 
-In Tetramorium the compiler finds that. The texts are in the folder `locales`, beside `src`, with a YAML file for each language:
+In Eciton the compiler finds that. The texts are in the folder `locales`, beside `src`, with a YAML file for each language:
 
 ```yaml
 # locales/en.yaml
@@ -42,7 +42,7 @@ These are functions like any other. Your editor completes them, and *go to defin
 - A value that a translation forgot, or wrote in another way, like `{nama}` for `{name}`
 - A name in your code that no text has, and a value that you did not pass
 
-So a program that compiles has all of its texts, in all of its languages. They are a part of the program, and `terium build` puts them
+So a program that compiles has all of its texts, in all of its languages. They are a part of the program, and `eciton build` puts them
 into its file.
 
 ## Values

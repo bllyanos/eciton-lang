@@ -58,7 +58,7 @@ pub fn place(thing: &Thing, used_in: Ref<Module>) -> Option<String> {
 /// Everything in the project of a file, also what nobody imports.
 pub fn whole(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     let mut p = project(path, open);
-    if !p.root.join("terium.toml").is_file() { return p }
+    if !p.root.join("eciton.toml").is_file() { return p }
     let own = p.main.take().or(p.tests.pop()).unwrap();
     find(&p.root, "src", &mut p.also);
     find(&p.root, "tests", &mut p.tests);
@@ -72,7 +72,7 @@ pub fn find(root: &Path, dir: &str, out: &mut Vec<String>) {
     names.sort_by_key(|e| e.file_name());
     for entry in names {
         let file = format!("{dir}/{}", entry.file_name().to_string_lossy());
-        if entry.file_type().is_ok_and(|t| t.is_dir()) { find(root, &file, out) } else if file.ends_with(".terium") { out.push(file) }
+        if entry.file_type().is_ok_and(|t| t.is_dir()) { find(root, &file, out) } else if file.ends_with(".etn") { out.push(file) }
     }
 }
 

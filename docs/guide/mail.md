@@ -5,7 +5,7 @@ Somebody has forgotten a password, or bought a ticket. Then a program has to wri
 The module `mail` sends mails over SMTP to a mail server, which delivers them. Every mail provider has one,
 and says which host, user and password it takes:
 
-```terium
+```eciton
 #| import html
 #| import mail
 fn receipt(name: String, email: String, items: List[String]) Mail do
@@ -60,7 +60,7 @@ end
 A mail takes a second, and a server can be down for an hour. So a request does not wait for it, but adds a
 [job](storage.md#jobs), in the same transaction as everything else:
 
-```terium
+```eciton
 #| import jobs
 #| import mail
 fn deliver(letter: Mail, through: MailServer) Result[Void, String] do

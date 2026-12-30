@@ -8,7 +8,7 @@ Blue Room makes a rule: a seat is held for ten minutes, and then it is free agai
 So far a seat was taken or not. Now there are three cases, and each knows something else. That is what a sum type is for, a type
 with several [variants](../guide/variants.md):
 
-```terium "Three kinds of seat"
+```eciton "Three kinds of seat"
 type Seat =
   | Free
   | Held(by: String)
@@ -31,7 +31,7 @@ sold and held, for nobody. With variants, such an illegal state cannot be repres
 And if somebody adds a fourth variant next year, *exhaustiveness checking* helps: the compiler reports every `match` that does
 not cover it.
 
-```terium
+```eciton
 #| type Seat =
 #|   | Free
 #|   | Held(by: String)
@@ -52,7 +52,7 @@ end
 An actor can send itself a delayed message, which makes a timer: `cast ... on self after`. So the hall sets an alarm for every
 seat that it holds. Ten minutes are a long time for an example, so here they are 50 milliseconds:
 
-```terium "An alarm for every seat"
+```eciton "An alarm for every seat"
 #| type Seat =
 #|   | Free
 #|   | Held(by: String)
@@ -106,7 +106,7 @@ Then the Blue Room gets a letter from Bob. He had held A1 for *two* minutes when
 What happened? Ada had held A1 before. After eight minutes she changed her mind and gave it back, and Bob got it at once. But
 nobody told her alarm. Two minutes later it rang, and the hall did what it always does. We only need one more message to see it:
 
-```terium "The wrong alarm"
+```eciton "The wrong alarm"
 #| type Seat =
 #|   | Free
 #|   | Held(by: String)
@@ -152,7 +152,7 @@ free", from a time when it was right.
 The alarm says which *seat* it is about, but it is really about one *hold*. So each hold gets a unique number, and the hall
 ignores an alarm with an old one:
 
-```terium "An alarm that knows its hold"
+```eciton "An alarm that knows its hold"
 type Seat =
   | Free
   | Held(by: String, number: Int)

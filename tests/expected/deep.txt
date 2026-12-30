@@ -3,5 +3,5 @@ put off, after 40000
 at the bottom
 stack overflow
 --- errors
-[Sum crashed: at the bottom. Stopped] deep.terium:58
-[Endless crashed: stack overflow. Stopped] deep.terium:71
+[Sum crashed: at the bottom. Stopped] deep.etn:58
+[Endless crashed: stack overflow. Stopped] deep.etn:71

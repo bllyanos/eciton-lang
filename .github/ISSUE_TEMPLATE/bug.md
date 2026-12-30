@@ -3,11 +3,11 @@ name: Bug
 about: Something does not work as documented
 ---
 
-**Version** (`terium version`) and system:
+**Version** (`eciton version`) and system:
 
 **The smallest program that shows it:**
 
-```terium
+```eciton
 
 ```
 

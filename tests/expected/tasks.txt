@@ -14,7 +14,7 @@ Ok(7)
 last
 Err("a task crashed: the end")
 --- errors
-[a task crashed: division by zero. Stopped] tasks.terium:82
-[a task crashed: division by zero. Stopped] tasks.terium:87
-[Counter crashed: failed. App restarted it] tasks.terium:26
-[a task crashed: the end. Stopped] tasks.terium:117
+[a task crashed: division by zero. Stopped] tasks.etn:82
+[a task crashed: division by zero. Stopped] tasks.etn:87
+[Counter crashed: failed. App restarted it] tasks.etn:26
+[a task crashed: the end. Stopped] tasks.etn:117

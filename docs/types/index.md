@@ -1,7 +1,7 @@
 # Built-in types
 
 To use a type well, it helps to know its representation. Once you know that lists in Elixir are singly linked lists, it is clear why prepending is O(1)
-there and access by index is O(n). These pages do that for every built-in type of Tetramorium: its representation in memory, its literals, how to destructure it, the
+there and access by index is O(n). These pages do that for every built-in type of Eciton: its representation in memory, its literals, how to destructure it, the
 complexity of its operations, and best practices.
 
 | Type | Representation | Literal | Pattern |
@@ -23,7 +23,7 @@ complexity of its operations, and best practices.
 
 ## Common properties
 
-**They are immutable.** Every "update" returns a new value. If the old value is uniquely referenced, Tetramorium mutates it in place instead of copying it. You cannot observe the difference, only measure
+**They are immutable.** Every "update" returns a new value. If the old value is uniquely referenced, Eciton mutates it in place instead of copying it. You cannot observe the difference, only measure
 it.
 
 **A variable holds one machine word.** Numbers and booleans are stored in it directly, everything else is a pointer to an object on the heap. So passing a list with a million elements to a function costs as much as

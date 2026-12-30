@@ -4,7 +4,7 @@ So far, our program was the server. Now it is the client: of another service ove
 
 ## HTTP requests
 
-```terium
+```eciton
 #| struct User do
 #|   name: String
 #|   age: Int
@@ -45,7 +45,7 @@ http.send(http.Outgoing(
 Do not put a URL together from strings that somebody else wrote. The module [`urls`](../library/urls.md) encodes each part, and takes a URL
 apart again:
 
-```terium
+```eciton
 search = urls.Url(host: "shop.example", path: "/search", query: [("q", "tea & jam")])
 urls.write(search)                                                  # => "https://shop.example/search?q=tea%20%26%20jam"
 "/users/" + urls.encode("a/b")                                      # => "/users/a%2Fb"
@@ -60,7 +60,7 @@ code, so it goes to the host that you have seen. A name can still lead into your
 `http.upload` streams a file of any size, and `http.with_pieces` a body that is generated on the fly, like
 `http.stream` [in a server](web.md#large-bodies):
 
-```terium
+```eciton
 #| url = "https://example.com/films/7"
 http.Outgoing(method: "PUT", url:) |> http.upload("film.mp4")?
 
@@ -82,7 +82,7 @@ http.Outgoing(method: "POST", url:)
 - **A server that responds early** with a status from 300 on, like 413, ends the body. The function is
   stopped, its `defer` still runs, and `http.send` returns the response.
 - **The function can run twice**: if the server redirects the request with a 307 or 308, the new URL needs
-  the body too. With 1 MB or more, or without a size, Tetramorium first asks whether the server wants the body
+  the body too. With 1 MB or more, or without a size, Eciton first asks whether the server wants the body
   (`expect: 100-continue`), and waits a second at most. So mostly it only runs for the right one.
 - **`timeout` applies to each chunk**, and then once more to the response. How long the function takes to generate
   a chunk does not count.
@@ -95,7 +95,7 @@ http.Outgoing(method: "POST", url:)
 A connection is an actor like any other: a `Listener` accepts connections, and each gets a `Socket` and
 an actor of the program.
 
-```terium
+```eciton
 registry listeners: Listener
 
 actor Echo(socket: Address[Socket]) do
@@ -129,13 +129,13 @@ end
   only, so other machines cannot connect.
 - `tcp.limit_connections(all, from_one)` says [how many there can be](production.md#connections).
 
-A longer example is in `programs/tcp.terium`.
+A longer example is in `programs/tcp.etn`.
 
 ### Lines
 
 Many protocols send lines. A `LineSocket` between the socket and the actor of the program puts them together:
 
-```terium
+```eciton
 actor Greets(lines: Address[LineSocket]) do
   on Line(text: String), do: cast Send("hello #{text}") on lines
 end
@@ -155,7 +155,7 @@ end
 A Unix socket is a path in the file system instead of a port. Only programs on the same machine can connect, and only
 those that may write to the file:
 
-```terium
+```eciton
 #| actor Echo(socket: Address[Socket]) do
 #|   on Received(data: Bytes), do: cast Send(data) on socket
 #| end
@@ -173,7 +173,7 @@ end
 In many protocols, one side sends a request and the other a response. For those, `tcp.open` returns a connection
 that is read like a file, one chunk at a time on request:
 
-```terium
+```eciton
 #| host = "example.com"
 connection = tcp.open(host, 7)?
 call Write(b"hello") on connection?
@@ -194,7 +194,7 @@ io.print(answer)
 UDP sends single packets, without a connection. A packet arrives whole or not at all, and nobody is notified when one
 is lost. `udp.ask` sends one and waits for the response, and a `UdpSocket` receives them:
 
-```terium
+```eciton
 actor Echo(socket: Address[UdpSocket]) do
   on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
 end
@@ -214,7 +214,7 @@ end
 
 `http` and `tcp` look up hosts by themselves. `dns` is for programs that want to know more:
 
-```terium
+```eciton
 addresses = dns.addresses("localhost")?        # the IP addresses of a host
 servers = dns.mail_servers("example.com")?     # MX records, the preferred server first
 texts = dns.texts("example.com")?              # TXT records, for example to check who owns a domain

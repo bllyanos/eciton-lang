@@ -6,7 +6,7 @@
     ci/run.py --quick      without the minute of stress
     ci/run.py --stress 600 with ten minutes of it
 
-It builds in `target/ci`, so the `terium` that you use stays as it is.
+It builds in `target/ci`, so the `eciton` that you use stays as it is.
 """
 import argparse, concurrent.futures as cf, os, shutil, signal, subprocess, sys, time
 
@@ -85,25 +85,25 @@ def main():
     if not a.quick: builds.append(of('build for stress', 'cargo', 'build', '--locked', '--release', '--features', 'scatter', CARGO_TARGET_DIR=os.path.join(OUT, 'scatter'), **strict))
     if not a.quick: builds.append(of('build for broken input', sys.executable, 'tests/fuzz.py', '--build', CARGO_TARGET_DIR=os.path.join(OUT, 'fuzz')))
     if together(*builds):
-        terium = os.path.join(OUT, 'release', 'terium')
-        examples = sorted(e for e in os.listdir(os.path.join(folder, 'examples')) if os.path.exists(os.path.join(folder, 'examples', e, 'terium.toml')))
+        eciton = os.path.join(OUT, 'release', 'eciton')
+        examples = sorted(e for e in os.listdir(os.path.join(folder, 'examples')) if os.path.exists(os.path.join(folder, 'examples', e, 'eciton.toml')))
         together(
-            of('tests of the compiler', 'cargo', 'test', '--locked', '--release', '--bin', 'terium', **strict),
+            of('tests of the compiler', 'cargo', 'test', '--locked', '--release', '--bin', 'eciton', **strict),
             of('tests of the language server', 'cargo', 'test', '--locked', '--release', '--test', 'lsp', **strict),
             of('tests of whole programs', 'cargo', 'test', '--locked', '--release', '--test', 'run', **strict),
             of('tests of several nodes', 'cargo', 'test', '--locked', '--release', '--test', 'cluster', **strict),
-            of('documentation', terium, 'docs', '--check', '.'),
-            *[of(f'memory that stays, {i} of 4', sys.executable, 'tests/leaks/run.py', terium, f'{i}/4') for i in range(1, 5)],
-            of('memory that stays, with TLS', sys.executable, 'tests/leaks/run.py', terium, 'ws_bye,ws_cut,stream_cut,events_cut,big_cut,body_cut,bad_request,hello', TLS='1'),
-            of('what others would do to it', sys.executable, 'tests/hostile/run.py', terium),
-            of('style', terium, 'format', '--check', 'src', 'examples', 'programs'),
+            of('documentation', eciton, 'docs', '--check', '.'),
+            *[of(f'memory that stays, {i} of 4', sys.executable, 'tests/leaks/run.py', eciton, f'{i}/4') for i in range(1, 5)],
+            of('memory that stays, with TLS', sys.executable, 'tests/leaks/run.py', eciton, 'ws_bye,ws_cut,stream_cut,events_cut,big_cut,body_cut,bad_request,hello', TLS='1'),
+            of('what others would do to it', sys.executable, 'tests/hostile/run.py', eciton),
+            of('style', eciton, 'format', '--check', 'src', 'examples', 'programs'),
             of('licenses', sys.executable, 'ci/licenses.py', '--check'),
-            *[of(f'example {e}', terium, 'test', f'examples/{e}') for e in examples],
+            *[of(f'example {e}', eciton, 'test', f'examples/{e}') for e in examples],
         )
         if not a.quick: step('broken input', sys.executable, 'tests/fuzz.py', '--jobs', '4', '12', CARGO_TARGET_DIR=os.path.join(OUT, 'fuzz'))
         # Alone, as it is about time.
-        if not a.quick: step('stress', sys.executable, 'tests/stress.py', os.path.join(OUT, 'scatter', 'release', 'terium'), str(a.stress))
-        if not a.quick: step('stress of a cluster', sys.executable, 'tests/cluster_stress.py', os.path.join(OUT, 'scatter', 'release', 'terium'), str(a.stress / 2))
+        if not a.quick: step('stress', sys.executable, 'tests/stress.py', os.path.join(OUT, 'scatter', 'release', 'eciton'), str(a.stress))
+        if not a.quick: step('stress of a cluster', sys.executable, 'tests/cluster_stress.py', os.path.join(OUT, 'scatter', 'release', 'eciton'), str(a.stress / 2))
     print(f'\n{"all right" if not wrong else "wrong: " + ", ".join(wrong)}, after {time.time() - start:.0f} s')
     if mark and not wrong:
         with open(PASSED, 'a') as f: f.write(mark + '\n')

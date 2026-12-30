@@ -1,0 +1,80 @@
+# Error handling with `Ok(value)` or `Err(error)`. `?` propagates the error: it returns early from a function.
+
+## Returns `true` if `result` is `Ok`.
+##
+## ```eciton
+## json.parse("[1]") |> results.is_ok  # => true
+## ```
+pub fn is_ok[A, B](result: Result[A, B]) Bool
+pub fn is_ok(Ok(_)), do: true
+pub fn is_ok(Err(_)), do: false
+
+## Returns `true` if `result` is `Err`.
+pub fn is_err[A, B](result: Result[A, B]) Bool
+pub fn is_err(Ok(_)), do: false
+pub fn is_err(Err(_)), do: true
+
+## Returns the value in `Ok`. Crashes on `Err`.
+pub fn unwrap[A, B](result: Result[A, B]) A
+pub fn unwrap(Ok(value)), do: value
+pub fn unwrap(other), do: panic("called unwrap on #{other}")
+
+## Returns the value in `Ok`, or the default `other` on `Err`.
+##
+## ```eciton
+## files.read("not there") |> results.unwrap_or("")  # => ""
+## ```
+pub fn unwrap_or[A, B](result: Result[A, B], other: A) A
+pub fn unwrap_or(Ok(value), _), do: value
+pub fn unwrap_or(Err(_), other), do: other
+
+## Returns the error in `Err`. Crashes on `Ok`.
+pub fn unwrap_err[A, B](result: Result[A, B]) B
+pub fn unwrap_err(Err(error)), do: error
+pub fn unwrap_err(other), do: panic("called unwrap_err on #{other}")
+
+## Applies `f` to the value in `Ok`. An `Err` stays as it is.
+##
+## ```eciton
+## strings.from_bytes(b"tea") |> results.map(strings.upper)  # => Ok("TEA")
+## ```
+pub fn map[A, B, V](result: Result[A, B], f: fn(A) V) Result[V, B]
+pub fn map(Ok(value), f), do: Ok(f(value))
+pub fn map(Err(error), _), do: Err(error)
+
+## Applies `f`, which returns a `Result` itself, to the value in `Ok`. The first `Err` is the result.
+##
+## ```eciton
+## strings.from_bytes(b"/home") |> results.then(files.read) |> results.is_ok  # => false
+## ```
+pub fn then[A, B, V](result: Result[A, B], f: fn(A) Result[V, B]) Result[V, B]
+pub fn then(Ok(value), f), do: f(value)
+pub fn then(Err(error), _), do: Err(error)
+
+## Converts a `Result` to an `Option`: `Ok(value)` to `Some(value)`, and `Err` to `None`. The error is lost.
+##
+## ```eciton
+## files.read("not there") |> results.ok  # => None
+## ```
+pub fn ok[A, B](result: Result[A, B]) Option[A]
+pub fn ok(Ok(value)), do: Some(value)
+pub fn ok(Err(_)), do: None
+
+## Applies `f` to the error in `Err`, for example to convert its type. An `Ok` stays as it is.
+##
+## ```eciton
+## files.read("not there") |> results.map_err(why -> strings.length(why) > 0)  # => Err(true)
+## ```
+pub fn map_err[A, B, V](result: Result[A, B], f: fn(B) V) Result[A, V]
+pub fn map_err(Ok(value), _), do: Ok(value)
+pub fn map_err(Err(error), f), do: Err(f(error))
+
+## Returns `Ok` with all values, or the first `Err`.
+pub fn all[A, B](list: List[Result[A, B]]) Result[List[A], B], do: gather(list, 0, [])
+
+fn gather[A, B](list: List[Result[A, B]], at: Int, found: List[A]) Result[List[A], B] do
+  match lists.get(list, at) do
+    Some(one) -> gather(list, at + 1, lists.append(found, one?))
+    None -> Ok(found)
+  end
+end

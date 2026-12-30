@@ -7,7 +7,7 @@ know *an address*. They want to go into *the lobby*.
 
 A `registry` maps keys to the addresses of actors, so that you can find one by name:
 
-```terium rooms.terium "Rooms with a name"
+```eciton rooms.etn "Rooms with a name"
 registry rooms: Room
 
 actor Room do
@@ -34,7 +34,7 @@ is one actor, and a name is *whoever does this job right now*.
 
 The first guest who comes to a room should open it, and the second should find it open. What if both come at the same moment?
 
-```terium
+```eciton
 #| registry rooms: Room
 #| actor Room do
 #|   state said: List[String] = []

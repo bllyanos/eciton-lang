@@ -1,5 +1,5 @@
-//! The same server as ../server.terium, to compare the two, and with WEBSOCKETS=usual or WEBSOCKETS=small
-//! as ../../websocket/server.terium.
+//! The same server as ../server.etn, to compare the two, and with WEBSOCKETS=usual or WEBSOCKETS=small
+//! as ../../websocket/server.etn.
 
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};

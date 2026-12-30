@@ -1,9 +1,9 @@
 # Actors and message passing
 
-This is the chapter that makes Tetramorium different. Take your time with it. Everything that comes later stands on it.
+This is the chapter that makes Eciton different. Take your time with it. Everything that comes later stands on it.
 
 So far, everything was immutable. But the world changes: somebody sits down on a chair, money moves from one account to another, a message arrives in a chat. A program
-has to keep this *mutable state* somewhere. In Tetramorium, that place is a *actor*.
+has to keep this *mutable state* somewhere. In Eciton, that place is a *actor*.
 
 ## Why not just a variable?
 
@@ -17,12 +17,12 @@ Two people click on the last ticket in the same moment. In many languages, the n
 Both did everything right. The trouble is a *race condition*: the result depends on who does what first, because two threads use *one* variable *at the same
 time*. The usual cure is a lock, that everybody has to remember, everywhere, always.
 
-Tetramorium does it like a real ticket office. There is one person behind the counter who has the tickets. Nobody else can reach them. Everybody who wants one stands in the queue,
+Eciton does it like a real ticket office. There is one person behind the counter who has the tickets. Nobody else can reach them. Everybody who wants one stands in the queue,
 and it is one after the other.
 
 ## The first actor
 
-```terium counter.terium "An actor that counts"
+```eciton counter.etn "An actor that counts"
 actor Counter do
   state count: Int = 0
 
@@ -60,7 +60,7 @@ nobody can break.
 
 What if you send something that the actor has never heard of?
 
-```terium
+```eciton
 #| actor Counter do
 #|   state count: Int = 0
 #|   on Add(n: Int), do: next with (count: count + n)
@@ -74,7 +74,7 @@ cast Reset on counter      # error: Counter does not accept Reset
 
 Or the right message with an argument of the wrong type?
 
-```terium
+```eciton
 #| actor Counter do
 #|   state count: Int = 0
 #|   on Add(n: Int), do: next with (count: count + n)
@@ -94,7 +94,7 @@ the compiler knows which messages the actor accepts.
 The ticket office has to do both: reply whether there is something left, and update the state. That is one *atomic* step, which means that no other message can come in between,
 and it is written as one:
 
-```terium stock.terium "Takes something, and says how that went"
+```eciton stock.etn "Takes something, and says how that went"
 actor Stock(name: String) do
   state left: Int = 10
 
@@ -131,7 +131,7 @@ swaps the two, and if a `?` returns early before that, nothing has changed at al
 
 Let us see whether it really holds. A hundred actors take one each, all at once, and there are only ten:
 
-```terium "A hundred at once"
+```eciton "A hundred at once"
 #| actor Stock(name: String) do
 #|   state left: Int = 10
 #|
@@ -160,7 +160,7 @@ part of [Deferred replies](later-replies.md).
 
 If you have several messages for the same actor, `|>` works here too. The address comes from the left, so there is no `on`, and `cast` returns the address for the next step:
 
-```terium
+```eciton
 #| actor Counter do
 #|   state count: Int = 0
 #|   on Add(n: Int), do: next with (count: count + n)

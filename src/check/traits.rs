@@ -50,7 +50,7 @@ impl Checker<'_> {
         let Syntax::Trait(node) = &n.kind else { return };
         let (m, name) = (self.m, node.name);
         if Ability::named(name).is_some() {
-            self.report(n.loc, format!("`{name}` is built into terium"));
+            self.report(n.loc, format!("`{name}` is built into eciton"));
             return;
         }
         if self.is_taken(name, n.loc) { return }
@@ -72,7 +72,7 @@ impl Checker<'_> {
             if !f.type_params.is_empty() { self.report(f.loc, format!("{what} has no type parameters: `Self` is the only open type in a trait")); }
             let names: Vec<Ref<TypeParam>> = self.type_params(&f.type_params, f.loc).into_iter().chain([own]).collect();
             let params = if f.params.iter().any(|p| p.name == "self") {
-                self.report(f.loc, "values have no methods in Tetramorium. Give this parameter a name, and the type `Self`");
+                self.report(f.loc, "values have no methods in Eciton. Give this parameter a name, and the type `Self`");
                 vec![]
             } else {
                 let params = self.params(f.name, f.loc, &f.params, &names, false);

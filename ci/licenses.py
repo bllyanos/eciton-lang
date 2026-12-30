@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Writes THIRD-PARTY-LICENSES.txt: the licenses of all crates that are compiled into Tetramorium.
+"""Writes THIRD-PARTY-LICENSES.txt: the licenses of all crates that are compiled into Eciton.
 
     ci/licenses.py            writes the file. Run it whenever Cargo.lock changes
     ci/licenses.py --check    fails if the file is out of date, or if a license is not on the list below
 
-Everybody who passes on Tetramorium, or a program made with `terium build`, has to include these texts.
+Everybody who passes on Eciton, or a program made with `eciton build`, has to include these texts.
 """
 import glob, json, os, re, subprocess, sys
 
@@ -37,11 +37,11 @@ for p in sorted(crates.values(), key=lambda p: (p['name'], p['version'])):
     files = sorted(f for f in glob.glob(folder + '/*') if re.match(r'(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT|UNLICENSE)', os.path.basename(f), re.I) and os.path.isfile(f))
     if not files: texts.setdefault('(The crate has no file with its license. See its repository.)', []).append(f"{name} ({terms}) {p['repository'] or ''}".strip())
     for f in files: texts.setdefault(open(f, encoding='utf-8', errors='replace').read().strip(), []).append(f'{name} ({terms})')
-texts.setdefault(open(os.path.join(HOME, 'ci', 'LICENSE-UNICODE'), encoding='utf-8').read().strip(), []).append('CLDR of Unicode, the data in src/library/locales.terium (Unicode-3.0)')
+texts.setdefault(open(os.path.join(HOME, 'ci', 'LICENSE-UNICODE'), encoding='utf-8').read().strip(), []).append('CLDR of Unicode, the data in src/library/locales.etn (Unicode-3.0)')
 if odd: sys.exit('licenses that nobody has looked at yet:\n  ' + '\n  '.join(odd))
 
 line = '=' * 80
-out = ['terium itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.\nSQLite, which `libsqlite3-sys` brings, is in the public domain.\n']
+out = ['eciton itself is licensed under MIT or Apache-2.0. These are the licenses of the crates in it.\nSQLite, which `libsqlite3-sys` brings, is in the public domain.\n']
 for text, names in sorted(texts.items(), key=lambda t: t[1]): out.append(f'{line}\n' + '\n'.join(dict.fromkeys(names)) + f'\n{line}\n\n{text}\n')
 new = '\n'.join(out)
 old = open(FILE).read() if os.path.exists(FILE) else ''

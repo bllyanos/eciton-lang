@@ -1,4 +1,4 @@
-//! The one tool of Tetramorium: it reads and checks programs, turns them into machine code,
+//! The one tool of Eciton: it reads and checks programs, turns them into machine code,
 //! and runs them.
 
 mod bundle;
@@ -29,34 +29,34 @@ use std::time::Instant;
 use watch::{Look, Seen};
 
 const USAGE: &str = "usage:
-  terium new [--web] <name>             makes a folder with a small project that runs, or with an HTTP server
-  terium run [file.terium | folder] ...    runs a program. What follows is for the program
-  terium build [file.terium | folder] [to]   makes it a file of its own, which runs without terium.
+  eciton new [--web] <name>             makes a folder with a small project that runs, or with an HTTP server
+  eciton run [file.etn | folder] ...    runs a program. What follows is for the program
+  eciton build [file.etn | folder] [to]   makes it a file of its own, which runs without eciton.
                                        --for aarch64-linux or x86_64-linux makes it for that system
-  terium do [name] ...                  runs scripts/<name>.terium of this project, or <package>.<name>. Without a name
+  eciton do [name] ...                  runs scripts/<name>.etn of this project, or <package>.<name>. Without a name
                                        it says which there are
-  terium test [folder]                  runs the tests of a project
-  terium repl [folder]                  runs what you type, line by line. It can import the files of a project
-  terium check [file.terium | folder]      only looks for mistakes
-  terium format [--check] [file | folder] ...   writes files in the style of Tetramorium
-  terium parse [--json] file.terium ...    shows what is in a file
-  terium docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
+  eciton test [folder]                  runs the tests of a project
+  eciton repl [folder]                  runs what you type, line by line. It can import the files of a project
+  eciton check [file.etn | folder]      only looks for mistakes
+  eciton format [--check] [file | folder] ...   writes files in the style of Eciton
+  eciton parse [--json] file.etn ...    shows what is in a file
+  eciton docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
                                        for mistakes in there, and --serve shows them at http://localhost:4400
-  terium add <git>[@version]            adds a package, like github.com/ana/greetings, to terium.toml
-  terium add [--local] ../folder        takes one from a folder. --local does so only on this computer
-  terium remove [--local] <name>        takes it out again
-  terium update [name] ...              takes the newest versions that are compatible
-  terium fetch                          looks at every package again. run, test, check and build fetch what is missing
-  terium top [pid] [--once] [--json]    looks into a program that runs here: its actors, messages, memory and requests
-  terium version                        says which Tetramorium this is
-  terium lsp                            answers an editor over stdin and stdout
+  eciton add <git>[@version]            adds a package, like github.com/ana/greetings, to eciton.toml
+  eciton add [--local] ../folder        takes one from a folder. --local does so only on this computer
+  eciton remove [--local] <name>        takes it out again
+  eciton update [name] ...              takes the newest versions that are compatible
+  eciton fetch                          looks at every package again. run, test, check and build fetch what is missing
+  eciton top [pid] [--once] [--json]    looks into a program that runs here: its actors, messages, memory and requests
+  eciton version                        says which Eciton this is
+  eciton lsp                            answers an editor over stdin and stdout
 
 run and test also take --watch, which starts them again when a file of the program changes,
 --time and --ir, to see how long it took and what Cranelift is given, and --threads=1 or more.
 Without that one, all cores are used. For run they stand before the file.
 run --profile says which functions the time went to, and writes profile.folded for https://speedscope.app.
 --profile=other.folded names that file.
-test --coverage says how much of each file the tests came to. --coverage=src/users.terium or a folder shows the
+test --coverage says how much of each file the tests came to. --coverage=src/users.etn or a folder shows the
 lines that they missed, and --coverage=lcov.info writes that file for other tools.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
@@ -74,14 +74,14 @@ pub fn fail(what: impl std::fmt::Display) -> ! {
     exit(1)
 }
 
-/// Runs the program that `terium build` put into this file.
+/// Runs the program that `eciton build` put into this file.
 fn run_own(mut project: Project, scripts: &[String], mut args: Vec<String>) -> i32 {
     scripts::inside(&mut project, scripts, &mut args).unwrap_or_else(|e| fail(e));
     rt::system::ARGS.set(args).unwrap();
-    let threads = match std::env::var("TERIUM_THREADS").map(|t| t.parse()) {
+    let threads = match std::env::var("ECITON_THREADS").map(|t| t.parse()) {
         Err(_) => cores(),
         Ok(Ok(n @ 1..=1024)) => n,
-        Ok(_) => fail("TERIUM_THREADS has to be a number from 1 to 1024"),
+        Ok(_) => fail("ECITON_THREADS has to be a number from 1 to 1024"),
     };
     let program = check::check(&project).unwrap_or_else(|problems| {
         show(&project, &problems, "");
@@ -116,10 +116,10 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
 }
 
 fn build(project: &Project, program: check::Program, to: Option<&String>, system: Option<&str>) -> i32 {
-    let terium = bundle::terium_for(system).unwrap_or_else(|e| fail(e));
+    let eciton = bundle::eciton_for(system).unwrap_or_else(|e| fail(e));
     let to = to.cloned().unwrap_or_else(|| own_name(project));
     // They belong to the project, and not to a single file of it.
-    let scripts = if project.main.as_deref() == Some("src/main.terium") { scripts::to_build(project).unwrap_or_else(|e| fail(e)) } else { vec![] };
+    let scripts = if project.main.as_deref() == Some("src/main.etn") { scripts::to_build(project).unwrap_or_else(|e| fail(e)) } else { vec![] };
     let mut all = vec![program];
     for file in &scripts {
         let script = Project { root: project.root.clone(), name: project.name.clone(), main: Some(file.clone()), calls_c: project.calls_c.clone(), ..Project::default() };
@@ -137,8 +137,8 @@ fn build(project: &Project, program: check::Program, to: Option<&String>, system
         compile::lower(program).unwrap_or_else(|e| fail(e));
     }
     let files: Vec<_> = files.into_iter().collect();
-    for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as terium.local.toml says") }
-    let size = bundle::write(project, &scripts, &files, &assets, terium, Path::new(&to)).unwrap_or_else(|e| fail(e));
+    for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as eciton.local.toml says") }
+    let size = bundle::write(project, &scripts, &files, &assets, eciton, Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0
 }
@@ -151,7 +151,7 @@ fn run() -> i32 {
         println!("{}", release::shown());
         return 0;
     }
-    // What stands behind the program is its own, also if it looks like something for Tetramorium.
+    // What stands behind the program is its own, also if it looks like something for Eciton.
     let mut words = (0..all.len()).filter(|i| !all[*i].starts_with("--"));
     if let (Some(command), Some(file)) = (words.next(), words.next()) && ["run", "do"].contains(&all[command].as_str()) {
         rt::system::ARGS.set(all.split_off(file + 1)).unwrap();
@@ -197,7 +197,7 @@ fn run() -> i32 {
         "repl" if args.len() < 2 => {
             let path = args.first().map_or(".", |a| a);
             let here = Path::new(path).canonicalize().ok().filter(|p| p.is_dir()).unwrap_or_else(|| fail(format!("there is no folder {path}")));
-            let root = here.ancestors().find(|p| p.join("terium.toml").is_file()).unwrap_or(&here);
+            let root = here.ancestors().find(|p| p.join("eciton.toml").is_file()).unwrap_or(&here);
             release::hand_over(root);
             packages::ensure(root).unwrap_or_else(|e| fail(e));
             let project = Project { root: root.into(), name: name_of(root), calls_c: packages::may_call_c(root), ..Project::default() };
@@ -213,7 +213,7 @@ fn run() -> i32 {
     let path = args.first().map_or(".", |a| a);
     if is_script {
         let here = std::env::current_dir().unwrap_or_else(|e| fail(format!("cannot tell which folder this is: {e}")));
-        let root = here.ancestors().find(|d| d.join("terium.toml").is_file()).unwrap_or_else(|| fail("scripts belong to a project, and there is no terium.toml here or above"));
+        let root = here.ancestors().find(|d| d.join("eciton.toml").is_file()).unwrap_or_else(|| fail("scripts belong to a project, and there is no eciton.toml here or above"));
         release::hand_over(root);
         packages::ensure(root).unwrap_or_else(|e| fail(e));
         // It finds its files wherever somebody stands.
@@ -249,11 +249,11 @@ fn run() -> i32 {
     };
     show(&project, &program.warnings, "warning: ");
     if command == "check" {
-        if project.main.as_deref() == Some("src/main.terium") { scripts::to_build(&project).unwrap_or_else(|e| fail(e)); }
+        if project.main.as_deref() == Some("src/main.etn") { scripts::to_build(&project).unwrap_or_else(|e| fail(e)); }
         return 0;
     }
     if matches!(command, "run" | "build") && program.main.is_none() {
-        eprintln!("this file is a part of Tetramorium itself, and nothing to run");
+        eprintln!("this file is a part of Eciton itself, and nothing to run");
         return 1;
     }
     if command == "build" { return build(&project, program, args.get(1), system.as_deref()) }
@@ -279,7 +279,7 @@ fn most_memory() -> u64 {
 }
 
 fn packages(command: &str, args: &[String], is_local: bool) -> i32 {
-    if let Ok(here) = std::env::current_dir() && let Some(root) = here.ancestors().find(|d| d.join("terium.toml").is_file()) { release::hand_over(root) }
+    if let Ok(here) = std::env::current_dir() && let Some(root) = here.ancestors().find(|d| d.join("eciton.toml").is_file()) { release::hand_over(root) }
     packages::run(command, args, is_local).unwrap_or_else(|e| fail(e));
     0
 }
@@ -289,7 +289,7 @@ fn usage() -> i32 {
     2
 }
 
-/// Finds a program: one file, or a folder with src/main.terium.
+/// Finds a program: one file, or a folder with src/main.etn.
 fn find(path: &str, command: &str) -> Result<Project, String> {
     let full = Path::new(path).canonicalize().map_err(|_| format!("there is no {path}"))?;
     if full.is_file() {
@@ -297,28 +297,28 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
         let (root, main) = home_of(&full);
         return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), calls_c: packages::may_call_c(root), ..Project::default() });
     }
-    let mut p = Project { name: name_of(&full), main: Some("src/main.terium".into()), calls_c: packages::may_call_c(&full), root: full, ..Project::default() };
+    let mut p = Project { name: name_of(&full), main: Some("src/main.etn".into()), calls_c: packages::may_call_c(&full), root: full, ..Project::default() };
     if matches!(command, "run" | "build") { return Ok(p) }
     // A package that others import does not have to start anywhere.
-    if command == "check" && !p.root.join("src/main.terium").is_file() && p.root.join(format!("src/{}.terium", p.name)).is_file() {
-        return Ok(names::whole(&p.root.join(format!("src/{}.terium", p.name)), &Default::default()));
+    if command == "check" && !p.root.join("src/main.etn").is_file() && p.root.join(format!("src/{}.etn", p.name)).is_file() {
+        return Ok(names::whole(&p.root.join(format!("src/{}.etn", p.name)), &Default::default()));
     }
     if command == "check" { p.also = scripts::own(&p.root) }
     find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
     p.tests.sort();
     if command == "test" {
         p.main = None; // tests stand on their own
-        if p.tests.is_empty() { return Err("there are no tests: they go into files like tests/users_test.terium".into()) }
+        if p.tests.is_empty() { return Err("there are no tests: they go into files like tests/users_test.etn".into()) }
     }
     Ok(p)
 }
 
 /// The root of the project that a file stands in, and the path from there. Without a
-/// terium.toml, that is the folder around src, or else its own.
+/// eciton.toml, that is the folder around src, or else its own.
 fn home_of(file: &Path) -> (&Path, String) {
     let folder = file.parent().unwrap_or(file);
     let above = |test: &dyn Fn(&Path) -> bool| folder.ancestors().find(|p| test(p));
-    let root = above(&|p| p.join("terium.toml").is_file()).or(above(&|p| p.ends_with("src")).and_then(Path::parent)).unwrap_or(folder);
+    let root = above(&|p| p.join("eciton.toml").is_file()).or(above(&|p| p.ends_with("src")).and_then(Path::parent)).unwrap_or(folder);
     (root, file.strip_prefix(root).unwrap_or(file).to_string_lossy().into_owned())
 }
 
@@ -329,16 +329,16 @@ fn find_tests(root: &Path, dir: &str, out: &mut Vec<String>) -> std::io::Result<
         let file = format!("{dir}/{}", entry.file_name().to_string_lossy());
         if entry.file_type()?.is_dir() {
             find_tests(root, &file, out)?;
-        } else if file.ends_with("_test.terium") {
+        } else if file.ends_with("_test.etn") {
             out.push(file);
         }
     }
     Ok(())
 }
 
-/// What terium.toml calls the project, or else the name of its folder.
+/// What eciton.toml calls the project, or else the name of its folder.
 pub fn name_of(root: &Path) -> String {
-    let text = std::fs::read_to_string(root.join("terium.toml")).unwrap_or_default();
+    let text = std::fs::read_to_string(root.join("eciton.toml")).unwrap_or_default();
     let mut section = "";
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') { section = line }
@@ -376,7 +376,7 @@ pub fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 
     (failed > 0) as i32
 }
 
-/// Writes files in the style of Tetramorium, or only says which ones are not. `-` stands for
+/// Writes files in the style of Eciton, or only says which ones are not. `-` stands for
 /// what comes in, which goes out again.
 fn format(paths: &[String], only_checks: bool) -> i32 {
     if paths == ["-"] {
@@ -414,13 +414,13 @@ fn format(paths: &[String], only_checks: bool) -> i32 {
     (is_wrong || only_checks && changed > 0) as i32
 }
 
-/// The files of Tetramorium in a folder. Packages belong to somebody else.
+/// The files of Eciton in a folder. Packages belong to somebody else.
 fn find_files(path: &Path, is_asked_for: bool, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
     if path.is_dir() {
         let name = path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
         if !is_asked_for && (name.starts_with('.') || name == "packages" || name == "target" || path.is_symlink()) { return Ok(()) }
         for entry in path.read_dir()? { find_files(&entry?.path(), false, out)? }
-    } else if is_asked_for || path.extension().is_some_and(|e| e == "terium") {
+    } else if is_asked_for || path.extension().is_some_and(|e| e == "etn") {
         path.metadata()?;
         out.push(path.into());
     }

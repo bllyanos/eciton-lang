@@ -4,7 +4,7 @@
 
 ## Anonymous functions
 
-```terium
+```eciton
 double: fn(Int) Int = n -> n * 2
 double(4)                                          # => 8
 [1, 2, 3] |> lists.map(n -> n * 2)                 # => [2, 4, 6]
@@ -15,7 +15,7 @@ The parameters of an anonymous function (a *lambda*) have no type annotations. T
 
 For more than one expression, use a block:
 
-```terium
+```eciton
 is_even: fn(Int) Bool = n -> do
   half = n / 2
   half * 2 == n
@@ -27,7 +27,7 @@ is_even(8)                                         # => true
 
 An anonymous function can use the variables of the enclosing scope, and captures them *by value*:
 
-```terium
+```eciton
 fn adder(n: Int) fn(Int) Int, do: x -> x + n
 
 fn main() do

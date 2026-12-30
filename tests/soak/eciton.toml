@@ -1,0 +1,9 @@
+[package]
+name = "soak"
+version = "0.1.0"
+eciton = "0.5"
+description = "A bank that has to stay right for days, and customers that keep it busy"
+
+[dependencies]
+pg = { git = "git@github.com:bllyanos/eciton-pg.git", version = "0.6.0" }
+orm = { git = "git@github.com:bllyanos/eciton-orm.git", version = "0.6.0" }

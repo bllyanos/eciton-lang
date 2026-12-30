@@ -75,7 +75,7 @@ impl Searches {
         }
         let search = Arc::new(Search { host: host.into(), since: Instant::now(), found: Mutex::new(None), is_done: Condvar::new() });
         let mine = search.clone();
-        let begun = std::thread::Builder::new().name("terium-names".into()).spawn(move || {
+        let begun = std::thread::Builder::new().name("eciton-names".into()).spawn(move || {
             let found = ask(&mine.host);
             open(&self.all).retain(|s| !Arc::ptr_eq(s, &mine));
             // Those who want the same host can all go on, so one is not enough.

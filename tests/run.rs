@@ -11,26 +11,26 @@ struct Ran {
     err: String,
 }
 
-fn terium(args: &[&str]) -> Ran {
-    let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").env("TERIUM_VERIFY", "1").output().unwrap();
+fn eciton(args: &[&str]) -> Ran {
+    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").env("ECITON_VERIFY", "1").output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
 }
 
 /// Runs code that has no file yet.
 fn run_code(name: &str, code: &str) -> Ran {
-    let file = std::env::temp_dir().join(format!("terium-run-{}-{name}.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-{name}.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let ran = terium(&["run", "--time", file.to_str().unwrap()]);
+    let ran = eciton(&["run", "--time", file.to_str().unwrap()]);
     std::fs::remove_file(file).unwrap();
     ran
 }
 
 fn prints(path: &str, code: i32) {
-    let name = path.rsplit('/').next().unwrap().trim_end_matches(".terium");
+    let name = path.rsplit('/').next().unwrap().trim_end_matches(".etn");
     let want = std::fs::read_to_string(format!("{}/tests/expected/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
     for threads in ["--threads=1", "--threads=4"] {
-        let ran = terium(&["run", threads, path]);
+        let ran = eciton(&["run", threads, path]);
         assert_eq!(format!("{}--- errors\n{}", ran.out, ran.err), want, "{path} {threads}");
         assert_eq!(ran.code, code, "{path} {threads}");
     }
@@ -41,109 +41,109 @@ macro_rules! programs {
 }
 
 programs! {
-    values "programs/values.terium" 0
-    data_types "programs/data_types.terium" 0
-    tuples "programs/tuples.terium" 0
-    taken_apart "programs/taken_apart.terium" 0
-    many_branches "programs/many_branches.terium" 0
-    crypto "programs/crypto.terium" 0
-    data_bytes "programs/data_bytes.terium" 0
-    asking "programs/asking.terium" 0
-    clib "programs/clib.terium" 0
-    packed "programs/packed.terium" 1
-    kv "programs/kv.terium" 0
-    watch "programs/watch.terium" 0
-    jobs "programs/jobs.terium" 0
-    control_flow "programs/control_flow.terium" 0
-    user_service "programs/user_service.terium" 0
-    crashes "programs/crashes.terium" 0
-    never "programs/never.terium" 0
+    values "programs/values.etn" 0
+    data_types "programs/data_types.etn" 0
+    tuples "programs/tuples.etn" 0
+    taken_apart "programs/taken_apart.etn" 0
+    many_branches "programs/many_branches.etn" 0
+    crypto "programs/crypto.etn" 0
+    data_bytes "programs/data_bytes.etn" 0
+    asking "programs/asking.etn" 0
+    clib "programs/clib.etn" 0
+    packed "programs/packed.etn" 1
+    kv "programs/kv.etn" 0
+    watch "programs/watch.etn" 0
+    jobs "programs/jobs.etn" 0
+    control_flow "programs/control_flow.etn" 0
+    user_service "programs/user_service.etn" 0
+    crashes "programs/crashes.etn" 0
+    never "programs/never.etn" 0
     project "programs/project" 0
     assets "programs/assets" 0
     shapes "programs/shapes" 0
-    lists "programs/lists.terium" 0
-    sorting "programs/sorting.terium" 0
-    collections "programs/collections.terium" 0
-    numbers "programs/numbers.terium" 0
-    csv "programs/csv.terium" 0
-    words "programs/words.terium" 0
-    urls "programs/urls.terium" 0
-    ids "programs/ids.terium" 0
-    priorities "programs/priorities.terium" 0
-    lists_and_sets "programs/lists_and_sets.terium" 0
-    starting "programs/starting.terium" 0
-    websocket_client "programs/websocket_client.terium" 0
-    library "programs/library.terium" 0
-    actors "programs/actors.terium" 1
-    isolation "programs/isolation.terium" 0
-    tail "programs/tail.terium" 0
-    topics "programs/topics.terium" 0
-    fib "programs/fib.terium" 0
-    gather "programs/gather.terium" 0
-    deep "programs/deep.terium" 0
-    messages "programs/messages.terium" 0
-    kinds "programs/kinds.terium" 0
-    tasks "programs/tasks.terium" 0
-    left_tasks "programs/left_tasks.terium" 0
-    data "programs/data.terium" 1
-    reading "programs/reading.terium" 0
-    next_state "programs/next.terium" 0
-    files "programs/files.terium" 0
-    paths "programs/paths.terium" 0
-    processes "programs/processes.terium" 0
-    sockets "programs/sockets.terium" 0
-    archives "programs/archives.terium" 0
-    cron "programs/cron.terium" 0
-    locales "programs/locales.terium" 0
+    lists "programs/lists.etn" 0
+    sorting "programs/sorting.etn" 0
+    collections "programs/collections.etn" 0
+    numbers "programs/numbers.etn" 0
+    csv "programs/csv.etn" 0
+    words "programs/words.etn" 0
+    urls "programs/urls.etn" 0
+    ids "programs/ids.etn" 0
+    priorities "programs/priorities.etn" 0
+    lists_and_sets "programs/lists_and_sets.etn" 0
+    starting "programs/starting.etn" 0
+    websocket_client "programs/websocket_client.etn" 0
+    library "programs/library.etn" 0
+    actors "programs/actors.etn" 1
+    isolation "programs/isolation.etn" 0
+    tail "programs/tail.etn" 0
+    topics "programs/topics.etn" 0
+    fib "programs/fib.etn" 0
+    gather "programs/gather.etn" 0
+    deep "programs/deep.etn" 0
+    messages "programs/messages.etn" 0
+    kinds "programs/kinds.etn" 0
+    tasks "programs/tasks.etn" 0
+    left_tasks "programs/left_tasks.etn" 0
+    data "programs/data.etn" 1
+    reading "programs/reading.etn" 0
+    next_state "programs/next.etn" 0
+    files "programs/files.etn" 0
+    paths "programs/paths.etn" 0
+    processes "programs/processes.etn" 0
+    sockets "programs/sockets.etn" 0
+    archives "programs/archives.etn" 0
+    cron "programs/cron.etn" 0
+    locales "programs/locales.etn" 0
     texts "programs/texts" 0
-    protocols "programs/protocols.terium" 0
-    traits "programs/traits.terium" 0
-    calls "programs/calls.terium" 0
-    inspect "programs/inspect.terium" 0
-    bytes "programs/bytes.terium" 0
-    patterns "programs/patterns.terium" 0
-    anagram "programs/anagram.terium" 0
-    accounts "programs/accounts.terium" 0
-    errors "programs/errors.terium" 0
-    json_data "programs/json_data.terium" 0
-    tcp "programs/tcp.terium" 0
-    pieces "programs/pieces.terium" 0
-    uploads "programs/uploads.terium" 0
-    regex "programs/regex.terium" 1
-    zones "programs/zones.terium" 0
-    http "programs/http.terium" 0
-    secure "programs/secure.terium" 0
-    after_stream "programs/after_stream.terium" 0
-    packing "programs/packing.terium" 0
-    parts "programs/parts.terium" 0
-    around "programs/around.terium" 1
-    pages "programs/pages.terium" 0
-    mail "programs/mail.terium" 0
-    openapi "programs/openapi.terium" 0
-    system "programs/system.terium" 3
-    sqlite "programs/sqlite.terium" 0
-    tables "programs/tables.terium" 0
-    validations "programs/validations.terium" 0
-    own_rules "programs/own_rules.terium" 0
-    forms "programs/forms.terium" 0
-    reflection "programs/reflection.terium" 0
-    fields "programs/fields.terium" 0
-    args "programs/args.terium" 0
-    open_files "programs/open_files.terium" 0
-    delegate "programs/delegate.terium" 1
-    replies "programs/replies.terium" 0
-    caller "programs/caller.terium" 0
-    crowd "programs/crowd.terium" 0
-    queue "programs/queue.terium" 0
-    said "programs/said.terium" 0
-    limits "programs/limits.terium" 0
+    protocols "programs/protocols.etn" 0
+    traits "programs/traits.etn" 0
+    calls "programs/calls.etn" 0
+    inspect "programs/inspect.etn" 0
+    bytes "programs/bytes.etn" 0
+    patterns "programs/patterns.etn" 0
+    anagram "programs/anagram.etn" 0
+    accounts "programs/accounts.etn" 0
+    errors "programs/errors.etn" 0
+    json_data "programs/json_data.etn" 0
+    tcp "programs/tcp.etn" 0
+    pieces "programs/pieces.etn" 0
+    uploads "programs/uploads.etn" 0
+    regex "programs/regex.etn" 1
+    zones "programs/zones.etn" 0
+    http "programs/http.etn" 0
+    secure "programs/secure.etn" 0
+    after_stream "programs/after_stream.etn" 0
+    packing "programs/packing.etn" 0
+    parts "programs/parts.etn" 0
+    around "programs/around.etn" 1
+    pages "programs/pages.etn" 0
+    mail "programs/mail.etn" 0
+    openapi "programs/openapi.etn" 0
+    system "programs/system.etn" 3
+    sqlite "programs/sqlite.etn" 0
+    tables "programs/tables.etn" 0
+    validations "programs/validations.etn" 0
+    own_rules "programs/own_rules.etn" 0
+    forms "programs/forms.etn" 0
+    reflection "programs/reflection.etn" 0
+    fields "programs/fields.etn" 0
+    args "programs/args.etn" 0
+    open_files "programs/open_files.etn" 0
+    delegate "programs/delegate.etn" 1
+    replies "programs/replies.etn" 0
+    caller "programs/caller.etn" 0
+    crowd "programs/crowd.etn" 0
+    queue "programs/queue.etn" 0
+    said "programs/said.etn" 0
+    limits "programs/limits.etn" 0
 }
 
 /// What it started never outlives it, however it ends but for SIGKILL.
 #[test]
 fn takes_other_programs_along() {
     use std::io::BufRead;
-    let file = std::env::temp_dir().join(format!("terium-children-{}.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-children-{}.etn", std::process::id()));
     std::fs::write(&file, r#"
 import io
 import processes
@@ -169,7 +169,7 @@ fn main() do
 end
 "#).unwrap();
     for how in ["exit", "wait"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).arg("run").arg(&file).arg(how).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).arg(how).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let pids: Vec<&str> = line.split_whitespace().collect();
@@ -193,9 +193,9 @@ end
 #[test]
 fn listens_at_a_path() {
     use std::io::BufRead;
-    let folder = std::env::temp_dir().join(format!("terium-sockets-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("eciton-sockets-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let file = folder.join("main.terium");
+    let file = folder.join("main.etn");
     std::fs::write(&file, r#"
 import io
 import system
@@ -216,7 +216,7 @@ fn main() do
   end
 end
 "#).unwrap();
-    let run = |kind: &str, at: &str| Command::new(env!("CARGO_BIN_EXE_terium")).arg("run").arg(&file).args([kind, at]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let run = |kind: &str, at: &str| Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).args([kind, at]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     // It either listens or ends with an error.
     let first_line = |child: &mut std::process::Child| {
         let mut line = String::new();
@@ -253,9 +253,9 @@ end
 /// However it ends, but for SIGKILL.
 #[test]
 fn takes_temporary_files_along() {
-    let dir = std::env::temp_dir().join(format!("terium-temp-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("eciton-temp-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("temp.terium");
+    let file = dir.join("temp.etn");
     std::fs::write(&file, r#"
 import files
 import io
@@ -278,7 +278,7 @@ end
         use std::io::BufRead;
         let temp = dir.join(how);
         std::fs::create_dir(&temp).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).arg("run").arg(&file).arg(how).env("TMPDIR", &temp).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).arg(how).env("TMPDIR", &temp).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
         let mut line = String::new();
         let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
         out.read_line(&mut line).unwrap();
@@ -314,15 +314,15 @@ fn main() do
   io.print(count(0), io.read_line())
 end
 "#;
-    let file = std::env::temp_dir().join(format!("terium-run-{}-input.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-input.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
     let run = |flags: &[&str], args: &[&str], input: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).arg("run").args(flags).arg(&file).args(args)
+        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").args(flags).arg(&file).args(args)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     };
-    // What follows the file is for the program, also if it looks like something for Tetramorium.
+    // What follows the file is for the program, also if it looks like something for Eciton.
     assert_eq!(run(&["--threads=1"], &["add", "--time", "-x", ""], "ada\r\n\nend"), "[\"add\", \"--time\", \"-x\", \"\"]\nname? [ada]\n[]\n[end]\n3 None\n");
     assert_eq!(run(&[], &[], "a\nrest\nb\nc\n"), "[]\nname? [a]\n\"b\\nc\\n\"\n1 None\n");
     std::fs::remove_file(file).unwrap();
@@ -330,9 +330,9 @@ end
 
 /// The lines without the time, which is at the start of each.
 fn logged(settings: &[(&str, &str)]) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_terium"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_eciton"));
     for name in ["LOG_LEVEL", "LOG_FORMAT", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "CRASHES"] { command.env_remove(name); }
-    let out = command.args(["run", "programs/logs.terium"]).envs(settings.iter().copied()).output().unwrap();
+    let out = command.args(["run", "programs/logs.etn"]).envs(settings.iter().copied()).output().unwrap();
     assert!(out.stdout.is_empty());
     String::from_utf8(out.stderr).unwrap().lines().map(|l| {
         let start = if l.starts_with('{') { "{\"time\":\"" } else { "" };
@@ -346,11 +346,11 @@ fn writes_logs() {
     assert_eq!(logged(&[]), usual);
     assert_eq!(logged(&[("LOG_LEVEL", "debug")]), format!(" debug only with LOG_LEVEL=debug a=1 [logs]\n{usual}"));
     assert_eq!(logged(&[("LOG_LEVEL", "loud")]), format!("LOG_LEVEL is `loud`, and has to be debug, info, warn or error\n{usual}"));
-    // What Tetramorium says about a crash is a line like the others.
+    // What Eciton says about a crash is a line like the others.
     let crash = logged(&[("LOG_LEVEL", "ERROR"), ("LOG_FORMAT", "json"), ("OTEL_SERVICE_NAME", "shop"), ("CRASHES", "yes")]);
     let lines: Vec<&str> = crash.lines().collect();
     assert_eq!(lines[0], "\",\"level\":\"error\",\"severity\":17,\"message\":\"one\\ntwo\",\"service\":\"shop\",\"module\":\"logs\"}");
-    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed: no work today") && lines[1].ends_with("\"service\":\"shop\",\"module\":\"terium\"}"), "{crash}");
+    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed: no work today") && lines[1].ends_with("\"service\":\"shop\",\"module\":\"eciton\"}"), "{crash}");
 }
 
 /// A collector that is busy at first gets everything a moment later, also at the end of a program.
@@ -382,7 +382,7 @@ fn sends_logs_to_a_collector() {
 /// The values of a message are gone by the time that it goes out.
 #[test]
 fn logs_keep_their_values() {
-    let file = std::env::temp_dir().join(format!("terium-run-{}-values.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-values.etn", std::process::id()));
     std::fs::write(&file, "import log\n\nfn main() do\n  for i in 1..300 do\n    log.info(\"m\", {\"which one it is\": \"value #{i} and #{i * 7919}\"})\n  end\nend\n").unwrap();
     let c = Collector::new();
     c.run(file.to_str().unwrap(), &[]);
@@ -394,8 +394,8 @@ fn logs_keep_their_values() {
 #[test]
 fn follows_requests() {
     let c = Collector::new();
-    let wanted = "200 3 true\n404 Not Found\n200 terium_actor_crashes_total{actor=\"Stock\"} 1\n200 terium_actor_messages_total{actor=\"Stock\"} 2\n200 orders_total{kind=\"new\"} 1\n";
-    assert_eq!(c.run("programs/traces.terium", &[]), wanted);
+    let wanted = "200 3 true\n404 Not Found\n200 eciton_actor_crashes_total{actor=\"Stock\"} 1\n200 eciton_actor_messages_total{actor=\"Stock\"} 2\n200 orders_total{kind=\"new\"} 1\n";
+    assert_eq!(c.run("programs/traces.etn", &[]), wanted);
 
     const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
     let spans = c.all("/v1/traces", ["resourceSpans", "scopeSpans", "spans"]);
@@ -427,21 +427,21 @@ fn follows_requests() {
 
     // Nobody has to have all of it. Requests that belong to a trace of others stay with that.
     let c = Collector::new();
-    c.run("programs/traces.terium", &[("OTEL_TRACES_SAMPLER", "always_off"), ("OTEL_METRICS_EXPORTER", "none")]);
+    c.run("programs/traces.etn", &[("OTEL_TRACES_SAMPLER", "always_off"), ("OTEL_METRICS_EXPORTER", "none")]);
     assert!(c.came.lock().unwrap().iter().all(|r| r.0 == "/v1/logs"));
 }
 
-/// `terium top` asks a running program, and never one that would not know what to do.
+/// `eciton top` asks a running program, and never one that would not know what to do.
 #[test]
 fn looks_into_a_program() {
-    let dir = std::env::temp_dir().join(format!("terium-run-{}-top", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("eciton-run-{}-top", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("many.terium");
+    let file = dir.join("many.etn");
     std::fs::write(&file, "import io\nimport time\n\nactor Idle do\n  on Get() Int, do: 1\n  on Slow(), do: time.sleep(60_000)\nend\n\nfn main() do\n  for _ in 1..20_000 do\n    some = spawn Idle()\n    _ = call Get on some\n  end\n  one = spawn Idle()\n  for _ in 1..8 do\n    cast Slow on one\n  end\n  time.sleep(50)\n  io.print(\"ready\")\n  time.sleep(time.infinity)\nend\n").unwrap();
-    let mut program = Command::new(env!("CARGO_BIN_EXE_terium")).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut program = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(program.stdout.take().unwrap()), &mut String::new()).unwrap();
     let top = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_terium")).arg("top").args(args).env("XDG_RUNTIME_DIR", &dir).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("top").args(args).env("XDG_RUNTIME_DIR", &dir).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap())
     };
     let pid = program.id().to_string();
@@ -457,7 +457,7 @@ fn looks_into_a_program() {
 
     let mut other = Command::new("sleep").arg("60").spawn().unwrap();
     let (code, out) = top(&[&other.id().to_string()]);
-    assert!(code == 1 && out.contains("is no running program of Tetramorium"), "{out}");
+    assert!(code == 1 && out.contains("is no running program of Eciton"), "{out}");
     assert!(other.try_wait().unwrap().is_none(), "it ended by the signal");
     other.kill().unwrap();
     other.wait().unwrap();
@@ -466,9 +466,9 @@ fn looks_into_a_program() {
 
 /// A folder with a C library made of tests/c/pieces.c, if there is a compiler for it.
 fn library_of_c(name: &str) -> Option<std::path::PathBuf> {
-    let dir = std::env::temp_dir().join(format!("terium-run-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("eciton-run-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let made = Command::new("cc").args(["-shared", "-fPIC", "-pthread", "-o"]).arg(dir.join("libteriumpieces.so")).arg("tests/c/pieces.c").current_dir(env!("CARGO_MANIFEST_DIR")).output();
+    let made = Command::new("cc").args(["-shared", "-fPIC", "-pthread", "-o"]).arg(dir.join("libecitonpieces.so")).arg("tests/c/pieces.c").current_dir(env!("CARGO_MANIFEST_DIR")).output();
     match made {
         Ok(out) => {
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -486,16 +486,16 @@ fn library_of_c(name: &str) -> Option<std::path::PathBuf> {
 fn calls_c() {
     let Some(dir) = library_of_c("c") else { return };
     let want = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/expected/c.txt")).unwrap();
-    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_terium")).args(args).env("LD_LIBRARY_PATH", &dir).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).env("LD_LIBRARY_PATH", &dir).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
     for threads in ["--threads=1", "--threads=4"] {
-        let ran = run(&["run", threads, "programs/c.terium"]);
+        let ran = run(&["run", threads, "programs/c.etn"]);
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
         assert_eq!(format!("{}--- errors\n{}", text(&ran.stdout), text(&ran.stderr)), want, "{threads}");
         assert_eq!(ran.status.code(), Some(0));
     }
     // What goes wrong in C takes the program along.
-    let file = dir.join("crash.terium");
-    std::fs::write(&file, "extern \"libteriumpieces.so\" do\n  fn crash()\nend\n\nfn main(), do: crash()\n").unwrap();
+    let file = dir.join("crash.etn");
+    std::fs::write(&file, "extern \"libecitonpieces.so\" do\n  fn crash()\nend\n\nfn main(), do: crash()\n").unwrap();
     let ran = run(&["run", file.to_str().unwrap()]);
     assert_eq!(std::os::unix::process::ExitStatusExt::signal(&ran.status), Some(11), "{ran:?}");
     std::fs::remove_dir_all(dir).unwrap();
@@ -532,34 +532,34 @@ end
 
 #[test]
 fn says_what_is_missing_of_c() {
-    let code = |library: &str| format!("import io\n\nextern \"{library}\" do\n  fn nope(n: I32) I32 as \"nope_of_terium\"\nend\n\nX = io.print(\"not yet\")\n\nfn main(), do: io.print(X, nope(1))\n");
-    let ran = run_code("no-library", &code("libnope_of_terium.so.1"));
-    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".terium:4: cannot load the C library `libnope_of_terium.so.1`, which `nope` is in. The system says: libnope_of_terium.so.1: "), "{}{}", ran.out, ran.err);
+    let code = |library: &str| format!("import io\n\nextern \"{library}\" do\n  fn nope(n: I32) I32 as \"nope_of_eciton\"\nend\n\nX = io.print(\"not yet\")\n\nfn main(), do: io.print(X, nope(1))\n");
+    let ran = run_code("no-library", &code("libnope_of_eciton.so.1"));
+    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".etn:4: cannot load the C library `libnope_of_eciton.so.1`, which `nope` is in. The system says: libnope_of_eciton.so.1: "), "{}{}", ran.out, ran.err);
     // Nothing is looked for that nobody uses.
-    let ran = run_code("unused-library", &code("libnope_of_terium.so.1").replace("io.print(X, nope(1))", "io.print(X)"));
+    let ran = run_code("unused-library", &code("libnope_of_eciton.so.1").replace("io.print(X, nope(1))", "io.print(X)"));
     assert_eq!((ran.out.as_str(), ran.code), ("not yet\n()\n", 0), "{}", ran.err);
     let ran = run_code("no-function", &code("libc.so.6"));
     if ran.err.contains("cannot load") { return eprintln!("skipped, as there is no libc.so.6") }
-    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".terium:4: the C library `libc.so.6` has no function `nope_of_terium`"), "{}{}", ran.out, ran.err);
+    assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".etn:4: the C library `libc.so.6` has no function `nope_of_eciton`"), "{}{}", ran.out, ran.err);
 }
 
 #[test]
 fn asks_before_a_package_calls_c() {
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-calls-c", std::process::id())) };
-    y.release("inner", "1.0.0", &[], "extern \"libnope_of_terium.so.1\" do\n  fn nope()\nend\n\npub fn risky(), do: nope()\n\npub fn say() String, do: \"inner\"\n");
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-calls-c", std::process::id())) };
+    y.release("inner", "1.0.0", &[], "extern \"libnope_of_eciton.so.1\" do\n  fn nope()\nend\n\npub fn risky(), do: nope()\n\npub fn say() String, do: \"inner\"\n");
     y.release("outer", "1.0.0", &[("inner", "1.0.0")], "import inner\n\npub fn say() String, do: inner.say()\n");
-    y.put("app/terium.toml", "[package]\nname = \"app\"\n");
-    y.put("app/src/main.terium", "import io\nimport outer\n\nfn main(), do: io.print(outer.say())\n");
-    let ran = y.terium(&["add", &format!("file://{}/outer", y.root.display())]);
-    assert!(ran.code == 0 && ran.err.contains("  inner calls functions of C, in libnope_of_terium.so.1. It only may if `calls_c` in terium.toml has its name") && !ran.err.contains("outer calls"), "{}", ran.err);
-    let ran = y.terium(&["run"]);
-    assert!(ran.code == 1 && ran.err.starts_with("packages/inner/src/inner.terium:1:1: the package `inner` calls functions of C") && ran.err.contains("write `calls_c = [\"inner\"]`"), "{}", ran.err);
-    let allowed = y.read("app/terium.toml").replace("name = \"app\"\n", "name = \"app\"\ncalls_c = [\"inner\"]\n");
-    y.put("app/terium.toml", &allowed);
-    let ran = y.terium(&["run"]);
+    y.put("app/eciton.toml", "[package]\nname = \"app\"\n");
+    y.put("app/src/main.etn", "import io\nimport outer\n\nfn main(), do: io.print(outer.say())\n");
+    let ran = y.eciton(&["add", &format!("file://{}/outer", y.root.display())]);
+    assert!(ran.code == 0 && ran.err.contains("  inner calls functions of C, in libnope_of_eciton.so.1. It only may if `calls_c` in eciton.toml has its name") && !ran.err.contains("outer calls"), "{}", ran.err);
+    let ran = y.eciton(&["run"]);
+    assert!(ran.code == 1 && ran.err.starts_with("packages/inner/src/inner.etn:1:1: the package `inner` calls functions of C") && ran.err.contains("write `calls_c = [\"inner\"]`"), "{}", ran.err);
+    let allowed = y.read("app/eciton.toml").replace("name = \"app\"\n", "name = \"app\"\ncalls_c = [\"inner\"]\n");
+    y.put("app/eciton.toml", &allowed);
+    let ran = y.eciton(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("inner\n", ""));
     // It was allowed when it was built.
-    assert_eq!(y.terium(&["build", ".", "one"]).code, 0);
+    assert_eq!(y.eciton(&["build", ".", "one"]).code, 0);
     assert_eq!(Command::new(y.root.join("app/one")).output().unwrap().stdout, b"inner\n");
     std::fs::remove_dir_all(&y.root).unwrap();
 }
@@ -567,44 +567,44 @@ fn asks_before_a_package_calls_c() {
 #[test]
 fn names_of_types_stay_as_they_are() {
     // Another module with a type of the same name changes nothing: libraries make names of tables from it.
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-names", std::process::id())) };
-    y.put("app/terium.toml", "[package]\nname = \"app\"\n");
-    y.put("app/src/other.terium", "pub struct Club do\n  a: Int\nend\n\npub struct Has do\n  club: Option[Club]\n  f: fn(Club) List[Club]\nend\n");
-    y.put("app/src/main.terium", "import app.other\nimport io\nimport lists\nimport reflection\n\nstruct Club do\n  id: Int\nend\n\nfn main() do\n  io.print(reflection.name(Club), reflection.name(other.Club))\n  io.print(lists.map(reflection.fields(other.Has), f -> f.kind))\nend\n");
-    let ran = y.terium(&["run"]);
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-names", std::process::id())) };
+    y.put("app/eciton.toml", "[package]\nname = \"app\"\n");
+    y.put("app/src/other.etn", "pub struct Club do\n  a: Int\nend\n\npub struct Has do\n  club: Option[Club]\n  f: fn(Club) List[Club]\nend\n");
+    y.put("app/src/main.etn", "import app.other\nimport io\nimport lists\nimport reflection\n\nstruct Club do\n  id: Int\nend\n\nfn main() do\n  io.print(reflection.name(Club), reflection.name(other.Club))\n  io.print(lists.map(reflection.fields(other.Has), f -> f.kind))\nend\n");
+    let ran = y.eciton(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("Club Club\n[\"Option[Club]\", \"fn(Club) List[Club]\"]\n", ""));
     // Messages do say which one they mean.
-    y.put("app/src/main.terium", "import app.other\nimport io\n\nstruct Club do\n  id: Int\nend\n\nfn show(club: Club), do: io.print(club)\n\nfn main(), do: show(other.Club(a: 1))\n");
-    let ran = y.terium(&["run"]);
+    y.put("app/src/main.etn", "import app.other\nimport io\n\nstruct Club do\n  id: Int\nend\n\nfn show(club: Club), do: io.print(club)\n\nfn main(), do: show(other.Club(a: 1))\n");
+    let ran = y.eciton(&["run"]);
     assert!(ran.err.contains("expects main.Club, got other.Club") || ran.err.contains("expects app.Club, got other.Club"), "{}", ran.err);
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
 #[test]
 fn runs_scripts() {
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-scripts", std::process::id())) };
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-scripts", std::process::id())) };
     let manifest = "[package]\nname = \"app\"\n\n[dependencies]\ntools = { path = \"../tools\" }\n";
-    y.put("app/terium.toml", manifest);
-    y.put("app/src/main.terium", "import io\nimport system\n\nfn main(), do: io.print(\"main\", system.args())\n");
-    y.put("app/src/store.terium", "pub fn name() String, do: \"store\"\n");
+    y.put("app/eciton.toml", manifest);
+    y.put("app/src/main.etn", "import io\nimport system\n\nfn main(), do: io.print(\"main\", system.args())\n");
+    y.put("app/src/store.etn", "pub fn name() String, do: \"store\"\n");
     y.put("app/steps/1.sql", "one");
-    y.put("app/scripts/migrate.terium", "# Applies the steps.\n\nimport app.store\nimport assets\nimport io\nimport maps\nimport system\n\nfn main(), do: io.print(store.name(), assets.folder(\"steps\") |> maps.keys, system.args())\n");
-    y.put("app/scripts/seed.terium", "import files\nimport io\n\nfn main(), do: io.print(files.read(\"steps/1.sql\"))\n");
-    y.put("tools/terium.toml", "[package]\nname = \"tools\"\n");
-    y.put("tools/src/tools.terium", "pub fn hi() String, do: \"hi\"\n");
-    y.put("tools/scripts/hello.terium", "import io\nimport tools\n\nfn main(), do: io.print(tools.hi())\n");
+    y.put("app/scripts/migrate.etn", "# Applies the steps.\n\nimport app.store\nimport assets\nimport io\nimport maps\nimport system\n\nfn main(), do: io.print(store.name(), assets.folder(\"steps\") |> maps.keys, system.args())\n");
+    y.put("app/scripts/seed.etn", "import files\nimport io\n\nfn main(), do: io.print(files.read(\"steps/1.sql\"))\n");
+    y.put("tools/eciton.toml", "[package]\nname = \"tools\"\n");
+    y.put("tools/src/tools.etn", "pub fn hi() String, do: \"hi\"\n");
+    y.put("tools/scripts/hello.etn", "import io\nimport tools\n\nfn main(), do: io.print(tools.hi())\n");
 
-    let ran = y.terium(&["do"]);
+    let ran = y.eciton(&["do"]);
     assert_eq!((ran.code, ran.out.as_str()), (0, "  migrate      Applies the steps.\n  seed\n  tools.hello\n"), "{}", ran.err);
     // What follows the name is for the script.
-    let ran = y.terium(&["do", "--threads=1", "migrate", "--now", "x"]);
+    let ran = y.eciton(&["do", "--threads=1", "migrate", "--now", "x"]);
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("store [\"1.sql\"] [\"--now\", \"x\"]\n", ""));
-    assert_eq!(y.terium(&["do", "tools.hello"]).out, "hi\n");
+    assert_eq!(y.eciton(&["do", "tools.hello"]).out, "hi\n");
     // It runs in the folder of the project, wherever somebody stands.
-    let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(["do", "seed"]).current_dir(y.root.join("app/src")).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["do", "seed"]).current_dir(y.root.join("app/src")).output().unwrap();
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "Ok(\"one\")\n");
     for name in ["sed", "tools.no", "../seed", "src/main"] {
-        let ran = y.terium(&["do", name]);
+        let ran = y.eciton(&["do", name]);
         assert_eq!((ran.code, ran.err), (1, format!("there is no script `{name}`. This project has migrate, seed, tools.hello\n")));
     }
 
@@ -613,10 +613,10 @@ fn runs_scripts() {
         let out = start_built(&y.root.join("program"), args, &y.root);
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
-    assert_eq!(y.terium(&["build", ".", "../program"]).code, 0);
+    assert_eq!(y.eciton(&["build", ".", "../program"]).code, 0);
     assert_eq!(built(&["do", "migrate"]).1, "main [\"do\", \"migrate\"]\n");
-    y.put("app/terium.toml", &format!("{manifest}\n[build]\nscripts = [\"migrate\", \"tools.hello\"]\n"));
-    let ran = y.terium(&["build", ".", "../program"]);
+    y.put("app/eciton.toml", &format!("{manifest}\n[build]\nscripts = [\"migrate\", \"tools.hello\"]\n"));
+    let ran = y.eciton(&["build", ".", "../program"]);
     assert_eq!(ran.code, 0, "{}", ran.err);
     assert_eq!(built(&["migrate"]).1, "main [\"migrate\"]\n");
     assert_eq!(built(&["do"]).1, "  migrate      Applies the steps.\n  tools.hello\n");
@@ -625,17 +625,17 @@ fn runs_scripts() {
     assert_eq!(built(&["do", "seed"]), (1, String::new(), "there is no script `seed`. This program has migrate, tools.hello\n".into()));
 
     // Mistakes show up before anybody runs it.
-    y.put("app/scripts/seed.terium", "fn main(), do: nothing()\n");
-    assert!(y.terium(&["check"]).err.starts_with("scripts/seed.terium:1:16: `nothing` is not defined"));
-    assert_eq!(y.terium(&["build", ".", "../program"]).code, 0);
-    y.put("app/terium.toml", &format!("{manifest}\n[build]\nscripts = [\"seed\"]\n"));
-    let ran = y.terium(&["build", ".", "../program"]);
-    assert!(ran.code == 1 && ran.err.starts_with("scripts/seed.terium:1:16: "), "{}", ran.err);
-    y.put("app/scripts/seed.terium", "import io\n\nfn main(), do: io.print(1)\n");
-    y.put("app/terium.toml", &format!("{manifest}\n[build]\nscripts = [\"sed\"]\n"));
+    y.put("app/scripts/seed.etn", "fn main(), do: nothing()\n");
+    assert!(y.eciton(&["check"]).err.starts_with("scripts/seed.etn:1:16: `nothing` is not defined"));
+    assert_eq!(y.eciton(&["build", ".", "../program"]).code, 0);
+    y.put("app/eciton.toml", &format!("{manifest}\n[build]\nscripts = [\"seed\"]\n"));
+    let ran = y.eciton(&["build", ".", "../program"]);
+    assert!(ran.code == 1 && ran.err.starts_with("scripts/seed.etn:1:16: "), "{}", ran.err);
+    y.put("app/scripts/seed.etn", "import io\n\nfn main(), do: io.print(1)\n");
+    y.put("app/eciton.toml", &format!("{manifest}\n[build]\nscripts = [\"sed\"]\n"));
     for command in ["check", "build"] {
-        let ran = y.terium(&[command]);
-        assert!(ran.code == 1 && ran.err.contains("terium.toml, `[build]`: there is no script `sed`"), "{}", ran.err);
+        let ran = y.eciton(&[command]);
+        assert!(ran.code == 1 && ran.err.contains("eciton.toml, `[build]`: there is no script `sed`"), "{}", ran.err);
     }
     std::fs::remove_dir_all(&y.root).unwrap();
 }
@@ -660,9 +660,9 @@ impl Yard {
     /// A new version of a package, with what it needs and what it says.
     fn release(&self, name: &str, version: &str, needs: &[(&str, &str)], code: &str) {
         let needs: String = needs.iter().map(|(n, v)| self.need(n, v)).collect();
-        self.put(&format!("{name}/terium.toml"), &format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n\n[dependencies]\n{needs}"));
-        self.put(&format!("{name}/src/{name}.terium"), code);
-        self.put(&format!("{name}/tests/{name}_test.terium"), "import assert\n\ntest \"counts\" do\n  assert.is_true(true)\nend\n");
+        self.put(&format!("{name}/eciton.toml"), &format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n\n[dependencies]\n{needs}"));
+        self.put(&format!("{name}/src/{name}.etn"), code);
+        self.put(&format!("{name}/tests/{name}_test.etn"), "import assert\n\ntest \"counts\" do\n  assert.is_true(true)\nend\n");
         if !self.root.join(name).join(".git").exists() { self.git(&["init", "-q", name]) }
         self.git(&["-C", name, "add", "-A"]);
         self.git(&["-C", name, "commit", "-q", "-m", version]);
@@ -673,8 +673,8 @@ impl Yard {
         format!("{name} = {{ git = \"file://{}/{name}\", version = \"{version}\" }}\n", self.root.display())
     }
 
-    fn terium(&self, args: &[&str]) -> Ran {
-        let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(args).current_dir(self.root.join("app")).env("XDG_CACHE_HOME", self.root.join("cache")).env("XDG_DATA_HOME", self.root.join("data")).output().unwrap();
+    fn eciton(&self, args: &[&str]) -> Ran {
+        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).current_dir(self.root.join("app")).env("XDG_CACHE_HOME", self.root.join("cache")).env("XDG_DATA_HOME", self.root.join("data")).output().unwrap();
         Ran { code: out.status.code().unwrap(), out: String::from_utf8(out.stdout).unwrap(), err: String::from_utf8(out.stderr).unwrap() }
     }
 
@@ -683,72 +683,72 @@ impl Yard {
 
 #[test]
 fn takes_packages_from_git() {
-    let root = std::env::temp_dir().join(format!("terium-run-{}-packages", std::process::id()));
+    let root = std::env::temp_dir().join(format!("eciton-run-{}-packages", std::process::id()));
     let y = Yard { root };
     let says = |text: &str| format!("pub fn say() String, do: \"{text}\"\n");
     y.release("loud", "1.0.0", &[], &says("loud 1.0"));
     y.release("loud", "1.1.0", &[], &says("loud 1.1"));
     y.release("loud", "2.0.0", &[], &says("loud 2"));
-    y.put("greet/src/words.terium", "import loud\n\npub fn all() String, do: \"greet with \" + loud.say()\n");
+    y.put("greet/src/words.etn", "import loud\n\npub fn all() String, do: \"greet with \" + loud.say()\n");
     y.release("greet", "0.3.0", &[("loud", "1.0.0")], "import greet.words\n\npub fn say() String, do: words.all()\n");
-    y.put("app/terium.toml", "[package]\nname = \"app\" # mine\n");
-    y.put("app/src/main.terium", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
+    y.put("app/eciton.toml", "[package]\nname = \"app\" # mine\n");
+    y.put("app/src/main.etn", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
     let at = |name: &str| format!("file://{}/{name}", y.root.display());
 
     // One line of versions for everybody, or two if they do not fit together.
-    let ran = y.terium(&["add", &at("greet")]);
+    let ran = y.eciton(&["add", &at("greet")]);
     assert_eq!((ran.code, ran.err.contains("+ greet 0.3.0") && ran.err.contains("+ loud 1.1.0")), (0, true), "{}", ran.err);
     assert!(y.root.join("app/packages/loud").is_dir() && !y.root.join("app/packages/greet/tests").exists());
-    assert_eq!(y.terium(&["run"]).out, "greet with loud 1.1 and loud 1.1\n");
-    assert_eq!(y.terium(&["add", &at("loud")]).code, 0);
-    let ran = y.terium(&["run"]);
+    assert_eq!(y.eciton(&["run"]).out, "greet with loud 1.1 and loud 1.1\n");
+    assert_eq!(y.eciton(&["add", &at("loud")]).code, 0);
+    let ran = y.eciton(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("greet with loud 1.1 and loud 2\n", ""));
-    assert!(y.root.join("app/packages/greet/packages/loud").is_dir() && y.read("app/terium.toml").starts_with("[package]\nname = \"app\" # mine\n\n[dependencies]\ngreet = "));
+    assert!(y.root.join("app/packages/greet/packages/loud").is_dir() && y.read("app/eciton.toml").starts_with("[package]\nname = \"app\" # mine\n\n[dependencies]\ngreet = "));
 
     // A new version comes only when somebody asks, and a copy of the project gets the same as here.
     y.release("loud", "2.1.0", &[], &says("loud 2.1"));
     std::fs::remove_dir_all(y.root.join("app/packages")).unwrap();
     std::fs::remove_dir_all(y.root.join("cache")).unwrap();
-    let ran = y.terium(&["run"]);
+    let ran = y.eciton(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.contains("fetching")), ("greet with loud 1.1 and loud 2\n", true));
-    let ran = y.terium(&["update", "loud"]);
+    let ran = y.eciton(&["update", "loud"]);
     assert!(ran.err.contains("loud 1.1.0 and 2.0.0 -> 1.1.0 and 2.1.0"), "{}", ran.err);
-    assert_eq!(y.terium(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
+    assert_eq!(y.eciton(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
     // Nothing of it needs the net any more.
     std::fs::rename(y.root.join("loud"), y.root.join("away")).unwrap();
     std::fs::remove_dir_all(y.root.join("app/packages/loud")).unwrap();
-    assert_eq!(y.terium(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
+    assert_eq!(y.eciton(&["run"]).out, "greet with loud 1.1 and loud 2.1\n");
     std::fs::rename(y.root.join("away"), y.root.join("loud")).unwrap();
 
     // Work of people does not get lost, and what was changed on the way is not taken.
-    y.put("app/packages/loud/src/loud.terium", &says("mine"));
-    assert!(y.terium(&["fetch"]).err.contains("somebody changed files in packages/loud"));
-    assert_eq!(y.read("app/packages/loud/src/loud.terium"), says("mine"));
+    y.put("app/packages/loud/src/loud.etn", &says("mine"));
+    assert!(y.eciton(&["fetch"]).err.contains("somebody changed files in packages/loud"));
+    assert_eq!(y.read("app/packages/loud/src/loud.etn"), says("mine"));
     std::fs::remove_dir_all(y.root.join("app/packages/loud")).unwrap();
-    assert_eq!(y.terium(&["fetch"]).out, "3 packages are as terium.lock says\n");
-    let lock = y.read("app/terium.lock");
-    y.put("app/terium.lock", &lock.replace("sha256:", "sha256:0"));
-    assert!(y.terium(&["run"]).err.contains("is not what terium.lock says it is"));
-    y.put("app/terium.lock", &lock);
+    assert_eq!(y.eciton(&["fetch"]).out, "3 packages are as eciton.lock says\n");
+    let lock = y.read("app/eciton.lock");
+    y.put("app/eciton.lock", &lock.replace("sha256:", "sha256:0"));
+    assert!(y.eciton(&["run"]).err.contains("is not what eciton.lock says it is"));
+    y.put("app/eciton.lock", &lock);
 
     // What does not work leaves everything as it was.
-    let before = y.read("app/terium.toml");
+    let before = y.read("app/eciton.toml");
     y.release("bad", "1.0.0", &[("loud", "3.0.0")], &says("bad"));
-    assert!(y.terium(&["add", &at("bad")]).err.contains("has no version that is compatible with 3.0.0, which bad 1.0.0 needs. The newest are 2.1.0"));
-    assert!(y.terium(&["add", &at("nobody")]).err.contains("cannot fetch"));
-    assert!(y.terium(&["add", &format!("{}@4", at("loud"))]).err.contains("no version like 4.0.0"));
-    y.put("app/packages/own/own.terium", &says("own"));
+    assert!(y.eciton(&["add", &at("bad")]).err.contains("has no version that is compatible with 3.0.0, which bad 1.0.0 needs. The newest are 2.1.0"));
+    assert!(y.eciton(&["add", &at("nobody")]).err.contains("cannot fetch"));
+    assert!(y.eciton(&["add", &format!("{}@4", at("loud"))]).err.contains("no version like 4.0.0"));
+    y.put("app/packages/own/own.etn", &says("own"));
     y.release("own", "1.0.0", &[], &says("not own"));
-    assert!(y.terium(&["add", &at("own")]).err.contains("packages/own is there already, and not from Git"));
-    assert_eq!((y.read("app/terium.toml"), y.read("app/terium.lock")), (before, lock));
+    assert!(y.eciton(&["add", &at("own")]).err.contains("packages/own is there already, and not from Git"));
+    assert_eq!((y.read("app/eciton.toml"), y.read("app/eciton.lock")), (before, lock));
 
-    assert_eq!(y.terium(&["remove", "greet"]).code, 0);
-    assert!(!y.root.join("app/packages/greet").exists() && y.root.join("app/packages/own/own.terium").is_file());
-    assert_eq!(y.terium(&["remove", "loud"]).code, 0);
-    assert_eq!((y.read("app/packages/own/own.terium"), y.root.join("app/packages/loud").exists()), (says("own"), false));
+    assert_eq!(y.eciton(&["remove", "greet"]).code, 0);
+    assert!(!y.root.join("app/packages/greet").exists() && y.root.join("app/packages/own/own.etn").is_file());
+    assert_eq!(y.eciton(&["remove", "loud"]).code, 0);
+    assert_eq!((y.read("app/packages/own/own.etn"), y.root.join("app/packages/loud").exists()), (says("own"), false));
 
     // A package is a project too, without a main.
-    let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(["check", "greet"]).current_dir(&y.root).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["check", "greet"]).current_dir(&y.root).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     std::fs::remove_dir_all(&y.root).unwrap();
 }
@@ -756,139 +756,139 @@ fn takes_packages_from_git() {
 /// A package can be a folder that somebody works on, for everybody or only here.
 #[test]
 fn takes_packages_from_folders() {
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-folders", std::process::id())) };
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-folders", std::process::id())) };
     let says = |text: &str| format!("pub fn say() String, do: \"{text}\"\n");
     let package = |name: &str, needs: &str, code: &str| {
-        y.put(&format!("{name}/terium.toml"), &format!("[package]\nname = \"{name}\"\n\n[dependencies]\n{needs}"));
-        y.put(&format!("{name}/src/{name}.terium"), code);
+        y.put(&format!("{name}/eciton.toml"), &format!("[package]\nname = \"{name}\"\n\n[dependencies]\n{needs}"));
+        y.put(&format!("{name}/src/{name}.etn"), code);
     };
     for v in ["1.0.0", "2.0.0"] { y.release("loud", v, &[], &says(&format!("loud {v}"))) }
     y.release("greet", "0.3.0", &[("loud", "1.0.0")], "import loud\n\npub fn say() String, do: \"greet with \" + loud.say()\n");
     package("app", "", "");
-    y.put("app/src/main.terium", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
+    y.put("app/src/main.etn", "import greet\nimport io\nimport loud\n\nfn main() do\n  io.print(greet.say(), \"and\", loud.say())\nend\n");
     let at = |name: &str| format!("file://{}/{name}", y.root.display());
 
     // With everything from Git, and then with one folder in place of what two of them need.
-    assert_eq!(y.terium(&["add", &at("greet")]).code, 0);
-    assert_eq!(y.terium(&["add", &at("loud")]).code, 0);
-    assert_eq!(y.terium(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
-    let committed = (y.read("app/terium.toml"), y.read("app/terium.lock"));
-    y.put("work/loud/terium.toml", "[package]\nname = \"loud\"\n");
-    y.put("work/loud/src/loud.terium", &says("my loud"));
-    assert!(y.terium(&["add", "--local", "../work"]).err.contains("../work has no terium.toml"));
-    assert!(y.terium(&["add", "../work/loud"]).err.contains("`loud` is in terium.toml already"));
-    let ran = y.terium(&["add", "--local", "../work/loud"]);
+    assert_eq!(y.eciton(&["add", &at("greet")]).code, 0);
+    assert_eq!(y.eciton(&["add", &at("loud")]).code, 0);
+    assert_eq!(y.eciton(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
+    let committed = (y.read("app/eciton.toml"), y.read("app/eciton.lock"));
+    y.put("work/loud/eciton.toml", "[package]\nname = \"loud\"\n");
+    y.put("work/loud/src/loud.etn", &says("my loud"));
+    assert!(y.eciton(&["add", "--local", "../work"]).err.contains("../work has no eciton.toml"));
+    assert!(y.eciton(&["add", "../work/loud"]).err.contains("`loud` is in eciton.toml already"));
+    let ran = y.eciton(&["add", "--local", "../work/loud"]);
     assert_eq!((ran.code, ran.err.contains("write it into .gitignore")), (0, true), "{}", ran.err);
-    assert_eq!(y.terium(&["run"]).out, "greet with my loud and my loud\n");
+    assert_eq!(y.eciton(&["run"]).out, "greet with my loud and my loud\n");
     assert!(!y.root.join("app/packages/loud").exists() && !y.root.join("app/packages/greet/packages").exists());
     // A change there counts at once, and a mistake is shown where it is.
-    y.put("work/loud/src/loud.terium", &says("louder"));
-    assert_eq!(y.terium(&["run"]).out, "greet with louder and louder\n");
-    y.put("work/loud/src/loud.terium", "pub fn say() String, do: 1\n");
-    let ran = y.terium(&["run"]);
-    assert!(ran.code == 1 && ran.err.contains("../work/loud/src/loud.terium:1:"), "{}", ran.err);
-    y.put("work/loud/src/loud.terium", "pub fn say() String, do: panic(\"too loud\")\n");
-    let ran = y.terium(&["run"]);
-    assert!(ran.err.contains("too loud") && ran.err.contains("../work/loud/src/loud.terium:1"), "{}", ran.err);
+    y.put("work/loud/src/loud.etn", &says("louder"));
+    assert_eq!(y.eciton(&["run"]).out, "greet with louder and louder\n");
+    y.put("work/loud/src/loud.etn", "pub fn say() String, do: 1\n");
+    let ran = y.eciton(&["run"]);
+    assert!(ran.code == 1 && ran.err.contains("../work/loud/src/loud.etn:1:"), "{}", ran.err);
+    y.put("work/loud/src/loud.etn", "pub fn say() String, do: panic(\"too loud\")\n");
+    let ran = y.eciton(&["run"]);
+    assert!(ran.err.contains("too loud") && ran.err.contains("../work/loud/src/loud.etn:1"), "{}", ran.err);
 
     // It can need more than the project does, also another version of what is there, and nothing of
     // that gets into what is committed.
     y.release("extra", "1.0.0", &[], &says("extra"));
     y.release("greet", "0.4.0", &[], &says("greet 0.4"));
-    y.put("work/loud/terium.toml", &format!("[package]\nname = \"loud\"\n\n[dependencies]\n{}{}", y.need("extra", "1.0.0"), y.need("greet", "0.4.0")));
-    y.put("work/loud/src/loud.terium", "import extra\nimport greet\n\npub fn say() String, do: \"loud with \" + extra.say() + \", \" + greet.say()\n");
-    let ran = y.terium(&["run"]);
+    y.put("work/loud/eciton.toml", &format!("[package]\nname = \"loud\"\n\n[dependencies]\n{}{}", y.need("extra", "1.0.0"), y.need("greet", "0.4.0")));
+    y.put("work/loud/src/loud.etn", "import extra\nimport greet\n\npub fn say() String, do: \"loud with \" + extra.say() + \", \" + greet.say()\n");
+    let ran = y.eciton(&["run"]);
     assert_eq!(ran.out, "greet with loud with extra, greet 0.4 and loud with extra, greet 0.4\n", "{}", ran.err);
     assert!(y.root.join("app/packages/loud/packages/greet").is_dir());
-    assert_eq!(y.terium(&["run"]).err, "");
-    let ran = y.terium(&["fetch"]);
+    assert_eq!(y.eciton(&["run"]).err, "");
+    let ran = y.eciton(&["fetch"]);
     assert_eq!((ran.code, ran.out.contains("loud is the folder ../work/loud")), (0, true), "{} {}", ran.out, ran.err);
-    assert_eq!((y.read("app/terium.toml"), y.read("app/terium.lock")), committed);
+    assert_eq!((y.read("app/eciton.toml"), y.read("app/eciton.lock")), committed);
     // `add` writes what others get, as if the folder was not there.
     y.release("more", "1.0.0", &[], &says("more"));
-    assert_eq!(y.terium(&["add", &at("more")]).code, 0);
-    let lock = y.read("app/terium.lock");
+    assert_eq!(y.eciton(&["add", &at("more")]).code, 0);
+    let lock = y.read("app/eciton.lock");
     assert!(lock.contains("more 1.0.0 ") && lock.contains("loud 2.0.0 ") && !lock.contains("extra") && !lock.contains("greet 0.4"), "{lock}");
-    assert_eq!(y.terium(&["remove", "more"]).code, 0);
+    assert_eq!(y.eciton(&["remove", "more"]).code, 0);
 
     // A built program has it inside, and says so.
-    let ran = y.terium(&["build", ".", "../program"]);
+    let ran = y.eciton(&["build", ".", "../program"]);
     assert!(ran.code == 0 && ran.err.contains("`loud` in there is the folder ../work/loud"), "{}", ran.err);
     std::fs::rename(y.root.join("work"), y.root.join("away")).unwrap();
     let out = start_built(&y.root.join("program"), &[], &y.root);
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "greet with loud with extra, greet 0.4 and loud with extra, greet 0.4\n");
-    let ran = y.terium(&["run"]);
+    let ran = y.eciton(&["run"]);
     assert!(ran.err.contains("there is no folder ../work/loud, where the package `loud` should be"), "{}", ran.err);
-    assert_eq!(y.terium(&["remove", "--local", "loud"]).code, 0);
-    assert_eq!(y.terium(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
-    assert_eq!((y.read("app/terium.toml"), y.read("app/terium.lock")), committed);
-    assert!(!y.root.join("app/terium.local.toml").exists() && !y.root.join("app/packages/.local.lock").exists());
+    assert_eq!(y.eciton(&["remove", "--local", "loud"]).code, 0);
+    assert_eq!(y.eciton(&["run"]).out, "greet with loud 1.0.0 and loud 2.0.0\n");
+    assert_eq!((y.read("app/eciton.toml"), y.read("app/eciton.lock")), committed);
+    assert!(!y.root.join("app/eciton.local.toml").exists() && !y.root.join("app/packages/.local.lock").exists());
     std::fs::rename(y.root.join("away"), y.root.join("work")).unwrap();
 
-    // For everybody: a folder in terium.toml, which can need others beside it.
+    // For everybody: a folder in eciton.toml, which can need others beside it.
     package("words", "", &says("words"));
     package("pages", "words = { path = \"../words\" }\n", "import words\n\npub fn say() String, do: \"pages of \" + words.say()\n");
     package("site", "", "");
-    y.put("site/src/main.terium", "import io\nimport pages\n\nfn main(), do: io.print(pages.say())\n");
+    y.put("site/src/main.etn", "import io\nimport pages\n\nfn main(), do: io.print(pages.say())\n");
     let site = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(args).current_dir(y.root.join("site/src")).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).current_dir(y.root.join("site/src")).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
         (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
     assert!(site(&["add", "../../nobody"]).1.contains("there is no folder ../../nobody"));
     assert!(site(&["add", "../../site"]).1.contains("this project is called `site` too"));
     assert!(site(&["add", "--local", "../../pages"]).1.contains("nobody here needs `pages`"));
     assert_eq!(site(&["add", "../../pages"]).1, "");
-    assert!(y.read("site/terium.toml").contains("pages = { path = \"../pages\" }"));
+    assert!(y.read("site/eciton.toml").contains("pages = { path = \"../pages\" }"));
     assert_eq!(site(&["run", ".."]), ("pages of words\n".into(), String::new()));
     // Nothing had to be fetched, so there is nothing to keep.
-    assert!(!y.root.join("site/packages").exists() && !y.root.join("site/terium.lock").exists());
+    assert!(!y.root.join("site/packages").exists() && !y.root.join("site/eciton.lock").exists());
     assert_eq!(site(&["fetch"]).0, "pages is the folder ../pages\nwords is the folder ../words\n");
 
     // Whoever gets a package from Git does not have the folders of its author.
     for args in [&["init", "-q", "pages"][..], &["-C", "pages", "add", "-A"], &["-C", "pages", "commit", "-q", "-m", "1"], &["-C", "pages", "tag", "v1.0.0"]] { y.git(args) }
-    let ran = y.terium(&["add", &at("pages")]);
+    let ran = y.eciton(&["add", &at("pages")]);
     assert!(ran.err.contains("pages 1.0.0 takes `words` from the folder ../words, which only its author has"), "{}", ran.err);
-    assert_eq!((y.read("app/terium.toml"), y.read("app/terium.lock")), committed);
+    assert_eq!((y.read("app/eciton.toml"), y.read("app/eciton.lock")), committed);
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
 #[test]
-fn knows_which_terium_a_project_needs() {
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-needs", std::process::id())) };
-    y.put("app/src/main.terium", "import io\n\nfn main(), do: io.print(1)\n");
+fn knows_which_eciton_a_project_needs() {
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-needs", std::process::id())) };
+    y.put("app/src/main.etn", "import io\n\nfn main(), do: io.print(1)\n");
     let own = env!("CARGO_PKG_VERSION");
-    y.put("app/terium.toml", &format!("[package]\nname = \"app\"\nterium = \"{own}\"\n"));
-    assert_eq!((y.terium(&["run"]).out.as_str(), y.terium(&["version"]).out.starts_with(&format!("terium {own}"))), ("1\n", true));
+    y.put("app/eciton.toml", &format!("[package]\nname = \"app\"\neciton = \"{own}\"\n"));
+    assert_eq!((y.eciton(&["run"]).out.as_str(), y.eciton(&["version"]).out.starts_with(&format!("eciton {own}"))), ("1\n", true));
     // A package that is too old, and then one that has a newer version.
-    let hats = |version: &str, terium: &str| {
-        y.put("hats/terium.toml", &format!("[package]\nname = \"hats\"\nversion = \"{version}\"\nterium = \"{terium}\"\n"));
-        y.put("hats/src/hats.terium", "pub fn all() Int, do: 1\n");
+    let hats = |version: &str, eciton: &str| {
+        y.put("hats/eciton.toml", &format!("[package]\nname = \"hats\"\nversion = \"{version}\"\neciton = \"{eciton}\"\n"));
+        y.put("hats/src/hats.etn", "pub fn all() Int, do: 1\n");
         y.git(&["init", "-q", "hats"]);
         y.git(&["-C", "hats", "add", "."]);
         y.git(&["-C", "hats", "commit", "-q", "-m", version]);
         y.git(&["-C", "hats", "tag", &format!("v{version}")]);
     };
     hats("1.0.0", "0.0.7");
-    y.put("app/terium.toml", &format!("[package]\nname = \"app\"\nterium = \"{own}\"\n\n[dependencies]\nhats = {{ git = \"file://{}/hats\", version = \"1.0.0\" }}\n", y.root.display()));
-    let ran = y.terium(&["update"]);
-    assert!(ran.code == 1 && ran.err.contains(&format!("hats 1.0.0 is written for Tetramorium 0.0, and this is {own}. None of its versions is for this one yet")), "{}", ran.err);
+    y.put("app/eciton.toml", &format!("[package]\nname = \"app\"\neciton = \"{own}\"\n\n[dependencies]\nhats = {{ git = \"file://{}/hats\", version = \"1.0.0\" }}\n", y.root.display()));
+    let ran = y.eciton(&["update"]);
+    assert!(ran.code == 1 && ran.err.contains(&format!("hats 1.0.0 is written for Eciton 0.0, and this is {own}. None of its versions is for this one yet")), "{}", ran.err);
     hats("2.0.0", own);
-    let ran = y.terium(&["update"]);
-    assert!(ran.code == 1 && ran.err.contains("hats 2.0.0 is for this one: write `version = \"2.0.0\"` for it in terium.toml"), "{}", ran.err);
-    y.put("app/terium.toml", "[package]\nname = \"app\"\nterium = \"0.0.7\"\n");
-    let ran = y.terium(&["run"]);
-    assert!(ran.code == 1 && ran.err.starts_with(&format!("this is written for Tetramorium 0.0, and this is {own}")), "{}", ran.err);
+    let ran = y.eciton(&["update"]);
+    assert!(ran.code == 1 && ran.err.contains("hats 2.0.0 is for this one: write `version = \"2.0.0\"` for it in eciton.toml"), "{}", ran.err);
+    y.put("app/eciton.toml", "[package]\nname = \"app\"\neciton = \"0.0.7\"\n");
+    let ran = y.eciton(&["run"]);
+    assert!(ran.code == 1 && ran.err.starts_with(&format!("this is written for Eciton 0.0, and this is {own}")), "{}", ran.err);
     // If the right one is there, it takes over.
-    y.put("data/terium/0.0.9/terium", "#!/bin/sh\necho old \"$@\"\n");
-    Command::new("chmod").arg("+x").arg(y.root.join("data/terium/0.0.9/terium")).status().unwrap();
-    assert_eq!(y.terium(&["run", ".", "x"]).out, "old run . x\n");
+    y.put("data/eciton/0.0.9/eciton", "#!/bin/sh\necho old \"$@\"\n");
+    Command::new("chmod").arg("+x").arg(y.root.join("data/eciton/0.0.9/eciton")).status().unwrap();
+    assert_eq!(y.eciton(&["run", ".", "x"]).out, "old run . x\n");
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
 /// Whoever reads what a program prints can go away. The program goes on.
 #[test]
 fn goes_on_when_nobody_reads() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", "programs/crashes.terium"]).current_dir(env!("CARGO_MANIFEST_DIR"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/crashes.etn"]).current_dir(env!("CARGO_MANIFEST_DIR"))
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     drop((child.stdout.take(), child.stderr.take()));
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -901,7 +901,7 @@ fn goes_on_when_nobody_reads() {
     assert_eq!(status.expect("it hangs").code(), Some(0));
 }
 
-/// A built program needs neither Tetramorium nor its sources, and takes nothing from where it starts.
+/// A built program needs neither Eciton nor its sources, and takes nothing from where it starts.
 /// Runs a program that was just built. Another test that starts one at the same moment holds the new
 /// file open for a while.
 fn start_built(file: &std::path::Path, args: &[&str], folder: &std::path::Path) -> std::process::Output {
@@ -915,30 +915,30 @@ fn start_built(file: &std::path::Path, args: &[&str], folder: &std::path::Path) 
 
 #[test]
 fn builds_programs() {
-    let terium = || Command::new(env!("CARGO_BIN_EXE_terium"));
-    let folder = std::env::temp_dir().join(format!("terium-run-{}-build", std::process::id()));
+    let eciton = || Command::new(env!("CARGO_BIN_EXE_eciton"));
+    let folder = std::env::temp_dir().join(format!("eciton-run-{}-build", std::process::id()));
     let elsewhere = folder.join("elsewhere");
     std::fs::create_dir_all(elsewhere.join("src")).unwrap();
     let file = folder.join("project");
-    let build = |from: &str| terium().args(["build", from]).arg(&file).output().unwrap();
+    let build = |from: &str| eciton().args(["build", from]).arg(&file).output().unwrap();
     let run = |args: &[&str]| start_built(&file, args, &elsewhere);
     // The second one has files that are no code, and nobody has them where it runs.
     for from in ["programs/project", "programs/assets"] {
         let out = build(from);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let wanted = terium().args(["run", from]).output().unwrap();
+        let wanted = eciton().args(["run", from]).output().unwrap();
         let own = run(&[]);
         assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
     }
 
-    // Over an older one, with words that Tetramorium itself would take, and a crash with its place.
+    // Over an older one, with words that Eciton itself would take, and a crash with its place.
     let code = "import io\nimport system\n\nfn main() do\n  io.print(system.args())\n  panic(\"no\")\nend\n";
-    std::fs::write(folder.join("words.terium"), code).unwrap();
-    assert!(build(folder.join("words.terium").to_str().unwrap()).status.success());
+    std::fs::write(folder.join("words.etn"), code).unwrap();
+    assert!(build(folder.join("words.etn").to_str().unwrap()).status.success());
     let own = run(&["run", "--time", "x"]);
     assert_eq!(String::from_utf8_lossy(&own.stdout), "[\"run\", \"--time\", \"x\"]\n");
     assert_eq!(own.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&own.stderr).contains("words.terium:6"), "{}", String::from_utf8_lossy(&own.stderr));
+    assert!(String::from_utf8_lossy(&own.stderr).contains("words.etn:6"), "{}", String::from_utf8_lossy(&own.stderr));
 
     // What it did not make itself stays as it is.
     std::fs::remove_file(&file).unwrap();
@@ -949,14 +949,14 @@ fn builds_programs() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// With the Tetramorium of the other system, which only this version of it can be.
+/// With the Eciton of the other system, which only this version of it can be.
 #[test]
 fn builds_for_other_systems() {
-    let folder = std::env::temp_dir().join(format!("terium-run-{}-for", std::process::id()));
-    let shelf = folder.join("terium").join(env!("CARGO_PKG_VERSION"));
+    let folder = std::env::temp_dir().join(format!("eciton-run-{}-for", std::process::id()));
+    let shelf = folder.join("eciton").join(env!("CARGO_PKG_VERSION"));
     std::fs::create_dir_all(&shelf).unwrap();
     let build = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_terium")).arg("build").args(args).arg("programs/fib.terium").arg(folder.join("fib")).current_dir(env!("CARGO_MANIFEST_DIR")).env("XDG_DATA_HOME", &folder).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("build").args(args).arg("programs/fib.etn").arg(folder.join("fib")).current_dir(env!("CARGO_MANIFEST_DIR")).env("XDG_DATA_HOME", &folder).output().unwrap();
         (out.status.success(), String::from_utf8(out.stderr).unwrap())
     };
     let own = std::env::consts::ARCH;
@@ -965,25 +965,25 @@ fn builds_for_other_systems() {
         let (is_right, said) = build(args);
         assert!(!is_right && said.contains(why), "{args:?}: {said}");
     };
-    refuses(&["--for", "windows"], "Tetramorium cannot build for `windows`, only for x86_64-linux and aarch64-linux");
+    refuses(&["--for", "windows"], "Eciton cannot build for `windows`, only for x86_64-linux and aarch64-linux");
     refuses(&["--for", other], &format!("ci/dist.py --install {other}` makes it"));
     // Its own system needs nothing else.
     assert!(build(&[&format!("--for={own}-linux")]).0);
     assert!(start_built(&folder.join("fib"), &[], &folder).status.success());
 
-    let terium = std::fs::read(env!("CARGO_BIN_EXE_terium")).unwrap();
-    let there = shelf.join(format!("terium-{other}"));
-    std::fs::write(&there, &terium).unwrap();
+    let eciton = std::fs::read(env!("CARGO_BIN_EXE_eciton")).unwrap();
+    let there = shelf.join(format!("eciton-{other}"));
+    std::fs::write(&there, &eciton).unwrap();
     refuses(&["--for", other], &format!("is no program for {other}"));
     // The number of the other processor stands here. Nobody can run this, but it is put together.
-    let mut foreign = terium;
+    let mut foreign = eciton;
     foreign[18] = if own == "x86_64" { 183 } else { 62 };
     std::fs::write(&there, &foreign[..100_000]).unwrap();
-    refuses(&["--for", other], "is not Tetramorium");
+    refuses(&["--for", other], "is not Eciton");
     std::fs::write(&there, &foreign).unwrap();
     assert_eq!(build(&["--for", other]), (true, String::new()));
     let made = std::fs::read(folder.join("fib")).unwrap();
-    assert!(made[18] == foreign[18] && made.ends_with(b"terium bundle 3\n"));
+    assert!(made[18] == foreign[18] && made.ends_with(b"eciton bundle 3\n"));
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -1035,11 +1035,11 @@ fn wait(queue: Queue[String]) Result[Void, String] do
 end
 "#;
     use std::io::{BufRead, BufReader};
-    let folder = std::env::temp_dir().join(format!("terium-run-{}-jobs", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("eciton-run-{}-jobs", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let (file, db) = (folder.join("jobs.terium"), folder.join("jobs.db"));
+    let (file, db) = (folder.join("jobs.etn"), folder.join("jobs.db"));
     std::fs::write(&file, code).unwrap();
-    let start = |mode: &str| { let mut c = Command::new(env!("CARGO_BIN_EXE_terium")); c.arg("run").args([&file, &db]).arg(mode).env_remove("LOG_FORMAT").env_remove("LOG_LEVEL"); c };
+    let start = |mode: &str| { let mut c = Command::new(env!("CARGO_BIN_EXE_eciton")); c.arg("run").args([&file, &db]).arg(mode).env_remove("LOG_FORMAT").env_remove("LOG_LEVEL"); c };
     let mut child = start("first").stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -1056,7 +1056,7 @@ end
 #[test]
 fn runs_the_tests_of_a_project() {
     for path in ["programs/project", "programs/shapes"] {
-        let ran = terium(&["test", path]);
+        let ran = eciton(&["test", path]);
         assert!(ran.code == 0 && ran.out.ends_with("1 passed, 0 failed\n"), "{}{}", ran.out, ran.err);
     }
 }
@@ -1067,20 +1067,20 @@ fn runs_the_tests_of_the_examples() {
     let mut seen = 0;
     for folder in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/examples")).unwrap() {
         let path = format!("examples/{}", folder.unwrap().file_name().into_string().unwrap());
-        let ran = terium(&["test", &path]);
+        let ran = eciton(&["test", &path]);
         assert!(ran.code == 0 && ran.out.ends_with(" passed, 0 failed\n") && !ran.out.ends_with("\n0 passed, 0 failed\n"), "{path}: {}{}", ran.out, ran.err);
-        let ran = terium(&["check", &path]);
+        let ran = eciton(&["check", &path]);
         assert!(ran.code == 0 && ran.out.is_empty() && ran.err.is_empty(), "{path}: {}{}", ran.out, ran.err);
         seen += 1;
     }
     assert!(seen >= 5);
-    let ran = terium(&["run", "examples/log_report", "examples/log_report/samples/a.log", "examples/log_report/samples/b.log"]);
+    let ran = eciton(&["run", "examples/log_report", "examples/log_report/samples/a.log", "examples/log_report/samples/b.log"]);
     assert!(ran.code == 0 && ran.out.starts_with("100 requests, "), "{}{}", ran.out, ran.err);
 }
 
 #[test]
 fn gives_memory_back() {
-    let ran = terium(&["run", "--time", "programs/memory.terium"]);
+    let ran = eciton(&["run", "--time", "programs/memory.etn"]);
     let used: usize = ran.err.trim_end().trim_end_matches(" MB").rsplit(' ').next().unwrap().parse().unwrap();
     assert!(ran.code == 0 && used < 80, "{}", ran.err);
 }
@@ -1090,9 +1090,9 @@ fn gives_memory_back() {
 #[test]
 fn deadlock() {
     let want = std::fs::read_to_string(format!("{}/tests/expected/deadlock.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
-    let alone = terium(&["run", "--threads=1", "programs/deadlock.terium"]);
+    let alone = eciton(&["run", "--threads=1", "programs/deadlock.etn"]);
     assert_eq!((alone.code, format!("{}--- errors\n{}", alone.out, alone.err)), (1, want));
-    let ran = terium(&["run", "--threads=4", "programs/deadlock.terium"]);
+    let ran = eciton(&["run", "--threads=4", "programs/deadlock.etn"]);
     assert!(ran.code == 1 && ran.err.contains("Pair did not answer within 5000 ms"), "{}", ran.err);
 }
 
@@ -1100,14 +1100,14 @@ fn deadlock() {
 #[test]
 fn survives_chaos() {
     for threads in 1..=8 {
-        let ran = terium(&["run", &format!("--threads={threads}"), "programs/chaos.terium"]);
+        let ran = eciton(&["run", &format!("--threads={threads}"), "programs/chaos.etn"]);
         assert_eq!((ran.code, ran.out.as_str()), (0, "all 260 are done\n"), "{threads} threads: {}", ran.err);
     }
 }
 
 #[test]
 fn shares_work_between_threads() {
-    let ran = terium(&["run", "--threads=4", "programs/parallel.terium"]);
+    let ran = eciton(&["run", "--threads=4", "programs/parallel.etn"]);
     assert_eq!((ran.code, ran.out.as_str()), (0, "230209 primes\n"), "{}", ran.err);
 }
 
@@ -1264,19 +1264,19 @@ fn sees_that_types_never_end() {
 /// Files are only written if they change, and those with a mistake never.
 #[test]
 fn formats_files() {
-    let dir = std::env::temp_dir().join(format!("terium-format-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("eciton-format-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("packages")).unwrap();
-    for (name, code) in [("a.terium", "x=1"), ("b.terium", "x = 1\n"), ("c.terium", "x = = 1"), ("packages/d.terium", "x=1"), ("e.txt", "x=1")] { std::fs::write(dir.join(name), code).unwrap() }
+    for (name, code) in [("a.etn", "x=1"), ("b.etn", "x = 1\n"), ("c.etn", "x = = 1"), ("packages/d.etn", "x=1"), ("e.txt", "x=1")] { std::fs::write(dir.join(name), code).unwrap() }
     let run = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_terium")).arg("format").args(args).current_dir(&dir).output().unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_eciton")).arg("format").args(args).current_dir(&dir).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap())
     };
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
-    assert_eq!(run(&["--check"]), (1, "a.terium\n1 of 3 files need formatting\n".into()));
-    assert_eq!(read("a.terium"), "x=1");
-    assert_eq!(run(&[]), (1, "a.terium\n1 of 3 files changed\n".into()));
-    assert_eq!((read("a.terium"), read("c.terium"), read("packages/d.terium")), ("x = 1\n".into(), "x = = 1".into(), "x=1".into()));
-    assert_eq!(run(&["--check", "a.terium", "b.terium"]), (0, "0 of 2 files need formatting\n".into()));
+    assert_eq!(run(&["--check"]), (1, "a.etn\n1 of 3 files need formatting\n".into()));
+    assert_eq!(read("a.etn"), "x=1");
+    assert_eq!(run(&[]), (1, "a.etn\n1 of 3 files changed\n".into()));
+    assert_eq!((read("a.etn"), read("c.etn"), read("packages/d.etn")), ("x = 1\n".into(), "x = = 1".into(), "x=1".into()));
+    assert_eq!(run(&["--check", "a.etn", "b.etn"]), (0, "0 of 2 files need formatting\n".into()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1284,7 +1284,7 @@ fn formats_files() {
 #[test]
 fn websocket() {
     use std::io::{BufRead, BufReader, Read, Write};
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", "programs/websocket.terium"])
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/websocket.etn"])
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut port = String::new();
     let mut out = BufReader::new(child.stdout.take().unwrap());
@@ -1496,12 +1496,12 @@ end
     assert_eq!(next().last().unwrap(), "--");
 }
 
-/// A server with TLS in front of the one in `programs/websocket.terium`.
+/// A server with TLS in front of the one in `programs/websocket.etn`.
 #[test]
 fn websocket_over_tls() {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
     use std::io::{BufRead, BufReader, Read, Write};
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", "programs/websocket.terium"])
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/websocket.etn"])
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut port = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
@@ -1589,10 +1589,10 @@ fn wait() do
   end
 end
 "#.replace("PORT", &front.to_string());
-    let file = std::env::temp_dir().join(format!("terium-run-{}-wss.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-wss.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
     let ran = |trusted: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", file.to_str().unwrap()]).env("SSL_CERT_FILE", format!("{folder}/{trusted}.pem")).output().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).env("SSL_CERT_FILE", format!("{folder}/{trusted}.pem")).output().unwrap();
         String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
     };
     // After the long text comes its echo, then `close` is answered with `bye`.
@@ -1647,10 +1647,10 @@ fn main() do
   time.sleep(time.infinity)
 end
 "##;
-    let file = std::env::temp_dir().join(format!("terium-run-{}-news.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-news.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
     for threads in ["--threads=1", "--threads=3"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", threads, file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", threads, file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut port = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
         let open = || {
@@ -1706,14 +1706,14 @@ fn renews_certificates() {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::time::{Duration, Instant};
     let from = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls");
-    let dir = std::env::temp_dir().join(format!("terium-run-{}-papers", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("eciton-run-{}-papers", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let put = |name: &str| for kind in ["pem", "key"] { std::fs::copy(format!("{from}/{name}.{kind}"), dir.join(format!("at.{kind}"))).unwrap(); };
     put("server");
-    let file = dir.join("papers.terium");
+    let file = dir.join("papers.etn");
     let code = "import http\nimport io\nimport time\n\nfn route(_: Request) Response do\n  time.sleep(300)\n  http.text(\"hello\")\nend\n\nfn main() do\n  web = spawn HttpsServer(0, route, http.Certificate(chain: \"DIR/at.pem\", key: \"DIR/at.key\"))\n  io.print(call Port on web)\n  time.sleep(time.infinity)\nend\n";
     std::fs::write(&file, code.replace("DIR", dir.to_str().unwrap())).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).arg("run").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     let mut log = BufReader::new(child.stderr.take().unwrap());
     let mut port = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
@@ -1934,9 +1934,9 @@ fn main() do
   time.sleep(time.infinity)
 end
 "##;
-    let file = std::env::temp_dir().join(format!("terium-run-{}-http2.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-http2.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).arg("run").arg(&file).current_dir(env!("CARGO_MANIFEST_DIR")).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).current_dir(env!("CARGO_MANIFEST_DIR")).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap()).lines().map(|l| l.unwrap().parse::<u16>());
     let (plain, secret) = (out.next().unwrap().unwrap(), out.next().unwrap().unwrap());
     let open = |port: u16| {
@@ -2102,9 +2102,9 @@ fn main() do
   io.print(if more < 8_000 do "fine" else "#{more} kB more" end)
 end
 "##;
-    let file = std::env::temp_dir().join(format!("terium-run-{}-limits.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-limits.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", "--threads=2", file.to_str().unwrap()]).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "--threads=2", file.to_str().unwrap()]).output().unwrap();
     std::fs::remove_file(file).unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "fine\n", "{}", String::from_utf8_lossy(&out.stderr));
 }
@@ -2139,12 +2139,12 @@ fn main() do
 end
 "##;
     use std::io::{BufRead, BufReader};
-    let file = std::env::temp_dir().join(format!("terium-run-{}-quiet.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-quiet.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
-    // Without the file of Tetramorium itself, which the system can drop whenever it likes.
+    // Without the file of Eciton itself, which the system can drop whenever it likes.
     let held = || {
         let all = std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap();
         let kb = all.lines().find_map(|l| l.strip_prefix("RssAnon:")).unwrap();
@@ -2184,9 +2184,9 @@ fn main() do
   io.print(all |> lists.map(t -> results.unwrap(tasks.await(t, 60_000))) |> lists.sum())
 end
 "##.replace("import strings\n", "import results\nimport strings\n");
-    let file = std::env::temp_dir().join(format!("terium-run-{}-sleep.terium", std::process::id()));
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-sleep.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
     assert_eq!(lines.next().unwrap(), "they sleep");
     let held = || std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap().lines().find_map(|l| l.strip_prefix("RssAnon:")?.trim().trim_end_matches(" kB").parse::<usize>().ok()).unwrap() / 1024;
@@ -2208,7 +2208,7 @@ end
 fn ends_well() {
     use std::io::{BufRead, BufReader, Read, Write};
     let start = |args: &[&str], patience: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", "programs/ending.terium"]).args(args).env("TERIUM_SHUTDOWN_TIMEOUT", patience)
+        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/ending.etn"]).args(args).env("ECITON_SHUTDOWN_TIMEOUT", patience)
             .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let mut port = String::new();
@@ -2282,29 +2282,29 @@ impl Lines {
 
 #[test]
 fn makes_projects() {
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-new", std::process::id())) };
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-new", std::process::id())) };
     y.put("app/there/own.txt", "mine");
     for (flags, name, tests) in [(&[][..], "hello", 1), (&["--web"], "deep/shop", 2)] {
-        let made = y.terium(&[&["new"], flags, &[name]].concat());
+        let made = y.eciton(&[&["new"], flags, &[name]].concat());
         assert!(made.code == 0 && made.err.is_empty() && made.out.contains(&format!("  cd {name}\n")), "{}{}", made.out, made.err);
-        let ran = y.terium(&["test", name]);
+        let ran = y.eciton(&["test", name]);
         assert!(ran.code == 0 && ran.out.ends_with(&format!("{tests} passed, 0 failed\n")), "{}{}", ran.out, ran.err);
-        assert_eq!(y.terium(&["check", name]).err, "");
-        assert_eq!(y.terium(&["format", "--check", name]).code, 0);
-        for file in ["Dockerfile", ".dockerignore", ".gitignore", "terium.toml"] {
+        assert_eq!(y.eciton(&["check", name]).err, "");
+        assert_eq!(y.eciton(&["format", "--check", name]).code, 0);
+        for file in ["Dockerfile", ".dockerignore", ".gitignore", "eciton.toml"] {
             let text = y.read(&format!("app/{name}/{file}"));
             assert!(!text.contains("app_name") && !text.contains("0.0"), "{text}");
         }
     }
-    assert_eq!(y.terium(&["run", "hello"]).out, "Hello, world!\n");
-    assert_eq!(y.terium(&["run", "hello", "Ada"]).out, "Hello, Ada!\n");
+    assert_eq!(y.eciton(&["run", "hello"]).out, "Hello, world!\n");
+    assert_eq!(y.eciton(&["run", "hello", "Ada"]).out, "Hello, Ada!\n");
     // Nothing gets written over, and an import has to be able to say the name.
     for (name, why) in [
-        ("there", "there is there already, and Tetramorium writes over nothing. Give another name\n"),
+        ("there", "there is there already, and Eciton writes over nothing. Give another name\n"),
         ("My-Shop", "a project cannot be called `My-Shop`, as imports start with its name: it has small letters, digits and _, and starts with a letter. `my_shop` would do\n"),
-        ("http", "`http` is a module of Tetramorium itself, so a project needs another name\n"),
+        ("http", "`http` is a module of Eciton itself, so a project needs another name\n"),
     ] {
-        let ran = y.terium(&["new", name]);
+        let ran = y.eciton(&["new", name]);
         assert_eq!((ran.code, ran.err.as_str()), (1, why));
     }
     assert_eq!(std::fs::read_dir(y.root.join("app/there")).unwrap().count(), 1);
@@ -2315,7 +2315,7 @@ fn makes_projects() {
 fn typed(text: &str, args: &[&str]) -> (i32, String) {
     use std::io::{Read, Write};
     let (mut from, to) = std::io::pipe().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
         .stdin(std::process::Stdio::piped()).stdout(to.try_clone().unwrap()).stderr(to).spawn().unwrap();
     child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
     let mut out = String::new();
@@ -2339,7 +2339,7 @@ fn edits_lines_in_a_terminal() {
     let (mut ours, mut theirs) = (0, 0);
     assert_eq!(unsafe { libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
     let (mut ours, theirs) = unsafe { (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
     let (mut seen, mut is_asked) = (String::new(), false);
     let mut some = [0; 1000];
     // Reading fails when nobody has the other side any more.
@@ -2358,12 +2358,12 @@ fn edits_lines_in_a_terminal() {
 
 #[test]
 fn says_what_the_tests_came_to() {
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-coverage", std::process::id())) };
-    y.put("app/terium.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
-    y.put("greet/terium.toml", "[package]\nname = \"greet\"\n");
-    y.put("greet/src/greet.terium", "pub fn name() String, do: \"dear\"\n\npub fn other() Int, do: 1\n");
-    y.put("app/src/main.terium", "import app.sizes\nimport io\n\nfn main() do\n  io.print(sizes.of(3))\nend\n");
-    y.put("app/src/sizes.terium", r#"import greet
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-coverage", std::process::id())) };
+    y.put("app/eciton.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("greet/eciton.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.etn", "pub fn name() String, do: \"dear\"\n\npub fn other() Int, do: 1\n");
+    y.put("app/src/main.etn", "import app.sizes\nimport io\n\nfn main() do\n  io.print(sizes.of(3))\nend\n");
+    y.put("app/src/sizes.etn", r#"import greet
 import lists
 
 LIMIT = lists.length([1, 2])
@@ -2405,7 +2405,7 @@ pub actor Counter do
   end
 end
 "#);
-    y.put("app/tests/sizes_test.terium", r#"import app.sizes
+    y.put("app/tests/sizes_test.etn", r#"import app.sizes
 import assert
 
 test "sizes" do
@@ -2421,10 +2421,10 @@ test "ends early" do
   sizes.all_of([1])
 end
 "#);
-    let ran = y.terium(&["test", "--coverage=src/sizes.terium", "--coverage=lcov.info"]);
+    let ran = y.eciton(&["test", "--coverage=src/sizes.etn", "--coverage=lcov.info"]);
     let shown = ran.out.split_once("1 failed\n").unwrap_or_else(|| panic!("{}{}", ran.out, ran.err)).1;
     assert_eq!((ran.code, shown), (1, r#"
-src/sizes.terium: no test came to
+src/sizes.etn: no test came to
    9 |   early = if n > 100 do "huge" else "large" end
      |                         ^
      |
@@ -2439,21 +2439,21 @@ src/sizes.terium: no test came to
   37 |       panic("é #{nobody()}")
 
 what the tests came to
-  src/main.terium     0 %  0 of 1 lines, and no test imports it
-  src/sizes.terium   60 %  9 of 15 lines, 4 of 8 branches
-  together           56 %  9 of 16 lines, 4 of 8 branches
+  src/main.etn     0 %  0 of 1 lines, and no test imports it
+  src/sizes.etn   60 %  9 of 15 lines, 4 of 8 branches
+  together        56 %  9 of 16 lines, 4 of 8 branches
 "#), "{}", ran.err);
     let lcov = std::fs::read_to_string(y.root.join("app/lcov.info")).unwrap();
-    assert!(lcov.contains("app/src/sizes.terium\nDA:7,1\nDA:9,0\nDA:10,1\n") && lcov.ends_with("BRF:8\nBRH:4\nLF:15\nLH:9\nend_of_record\n"), "{lcov}");
-    let ran = y.terium(&["test", "--coverage=src/size.terium"]);
-    assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), "there is no src/size.terium in this project. `--coverage=src` shows the lines of all files\n".into()));
+    assert!(lcov.contains("app/src/sizes.etn\nDA:7,1\nDA:9,0\nDA:10,1\n") && lcov.ends_with("BRF:8\nBRH:4\nLF:15\nLH:9\nend_of_record\n"), "{lcov}");
+    let ran = y.eciton(&["test", "--coverage=src/size.etn"]);
+    assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), "there is no src/size.etn in this project. `--coverage=src` shows the lines of all files\n".into()));
 }
 
 #[test]
 fn says_where_the_time_goes() {
     use std::io::Read;
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-profile", std::process::id())) };
-    y.put("busy.terium", r#"import io
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-profile", std::process::id())) };
+    y.put("busy.etn", r#"import io
 import lists
 import time
 
@@ -2475,7 +2475,7 @@ fn main() do
   time.sleep(time.infinity)
 end
 "#);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).args(["run", "--profile=busy.folded", "busy.terium"]).current_dir(&y.root)
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "--profile=busy.folded", "busy.etn"]).current_dir(&y.root)
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     Lines::of(child.stdout.take().unwrap()).until("2");
     assert!(Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap().success());
@@ -2488,11 +2488,11 @@ end
         let shares: Vec<f64> = line.split_whitespace().collect::<Vec<_>>().windows(2).filter(|w| w[1] == "%").map(|w| w[0].parse().unwrap()).collect();
         (shares[0], shares[1])
     };
-    let (fib, below, handler) = (row("  fib  busy.terium:5"), row("  below  busy.terium:9"), row("  Worker.Work  busy.terium:15"));
+    let (fib, below, handler) = (row("  fib  busy.etn:5"), row("  below  busy.etn:9"), row("  Worker.Work  busy.etn:15"));
     assert!(fib.0 > 50.0 && fib.1 >= fib.0 && below.0 < 10.0 && below.1 > 50.0 && handler.0 < 10.0 && handler.1 >= below.1, "{err}");
     let stacks = std::fs::read_to_string(y.root.join("busy.folded")).unwrap();
     // Through the library, and a function value that is called from there.
-    assert!(stacks.lines().any(|l| l.starts_with("Worker;Worker.Work busy.terium:15;below busy.terium:9;lists.map") && l.contains(";below -> busy.terium:10;fib busy.terium:5;fib busy.terium:5")), "{stacks}");
+    assert!(stacks.lines().any(|l| l.starts_with("Worker;Worker.Work busy.etn:15;below busy.etn:9;lists.map") && l.contains(";below -> busy.etn:10;fib busy.etn:5;fib busy.etn:5")), "{stacks}");
 }
 
 #[test]
@@ -2503,9 +2503,9 @@ fn starts_again_when_a_file_changes() {
     impl Drop for Watching {
         fn drop(&mut self) { let _ = Command::new("kill").arg(self.0.id().to_string()).stderr(Stdio::null()).status(); }
     }
-    let y = Yard { root: std::env::temp_dir().join(format!("terium-run-{}-watch", std::process::id())) };
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-watch", std::process::id())) };
     let start = |command: &str| -> (Watching, Lines, Lines) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_terium")).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let (out, err) = (Lines::of(child.stdout.take().unwrap()), Lines::of(child.stderr.take().unwrap()));
         (Watching(child), out, err)
     };
@@ -2515,8 +2515,8 @@ fn starts_again_when_a_file_changes() {
     };
     // The port shows that the one before is gone. It takes its time.
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    y.put("app/terium.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
-    y.put("app/src/main.terium", &format!(r#"import app.words
+    y.put("app/eciton.toml", "[package]\nname = \"app\"\n\n[dependencies]\ngreet = { path = \"../greet\" }\n");
+    y.put("app/src/main.etn", &format!(r#"import app.words
 import assets
 import files
 import greet
@@ -2541,30 +2541,30 @@ fn main() do
   time.sleep(time.infinity)
 end
 "#).replace("import time\n", "import maps\nimport results\nimport time\n"));
-    y.put("app/src/words.terium", "pub fn hello() String, do: \"hello\"\n");
-    y.put("app/src/nobody.terium", "");
+    y.put("app/src/words.etn", "pub fn hello() String, do: \"hello\"\n");
+    y.put("app/src/nobody.etn", "");
     y.put("app/name.txt", "you");
     y.put("app/pages/a.html", "");
-    y.put("greet/terium.toml", "[package]\nname = \"greet\"\n");
-    y.put("greet/src/greet.terium", "pub fn name() String, do: \"dear\"\n");
+    y.put("greet/eciton.toml", "[package]\nname = \"greet\"\n");
+    y.put("greet/src/greet.etn", "pub fn name() String, do: \"dear\"\n");
     let (child, out, err) = start("run");
     out.until("hello dear you [\"a.html\"]");
-    y.put("app/src/nobody.terium", "no");
+    y.put("app/src/nobody.etn", "no");
     // Many editors write another file and give it the name.
     y.put("app/src/.words.new", "pub fn hello() String, do: \"hi\"\n");
-    std::fs::rename(y.root.join("app/src/.words.new"), y.root.join("app/src/words.terium")).unwrap();
+    std::fs::rename(y.root.join("app/src/.words.new"), y.root.join("app/src/words.etn")).unwrap();
     assert_eq!(out.until("hi dear you [\"a.html\"]").len(), 2);
-    assert_eq!(err.until("watch: src/words.terium has changed, so the program starts again").len(), 1);
+    assert_eq!(err.until("watch: src/words.etn has changed, so the program starts again").len(), 1);
     // With mistakes the old one goes on, whether they are in a file or because it is gone.
-    y.put("app/src/words.terium", "pub fn hello() String, do: 1\n");
-    err.until("watch: src/words.terium has changed, but there are mistakes. The program from before goes on");
-    std::fs::remove_file(y.root.join("app/src/words.terium")).unwrap();
-    err.until("watch: src/words.terium has changed, but there are mistakes. The program from before goes on");
+    y.put("app/src/words.etn", "pub fn hello() String, do: 1\n");
+    err.until("watch: src/words.etn has changed, but there are mistakes. The program from before goes on");
+    std::fs::remove_file(y.root.join("app/src/words.etn")).unwrap();
+    err.until("watch: src/words.etn has changed, but there are mistakes. The program from before goes on");
     assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok());
-    y.put("app/src/words.terium", "pub fn hello() String, do: \"hey\"\n");
+    y.put("app/src/words.etn", "pub fn hello() String, do: \"hey\"\n");
     assert_eq!(out.until("hey dear you [\"a.html\"]"), ["bye", "hey dear you [\"a.html\"]"]);
     // Packages in folders, and files that are a part of the program.
-    y.put("greet/src/greet.terium", "pub fn name() String, do: \"old\"\n");
+    y.put("greet/src/greet.etn", "pub fn name() String, do: \"old\"\n");
     out.until("hey old you [\"a.html\"]");
     y.put("app/name.txt", "friend");
     out.until("hey old friend [\"a.html\"]");
@@ -2575,22 +2575,22 @@ end
     out.until("bye");
 
     // Tests run again, also for a new one. A program can end, and one can begin with mistakes.
-    y.put("app/tests/words_test.terium", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n");
+    y.put("app/tests/words_test.etn", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n");
     let (child, out, err) = start("test");
     out.until("1 passed, 0 failed");
     err.until("watch: the tests run again when a file changes");
-    y.put("app/tests/more/new_test.terium", "test \"nothing\" do\nend\n");
+    y.put("app/tests/more/new_test.etn", "test \"nothing\" do\nend\n");
     out.until("2 passed, 0 failed");
     end(child);
-    y.put("app/src/main.terium", "fn main(), do: missing()\n");
+    y.put("app/src/main.etn", "fn main(), do: missing()\n");
     let (child, out, err) = start("run");
     err.until("watch: this has mistakes, and starts when a file changes");
-    y.put("app/src/main.terium", "import io\n\nfn main(), do: io.print(1)\n");
+    y.put("app/src/main.etn", "import io\n\nfn main(), do: io.print(1)\n");
     out.until("1");
     err.until("watch: the program ended with 0, and starts again when a file changes");
     // Texts, and a language that is new.
     y.put("app/locales/id.yaml", "hello: Halo\n");
-    y.put("app/src/main.terium", "import io\nimport lists\nimport texts\n\nfn main(), do: io.print(lists.map(texts.offered(), texts.hello))\n");
+    y.put("app/src/main.etn", "import io\nimport lists\nimport texts\n\nfn main(), do: io.print(lists.map(texts.offered(), texts.hello))\n");
     out.until("[\"Halo\"]");
     y.put("app/locales/id.yaml", "hello: Hai\n");
     out.until("[\"Hai\"]");
@@ -2603,28 +2603,28 @@ end
 /// Every piece of code in docs/ and in the comments of the library is right, and no link is dead.
 #[test]
 fn docs_are_right() {
-    let ran = terium(&["docs", "--check", "."]);
+    let ran = eciton(&["docs", "--check", "."]);
     assert_eq!((ran.code, ran.err.as_str()), (0, ""));
 }
 
 #[test]
 fn docs_find_mistakes() {
-    let root = std::env::temp_dir().join(format!("terium-docs-test-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("eciton-docs-test-{}", std::process::id()));
     let put = |file: &str, text: &str| {
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         std::fs::write(root.join(file), text).unwrap();
     };
-    put("terium.toml", "[package]\nname = \"shop\"\n");
-    put("src/main.terium", "import shop.prices\nimport io\nfn main() do\n  io.print(prices.total(1, 2))\nend\n");
-    put("src/prices.terium", "# What things cost.\n\n## All of it.\n##\n## ```terium\n## #| import shop.prices\n## prices.total(2, 3)  # => 6\n## prices.total(2, 3)  # => 7\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\nfn hidden() Int, do: 1 # --ignore\n");
-    put("README.md", "# Shop\n\n```terium shop.terium \"One line\"\nio.print(\"b\")      # => b\n```\n\n[there](nowhere.md) and [here](#shop), `lists.map`, `prices`\n\n```terium\nx = 1 + \"a\"\n```\n\n```terium\nio.print(1 + y)  # error: `y` is not defined\n```\n\n```terium\nio.print(\"a\")\n```\n\n```output\na\n```\n\n```\nnot looked at\n```\n");
+    put("eciton.toml", "[package]\nname = \"shop\"\n");
+    put("src/main.etn", "import shop.prices\nimport io\nfn main() do\n  io.print(prices.total(1, 2))\nend\n");
+    put("src/prices.etn", "# What things cost.\n\n## All of it.\n##\n## ```eciton\n## #| import shop.prices\n## prices.total(2, 3)  # => 6\n## prices.total(2, 3)  # => 7\n## ```\npub fn total(price: Int, count: Int) Int, do: price * count\n\nfn hidden() Int, do: 1 # --ignore\n");
+    put("README.md", "# Shop\n\n```eciton shop.etn \"One line\"\nio.print(\"b\")      # => b\n```\n\n[there](nowhere.md) and [here](#shop), `lists.map`, `prices`\n\n```eciton\nx = 1 + \"a\"\n```\n\n```eciton\nio.print(1 + y)  # error: `y` is not defined\n```\n\n```eciton\nio.print(\"a\")\n```\n\n```output\na\n```\n\n```\nnot looked at\n```\n");
     let to = root.join("site");
-    let ran = terium(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
+    let ran = eciton(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
     let read = |file: &str| std::fs::read_to_string(to.join(file)).unwrap();
     let (index, module, code) = (read("index.html"), read("modules/prices.html"), read("source/modules/prices.html"));
     // It can be written again, but not over something else.
-    let again = terium(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
-    let other = terium(&["docs", root.to_str().unwrap(), root.join("src").to_str().unwrap()]);
+    let again = eciton(&["docs", root.to_str().unwrap(), to.to_str().unwrap()]);
+    let other = eciton(&["docs", root.to_str().unwrap(), root.join("src").to_str().unwrap()]);
     std::fs::remove_dir_all(&root).unwrap();
     let lines: Vec<&str> = ran.err.lines().filter(|l| l.contains(": ")).collect();
     assert_eq!(ran.code, 1);
@@ -2634,7 +2634,7 @@ fn docs_find_mistakes() {
     assert!(ran.err.contains("README.md:7: nothing is at nowhere"), "{}", ran.err);
     assert!(index.contains("<a href=\"library/lists.html#map\"><code>lists.map</code></a>"), "{index}");
     assert!(module.contains("href=\"../library/builtins.html#Int\"") && module.contains("href=\"#total\"") && !module.contains("fn hidden") && !module.contains("#| "), "{module}");
-    assert!(index.contains("<div class=\"file\">shop.terium</div>") && index.contains("<figcaption>Listing 1: One line</figcaption>"), "{index}");
+    assert!(index.contains("<div class=\"file\">shop.etn</div>") && index.contains("<figcaption>Listing 1: One line</figcaption>"), "{index}");
     assert!(module.contains("href=\"../source/modules/prices.html#L10\"") && code.contains("id=\"L10\""), "{module}");
     assert_eq!(again.err, ran.err);
     assert!(other.err.contains("something else is in there"), "{}", other.err);

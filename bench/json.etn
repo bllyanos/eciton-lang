@@ -1,0 +1,57 @@
+# How long JSON takes, on one thread:
+#   eciton run --threads=1 bench/json.etn
+
+import io
+import json
+import lists
+import math
+import results
+import strings
+import time
+
+struct Item do
+  id: Int
+  name: String
+  price: Float
+  tags: List[String]
+end
+
+struct Order do
+  items: List[Item]
+end
+
+fn times(left: Int, f: fn() Int) Int do
+  if left == 0 do 0 else
+    _ = f()
+    times(left - 1, f)
+  end
+end
+
+fn run(name: String, bytes: Int, f: fn() Int) do
+  count = 20_000_000 / bytes
+  _ = times(count / 10, f)
+  start = time.ticks()
+  _ = times(count, f)
+  ms = time.ticks() - start + 1
+  io.print(name, ms * 1_000_000 / count, "ns", bytes * count / ms / 1000, "MB/s")
+end
+
+fn main() do
+  order = Order(items: 0..15 |> lists.map(i -> Item(id: i, name: "item #{i}", price: 1.5 * math.to_float(i), tags: ["a", "b"])))
+  text = json.write(order)
+  tree = results.unwrap(json.parse(text))
+  size = strings.length(text)
+  io.print(size, "bytes")
+  run("text to Json   ", size, () -> if results.is_ok(json.parse(text)) do 1 else 0 end)
+  run("text to structs", size, () -> do
+    read: Result[Order, String] = json.read(text)
+    if results.is_ok(read) do 1 else 0 end
+  end)
+  run("Json to text   ", size, () -> strings.length(json.write(tree)))
+  run("structs to text", size, () -> strings.length(json.write(order)))
+  words = json.write(1..200 |> lists.map(_ -> "a longer text, with \"quotes\" and some ünïcödé in it"))
+  long = strings.length(words)
+  run("long texts in  ", long, () -> if results.is_ok(json.parse(words)) do 1 else 0 end)
+  list = results.unwrap(json.parse(words))
+  run("long texts out ", long, () -> strings.length(json.write(list)))
+end

@@ -1,0 +1,50 @@
+# Looks at web sites again and again, says when one goes down or comes back, and shows a page
+# with how they are.
+#
+#   eciton run examples/uptime examples/uptime/sites.yaml
+#   and open http://localhost:8080
+
+import http
+import io
+import lists
+import log
+import system
+import time
+import uptime.config
+import uptime.status_http
+import uptime.watcher
+
+# Each site has a supervisor of its own: one that keeps crashing takes nobody else along.
+supervisor SiteGroup(site: Site) do
+  restart one
+  child watcher.Watcher(site, watcher.fetch) as watchers(site.name)
+end
+
+supervisor Web(names: List[String]) do
+  restart one
+  child HttpServer(8080, request -> status_http.route(request, names))
+end
+
+fn main() do
+  match system.args() do
+    [path] -> match config.read(path) do
+      Ok(sites) -> run(sites)
+      Err(problem) -> give_up(problem)
+    end
+    _ -> give_up("usage: eciton run examples/uptime <sites.yaml>")
+  end
+end
+
+fn run(sites: List[Site]) do
+  for site in sites do
+    spawn SiteGroup(site)
+  end
+  spawn Web(lists.map(sites, site -> site.name))
+  log.info("listening", {"url": "http://localhost:8080"})
+  time.sleep(time.infinity)
+end
+
+fn give_up(problem: String) do
+  io.print(problem)
+  system.exit(2)
+end

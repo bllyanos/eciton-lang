@@ -1,0 +1,35 @@
+# A chat with rooms. Everybody in a room reads what the others write, and who comes later sees
+# what was said before.
+#
+#   eciton run examples/chat
+#   and open http://localhost:8080 in two windows
+
+import chat.chat_http
+import chat.lobby
+import chat.messages_store
+import http
+import log
+import options
+import sqlite
+import system
+import time
+
+supervisor App(db: Address[Database]) do
+  restart one
+  child lobby.Lobby(db) as lobbies("main")
+  child HttpServer(8080, chat_http.route)
+end
+
+fn main() do
+  match messages_store.open(options.unwrap_or(system.env("CHAT_DB"), "/tmp/chat.db")) do
+    Ok(db) -> do
+      spawn App(db)
+      log.info("listening", {"url": "http://localhost:8080"})
+      time.sleep(time.infinity)
+    end
+    Err(problem) -> do
+      log.error("cannot start", {"reason": problem})
+      system.exit(1)
+    end
+  end
+end

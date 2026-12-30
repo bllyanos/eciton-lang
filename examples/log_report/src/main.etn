@@ -1,0 +1,46 @@
+# Says what is in the logs of a web server: how many requests, which pages, which errors.
+# Every file is read by an actor of its own, so several of them use several cores.
+#
+#   eciton run examples/log_report examples/log_report/samples/a.log examples/log_report/samples/b.log
+#   eciton run examples/log_report access.log --top=3 --json
+#   eciton run examples/log_report --help
+
+import args
+import io
+import json
+import lists
+import log_report.reader
+import log_report.report
+import log_report.summary
+import system
+import validations
+
+## Says what is in the logs of a web server.
+struct Options do
+  ## Files in the format of nginx and Apache.
+  @args.Positional
+  @validations.Min(Fixed(1))
+  files: List[String]
+
+  ## How many pages and visitors to show.
+  @args.Short("t")
+  @validations.Min(Fixed(1))
+  top: Int = 5
+
+  ## Everything as JSON, for another program.
+  json: Bool
+end
+
+fn main() do
+  options: Options = args.read(Options) |> args.or_exit
+  match reader.read_all(options.files) do
+    Ok(summary) -> do
+      found = report.build(summary, options.top)
+      io.print(if options.json do json.pretty(found) else report.text(found) end)
+    end
+    Err(problem) -> do
+      io.print(problem)
+      system.exit(1)
+    end
+  end
+end

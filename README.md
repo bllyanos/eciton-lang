@@ -1,13 +1,13 @@
-<img src="logo/terium.svg" width="96" alt="The head of an ant, the logo of Tetramorium">
+<img src="logo/eciton.svg" width="96" alt="The head of an ant, the logo of Eciton">
 
-# Tetramorium
+# Eciton
 
 **A programming language for servers that stay up.** Statically typed, compiled to machine code, with actors, supervisors and
 clustering built in. When a part of your program crashes, that part is restarted, and everything else keeps running.
 
-[Website and book](https://terium.editiano.com) · [Getting started](https://terium.editiano.com/guide/start.html) · [Standard library](https://terium.editiano.com/library/index.html) · [Releases](https://github.com/bllyanos/tetramorium-lang/releases) · [Changelog](CHANGELOG.md)
+[Website and book](https://terium.editiano.com) · [Getting started](https://terium.editiano.com/guide/start.html) · [Standard library](https://terium.editiano.com/library/index.html) · [Releases](https://github.com/bllyanos/eciton-lang/releases) · [Changelog](CHANGELOG.md)
 
-```terium
+```eciton
 import io
 
 actor Counter do
@@ -51,26 +51,26 @@ On Linux with x86-64:
 curl -fsSL https://terium.editiano.com/install.sh | sh
 ```
 
-[The script](install.sh) downloads the newest [release](https://github.com/bllyanos/tetramorium-lang/releases) from GitHub, compares its checksum, and puts `terium` into
+[The script](install.sh) downloads the newest [release](https://github.com/bllyanos/eciton-lang/releases) from GitHub, compares its checksum, and puts `eciton` into
 `~/.local/bin`. It needs no root, and the same line updates it later.
 
 Or build it from source, with [Rust](https://rustup.rs). The first time takes some minutes:
 
 ```sh
-git clone https://github.com/bllyanos/tetramorium-lang
-cd tetramorium-lang
+git clone https://github.com/bllyanos/eciton-lang
+cd eciton-lang
 cargo build --release
-ln -s "$PWD/target/release/terium" ~/.local/bin/terium
+ln -s "$PWD/target/release/eciton" ~/.local/bin/eciton
 ```
 
 ## First steps
 
 ```sh
-terium new hello              # a small project, with a test
-terium run hello
-terium new shop --web         # one with an HTTP server
-terium build hello server     # an executable that runs without terium
-terium docs --serve           # the whole documentation at http://localhost:4400
+eciton new hello              # a small project, with a test
+eciton run hello
+eciton new shop --web         # one with an HTTP server
+eciton build hello server     # an executable that runs without eciton
+eciton docs --serve           # the whole documentation at http://localhost:4400
 ```
 
 There is support for [Neovim and VS Code](editors/README.md), and for any other editor that speaks the Language Server Protocol.
@@ -79,7 +79,7 @@ There is support for [Neovim and VS Code](editors/README.md), and for any other 
 
 - [The book](https://terium.editiano.com/guide/index.html), from the first program to a cluster in production
 - [A ticket shop](https://terium.editiano.com/learn/index.html): a whole program in six parts, that goes wrong first
-- [Actors and message passing](https://terium.editiano.com/guide/actors.html): what is special about Tetramorium
+- [Actors and message passing](https://terium.editiano.com/guide/actors.html): what is special about Eciton
 - [Running in production](https://terium.editiano.com/guide/production.html): what to know before others depend on it
 
 These are whole projects, each with tests:
@@ -97,27 +97,28 @@ These are whole projects, each with tests:
 
 ## Related projects
 
-- [tm-pg](https://github.com/bllyanos/tm-pg): a client for PostgreSQL
-- [tm-orm](https://github.com/bllyanos/tm-orm): an experimental ORM for SQLite and PostgreSQL, with [its own documentation](https://terium.editiano.com/orm/)
+- [eciton-pg](https://github.com/bllyanos/eciton-pg): a client for PostgreSQL
+- [eciton-orm](https://github.com/bllyanos/eciton-orm): an experimental ORM for SQLite and PostgreSQL, with [its own documentation](https://terium.editiano.com/orm/)
 - [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
 
 ## The name
 
-*Tetramorium* is a genus of small ants, among them the pavement ant. Every ant is small and can be lost, and the colony
-carries on. Actors are like that too. The command is `terium`.
+**Eciton** /ˈɛsɪtɒn/, say *ESS-ih-ton*. It is a genus of army ants. They build no nest out of anything else: the ants hold on to
+each other, and are the nest. Where a gap is in the way, some of them become a bridge. No ant is in command, and the colony
+carries on when some are lost. Actors are like that too. The command is `eciton`, and files end in `.etn`.
 
 ## Inside this repository
 
-- `tetramorium-spec.md`: the language, exported from PL Studio
+- `eciton-spec.md`: the language, exported from PL Studio
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
 - `src/check/`: modules, type checking, and exhaustiveness checking
-- `src/bundle.rs`: `terium build`
+- `src/bundle.rs`: `eciton build`
 - `src/library/`: the standard library, with a file for each module
 - `src/compile/`: monomorphization, last-use analysis, code generation
 - `src/rt/`: the runtime
 - `logo/`: the logo, in a color for light and one for dark places
-- `src/docs/`: `terium docs`
+- `src/docs/`: `eciton docs`
 - `docs/`: the book and the reference
 - `src/lsp.rs`, `editors/`: the language server and editor support, see `editors/README.md`
 - `tests/`: whole programs and their expected output
@@ -135,5 +136,5 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT l
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 
-[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licenses of the crates that are compiled into Tetramorium, and so into every program
-made with `terium build`.
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) has the licenses of the crates that are compiled into Eciton, and so into every program
+made with `eciton build`.

@@ -5,7 +5,7 @@ services:
     build:
       context: .
       args:
-        TERIUM: ${TERIUM:-terium:0.7}
+        ECITON: ${ECITON:-eciton:0.7}
     init: true
     environment:
       NODES: chat:7000

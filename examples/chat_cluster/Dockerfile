@@ -1,8 +1,8 @@
-# `ci/image.py --install` in the sources of Tetramorium makes the image `terium:0.7`.
-ARG TERIUM=terium:0.7
-FROM ${TERIUM} AS build
+# `ci/image.py --install` in the sources of Eciton makes the image `eciton:0.7`.
+ARG ECITON=eciton:0.7
+FROM ${ECITON} AS build
 COPY . .
-RUN terium build . /server
+RUN eciton build . /server
 
 FROM debian:trixie-slim
 COPY --from=build /server /usr/local/bin/server

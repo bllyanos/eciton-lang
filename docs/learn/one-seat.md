@@ -6,11 +6,11 @@ Exactly one of them may get it. That is all we want here, and it is harder than 
 
 ## A first try
 
-All values in Tetramorium are immutable. The only thing that changes is the state of a [actor](../guide/actors.md), and who sits
+All values in Eciton are immutable. The only thing that changes is the state of a [actor](../guide/actors.md), and who sits
 where does change. So the hall is an actor. It keeps a map from seats to people, says whether a seat is free, and writes down
 who takes one:
 
-```terium "A hall that asks first"
+```eciton "A hall that asks first"
 actor Hall do
   state taken: Map[String, String] = {}
 
@@ -44,7 +44,7 @@ It compiles, it runs, and it says the right thing. Many shops went online with e
 But Ada and Bob do not come one after the other. Each of them has a browser of their own, and people take a moment between
 looking and clicking. Let us give them ten milliseconds, and let both come concurrently with `tasks.map`:
 
-```terium "Two people at once"
+```eciton "Two people at once"
 #| actor Hall do
 #|   state taken: Map[String, String] = {}
 #| 
@@ -87,7 +87,7 @@ actors happen to arrive. This kind is called *check-then-act*.
 
 An actor handles its messages sequentially, and nothing comes in between. So a change of the state is *atomic*: no other message ever sees half of it. Whatever has to be decided together belongs into **one** message. Nobody asks whether the seat is free any more. They ask *for the seat*, and hear how that went:
 
-```terium "One message instead of two"
+```eciton "One message instead of two"
 actor Hall do
   state taken: Map[String, String] = {}
 

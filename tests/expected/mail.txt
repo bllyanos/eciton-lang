@@ -89,7 +89,7 @@ RCPT TO:<ada@example.com>
 == wrong password: Err(NotNow("127.0.0.1 refused the log in: 535 wrong"))
 EHLO localhost
 AUTH PLAIN AHNob3AAc2VjcmV0
-== no log in: Err(NotNow("127.0.0.1 offers no way to log in that Tetramorium knows: PLAIN or LOGIN"))
+== no log in: Err(NotNow("127.0.0.1 offers no way to log in that Eciton knows: PLAIN or LOGIN"))
 EHLO localhost
 == too large: Err(Refused("this mail has 293 bytes, and 127.0.0.1 takes 100"))
 EHLO localhost

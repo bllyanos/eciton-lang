@@ -77,7 +77,7 @@ pub fn too_big(digits: &str) -> String {
     format!("{digits} does not fit in an Int, which has 64 bits")
 }
 
-// The order of the shapes of `Json` in library/json.terium.
+// The order of the shapes of `Json` in library/json.etn.
 pub const NULL: usize = 0;
 pub const FLAG: usize = 1;
 pub const WHOLE: usize = 2;

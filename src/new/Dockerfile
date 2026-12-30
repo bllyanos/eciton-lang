@@ -1,7 +1,7 @@
-# One image has Tetramorium and builds the program, and another one only has the program.
-FROM terium:0.0 AS build
+# One image has Eciton and builds the program, and another one only has the program.
+FROM eciton:0.0 AS build
 COPY . .
-RUN terium build . /app_name
+RUN eciton build . /app_name
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*

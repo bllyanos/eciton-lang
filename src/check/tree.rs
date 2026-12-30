@@ -73,7 +73,7 @@ pub struct Func {
     pub body: Later<Block>,
     pub loc: Loc,
     pub node: Option<&'static syntax::Fn>,
-    pub in_rust: Option<Str>, // its name there, if it is no function of Tetramorium
+    pub in_rust: Option<Str>, // its name there, if it is no function of Eciton
     pub in_c: Option<Ref<crate::rt::c::Function>>, // or one of C
     pub of: Option<(Ref<Trait>, usize)>, // it stands for the same function of every impl, and has no body
     pub calls: RefCell<HashSet<Ref<Func>>>,
@@ -224,7 +224,7 @@ pub struct Block {
     pub loc: Loc,
     pub ty: Ty,
     pub body: Vec<Expr>, // the last one is the value, if there is one
-    pub points: Vec<Option<usize>>, // their numbers, if `terium test --coverage` asks for them
+    pub points: Vec<Option<usize>>, // their numbers, if `eciton test --coverage` asks for them
 }
 
 pub struct Arm {

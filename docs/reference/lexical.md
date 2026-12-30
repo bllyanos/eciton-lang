@@ -1,6 +1,6 @@
 # Files and identifiers
 
-Source files are UTF-8, with the extension `.terium`. Every file is a [module](modules.md).
+Source files are UTF-8, with the extension `.etn`. Every file is a [module](modules.md).
 
 ## Lines
 
@@ -10,7 +10,7 @@ A newline ends a statement, except
 - after an operator or a comma,
 - before a line that starts with `|>` or `.`.
 
-`;` separates two statements on one line. Indentation is not significant, and `terium format` takes care of it.
+`;` separates two statements on one line. Indentation is not significant, and `eciton format` takes care of it.
 
 A block is delimited by `do` and `end`. A function on one line has `, do:` and one statement instead.
 
@@ -29,7 +29,7 @@ Variables are lexically scoped: a binding is in scope from its line to the end o
 can be used before their declaration. A second binding of the same name shadows the first one, and in an inner
 block only until that block ends:
 
-```terium
+```eciton
 n = 1
 if n == 1 do
   n = 2
@@ -43,7 +43,7 @@ parameters are allowed.
 
 ## Literals
 
-```terium
+```eciton
 42                      # => 42
 1_000_000               # => 1000000
 0xff                    # => 255
@@ -65,7 +65,7 @@ is an error.
 `r"..."` is a raw string, without escape sequences and interpolation. That suits regular expressions and Windows
 paths. If it contains quotes, it is delimited by `r"""` and `"""`:
 
-```terium
+```eciton
 r"\d+ #{x}"             # => "\\d+ #{x}"
 r"""say "hi"\n"""       # => "say \"hi\"\\n"
 ```
@@ -73,13 +73,13 @@ r"""say "hi"\n"""       # => "say \"hi\"\\n"
 `html"..."` and `html"""..."""` are [HTML templates](../guide/web.md#html-templates), of the type `Html` in the
 module `html`. Every value interpolated with `#{...}` is escaped, unless it is an `Html` itself:
 
-```terium
+```eciton
 html"<b>#{"1 < 2"}</b>"  # => Html("<b>1 &lt; 2</b>")
 ```
 
 A multi-line string is delimited by `"""`. The common indentation of its lines is removed:
 
-```terium
+```eciton
 text = """
   Dear Ada,
     welcome

@@ -36,17 +36,17 @@ def nobodys(entry):
 
 files = []
 for system in systems:
-    name = f'terium-{version}-{system}'
+    name = f'eciton-{version}-{system}'
     out = f'target/dist/{name}.tar.gz'
     with tarfile.open(out, 'w:gz') as tar:
-        for file, called in [(f'target/dist/{name}', 'terium'), *((f, f) for f in ['README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-LICENSES.txt'])]: tar.add(file, f'{name}/{called}', filter=nobodys)
+        for file, called in [(f'target/dist/{name}', 'eciton'), *((f, f) for f in ['README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-LICENSES.txt'])]: tar.add(file, f'{name}/{called}', filter=nobodys)
     open(out + '.sha256', 'w').write(f'{hashlib.sha256(open(out, "rb").read()).hexdigest()}  {name}.tar.gz\n')
     files += [out, out + '.sha256']
     print(f'{out}  {os.path.getsize(out) / 1e6:.1f} MB')
 
 news = re.search(rf'^## {re.escape(version)} .*?\n(.*?)(?=^## |\Z)', open('CHANGELOG.md').read(), re.M | re.S)[1].strip()
 # Links in there are paths in the repository.
-news = re.sub(r'\]\((docs/[^)]*)\)', rf'](https://github.com/bllyanos/tetramorium-lang/blob/{tag}/\1)', news)
-command = ['gh', 'release', 'create', tag, '--repo', 'bllyanos/tetramorium-lang', '--verify-tag', '--prerelease', '--title', f'Tetramorium {version}', '--notes', news, *files]
+news = re.sub(r'\]\((docs/[^)]*)\)', rf'](https://github.com/bllyanos/eciton-lang/blob/{tag}/\1)', news)
+command = ['gh', 'release', 'create', tag, '--repo', 'bllyanos/eciton-lang', '--verify-tag', '--prerelease', '--title', f'Eciton {version}', '--notes', news, *files]
 if '--try' in sys.argv: print('would run:', *command[:4], '...', *files)
 elif subprocess.run(command).returncode: sys.exit('GitHub did not take it')

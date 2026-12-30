@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""terium, Go (net/http, gorilla/websocket), Rust (axum) and Elixir (Plug on Bandit) as servers with
-2 cores and 1 GB each. Needs `terium`, `go`, `cargo`, `mix`, `bombardier` and systemd.
+"""eciton, Go (net/http, gorilla/websocket), Rust (axum) and Elixir (Plug on Bandit) as servers with
+2 cores and 1 GB each. Needs `eciton`, `go`, `cargo`, `mix`, `bombardier` and systemd.
 
     bench/languages/run.py               how fast they answer
     bench/languages/run.py --hold        how many WebSockets they hold until something ends it
@@ -24,7 +24,7 @@ a.add_argument('--rounds', type=int, default=3)
 a.add_argument('--most', type=int, default=400_000)
 a.add_argument('--step', type=int, default=10_000)
 a.add_argument('--only', help='names of servers, with commas')
-a.add_argument('--also', metavar='PATH', help='another version of Tetramorium to compare with, which is not saved')
+a.add_argument('--also', metavar='PATH', help='another version of Eciton to compare with, which is not saved')
 a.add_argument('--save', action='store_true')
 a = a.parse_args()
 hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
@@ -43,25 +43,25 @@ subprocess.run('mix deps.get --only prod && mix compile', shell=True, cwd=f'{ben
 # Without `+Q` it has room for 65,536 connections, and its threads would look for work before they sleep.
 sleepy = [w for kind in ('', 'dcpu', 'dio') for w in (f'+sbwt{kind}', 'none')]
 beam = ['erl', '-noshell', '+S', f'{a.cores}:{a.cores}', '+Q', '524288', *sleepy, '-pa', *glob.glob(f'{plug}/lib/*/ebin'), *glob.glob(f'{lib}/../*/ebin'), '-eval', '{ok, _} = application:ensure_all_started(plug_server)']
-terium = ['terium', 'run', f'--threads={a.cores}']
+eciton = ['eciton', 'run', f'--threads={a.cores}']
 axum = [f'{bench}/http/axum/target/release/axum-server']
 GO, RUST = {'GOMAXPROCS': str(a.cores)}, {'THREADS': str(a.cores)}
 
 HTTP = {
-    'terium': (18201, [*terium, f'{bench}/http/server.terium'], {}),
+    'eciton': (18201, [*eciton, f'{bench}/http/server.etn'], {}),
     'go': (18202, [go], GO),
     'axum': (18203, axum, RUST),
     'plug': (18204, beam, {}),
 }
 SOCKETS = {
-    'terium': (18210, [*terium, f'{bench}/websocket/server.terium'], {}),
+    'eciton': (18210, [*eciton, f'{bench}/websocket/server.etn'], {}),
     'go': (18210, [go], {**GO, 'WEBSOCKETS': 'usual'}),
     'axum': (18210, axum, {**RUST, 'WEBSOCKETS': 'usual'}),
     'plug': (18210, beam, {'WEBSOCKETS': '15000'}),
 }
 if a.also:
     for servers in HTTP, SOCKETS:
-        port, command, env = servers['terium']
+        port, command, env = servers['eciton']
         servers['other'] = (port, [a.also, *command[1:]], env)
 # The same with less memory for silent connections. The rest of the 1 GB is for what Linux needs.
 SMALL = {
@@ -77,7 +77,7 @@ class Limited:
 
     def __init__(self, command, cpus, memory, env={}, **more):
         Limited.count += 1
-        unit = f'terium-languages-{os.getpid()}-{Limited.count}'
+        unit = f'eciton-languages-{os.getpid()}-{Limited.count}'
         self.p = subprocess.Popen(['systemd-run', '--user', '--scope', '-q', f'--unit={unit}', '-p', f'MemoryMax={memory}', '-p', 'MemorySwapMax=0', 'taskset', '-c', cpus, *command],
                                   env={**os.environ, **env}, text=True, **{'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL, **more})
         for _ in range(100):
@@ -124,7 +124,7 @@ def hold():
         with serve(*s) as server:
             time.sleep(1)
             empty, last, why = server.mb(), None, 'enough'
-            with Limited(['terium', 'run', '--threads=4', f'{bench}/websocket/client.terium', str(a.most), str(a.step)], a.client_cpus, '3G', stdout=subprocess.PIPE) as client:
+            with Limited(['eciton', 'run', '--threads=4', f'{bench}/websocket/client.etn', str(a.most), str(a.step)], a.client_cpus, '3G', stdout=subprocess.PIPE) as client:
                 for line in client.p.stdout:
                     words = line.split()
                     if len(words) != 3 or not all(w.isdigit() for w in words):

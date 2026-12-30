@@ -68,7 +68,7 @@ a/b ["~/a/b"]
 none/* []
 a/loop/*.txt ["~/a/loop/top.txt"]
 a/{b,loop} ["~/a/b", "~/a/loop"]
-["programs/files/empty.txt", "programs/files/latin.txt", "programs/files/prices.txt"] ["programs/fields.terium", "programs/files.terium"]
+["programs/files/empty.txt", "programs/files/latin.txt", "programs/files/prices.txt"] ["programs/fields.etn", "programs/files.etn"]
 File 7 true
 755 Err("`rwx` is no mode. Three digits from 0 to 7 say what the owner, the group and all others may do, like `644`")
 File Link Other

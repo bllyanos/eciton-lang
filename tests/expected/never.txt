@@ -6,11 +6,11 @@ a task crashed: no name
 a task crashed: nobody
 done
 --- errors
-never.terium:66:3: warning: this never runs
+never.etn:66:3: warning: this never runs
  66 |   Ok(2)
     |   ^
-[a task crashed: no list. Stopped] never.terium:21
-[a task crashed: no value. Stopped] never.terium:25
-[a task crashed: no part. Stopped] never.terium:39
-[a task crashed: no name. Stopped] never.terium:49
-[a task crashed: nobody. Stopped] never.terium:12
+[a task crashed: no list. Stopped] never.etn:21
+[a task crashed: no value. Stopped] never.etn:25
+[a task crashed: no part. Stopped] never.etn:39
+[a task crashed: no name. Stopped] never.etn:49
+[a task crashed: nobody. Stopped] never.etn:12

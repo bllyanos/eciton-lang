@@ -13,5 +13,5 @@ nested Some("seven") <Table> true
 in values 100
 short lives
 --- errors
-[Places crashed: on purpose. Stopped] tables.terium:23
-[a task crashed: 260 does not fit in a U8, which goes from 0 to 255. Stopped] tables.terium:66
+[Places crashed: on purpose. Stopped] tables.etn:23
+[a task crashed: 260 does not fit in a U8, which goes from 0 to 255. Stopped] tables.etn:66

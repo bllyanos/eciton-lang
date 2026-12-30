@@ -58,4 +58,4 @@ kept Some(500500)
 Err("this database is closed")
 true
 --- errors
-[a task crashed: in the middle. Stopped] sqlite.terium:154
+[a task crashed: in the middle. Stopped] sqlite.etn:154

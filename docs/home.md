@@ -2,17 +2,17 @@
 
 # A programming language for servers that stay up
 
-Tetramorium is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
+Eciton is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
 program crashes, that part is restarted, and everything else keeps running.
 
-<p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.7</a> <a href="https://github.com/bllyanos/tetramorium-lang">GitHub</a></p>
+<p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.7</a> <a href="https://github.com/bllyanos/eciton-lang">GitHub</a></p>
 
 <p class="count">Each ant is an actor. Together they move what is too big for one.</p>
 </div></section>
 
 <section class="word"><div class="wide">
 
-**Tetramorium** *noun.* A genus of small ants, among them the pavement ant. Every ant is small and can be lost, and the colony carries on. Actors are like that too. The command is `terium`.
+**Eciton** /ˈɛsɪtɒn/ *noun.* Say *ESS-ih-ton*. A genus of army ants that build their nest out of themselves: they hold on to each other, and become a bridge where there is a gap. No ant is in command. Actors are like that too: each does its small part, and together they are the program.
 
 </div></section>
 
@@ -23,7 +23,7 @@ program crashes, that part is restarted, and everything else keeps running.
 An *actor* is a small process with memory of its own. Others can only send it messages: `cast` sends one and goes on,
 `call` waits for the answer. So there are no locks, and no data races.
 
-```terium
+```eciton
 actor Counter do
   state count: Int = 0
 
@@ -54,7 +54,7 @@ end
 A *supervisor* starts actors, and starts them again when they crash. Here a till crashes on a negative amount.
 It gets a payment of -1, and then one of 5:
 
-```terium
+```eciton
 #| registry tills: Till
 #| 
 actor Till do
@@ -103,7 +103,7 @@ The second payment went to a new till, with the same name and a clean state. No 
 The compiler knows every type, and infers most of them. It rejects a message that an actor does not handle.
 There is no `null`: a value that can be absent is an `Option`, and an operation that can fail returns a `Result`.
 
-```terium
+```eciton
 #| actor Counter do
 #|   on Add(n: Int), do: io.print(n)
 #| end
@@ -133,7 +133,7 @@ strings.upper(name)       # error: expects String
 Nodes discover each other, and a registry `across nodes` finds an actor by its name on any of them. The code that
 sends the message stays the same.
 
-```terium
+```eciton
 #| actor Room(name: String) do
 #|   on Say(text: String), do: io.print(name, text)
 #| end
@@ -154,7 +154,7 @@ end
 
 ## What is included
 
-All of this comes with `terium`, which is a single file. Nothing else has to be installed.
+All of this comes with `eciton`, which is a single file. Nothing else has to be installed.
 
 | | |
 |---|---|
@@ -169,14 +169,14 @@ All of this comes with `terium`, which is a single file. Nothing else has to be 
 
 ## Getting started
 
-**Tetramorium is experimental.** The language still changes with every version. It runs on Linux, on x86-64 and ARM64.
+**Eciton is experimental.** The language still changes with every version. It runs on Linux, on x86-64 and ARM64.
 
 This creates a web server, and restarts it whenever you save a file:
 
 ```sh
-terium new --web shop
+eciton new --web shop
 cd shop
-terium run --watch      # http://localhost:8080
+eciton run --watch      # http://localhost:8080
 ```
 
 <p class="next"><a href="guide/start.html">Install it</a> <a href="guide/index.html">Read the book</a> <a href="examples/users_api.html">Look at a whole program</a></p>

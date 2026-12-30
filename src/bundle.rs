@@ -1,4 +1,4 @@
-//! `terium build`: a program as a file of its own. It is this program again, with the sources of
+//! `eciton build`: a program as a file of its own. It is this program again, with the sources of
 //! the other one behind it, which it compiles when it starts, and the files it has in `assets`.
 
 use crate::check::{Assets, Project};
@@ -7,12 +7,12 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// What the file ends with, after the length of what is behind the program.
-const MARK: &[u8; 16] = b"terium bundle 3\n";
+const MARK: &[u8; 16] = b"eciton bundle 3\n";
 const END: usize = 8 + MARK.len();
 
-/// Stands in every Tetramorium, so another one can tell whether it understands what is put behind it.
-const TAKES: &str = concat!("terium ", env!("CARGO_PKG_VERSION"), " takes programs 3");
-/// The systems there can be a Tetramorium for, and their numbers in an ELF file.
+/// Stands in every Eciton, so another one can tell whether it understands what is put behind it.
+const TAKES: &str = concat!("eciton ", env!("CARGO_PKG_VERSION"), " takes programs 3");
+/// The systems there can be an Eciton for, and their numbers in an ELF file.
 const SYSTEMS: &[(&str, u8)] = &[("x86_64-linux", 62), ("aarch64-linux", 183)];
 
 /// Where this program itself is. On Linux that also works if somebody has replaced the file.
@@ -27,7 +27,7 @@ fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
     let mut end = [0; END];
     file.seek(SeekFrom::End(-(END as i64)))?;
     file.read_exact(&mut end)?;
-    // Those of an older Tetramorium start with the same words, and can be written over.
+    // Those of an older Eciton start with the same words, and can be written over.
     if end[8..22] != MARK[..14] { return Ok(None) }
     let length = u64::from_le_bytes(end[..8].try_into().unwrap());
     let Some(start) = (size - END as u64).checked_sub(length) else { return Ok(None) };
@@ -37,7 +37,7 @@ fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
     Ok(Some(data))
 }
 
-/// The program that is in this file, if it was made by `terium build`, and the files of its scripts.
+/// The program that is in this file, if it was made by `eciton build`, and the files of its scripts.
 pub fn inside() -> Option<(Project, Vec<String>)> {
     let mut rest: &'static [u8] = behind(&mut own_file().ok()?).ok()??.leak();
     let mut next = || {
@@ -55,41 +55,41 @@ pub fn inside() -> Option<(Project, Vec<String>)> {
     while let Some(file) = next().filter(|f| !f.is_empty()) { open.insert(text(file)?, text(next()?)?); }
     while let Some(file) = next() { assets.insert(text(file)?, next()?); }
     // Nothing can be in this folder, so no file from outside gets into the program.
-    Some((Project { root: "/dev/null/terium".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() }, scripts))
+    Some((Project { root: "/dev/null/eciton".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() }, scripts))
 }
 
-/// The Tetramorium that a program for this system starts with. For its own system that is this one, unless
+/// The Eciton that a program for this system starts with. For its own system that is this one, unless
 /// there is another, which can be made for older computers.
-pub fn terium_for(system: Option<&str>) -> Result<Vec<u8>, String> {
+pub fn eciton_for(system: Option<&str>) -> Result<Vec<u8>, String> {
     let own = || {
         let mut data = vec![];
-        own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read Tetramorium itself: {e}"))?;
+        own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read Eciton itself: {e}"))?;
         Ok(data)
     };
     let Some(system) = system else { return own() };
     let Some((_, machine)) = SYSTEMS.iter().find(|s| s.0 == system) else {
-        return Err(format!("Tetramorium cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
+        return Err(format!("Eciton cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
     };
     let version = crate::release::own();
-    let file = crate::release::shelf().ok_or("there is no folder for other versions of Tetramorium: set HOME or XDG_DATA_HOME")?.join(format!("{version}/terium-{system}"));
+    let file = crate::release::shelf().ok_or("there is no folder for other versions of Eciton: set HOME or XDG_DATA_HOME")?.join(format!("{version}/eciton-{system}"));
     let data = match std::fs::read(&file) {
         Ok(data) => data,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound && system == format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS) => return own(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the Tetramorium {version} of that system, and there is none at {}. In the sources of Tetramorium, `ci/dist.py --install {system}` makes it", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the Eciton {version} of that system, and there is none at {}. In the sources of Eciton, `ci/dist.py --install {system}` makes it", file.display())),
         Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
     };
     if !data.starts_with(b"\x7fELF\x02\x01") || data.get(18..20) != Some(&[*machine, 0]) { return Err(format!("{} is no program for {system}", file.display())) }
     // Seen through, the compiler would take it apart, and it would stand nowhere.
     let takes = std::hint::black_box(TAKES).as_bytes();
-    if !data.windows(takes.len()).any(|w| w == takes) || data.ends_with(MARK) { return Err(format!("{} is not Tetramorium {version}. `ci/dist.py --install {system}` in its sources makes the right one", file.display())) }
+    if !data.windows(takes.len()).any(|w| w == takes) || data.ends_with(MARK) { return Err(format!("{} is not Eciton {version}. `ci/dist.py --install {system}` in its sources makes the right one", file.display())) }
     Ok(data)
 }
 
-/// Writes a program into a file that needs nothing else to run. It begins with this Tetramorium.
+/// Writes a program into a file that needs nothing else to run. It begins with this Eciton.
 pub fn write(project: &Project, scripts: &[String], files: &[(&str, &str)], assets: &Assets, mut data: Vec<u8>, to: &Path) -> Result<u64, String> {
     if let Ok(mut old) = File::open(to) {
         let is_ours = to.is_file() && behind(&mut old).is_ok_and(|b| b.is_some());
-        if !is_ours { return Err(format!("{} is there already, and not from `terium build`. Give another name: terium build <program> <file>", to.display())) }
+        if !is_ours { return Err(format!("{} is there already, and not from `eciton build`. Give another name: eciton build <program> <file>", to.display())) }
     }
     strip(&mut data);
     let start = data.len();

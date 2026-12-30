@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 for who in ca other; do
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 -subj "/CN=terium test $who" \
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 -subj "/CN=eciton test $who" \
     -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" -keyout "$who.key" -out "$who.pem" 2>/dev/null
 done
 printf 'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\n' > server.ext

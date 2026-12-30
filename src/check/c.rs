@@ -19,7 +19,7 @@ impl Checker<'_> {
         let package = package.rsplit('/').next().unwrap();
         if let Some(allowed) = &self.calls_c && !package.is_empty() && !allowed.iter().any(|a| a == package) {
             let all: Vec<String> = allowed.iter().map(|a| a.as_str()).chain([package]).map(|a| format!("\"{a}\"")).collect();
-            self.report(loc, format!("the package `{package}` calls functions of C, which can do anything and take the whole program along. If you trust it, write `calls_c = [{}]` under `[package]` in the terium.toml of the project", all.join(", ")));
+            self.report(loc, format!("the package `{package}` calls functions of C, which can do anything and take the whole program along. If you trust it, write `calls_c = [{}]` under `[package]` in the eciton.toml of the project", all.join(", ")));
         }
         let name = c.library;
         if name.is_empty() || name.contains('\0') || name.contains('/') && !name.starts_with('/') {
@@ -35,7 +35,7 @@ impl Checker<'_> {
             return;
         }
         if symbol.is_empty() || symbol.contains('\0') { self.report(f.loc, format!("`{symbol}` is no name of a function in C")); }
-        if VARIADIC.contains(&symbol) { self.report(f.loc, format!("`{symbol}` takes any number of values at its end, and Tetramorium cannot hand those to C: they can go another way than others. Take a function without that, or write a small one in C around it")); }
+        if VARIADIC.contains(&symbol) { self.report(f.loc, format!("`{symbol}` takes any number of values at its end, and Eciton cannot hand those to C: they can go another way than others. Take a function without that, or write a small one in C around it")); }
         let (mut params, mut takes, mut gives) = (vec![], vec![], vec![]);
         if let Some(t) = &f.ret {
             let (ret, ty) = self.c_type(name, Way::In, t, true);
@@ -71,7 +71,7 @@ impl Checker<'_> {
         self.add_func(Func { params: takes, ret: gives, node: Some(f), in_c: Some(Ref::new(made)), ..new_func(name, m, f.loc) });
     }
 
-    /// What a type is for C, and in Tetramorium.
+    /// What a type is for C, and in Eciton.
     fn c_type(&mut self, name: Str, way: Way, t: &syntax::Type, is_result: bool) -> (Param, Ty) {
         if t.name == "F32" && t.module.is_none() && t.args.is_empty() { return (Param { name, way, what: What::Float, is_option: false }, basic(Head::Float)) }
         let ty = self.type_of(t, &[], t.loc).now();
@@ -99,7 +99,7 @@ impl Checker<'_> {
         let wrong = match what {
             What::Nothing if is_option || !is_result => Some("Void is only what a function gives that gives nothing".into()),
             What::Text | What::Bytes | What::Pointer if way == Way::In => None,
-            What::Text => Some(format!("a string that C hands out this way has to be given back to C, and Tetramorium does not know how. Declare a type for it, like `type Text`, and take `{}[Option[Text]]`", if way == Way::Out { "Out" } else { "InOut" })),
+            What::Text => Some(format!("a string that C hands out this way has to be given back to C, and Eciton does not know how. Declare a type for it, like `type Text`, and take `{}[Option[Text]]`", if way == Way::Out { "Out" } else { "InOut" })),
             What::Pointer if !is_option => Some(format!("C may leave NULL there, above all if something went wrong: write `Option[{ty}]` in it")),
             What::Pointer => None,
             _ if is_option => Some(format!("{inner} is never NULL for C, so it cannot be missing. A String, Bytes and a `type` from an `extern` can, as they are pointers{}", if what == What::Bytes { ", but there has to be room for what C writes" } else { "" })),

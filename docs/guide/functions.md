@@ -2,7 +2,7 @@
 
 You have seen `main` many times now. Here are two functions with parameters and a return value:
 
-```terium
+```eciton
 fn total(price: Int, count: Int) Int do
   price * count
 end
@@ -28,7 +28,7 @@ A function that has no type behind its parentheses returns nothing. `main` is on
 Imagine the price list of a small shop. Tea costs 4 and jam 7, but whoever takes more than ten jars pays 6. With `if` you could write that. But
 you can also write it down as it hangs on the wall:
 
-```terium
+```eciton
 fn price(item: String, count: Int) Int
 fn price("tea", count), do: count * 4
 fn price("jam", count) when count > 10, do: count * 6
@@ -46,7 +46,7 @@ two clauses for jam changed places, nobody would ever get the 6.
 
 What if the last clause were missing? Then no clause would match soap:
 
-```terium
+```eciton
 fn price(item: String, count: Int) Int      # error: `price` is not exhaustive
 fn price("tea", count), do: count * 4
 fn price("jam", count), do: count * 7
@@ -60,7 +60,7 @@ clause is called a *pattern*, and there are [many kinds of them](../reference/pa
 Functions are *first-class*: a function is a value like any other. You can pass it to another function, and one that takes a function is called a
 *higher-order function*:
 
-```terium
+```eciton
 fn twice(n: Int, f: fn(Int) Int) Int, do: f(f(n))
 
 fn main() do
@@ -75,7 +75,7 @@ only needed once. If there is a named function already, like `strings.upper`, ju
 
 When the argument is a tuple, you can *destructure* it in the parameters, which binds its elements to variables. `_` ignores an element:
 
-```terium
+```eciton
 stock = [("tea", 3), ("jam", 0), ("milk", 1)]
 there = stock |> lists.filter((_, count) -> count > 0)
 io.print(there |> lists.map((name, count) -> "#{count} #{name}"))      # => ["3 tea", "1 milk"]
@@ -83,7 +83,7 @@ io.print(there |> lists.map((name, count) -> "#{count} #{name}"))      # => ["3 
 
 Next to other parameters, the tuple keeps parentheses of its own:
 
-```terium
+```eciton
 #| stock = [("tea", 3), ("jam", 0), ("milk", 1)]
 io.print(stock |> lists.reduce(0, (sum, (_, count)) -> sum + count))      # => 4
 ```
@@ -93,7 +93,7 @@ io.print(stock |> lists.reduce(0, (sum, (_, count)) -> sum + count))      # => 4
 Sometimes a function starts with something that has to be undone at the end: a file is opened, a light is switched on. It is easy to forget, most
 of all if there are several early returns. `defer` postpones an expression until the function ends, however it ends:
 
-```terium
+```eciton
 fn work() do
   defer io.print("cleaned up")
   io.print("working")
@@ -116,7 +116,7 @@ It even runs if the function crashes. So write it right below the line that acqu
 Here are the rules of a post office. Letters cost 1. Parcels up to 2 kg cost 5, up to 10 kg they cost 9, and heavier ones are not taken. Whoever sends
 more than ten things pays a tenth less.
 
-```terium parcels.terium "Every rule is a line"
+```eciton parcels.etn "Every rule is a line"
 fn price(kind: String, kilos: Int) Option[Int]
 fn price("letter", _), do: Some(1)
 fn price("parcel", kilos) when kilos <= 2, do: Some(5)

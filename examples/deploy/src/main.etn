@@ -1,0 +1,38 @@
+# The deploy pipeline of the second chapter of the book: a state machine that you talk to.
+#
+#   eciton run examples/deploy
+
+import deploy.pipeline
+import io
+
+fn main() do
+  io.print("Commands: push <version>, pass, fail")
+  run(pipeline.Idle(live: "v1"))
+end
+
+fn run(current: State) do
+  io.print(pipeline.describe(current))
+  io.write("> ")
+  match io.read_line() do
+    Some(line) -> run(handle(current, line))
+    None -> io.print("Bye!")
+  end
+end
+
+fn handle(current: State, line: String) State do
+  match pipeline.parse(line) do
+    Some(event) -> do
+      match pipeline.step(current, event) do
+        Ok(changed) -> changed
+        Err(reason) -> do
+          io.print("Not now: #{reason}.")
+          current
+        end
+      end
+    end
+    None -> do
+      io.print("I do not know that command.")
+      current
+    end
+  end
+end

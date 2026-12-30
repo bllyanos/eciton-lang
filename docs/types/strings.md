@@ -4,7 +4,7 @@
 
 ## Literals and interpolation
 
-```terium
+```eciton
 name = "Zoë"
 letter = """
   Dear #{name},
@@ -28,7 +28,7 @@ Double quotes support interpolation with `#{...}`, single quotes are raw, withou
 
 A pattern can match a literal prefix, a literal suffix, or both, and binds the rest to a variable:
 
-```terium
+```eciton
 fn page(path: String) String
 fn page("/"), do: "home"
 fn page("/users/" + name), do: "the page of #{name}"
@@ -43,7 +43,7 @@ end
 
 For everything else, there is the [`strings`](../library/strings.md) module:
 
-```terium
+```eciton
 strings.split_once("key=a=b", "=")       # => Some(("key", "a=b"))
 strings.split("a,b,c", ",")              # => ["a", "b", "c"]
 strings.trim("  tea ")                   # => "tea"

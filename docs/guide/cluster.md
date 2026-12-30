@@ -10,7 +10,7 @@ once: a chat room with guests on all machines, a game, a document that several p
 
 ## Node discovery
 
-```terium
+```eciton
 registry rooms: Room across nodes
 
 actor Room(name: String) do
@@ -35,7 +35,7 @@ end
   - `cluster.dns("chat:7000")` takes all addresses of a DNS name. In Docker Compose the name of a service resolves to
     all its containers, and in Kubernetes that of a headless service to all its pods.
   - `cluster.fixed(["10.0.0.1:7000", "10.0.0.2:7000"])` is a static list.
-  - `pg.nodes(db)` of [tm-pg](https://github.com/bllyanos/tm-pg) is for programs that share a Postgres anyway: they
+  - `pg.nodes(db)` of [eciton-pg](https://github.com/bllyanos/eciton-pg) is for programs that share a Postgres anyway: they
     find each other in a table.
     - Anything else is a function of yours that returns a `List[String]`.
 - **All nodes share the same `secret`**, which authenticates them. `openssl rand -hex 32` generates one. The traffic
@@ -70,7 +70,7 @@ A node that ends says so, and one that is silent for 15 seconds counts as failed
 **There is no automatic failover.** What was only in the memory of an actor is lost with its node, so keep persistent
 data in a database. The actors that need the lost one start it again:
 
-```terium
+```eciton
 #| registry rooms: Room across nodes
 #| protocol Member do
 #|   on Hear(text: String)
@@ -107,7 +107,7 @@ end
 
 ## Listing nodes
 
-```terium
+```eciton
 actor Watcher do
   on Start, do: cluster.watch(self)
   on NodeUp(node: cluster.Node), do: log.info("node joined", {"node": node.name})
@@ -128,7 +128,7 @@ end
 
 ## Monitoring
 
-`terium top` on any of the machines shows its node, and the connections between that and the others:
+`eciton top` on any of the machines shows its node, and the connections between that and the others:
 
 ```
 NODE  (this is web-1)         LATENCY      SENT/S  RECEIVED/S   UNSENT
@@ -140,16 +140,16 @@ The same is in the [metrics](production.md#metrics), with the other node as the 
 
 | | |
 | --- | --- |
-| `terium.cluster.nodes` | how many nodes this one sees, including itself |
-| `terium.cluster.latency` | round-trip time to a node in seconds, measured every 5 seconds. It includes the time in the send queue |
-| `terium.cluster.sent`, `terium.cluster.received` | bytes, before they are encrypted |
-| `terium.cluster.unsent` | bytes in the send queue to that node |
+| `eciton.cluster.nodes` | how many nodes this one sees, including itself |
+| `eciton.cluster.latency` | round-trip time to a node in seconds, measured every 5 seconds. It includes the time in the send queue |
+| `eciton.cluster.sent`, `eciton.cluster.received` | bytes, before they are encrypted |
+| `eciton.cluster.unsent` | bytes in the send queue to that node |
 
 A program can also look at the whole cluster at once. An `observer` joins like any node, but may be another program than
 the others, which do not count it: it is not in `cluster.nodes()`, nobody gets `NodeUp`, and it has no vote about names.
-`cluster.watch_reports` gives it what `terium top` shows, for each node once a second:
+`cluster.watch_reports` gives it what `eciton top` shows, for each node once a second:
 
-```terium
+```eciton
 fn main() do
   cluster.join(cluster.Settings(
     find: cluster.dns("chat:7000"),
@@ -181,7 +181,7 @@ the log says which node wrote it, as in `[main@web-1]`.
 | --- | --- |
 | A node does not join | The log says `cannot reach a node` with the reason, which is an address or a firewall, or `a node has another secret` |
 | A message does not arrive | `a message differs between nodes`: they run [different versions](#rolling-upgrades). `a message cannot go to another node` says why |
-| A call takes 5 seconds and fails | Its node may be silent, which counts as gone after 15 seconds. `terium top` there shows whether the actor has too much to do |
+| A call takes 5 seconds and fails | Its node may be silent, which counts as gone after 15 seconds. `eciton top` there shows whether the actor has too much to do |
 | An actor ends by itself | `two nodes had the same name`: there was a network partition, and the older one stayed |
 | Where is this actor? | `io.inspect(address)` shows `Room#12@web-3`, and `cluster.node_of(address)` gives the node |
 
@@ -204,7 +204,7 @@ Registries and actors are identified by their module and name, so both programs 
 A [topic](tasks.md#topics) is for publish/subscribe, and one of `topics.across_nodes` reaches
 the subscribers on all nodes:
 
-```terium
+```eciton
 struct Price do
   item: Int
   price: Decimal

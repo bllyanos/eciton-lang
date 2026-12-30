@@ -140,7 +140,7 @@ struct Checker<'a> {
     warnings: Vec<Problem>,
     unused: Vec<(Ref<Module>, Problem)>, // names nobody uses
     modules: Vec<Ref<Module>>,
-    work: Vec<(Ref<Module>, &'static [N])>, // what is looked at: all of it, or what `terium repl` has just read
+    work: Vec<(Ref<Module>, &'static [N])>, // what is looked at: all of it, or what `eciton repl` has just read
     line: Option<Ref<Func>>, // what stands alone in there
     before: usize, // so many constants have their values already
     registries: Vec<Ref<Registry>>,
@@ -199,7 +199,7 @@ pub fn look(project: &Project) -> Look {
 
 /// The modules of the library, looked at.
 pub fn library_modules() -> Vec<Ref<Module>> {
-    let look = look(&Project { root: "/dev/null/terium".into(), main: Some("main.terium".into()), open: HashMap::from([("main.terium".to_string(), "fn main() do\nend\n".to_string())]), ..Project::default() });
+    let look = look(&Project { root: "/dev/null/eciton".into(), main: Some("main.etn".into()), open: HashMap::from([("main.etn".to_string(), "fn main() do\nend\n".to_string())]), ..Project::default() });
     let mut all: Vec<_> = look.modules.into_iter().filter(|m| m.is_library).collect();
     all.sort_by_key(|m| m.name);
     all
@@ -211,11 +211,11 @@ fn look_at(project: &Project) -> Result<(Checker<'_>, Option<Ref<Func>>), Proble
     let mut l = Loader::new(project, library);
     let nowhere = Loc::default();
     let main = match &project.main {
-        Some(file) if !is_library => Some(l.load(file.trim_end_matches(".terium"), "", nowhere)?),
+        Some(file) if !is_library => Some(l.load(file.trim_end_matches(".etn"), "", nowhere)?),
         _ => None,
     };
-    for file in &project.also { l.load(file.trim_end_matches(".terium"), "", nowhere)?; }
-    for file in &project.tests { l.load(file.trim_end_matches(".terium"), "", nowhere)?.is_test.set(true) }
+    for file in &project.also { l.load(file.trim_end_matches(".etn"), "", nowhere)?; }
+    for file in &project.tests { l.load(file.trim_end_matches(".etn"), "", nowhere)?.is_test.set(true) }
     l.order.extend(l.library.iter());
     let mut c = Checker::new(project, l.order.clone());
     let main = c.run(main, project.is_part, module::within_reach(&l.order));
@@ -355,7 +355,7 @@ impl<'a> Checker<'a> {
             Syntax::Test(name, body) => {
                 if !c.m.is_test.get() {
                     let name = c.m.name;
-                    c.report(n.loc, format!("tests have files of their own: this one goes into tests/{name}_test.terium"));
+                    c.report(n.loc, format!("tests have files of their own: this one goes into tests/{name}_test.etn"));
                 }
                 let t = Ref::new(new_func(name, c.m, n.loc));
                 c.function(t, None, body);
@@ -397,7 +397,7 @@ impl<'a> Checker<'a> {
         if m.types.borrow().contains_key(name) || m.aliases.borrow().contains_key(name) || m.actors.borrow().contains_key(name) || m.traits.borrow().contains_key(name) {
             self.report(loc, format!("`{name}` is declared twice"));
         } else if has_built_in(name) {
-            self.report(loc, format!("`{name}` is built into terium"));
+            self.report(loc, format!("`{name}` is built into eciton"));
         } else {
             return false;
         }
@@ -648,7 +648,7 @@ impl<'a> Checker<'a> {
     /// Those of this project or this package. Whoever uses a package does not have to know what it names inside.
     fn own_registries(&self) -> impl Iterator<Item = Ref<Registry>> + '_ {
         let package = module::package_of(self.m.file);
-        // The last one first, as `terium repl` can have several with a name.
+        // The last one first, as `eciton repl` can have several with a name.
         self.registries.iter().rev().copied().filter(move |r| module::package_of(r.module.file) == package)
     }
 
@@ -689,7 +689,7 @@ impl<'a> Checker<'a> {
                 Func { params, node: Some(&h.f), ..new_func("Down", self.m, h.f.loc) }
             } else {
                 if h.f.name == "Shutdown" && !h.f.params.is_empty() {
-                    self.report(h.f.loc, "`on Shutdown` takes nothing, as Tetramorium sends it when the program is asked to end");
+                    self.report(h.f.loc, "`on Shutdown` takes nothing, as Eciton sends it when the program is asked to end");
                 }
                 if is_start && (!h.f.params.is_empty() || h.f.ret.is_some()) {
                     self.report(h.f.loc, "`on Start` takes nothing and replies nothing, as nobody sends it: it runs once when the actor starts. Give it another name if it is a message");
@@ -898,7 +898,7 @@ impl<'a> Checker<'a> {
                         Ok(None) => {
                             let message = match self.find_trait(name, loc) {
                                 Ok(Some(_)) => format!("`{name}` is a trait, and not a type of a value. Take any type that has it: T: {name}"),
-                                Ok(None) if name == "Unit" => "Tetramorium calls it `Void`".into(),
+                                Ok(None) if name == "Unit" => "Eciton calls it `Void`".into(),
                                 Ok(None) if name == "Any" => "there is no type called `Any`. A function for every type has a parameter for it, as in `fn first[T](list: List[T]) Option[T]`".into(),
                                 Ok(None) => {
                                     let known: Vec<Str> = self.m.types.borrow().keys().copied().collect();

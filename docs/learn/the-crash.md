@@ -6,7 +6,7 @@ Saturday morning. The Blue Room has sold every seat. Then somebody opens the sho
 
 Somewhere in the hall there was a bug. There always is one. This hall does not like a seat without a number, and crashes:
 
-```terium "A hall that forgets"
+```eciton "A hall that forgets"
 registry halls: Hall
 
 actor Hall do
@@ -63,7 +63,7 @@ the work small: sold seats go to a [database](../guide/storage.md), holds stay i
 SQLite is built in, and a database is one file. The hall loads the sold seats when it initializes its state, and writes before
 it replies:
 
-```terium "A hall that writes it down"
+```eciton "A hall that writes it down"
 registry halls: Hall
 
 TABLE = "create table if not exists sold (seat text primary key, who text not null)"
@@ -123,7 +123,7 @@ was.
 `seat text primary key` is a *constraint*, a rule that the database enforces: a seat can only be in the table once. The hall
 makes sure of that already. Why say it twice?
 
-```terium
+```eciton
 #| fn main() do
 #|   db = results.unwrap(sqlite.open(":memory:"))
 #|   _ = results.unwrap(call Run("create table if not exists sold (seat text primary key, who text not null)") on db)

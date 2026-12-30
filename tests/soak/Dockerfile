@@ -1,8 +1,8 @@
-# One file in a small image, as every program in Tetramorium can run.
-ARG TERIUM=0.5
-FROM terium:${TERIUM} AS build
+# One file in a small image, as every program in Eciton can run.
+ARG ECITON=0.5
+FROM eciton:${ECITON} AS build
 COPY . .
-RUN terium build . /soak
+RUN eciton build . /soak
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata && rm -rf /var/lib/apt/lists/*

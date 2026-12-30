@@ -3,5 +3,5 @@ a heard it: false
 Err("a task crashed: the topic \"numbers\" has values of the type Int, and not String")
 Err("a task crashed: the topic \"numbers\" has values of the type Int, and not String")
 --- errors
-[a task crashed: the topic "numbers" has values of the type Int, and not String. Stopped] topics.terium:85
-[a task crashed: the topic "numbers" has values of the type Int, and not String. Stopped] topics.terium:86
+[a task crashed: the topic "numbers" has values of the type Int, and not String. Stopped] topics.etn:85
+[a task crashed: the topic "numbers" has values of the type Int, and not String. Stopped] topics.etn:86

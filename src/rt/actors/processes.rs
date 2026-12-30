@@ -276,9 +276,11 @@ pub fn signal(number: i64, signal: i64) {
 
 pub fn id(number: i64) -> i64 { with(number, |c| c.pid as i64).unwrap_or(0) }
 
-/// What it reads. It belongs to the running actor from here on, and is closed with it.
+/// What it reads. It belongs to the running actor from here on, and is closed with it. This is -1 if the program has
+/// ended already, which can be before anybody comes to ask.
 pub fn take_input(number: i64) -> i64 {
-    let Some(input) = with(number, |c| c.input.take()).flatten() else { crash("this program has no input that is open") };
+    let Some(input) = with(number, |c| c.input.take()) else { return -1 };
+    let Some(input) = input else { crash("this program has no input that is open") };
     let fd = input.into_raw_fd();
     own_connection(fd);
     fd as i64

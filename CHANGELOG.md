@@ -15,6 +15,7 @@ to do about it stands under **Changed**.
 
 ### Fixed
 
+- A task crashed with "this program has no input that is open" if a program with an `input` ended before it got that. Its outcome was right all the same.
 - A clause without a body, like `fn f(1) do end`, is a mistake if the function gives a value. Such a program was compiled, and crashed when it used the value.
 
 ## 0.7.0 - 2026-12-29

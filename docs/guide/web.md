@@ -28,6 +28,7 @@ fn main(), do: http.serve(8080, route)
 ```
 
 - `GET` also handles `HEAD` requests: they get the same headers, without the body.
+- What many routes have in common, like logging or authentication, is for [middleware](web-apps.md#middleware).
 - `http.text`, `http.html`, `http.json`, `http.status` and `http.redirect` create a response, and `with`
   updates it.
 - Every request runs in an actor of its own. If it crashes, the response is a 500, and the others do not

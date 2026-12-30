@@ -2,6 +2,7 @@
 # A transfer has a key from whoever wants it, so it happens once, however often they ask.
 
 import bytes
+import crypto
 import http
 import jobs
 import json
@@ -12,6 +13,8 @@ import options
 import orm
 import pg
 import results
+import sessions
+import soak.branch
 import sqlite
 import strings
 import system
@@ -20,6 +23,7 @@ import validations
 
 pub ACCOUNTS = 200
 pub EACH = 1_000_000
+pub PASSWORD = "correct horse"
 
 struct Account do
   id: Int
@@ -61,6 +65,8 @@ end
 struct Desk do
   db: Address[pg.Pool]
   receipts: Queue[String]
+  sessions: Sessions[Int]
+  password: String
 end
 
 supervisor Bank(desk: Desk, work: Work, certificate: Certificate) do
@@ -99,7 +105,8 @@ fn prepare() Result[(Desk, Work), String] do
   end
   local = sqlite.open(options.unwrap_or(system.env("JOBS"), "/data/jobs.db"))?
   receipts: Queue[String] = jobs.queue(local, "receipts")?
-  Ok((Desk(db:, receipts:), jobs.work(receipts, key -> write_receipt(db, key))))
+  logged_in: Sessions[Int] = sessions.open(local, "sessions")? with (lifetime: 600_000)
+  Ok((Desk(db:, receipts:, sessions: logged_in, password: crypto.hash_password(PASSWORD)), jobs.work(receipts, key -> write_receipt(db, key))))
 end
 
 fn fill(tx: Address[pg.Database], count: Int) Result[Void, String] do
@@ -163,6 +170,58 @@ fn route(Request(method: "POST", path: ["size"], ..) as r, _) do
   match http.fold_body(r, 0, (sum, part) -> Ok(sum + bytes.length(part))) do
     Ok(size) -> http.text("#{size}")
     Err(why) -> http.text(why) with (status: 400)
+  end
+end
+
+# Customers with an account here. All have the same password, as only the work for it matters.
+fn route(Request(method: "POST", path: ["login", id], ..) as r, desk) do
+  match (strings.parse_int(id), http.body_text(r)) do
+    (Some(id), Ok(password)) -> if crypto.is_password(password, desk.password) do
+      match sessions.start(desk.sessions, r, id) do
+        Ok(cookie) -> http.text("welcome") |> http.with_cookie(cookie)
+        Err(why) -> unavailable(why)
+      end
+    else
+      http.status(401)
+    end
+    _ -> http.status(400)
+  end
+end
+
+fn route(Request(method: "GET", path: ["me"], ..) as r, desk) do
+  match sessions.find(desk.sessions, r) do
+    Ok(Some(id)) -> http.text("#{id}")
+    Ok(None) -> http.status(401)
+    Err(why) -> unavailable(why)
+  end
+end
+
+fn route(Request(method: "POST", path: ["logout"], ..) as r, desk) do
+  match sessions.finish(desk.sessions, r) do
+    Ok(cookie) -> http.text("bye") |> http.with_cookie(cookie)
+    Err(why) -> unavailable(why)
+  end
+end
+
+fn route(Request(method: "POST", path: ["logout", id], ..), desk) do
+  match sessions.finish_all(desk.sessions, one -> Some(one) == strings.parse_int(id)) do
+    Ok(_) -> http.text("bye")
+    Err(why) -> unavailable(why)
+  end
+end
+
+# What another node knows.
+fn route(Request(method: "GET", path: ["sum", teller, a, b], ..), _) do
+  match (strings.parse_int(teller), strings.parse_int(a), strings.parse_int(b)) do
+    (Some(teller), Some(a), Some(b)) -> http.text("#{branch.sum(teller, [a, b])}")
+    _ -> http.status(400)
+  end
+end
+
+fn route(Request(method: "GET", path: ["seat", number], ..), _) do
+  match strings.parse_int(number) do
+    Some(number) -> http.text("#{branch.seat(number)}")
+    None -> http.status(400)
   end
 end
 

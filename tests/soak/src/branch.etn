@@ -1,0 +1,77 @@
+# The other node of the cluster. Its tellers count for the bank, and the bank finds them by their names.
+
+import cluster
+import lists
+import log
+import maps
+import options
+import system
+import time
+
+pub TELLERS = 20
+NAMES = 500
+
+registry tellers: Teller across nodes
+registry seats: Seat across nodes
+
+## Adds numbers, on the node of the branch.
+pub actor Teller(number: Int) do
+  on Sum(numbers: List[Int]) Int, do: lists.sum(numbers) + number
+end
+
+# Whoever needs one starts it, on any node, unless it is there already. It goes after a while, and its name is free again.
+actor Seat(number: Int) do
+  on Start, do: cast Leave on self after 10_000
+  on Number() Int, do: number
+  on Leave, do: stop
+end
+
+# Keeps all tellers here. After a restart, the name of one may still belong to the node from before for a moment.
+actor Tellers() do
+  state numbers: Map[Address, Int] = {}
+
+  on Start do
+    for n in 1..TELLERS do
+      cast Open(n) on self
+    end
+  end
+
+  on Open(n: Int) do
+    teller = spawn Teller(n) as tellers("#{n}") unless taken
+    monitor teller
+    next with (numbers: maps.put(numbers, teller, n))
+  end
+
+  on Down(who, _) do
+    match maps.get(numbers, who) do
+      Some(n) -> cast Open(n) on self after 200
+      None -> None
+    end
+    next with (numbers: maps.remove(numbers, who))
+  end
+end
+
+## Both nodes call this before anything else.
+pub fn join() do
+  cluster.join(cluster.Settings(
+    find: cluster.fixed(["bank:7000", "branch:7000"]),
+    secret: options.unwrap_or(system.env("CLUSTER_SECRET"), "only good enough for a soak"),
+  ))
+end
+
+pub fn open() do
+  join()
+  spawn Tellers()
+  log.info("the branch is open")
+  time.sleep(time.infinity)
+end
+
+## Asks a teller on the other node. It crashes if that is not there.
+pub fn sum(teller: Int, numbers: List[Int]) Int, do: call Sum(numbers) on tellers("#{teller}") within 5_000
+
+## Asks for a seat, wherever it is.
+pub fn seat(number: Int) Int do
+  number = number % NAMES
+  seat = spawn Seat(number) as seats("#{number}") unless taken
+  call Number on seat within 5_000
+end

@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-30
+
 ### Fixed
 
 - The language server answered with the error -32601 whenever the cursor stood where no name is, like on an empty line, and Neovim showed it.

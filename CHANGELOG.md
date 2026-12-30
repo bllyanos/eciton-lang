@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-30
+
 ### New
 
 - `bytes.inflate` and `bytes.deflate` read and write DEFLATE data without the head of gzip, as it is inside of zlib, PNG and PDF.

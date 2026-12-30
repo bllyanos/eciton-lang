@@ -5,7 +5,7 @@ services:
     build:
       context: .
       args:
-        ECITON: ${ECITON:-eciton:0.7}
+        ECITON: ${ECITON:-eciton:0.8}
     init: true
     environment:
       NODES: chat:7000

@@ -2,16 +2,18 @@
 # `run.py` puts both into containers, and breaks things while they are at it.
 #
 #   soak bank         the server: HTTPS on 8443, HTTP on 8080
+#   soak branch       another node of the cluster, which the bank asks things
 #   soak customers    those who use it. Every minute they say how it went, as a line of JSON
 
 import args
 import io
 import soak.bank
+import soak.branch
 import soak.customers
 import system
 
 struct Options do
-  ## `bank` or `customers`
+  ## `bank`, `branch` or `customers`
   @args.Positional
   part: String
 end
@@ -19,7 +21,11 @@ end
 fn main() do
   options = args.read(Options) |> args.or_exit()
   match options.part do
-    "bank" -> bank.open()
+    "bank" -> do
+      branch.join()
+      bank.open()
+    end
+    "branch" -> branch.open()
     "customers" -> customers.come()
     other -> do
       io.print("there is no part `#{other}`")

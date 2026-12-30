@@ -1,3 +1,3 @@
 # Which packages this project has, and which files. Eciton writes this. It belongs into Git.
-orm 0.6.0 git@github.com:bllyanos/eciton-orm.git f1384c64b25575533ba5644ed225f873cdc21721 sha256:b399957ae1e9152406305fc2563d01e574204bf623d694d44512f1b4623611a1
-pg 0.6.0 git@github.com:bllyanos/eciton-pg.git 4a463852398970bf848492696151a69587ea8d1b sha256:d689885dc065aa6f07a5ffcf23bb4fae0054fc36426ec1d6a8ecb5e41c487095
+orm 0.9.0 github.com/bllyanos/eciton-orm fcfb1bd2717fc29e3ff93b89069bf0d35c7e8230 sha256:dbfd92add16aa8d27cb93fce9631136247ac83583643ecaa79e914bb07fdcbf2
+pg 0.9.0 github.com/bllyanos/eciton-pg 0719c030422453b9f082d1e611c8bad796834de2 sha256:587e9a3f013472f0ace38ccc998c2b5ccb364e92391fec107446c0aba6e990f8

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lets a bank run for days, and looks whether it stays right. Needs Docker and nothing else.
 
-    soak.py up                 the database, the bank and its customers
+    soak.py up                 the database, the bank, its branch on another node, and customers
     soak.py watch              notes every minute how large everything is, until it is ended
     soak.py faults [minutes]   breaks something every so many minutes (10), until it is ended
     soak.py report             what came out so far
@@ -24,8 +24,8 @@ CUSTOMERS = os.environ.get('CUSTOMERS', '100')
 PLACE = os.environ.get('CPUSET')  # the cores that all of it may use
 A = 'eciton-soak-'
 NET, DB, BANK, WHO, DATA, HOLD = A + 'net', A + 'db', A + 'bank', A + 'customers', A + 'data', A + 'holder'
-RUNNER = A + 'runner'
-OURS = [RUNNER, WHO, BANK, HOLD, DB]
+RUNNER, BRANCH = A + 'runner', A + 'branch'
+OURS = [RUNNER, WHO, BANK, BRANCH, HOLD, DB]
 
 
 def docker(*args, check=True):
@@ -66,6 +66,7 @@ def up():
     # One of its own beside the default, as `disconnect` takes the alias along.
     start(BANK, '1', '512m', '--network-alias', 'bank', '--restart', 'unless-stopped', '--init', '-v', f'{DATA}:/data', '-v', f'{tls}:/tls:ro,z',
           '-e', 'DATABASE=postgres://postgres:secret@db/postgres?pool=20', '-e', 'LOG_FORMAT=json', IMAGE, 'bank')
+    start(BRANCH, '0.4', '256m', '--network-alias', 'branch', '--restart', 'unless-stopped', '--init', '-e', 'LOG_FORMAT=json', IMAGE, 'branch')
     start(WHO, '0.6', '512m', '--restart', 'unless-stopped', '--init', '-v', f'{tls}:/tls:ro,z', '-e', 'SSL_CERT_FILE=/tls/server.pem', '-e', 'BANK=https://bank:8443', '-e', f'CUSTOMERS={CUSTOMERS}', IMAGE, 'customers')
     note('faults.jsonl', what='up', image=docker('image', 'inspect', '--format', '{{.Id}}', IMAGE))
     print('it runs')
@@ -87,10 +88,12 @@ def look():
     # The customers live as long as the bank, and open connections instead of taking them.
     theirs = docker('exec', WHO, 'sh', '-c', 'grep RssAnon /proc/$(pidof soak | tr " " "\\n" | sort -n | tail -1)/status', check=False)
     if found := re.search(r'(\d+) kB', theirs): out['customers_anon'] = int(found[1])
+    theirs = docker('exec', BRANCH, 'sh', '-c', 'p=$(pidof soak | tr " " "\\n" | sort -n | tail -1); grep RssAnon /proc/$p/status; ls /proc/$p/fd | wc -l', check=False)
+    if found := re.search(r'(\d+) kB\s+(\d+)', theirs): out |= {'branch_anon': int(found[1]), 'branch_fds': int(found[2])}
     for name in [DB, WHO]:
         out[name.removeprefix(A)] = docker('stats', '--no-stream', '--format', '{{.MemUsage}}', name, check=False).split('/')[0].strip()
     out['db_size'] = docker('exec', DB, 'psql', '-U', 'postgres', '-Atc', 'select pg_database_size(current_database())', check=False)
-    out['restarts'] = {n.removeprefix(A): docker('inspect', '--format', '{{.RestartCount}}', n, check=False) for n in [BANK, WHO, DB]}
+    out['restarts'] = {n.removeprefix(A): docker('inspect', '--format', '{{.RestartCount}}', n, check=False) for n in [BANK, BRANCH, WHO, DB]}
     return out
 
 
@@ -126,12 +129,28 @@ def start_on_full_disk():
 def crash_both(): docker('kill', '-s', 'KILL', BANK, DB); time.sleep(3); docker('start', BANK, DB)
 
 
-FAULTS = [fill_disk, start_on_full_disk, crash_both, crash_bank, end_bank, freeze_bank, crash_db, end_db, freeze_db, cut_db, cut_bank]
+def crash_branch(): docker('kill', '-s', 'KILL', BRANCH); time.sleep(3); docker('start', BRANCH)
+def end_branch(): docker('stop', BRANCH); docker('start', BRANCH)
+def freeze_branch(): docker('pause', BRANCH); time.sleep(20); docker('unpause', BRANCH)
+def cut_branch(): docker('network', 'disconnect', NET, BRANCH); time.sleep(20); docker('network', 'connect', '--alias', 'branch', NET, BRANCH)
+def strangers():
+    """Connections to the port of the cluster that say nothing, while the branch starts again."""
+    docker('kill', '-s', 'KILL', BRANCH)
+    docker('exec', '-d', HOLD, 'bash', '-c', 'for round in 1 2 3 4 5 6; do for i in $(seq 40); do exec {f}<>/dev/tcp/bank/7000; done; sleep 5; done 2>/dev/null')
+    time.sleep(3)
+    docker('start', BRANCH)
 
 
-def works():
-    """Whether the bank can say what it has. Asked from inside, as nobody else can reach it."""
-    return bool(docker('exec', HOLD, 'bash', '-c', 'exec 3<>/dev/tcp/bank/8080 && printf "GET /books HTTP/1.1\\r\\nhost: bank\\r\\nconnection: close\\r\\n\\r\\n" >&3 && timeout 3 grep -m1 -o "\\"total\\"" <&3', check=False))
+FAULTS = [fill_disk, start_on_full_disk, crash_branch, crash_both, crash_bank, freeze_branch, end_bank, freeze_bank, cut_branch, crash_db, end_db, end_branch, freeze_db, cut_db, strangers, cut_bank]
+
+
+def says(path, wanted):
+    """Whether the bank answers with this. Asked from inside, as nobody else can reach it."""
+    return bool(docker('exec', HOLD, 'bash', '-c', f'exec 3<>/dev/tcp/bank/8080 && printf "GET {path} HTTP/1.1\\r\\nhost: bank\\r\\nconnection: close\\r\\n\\r\\n" >&3 && timeout 3 grep -m1 -o "{wanted}" <&3', check=False))
+
+
+def works(): return says('/books', '\\"total\\"')
+def reaches_branch(): return says('/sum/1/20000/22000', '42001')
 
 
 def faults(every, until=float('inf')):
@@ -141,10 +160,12 @@ def faults(every, until=float('inf')):
         k += 1
         begun = time.time()
         try: fault()
-        finally: docker('unpause', BANK, DB, check=False)
+        finally: docker('unpause', BANK, BRANCH, DB, check=False)
         over = time.time()
         while not works() and time.time() - over < 600: time.sleep(0.5)
-        note('faults.jsonl', what=fault.__name__, lasted=round(over - begun, 1), works_after=round(time.time() - over, 1))
+        works_after = round(time.time() - over, 1)
+        while not reaches_branch() and time.time() - over < 600: time.sleep(0.5)
+        note('faults.jsonl', what=fault.__name__, lasted=round(over - begun, 1), works_after=works_after, branch_after=round(time.time() - over, 1))
         time.sleep(max(1, every * 60 - (time.time() - begun)))
 
 
@@ -184,16 +205,18 @@ def part(after, before):
     for r, n in sorted(reasons.items(), key=lambda x: -x[1])[:12]: print(f'    {n:>8}  {r}')
     sizes = [s for s in notes('sizes.jsonl') if 'RssAnon' in s and after <= s['at'] < before]
     if sizes:
-        print('\n                       memory (MB)  of customers  files open  threads   database (MB)')
+        print('\n                       memory (MB)  of customers  of the branch  files open  threads   database (MB)')
         step = max(1, len(sizes) // 12)
         for s in sizes[::step] + ([sizes[-1]] if (len(sizes) - 1) % step else []):
-            print(f'{s["at"]}   {s["RssAnon"] / 1024:>11.1f}  {s.get("customers_anon", 0) / 1024:>12.1f}  {s.get("fds", 0):>10}  {s["Threads"]:>7}   {int(s["db_size"] or 0) / 1e6:>13.1f}')
+            print(f'{s["at"]}   {s["RssAnon"] / 1024:>11.1f}  {s.get("customers_anon", 0) / 1024:>12.1f}  {s.get("branch_anon", 0) / 1024:>13.1f}  {s.get("fds", 0):>10}  {s["Threads"]:>7}   {int(s["db_size"] or 0) / 1e6:>13.1f}')
         print(f'restarts by themselves: {sizes[-1]["restarts"]}')
     broken = {}
     for f in notes('faults.jsonl'):
-        if f['what'] != 'up' and after <= f['at'] < before: broken.setdefault(f['what'], []).append(f['works_after'])
-    if broken: print('\nbroken, and works again after (seconds)')
-    for name, times in broken.items(): print(f'    {name:<12} {len(times):>4} times, mostly {statistics.median(times)}, at most {max(times)}')
+        if f['what'] != 'up' and after <= f['at'] < before: broken.setdefault(f['what'], []).append((f['works_after'], f.get('branch_after', 0)))
+    if broken: print('\nbroken, and works again after (seconds), and reaches the branch after')
+    for name, times in broken.items():
+        own, other = zip(*times)
+        print(f'    {name:<18} {len(times):>4} times, mostly {statistics.median(own)}, at most {max(own)}; the branch mostly {statistics.median(other)}, at most {max(other)}')
 
 
 def alone(steady, broken):
@@ -215,8 +238,8 @@ def plan(steady, broken):
     threading.Thread(target=lambda: again(watch), daemon=True).start()
     threading.Thread(target=lambda: again(write_report), daemon=True).start()
     # In the middle of a fault the computer may have gone off.
-    docker('unpause', BANK, DB, check=False)
-    for name, alias in [(DB, 'db'), (BANK, 'bank')]: docker('network', 'connect', '--alias', alias, NET, name, check=False)
+    docker('unpause', BANK, BRANCH, DB, check=False)
+    for name, alias in [(DB, 'db'), (BANK, 'bank'), (BRANCH, 'branch')]: docker('network', 'connect', '--alias', alias, NET, name, check=False)
     if time.time() < end: docker('start', *OURS[1:], check=False)
     time.sleep(max(0, change - time.time()))
     while time.time() < end:

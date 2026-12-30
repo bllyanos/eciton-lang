@@ -13,6 +13,7 @@ import options
 import random
 import results
 import soak.bank
+import soak.branch
 import strings
 import system
 import tasks
@@ -237,8 +238,19 @@ fn act(n: Int) do
     source = random.int(1, bank.ACCOUNTS)
     target = random.int(1, bank.ACCOUNTS)
     deal(Deal(key: crypto.token(), source:, target:, amount: random.int(1, 500)), 0)
-  elsif n <= 88 do
+  elsif n <= 81 do
     timed("account", () -> ask("GET", "/accounts/#{random.int(1, bank.ACCOUNTS)}", ""))
+  elsif n <= 82 do
+    # A password takes some 50 ms of a small computer, far more than anything else here.
+    match random.int(1, 10) do
+      1 -> timed("impatient", impatient)
+      n when n <= 5 -> timed("login", login)
+      _ -> timed("account", () -> ask("GET", "/accounts/#{random.int(1, bank.ACCOUNTS)}", ""))
+    end
+  elsif n <= 86 do
+    timed("branch", sum)
+  elsif n <= 88 do
+    timed("seat", seat)
   elsif n <= 90 do
     timed("broken off", broken_off)
   elsif n <= 94 do
@@ -279,6 +291,56 @@ fn same(what: String, got: String, wanted: String) Result[Void, String] do
     cast Wrong("#{what}: #{got} and not #{wanted}") on notes("all")
   end
   Ok()
+end
+
+# A visit: in, look who that is, and out again. The old cookie must not open anything after that.
+fn login() Result[Void, String] do
+  who = random.int(1, 1_000_000_000)
+  if random.int(1, 10) == 1 do
+    return is_status("a wrong password", visit("POST", "/login/#{who}", "wrong", "")?, 401)
+  end
+  welcome = visit("POST", "/login/#{who}", bank.PASSWORD, "")?
+  if welcome.status != 200 do return Err("#{welcome.status}") end
+  cookie = lists.find(welcome.headers, (name, _) -> name == "set-cookie")
+    |> options.map((_, value) -> options.unwrap_or(lists.first(strings.split(value, ";")), ""))
+    |> options.unwrap_or("")
+  me = visit("GET", "/me", "", cookie)?
+  if me.status == 200 do same("me", strings.from_bytes(me.body)?, "#{who}")? else is_status("me", me, 200)? end
+  # Some forget to log out. These sessions end by themselves.
+  how = random.int(1, 10)
+  if how <= 3 do return Ok() end
+  path = if how <= 5 do "/logout/#{who}" else "/logout" end
+  bye = visit("POST", path, "", cookie)?
+  if bye.status != 200 do return Err("#{bye.status}") end
+  is_status("me after the end", visit("GET", "/me", "", cookie)?, 401)
+end
+
+fn visit(method: String, path: String, body: String, cookie: String) Result[Response, String] do
+  headers = if cookie == "" do [] else [("cookie", cookie)] end
+  http.send(http.Outgoing(method:, url: address() + path, body: strings.bytes(body), headers:, timeout: 30_000))
+end
+
+# Trouble is no wrong answer.
+fn is_status(what: String, answer: Response, wanted: Int) Result[Void, String] do
+  if answer.status >= 500 do Err("#{answer.status}") else same(what, "#{answer.status}", "#{wanted}") end
+end
+
+# Goes away while the bank still works on the password.
+fn impatient() Result[Void, String] do
+  _ = http.send(http.Outgoing(method: "POST", url: address() + "/login/1", body: strings.bytes(bank.PASSWORD), timeout: random.int(3, 25)))
+  Ok()
+end
+
+fn sum() Result[Void, String] do
+  teller = random.int(1, branch.TELLERS)
+  a = random.int(1, 1_000_000)
+  b = random.int(1, 1_000_000)
+  same("sum", ask("GET", "/sum/#{teller}/#{a}/#{b}", "")?, "#{a + b + teller}")
+end
+
+fn seat() Result[Void, String] do
+  number = random.int(1, 499)
+  same("seat", ask("GET", "/seat/#{number}", "")?, "#{number}")
 end
 
 fn upload() Result[Void, String] do

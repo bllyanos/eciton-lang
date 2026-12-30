@@ -94,11 +94,11 @@ It uses all cores.
 - [x] `regex`: patterns that take time in proportion to the text, looked at by the compiler if they are written out, and `@validations.Pattern`
 - [x] Time zones: `time.zone("Asia/Jakarta")`, from the files of the system
 
-- [x] Packages from Git: `terium add`, `remove`, `update` and `fetch`, with `terium.lock`. The first one is `orm`, an ORM in a repository of its own (`~/projects/tetramorium-orm`)
+- [x] Packages from Git: `terium add`, `remove`, `update` and `fetch`, with `terium.lock`. The first one is `orm`, an ORM in a repository of its own (`~/projects/tm-orm`). The repositories of packages are called `tm-` and the name of the package, like `tm-pg`, and the language itself is always Tetramorium in full
 - [x] Versions: `CHANGELOG.md`, `terium = "0.1"` in `terium.toml`, and `ci/release.py`
 - [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
 
-- [x] `tcp.open`: a connection that is read by asking (`pull` in `src/rt/actors.rs`), and TLS for it. The client for Postgres stands on it, `bllyanos/tetramorium-pg`, which is written in Tetramorium alone
+- [x] `tcp.open`: a connection that is read by asking (`pull` in `src/rt/actors.rs`), and TLS for it. The client for Postgres stands on it, `bllyanos/tm-pg`, which is written in Tetramorium alone
 - [x] `on Take Item from caller`: an actor keeps who waits and replies later with `actors.reply`. A `Caller` is an object that leads outside of the heap, like a table (`Door` in `src/rt/table.rs`): when the last one goes, whoever waits hears it in the next round of the thread (`FORSAKEN` in `src/rt/actors.rs`). Every `call` takes only the first answer
 - [x] `terium top`, `metrics` and `traces`. OTLP for all three signals (`rt/otlp.rs`), and Prometheus. Always counting costs 5% of a small HTTP answer, about 1 µs, spread over many places. Every request traced costs 25%, one of a hundred 10%
 

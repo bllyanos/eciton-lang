@@ -99,6 +99,9 @@ These are whole projects, each with tests:
 
 - [eciton-pg](https://github.com/bllyanos/eciton-pg): a client for PostgreSQL
 - [eciton-orm](https://github.com/bllyanos/eciton-orm): an experimental ORM for SQLite and PostgreSQL, with [its own documentation](https://eciton.editiano.com/orm/)
+- [eciton-oauth](https://github.com/bllyanos/eciton-oauth): login with Google, GitHub and others
+- [eciton-s3](https://github.com/bllyanos/eciton-s3): files in Amazon S3 and other object storage
+- [eciton-markdown](https://github.com/bllyanos/eciton-markdown), [eciton-xlsx](https://github.com/bllyanos/eciton-xlsx) and [eciton-pdf](https://github.com/bllyanos/eciton-pdf): Markdown to safe HTML, spreadsheets, and the text of PDF files
 - [PL Studio](https://github.com/bllyanos/plstudio): the wizard and simulator in which the language is designed
 
 ## The name

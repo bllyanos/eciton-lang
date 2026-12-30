@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Eciton for Linux on x86-64:
 #
-#     curl -fsSL https://terium.editiano.com/install.sh | sh
+#     curl -fsSL https://eciton.editiano.com/install.sh | sh
 #
 # It downloads a release from GitHub, compares its SHA-256, and puts the program `eciton` into ~/.local/bin.
 # It needs no root, and changes nothing else. To remove it, delete that file.

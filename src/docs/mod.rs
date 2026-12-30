@@ -27,7 +27,7 @@ const SCRIPT: &str = include_str!("script.js");
 const FONT: &str = include_str!("font.css");
 
 /// Where the library is described, for pages that only have a part of it.
-const ELSEWHERE: &str = "https://terium.editiano.com/";
+const ELSEWHERE: &str = "https://eciton.editiano.com/";
 
 /// The page in front of all others. It has the whole width, and `home.css` and `home.js` beside it.
 const FRONT: &str = "docs/home.md";

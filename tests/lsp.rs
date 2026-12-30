@@ -899,3 +899,20 @@ fn mends_mistakes() {
     assert_eq!(marked.as_array().unwrap().len(), 3, "{text}\n{marked}");
     e.leave();
 }
+
+/// An editor shows an error each time that the cursor moves, so nothing under it is none.
+#[test]
+fn nothing_is_no_error() {
+    let mut e = Editor::new("nothing", &[("src/main.etn", "fn main() do\n\n  1\nend\n")]);
+    e.open("src/main.etn");
+    for file in ["src/main.etn", "src/not_open.etn"] {
+        let uri = e.uri(file);
+        for what in ["hover", "definition", "references", "documentHighlight", "prepareRename", "documentSymbol", "codeAction", "formatting", "signatureHelp", "completion"] {
+            let at = json!({ "line": 1, "character": 0 });
+            let whole = e.whole(&format!("textDocument/{what}"), json!({ "textDocument": { "uri": uri }, "position": at, "range": { "start": at, "end": at }, "context": { "diagnostics": [] } }));
+            assert!(whole["error"].is_null() && whole.as_object().unwrap().contains_key("result"), "{what}: {whole}");
+        }
+    }
+    assert_eq!(e.whole("textDocument/moniker", json!({}))["error"]["code"], -32601);
+    e.leave();
+}

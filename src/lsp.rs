@@ -16,6 +16,8 @@ use std::sync::mpsc;
 
 /// In place of a result: why a request was refused.
 const PROBLEM: &str = "$problem";
+/// Marks an answer to a request that this server does not have.
+const UNKNOWN: &str = "$unknown";
 const PAUSE: std::time::Duration = std::time::Duration::from_millis(40);
 const SECONDS: u32 = 10; // for one look at a program
 
@@ -69,8 +71,9 @@ pub fn serve() -> i32 {
         if let Some(id) = m.get("id").filter(|_| !method.is_empty()) {
             write(match answer {
                 Some(result) if result[PROBLEM].is_string() => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": result[PROBLEM] } }),
-                Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Eciton does not know {method}") } }),
+                Some(result) if result[UNKNOWN] == true => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Eciton does not know {method}") } }),
+                // Nothing is there, which editors do not show as an error.
+                found => json!({ "jsonrpc": "2.0", "id": id, "result": found }),
             });
         }
     }
@@ -224,7 +227,7 @@ fn includes(range: &Value, line: u32, col: u32) -> bool {
 }
 
 impl Server {
-    /// Answers a request. Gives nothing if it is not known.
+    /// Answers a request. Gives nothing if nothing is there, like under a cursor on an empty line.
     fn handle(&mut self, method: &str, params: &Value) -> Option<Value> {
         let uri = || params["textDocument"]["uri"].as_str();
         Some(match method {
@@ -322,7 +325,7 @@ impl Server {
             "textDocument/formatting" => self.format(params).unwrap_or_else(|| json!([])),
             "textDocument/signatureHelp" => self.signatures(params).unwrap_or_default(),
             "textDocument/completion" => self.complete(params).unwrap_or_default(),
-            _ => return None,
+            _ => json!({ UNKNOWN: true }),
         })
     }
 

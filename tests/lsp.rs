@@ -26,7 +26,8 @@ impl Editor {
         let mut server = Command::new(env!("CARGO_BIN_EXE_terium")).arg("lsp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let from = BufReader::new(server.stdout.take().unwrap());
         let mut e = Editor { server, from, root, problems: vec![], count: 0 };
-        assert_eq!(e.ask("initialize", json!({}))["capabilities"]["hoverProvider"], true);
+        let can = json!({ "textDocument": { "completion": { "completionItem": { "snippetSupport": true } } } });
+        assert_eq!(e.ask("initialize", json!({ "capabilities": can }))["capabilities"]["hoverProvider"], true);
         e.tell("initialized", json!({}));
         e
     }
@@ -105,8 +106,16 @@ impl Editor {
     }
 
     fn offers(&mut self, file: &str, line: u32, col: u32) -> Vec<String> {
-        let list = self.at("completion", file, line, col);
-        list.as_array().map_or(vec![], |l| l.iter().map(|o| o["label"].as_str().unwrap().to_string()).collect())
+        let mut list: Vec<String> = self.items(file, line, col).iter().map(|o| o["label"].as_str().unwrap().to_string()).collect();
+        list.sort();
+        list
+    }
+
+    /// The same with everything that an editor hears about them, the best first.
+    fn items(&mut self, file: &str, line: u32, col: u32) -> Vec<Value> {
+        let mut list = self.at("completion", file, line, col)["items"].as_array().cloned().unwrap_or_default();
+        list.sort_by_key(|o| o["sortText"].as_str().unwrap_or("9").to_string());
+        list
     }
 
     /// What is shown about a file now.
@@ -235,7 +244,7 @@ fn offers_what_fits() {
     e.change("src/main.terium", &with("users."));
     assert_eq!(e.offers("src/main.terium", 22, 8), ["User", "find"]);
     e.change("src/main.terium", &with("io.print(user.a)"));
-    assert_eq!(e.offers("src/main.terium", 22, 17), ["age", "name"]);
+    assert_eq!(e.offers("src/main.terium", 22, 17), ["age", "io.print", "json.write", "name", "strings.from"]);
     e.change("src/main.terium", &with("time."));
     assert_eq!(e.offers("src/main.terium", 22, 7), ["Date", "Zone", "date", "infinity", "local_zone", "moment", "now", "offset", "parse_iso", "sleep", "ticks", "to_iso", "weekday", "zone"]);
     e.change("src/main.terium", &with("user.name |> strings.up"));
@@ -245,7 +254,7 @@ fn offers_what_fits() {
     assert!(has(&e.offers("src/main.terium", 22, 12), "Add"));
     e.change("src/main.terium", &with("x = us"));
     let list = e.offers("src/main.terium", 22, 8);
-    assert!(["user", "users", "counter", "LIMIT", "main", "io", "panic", "Circle", "match"].iter().all(|n| has(&list, n)), "{list:?}");
+    assert!(["user", "users", "counter", "LIMIT", "io", "panic", "Circle", "match"].iter().all(|n| has(&list, n)), "{list:?}");
     assert!(!has(&list, "total") && !has(&list, "terium_is_here"));
     // Nothing of a module can stand between the messages of an actor, and this file is broken
     // further down. What the module has is offered all the same.
@@ -329,15 +338,15 @@ fn adds_imports() {
     // Whoever takes something of a module gets the import too, below the others.
     let code = MAIN.replace("  sum = counter", "  strings.\n  sum = counter");
     e.change("src/main.terium", &code);
-    let list = e.at("completion", "src/main.terium", 22, 10);
-    let upper = list.as_array().unwrap().iter().find(|o| o["label"] == "upper").unwrap();
+    let list = e.items("src/main.terium", 22, 10);
+    let upper = list.iter().find(|o| o["label"] == "upper").unwrap();
     assert_eq!(edited(&code, &upper["additionalTextEdits"][0]), code.replace("import io\n", "import io\nimport strings\n"));
     e.change("src/main.terium", &code.replace("strings.", "io."));
-    let list = e.at("completion", "src/main.terium", 22, 5);
-    assert!(list.as_array().unwrap().iter().all(|o| o.get("additionalTextEdits").is_none()), "{list}");
+    let list = e.items("src/main.terium", 22, 5);
+    assert!(list.iter().all(|o| o.get("additionalTextEdits").is_none()), "{list:?}");
     e.change("src/main.terium", &code.replace("strings.", "x = stri"));
-    let list = e.at("completion", "src/main.terium", 22, 10);
-    let of = |name: &str| list.as_array().unwrap().iter().find(|o| o["label"] == name).unwrap()["additionalTextEdits"][0]["newText"].clone();
+    let list = e.items("src/main.terium", 22, 10);
+    let of = |name: &str| list.iter().find(|o| o["label"] == name).unwrap()["additionalTextEdits"][0]["newText"].clone();
     assert_eq!((of("strings"), of("io")), ("import strings\n".into(), Value::Null));
     e.leave();
 }
@@ -456,9 +465,9 @@ fn explains_the_library() {
         e.change("src/main.terium", &text.replace(&format!("  {m}.\n"), ""));
         assert!(!e.hover("src/main.terium", 0, 8).trim_start_matches(&format!("module {m}")).is_empty(), "{m}");
         e.change("src/main.terium", &text);
-        let list = e.at("completion", "src/main.terium", 3, m.len() as u32 + 3);
-        assert!(!list.as_array().unwrap().is_empty());
-        for o in list.as_array().unwrap() {
+        let list = e.items("src/main.terium", 3, m.len() as u32 + 3);
+        assert!(!list.is_empty());
+        for o in list {
             // The shapes of Json say it themselves.
             assert!(o["documentation"]["value"].is_string() || o["kind"] == 20, "{m}: {o}");
         }
@@ -551,8 +560,8 @@ fn checks_files_of_the_library() {
     assert_eq!(e.messages("src/library/math.terium"), Vec::<String>::new());
     assert!(e.hover("src/library/math.terium", 3, 31).starts_with("fn twice(n: Int) Int"));
     assert_eq!(e.definition("src/library/math.terium", 3, 31), ("math.terium".into(), 1, 7));
-    let list = e.at("completion", "src/library/math.terium", 3, 48);
-    let length = list.as_array().unwrap().iter().find(|o| o["label"] == "length").unwrap();
+    let list = e.items("src/library/math.terium", 3, 48);
+    let length = list.iter().find(|o| o["label"] == "length").unwrap();
     assert!(length["additionalTextEdits"].is_null());
     e.change("src/library/math.terium", &code.replace("n * 2", "\"\""));
     assert_eq!(e.messages("src/library/math.terium"), ["`twice` expects Int, got String"]);
@@ -711,16 +720,20 @@ fn offers_only_what_fits() {
         let line = new[..i].matches('\n').count();
         let col = i - new[..i].rfind('\n').map_or(0, |n| n + 1);
         e.change("src/main.terium", &new.replace('$', ""));
-        let list = e.at("completion", "src/main.terium", line as u32, col as u32);
-        list.as_array().into_iter().flatten().map(|o| (o["label"].as_str().unwrap().to_string(), o["sortText"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>()
+        let list = e.items("src/main.terium", line as u32, col as u32);
+        list.iter().map(|o| (o["label"].as_str().unwrap().to_string(), o["sortText"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>()
     };
-    let names = |l: Vec<(String, String)>| l.into_iter().map(|o| o.0).collect::<Vec<_>>();
+    let names = |l: Vec<(String, String)>| {
+        let mut names = l.into_iter().map(|o| o.0).collect::<Vec<_>>();
+        names.sort();
+        names
+    };
     let mut note = |text: &str| names(at(&format!("  {text}\n"), "@HERE", "@HERE"));
     // In an annotation, also while it is written.
     assert_eq!(note("@validations.Max($)"), ["Config", "Fixed"]);
     assert_eq!(note("@validations.Max($"), ["Config", "Fixed"]);
     assert_eq!(note("@validations.Max(Fi$)"), ["Config", "Fixed"]);
-    assert_eq!(note("@validations.Max(Fixed($))"), Vec::<String>::new());
+    assert_eq!(note("@validations.Max(Fixed($))"), ["value"]);
     // Types.
     let types = names(at("", "size: Int", "size: $"));
     assert!(["Int", "List", "Color", "Room", "Problem", "fn"].iter().all(|n| types.iter().any(|t| t == n)), "{types:?}");
@@ -732,9 +745,9 @@ fn offers_only_what_fits() {
     let has = |list: &[String], name: &str| list.iter().any(|l| l == name);
     let mut main = |code: &str| at("", "size = 3", &format!("lamp = spawn Lamp()\n  {code}"));
     let casts = names(main("cast $"));
-    assert!(has(&casts, "Dim") && has(&casts, "Shade") && !has(&casts, "size"), "{casts:?}");
+    assert!(has(&casts, "Dim on lamp") && has(&casts, "Shade on lamp") && !has(&casts, "size"), "{casts:?}");
     let calls = names(main("size = call Sh$"));
-    assert!(has(&calls, "Shade") && !has(&calls, "size"), "{calls:?}");
+    assert!(has(&calls, "Shade on lamp") && !has(&calls, "size"), "{calls:?}");
     assert_eq!(names(main("size = call $ on lamp")), ["Dim", "Shade"]);
     assert_eq!(names(main("cast $ on lamp")), ["Dim", "Shade"]);
     assert_eq!(names(main("lamp |> cast $")), ["Dim", "Shade"]);
@@ -743,7 +756,7 @@ fn offers_only_what_fits() {
         let first: Vec<String> = main(code).into_iter().filter(|o| o.1.starts_with('0')).map(|o| o.0).collect();
         assert_eq!(first, ["lamp"], "{code}");
     }
-    assert_eq!(names(at("", "  on Shade()", "  on $\n  on Shade()")), ["Start", "Down", "Shutdown"]);
+    assert_eq!(names(at("", "  on Shade()", "  on $\n  on Shade()")), ["Down", "Shutdown", "Start"]);
     let all = names(at("", "size = 3", "size = strings.$"));
     assert!(["slice", "find", "pad_start", "parse_float"].iter().all(|n| has(&all, n)), "{all:?}");
     // Other values can be the start of something that fits, so they only come later.
@@ -785,5 +798,104 @@ fn goes_into_the_library() {
         assert!(code_of(file).lines().nth(at as usize).unwrap().starts_with(start), "{file}:{at}");
     }
     assert!(e.hover("src/main.terium", 6, 21).starts_with("Fixed(value: Int)"), "{}", e.hover("src/main.terium", 6, 21));
+    e.leave();
+}
+
+/// What is offered first depends on the types around the cursor.
+#[test]
+fn knows_what_comes_next() {
+    let code = "import io\nimport lists\n\ntype State =\n  | On(level: Int)\n  | Off\n\nstruct User do\n  name: String\n  age: Int = 1\n  mail: String\nend\n\nactor Lamp(room: String) do\n  state level: Int = 1\n\n  on Dim(by: Int) Int do\n    @HANDLER\n    reply level + by\n  end\n  on Leave, do: io.print(room)\nend\n\nfn show(s: State) String\nfn show(Off), do: \"off\"\n@CLAUSE\n\nfn main() do\n  count = 1\n  names = [\"a\"]\n  lamp = spawn Lamp(\"x\")\n  @MAIN\n  io.print(count, names, lamp)\nend\n";
+    let mut e = Editor::new("next", &[("src/main.terium", code)]);
+    e.open("src/main.terium");
+    // The labels in the order in which an editor shows them, and what they write.
+    let mut at = |place: &str, text: &str| {
+        let new = ["@HANDLER", "@CLAUSE", "@MAIN"].iter().fold(code.to_string(), |c, p| c.replace(p, if *p == place { text } else { "" }));
+        let i = new.find('$').unwrap();
+        let line = new[..i].matches('\n').count();
+        let col = i - new[..i].rfind('\n').map_or(0, |n| n + 1);
+        e.change("src/main.terium", &new.replace('$', ""));
+        e.items("src/main.terium", line as u32, col as u32).into_iter().map(|o| (o["label"].as_str().unwrap().to_string(), o["insertText"].as_str().unwrap_or("").to_string(), o["additionalTextEdits"].as_array().map_or(0, Vec::len))).collect::<Vec<_>>()
+    };
+    let labels = |l: &[(String, String, usize)], n: usize| l.iter().take(n).map(|o| o.0.clone()).collect::<Vec<_>>();
+    // Values of the type that is wanted, the nearest first.
+    assert_eq!(labels(&at("@MAIN", "lists.take(names, $)"), 1), ["count"]);
+    assert_eq!(labels(&at("@MAIN", "lists.take($"), 1), ["names"]);
+    assert_eq!(labels(&at("@HANDLER", "x = by + $"), 1), ["by"]);
+    assert_eq!(labels(&at("@MAIN", "show($)"), 2), ["Off", "On"]);
+    assert_eq!(labels(&at("@MAIN", "current = On(1)\n  if current == $"), 1), ["current"]);
+    // A function without a name, for each of the names.
+    assert_eq!(at("@MAIN", "lists.map(names, $)")[0].1, "${1:name} -> $0");
+    // What takes the value before the cursor.
+    let steps = at("@MAIN", "names |> $");
+    assert!(steps[..5].iter().all(|o| o.0.starts_with("lists.")), "{steps:?}");
+    let of_text = at("@MAIN", "room = \"a\"\n  room.$");
+    let upper = of_text.iter().find(|o| o.0 == "strings.upper").unwrap();
+    assert_eq!((upper.1.as_str(), upper.2), ("strings.upper(room)", 2));
+    // Without the name of its module.
+    let found = at("@MAIN", "uppe$");
+    assert!(found.iter().any(|o| o.0 == "strings.upper" && o.2 == 1), "{found:?}");
+    // Fields that are missing, and all of those that have to be there.
+    let fields = at("@MAIN", "User($)");
+    assert_eq!((fields[0].1.as_str(), fields.len()), ("name: $1, mail: $2", 4));
+    assert_eq!(labels(&at("@MAIN", "User(name: \"a\", $"), 9), ["age", "mail"]);
+    assert_eq!(labels(&at("@HANDLER", "next with ($)"), 9), ["level"]);
+    // Branches and clauses that are not there yet.
+    let arms = at("@MAIN", "match On(1) do\n    $\n  end");
+    assert_eq!(arms[0].1, "On(${1:level}) -> $2\nOff -> $3");
+    assert_eq!(labels(&at("@MAIN", "match On(1) do\n    Off -> 1\n    $\n  end"), 9), ["On"]);
+    assert_eq!(at("@CLAUSE", "$")[0].1, "fn show(On(${1:_})) do\n  $0\nend");
+    // Messages with somebody who accepts them. `call` waits for a reply, so `Dim` comes first.
+    let calls = at("@MAIN", "call $");
+    assert_eq!((labels(&calls, 9), calls[0].1.as_str()), (vec!["Dim on lamp".into(), "Leave on lamp".into()], "Dim(${1:by}) on lamp"));
+    assert_eq!(labels(&at("@MAIN", "cast $"), 1), ["Leave on lamp"]);
+    assert_eq!(at("@MAIN", "spawn $")[0].1, "Lamp($0)");
+    // Nothing in a comment, in a text, for a new name, and in a number.
+    for text in ["# he$", "io.print(\"he$\")", "for $", "x = 1$"] { assert_eq!(labels(&at("@MAIN", text), 9), Vec::<String>::new(), "{text}") }
+    assert_eq!(labels(&at("@MAIN", "io.print(\"#{$}\")"), 1), ["lamp"]);
+    // After a whole value.
+    assert_eq!(labels(&at("@MAIN", "if count $"), 1), ["do"]);
+    e.leave();
+}
+
+/// One mistake does not hide another, and does not make up new ones.
+#[test]
+fn looks_past_mistakes() {
+    let code = "import io\n\nfn first(n: Int) Int do\n  n + + 1 = \nend\n\nfn second() String do\n  1\nend\n\nfn main() do\n  io.print(first(1), second())\nend\n";
+    let mut e = Editor::new("past", &[("src/main.terium", code)]);
+    e.open("src/main.terium");
+    let all = e.messages("src/main.terium");
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all.iter().any(|m| m.contains("second") || m.contains("String")), "{all:?}");
+    assert!(e.hover("src/main.terium", 11, 12).starts_with("fn first(n: Int) Int"));
+    // A new name could miss places in there.
+    let uri = e.uri("src/main.terium");
+    let no = e.whole("textDocument/rename", json!({ "textDocument": { "uri": uri }, "position": { "line": 6, "character": 4 }, "newName": "other" }));
+    assert!(no["error"]["message"].as_str().unwrap().contains("mend this first"), "{no}");
+    e.leave();
+}
+
+#[test]
+fn mends_mistakes() {
+    let code = "import io\n\ntype State =\n  | On(level: Int)\n  | Off\n\nfn show(s: State) String\nfn show(Off) do\n  \"off\"\nend\n\nfn main() do\n  colour = Off\n  io.prnt(show(colur))\n  match colour do\n    Off -> io.print(1)\n  end\nend\n";
+    let mut e = Editor::new("mends", &[("src/main.terium", code)]);
+    e.open("src/main.terium");
+    let uri = e.uri("src/main.terium");
+    let mut text = code.to_string();
+    for (line, title) in [(13, "Write `print`"), (13, "Write `colour`"), (6, "Add the missing clauses"), (15, "Add the missing branches")] {
+        let at = json!({ "line": line, "character": 3 });
+        let list = e.ask("textDocument/codeAction", json!({ "textDocument": { "uri": uri }, "range": { "start": at, "end": at }, "context": { "diagnostics": [] } }));
+        let action = list.as_array().unwrap().iter().find(|a| a["title"] == title).unwrap_or_else(|| panic!("{title}: {list}"));
+        let edit = &action["edit"]["changes"][&uri][0];
+        let place = |end: &str| {
+            let at = &edit["range"][end];
+            text.split_inclusive('\n').take(at["line"].as_u64().unwrap() as usize).map(str::len).sum::<usize>() + at["character"].as_u64().unwrap() as usize
+        };
+        let (from, to) = (place("start"), place("end"));
+        text.replace_range(from..to, edit["newText"].as_str().unwrap());
+        e.change("src/main.terium", &text);
+    }
+    assert_eq!(e.messages("src/main.terium"), Vec::<String>::new(), "{text}");
+    let marked = e.at("documentHighlight", "src/main.terium", 12 + 1, 4);
+    assert_eq!(marked.as_array().unwrap().len(), 3, "{text}\n{marked}");
     e.leave();
 }

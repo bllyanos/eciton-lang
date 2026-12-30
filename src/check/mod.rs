@@ -21,9 +21,9 @@ mod tree;
 mod types;
 
 pub use assets::Assets;
-pub use builtins::{builtin, is_library, names as builtin_names, NEWS};
+pub use builtins::{builtin, home, is_library, names as builtin_names, LIBRARY, NEWS, TYPES};
 pub use marks::{signature, Mark, Thing, HERE};
-pub use module::{library_file, Problem};
+pub use module::{library_file, warm_up, Problem};
 pub use notes::{is_written_out, FORMATS};
 pub use talk::{Before, Gift, Heard, Step, Talk};
 pub use tree::*;
@@ -49,6 +49,7 @@ pub struct Project {
     pub tests: Vec<String>,
     pub also: Vec<String>, // files to look at that nobody has to import
     pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
+    pub is_mended: bool, // what cannot be read is left out, and the rest is looked at
     pub is_part: bool, // main need not have a function `main`
     pub shows: bool, // an example, where a value can stand alone to say what it is
     pub calls_c: Option<Vec<String>>, // the packages that may, if anybody asks
@@ -104,7 +105,16 @@ pub struct Look {
     pub marks: Vec<Mark>,
     pub offers: Vec<(Str, Thing)>, // what could stand at the name HERE
     pub words: Option<&'static [&'static str]>, // the only words that could too, if it is clear
-    pub likely: Vec<Str>, // which of those have the type that is wanted
+    pub here: Here,
+    pub is_whole: bool, // nothing had to be left out
+}
+
+/// What the checker knew at the name HERE.
+#[derive(Default, Clone, Copy)]
+pub struct Here {
+    pub want: Option<Ty>, // of the value that belongs there
+    pub before: Option<Ty>, // of what stands before the dot or `|>`
+    pub actor: Option<Ref<Actor>>, // whose handler it is in
 }
 
 /// A program without mistakes.
@@ -140,7 +150,8 @@ struct Checker<'a> {
     marks: RefCell<Vec<Mark>>,
     offers: Vec<(Str, Thing)>,
     words: Option<&'static [&'static str]>,
-    likely: Vec<Str>,
+    here: Here,
+    is_whole: bool,
     wanted: Option<Ty>, // where the name stands that is looked at
     is_note: bool, // inside of an annotation
     missing: RefCell<Vec<Missing>>,
@@ -181,7 +192,7 @@ pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
 /// Reads and checks a program for an editor.
 pub fn look(project: &Project) -> Look {
     match look_at(project) {
-        Ok((c, _)) => Look { errors: c.errors, warnings: c.warnings, modules: c.modules, marks: c.marks.into_inner(), offers: c.offers, words: c.words, likely: c.likely },
+        Ok((c, _)) => Look { errors: c.errors, warnings: c.warnings, modules: c.modules, marks: c.marks.into_inner(), offers: c.offers, words: c.words, here: c.here, is_whole: c.is_whole },
         Err(p) => Look { errors: vec![p], ..Look::default() },
     }
 }
@@ -209,6 +220,11 @@ fn look_at(project: &Project) -> Result<(Checker<'_>, Option<Ref<Func>>), Proble
     let mut c = Checker::new(project, l.order.clone());
     let main = c.run(main, project.is_part, module::within_reach(&l.order));
     c.report_missing();
+    // What was left out is not missing.
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    c.errors.retain(|p| !l.lost.iter().any(|name| p.error.message.split(|c| !is_word(c)).any(|w| w == *name)));
+    c.is_whole = l.broken.is_empty();
+    c.errors.append(&mut l.broken);
     c.report_unused();
     for p in &mut c.errors { if let Some(better) = with_import(&l, p) { p.error.message = better } }
     for list in [&mut c.errors, &mut c.warnings] {
@@ -277,7 +293,7 @@ impl<'a> Checker<'a> {
         let mut c = Checker {
             project, assets: Assets::new(),
             errors: vec![], warnings: vec![], unused: vec![], work: modules.iter().map(|m| (*m, &m.get().program.body[..])).collect(), line: None, before: 0, modules, registries: vec![], constants: vec![], tests: vec![],
-            builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, likely: vec![], wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), points: vec![], point_at: HashMap::new(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
+            builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, here: Here::default(), is_whole: true, wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), points: vec![], point_at: HashMap::new(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
         };
         c.builtins = c.read_builtins();
         c.marks.borrow_mut().clear(); // these stand in no file

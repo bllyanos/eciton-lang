@@ -225,6 +225,8 @@ impl Checker<'_> {
     /// Everything with a name. What has the type that is wanted here comes first, and in an
     /// annotation nothing else fits.
     pub fn offer_names(&mut self) {
+        self.here.want = self.wanted;
+        self.here.actor = self.b.actor;
         let want = self.wanted.map(|t| t.now()).filter(|t| !matches!(t.head, Head::Open | Head::Invalid | Head::Param(_)));
         if self.is_note {
             self.words = Some(&[]);
@@ -233,21 +235,8 @@ impl Checker<'_> {
         }
         self.offer_all_names();
         let Some(want) = want else { return };
-        let gives = |thing: &Thing| match thing {
-            Thing::Var(v) => Some(v.ty),
-            Thing::State(s) => Some(s.ty),
-            Thing::Global(g, _) => g.ty.get().copied(),
-            Thing::Func(f) => Some(f.ret),
-            Thing::Registry(r) => Some(basic(Head::Address(r.holds))),
-            _ => None,
-        };
-        let is_address = |t: Ty| matches!(t.now().head, Head::Address(_));
-        let same = |t: Ty| t.now().head == want.head || is_address(t) && is_address(want) || t.is_whole() && want.is_whole();
-        self.likely = self.offers.iter().filter(|(_, thing)| gives(thing).is_some_and(same)).map(|o| o.0).collect();
-        let before = self.offers.len();
         self.offer_values(want);
         self.words = None;
-        self.likely.extend(self.offers[before..].iter().map(|o| o.0));
     }
 
     /// How a value of a type is written out.
@@ -294,8 +283,12 @@ impl Checker<'_> {
     }
 
     pub fn offer_all_names(&mut self) {
-        let vars: Vec<_> = self.b.scopes.iter().flat_map(|s| s.iter().filter(|(n, _)| !n.starts_with('(')).map(|(n, v)| (*n, Thing::Var(*v)))).collect();
-        self.offers.extend(vars);
+        // In the order in which they stand in the code, so the last one is the nearest.
+        for s in &self.b.scopes {
+            let mut vars: Vec<_> = s.iter().filter(|(n, _)| !n.starts_with('(')).collect();
+            vars.sort_by_key(|(_, v)| v.loc);
+            self.offers.extend(vars.into_iter().map(|(n, v)| (*n, Thing::Var(*v))));
+        }
         if let Some(a) = self.b.actor.or(self.b.around) {
             self.offers.extend(a.params.all().iter().map(|p| (p.name, Thing::Var(*p))));
             if a.handles(self.b.f) { self.offers.extend(a.state.all().iter().map(|s| (s.name, Thing::State(*s)))) }
@@ -311,6 +304,7 @@ impl Checker<'_> {
     }
 
     pub fn offer_members(&mut self, t: Ty) {
+        self.here.before = Some(t);
         let Some(def) = t.def() else { return };
         let Some(shape) = def.shapes.all().first() else { return };
         for f in def.shared.all() { self.offers.push((f.name, Thing::Field(*f, *shape, f.ty.fill(&def.params, &t.now().args)))) }

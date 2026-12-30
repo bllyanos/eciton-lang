@@ -17,6 +17,7 @@ mod release;
 mod repl;
 mod rt;
 mod scripts;
+mod suggest;
 mod syntax;
 mod top;
 mod watch;

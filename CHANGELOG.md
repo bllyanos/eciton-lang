@@ -8,10 +8,20 @@ to do about it stands under **Changed**.
 ### New
 
 - `bytes.inflate` and `bytes.deflate` read and write DEFLATE data without the head of gzip, as it is inside of zlib, PNG and PDF.
+- What `terium lsp` completes depends on the types around the cursor, and the best comes first:
+  - Values of the type that is wanted stand on top: `lists.take(names, ` offers your numbers, and `lists.map(users, ` offers `user -> `.
+  - After `|>` come functions that take the value on its left. After `name.` come the fields, and functions like `strings.upper`, which turn it into `strings.upper(name)`.
+  - `uppe` finds `strings.upper`, and adds the import.
+  - A `match` offers the variants that are missing, one by one or all at once. Below the clauses of a function stand the clauses that are missing.
+  - `call ` and `cast ` offer messages together with an address that accepts them, like `Dim(by) on lamp`.
+  - `User(` offers the fields that are not there yet, and `import ` the modules of the project, its packages and the library.
+  - Types stand where a type belongs, declarations at the left edge, and nothing in comments and texts.
+- `terium lsp` has quick fixes for names with a typo, and for branches and clauses that are missing. It highlights the other places of a name, and dims what is never used.
 
 ### Changed
 
 - The language server looks at all open files at the same time, and not one after the other. With many open files, mistakes show up several times sooner.
+- A syntax error does not hide the other mistakes of a file in the editor any more. Only the function or handler around it is left out.
 
 ### Fixed
 

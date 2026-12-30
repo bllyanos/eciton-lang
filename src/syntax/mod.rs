@@ -10,6 +10,7 @@ mod format;
 mod lexer;
 mod outline;
 mod parser;
+mod recover;
 #[cfg(test)]
 mod tests;
 mod tree;
@@ -20,6 +21,7 @@ pub use format::format;
 pub use lexer::{ignored_lines, is_upper, pieces, Kind as TokenKind, IGNORE, KEYWORDS};
 pub use outline::outline;
 pub use parser::{parse, parse_from};
+pub use recover::{declarations, is_readable, recover};
 pub use tree::*;
 
 /// Text that stays until the end.

@@ -59,6 +59,11 @@ impl Checker<'_> {
             }
             Syntax::Pipe(left, right) => {
                 let mut args = vec![Arg::Node(left)];
+                if matches!(right.kind, Syntax::Name(name) | Syntax::Field(_, name) if is_here(name)) {
+                    let left = self.known(left);
+                    self.here.before = Some(left.ty);
+                    args = vec![Arg::Done(left)];
+                }
                 match &right.kind {
                     Syntax::Call(callee, more) => {
                         args.extend(nodes(more));
@@ -352,7 +357,10 @@ impl Checker<'_> {
     }
 
     fn binary(&mut self, op: Str, a: N, b: N, loc: Loc) -> Expr {
-        let (mut left, mut right) = (self.value(a, None), self.value(b, None));
+        let mut left = self.value(a, None);
+        let is_logic = op == "&&" || op == "||";
+        let want = matches!(b.kind, Syntax::Name(name) if is_here(name)).then(|| if is_logic { basic(Head::Bool) } else { left.ty });
+        let mut right = self.value(b, want);
         let (a, b) = (left.ty.now(), right.ty.now());
         let bool = basic(Head::Bool);
         let made = |ty, left, right| Expr { loc, ty, kind: Kind::Binary(op, Box::new(left), Box::new(right)) };

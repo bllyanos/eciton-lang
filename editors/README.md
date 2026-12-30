@@ -31,4 +31,20 @@ Plain Neovim needs one line more:
 vim.api.nvim_create_autocmd("BufWritePre", { pattern = "*.terium", callback = function() vim.lsp.buf.format() end })
 ```
 
+Completion knows the types around the cursor. What fits best comes first:
+
+| You write | It offers |
+| --- | --- |
+| `lists.take(names, ` | values of the type that is wanted, here an `Int` |
+| `lists.map(users, ` | `user -> ` |
+| `names \|> ` | functions that take a list first |
+| `name.` | fields, and functions like `strings.upper`, which make it `strings.upper(name)` |
+| `uppe` | `strings.upper`, with its import |
+| a line in a `match` | the variants that are missing, or all of them at once |
+| a line below the clauses of a function | the clauses that are missing |
+| `call ` | messages with an address that accepts them, like `Dim(by) on lamp` |
+| `User(` | the fields that are not there yet |
+
+Quick fixes write what `Did you mean` suggests, and add missing branches, clauses and imports.
+
 Others run `terium lsp` for files that end in `.terium`.

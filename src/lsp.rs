@@ -7,6 +7,7 @@
 use crate::check::{self, Look, Module, Project, Ref, Thing, HERE};
 use crate::syntax::{self, Kind, Loc, Str};
 use crate::names;
+use crate::suggest::{self, Editor};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, BufRead, Read, Write};
@@ -15,6 +16,7 @@ use std::sync::mpsc;
 
 /// In place of a result: why a request was refused.
 const PROBLEM: &str = "$problem";
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(40);
 const SECONDS: u32 = 10; // for one look at a program
 
 /// A file that is open in the editor.
@@ -23,16 +25,18 @@ struct Doc {
     text: String,
     /// What is known about it from the last time it could be read.
     known: Value,
+    /// The names in it from the last time that all of it could be read.
+    whole: Value,
     /// The mistakes that an import would mend: what they say, and what to import.
     lacks: Vec<(Value, String)>,
-    /// The mistakes about names nobody uses.
-    unused: Vec<Value>,
+    problems: Vec<Value>,
 }
 
 struct Server {
     docs: BTreeMap<PathBuf, Doc>,
     shown: HashSet<String>, // files with problems on the screen
     is_stale: bool,
+    editor: Editor,
 }
 
 /// Runs until the editor says that it is enough.
@@ -41,7 +45,7 @@ pub fn serve() -> i32 {
     std::thread::spawn(move || while let Some(m) = read(&mut io::stdin().lock()) {
         if send.send(m).is_err() { break }
     });
-    let mut s = Server { docs: BTreeMap::new(), shown: HashSet::new(), is_stale: false };
+    let mut s = Server { docs: BTreeMap::new(), shown: HashSet::new(), is_stale: false, editor: Editor::default() };
     let mut is_over = false;
     loop {
         // Looks again once there is nothing left to read, so fast typing costs nothing.
@@ -49,8 +53,10 @@ pub fn serve() -> i32 {
             Ok(m) => m,
             Err(mpsc::TryRecvError::Disconnected) => return !is_over as i32,
             Err(mpsc::TryRecvError::Empty) => {
-                s.refresh();
-                match messages.recv() { Ok(m) => m, Err(_) => return !is_over as i32 }
+                // Editors ask what fits right after a change. That should not have to wait for a look at everything.
+                let next = if s.is_stale { messages.recv_timeout(PAUSE) } else { Err(mpsc::RecvTimeoutError::Timeout) };
+                if next.is_err() { s.refresh() }
+                match next.or_else(|_| messages.recv()) { Ok(m) => m, Err(_) => return !is_over as i32 }
             }
         };
         let method = m["method"].as_str().unwrap_or("");
@@ -222,26 +228,34 @@ impl Server {
     fn handle(&mut self, method: &str, params: &Value) -> Option<Value> {
         let uri = || params["textDocument"]["uri"].as_str();
         Some(match method {
-            "initialize" => json!({
+            "initialize" => {
+                let item = &params["capabilities"]["textDocument"]["completion"]["completionItem"];
+                self.editor.snippets = item["snippetSupport"] == true;
+                self.editor.shows_calls = params["clientInfo"]["name"].as_str().is_some_and(|n| n.contains("Code"));
+                // Every copy of this process has the library then, and need not read it.
+                check::warm_up();
+                json!({
                 "capabilities": {
                     "textDocumentSync": { "openClose": true, "change": 1, "save": true },
                     "hoverProvider": true,
                     "definitionProvider": true,
                     "referencesProvider": true,
+                    "documentHighlightProvider": true,
                     "renameProvider": { "prepareProvider": true },
                     "documentSymbolProvider": true,
                     "documentFormattingProvider": true,
                     "codeActionProvider": { "codeActionKinds": ["quickfix", ADD_ALL] },
                     "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
-                    "completionProvider": { "triggerCharacters": [".", "@"] },
+                    "completionProvider": { "triggerCharacters": [".", "@", " "] },
                 },
                 "serverInfo": { "name": "terium" },
-            }),
+                })
+            }
             "shutdown" => Value::Null,
             "textDocument/didOpen" => {
                 let doc = &params["textDocument"];
                 let text = doc["text"].as_str()?.to_string();
-                self.docs.insert(path_of(uri()?)?, Doc { uri: uri()?.into(), text, known: Value::Null, lacks: vec![], unused: vec![] });
+                self.docs.insert(path_of(uri()?)?, Doc { uri: uri()?.into(), text, known: Value::Null, whole: Value::Null, lacks: vec![], problems: vec![] });
                 self.is_stale = true;
                 Value::Null
             }
@@ -282,6 +296,15 @@ impl Server {
                 let open = self.texts();
                 apart(|| names::references(&path, &open, line, col, with_own)).unwrap_or_default()
             }
+            "textDocument/documentHighlight" => {
+                self.refresh();
+                let (path, line, col) = at(params)?;
+                let own = self.mark_at(params)?;
+                let known = &self.docs.get(&path)?.known["marks"];
+                let is_same = |m: &&Value| m["name"] == own["name"] && m["place"] == own["place"] && !own["place"].is_null();
+                let all: Vec<Value> = known.as_array()?.iter().filter(is_same).map(|m| json!({ "range": m["range"] })).collect();
+                if all.is_empty() && includes(&own["range"], line, col) { json!([{ "range": own["range"] }]) } else { all.into() }
+            }
             // What a name leads to says whether it can have another one.
             "textDocument/prepareRename" => self.mark_at(params).filter(|m| m["is_own"] == true).map_or(Value::Null, |m| json!({ "range": m["range"], "placeholder": m["name"] })),
             "textDocument/rename" => {
@@ -317,7 +340,7 @@ impl Server {
         let looks = apart_each(&paths, |path| look(path, &open));
         for ((path, doc), found) in self.docs.iter_mut().zip(looks) {
             problems.entry(doc.uri.clone()).or_default();
-            let (mut lacks, mut unused) = (vec![], vec![]);
+            let (mut lacks, mut own) = (vec![], vec![]);
             let Some(mut found) = found else {
                 eprintln!("terium lsp: could not check {}", path.display());
                 continue;
@@ -325,13 +348,14 @@ impl Server {
             for p in found["problems"].as_array_mut().map(std::mem::take).unwrap_or_default() {
                 let import = check::missing_import(p["is"]["message"].as_str().unwrap_or(""));
                 if let Some(import) = import.filter(|_| p["uri"] == doc.uri.as_str()) { lacks.push((p["is"].clone(), import.to_string())) }
-                if p["uri"] == doc.uri.as_str() && p["is"]["message"].as_str().is_some_and(|m| m.contains(check::UNUSED)) { unused.push(p["is"].clone()) }
+                if p["uri"] == doc.uri.as_str() { own.push(p["is"].clone()) }
                 let list = problems.entry(p["uri"].as_str().unwrap_or("").into()).or_default();
                 if !list.contains(&p["is"]) { list.push(p["is"].clone()) }
             }
             doc.lacks = lacks;
-            doc.unused = unused;
+            doc.problems = own;
             // A file that cannot be read keeps what was known, which is mostly still right.
+            if found["is_whole"] == true { doc.whole = found["marks"].clone() }
             if found["is_read"] == true || doc.known.is_null() { doc.known = found }
         }
         for gone in self.shown.iter().filter(|uri| !problems.contains_key(*uri)) { publish(gone, &[]) }
@@ -354,9 +378,13 @@ impl Server {
             json!({ "title": title, "kind": kind, "diagnostics": problems, "edit": { "changes": { &doc.uri: [import_edit(&doc.text, &imports)] } } })
         };
         let mut out = vec![];
-        for p in doc.unused.iter().filter(|_| wants("quickfix")) {
+        for p in doc.problems.iter().filter(|_| wants("quickfix")) {
             let at = p["range"]["start"]["line"].as_u64()? as usize;
             if !(line("start")..=line("end")).contains(&at) { continue }
+            if let Some((title, edit)) = mended(&doc.text, p) {
+                out.push(json!({ "title": title, "kind": "quickfix", "isPreferred": true, "diagnostics": [p], "edit": { "changes": { &doc.uri: [edit] } } }));
+            }
+            if !p["message"].as_str().is_some_and(|m| m.contains(check::UNUSED)) { continue }
             let Some(text) = doc.text.split('\n').nth(at) else { continue };
             let end = json!({ "line": at, "character": width(text.trim_end_matches('\r')) });
             let edit = json!({ "range": { "start": end, "end": end }, "newText": format!("  # {}", syntax::IGNORE) });
@@ -384,11 +412,14 @@ impl Server {
         self.refresh();
         let (path, line, col) = at(params)?;
         let doc = self.docs.get(&path)?;
-        let m = doc.known["marks"].as_array()?.iter().find(|m| includes(&m["range"], line, col))?;
         // The text may have moved on since it could be read.
-        let text = split(doc.text.split('\n').nth(line as usize)?, m["range"]["start"]["character"].as_u64()? as u32).1;
-        let is_same = text.strip_prefix(m["name"].as_str()?).is_some_and(|rest| !rest.starts_with(is_part));
-        is_same.then(|| m.clone())
+        let is_same = |m: &&Value| {
+            let (Some(from), Some(name)) = (m["range"]["start"]["character"].as_u64(), m["name"].as_str()) else { return false };
+            let text = split(doc.text.split('\n').nth(line as usize).unwrap_or(""), from as u32).1;
+            text.strip_prefix(name).is_some_and(|rest| !rest.starts_with(is_part))
+        };
+        let of = |marks: &Value| marks.as_array()?.iter().find(|m| includes(&m["range"], line, col)).filter(is_same).cloned();
+        of(&doc.known["marks"]).or_else(|| of(&doc.whole))
     }
 
     /// The lines that look different in the style of Tetramorium. A file with a mistake in it
@@ -450,72 +481,59 @@ impl Server {
     }
 
     fn complete(&mut self, params: &Value) -> Option<Value> {
-        self.refresh();
         let (path, line, col) = at(params)?;
-        let doc = self.docs.get(&path)?;
-        let mut lines: Vec<String> = doc.text.split('\n').map(str::to_string).collect();
-        let (before, after) = split(lines.get(line as usize)?, col);
-        let start = before.trim_end_matches(is_part);
-        let word = &before[start.len()..];
-        if word.starts_with(|c: char| c.is_ascii_digit()) { return None }
-        // A message that is declared gets a name of its own, except for those that Tetramorium sends.
-        if start.trim() == "on" && declares(&lines, line as usize) {
-            let news = check::NEWS.iter().map(|(name, how, about)| json!({ "label": name, "kind": 23, "detail": format!("on {how}"), "insertText": how, "documentation": about }));
-            return Some(news.collect::<Vec<_>>().into());
-        }
-        // The address comes later, so any message can stand after `call` or `cast`.
-        let said = start.trim_end().rsplit(|c| !is_part(c)).next().filter(|w| matches!(*w, "call" | "cast") && start.ends_with(' '));
-        if said.filter(|w| !after.contains(" on ") && !start.trim_end().trim_end_matches(*w).trim_end().ends_with("|>")).is_some() {
-            return Some(doc.known["messages"].clone());
-        }
-        // Somebody who still writes an annotation has not closed it yet.
-        let count = |c: char| (before.matches(c).count() + after.matches(c).count()) as isize;
-        let lacks = if before.trim_start().starts_with('@') { count('(') - count(')') } else { 0 };
-        let after = format!("{}{}", after.trim_start_matches(is_part), ")".repeat(lacks.max(0) as usize));
-        let is_upper = word.starts_with(char::is_uppercase);
-        let module = start.trim_end().trim_end_matches('.').rsplit(|c| !is_part(c)).next().unwrap_or("").to_string();
-        let tries = HERE.iter().map(|name| format!("{start}{name}{after}")).collect::<Vec<_>>();
-        let is_member = start.trim_end().ends_with('.') && !start.trim_end().ends_with("..");
-        let mut open: HashMap<PathBuf, String> = self.docs.iter().map(|(p, d)| (p.clone(), d.text.clone())).collect();
-        let mut texts = vec![];
-        for i in if is_upper { [1, 0] } else { [0, 1] } {
-            lines[line as usize] = tries[i].clone();
-            texts.push(lines.join("\n"));
-        }
-        if is_member && !module.is_empty() {
-            // The file may be broken somewhere else, or nothing can stand here. What a
-            // module has does not depend on that.
-            let imports = import_lines(&doc.text);
-            texts.push(format!("{imports}fn main() do\n  {module}.{}\nend\n", HERE[0]));
-        }
-        for text in texts {
-            open.insert(path.clone(), text);
-            let Some(mut found) = apart(|| offers(&path, &open)) else { continue };
-            let Value::Array(mut list) = found["list"].take() else { continue };
-            let only = found["words"].take();
-            if list.is_empty() && only.is_null() { continue }
-            // Whoever takes something of a module gets its import too.
-            for item in &mut list {
-                let name = if is_member { &*module } else if item["kind"] == 9 { item["label"].as_str().unwrap_or("") } else { continue };
-                let is_missing = if is_member { found["lacks"].as_array().is_some_and(|l| l.iter().any(|x| x == name)) } else { found["is_library"] != true && check::is_library(name) && !imports(&doc.text, name) };
-                if is_missing {
-                    let edit = import_edit(&doc.text, &[name]);
-                    item["labelDetails"] = json!({ "description": format!("import {name}") });
-                    item["additionalTextEdits"] = json!([edit]);
-                }
-            }
-            if !is_member { list.extend(words().filter(|w| only.as_array().is_none_or(|only| only.contains(&w["label"])))) }
-            return Some(list.into());
-        }
-        if is_member { return None }
-        let mut list = doc.known["names"].as_array().cloned().unwrap_or_default();
-        list.extend(words());
-        Some(list.into())
+        let open = self.texts();
+        let is_space = params["context"]["triggerCharacter"] == " ";
+        let editor = Editor { is_space, ..self.editor };
+        let found = apart(|| suggest::complete(&path, &open, line, col, editor).unwrap_or(json!("unknown")))?;
+        // What fits also depends on the word, so the editor asks again with the next letter.
+        if found != "unknown" { return Some(if found.is_null() { found } else { json!({ "isIncomplete": true, "items": found }) }) }
+        self.refresh();
+        let list = self.docs.get(&path)?.known["names"].as_array().cloned().unwrap_or_default();
+        Some(json!({ "isIncomplete": true, "items": list }))
     }
 }
 
+/// What would mend a mistake, if its message says that.
+fn mended(text: &str, problem: &Value) -> Option<(String, Value)> {
+    let message = problem["message"].as_str()?;
+    let place = &problem["range"]["start"];
+    let (line, col) = (place["line"].as_u64()? as usize, place["character"].as_u64()? as u32);
+    let lines: Vec<&str> = text.split('\n').collect();
+    if let Some(name) = message.split("Did you mean `").nth(1).and_then(|m| m.split('`').next()) {
+        let (before, rest) = split(lines.get(line)?, col);
+        // Behind a dot stands only the last part of it, and some mistakes are shown at the dot.
+        let skip = rest.starts_with('.') as usize;
+        let new = if skip > 0 || before.ends_with('.') { name.rsplit('.').next()? } else { name };
+        let old = &rest[skip..][..rest[skip..].find(|c| !is_part(c)).unwrap_or(rest.len() - skip)];
+        let at = |c: u32| json!({ "line": line, "character": c });
+        let from = col + skip as u32;
+        return (!old.is_empty()).then(|| (format!("Write `{new}`"), json!({ "range": { "start": at(from), "end": at(from + width(old)) }, "newText": new })));
+    }
+    let insert = |line: usize, new: String| json!({ "range": { "start": { "line": line, "character": 0 }, "end": { "line": line, "character": 0 } }, "newText": new });
+    let (what, left) = message.split_once(" is not exhaustive: ").or_else(|| message.split_once("match is not exhaustive: ").map(|m| ("match", m.1)))?;
+    let rows: Vec<String> = left.split('`').skip(1).step_by(2).map(|r| r.replace("(..)", "(_)")).collect();
+    let todo = "panic(\"not implemented\")";
+    if what == "match" {
+        let own = lines.get(line)?;
+        let indent = &own[..own.len() - own.trim_start().len()];
+        let end = (line + 1..lines.len()).find(|i| lines[*i].strip_prefix(indent).is_some_and(|l| l.split(|c| !is_part(c)).next() == Some("end")))?;
+        let new = rows.iter().map(|r| format!("{indent}  {r} -> {todo}\n")).collect();
+        return Some(("Add the missing branches".into(), insert(end, new)));
+    }
+    let name = what.trim_matches('`');
+    let is_clause = |l: &&str| l.trim_start().trim_start_matches("pub ").strip_prefix("fn ").and_then(|l| l.strip_prefix(name)).is_some_and(|l| l.starts_with(['(', '[']));
+    let last = lines.iter().rposition(|l| is_clause(&l))?;
+    // Only at the left edge, where the end of a clause is easy to find.
+    if lines[last].starts_with(' ') { return None }
+    let is_block = lines[last].trim_end().ends_with(" do") || lines[last].trim_end().ends_with('(');
+    let end = if is_block { (last + 1..lines.len()).find(|i| lines[*i].starts_with("end"))? } else { last };
+    let new = rows.iter().map(|r| format!("fn {r}, do: {todo}\n")).collect();
+    Some(("Add the missing clauses".into(), insert(end + 1, new)))
+}
+
 /// Whether a line stands right in an actor or a protocol, where `on` declares a message.
-fn declares(lines: &[impl AsRef<str>], at: usize) -> bool {
+pub fn declares(lines: &[impl AsRef<str>], at: usize) -> bool {
     let depth = |l: &str| l.len() - l.trim_start().len();
     let Some(own) = lines.get(at).map(|l| depth(l.as_ref())) else { return false };
     let around = lines[..at].iter().map(|l| l.as_ref()).rev().find(|l| !l.trim().is_empty() && depth(l) < own);
@@ -531,12 +549,12 @@ fn import_lines(text: &str) -> String {
     text.lines().filter(|l| l.starts_with("import ")).map(|l| format!("{l}\n")).collect()
 }
 
-fn imports(text: &str, name: &str) -> bool {
+pub fn imports(text: &str, name: &str) -> bool {
     text.lines().any(|l| l.strip_prefix("import ").is_some_and(|l| l.trim() == name))
 }
 
 /// Puts imports below the others, or at the top, but below a comment about the file.
-fn import_edit(text: &str, names: &[&str]) -> Value {
+pub fn import_edit(text: &str, names: &[&str]) -> Value {
     let lines: Vec<&str> = text.lines().collect();
     let mut names = names.to_vec();
     names.sort();
@@ -611,7 +629,7 @@ fn call_around(text: &str) -> Option<((String, bool), usize)> {
 }
 
 /// Where the parameters stand in `name[A](one: Int, two: fn(Int) Int) Int`.
-fn parameters(label: &str) -> Vec<(usize, usize)> {
+pub fn parameters(label: &str) -> Vec<(usize, usize)> {
     let mut depth = 0;
     let mut out = vec![];
     let mut start = 0;
@@ -655,10 +673,6 @@ fn publish(uri: &str, list: &[Value]) {
     write(json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": uri, "diagnostics": list } }));
 }
 
-fn words() -> impl Iterator<Item = Value> {
-    syntax::KEYWORDS.iter().map(|w| json!({ "label": w, "kind": 14 }))
-}
-
 // ---- in the copy of the process
 
 /// The project that a file belongs to, with this file as its start.
@@ -671,7 +685,7 @@ pub fn project(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     p
 }
 
-fn kind_of(thing: &Thing) -> u32 {
+pub fn kind_of(thing: &Thing) -> u32 {
     match thing {
         Thing::Func(_) | Thing::Builtin(_) => 3,
         Thing::Field(..) => 5,
@@ -700,23 +714,8 @@ fn offered(list: &[(Str, Thing)], m: Option<Ref<Module>>) -> Vec<Value> {
     out
 }
 
-fn offers(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
-    let p = project(path, open);
-    let Look { errors, offers, modules, words, likely, .. } = check::look(&p);
-    let own = modules.iter().copied().find(|m| Some(m.file) == p.main.as_deref().or(p.tests.first().map(String::as_str)));
-    let lacks: Vec<&str> = errors.iter().filter_map(|e| check::missing_import(&e.error.message)).collect();
-    let mut list = offered(&offers, own);
-    if !likely.is_empty() {
-        for item in &mut list {
-            let name = item["label"].as_str().unwrap_or("");
-            item["sortText"] = format!("{}{name}", if likely.contains(&name) { 0 } else { 1 }).into();
-        }
-    }
-    json!({ "list": list, "words": words, "lacks": lacks, "is_library": own.is_some_and(|m| m.is_library) })
-}
-
 /// Pieces of code can have lines that only `terium docs` needs, to check them.
-fn without_hidden(about: &str) -> String {
+pub fn without_hidden(about: &str) -> String {
     about.lines().filter(|l| !l.starts_with("#| ")).collect::<Vec<_>>().join("\n")
 }
 
@@ -736,13 +735,16 @@ fn source_of(thing: &Thing, used_in: Ref<Module>, project: &str) -> Option<Strin
 }
 
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
-    let p = project(path, open);
-    let Look { errors, warnings, modules, marks, .. } = check::look(&p);
+    let mut p = project(path, open);
+    p.is_mended = true;
+    let Look { errors, warnings, modules, marks, is_whole, .. } = check::look(&p);
     let uri = |file: &str| uri_of(&p.place(file));
     let text = |file: &str| p.open.get(file).cloned().unwrap_or_else(|| std::fs::read_to_string(p.place(file)).unwrap_or_default());
     let problems: Vec<Value> = errors.iter().map(|e| (e, 1)).chain(warnings.iter().map(|w| (w, 2))).map(|(p, severity)| {
         let range = word_range(&text(p.file), p.error.loc);
-        json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "terium", "message": p.error.message } })
+        // Editors show it dimmed.
+        let tags: &[u32] = if p.error.message.contains(check::UNUSED) { &[1] } else { &[] };
+        json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "terium", "message": p.error.message, "tags": tags } })
     }).collect();
     let own = p.main.as_ref().or(p.tests.first()).unwrap();
     let Some(m) = modules.iter().copied().find(|m| m.file == own) else { return json!({ "problems": problems, "is_read": false }) };
@@ -755,7 +757,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
             let range = range(place, width(name));
             if m.file.is_empty() { json!({ "library": m.name, "range": range }) } else { json!({ "uri": uri(m.file), "range": range }) }
         });
-        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "is_own": names::is_own(&k.thing, m), "show": k.thing.show(), "about": k.thing.about(m), "from": source_of(&k.thing, m, &p.name), "declared": declared }))
+        Some(json!({ "name": k.name, "range": range(place, width(k.name)), "is_own": names::is_own(&k.thing, m), "show": k.thing.show(), "about": k.thing.about(m), "from": source_of(&k.thing, m, &p.name), "declared": declared, "place": names::place(&k.thing, m) }))
     }).collect();
     let near = modules.iter().copied().filter(|o| *o == m || o.is_library || m.imports.borrow().values().any(|i| i == o));
     let actors: Vec<_> = near.flat_map(|o| o.all_actors.borrow().iter().filter(|a| a.is_pub || o == m).copied().collect::<Vec<_>>()).collect();
@@ -764,7 +766,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     let mut names = vec![];
     for (name, all) in m.funcs.borrow().iter() { names.push((*name, Thing::Func(all[0]))) }
     for (name, t) in m.types.borrow().iter() { names.push((*name, Thing::Type(*t))) }
-    json!({ "problems": problems, "is_read": true, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names, Some(m)), "calls": calls(m, &modules), "messages": messages })
+    json!({ "problems": problems, "is_read": true, "is_whole": is_whole, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names, Some(m)), "calls": calls(m, &modules), "messages": messages })
 }
 
 /// Everything that can be called in a file, by how it is written there. A name can have

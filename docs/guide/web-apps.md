@@ -1,8 +1,51 @@
 # Web applications
 
 Most web applications need the same things around their [routes](web.md): authentication, rate limiting, and
-protection against requests from other sites. This is the job of *middleware*. A route is a function from a
-`Request` to a `Response`, and middleware is a function that takes a route and returns another:
+protection against requests from other sites. This chapter begins with middleware, which is how all of them are added, and
+then goes through them one by one.
+
+## Middleware
+
+*Middleware* is code that runs before and after a route, for many routes at once. There is no framework for it, and nothing to
+register. A route is a function from a `Request` to a `Response`, and middleware is a function that takes a route and
+returns another:
+
+```eciton
+#| fn route(_: Request) Response, do: http.status(404)
+fn with_time(route: fn(Request) Response) fn(Request) Response do
+  request -> do
+    start = time.ticks()
+    response = route(request)
+    log.info("answered", {"path": request.target, "ms": "#{time.ticks() - start}"})
+    response
+  end
+end
+
+fn main(), do: http.serve(8080, route |> with_time())
+```
+
+What stands before `route(request)` sees the request first, and what stands after it has the response, which it can also change:
+`response with (status: 201)`.
+
+### Refusing a request
+
+Middleware that does not call the route answers by itself, and the route never runs:
+
+```eciton
+#| OPEN = false
+fn when_open(route: fn(Request) Response) fn(Request) Response do
+  request -> match request.path do
+    ["shop" | _] when not OPEN -> http.text("We are closed") with (status: 503)
+    _ -> route(request)
+  end
+end
+```
+
+The pattern `["shop" | _]` limits this to `/shop` and everything below it.
+
+### Order
+
+Middleware is applied with the pipe operator. **The last one in the pipeline is the outermost, so it sees a request first**:
 
 ```eciton
 #| struct Site do
@@ -24,20 +67,44 @@ supervisor App(site: Site) do
 end
 ```
 
-The last one in the pipeline is the outermost, so it sees a request first. There is nothing else to it, so custom middleware looks the same:
+Here a client over its limit is refused before anything else happens. The first line is a closure, which gives the route what it needs besides the request.
+If only some paths need middleware, the route applies it for those: `http.limit(api, limiter, http.visitor)(request)`.
+
+### Passing data to a route
+
+In some frameworks, middleware attaches the current user to the request, and the route hopes that it is there. A `Request` has no
+place for that. Instead, the route takes the user as an argument, and middleware turns it into an ordinary route:
 
 ```eciton
-fn with_time(route: fn(Request) Response) fn(Request) Response do
-  request -> do
-    start = time.ticks()
-    response = route(request)
-    log.info("answered", {"path": request.target, "ms": "#{time.ticks() - start}"})
-    response
+#| fn account(_: Request, id: Int) Response, do: http.text("Hello #{id}")
+#| fn home() Response, do: http.text("Hello")
+fn logged_in(page: fn(Request, Int) Response, all: Sessions[Int]) fn(Request) Response do
+  request -> match sessions.find(all, request) do
+    Ok(Some(id)) -> page(request, id)
+    Ok(None) -> http.redirect("/login")
+    Err(why) -> do
+      log.error("cannot read the session", {"reason": why})
+      http.status(500)
+    end
   end
 end
+
+fn route(request: Request, all: Sessions[Int]) Response
+fn route(Request(path: ["account"], ..) as request, all), do: logged_in(account, all)(request)
+fn route(Request(path: [], ..), _), do: home()
+fn route(_, _), do: http.status(404)
 ```
 
-And if only some paths need it, the route calls it for those: `http.limit(api, limiter, http.visitor)(request)`.
+`account` cannot be called without a user, and the compiler checks that.
+
+### Middleware in the standard library
+
+| Function | What it does |
+|---|---|
+| `http.same_origin` | refuses requests that other sites cause: [CSRF protection](#csrf-protection) |
+| `http.cors` | lets pages of other origins read responses: [CORS](#cors) |
+| `http.limit` | refuses clients that send too many requests: [rate limiting](#rate-limiting) |
+| `http.behind_proxy` | takes the address of the client from the [proxy](#rate-limiting) |
 
 ## Sessions and authentication
 

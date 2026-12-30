@@ -18,6 +18,7 @@ It uses all cores.
 - [x] Library: numbers, Decimal, text, lists, maps, bytes, files
 - [x] `json` and `yaml`: one type for both, reading, looking inside, and writing any value. The YAML test suite passes, except for the cases about unknown tags, which are mistakes here
 - [x] `terium run`, `test`, `check`, `parse`
+- [x] Completion that knows the types around the cursor (`src/suggest.rs`): a name that no program has is written there, and the checker says what it knew. A file with a syntax error is read without that function (`src/syntax/recover.rs`), only for editors
 - [x] Language server: mistakes, hover, definitions, completion, outline. Tried in Neovim; the VS Code extension was only loaded, not used
 - [x] Every function of the library stands in a module (`io.print`). Only `panic` and what makes a value are without one
 - [x] The spec says so too: PL Studio has the choice "Where its functions stand", and the files here were exported with it

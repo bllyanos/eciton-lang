@@ -26,6 +26,15 @@ pub fn parse_from(code: Str, line: u32) -> Res<Program> {
     Ok(Program { body })
 }
 
+/// Only says whether lines of a file can be read. Clauses of a function can be missing.
+pub fn parse_piece(code: Str, line: u32) -> Res<()> {
+    let mut p = Parser::new(layout(&tokenize(code, Loc { line, col: 1 })?), 0);
+    p.is_piece = true;
+    p.statements()?;
+    if p.tok().kind != Tok::End { return p.unexpected() }
+    Ok(())
+}
+
 /// Keeps absurd input from using up the stack.
 const MOST_NESTING: usize = 2000;
 
@@ -51,6 +60,7 @@ pub struct Parser {
     toks: Vec<Token>,
     pos: usize,
     pub nesting: usize,
+    is_piece: bool,
     /// Where the last declaration stands that ends with its line instead of `end`.
     unclosed: Option<Loc>,
     /// Where the value after `reply` starts. A `with` that stands in no bracket after it belongs to `reply`.
@@ -93,7 +103,7 @@ const ASSIGNS: &[&str] = &["=", ":=", "<-"];
 
 impl Parser {
     pub fn new(toks: Vec<Token>, nesting: usize) -> Self {
-        Parser { toks, pos: 0, nesting, unclosed: None, reply: None, first: None }
+        Parser { toks, pos: 0, nesting, is_piece: false, unclosed: None, reply: None, first: None }
     }
 
     // ---- tokens
@@ -287,6 +297,7 @@ impl Parser {
             body.push(n);
         }
         self.skip_lines();
+        if self.is_piece && self.nesting == 0 { return Ok(body) }
         join_versions(body, |n| match &n.kind { Kind::Fn(f) => Some(f), _ => None }, |_, f| node(f.loc, Kind::Fn(f)), true)
     }
 

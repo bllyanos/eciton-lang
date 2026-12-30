@@ -28,6 +28,12 @@ impl Checker<'_> {
         for a in args { self.arg(a, None); }
     }
 
+    /// The same for a call that has too few so far, if an editor wants to know what fits.
+    fn drop_some(&mut self, args: Vec<Arg>, types: &[Ty]) {
+        let is_open = args.iter().any(|a| matches!(a, Arg::Node(syntax::Node { kind: Syntax::Name(name), .. }) if is_here(name)));
+        for (i, a) in args.into_iter().enumerate() { self.arg(a, types.get(i).copied().filter(|_| is_open)); }
+    }
+
     /// Gives the type parameters of a function new variables, which its arguments then
     /// settle.
     pub fn instance(&mut self, f: Ref<Func>, loc: Loc) -> Vec<Ty> {
@@ -50,7 +56,7 @@ impl Checker<'_> {
     pub fn args(&mut self, name: &str, params: &[Str], types: &[Ty], args: Vec<Arg>, loc: Loc) -> Option<Vec<Expr>> {
         if args.len() != params.len() {
             let n = args.len();
-            self.drop_args(args);
+            self.drop_some(args, types);
             self.report(loc, format!("`{name}` takes {}, got {n}", counted(params.len(), "argument")));
             return None;
         }
@@ -90,7 +96,11 @@ impl Checker<'_> {
             if found.is_none() && all.len() > 1 {
                 let takes: Vec<String> = all.iter().map(|f| f.params.len().to_string()).collect();
                 let n = args.len();
-                self.drop_args(args);
+                let wants: Vec<Ty> = all.iter().find(|f| f.params.len() > n).map_or(vec![], |f| {
+                    let types = self.instance(*f, loc);
+                    f.params.iter().map(|p| p.ty.fill(&f.type_params, &types)).collect()
+                });
+                self.drop_some(args, &wants);
                 return self.report(loc, format!("`{name}` takes {} arguments, got {n}", takes.join(" or ")));
             }
             let f = *found.unwrap_or(&all[0]);
@@ -313,6 +323,10 @@ impl Checker<'_> {
         };
         self.mark(loc, name, Thing::Shape(shape));
         let def = shape.def;
+        if args.iter().any(|a| a.name.is_some_and(is_here)) {
+            let is_free = |f: &&Ref<Field>| !args.iter().any(|a| a.name == Some(f.name));
+            self.offers.extend(shape.fields.iter().filter(is_free).map(|f| (f.name, Thing::Field(*f, shape, f.ty))));
+        }
         let like = pattern::like(shape, "...");
         if def.is_new() { return bad(self, format!("`{name}` wraps one value: write `{like}`")) }
         if args.iter().any(|a| a.name.is_none()) { return bad(self, format!("the fields of `{name}` are given by name, like `{like}`")) }

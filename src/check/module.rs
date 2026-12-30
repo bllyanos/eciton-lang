@@ -23,6 +23,9 @@ pub struct Loader<'a> {
     path: Vec<String>,
     pub library: Vec<Ref<Module>>,
     pub order: Vec<Ref<Module>>,
+    /// Mistakes that an editor looks past, and the names of what they leave out.
+    pub broken: Vec<Problem>,
+    pub lost: Vec<Str>,
 }
 
 fn fail<T>(file: Str, loc: Loc, message: String) -> Result<T, Problem> {
@@ -36,6 +39,9 @@ fn last_part(base: &str) -> &str {
 fn read(base: &str, code: Str) -> Result<Module, Problem> {
     made(base, keep(format!("{base}.terium")), code, false)
 }
+
+/// Reads the library before anybody needs it.
+pub fn warm_up() { library(); }
 
 /// The modules that come with Tetramorium. They have no file, so a crash in there belongs to
 /// whoever called.
@@ -162,7 +168,7 @@ pub fn package_of(base: &str) -> String {
 
 impl<'a> Loader<'a> {
     pub fn new(project: &'a Project, library: Vec<Ref<Module>>) -> Self {
-        Loader { project, modules: HashMap::new(), path: vec![], library, order: vec![] }
+        Loader { project, modules: HashMap::new(), path: vec![], library, order: vec![], broken: vec![], lost: vec![] }
     }
 
     pub fn load(&mut self, base: &str, from: Str, loc: Loc) -> Result<Ref<Module>, Problem> {
@@ -191,11 +197,28 @@ impl<'a> Loader<'a> {
             },
             Err(e) => return fail(from, loc, format!("cannot read {base}.terium: {e}")),
         };
-        let m = Ref::new(read(base, code)?);
+        let m = match read(base, code) {
+            Err(problem) if self.project.is_mended => {
+                let Some(b) = syntax::recover(code) else { return Err(problem) };
+                self.broken.extend(b.errors.into_iter().map(|error| Problem { file: problem.file, error }));
+                self.lost.extend(b.lost);
+                new(keep(last_part(base).into()), problem.file, code, Box::leak(Box::new(b.program)), false)
+            }
+            other => other?,
+        };
+        let m = Ref::new(m);
         self.path.push(base.into());
         for n in &m.program.body {
             let Kind::Import(name) = n.kind else { continue };
-            let other = self.imported(name, base, m.file, n.loc)?;
+            let other = match self.imported(name, base, m.file, n.loc) {
+                // Somebody still writes this line, and the rest has nothing to do with it.
+                Err(problem) if self.project.is_mended => {
+                    self.broken.push(problem);
+                    self.lost.push(name.rsplit('.').next().unwrap());
+                    continue;
+                }
+                other => other?,
+            };
             if m.imports.borrow_mut().insert(other.name, other).is_some_and(|o| o != other) {
                 return fail(m.file, n.loc, format!("two imports are called `{}`", other.name));
             }

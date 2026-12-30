@@ -53,8 +53,8 @@ actor Gate do
   end
 
   on Open do
-    io.print("lets in", waiting |> lists.map(w -> actors.reply(w)) |> lists.length)
-    next with (open: true, waiting: [])
+    io.print("lets in", lists.length(waiting))
+    next with (open: true, waiting: lists.filter(waiting, w -> not actors.reply(w)))
   end
 
   on Waiting Int, do: lists.length(waiting)

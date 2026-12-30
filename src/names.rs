@@ -50,6 +50,11 @@ pub fn is_own(thing: &Thing, used_in: Ref<Module>) -> bool {
     key_of(thing, used_in).is_some_and(|k| !k.is_library && k.kind != MODULE)
 }
 
+/// Two names with the same one mean the same.
+pub fn place(thing: &Thing, used_in: Ref<Module>) -> Option<String> {
+    key_of(thing, used_in).map(|k| format!("{}:{}:{}:{}:{}", k.file, k.is_library, k.place.line, k.place.col, k.kind))
+}
+
 /// Everything in the project of a file, also what nobody imports.
 pub fn whole(path: &Path, open: &HashMap<PathBuf, String>) -> Project {
     let mut p = project(path, open);
@@ -131,6 +136,7 @@ fn own_file(path: &Path, p: &Project) -> String {
 
 pub fn references(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u32, with_own: bool) -> Value {
     let mut p = whole(path, open);
+    p.is_mended = true;
     let mut look = check::look(&p);
     if look.modules.is_empty() {
         // Some other file cannot be read. What this one imports is better than nothing.

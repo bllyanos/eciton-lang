@@ -744,17 +744,17 @@ impl Going {
         let mut going = on(match line { Some(line) => line, None => new(&way)? }, way);
         match going.greet(hopes) {
             // The server closed it at the same moment.
-            Err(_) if is_kept && can_repeat(&going.way.asked.method) => going = on(new(&going.way)?, going.way),
-            greeted => {
-                greeted?;
-                if going.head.as_ref().is_none_or(|h| h.status != 417) { return Ok(going) }
-                // It knows the question and does not like it.
+            Err(_) if is_kept && can_repeat(&going.way.asked.method) => {
                 going = on(new(&going.way)?, going.way);
-                going.greet(false)?;
-                return Ok(going);
+                going.greet(hopes)?;
             }
+            greeted => greeted?,
         }
-        going.greet(hopes)?;
+        if going.head.as_ref().is_some_and(|h| h.status == 417) {
+            // It knows the question and does not like it.
+            going = on(new(&going.way)?, going.way);
+            going.greet(false)?;
+        }
         Ok(going)
     }
 
@@ -1310,6 +1310,34 @@ mod tests {
         let Ok(Next::Again(mut going)) = going.finish(true) else { panic!("it leads somewhere") };
         add(&mut going, b"hello");
         assert_eq!(page(*going), Ok((200, "ok".into())));
+    }
+
+    #[test]
+    fn asks_again_after_a_connection_that_is_gone() {
+        // The first connection ends when it is used again. The next one does not like the question.
+        let (at, _) = each(|i, stream| {
+            let mut from = BufReader::new(stream);
+            let head = head(&mut from);
+            match i {
+                0 => {
+                    from.get_mut().write_all(OK).unwrap();
+                    from.read_line(&mut String::new()).unwrap();
+                }
+                1 => {
+                    assert!(head.contains("expect"));
+                    from.get_mut().write_all(b"HTTP/1.1 417 No\r\ncontent-length: 0\r\n\r\n").unwrap();
+                }
+                _ => {
+                    chunks(&mut from);
+                    from.get_mut().write_all(OK).unwrap();
+                }
+            }
+        });
+        assert_eq!(send(asked("GET", &at)).unwrap().status, 200);
+        let mut going = Going::begin(put(&at, None)).unwrap();
+        assert!(going.is_open());
+        add(&mut going, b"hello");
+        assert_eq!(page(going), Ok((200, "ok".into())));
     }
 
     #[test]

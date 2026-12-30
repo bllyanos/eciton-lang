@@ -143,7 +143,7 @@ pub fn program() -> &'static Program {
     unsafe { &*PROGRAM.load(Ordering::Acquire) }
 }
 
-/// The first one comes before anything runs. `terium repl` puts others in its place, which have the same at the
+/// The first one comes before anything runs. `eciton repl` puts others in its place, which have the same at the
 /// same numbers and more behind that. What the old ones were made of stays.
 pub fn set_program(p: Program) {
     let is_running = !unsafe { WORLD }.is_null();
@@ -309,7 +309,7 @@ struct Mine {
     place: Option<Place>,
     args: Parcel,
     taken: Rare<VecDeque<News>>, // out of the mailbox, and comes before what is still there
-    unread: AtomicUsize, // how many those are, for `terium top`
+    unread: AtomicUsize, // how many those are, for `eciton top`
     given: Box<[i64]>, // with the message, and not on the stack, which nobody clears after a `stop`
     ctx: Ctx,
     heap: Heap,
@@ -674,7 +674,7 @@ struct Tally {
 }
 
 fn tally(d: &Desk, of: usize, what: impl Fn(&Tally) -> &AtomicU64, more: u64) {
-    // Kinds that `terium repl` gets to know later may have no room.
+    // Kinds that `eciton repl` gets to know later may have no room.
     let Some(t) = d.tallies.get(of) else { return };
     let n = what(t);
     n.store(n.load(Ordering::Relaxed) + more, Ordering::Relaxed);
@@ -1739,7 +1739,7 @@ fn follow(own: usize, h: &Handler, sent: Option<Box<Sent>>, caller: Option<(usiz
     let has_step = program().specs[own].is_quiet || caller.is_some_and(|c| c.1 < CREDIT);
     me().trace = Some(Box::new(if has_step { Following { context: sent.context, open: None, before: None } } else {
         let mut open = traces::begin(Some(&sent.context), traces::Kind::Consumer, name_of(own, h));
-        if let Some(o) = &mut open { o.add("terium.waited_ms", Data::Float(sent.at.elapsed().as_micros() as f64 / 1000.0)) }
+        if let Some(o) = &mut open { o.add("eciton.waited_ms", Data::Float(sent.at.elapsed().as_micros() as f64 / 1000.0)) }
         Following { context: open.as_ref().map_or(sent.context, |o| o.context.clone()), open, before: None }
     }));
 }
@@ -2143,7 +2143,7 @@ pub fn with_file<T: Send + 'static>(i: i64, is_large: bool, f: impl FnOnce() -> 
     if world::is_slow(i) || is_large { elsewhere("a file", f) } else { f() }
 }
 
-static HELPERS: Pool = Pool::new("terium-waits");
+static HELPERS: Pool = Pool::new("eciton-waits");
 /// They mostly wait. If all of them wait for each other, as at pipes, nothing would go on, so there are many.
 const MOST_HELPERS: usize = 512;
 
@@ -2160,13 +2160,13 @@ pub fn aside(f: impl FnOnce() + Send + 'static) {
 /// The same for the hash of a password, which keeps a core busy and needs much memory. More at the same time than
 /// there are cores would not be faster.
 pub fn hashing<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
-    static HASHERS: Pool = Pool::new("terium-hashes");
+    static HASHERS: Pool = Pool::new("eciton-hashes");
     in_pool(&HASHERS, std::thread::available_parallelism().map_or(1, |n| n.get()), what, f)
 }
 
 fn in_pool<T: Send + 'static>(pool: &'static Pool, most: usize, what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
     let done = handed_in(what, |give| pool.run(most, Box::new(move |can_run| {
-        give(if can_run { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "Tetramorium itself made a mistake") } else { Err("the system has no thread for this") })
+        give(if can_run { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| "Eciton itself made a mistake") } else { Err("the system has no thread for this") })
     })));
     done.unwrap_or_else(|why| crash(format!("cannot wait for {what}: {why}")))
 }
@@ -3508,7 +3508,7 @@ fn over(code: i32) {
 }
 
 /// What the thread is called that hears signals.
-pub const LISTENER: &str = "terium-signals";
+pub const LISTENER: &str = "eciton-signals";
 
 /// Somebody presses Ctrl-C, or the system wants the program to end. If an actor has `on Shutdown`,
 /// it hears that first. A second time ends the program at once, and so does the first if nobody
@@ -3545,14 +3545,14 @@ fn heed_signals() {
             libc::sigaction(signal, &action, std::ptr::null_mut());
         }
     }
-    // `terium top` knows by this name that it may ask.
+    // `eciton top` knows by this name that it may ask.
     let _ = std::thread::Builder::new().name(LISTENER.into()).spawn(move || {
         while CAME.load(Ordering::SeqCst) == 0 || CAME.load(Ordering::SeqCst) == libc::SIGINT && interrupt() && { CAME.store(0, Ordering::SeqCst); true } {
             let mut n = 0u64;
             unsafe { libc::read(bell, (&raw mut n).cast(), 8) };
             if ASKED.swap(false, Ordering::SeqCst) { metrics::answer() }
         }
-        let patience = system::env("TERIUM_SHUTDOWN_TIMEOUT").and_then(|t| t.parse().ok()).unwrap_or(9000);
+        let patience = system::env("ECITON_SHUTDOWN_TIMEOUT").and_then(|t| t.parse().ok()).unwrap_or(9000);
         if end_well(Duration::from_millis(patience)) { return }
         flush();
         profile::report();
@@ -3594,7 +3594,7 @@ pub fn set_global(i: usize, v: i64) {
 
 // ---- what somebody types, line by line
 
-/// It is `terium repl` that runs. Then main has one life after the other.
+/// It is `eciton repl` that runs. Then main has one life after the other.
 static TALKS: AtomicBool = AtomicBool::new(false);
 
 fn talks() -> bool {
@@ -3613,7 +3613,7 @@ pub type Give = Box<dyn FnOnce(Option<Line>) + Send>;
 static NEXT: Mutex<Option<Box<dyn Fn(bool, Give) + Send>>> = Mutex::new(None);
 const TYPING: &str = "somebody to type a line";
 
-/// Main, for `terium repl`. It keeps what belongs to an actor, like open files, until something crashes.
+/// Main, for `eciton repl`. It keeps what belongs to an actor, like open files, until something crashes.
 pub fn talk(next: Box<dyn Fn(bool, Give) + Send>) -> Entry {
     extern "C" fn lines(c: *mut Ctx, _: *const i64) -> i64 {
         let mut is_done = false;
@@ -4281,7 +4281,7 @@ fn sweep(now: u64) {
 fn next_sweep(now: u64) -> Option<Duration> {
     let mut s = open(&SWEEP);
     if s.next == 0 && s.pause > SOON {
-        if all_turns() - s.turns < QUIET { return None }
+        if all_turns().wrapping_sub(s.turns) < QUIET { return None }
         s.pause = SOON;
         SWEEPS_AT.store(s.begun + SOON, Ordering::Relaxed);
     }

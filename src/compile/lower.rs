@@ -65,7 +65,7 @@ struct Instance {
     made: Handler,
 }
 
-/// What is known so far. `terium repl` adds to it, so everything keeps its number.
+/// What is known so far. `eciton repl` adds to it, so everything keeps its number.
 #[derive(Clone)]
 pub struct Lowerer {
     forms: Vec<Form>,

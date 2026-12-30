@@ -22,4 +22,4 @@ Err("line 1: this row has more than 1 MB. Maybe a quote has no end")
 Ok(20000.00) Ok(80004)
 Err("line 20002: this is bad") Err("there is no file /not/there")
 --- errors
-[a task crashed: a separator of CSV is one character and no quote or line break, and not ", ". Stopped] csv.terium:66
+[a task crashed: a separator of CSV is one character and no quote or line break, and not ", ". Stopped] csv.etn:66

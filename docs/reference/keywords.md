@@ -67,4 +67,4 @@ These are contextual keywords, and can be identifiers anywhere else:
 | `across` | with `nodes`: a [distributed registry](actors.md#registries) |
 | `unless` | with `taken`: starts an actor [only if its name is free](actors.md#registries) |
 
-Keywords of other languages, like `let` or `class`, give a compile error that names the equivalent in Tetramorium.
+Keywords of other languages, like `let` or `class`, give a compile error that names the equivalent in Eciton.

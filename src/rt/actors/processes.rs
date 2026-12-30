@@ -124,7 +124,7 @@ fn end_by_thread(pid: i32) -> std::io::Result<OwnedFd> {
     if fd < 0 { return Err(std::io::Error::last_os_error()) }
     let bell = unsafe { OwnedFd::from_raw_fd(fd) };
     let theirs = bell.try_clone()?;
-    std::thread::Builder::new().name("terium-child".into()).spawn(move || {
+    std::thread::Builder::new().name("eciton-child".into()).spawn(move || {
         let mut about: libc::siginfo_t = unsafe { std::mem::zeroed() };
         while unsafe { libc::waitid(libc::P_PID, pid as u32, &mut about, libc::WEXITED | libc::WNOWAIT) } < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {}
         let one = 1u64;

@@ -17,10 +17,10 @@ fn mistakes_in(name: &str, code: &str) -> Vec<Problem> {
 
 /// All that is said about a program, and what is only a warning.
 fn looked_at(name: &str, code: &str, shows: bool) -> (Vec<Problem>, Vec<Problem>) {
-    let root = std::env::temp_dir().join(format!("terium-check-{}-{name}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("eciton-check-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("a.terium"), with_imports(code)).unwrap();
-    let out = look(&Project { root: root.clone(), name: "a".into(), main: Some("a.terium".into()), shows, ..Default::default() });
+    std::fs::write(root.join("a.etn"), with_imports(code)).unwrap();
+    let out = look(&Project { root: root.clone(), name: "a".into(), main: Some("a.etn".into()), shows, ..Default::default() });
     std::fs::remove_dir_all(root).unwrap();
     (out.errors, out.warnings)
 }
@@ -87,7 +87,7 @@ fn finds_mistakes() {
         ("x: Result[Void, String] = Ok()\n io.inspect(x == Ok())", fine),
         ("x: Result[Int, String] = Ok()\n io.inspect(x)", "`Ok()` carries nothing, and this result has to carry Int"),
         ("x: Result[Int, String] = Ok(1)\n match x do\n Ok() -> io.print(1)\n Err(_) -> io.print(2)\n end", "this Ok carries Int: write `Ok(_)` if it does not matter"),
-        ("x: Option[Unit] = None\n io.inspect(x)", "Tetramorium calls it `Void`"),
+        ("x: Option[Unit] = None\n io.inspect(x)", "Eciton calls it `Void`"),
         ("match \"a\" do\n \"GET \" + _ -> 1\n \"GET /\" + x -> strings.length(x)\n _ -> 2\n end", "this never runs"),
         ("match \"a\" do\n \"GET \" + _ -> 1\n \"GET me\" -> 3\n _ -> 2\n end", "this never runs"),
         ("match \"a\" do\n \"GET \" + _ -> 1\n end", "match is not exhaustive: `_` not covered"),
@@ -107,7 +107,7 @@ fn finds_mistakes() {
         ("match 1 do\n _ -> io.print(1)\n 1 -> io.print(2)\n end", "this never runs, because what stands above covers it already"),
         ("x = if true do\n 1\n else\n \"a\"\n end\n io.print(x)", "this value is Int or String, depending on the branch. It needs one type"),
         ("io.print(let_me)", "`let_me` is not defined"),
-        ("io.print(\"abc\"[0])", "a String has no positions in Tetramorium"),
+        ("io.print(\"abc\"[0])", "a String has no positions in Eciton"),
         ("x = []\n io.print(lists.length(lists.append(x, 1)))", fine),
         ("io.print(lists.sort_by([\"b\", \"a\"], strings.length))", fine),
         ("io.print(sort_with([1], [2]))", "`sort_with` is not defined"),
@@ -172,7 +172,7 @@ fn finds_mistakes() {
         ("io.print([1].length)", "List[Int] has no field `length`. Functions of the library stand in modules: write `lists.length(...)`"),
         ("x = 1\n io.print(x.toString())", "Int has no method `toString`: write `strings.from(...)`"),
         ("io.print(Int(\"5\"))", "`Int` is a type, and no function that converts: `strings.parse_int(text)`"),
-        ("io.print(True)", "`True` is not a word in Tetramorium: write `true` or `false`"),
+        ("io.print(True)", "`True` is not a word in Eciton: write `true` or `false`"),
         ("io.print({name: 1})", "no value is called `name` here. A key that is a string has quotes: `\"name\": ...`"),
         ("x: Array = [1]\n io.print(x)", "there is no type called `Array`: write `List[...]`"),
         ("for i in 10 do io.print(i) end", "cannot loop over Int. `1..n` counts from 1 to n"),
@@ -220,7 +220,7 @@ fn knows_what_stays_on_a_node() {
         (room("on Do(all: List[Work]), do: io.print(1)"), "Room is in `rooms`, which is `across nodes`, and fn() Int cannot leave its node"),
         (room("on Table() Table[Int, Int], do: tables.new()"), "Room is in `rooms`, which is `across nodes`, and Table[Int, Int] cannot leave its node"),
         ("fn main(), do: spawn Other() unless taken\n".into(), "`unless taken` is about a name"),
-        ("fn main(), do: spawn Other() as own(\"a\") unless free\n".into(), "`unless` is not a word in Tetramorium"),
+        ("fn main(), do: spawn Other() as own(\"a\") unless free\n".into(), "`unless` is not a word in Eciton"),
         ("registry more: Other across all\nfn main(), do: io.print(1)\n".into(), "expected `nodes`"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
@@ -298,14 +298,14 @@ fn checks_traits() {
         (other(&format!("impl Shape for Option do\n {whole}\nend")), "`Option` takes 1 type, not 0"),
         (other(&format!("impl Shape for Void do\n {whole}\nend")), "`Void` cannot have a trait"),
         (other(&format!("alias Spot = Dot\nimpl Shape for Spot do\n {whole}\nend")), "`Spot` is another name for a type. Write the impl for the type itself"),
-        (other(&format!("impl Dot do\n {whole}\nend")), "a function of one type stands on its own in Tetramorium. An impl belongs to a trait: `impl Trait for Dot`"),
+        (other(&format!("impl Dot do\n {whole}\nend")), "a function of one type stands on its own in Eciton. An impl belongs to a trait: `impl Trait for Dot`"),
         (other("trait A do\n fn a(n: Int) Int\nend"), "`A.a` needs a parameter of type `Self`: that is what decides which impl runs"),
-        (other("trait A do\n fn a(self) Int\nend"), "values have no methods in Tetramorium. Give this parameter a name, and the type `Self`"),
+        (other("trait A do\n fn a(self) Int\nend"), "values have no methods in Eciton. Give this parameter a name, and the type `Self`"),
         (other("trait A do\n fn a(n) Int\nend"), "`n` in `a` needs a type"),
         (other("trait A do\n fn a[U](n: Self, u: U) Int\nend"), "`A.a` has no type parameters"),
         (other("trait A do\n fn a(n: Self)\n fn a(n: Self)\nend"), "`A` lists `a` twice"),
         (other("trait A do\n fn a(n: Self), do: 1\nend"), "a trait only lists its functions. What they do stands in an impl"),
-        (other("trait Ord do\n fn a(n: Self)\nend"), "`Ord` is built into terium"),
+        (other("trait Ord do\n fn a(n: Self)\nend"), "`Ord` is built into eciton"),
         (other("trait Dot do\n fn a(n: Self)\nend"), "`Dot` is declared twice"),
         (main("io.print(Shape.area(Dot(x: 1)))"), "`Shape.area` does not work with Dot: there is no `impl Shape for Dot`"),
         (main("io.print(describe([Dot(x: 1)]))"), "`describe` does not work with List[Dot]: there is no `impl Shape for Dot`"),
@@ -371,7 +371,7 @@ fn checks_how_handlers_end() {
         ("on Max(n: Int) Int, do: reply if n > count do n else count end with (count: n)", ""),
         ("on Bad() Int do\n if count > 1 do\n reply 1 with (count: 1)\n end\n 2\n end", ""),
         ("on Add(n: Int) do\n next count = count + n\n end", "the next state is said at the end of a handler: write `next with (count: ...)`, or `reply ... with (count: ...)` in a call"),
-        ("on Add(n: Int) do\n count = count + n\n end", "state is never reassigned in Tetramorium: write `next with (count: ...)`"),
+        ("on Add(n: Int) do\n count = count + n\n end", "state is never reassigned in Eciton: write `next with (count: ...)`"),
         ("on Add(n: Int), do: reply n with (count: n)", "Add says no type for its reply"),
         ("on Take() Int, do: next with (count: 1)", "Take has to reply with Int: write `reply ... with (...)`"),
         ("on Take(), do: reply 1 with (count: 1)", "Take says no type for its reply"),
@@ -483,11 +483,11 @@ fn checks_messages_of_functions() {
 #[test]
 fn keeps_constants_private() {
     for (i, (limits, want)) in [("pub MOST: Int = 3\npub A, B = (1, 2)\n", ""), ("MOST = 3\npub A, B = (1, 2)\n", "`MOST` is private to module `limits`")].iter().enumerate() {
-        let root = std::env::temp_dir().join(format!("terium-constants-{}-{i}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("eciton-constants-{}-{i}", std::process::id()));
         std::fs::create_dir_all(root.join("src")).unwrap();
         let main = "import io\nimport a.limits\nfn main() do\n io.print(limits.MOST, limits.A, limits.B)\nend\n";
-        for (file, text) in [("limits", *limits), ("main", main)] { std::fs::write(root.join(format!("src/{file}.terium")), text).unwrap() }
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.terium".into()), ..Default::default() });
+        for (file, text) in [("limits", *limits), ("main", main)] { std::fs::write(root.join(format!("src/{file}.etn")), text).unwrap() }
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.etn".into()), ..Default::default() });
         std::fs::remove_dir_all(root).unwrap();
         let found = out.err().unwrap_or_default();
         assert!(if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message == *want }, "{limits}: {found:?}");
@@ -507,11 +507,11 @@ fn finds_traits_in_other_files() {
         ("import a.rooms\nfn main() do\n io.print(Shape.area(rooms.Room(n: 1)))\nend\n".into(), "`Shape` belongs to module `shapes` and is not imported here"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
-        let root = std::env::temp_dir().join(format!("terium-traits-{}-{i}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("eciton-traits-{}-{i}", std::process::id()));
         std::fs::create_dir_all(root.join("src")).unwrap();
         // Not all of the library: a module that is imported has its own `Shape`.
-        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.terium")), format!("import io\n{text}")).unwrap() }
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.terium".into()), ..Default::default() });
+        for (file, text) in [("shapes", shapes), ("rooms", rooms), ("main", code)] { std::fs::write(root.join(format!("src/{file}.etn")), format!("import io\n{text}")).unwrap() }
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.etn".into()), ..Default::default() });
         std::fs::remove_dir_all(root).unwrap();
         let found = out.err().unwrap_or_default();
         let good = if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.starts_with(want) };
@@ -523,23 +523,23 @@ fn finds_traits_in_other_files() {
 fn accepts_the_examples() {
     let project = |root: &str, name: &str, main: String, tests| Project { root: root.into(), name: name.into(), main: Some(main), tests, ..Default::default() };
     for name in ["values", "data_types", "control_flow", "user_service", "crashes", "json_data", "errors", "anagram", "accounts"] {
-        match check(&project("programs", name, format!("{name}.terium"), vec![])) {
+        match check(&project("programs", name, format!("{name}.etn"), vec![])) {
             Ok(p) => assert_eq!(p.warnings, [], "{name}"),
             Err(e) => panic!("{name}: {e:?}"),
         }
     }
-    let found = check(&project("programs/project", "hello", "src/main.terium".into(), vec!["tests/users_test.terium".into()]));
+    let found = check(&project("programs/project", "hello", "src/main.etn".into(), vec!["tests/users_test.etn".into()]));
     assert_eq!(found.ok().unwrap().tests.len(), 1);
 }
 
 #[test]
 fn supervises_servers_of_other_files() {
-    let root = std::env::temp_dir().join(format!("terium-children-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("eciton-children-{}", std::process::id()));
     std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::write(root.join("src/shop.terium"), "registry shops: Shop\npub actor Shop(n: Int) do\n on Total Int, do: n\nend\npub fn open() Int, do: 1\n").unwrap();
+    std::fs::write(root.join("src/shop.etn"), "registry shops: Shop\npub actor Shop(n: Int) do\n on Total Int, do: n\nend\npub fn open() Int, do: 1\n").unwrap();
     for (child, want) in [("shop.Shop(1) as shops(\"a\")", ""), ("shop.Shop(\"x\")", "expects Int"), ("shop.open()", "`child` needs a call, like child Worker()"), ("shop.Shop", "`child` needs a call")] {
-        std::fs::write(root.join("src/main.terium"), format!("import a.shop\nsupervisor App do\n restart one\n child {child}\nend\nfn main() do\n spawn App()\nend\n")).unwrap();
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.terium".into()), ..Default::default() });
+        std::fs::write(root.join("src/main.etn"), format!("import a.shop\nsupervisor App do\n restart one\n child {child}\nend\nfn main() do\n spawn App()\nend\n")).unwrap();
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.etn".into()), ..Default::default() });
         let found = out.err().unwrap_or_default();
         assert!(if want.is_empty() { found.is_empty() } else { found.len() == 1 && found[0].error.message.contains(want) }, "{child}: {found:?}");
     }
@@ -548,7 +548,7 @@ fn supervises_servers_of_other_files() {
 
 #[test]
 fn looks_after_assets() {
-    let root = std::env::temp_dir().join(format!("terium-assets-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("eciton-assets-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for dir in ["app/src", "app/public/deep", "app/empty", "app/packages/hats/public", "outside"] { std::fs::create_dir_all(root.join(dir)).unwrap() }
     let put = |file: &str, data: &[u8]| std::fs::write(root.join(file), data).unwrap();
@@ -563,8 +563,8 @@ fn looks_after_assets() {
     std::fs::create_dir(root.join("app/loop")).unwrap();
     link("app/loop", "app/loop/again");
     let found = |call: &str| {
-        put("app/src/main.terium", format!("import assets\nimport io\nimport lists\nfn main() do\n  _ = [1] |> lists.first\n  io.print({call})\nend\n").as_bytes());
-        let out = check(&Project { root: root.join("app"), name: "a".into(), main: Some("src/main.terium".into()), ..Default::default() });
+        put("app/src/main.etn", format!("import assets\nimport io\nimport lists\nfn main() do\n  _ = [1] |> lists.first\n  io.print({call})\nend\n").as_bytes());
+        let out = check(&Project { root: root.join("app"), name: "a".into(), main: Some("src/main.etn".into()), ..Default::default() });
         out.map(|p| p.assets.into_keys().collect::<Vec<_>>()).map_err(|all| all[0].error.message.clone())
     };
     // What is used is what a built program gets.
@@ -589,26 +589,26 @@ fn looks_after_assets() {
 /// What a package names inside does not get in the way of whoever uses it, nor of other packages.
 #[test]
 fn keeps_registries_apart() {
-    let root = std::env::temp_dir().join(format!("terium-registries-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("eciton-registries-{}", std::process::id()));
     let put = |file: &str, code: &str| {
         let file = root.join(file);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, code).unwrap();
     };
     let hats = "registry rooms: Hat\nactor Hat do\n on Size Int, do: 1\nend\nfn notes() Int, do: 1\npub fn all() Int do\n spawn Hat() as rooms(\"a\")\n notes() + call Size on rooms(\"a\")\nend\n";
-    put("packages/hats/hats.terium", hats);
-    put("packages/caps/caps.terium", hats);
-    put("src/other.terium", "import io\npub fn tell(), do: io.print(call Name on rooms(\"b\"), notes(\"c\") == notes(\"d\"))\n");
+    put("packages/hats/hats.etn", hats);
+    put("packages/caps/caps.etn", hats);
+    put("src/other.etn", "import io\npub fn tell(), do: io.print(call Name on rooms(\"b\"), notes(\"c\") == notes(\"d\"))\n");
     let start = "import a.other\nimport caps\nimport hats\nimport io\nregistry rooms: Room\nregistry notes: Room\nactor Room do\n on Name String, do: self.name\nend\nfn main() do\n spawn Room() as rooms(\"b\")\n other.tell()\n io.print(hats.all() + caps.all())\nend\n";
     let found = |code: &str| {
-        put("src/main.terium", code);
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.terium".into()), ..Default::default() });
+        put("src/main.etn", code);
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.etn".into()), ..Default::default() });
         out.err().unwrap_or_default().into_iter().map(|p| p.error.message).collect::<Vec<_>>()
     };
     let none: [&str; 0] = [];
     assert_eq!(found(start), none);
     // Inside of one project it is still one name for all.
-    put("src/other.terium", "pub fn tell(), do: None\nfn notes() Int, do: 1\npub fn count() Int, do: notes()\n");
+    put("src/other.etn", "pub fn tell(), do: None\nfn notes() Int, do: 1\npub fn count() Int, do: notes()\n");
     let out = found(start);
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(out, ["`notes` is a registry and something else as well"]);
@@ -616,14 +616,14 @@ fn keeps_registries_apart() {
 
 #[test]
 fn asks_for_imports() {
-    let root = std::env::temp_dir().join(format!("terium-imports-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("eciton-imports-{}", std::process::id()));
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("packages/hats")).unwrap();
-    std::fs::write(root.join("src/users.terium"), "pub fn all() Int, do: 1\npub struct User do\n n: Int\nend\n").unwrap();
-    std::fs::write(root.join("packages/hats/hats.terium"), "pub fn all() Int, do: 1\n").unwrap();
+    std::fs::write(root.join("src/users.etn"), "pub fn all() Int, do: 1\npub struct User do\n n: Int\nend\n").unwrap();
+    std::fs::write(root.join("packages/hats/hats.etn"), "pub fn all() Int, do: 1\n").unwrap();
     let found = |code: &str| {
-        std::fs::write(root.join("src/main.terium"), code).unwrap();
-        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.terium".into()), ..Default::default() });
+        std::fs::write(root.join("src/main.etn"), code).unwrap();
+        let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.etn".into()), ..Default::default() });
         out.err().unwrap_or_default().into_iter().map(|p| format!("{}: {}", p.error.loc.line, p.error.message)).collect::<Vec<_>>()
     };
     let none: [&str; 0] = [];
@@ -956,9 +956,9 @@ fn examples_of_a_description_can_be_read() {
 #[test]
 fn the_whole_library_is_right() {
     let imports: String = builtins::LIBRARY.iter().map(|(name, _)| format!("import {name}  # --ignore\n")).collect();
-    let open = HashMap::from([("main.terium".to_string(), format!("{imports}\nfn main() do\nend\n"))]);
-    let look = look(&Project { root: "/dev/null/terium".into(), main: Some("main.terium".into()), open, ..Project::default() });
-    let wrong: Vec<_> = look.errors.iter().filter(|p| p.file != "main.terium").map(|p| format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)).collect();
+    let open = HashMap::from([("main.etn".to_string(), format!("{imports}\nfn main() do\nend\n"))]);
+    let look = look(&Project { root: "/dev/null/eciton".into(), main: Some("main.etn".into()), open, ..Project::default() });
+    let wrong: Vec<_> = look.errors.iter().filter(|p| p.file != "main.etn").map(|p| format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)).collect();
     assert_eq!(wrong, Vec::<String>::new());
     let near = module::within_reach(&look.modules);
     assert!(builtins::LIBRARY.iter().all(|(name, _)| near.iter().any(|m| m.is_library && m.name == *name)));
@@ -997,8 +997,8 @@ fn warns_about_what_is_lost() {
 /// A program with texts, as an editor could have it.
 fn with_texts(files: &[(&str, &str)], line: &str) -> Vec<String> {
     let code = format!("import io\nimport locales\nimport texts\n\nfn main() do\n  l = locales.Locale(tag: \"id-ID\")\n  io.print({line})\nend\n");
-    let open = files.iter().map(|(name, text)| (name.to_string(), text.to_string())).chain([("main.terium".to_string(), code)]).collect();
-    let look = look(&Project { root: "/dev/null/terium".into(), name: "a".into(), main: Some("main.terium".into()), open, ..Project::default() });
+    let open = files.iter().map(|(name, text)| (name.to_string(), text.to_string())).chain([("main.etn".to_string(), code)]).collect();
+    let look = look(&Project { root: "/dev/null/eciton".into(), name: "a".into(), main: Some("main.etn".into()), open, ..Project::default() });
     look.errors.iter().map(|p| format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)).collect()
 }
 
@@ -1012,16 +1012,16 @@ fn finds_mistakes_in_texts() {
     assert_eq!(with_texts(&[("locales/id-ID.yaml", id)], "l |> texts.hello(name: \"Ana\"), texts.cart(l, count: 1)"), none);
     // How they are used.
     for (line, why) in [
-        ("texts.helo(l, name: \"a\")", "main.terium:7: module `texts` has no `helo`. Did you mean `texts.hello`?"),
-        ("texts.helo(l)", "main.terium:7: module `texts` has no `helo`. Did you mean `texts.hello`?"),
-        ("texts.hello(l)", "main.terium:7: `hello` is missing `name: ...`"),
-        ("texts.hello(name: \"a\")", "main.terium:7: `hello` is missing `locale: ...`"),
-        ("texts.hello(l, \"a\")", "main.terium:7: the values in a text are given by name: `texts.hello(locale, name: ...)`"),
-        ("texts.hello(l, name: \"a\", nam: \"b\")", "main.terium:7: the text `hello` has no `{nam}`, only `name`"),
-        ("texts.hello(l, name: \"a\", name: \"b\")", "main.terium:7: `name` is given twice"),
-        ("texts.hello(l, name: 1)", "main.terium:7: `name` in `hello` expects String, got Int"),
-        ("texts.cart(l, count: \"1\")", "main.terium:7: `count` in `cart` expects Int, got String"),
-        ("texts.which(l)", "main.terium:7: `which` is private to module `texts`"),
+        ("texts.helo(l, name: \"a\")", "main.etn:7: module `texts` has no `helo`. Did you mean `texts.hello`?"),
+        ("texts.helo(l)", "main.etn:7: module `texts` has no `helo`. Did you mean `texts.hello`?"),
+        ("texts.hello(l)", "main.etn:7: `hello` is missing `name: ...`"),
+        ("texts.hello(name: \"a\")", "main.etn:7: `hello` is missing `locale: ...`"),
+        ("texts.hello(l, \"a\")", "main.etn:7: the values in a text are given by name: `texts.hello(locale, name: ...)`"),
+        ("texts.hello(l, name: \"a\", nam: \"b\")", "main.etn:7: the text `hello` has no `{nam}`, only `name`"),
+        ("texts.hello(l, name: \"a\", name: \"b\")", "main.etn:7: `name` is given twice"),
+        ("texts.hello(l, name: 1)", "main.etn:7: `name` in `hello` expects String, got Int"),
+        ("texts.cart(l, count: \"1\")", "main.etn:7: `count` in `cart` expects Int, got String"),
+        ("texts.which(l)", "main.etn:7: `which` is private to module `texts`"),
     ] { assert_eq!(with_texts(&[("locales/en.yaml", en), ("locales/id.yaml", id)], line), [why], "{line}") }
     // And how they are written.
     for (name, text, why) in [
@@ -1045,7 +1045,7 @@ fn finds_mistakes_in_texts() {
     let wrong = with_texts(&[("locales/fr.yaml", "")], both).remove(0);
     assert!(wrong.starts_with("locales/fr.yaml:1: there is no locale `fr`"), "{wrong}");
     assert!(with_texts(&[("locales/en.yaml", "a: \"b\nc")], both)[0].starts_with("locales/en.yaml:"));
-    assert_eq!(with_texts(&[], both), ["main.terium:3: cannot find `texts`. Looked for packages/texts/texts.terium. Texts in several languages are in the folder `locales`, with a file for each, like locales/en.yaml"]);
+    assert_eq!(with_texts(&[], both), ["main.etn:3: cannot find `texts`. Looked for packages/texts/texts.etn. Texts in several languages are in the folder `locales`, with a file for each, like locales/en.yaml"]);
 }
 
 #[test]

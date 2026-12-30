@@ -1,0 +1,44 @@
+# Distributed tracing: follows one request through all actors that take part in it, and into other servers.
+#
+# ```eciton
+# #| fn charge(order: Int) Int, do: order
+# #| order = 7
+# receipt = traces.span("charge card", {"order": order}, () -> charge(order))
+# ```
+#
+# It needs an OpenTelemetry collector: `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`.
+# Without one, these functions do nothing and cost next to nothing.
+#
+# Most spans are created automatically: for each request to an `HttpServer`, for each request to
+# another server, for each `call` and `cast` that follows from them, and for each task. Log messages of the
+# program belong to the current span.
+
+## Runs a function in its own span, with a name that says what it does. Outside of any request
+## it starts a new trace.
+pub fn span[A](name: String, work: fn() A) A do
+  number = begin(name)
+  defer finish(number)
+  work()
+end
+
+## The same with attributes, which describe the span: a map, or a struct if they have different
+## types.
+pub fn span[A, B](name: String, values: B, work: fn() A) A do
+  span(name, () -> do
+    note(values)
+    work()
+  end)
+end
+
+## Adds attributes to the current span. In a route, that is the span of the request.
+pub extern fn note[A](values: A)
+
+## Renames the current span. In a route, that is the span of the request, which is only
+## called `GET` without this: `traces.rename("GET /users/:id")`.
+pub extern fn rename(name: String)
+
+## Returns the id of the current trace, for example to show it to a user who reports a problem.
+pub extern fn id() Option[String]
+
+extern fn begin(name: String) Int
+extern fn finish(number: Int)

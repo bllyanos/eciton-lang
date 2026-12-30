@@ -1,0 +1,166 @@
+# Paths as texts, and finding, copying and deleting files. Everything it writes or deletes is in a temporary
+# folder of its own.
+
+import files
+import io
+import lists
+import paths
+import results
+import strings
+import tasks
+import time
+
+fn texts() do
+  for path in ["", ".", "/", "a", "a/", "/a", "a/b.txt", "a//b/./../c/", "../a", "/../a", "a/../..", ".bashrc", "a.tar.gz", "a.", ".."] do
+    io.print(
+      strings.pad_end("`#{path}`", 16, " "),
+      paths.normalize(path),
+      paths.parent(path),
+      "[#{paths.name(path)}] [#{paths.stem(path)}] [#{paths.extension(path)}]",
+      paths.with_extension(path, "md"),
+    )
+  end
+  for (a, b) in [("a", "b"), ("", "b"), ("a", ""), ("/a", "/b"), ("a", "../b"), ("/", "b"), ("a/b", "../../../c")] do
+    io.print("join", a, b, "=", paths.join(a, b), paths.join_inside(a, b))
+  end
+  io.print(paths.join_inside("/a", "b/../../c"), paths.join_inside("/a", "b\0c"), paths.join_inside("/a", "b/../..c"))
+  for (path, folder) in [("/a/b", "/a"), ("/a", "/a/b"), ("/a", "/a"), ("a", "/a"), ("a/b", "."), ("../a", ".."), ("a", ".."), ("/ab", "/a"), ("a", "b/c")] do
+    io.print("relative", path, folder, "=", paths.relative(path, folder), paths.is_inside(path, folder))
+  end
+  io.print(paths.absolute("/a/../b"), paths.is_absolute(paths.absolute("a")), paths.name(paths.absolute("a")))
+end
+
+fn patterns() do
+  tries = [
+    ("a.txt", "*.txt"),
+    ("a.txt", "*.{md,txt}"),
+    ("a.txt", "?.t[a-z]t"),
+    ("a.txt", "?.t[!a-z]t"),
+    ("a.txt", "*"),
+    (".a.txt", "*.txt"),
+    (".a.txt", ".*.txt"),
+    ("a/b.txt", "*.txt"),
+    ("a/b.txt", "**/*.txt"),
+    ("b.txt", "**/*.txt"),
+    ("a/b/c/d", "a/**/d"),
+    ("a/b/c/d", "**/b/**"),
+    ("a/x/b/x/c", "**/x/c"),
+    ("a/.git/b", "**/b"),
+    ("a/.git/b", "a/.git/*"),
+    ("a", "**"),
+    ("/a/b", "a/b"),
+    ("/a/b", "/*/b"),
+    ("a+b", "a+b"),
+    ("a*b", r"a\*b"),
+    ("axb", r"a\*b"),
+    ("a[b", "a[b"),
+    ("a{b", "a{b"),
+    ("a,b", "a,b"),
+    ("Zoë", "Zo?"),
+  ]
+  for (path, pattern) in tries do
+    io.print(path, pattern, paths.matches(path, pattern))
+  end
+end
+
+fn shown(all: List[Info]) String, do: all |> lists.map(one -> "#{one.path}:#{one.kind}") |> lists.join(" ")
+
+fn trees() Result[Void, String] do
+  home = files.temp_folder()?
+  hide = why -> strings.replace(why, home, "~")
+  files.make_folder("#{home}/a/b/c")?
+  files.make_folder("#{home}/.git")?
+  for name in ["a/1.txt", "a/b/2.txt", "a/b/c/3.md", ".git/x.txt", "top.txt"] do
+    files.write("#{home}/#{name}", name)?
+  end
+  files.link("#{home}/a/up", "../top.txt")?
+  files.link("#{home}/a/loop", "..")?
+  io.print(files.walk(home)? |> shown |> hide)
+  io.print(files.walk(home, one -> paths.name(one.path) != "a")? |> shown |> hide)
+  for pattern in ["*", "*.txt", "**/*.txt", "a/*/*.txt", "a/**", ".git/*", "a/b", "none/*", "a/loop/*.txt", "a/{b,loop}"] do
+    io.print(pattern, files.glob("#{home}/#{pattern}") |> lists.map(hide))
+  end
+  io.print(files.glob("programs/files/*"), files.glob("./programs/fi*s.etn"))
+
+  one = files.info("#{home}/a/1.txt")?
+  io.print(one.kind, one.size, one.changed > 1_700_000_000_000)
+  files.set_mode("#{home}/a/1.txt", "755")?
+  io.print(files.info("#{home}/a/1.txt")?.mode, files.set_mode("#{home}/a/1.txt", "rwx"))
+  io.print(files.info("#{home}/a/up")?.kind, files.link_info("#{home}/a/up")?.kind, files.info("/dev/null")?.kind)
+  io.print(files.link_target("#{home}/a/up"), files.link_target("#{home}/a") |> results.map_err(hide))
+  io.print(files.resolve("#{home}/a/loop/a/up")? == files.resolve("#{home}/top.txt")?)
+
+  # Copies.
+  files.copy("#{home}/a/1.txt", "#{home}/copy")?
+  io.print(files.read("#{home}/copy"), files.info("#{home}/copy")?.mode)
+  files.copy_all("#{home}/a", "#{home}/z")?
+  files.copy_all("#{home}/a", "#{home}/z")?
+  io.print(files.walk("#{home}/z")? |> shown |> hide)
+  problems = [
+    files.copy("#{home}/a", "#{home}/y"),
+    files.copy("#{home}/copy", "#{home}/copy"),
+    files.copy("#{home}/copy", "#{home}/a"),
+    files.copy("#{home}/copy", "#{home}/none/x"),
+    files.copy("#{home}/none", "#{home}/y"),
+    files.copy("/dev/null", "#{home}/y"),
+    files.copy_all("#{home}/a", "#{home}/a/b/new"),
+    files.copy_all("#{home}/a", "#{home}/a"),
+    files.rename("#{home}/none", "#{home}/y"),
+    files.rename("#{home}/copy", "#{home}/none/y"),
+    files.link("#{home}/copy", "x"),
+    files.write_atomic("#{home}/a", ""),
+    files.write_atomic("#{home}/none/x", ""),
+  ]
+  for problem in problems do
+    io.print(results.map_err(problem, hide))
+  end
+  io.print(files.info("#{home}/none") |> results.map_err(hide), files.entries("#{home}/copy") |> results.map_err(hide))
+
+  # In one step.
+  files.rename("#{home}/copy", "#{home}/a/1.txt")?
+  files.link("#{home}/current", "a/1.txt")?
+  files.write_atomic("#{home}/current", "new")?
+  files.write_bytes_atomic("#{home}/fresh", b"\x00\xff")?
+  io.print(files.read("#{home}/a/1.txt"), files.info("#{home}/a/1.txt")?.mode, files.link_info("#{home}/current")?.kind, files.read_bytes("#{home}/fresh"))
+
+  # What a link leads to stays.
+  files.write("#{home}/z/keep", "")?
+  files.make_folder("#{home}/gone/deep")?
+  files.link("#{home}/gone/deep/out", "../../z")?
+  files.link("#{home}/link", "z")?
+  files.delete_all("#{home}/gone")?
+  files.delete_all("#{home}/link/")?
+  files.delete_all("#{home}/none")?
+  io.print(files.list(home) |> results.unwrap, files.exists("#{home}/z/keep"))
+  Ok()
+end
+
+# They go with their actor.
+fn temporary() do
+  in_task = tasks.async(() -> do
+    folder = files.temp_folder() |> results.unwrap
+    files.write("#{folder}/x", "x") |> results.unwrap
+    file = files.temp_file() |> results.unwrap
+    modes = [folder, file] |> lists.map(path -> results.unwrap(files.info(path)).mode)
+    (folder, file, files.exists("#{folder}/x"), files.read(file), modes)
+  end)
+  folder, file, was_there, text, modes = tasks.await(in_task) |> results.unwrap
+  io.print(was_there, text, modes)
+  until_gone(folder)
+  until_gone(file)
+  io.print("both are gone")
+end
+
+fn until_gone(path: String) do
+  if files.exists(path) do
+    time.sleep(5)
+    until_gone(path)
+  end
+end
+
+fn main() do
+  texts()
+  patterns()
+  io.print(trees())
+  temporary()
+end

@@ -1,0 +1,3 @@
+[package]
+name = "deploy"
+eciton = "0.7"

@@ -36,4 +36,4 @@ Ok(None)
 Ok()
 --- errors
 main crashed: with cookies, `http.Cors` has to name its origins: a `*` would let every page act as whoever looks at it
-  at around.terium:127
+  at around.etn:127

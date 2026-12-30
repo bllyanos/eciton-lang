@@ -70,7 +70,7 @@ pub fn serve() -> i32 {
             write(match answer {
                 Some(result) if result[PROBLEM].is_string() => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": result[PROBLEM] } }),
                 Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Tetramorium does not know {method}") } }),
+                None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Eciton does not know {method}") } }),
             });
         }
     }
@@ -248,7 +248,7 @@ impl Server {
                     "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
                     "completionProvider": { "triggerCharacters": [".", "@", " "] },
                 },
-                "serverInfo": { "name": "terium" },
+                "serverInfo": { "name": "eciton" },
                 })
             }
             "shutdown" => Value::Null,
@@ -276,7 +276,7 @@ impl Server {
                 Value::Null
             }
             "textDocument/hover" => self.mark_at(params).map_or(Value::Null, |m| {
-                let mut text = format!("```terium\n{}\n```", m["show"].as_str().unwrap_or(""));
+                let mut text = format!("```eciton\n{}\n```", m["show"].as_str().unwrap_or(""));
                 if let Some(from) = m["from"].as_str() { text += &format!("\n\nfrom `{from}`") }
                 if let Some(about) = m["about"].as_str().filter(|a| !a.is_empty()) { text += &format!("\n\n{}", without_hidden(about)) }
                 json!({ "contents": { "kind": "markdown", "value": text }, "range": m["range"] })
@@ -342,7 +342,7 @@ impl Server {
             problems.entry(doc.uri.clone()).or_default();
             let (mut lacks, mut own) = (vec![], vec![]);
             let Some(mut found) = found else {
-                eprintln!("terium lsp: could not check {}", path.display());
+                eprintln!("eciton lsp: could not check {}", path.display());
                 continue;
             };
             for p in found["problems"].as_array_mut().map(std::mem::take).unwrap_or_default() {
@@ -422,7 +422,7 @@ impl Server {
         of(&doc.known["marks"]).or_else(|| of(&doc.whole))
     }
 
-    /// The lines that look different in the style of Tetramorium. A file with a mistake in it
+    /// The lines that look different in the style of Eciton. A file with a mistake in it
     /// stays as it is: the mistake is shown anyway.
     fn format(&mut self, params: &Value) -> Option<Value> {
         let path = path_of(params["textDocument"]["uri"].as_str()?)?;
@@ -714,7 +714,7 @@ fn offered(list: &[(Str, Thing)], m: Option<Ref<Module>>) -> Vec<Value> {
     out
 }
 
-/// Pieces of code can have lines that only `terium docs` needs, to check them.
+/// Pieces of code can have lines that only `eciton docs` needs, to check them.
 pub fn without_hidden(about: &str) -> String {
     about.lines().filter(|l| !l.starts_with("#| ")).collect::<Vec<_>>().join("\n")
 }
@@ -731,7 +731,7 @@ fn source_of(thing: &Thing, used_in: Ref<Module>, project: &str) -> Option<Strin
         _ => None,
     });
     // A field can have a type from a module that is not imported here.
-    said.or_else(|| Some(if home.is_library { home.name.into() } else { home.file.trim_end_matches(".terium").replacen("src/", &format!("{project}/"), 1).replace('/', ".") }))
+    said.or_else(|| Some(if home.is_library { home.name.into() } else { home.file.trim_end_matches(".etn").replacen("src/", &format!("{project}/"), 1).replace('/', ".") }))
 }
 
 fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
@@ -744,7 +744,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
         let range = word_range(&text(p.file), p.error.loc);
         // Editors show it dimmed.
         let tags: &[u32] = if p.error.message.contains(check::UNUSED) { &[1] } else { &[] };
-        json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "terium", "message": p.error.message, "tags": tags } })
+        json!({ "uri": uri(p.file), "is": { "range": range, "severity": severity, "source": "eciton", "message": p.error.message, "tags": tags } })
     }).collect();
     let own = p.main.as_ref().or(p.tests.first()).unwrap();
     let Some(m) = modules.iter().copied().find(|m| m.file == own) else { return json!({ "problems": problems, "is_read": false }) };

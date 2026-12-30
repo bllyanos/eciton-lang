@@ -13,5 +13,5 @@ tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 lto = true
 codegen-units = 1
 
-# Not a part of Tetramorium.
+# Not a part of Eciton.
 [workspace]

@@ -10,7 +10,7 @@ reason. None of them is always wrong, so it also says when it would be right.
 
 ### What it looks like
 
-```terium
+```eciton
 actor Prices do
   on WithTax(cents: Int) Int, do: cents * 119 / 100
 end
@@ -28,7 +28,7 @@ for the one that multiplies.
 
 ### Better
 
-```terium
+```eciton
 fn with_tax(cents: Int) Int, do: cents * 119 / 100
 
 fn main() do
@@ -49,7 +49,7 @@ If it should run in the background, give it to a [task](../guide/tasks.md).
 
 The settings of the shop are loaded once. After that, every request reads them:
 
-```terium
+```eciton
 actor Settings do
   state all: Map[String, String] = {"currency": "EUR", "hall": "Blue Room"}
 
@@ -84,7 +84,7 @@ If it never changes at runtime, it is a value. Read it in `main`, and pass it on
 
 The kitchen asks the storeroom for eggs. The storeroom has none left, and wants to know from the kitchen how many it will need:
 
-```terium
+```eciton
 registry kitchens: Kitchen
 registry stores: Store
 
@@ -118,7 +118,7 @@ some days.
 Draw an arrow for each `call`, from the caller to the actor. **The arrows must only go down**, so that the graph has no cycle.
 An actor further down never calls up, but gets what it needs as an argument:
 
-```terium
+```eciton
 actor Store do
   on Eggs(planned: Int) Int, do: planned
 end
@@ -141,7 +141,7 @@ If something has to go up, `cast` it. A `cast` is asynchronous, nobody waits for
 
 Every order is written to a log. It is only one line, so the order goes there as it is:
 
-```terium
+```eciton
 struct Order do
   who: String
   items: List[String]
@@ -178,7 +178,7 @@ three numbers.
 
 ### What it looks like
 
-```terium
+```eciton
 actor Newsletter do
   state sent: Int = 0
 

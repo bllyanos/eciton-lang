@@ -85,7 +85,7 @@ impl Key {
     /// Takes a moment on purpose: whoever asks a node for its key could try secrets at home.
     pub fn new(secret: &str) -> Result<Key, String> {
         if secret.len() < SHORTEST { return Err(format!("the secret of a cluster has at least {SHORTEST} letters, as `openssl rand -hex 32` makes them")) }
-        let seed = crypto::argon2id(secret, b"a cluster of Tetramorium", (19_456, 2, 1), 32).ok_or("no key can be made of this secret")?;
+        let seed = crypto::argon2id(secret, b"a cluster of Eciton", (19_456, 2, 1), 32).ok_or("no key can be made of this secret")?;
         let pair = Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|e| e.to_string())?;
         let key = [&PUBLIC[..], pair.public_key().as_ref()].concat();
         #[allow(deprecated)] // for the reason that stands in `client.rs`
@@ -141,7 +141,7 @@ impl Meeting {
         let other = |e: std::io::Error| Problem::Other(net::reason(&e));
         socket.set_nodelay(true).map_err(other)?;
         let general = |e: Error| Problem::Other(e.to_string());
-        let mut tls = if calls { ClientConnection::new(key.client.clone(), ServerName::try_from("terium").unwrap()).map_err(general)?.into() } else { Connection::from(ServerConnection::new(key.server.clone()).map_err(general)?) };
+        let mut tls = if calls { ClientConnection::new(key.client.clone(), ServerName::try_from("eciton").unwrap()).map_err(general)?.into() } else { Connection::from(ServerConnection::new(key.server.clone()).map_err(general)?) };
         // Whoever writes decides how much waits.
         tls.set_buffer_limit(None);
         Ok(Meeting { tls, socket, until: Instant::now() + GREETING })
@@ -226,13 +226,13 @@ mod tests {
         // This one takes any key and shows none.
         let shown = Same { key: public_of("a secret of enough letters"), provider: provider.clone() };
         let config = ClientConfig::builder_with_provider(provider).with_protocol_versions(&[&rustls::version::TLS13]).unwrap().dangerous().with_custom_certificate_verifier(Arc::new(shown)).with_no_client_auth();
-        let mut m = Meeting { tls: ClientConnection::new(Arc::new(config), ServerName::try_from("terium").unwrap()).unwrap().into(), socket: TcpStream::connect(at).unwrap(), until: Instant::now() + GREETING };
+        let mut m = Meeting { tls: ClientConnection::new(Arc::new(config), ServerName::try_from("eciton").unwrap()).unwrap().into(), socket: TcpStream::connect(at).unwrap(), until: Instant::now() + GREETING };
         let _ = m.say(b"let me in");
         assert!(called.join().unwrap().is_err());
     }
 
     fn public_of(secret: &str) -> Vec<u8> {
-        let seed = crypto::argon2id(secret, b"a cluster of Tetramorium", (19_456, 2, 1), 32).unwrap();
+        let seed = crypto::argon2id(secret, b"a cluster of Eciton", (19_456, 2, 1), 32).unwrap();
         [&PUBLIC[..], Ed25519KeyPair::from_seed_unchecked(&seed).unwrap().public_key().as_ref()].concat()
     }
 }

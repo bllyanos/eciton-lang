@@ -4,7 +4,7 @@ use super::body::OfActor;
 use super::call::{nodes, Arg};
 use super::*;
 
-pub const NO_POSITIONS: &str = "a String has no positions in Tetramorium. strings.chars(text) makes a list of its characters";
+pub const NO_POSITIONS: &str = "a String has no positions in Eciton. strings.chars(text) makes a list of its characters";
 
 impl Checker<'_> {
     /// Checks an expression or a statement. want is only a hint: it says what a function
@@ -106,7 +106,7 @@ impl Checker<'_> {
             Syntax::Let(l) => self.let_be(l, loc),
             Syntax::Assign(_, value) => {
                 self.value(value, None);
-                self.report(loc, "nothing can be changed in Tetramorium. `with` makes a new value with another field, and `maps.put` a new map")
+                self.report(loc, "nothing can be changed in Eciton. `with` makes a new value with another field, and `maps.put` a new map")
             }
             Syntax::Return(value) => self.leaves(*value, loc),
             Syntax::Defer(value) => {
@@ -680,7 +680,7 @@ impl Checker<'_> {
         } else if let Some(way) = builtins::made_with(name) {
             format!("`{name}` is a type, and no function that converts: {way}")
         } else if let Some(hint) = syntax::foreign_name(name) {
-            format!("`{name}` is not a word in Tetramorium: {hint}")
+            format!("`{name}` is not a word in Eciton: {hint}")
         } else {
             let hint = self.meant(name, "", |c| c.offer_all_names());
             format!("`{name}` is not defined{hint}")

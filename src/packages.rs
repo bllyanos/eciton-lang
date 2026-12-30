@@ -1,10 +1,10 @@
-//! Packages from Git. `terium.toml` says what a project needs, `terium.lock` which commit of it, and
+//! Packages from Git. `eciton.toml` says what a project needs, `eciton.lock` which commit of it, and
 //! a copy of that goes into `packages/`. The version is the newest that is compatible with what
 //! everybody asks for: the first number is the same, or the second if that is 0.
 //!
-//! A package can also be a folder that somebody works on, for everybody (`path` in `terium.toml`) or
-//! only on this computer (`terium.local.toml`). It goes before whatever has the same name, is read where
-//! it stands, and never gets into `terium.lock`.
+//! A package can also be a folder that somebody works on, for everybody (`path` in `eciton.toml`) or
+//! only on this computer (`eciton.local.toml`). It goes before whatever has the same name, is read where
+//! it stands, and never gets into `eciton.lock`.
 //!
 //! Git itself fetches, so everything it can sign in to works. Files are read out of its store
 //! (`cat-file`), and never checked out: no hook, no filter and no link of a stranger does anything.
@@ -17,14 +17,14 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const FILE: &str = "terium.toml";
-const LOCK: &str = "terium.lock";
+const FILE: &str = "eciton.toml";
+const LOCK: &str = "eciton.lock";
 /// Folders in place of packages, only on this computer.
-const LOCAL: &str = "terium.local.toml";
-/// What those need and `terium.lock` does not have, as that is for everybody.
+const LOCAL: &str = "eciton.local.toml";
+/// What those need and `eciton.lock` does not have, as that is for everybody.
 const LOCAL_LOCK: &str = "packages/.local.lock";
-/// What stands in `packages/` because of Tetramorium. Everything else in there belongs to somebody else.
-const STATE: &str = "packages/.terium";
+/// What stands in `packages/` because of Eciton. Everything else in there belongs to somebody else.
+const STATE: &str = "packages/.etn";
 const DEEPEST: usize = 8;
 
 type Res<T> = Result<T, String>;
@@ -57,7 +57,7 @@ impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { write!(f, "{}.{}.{}", self.0, self.1, self.2) }
 }
 
-// ---- terium.toml
+// ---- eciton.toml
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Need {
@@ -68,7 +68,7 @@ pub struct Need {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     Git(String, Version),
-    Folder(String), // as it is written: from the folder of the terium.toml it stands in
+    Folder(String), // as it is written: from the folder of the eciton.toml it stands in
 }
 
 impl fmt::Display for Need {
@@ -84,10 +84,10 @@ impl fmt::Display for Need {
 pub struct Manifest {
     pub name: Option<String>,
     pub version: Option<Version>,
-    pub terium: Option<Version>, // the one it is written for
+    pub eciton: Option<Version>, // the one it is written for
     pub needs: Vec<Need>,
     pub calls_c: Vec<String>, // the packages that may call functions of C
-    pub scripts: Vec<String>, // those that `terium build` puts into the program
+    pub scripts: Vec<String>, // those that `eciton build` puts into the program
 }
 
 impl Manifest {
@@ -160,7 +160,7 @@ impl Manifest {
                 if !is_name(&key) { return Err(wrong(format!("`{key}` cannot be the name of a package: it is that of a module"))) }
                 if m.needs.iter().any(|n| n.name == key) { return Err(wrong(format!("`{key}` is there twice"))) }
                 if let Some(path) = of("path") {
-                    if all.len() > 1 { return Err(wrong(format!("`{key}` is a folder or comes from Git, and not both. To use a folder only on this computer: terium add --local {path}"))) }
+                    if all.len() > 1 { return Err(wrong(format!("`{key}` is a folder or comes from Git, and not both. To use a folder only on this computer: eciton add --local {path}"))) }
                     if path.is_empty() || path.contains(char::is_control) { return Err(wrong(format!("the `path` of `{key}` is no folder"))) }
                     m.needs.push(Need { name: key, source: Source::Folder(path.into()) });
                     continue;
@@ -178,9 +178,9 @@ impl Manifest {
             match key.as_str() {
                 "name" => m.name = Some(value.clone()),
                 "version" => m.version = Some(version()?),
-                "terium" => m.terium = Some(version()?),
+                "eciton" => m.eciton = Some(version()?),
                 "description" | "license" | "repository" | "authors" => {}
-                _ => return Err(wrong(format!("`{key}` means nothing here. A package has `name`, `version`, `terium`, `calls_c`, `description`, `license` and `repository`"))),
+                _ => return Err(wrong(format!("`{key}` means nothing here. A package has `name`, `version`, `eciton`, `calls_c`, `description`, `license` and `repository`"))),
             }
         }
         Ok(m)
@@ -230,7 +230,7 @@ fn quoted(rest: &mut &str) -> Res<String> {
     Ok(s[1..end].into())
 }
 
-/// What a file of Tetramorium can be called, and so what an import can say.
+/// What a file of Eciton can be called, and so what an import can say.
 pub fn is_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
@@ -297,8 +297,8 @@ fn package_in(dir: &Path, path: &str, name: &str) -> Res<Manifest> {
     let m = Manifest::of(dir).map_err(|why| format!("{path}: {why}"))?.ok_or_else(|| format!("{path} has no {FILE}, so it is no package"))?;
     let own = m.name.as_ref().ok_or_else(|| format!("{path} has no `name` in its {FILE}"))?;
     if own != name { return Err(format!("the package in {path} is called `{own}`, and not `{name}`")) }
-    if let Some(wanted) = m.terium { crate::release::fits(wanted).map_err(|why| format!("{path}: {why}"))? }
-    if !dir.join(format!("src/{name}.terium")).is_file() && !dir.join(format!("{name}.terium")).is_file() { return Err(format!("{path} has no src/{name}.terium, which is what others import")) }
+    if let Some(wanted) = m.eciton { crate::release::fits(wanted).map_err(|why| format!("{path}: {why}"))? }
+    if !dir.join(format!("src/{name}.etn")).is_file() && !dir.join(format!("{name}.etn")).is_file() { return Err(format!("{path} has no src/{name}.etn, which is what others import")) }
     Ok(m)
 }
 
@@ -385,7 +385,7 @@ fn git(dir: Option<&Path>, args: &[&str], input: Option<Vec<u8>>) -> Res<Vec<u8>
 
 fn cache() -> Res<PathBuf> {
     let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    var("XDG_CACHE_HOME").or_else(|| Some(var("HOME")?.join(".cache"))).map(|c| c.join("terium/git")).ok_or("there is no folder for what Git fetches: set HOME or XDG_CACHE_HOME".into())
+    var("XDG_CACHE_HOME").or_else(|| Some(var("HOME")?.join(".cache"))).map(|c| c.join("eciton/git")).ok_or("there is no folder for what Git fetches: set HOME or XDG_CACHE_HOME".into())
 }
 
 fn hex(data: &[u8]) -> String {
@@ -490,7 +490,7 @@ fn checksum<'a>(files: impl Iterator<Item = (&'a str, &'a [u8])>) -> String {
 
 // ---- which versions
 
-/// One line of `terium.lock`.
+/// One line of `eciton.lock`.
 #[derive(Clone, PartialEq, Debug)]
 struct Locked {
     name: String,
@@ -514,7 +514,7 @@ fn read_lock(root: &Path, file: &str) -> Res<Vec<Locked>> {
             (is_name(name) && is_hash && url(git).is_ok()).then_some(())?;
             Some(Locked { name: name.into(), version: Version::read(version)?, git: git.into(), commit: commit.into(), checksum: checksum.into() })
         };
-        one().ok_or_else(|| format!("{file}:{}: this line makes no sense. Git may have left something of a merge in there: take one side, and `terium fetch` writes it again", i + 1))
+        one().ok_or_else(|| format!("{file}:{}: this line makes no sense. Git may have left something of a merge in there: take one side, and `eciton fetch` writes it again", i + 1))
     }).collect()
 }
 
@@ -582,7 +582,7 @@ impl Finder {
                 let one = match locked {
                     Some(one) => {
                         if !store.has(&one.commit) { store.fetch()? }
-                        if !store.has(&one.commit) { return Err(format!("{} does not have the commit {} any more, which {LOCK} wants for {} {}. `terium update {}` takes another one", one.git, &one.commit[..12], one.name, one.version, one.name)) }
+                        if !store.has(&one.commit) { return Err(format!("{} does not have the commit {} any more, which {LOCK} wants for {} {}. `eciton update {}` takes another one", one.git, &one.commit[..12], one.name, one.version, one.name)) }
                         one
                     }
                     None => {
@@ -598,18 +598,18 @@ impl Finder {
                 let m = store.manifest(&one.commit)?;
                 let name = m.name.clone().ok_or_else(|| format!("{git} has no `name` in its {FILE}"))?;
                 if name != need.name { return Err(format!("{by} calls {git} `{}`, and its own name is `{name}`", need.name)) }
-                if let Some(wanted) = m.terium && wanted.line() == crate::release::own().line() { crate::release::fits(wanted).map_err(|why| format!("{name} {}: {why}", one.version))? }
-                if let Some(wanted) = m.terium && crate::release::fits(wanted).is_err() {
+                if let Some(wanted) = m.eciton && wanted.line() == crate::release::own().line() { crate::release::fits(wanted).map_err(|why| format!("{name} {}: {why}", one.version))? }
+                if let Some(wanted) = m.eciton && crate::release::fits(wanted).is_err() {
                     let line = format!("{}.{}", wanted.0, wanted.1);
                     store.fetch()?;
                     // The last ones are enough: whoever wants an older one knows why.
-                    let good = store.versions()?.iter().rev().take(20).find(|(_, commit)| store.manifest(commit).is_ok_and(|m| m.terium.is_none_or(|w| crate::release::fits(w).is_ok()))).map(|(v, _)| *v);
+                    let good = store.versions()?.iter().rev().take(20).find(|(_, commit)| store.manifest(commit).is_ok_and(|m| m.eciton.is_none_or(|w| crate::release::fits(w).is_ok()))).map(|(v, _)| *v);
                     let what = match good {
                         Some(v) if project.needs.iter().any(|n| *n == need) => format!("{name} {v} is for this one: write `version = \"{v}\"` for it in {FILE}, and look what else it changed"),
                         Some(v) => format!("{name} {v} is for this one, and {by} has to ask for it"),
-                        None => format!("None of its versions is for this one yet. `terium = \"{}\"` in {FILE} takes that Tetramorium, if it is installed", line),
+                        None => format!("None of its versions is for this one yet. `eciton = \"{}\"` in {FILE} takes that Eciton, if it is installed", line),
                     };
-                    return Err(format!("{name} {} is written for Tetramorium {line}, and this is {}. {what}", one.version, crate::release::own()));
+                    return Err(format!("{name} {} is written for Eciton {line}, and this is {}. {what}", one.version, crate::release::own()));
                 }
                 waiting.extend(m.needs.iter().map(|n| (format!("{name} {}", one.version), n.clone())));
                 chosen.insert(k, Chosen { one: Some(one), needs: m.needs });
@@ -629,7 +629,7 @@ impl Finder {
             let sum = sum_of(&files);
             if one.checksum.is_empty() { one.checksum = sum.clone() }
             if one.checksum != sum { return Err(format!("{} {} is not what {LOCK} says it is. Somebody may have changed it: look at {} before you trust it", one.name, one.version, one.git)) }
-            if files.iter().all(|f| f.0 != format!("src/{}.terium", one.name) && f.0 != format!("{}.terium", one.name)) { return Err(format!("{} {} has no src/{}.terium, which is what others import", one.name, one.version, one.name)) }
+            if files.iter().all(|f| f.0 != format!("src/{}.etn", one.name) && f.0 != format!("{}.etn", one.name)) { return Err(format!("{} {} has no src/{}.etn, which is what others import", one.name, one.version, one.name)) }
             contents.insert(k.clone(), files);
         }
         Ok((chosen, contents))
@@ -717,11 +717,11 @@ pub fn may_call_c(root: &Path) -> Option<Vec<String>> {
 
 /// The C libraries that the files of a package want.
 fn libraries(files: &[(String, Vec<u8>)]) -> BTreeSet<&'static str> {
-    let trees = files.iter().filter(|f| f.0.ends_with(".terium")).filter_map(|f| syntax::parse(syntax::keep(String::from_utf8(f.1.clone()).ok()?)).ok());
+    let trees = files.iter().filter(|f| f.0.ends_with(".etn")).filter_map(|f| syntax::parse(syntax::keep(String::from_utf8(f.1.clone()).ok()?)).ok());
     trees.flat_map(|t| t.body).filter_map(|n| if let syntax::Kind::C(c) = &n.kind { Some(c.library) } else { None }).collect()
 }
 
-/// Why a package that terium.toml has is not here, and what helps.
+/// Why a package that eciton.toml has is not here, and what helps.
 pub fn why_missing(root: &Path, name: &str) -> Option<String> {
     let needs = |m: &Manifest| m.needs.iter().any(|n| n.name == name);
     let m = Manifest::of(root).ok()??;
@@ -729,7 +729,7 @@ pub fn why_missing(root: &Path, name: &str) -> Option<String> {
     match all.as_ref().map(|all| all.get(name)) {
         Ok(Some(Folder { manifest: Err(why), .. })) if needs(&m) => Some(why.clone()),
         Err(why) => Some(why.clone()),
-        _ => needs(&m).then(|| "`terium fetch` gets this package".into()),
+        _ => needs(&m).then(|| "`eciton fetch` gets this package".into()),
     }
 }
 
@@ -747,12 +747,12 @@ enum How<'a> {
 /// Makes `packages/` fit to what the project asks for. Without anything to do this only reads three small files.
 pub fn ensure(root: &Path) -> Res<()> {
     let Some(m) = Manifest::of(root)? else { return Ok(()) };
-    if let Some(wanted) = m.terium { crate::release::fits(wanted)? }
+    if let Some(wanted) = m.eciton { crate::release::fits(wanted)? }
     if m.needs.is_empty() && !root.join(STATE).exists() { return Ok(()) }
     bring(root, &m, &Manifest::local(root)?, How::Missing, Finder::default())
 }
 
-/// Folders that are only here change nothing that others see: terium.lock says what they would get, and
+/// Folders that are only here change nothing that others see: eciton.lock says what they would get, and
 /// `run` and the like leave it alone then.
 fn bring(root: &Path, m: &Manifest, local: &Manifest, how: How, mut finder: Finder) -> Res<()> {
     let old = read_lock(root, LOCK)?;
@@ -833,7 +833,7 @@ fn bring(root: &Path, m: &Manifest, local: &Manifest, how: How, mut finder: Find
     let (shared, extra) = if is_local { (shared.clone(), new.into_iter().filter(|l| !shared.contains(l)).collect()) } else { (new, vec![]) };
     if shared != old {
         tell(&old, &shared);
-        write_lock(root, LOCK, "Which packages this project has, and which files. Tetramorium writes this. It belongs into Git.", &shared)?;
+        write_lock(root, LOCK, "Which packages this project has, and which files. Eciton writes this. It belongs into Git.", &shared)?;
     }
     if extra != own { tell(&own, &extra) }
     if extra.is_empty() { let _ = std::fs::remove_file(root.join(LOCAL_LOCK)); } else if extra != own { write_lock(root, LOCAL_LOCK, &format!("What the folders in {LOCAL} need and {LOCK} does not have."), &extra)? }
@@ -841,7 +841,7 @@ fn bring(root: &Path, m: &Manifest, local: &Manifest, how: How, mut finder: Find
         let Some(files) = contents.get(&(place(&one.git), one.version.line())) else { continue };
         let libraries = libraries(files).into_iter().collect::<Vec<_>>().join(", ");
         if libraries.is_empty() { continue }
-        let hint = if m.calls_c.contains(&one.name) { "" } else { ". It only may if `calls_c` in terium.toml has its name" };
+        let hint = if m.calls_c.contains(&one.name) { "" } else { ". It only may if `calls_c` in eciton.toml has its name" };
         eprintln!("  {} calls functions of C, in {libraries}{hint}", one.name);
     }
     write_state(root, &stamp(m, &finder.folders, &[shared, extra].concat()), &now)
@@ -886,7 +886,7 @@ fn write_state(root: &Path, stamp: &str, dirs: &BTreeMap<String, String>) -> Res
         let _ = std::fs::remove_dir(root.join("packages"));
         return Ok(());
     }
-    let text = format!("# What Tetramorium put into this folder. It writes this itself.\n{stamp}\n{}", dirs.iter().map(|(d, c)| format!("{d} {c}\n")).collect::<String>());
+    let text = format!("# What Eciton put into this folder. It writes this itself.\n{stamp}\n{}", dirs.iter().map(|(d, c)| format!("{d} {c}\n")).collect::<String>());
     write(&file, &text).map_err(|e| format!("cannot write {STATE}: {e}"))
 }
 
@@ -917,7 +917,7 @@ pub fn run(command: &str, args: &[String], is_local: bool) -> Res<()> {
     let file = root.join(FILE);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {FILE}: {e}"))?;
     let m = Manifest::read(&text)?;
-    if let Some(wanted) = m.terium { crate::release::fits(wanted)? }
+    if let Some(wanted) = m.eciton { crate::release::fits(wanted)? }
     let local = Manifest::local(&root)?;
     let changed = |new: String, finder| -> Res<()> {
         let m = Manifest::read(&new)?;
@@ -953,22 +953,22 @@ pub fn run(command: &str, args: &[String], is_local: bool) -> Res<()> {
             let line = format!("{name} = {{ path = \"{path}\" }}");
             if is_local {
                 let is_needed = m.needs.iter().any(|n| n.name == name) || read_lock(&root, LOCK)?.iter().any(|l| l.name == name) || places(&root).contains_key(&format!("packages/{name}"));
-                if !is_needed { return Err(format!("nobody here needs `{name}`, so a folder for it changes nothing. `terium add {arg}` makes it a dependency")) }
+                if !is_needed { return Err(format!("nobody here needs `{name}`, so a folder for it changes nothing. `eciton add {arg}` makes it a dependency")) }
                 changed_here(with_line(&without(&local_text()?, &name), &line))?;
                 let ignored = text_of(&root.join(".gitignore"), ".gitignore")?.is_some_and(|t| t.lines().any(|l| l.trim().trim_start_matches('/') == LOCAL));
                 if !ignored { eprintln!("{LOCAL} is only for this computer: write it into .gitignore") }
                 return Ok(());
             }
-            if m.needs.iter().any(|n| n.name == name) { return Err(format!("`{name}` is in {FILE} already. To take this folder in its place, only on this computer: terium add --local {arg}")) }
+            if m.needs.iter().any(|n| n.name == name) { return Err(format!("`{name}` is in {FILE} already. To take this folder in its place, only on this computer: eciton add --local {arg}")) }
             if m.name.as_ref() == Some(&name) { return Err(format!("this project is called `{name}` too, so an import could not say which one it means")) }
             changed(with_line(&text, &line), Finder::default())
         }
-        "add" if is_local => Err(format!("only a folder can stand for a package on this computer: terium add --local ../{}", args[0].trim_end_matches('/').rsplit('/').next().unwrap())),
+        "add" if is_local => Err(format!("only a folder can stand for a package on this computer: eciton add --local ../{}", args[0].trim_end_matches('/').rsplit('/').next().unwrap())),
         "add" => {
             // An address can have an @ of its own, but never behind the last /.
             let (git, wanted) = match args[0].rsplit_once('@') { Some((git, v)) if !v.contains(['/', ':']) && !git.is_empty() => (git, Some(v)), _ => (args[0].as_str(), None) };
             let wanted = wanted.map(|v| Version::read(v).ok_or_else(|| format!("`{v}` is no version. They look like `1.4.0`"))).transpose()?;
-            url(git).map_err(|why| if Path::new(git).is_dir() { format!("a folder starts with a dot or a slash: terium add ./{git}") } else { why })?;
+            url(git).map_err(|why| if Path::new(git).is_dir() { format!("a folder starts with a dot or a slash: eciton add ./{git}") } else { why })?;
             let mut finder = Finder::default();
             let store = finder.store(git)?;
             store.fetch()?;
@@ -976,7 +976,7 @@ pub fn run(command: &str, args: &[String], is_local: bool) -> Res<()> {
             if all.is_empty() { return Err(format!("{git} has no versions yet: they are tags of Git, like `v1.0.0`")) }
             let Some((version, commit)) = all.iter().rev().find(|(v, _)| wanted.is_none_or(|w| v.fits(w))) else { return Err(format!("{git} has no version like {}. The newest is {}", wanted.unwrap(), all.keys().next_back().unwrap())) };
             let name = store.manifest(commit)?.name.ok_or_else(|| format!("{git} has no `name` in its {FILE}"))?;
-            if m.needs.iter().any(|n| n.name == name) { return Err(format!("`{name}` is in {FILE} already. `terium update {name}` looks for a newer version, and another line of versions can be written in there")) }
+            if m.needs.iter().any(|n| n.name == name) { return Err(format!("`{name}` is in {FILE} already. `eciton update {name}` looks for a newer version, and another line of versions can be written in there")) }
             if m.name.as_ref() == Some(&name) { return Err(format!("this project is called `{name}` too, so an import could not say which one it means")) }
             changed(with_line(&text, &format!("{name} = {{ git = \"{git}\", version = \"{}\" }}", wanted.unwrap_or(*version))), finder)
         }
@@ -1025,12 +1025,12 @@ mod tests {
 
     #[test]
     fn reads_what_a_project_says() {
-        let m = Manifest::read("# mine\n[package]\nname = \"hello\" # yes\nversion = '0.2'\nterium = \"0.1\"\ncalls_c = [\"a_b\", 'c'] # yes\n\n[tool.other]\nlist = [\n  1,\n]\n[dependencies]\na_b = { git = \"github.com/ana/a_b\", version = \"1.4.0\" }\n").unwrap();
-        assert_eq!((m.name.as_deref(), m.version, m.terium), (Some("hello"), Some(Version(0, 2, 0)), Some(Version(0, 1, 0))));
+        let m = Manifest::read("# mine\n[package]\nname = \"hello\" # yes\nversion = '0.2'\neciton = \"0.1\"\ncalls_c = [\"a_b\", 'c'] # yes\n\n[tool.other]\nlist = [\n  1,\n]\n[dependencies]\na_b = { git = \"github.com/ana/a_b\", version = \"1.4.0\" }\n").unwrap();
+        assert_eq!((m.name.as_deref(), m.version, m.eciton), (Some("hello"), Some(Version(0, 2, 0)), Some(Version(0, 1, 0))));
         assert_eq!(m.calls_c, ["a_b", "c"]);
         assert_eq!(m.needs, [Need { name: "a_b".into(), source: Source::Git("github.com/ana/a_b".into(), Version(1, 4, 0)) }]);
         for (text, why) in [
-            ("name = \"a\"", "terium.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "terium.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a string in quotes"), ("[package]\ncalls_c = \"a\"", "terium.toml:2: `calls_c` lists packages"), ("[package]\ncalls_c = [\"a\" b]", "`calls_c` lists packages"), ("[package]\nname", "expected `name = value`"), ("[build]\nscript = [\"a\"]", "terium.toml:2: `script` means nothing here"), ("[build]\nscripts = \"a\"", "terium.toml:2: `scripts` lists files"), ("[build]\nscripts = [\"a\", \"a\"]", "`a` is there twice"),
+            ("name = \"a\"", "eciton.toml:1: this belongs into a section"), ("[package]\nnam = \"a\"", "eciton.toml:2: `nam` means nothing here"), ("[package]\nname = a", "a string in quotes"), ("[package]\ncalls_c = \"a\"", "eciton.toml:2: `calls_c` lists packages"), ("[package]\ncalls_c = [\"a\" b]", "`calls_c` lists packages"), ("[package]\nname", "expected `name = value`"), ("[build]\nscript = [\"a\"]", "eciton.toml:2: `script` means nothing here"), ("[build]\nscripts = \"a\"", "eciton.toml:2: `scripts` lists files"), ("[build]\nscripts = [\"a\", \"a\"]", "`a` is there twice"),
             ("[dependencies]\na = \"1.0\"", "a = { git = \"github.com/...\", version = \"1.0\" }"), ("[dependencies]\na = { git = \"x.y/a\" }", "`a` needs a `version`"), ("[dependencies]\na = { git = \"x.y/a\", version = \"new\" }", "`new` is no version"),
             ("[dependencies]\na = { git = \"http://x.y/a\", version = \"1\" }", "is no place for a package"), ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" } b", "`b` does not belong here"), ("[dependencies]\nA = { git = \"x.y/a\", version = \"1\" }", "cannot be the name"),
             ("[dependencies]\na = { git = \"x.y/a\", version = \"1\" }\na = { git = \"x.y/a\", version = \"1\" }", "`a` is there twice"), ("[dependencies]\na = { path = \"../a\", git = \"x.y/a\", version = \"1\" }", "is a folder or comes from Git, and not both"), ("[dependencies]\na = { path = \"\" }", "is no folder"), ("[dependencies]\na = { version = \"1\" }", "needs a `git` or a `path`"),
@@ -1041,7 +1041,7 @@ mod tests {
     #[test]
     fn local_folders_are_only_folders() {
         assert_eq!(Manifest::read_local("[dependencies]\na = { path = \"../a\" }\n").unwrap().needs, [Need { name: "a".into(), source: Source::Folder("../a".into()) }]);
-        for (text, why) in [("[dependencies]\na = { git = \"x.y/a\", version = \"1\" }", "What comes from Git belongs into terium.toml"), ("[package]\nname = \"a\"", "only has `[dependencies]`"), ("a", "terium.local.toml:1: ")] {
+        for (text, why) in [("[dependencies]\na = { git = \"x.y/a\", version = \"1\" }", "What comes from Git belongs into eciton.toml"), ("[package]\nname = \"a\"", "only has `[dependencies]`"), ("a", "eciton.local.toml:1: ")] {
             assert!(Manifest::read_local(text).unwrap_err().contains(why), "{text}");
         }
     }
@@ -1070,8 +1070,8 @@ mod tests {
 
     #[test]
     fn takes_only_what_is_harmless() {
-        for out in ["packages/a/a.terium", "tests/a_test.terium", ".github/x", "src/.hidden/a", "../a", "a//b", "a\\b"] { assert!(is_left_out(out), "{out}") }
-        for stays in ["src/a.terium", "terium.toml", "src/tests/a.terium", "README.md"] { assert!(!is_left_out(stays), "{stays}") }
+        for out in ["packages/a/a.etn", "tests/a_test.etn", ".github/x", "src/.hidden/a", "../a", "a//b", "a\\b"] { assert!(is_left_out(out), "{out}") }
+        for stays in ["src/a.etn", "eciton.toml", "src/tests/a.etn", "README.md"] { assert!(!is_left_out(stays), "{stays}") }
     }
 
     #[test]

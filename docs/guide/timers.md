@@ -8,7 +8,7 @@ It sends a message to itself.
 
 `cast ... after` sends a message with a delay, in milliseconds. And `self` is the actor's own address:
 
-```terium clock.terium "Ticks by itself"
+```eciton clock.etn "Ticks by itself"
 actor Clock do
   state ticks: Int = 0
 
@@ -39,7 +39,7 @@ nearly everybody makes once.
 "Every night at three" is no interval, as some days have 23 hours. The module `cron` knows calendars and time zones, with the
 expressions that cron has:
 
-```terium
+```eciton
 supervisor App do
   restart one
   child Cron(nightly(), time.local_zone(), () -> io.print("cleaning up"))
@@ -68,7 +68,7 @@ supervisor restarts [after a crash](supervision.md) runs `on Start` again.
 
 A `call` waits. What if nothing ever comes back?
 
-```terium
+```eciton
 #| actor Counter do
 #|   state count: Int = 0
 #|   on Add(n: Int), do: next with (count: count + n)

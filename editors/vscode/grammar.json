@@ -1,26 +1,26 @@
 {
-  "scopeName": "source.terium",
+  "scopeName": "source.eciton",
   "patterns": [{ "include": "#all" }],
   "repository": {
     "all": {
       "patterns": [
-        { "name": "comment.line.number-sign.terium", "match": "#.*$" },
-        { "name": "string.quoted.double.terium", "begin": "\\bb\"", "end": "\"", "patterns": [{ "match": "\\\\." }] },
-        { "name": "string.quoted.triple.html.terium", "begin": "\\b(html)(\"\"\")", "end": "\"\"\"", "beginCaptures": { "1": { "name": "storage.type.string.terium" } }, "patterns": [{ "include": "#page" }] },
-        { "name": "string.quoted.double.html.terium", "begin": "\\b(html)(\")", "end": "\"", "beginCaptures": { "1": { "name": "storage.type.string.terium" } }, "patterns": [{ "include": "#page" }] },
-        { "name": "string.quoted.triple.terium", "begin": "\\br\"\"\"", "end": "\"\"\"" },
-        { "name": "string.quoted.double.terium", "begin": "\\br\"", "end": "\"" },
-        { "name": "string.quoted.triple.terium", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
-        { "name": "string.quoted.double.terium", "begin": "\"", "end": "\"", "patterns": [{ "include": "#inside" }] },
-        { "name": "constant.language.terium", "match": "\\b(None|true|false|infinity)\\b" },
-        { "name": "keyword.control.terium", "match": "\\b(across(?=\\s+nodes\\b)|unless(?=\\s+taken\\b))" },
-        { "name": "keyword.control.terium", "match": "\\bfrom(?=\\s+\\p{Ll}\\w*(\\s+(do|when)\\b|,|\\s*$))" },
-        { "name": "keyword.control.terium", "match": "\\b(actor|alias|and|annotation|as|break|call|cast|child|continue|defer|delegate|do|else|elsif|end|extern|fn|for|if|impl|import|in|limit|link|loop|match|monitor|newtype|next|not|on|or|protocol|pub|receive|registry|reply|return|self|spawn|state|stop|struct|supervisor|test|trait|type|under|when|while|with|within)\\b(?!\\s*[:=](?!=))" },
-        { "name": "entity.name.type.terium", "match": "\\b\\p{Lu}\\w*" },
-        { "name": "constant.numeric.terium", "match": "\\b\\d[\\d_]*(\\.\\d+)?" },
-        { "name": "entity.name.function.terium", "match": "\\b[\\p{Ll}_]\\w*(?=[(\\[])" },
-        { "name": "storage.type.annotation.terium", "match": "@(\\p{Ll}\\w*\\.)?\\p{Lu}\\w*" },
-        { "name": "keyword.operator.terium", "match": "\\|>|->|=>|!\\?|[-+*/%=<>!?&|]+" }
+        { "name": "comment.line.number-sign.eciton", "match": "#.*$" },
+        { "name": "string.quoted.double.eciton", "begin": "\\bb\"", "end": "\"", "patterns": [{ "match": "\\\\." }] },
+        { "name": "string.quoted.triple.html.eciton", "begin": "\\b(html)(\"\"\")", "end": "\"\"\"", "beginCaptures": { "1": { "name": "storage.type.string.eciton" } }, "patterns": [{ "include": "#page" }] },
+        { "name": "string.quoted.double.html.eciton", "begin": "\\b(html)(\")", "end": "\"", "beginCaptures": { "1": { "name": "storage.type.string.eciton" } }, "patterns": [{ "include": "#page" }] },
+        { "name": "string.quoted.triple.eciton", "begin": "\\br\"\"\"", "end": "\"\"\"" },
+        { "name": "string.quoted.double.eciton", "begin": "\\br\"", "end": "\"" },
+        { "name": "string.quoted.triple.eciton", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#inside" }] },
+        { "name": "string.quoted.double.eciton", "begin": "\"", "end": "\"", "patterns": [{ "include": "#inside" }] },
+        { "name": "constant.language.eciton", "match": "\\b(None|true|false|infinity)\\b" },
+        { "name": "keyword.control.eciton", "match": "\\b(across(?=\\s+nodes\\b)|unless(?=\\s+taken\\b))" },
+        { "name": "keyword.control.eciton", "match": "\\bfrom(?=\\s+\\p{Ll}\\w*(\\s+(do|when)\\b|,|\\s*$))" },
+        { "name": "keyword.control.eciton", "match": "\\b(actor|alias|and|annotation|as|break|call|cast|child|continue|defer|delegate|do|else|elsif|end|extern|fn|for|if|impl|import|in|limit|link|loop|match|monitor|newtype|next|not|on|or|protocol|pub|receive|registry|reply|return|self|spawn|state|stop|struct|supervisor|test|trait|type|under|when|while|with|within)\\b(?!\\s*[:=](?!=))" },
+        { "name": "entity.name.type.eciton", "match": "\\b\\p{Lu}\\w*" },
+        { "name": "constant.numeric.eciton", "match": "\\b\\d[\\d_]*(\\.\\d+)?" },
+        { "name": "entity.name.function.eciton", "match": "\\b[\\p{Ll}_]\\w*(?=[(\\[])" },
+        { "name": "storage.type.annotation.eciton", "match": "@(\\p{Ll}\\w*\\.)?\\p{Lu}\\w*" },
+        { "name": "keyword.operator.eciton", "match": "\\|>|->|=>|!\\?|[-+*/%=<>!?&|]+" }
       ]
     },
     "page": {
@@ -33,8 +33,8 @@
     },
     "inside": {
       "patterns": [
-        { "name": "constant.character.escape.terium", "match": "\\\\." },
-        { "name": "meta.interpolation.terium", "begin": "#\\{", "end": "\\}", "patterns": [{ "include": "#all" }] }
+        { "name": "constant.character.escape.eciton", "match": "\\\\." },
+        { "name": "meta.interpolation.eciton", "begin": "#\\{", "end": "\\}", "patterns": [{ "include": "#all" }] }
       ]
     }
   }

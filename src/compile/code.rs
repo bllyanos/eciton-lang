@@ -57,7 +57,7 @@ fn trusted() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
-/// Every program that comes later is added to the ones before, see `terium repl`.
+/// Every program that comes later is added to the ones before, see `eciton repl`.
 pub struct Compiler {
     module: JITModule,
     runtime: HashMap<&'static str, FuncId>,
@@ -96,7 +96,7 @@ impl Compiler {
         let mut flags = settings::builder();
         flags.set("opt_level", "speed").unwrap();
         // It takes a fifth of the time and only finds mistakes of this file, so the tests ask for it.
-        let checks = cfg!(debug_assertions) || std::env::var_os("TERIUM_VERIFY").is_some();
+        let checks = cfg!(debug_assertions) || std::env::var_os("ECITON_VERIFY").is_some();
         flags.set("enable_verifier", if checks { "true" } else { "false" }).unwrap();
         flags.set("preserve_frame_pointers", "true").unwrap(); // real tail calls need them
         let isa = cranelift_native::builder().unwrap().finish(settings::Flags::new(flags)).unwrap();

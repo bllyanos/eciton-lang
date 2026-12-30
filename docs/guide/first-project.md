@@ -1,24 +1,24 @@
 # Hello, project!
 
-A project is a folder with a `terium.toml` in it. You could make one by hand, but there is a command for that:
+A project is a folder with an `eciton.toml` in it. You could make one by hand, but there is a command for that:
 
 ```sh
-$ terium new hello
+$ eciton new hello
 hello is ready:
 
   cd hello
-  terium test
-  terium run
+  eciton test
+  eciton run
 ```
 
 Let us do what it says, and look into the folder:
 
 ```text
 hello/
-  terium.toml               its name, and what it needs
-  src/main.terium             where it starts
-  src/greetings.terium        a module
-  tests/greetings_test.terium its test
+  eciton.toml               its name, and what it needs
+  src/main.etn             where it starts
+  src/greetings.etn        a module
+  tests/greetings_test.etn its test
   Dockerfile
 ```
 
@@ -26,9 +26,9 @@ There are also a `.gitignore` and a `.dockerignore`. The interesting part is `sr
 
 ## Two files
 
-`src/main.terium` is the entry point of the program:
+`src/main.etn` is the entry point of the program:
 
-```shown src/main.terium "The program that terium new makes"
+```shown src/main.etn "The program that eciton new makes"
 import hello.greetings
 import io
 import lists
@@ -41,15 +41,15 @@ fn main() do
 end
 ```
 
-The first import is new. `hello.greetings` is the file `src/greetings.terium` of the project `hello`. The others are modules of the standard library.
+The first import is new. `hello.greetings` is the file `src/greetings.etn` of the project `hello`. The others are modules of the standard library.
 
 There are some things in `main` that we have not talked about, and that is fine. It takes the first command-line argument, or
 `world` if there is none, and passes it to `greetings.hello`. Try it:
 
 ```sh
-$ terium run
+$ eciton run
 Hello, world!
-$ terium run . Ada
+$ eciton run . Ada
 Hello, Ada!
 ```
 
@@ -57,7 +57,7 @@ Hello, Ada!
 
 The project comes with a test, because a test that has to be set up first never gets written:
 
-```shown tests/greetings_test.terium "A test"
+```shown tests/greetings_test.etn "A test"
 import assert
 import hello.greetings
 
@@ -66,30 +66,30 @@ test "says hello" do
 end
 ```
 
-It reads like a sentence. `terium test` runs all files in `tests/` that end in `_test.terium`:
+It reads like a sentence. `eciton test` runs all files in `tests/` that end in `_test.etn`:
 
 ```sh
-$ terium test
-tests/greetings_test.terium
+$ eciton test
+tests/greetings_test.etn
   ok      says hello
 1 passed, 0 failed
 ```
 
 ## Type checking without running
 
-While you write, you often only want to know whether the types still fit together. `terium check` does the type checking and runs nothing.
+While you write, you often only want to know whether the types still fit together. `eciton check` does the type checking and runs nothing.
 If it says nothing, there are no errors.
 
-Even better is to have it done for you. `terium run --watch` restarts the program [whenever you save a file](tools.md#watch-mode).
+Even better is to have it done for you. `eciton run --watch` restarts the program [whenever you save a file](tools.md#watch-mode).
 
 ## Summary
 
 You are already off to a great start! In this chapter you
 
-- installed Tetramorium,
-- wrote a program in one file, and ran it with `terium run`,
+- installed Eciton,
+- wrote a program in one file, and ran it with `eciton run`,
 - read your first compiler errors,
-- made a project with `terium new`, and ran its test with `terium test`.
+- made a project with `eciton new`, and ran its test with `eciton test`.
 
 This is a good time to write something larger. In the next chapter we build [a deploy pipeline](deploy-pipeline.md). If you would rather know the
 parts first, go on with [chapter 3](common.md), and come back to the pipeline later.

@@ -1,0 +1,48 @@
+# Zip and tar archives, on the disk and in memory. An archive can come from anybody: names that lead out of the folder, like
+# `../../x`, are an `Err`, and there is always a limit for what comes out.
+
+## Packs everything in a folder into a file. The end of `path` says what it becomes: `.zip`, `.tar`, `.tar.gz` or
+## `.tgz`. Links are kept as links, and never followed. The file is there when it is complete, and replaces an old one.
+## A zip has room for 4 GB and 65,534 files.
+##
+## ```eciton
+## _ = archives.pack("site", "site.tar.gz")
+## ```
+pub extern fn pack(folder: String, path: String) Result[Void, String]
+
+## Unpacks an archive into a folder, which is created if it does not exist. The content says whether it is a zip, a tar or a
+## `.tar.gz`. No more than 1 GB comes out.
+##
+## ```eciton
+## _ = archives.unpack("upload.zip", "films")
+## ```
+pub fn unpack(path: String, folder: String) Result[Void, String], do: unpack(path, folder, 1_000_000_000)
+
+## The same with another limit in bytes. There can also be no more than 100,000 files.
+##
+## - Nothing is written outside of the folder: names and links that lead out of it are an `Err`, and so are devices.
+## - Files that exist are replaced. A link that stands in the way of a file is replaced too, and one in the way of a
+##   folder is an `Err`.
+## - Files get their permissions, but never the right to run as another user.
+## - After an `Err`, what was unpacked before it stays. With `files.temp_folder` and `files.rename`, it is all or
+##   nothing.
+pub extern fn unpack(path: String, folder: String, most: Int) Result[Void, String]
+
+## Creates a zip of files, by their names. The same files always result in the same bytes.
+##
+## ```eciton
+## packed = archives.zip({"a.txt": b"one", "folder/b.txt": b"two"})?
+## archives.unzip(packed, 1_000)?["folder/b.txt"]  # => b"two"
+## ```
+pub extern fn zip(files: Map[String, Bytes]) Result[Bytes, String]
+
+## Returns the files of a zip, by their names. More than `most` bytes or 100,000 files are an `Err`, as a small archive can
+## expand to very much (a zip bomb). Folders and links are left out.
+pub extern fn unzip(data: Bytes, most: Int) Result[Map[String, Bytes], String]
+
+## Creates a tar of files, by their names. `bytes.gzip` makes a `.tar.gz` of it.
+pub extern fn tar(files: Map[String, Bytes]) Result[Bytes, String]
+
+## Returns the files of a tar, like `unzip`. A `.tar.gz` is decompressed first, with a limit too:
+## `bytes.gunzip(data, most)? |> archives.untar(most)`.
+pub extern fn untar(data: Bytes, most: Int) Result[Map[String, Bytes], String]

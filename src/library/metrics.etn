@@ -1,0 +1,60 @@
+# Metrics of a running program: counters for events, gauges for current values, and histograms for
+# distributions, like durations.
+#
+# ```eciton
+# metrics.count("orders")
+# metrics.count("orders.items", 3, {"shop": "berlin"})
+# metrics.gauge("temperature", 21.5)
+# metrics.record("order.price", 12.5)
+# ```
+#
+# Eciton itself records actors, messages, crashes, memory, and requests to and from other servers.
+# With `OTEL_EXPORTER_OTLP_ENDPOINT` all metrics are exported to an OpenTelemetry collector once a
+# minute, and `metrics.text` returns them for Prometheus.
+#
+# The last argument, a map or a struct, has the labels. Each combination of labels is a time series that takes memory,
+# so keep their number low: use the kind of an order, and never its id. After 2,000 combinations, all others
+# are counted together.
+
+## Increments a counter by one.
+pub fn count(name: String), do: add(no_labels(), name, 1)
+
+## Increments a counter by `amount`. A counter never decreases.
+pub fn count(name: String, amount: Int), do: add(no_labels(), name, amount)
+
+## Increments a counter with labels, like `{"kind": "new"}`.
+pub fn count[A](name: String, amount: Int, labels: A), do: add(labels, name, amount)
+
+## Sets a gauge to its current value, which can go up and down.
+pub fn gauge(name: String, value: Float), do: set(no_labels(), name, value)
+
+## Sets a gauge with labels.
+pub fn gauge[A](name: String, value: Float, labels: A), do: set(labels, name, value)
+
+## Records a value in a histogram, which shows the distribution: how many values were
+## up to 0.1, 0.2, 0.5, 1 and so on, from 0.001 to 10,000.
+pub fn record(name: String, value: Float), do: keep(no_labels(), name, value)
+
+## Records a value in a histogram with labels.
+pub fn record[A](name: String, value: Float, labels: A), do: keep(labels, name, value)
+
+## Calls a function, and records its duration in seconds.
+pub fn time[A](name: String, work: fn() A) A, do: time(name, no_labels(), work)
+
+## Calls a function, and records its duration in seconds, with labels.
+pub fn time[A, B](name: String, labels: B, work: fn() A) A do
+  start = clock()
+  defer keep(labels, name, clock() - start)
+  work()
+end
+
+## Returns all metrics in the text format of Prometheus. The program itself decides on the route, and on who may
+## access it: `fn route(Request(path: ["metrics"], ..)), do: http.text(metrics.text())`.
+pub extern fn text() String
+
+extern fn add[A](labels: A, name: String, amount: Int)
+extern fn set[A](labels: A, name: String, value: Float)
+extern fn keep[A](labels: A, name: String, value: Float)
+extern fn clock() Float
+
+fn no_labels() Map[String, String], do: {}

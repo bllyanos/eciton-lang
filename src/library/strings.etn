@@ -1,0 +1,338 @@
+# Strings: immutable text in UTF-8. Every function returns a new string. A character is a Unicode code point,
+# and indices count characters from 0.
+
+## Converts any value to a string.
+##
+## ```eciton
+## strings.from(3) + "!"  # => "3!"
+## ```
+pub extern fn from[A](value: A) String
+
+## Returns the number of characters, in linear time.
+##
+## ```eciton
+## strings.length("Zoë")  # => 3
+## ```
+pub extern fn length(text: String) Int
+
+## Returns `true` if `text` is the empty string.
+pub extern fn is_empty(text: String) Bool
+
+## Returns `true` if `part` is a substring of `text`.
+##
+## ```eciton
+## strings.contains("teapot", "pot")  # => true
+## ```
+pub extern fn contains(text: String, part: String) Bool
+
+## Returns `true` if `text` starts with the prefix `start`.
+##
+## ```eciton
+## strings.starts_with("teapot", "tea")  # => true
+## ```
+pub extern fn starts_with(text: String, start: String) Bool
+
+## Returns `true` if `text` ends with the suffix `part`.
+##
+## ```eciton
+## strings.ends_with("teapot", "pot")  # => true
+## ```
+pub extern fn ends_with(text: String, part: String) Bool
+
+## Returns the index of the first occurrence of `part`, or `None` if there is none.
+##
+## ```eciton
+## strings.find("teapot", "pot")  # => Some(3)
+## ```
+pub extern fn find(text: String, part: String) Option[Int]
+
+## Returns the index of the last occurrence of `part`, or `None` if there is none.
+##
+## ```eciton
+## strings.find_last("a/b/c", "/")  # => Some(3)
+## ```
+pub extern fn find_last(text: String, part: String) Option[Int]
+
+## Returns the number of occurrences of `part` that do not overlap.
+##
+## ```eciton
+## strings.count("banana", "an")  # => 2
+## ```
+pub fn count(text: String, part: String) Int do
+  if is_empty(part) do length(text) + 1 else lists.length(split(text, part)) - 1 end
+end
+
+## Returns the substring from the index `from` up to `to`, exclusive. Indices out of bounds are
+## clamped. It counts characters from the start each time, so to iterate over all characters,
+## use `chars`.
+##
+## ```eciton
+## strings.slice("teapot", 1, 4)  # => "eap"
+## ```
+pub extern fn slice(text: String, from: Int, to: Int) String
+
+## Splits `text` at the first occurrence of `separator`, or returns `None` if there is none.
+##
+## ```eciton
+## strings.split_once("path=a=b", "=")  # => Some(("path", "a=b"))
+## ```
+pub fn split_once(text: String, separator: String) Option[(String, String)] do
+  at = find(text, separator)?
+  Some((slice(text, 0, at), slice(text, at + length(separator), length(text))))
+end
+
+## Splits `text` at the last occurrence of `separator`, or returns `None` if there is none.
+##
+## ```eciton
+## strings.split_last("backup.tar.gz", ".")  # => Some(("backup.tar", "gz"))
+## ```
+pub fn split_last(text: String, separator: String) Option[(String, String)] do
+  at = find_last(text, separator)?
+  Some((slice(text, 0, at), slice(text, at + length(separator), length(text))))
+end
+
+## Splits `text` at every occurrence of `separator`.
+##
+## ```eciton
+## strings.split("a,b", ",")  # => ["a", "b"]
+## ```
+pub extern fn split(text: String, separator: String) List[String]
+
+## Splits `text` into lines, at `\n` or `\r\n`. A trailing line break adds no empty line.
+##
+## ```eciton
+## strings.lines("tea\r\njam\n")  # => ["tea", "jam"]
+## ```
+pub extern fn lines(text: String) List[String]
+
+## Splits `text` at whitespace, however much of it there is. No word is empty.
+##
+## ```eciton
+## strings.words("  green   tea\n")  # => ["green", "tea"]
+## ```
+pub extern fn words(text: String) List[String]
+
+## Removes leading and trailing whitespace.
+##
+## ```eciton
+## strings.trim("  tea ")  # => "tea"
+## ```
+pub extern fn trim(text: String) String
+
+## Removes leading whitespace.
+##
+## ```eciton
+## strings.trim_start("  tea ")  # => "tea "
+## ```
+pub extern fn trim_start(text: String) String
+
+## Removes trailing whitespace.
+##
+## ```eciton
+## strings.trim_end("  tea ")  # => "  tea"
+## ```
+pub extern fn trim_end(text: String) String
+
+## Removes `start` if `text` starts with it.
+##
+## ```eciton
+## strings.trim_prefix("v1.2", "v")  # => "1.2"
+## ```
+pub fn trim_prefix(text: String, start: String) String do
+  if starts_with(text, start) do slice(text, length(start), length(text)) else text end
+end
+
+## Removes `part` if `text` ends with it.
+##
+## ```eciton
+## strings.trim_suffix("notes.txt", ".txt")  # => "notes"
+## ```
+pub fn trim_suffix(text: String, part: String) String do
+  if ends_with(text, part) do slice(text, 0, length(text) - length(part)) else text end
+end
+
+## Pads `text` at the start with `by` until it has `width` characters. A longer string is not
+## truncated.
+##
+## ```eciton
+## strings.pad_start("7", 3, "0")  # => "007"
+## ```
+pub extern fn pad_start(text: String, width: Int, by: String) String
+
+## Pads `text` at the end with `by` until it has `width` characters.
+##
+## ```eciton
+## strings.pad_end("tea", 6, ".") + "3"  # => "tea...3"
+## ```
+pub extern fn pad_end(text: String, width: Int, by: String) String
+
+## Repeats `text` as often as `times` says. A result of more than 4 GB is a crash.
+##
+## ```eciton
+## strings.repeat("ab", 3)  # => "ababab"
+## ```
+pub extern fn repeat(text: String, times: Int) String
+
+## Replaces every occurrence of `old` with `by`.
+##
+## ```eciton
+## strings.replace("a-b-c", "-", "+")  # => "a+b+c"
+## ```
+pub extern fn replace(text: String, old: String, by: String) String
+
+## Replaces the first occurrence of `old` with `by`.
+##
+## ```eciton
+## strings.replace_first("a-b-c", "-", "+")  # => "a+b-c"
+## ```
+pub fn replace_first(text: String, old: String, by: String) String do
+  match split_once(text, old) do
+    Some((before, rest)) -> before + by + rest
+    None -> text
+  end
+end
+
+## Converts `text` to upper case.
+##
+## ```eciton
+## strings.upper("tea")  # => "TEA"
+## ```
+pub extern fn upper(text: String) String
+
+## Converts `text` to lower case.
+pub extern fn lower(text: String) String
+
+## Converts the first character to upper case. The others stay as they are.
+##
+## ```eciton
+## strings.capitalize("green tea")  # => "Green tea"
+## ```
+pub fn capitalize(text: String) String, do: upper(slice(text, 0, 1)) + slice(text, 1, length(text))
+
+## Truncates `text` to at most `width` characters. The last one is `…` if something is missing.
+##
+## ```eciton
+## strings.truncate("chamomile", 6)  # => "chamo…"
+## ```
+pub fn truncate(text: String, width: Int) String do
+  if length(text) <= width do
+    text
+  else
+    slice(text, 0, width - 1) + (if width > 0 do "…" else "" end)
+  end
+end
+
+## Wraps `text` at whitespace into lines of at most `width` characters. A longer word gets a line of its own. Line breaks in
+## `text` stay.
+##
+## ```eciton
+## strings.wrap("two cups of green tea", 11)  # => "two cups of\ngreen tea"
+## ```
+pub fn wrap(text: String, width: Int) String do
+  lines(text) |> lists.flat_map(line -> filled(words(line), width, 0, 0, "", [])) |> lists.join("\n")
+end
+
+fn filled(all: List[String], width: Int, i: Int, used: Int, line: String, done: List[String]) List[String] do
+  if i == lists.length(all) do
+    return lists.append(done, line)
+  end
+  size = length(all[i])
+  if i == 0 do
+    filled(all, width, 1, size, all[0], done)
+  elsif used + 1 + size <= width do
+    filled(all, width, i + 1, used + 1 + size, line + " " + all[i], done)
+  else
+    filled(all, width, i + 1, size, all[i], lists.append(done, line))
+  end
+end
+
+## Puts `by` in front of every line that is not empty.
+##
+## ```eciton
+## strings.indent("a:\nb", "  ")  # => "  a:\n  b"
+## ```
+pub fn indent(text: String, by: String) String do
+  split(text, "\n") |> lists.map(line -> if line == "" do "" else by + line end) |> lists.join("\n")
+end
+
+## Returns the edit distance (Levenshtein): how many characters have to be inserted, deleted or replaced to turn one
+## string into the other. Good for "did you mean" messages. It takes time in proportion to the product of both lengths.
+##
+## ```eciton
+## strings.distance("kitten", "sitting")  # => 3
+## ```
+pub fn distance(text: String, other: String) Int do
+  b = chars(other)
+  # `row` has the distances from the first characters of `text` to every start of `other`.
+  row = lists.reduce(chars(text), 0..lists.length(b), (row, char) -> next_row(b, char, row, 0, [row[0] + 1]))
+  row[lists.length(b)]
+end
+
+fn next_row(b: List[String], char: String, row: List[Int], i: Int, done: List[Int]) List[Int] do
+  if i == lists.length(b) do
+    return done
+  end
+  replaced = if b[i] == char do row[i] else row[i] + 1 end
+  best = math.min(replaced, math.min(row[i + 1], done[i]) + 1)
+  next_row(b, char, row, i + 1, lists.append(done, best))
+end
+
+## Parses an integer. Returns `None` if `text` is not one, or on overflow of `Int`.
+##
+## ```eciton
+## strings.parse_int("42")  # => Some(42)
+## ```
+pub extern fn parse_int(text: String) Option[Int]
+
+## Parses an integer in another base, from 2 to 36. `math.to_base` is the inverse.
+##
+## ```eciton
+## strings.parse_int("ff", 16)  # => Some(255)
+## ```
+pub extern fn parse_int(text: String, base: Int) Option[Int]
+
+## Parses a floating-point number like `3`, `-0.5` or `1e6`. Returns `None` if `text` is not one, or on overflow.
+##
+## ```eciton
+## strings.parse_float("2.50")  # => Some(2.5)
+## ```
+pub extern fn parse_float(text: String) Option[Float]
+
+## Parses an exact decimal number like `3` or `-0.50`. Returns `None` if `text` is not one. `Decimal(text)` is
+## for string constants of the program itself, and crashes if they are invalid.
+##
+## ```eciton
+## strings.parse_decimal("0.10")  # => Some(0.10)
+## ```
+pub extern fn parse_decimal(text: String) Option[Decimal]
+
+## Returns the characters of `text` as a list of strings.
+##
+## ```eciton
+## strings.chars("Zoë")  # => ["Z", "o", "ë"]
+## ```
+pub extern fn chars(text: String) List[String]
+
+## Returns the numbers of the characters in Unicode.
+##
+## ```eciton
+## strings.code_points("Aë")  # => [65, 235]
+## ```
+pub extern fn code_points(text: String) List[Int]
+
+## Makes a string of characters given by their numbers in Unicode, or returns `None` if one of them is no character.
+##
+## ```eciton
+## strings.from_code_points([84, 101, 97])  # => Some("Tea")
+## ```
+pub extern fn from_code_points(numbers: List[Int]) Option[String]
+
+## Returns the UTF-8 encoding of `text`.
+##
+## ```eciton
+## strings.bytes("ë") |> bytes.length  # => 2
+## ```
+pub extern fn bytes(text: String) Bytes
+
+## Decodes UTF-8. An `Err` says at which position `data` is invalid.
+pub extern fn from_bytes(data: Bytes) Result[String, String]

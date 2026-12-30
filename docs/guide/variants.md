@@ -2,7 +2,7 @@
 
 A `type` defines a *sum type*: it lists the *variants* that a value can be:
 
-```terium
+```eciton
 type Shape =
   | Rect(width: Int, height: Int)
   | Square(side: Int)
@@ -29,7 +29,7 @@ The only way to access the fields is *pattern matching*: a pattern tests which v
 Sum types really shine when a program changes. A `match` has to be *exhaustive*, which means that it handles every variant. Your shop took only cash. Now it
 takes cards too, and so somebody adds a variant to the type:
 
-```terium
+```eciton
 type Payment =
   | Cash
   | Card(number: String)
@@ -51,10 +51,10 @@ the compiler has nothing more to say, you are done. Nobody has to remember where
 
 You have met `Some` and `None` a few times. There is no magic behind them. `Option` is a type of the library, with two variants: `Some(value)` and `None`.
 
-What makes it useful is what is *not* there. Tetramorium has no `null`, so a `String` is always a string. If it can be missing, the type says so, and only then
+What makes it useful is what is *not* there. Eciton has no `null`, so a `String` is always a string. If it can be missing, the type says so, and only then
 do you have to check:
 
-```terium
+```eciton
 struct User do
   name: String
   email: Option[String] = None
@@ -75,7 +75,7 @@ end
 
 What if you do forget?
 
-```terium
+```eciton
 stock = {"tea": 3}
 io.print(maps.get(stock, "tea") + 1)      # error: cannot apply `+` to Option[Int] and Int
 ```
@@ -85,7 +85,7 @@ today, and one from a customer next month.
 
 Often there is a good default value, and then it is shorter:
 
-```terium
+```eciton
 stock = {"tea": 3}
 maps.get(stock, "jam") |> options.unwrap_or(0)      # => 0
 ```
@@ -95,7 +95,7 @@ maps.get(stock, "jam") |> options.unwrap_or(0)      # => 0
 Now let us use sum types to design something. An order is new, then it gets paid, then it is sent. A first try has a field for everything that one might
 want to know:
 
-```terium "An order with many flags"
+```eciton "An order with many flags"
 struct Order do
   is_paid: Bool = false
   is_sent: Bool = false
@@ -113,7 +113,7 @@ happen. Then every function that takes an order has to check whether it is one o
 
 With a sum type, an illegal state cannot be represented at all:
 
-```terium "An order with three variants"
+```eciton "An order with three variants"
 type Order =
   | New
   | Paid(at: String)

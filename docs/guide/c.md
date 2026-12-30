@@ -2,13 +2,13 @@
 
 There is a good library for nearly everything, and most of the old and good ones are written in C: to compress files, to draw images, to talk to devices. This last chapter shows how to call one of them, through a *foreign function interface* (FFI).
 
-It is also the only chapter with a warning. In Tetramorium, a bug is a compile error or a crash of one actor. C has no such safety. If you pass it something wrong, it can take the whole program down. So keep that part small,
+It is also the only chapter with a warning. In Eciton, a bug is a compile error or a crash of one actor. C has no such safety. If you pass it something wrong, it can take the whole program down. So keep that part small,
 and wrap it in a module with a safe API.
 
 `extern` names a shared library, and declares the functions that
 you use of it:
 
-```terium
+```eciton
 extern "libc.so.6" do
   fn strlen(text: String) Int
   fn getpid() I32
@@ -20,8 +20,8 @@ fn main() do
 end
 ```
 
-**`extern` is where the guarantees of Tetramorium end.** C can write to any memory, and a bug in there takes down the
-whole program, with all of its actors: no supervisor can help. Tetramorium checks that you call
+**`extern` is where the guarantees of Eciton end.** C can write to any memory, and a bug in there takes down the
+whole program, with all of its actors: no supervisor can help. Eciton checks that you call
 a function the way you declared it. Whether the declaration matches the library, nobody can check, as a library
 does not contain its signatures. So read its documentation, and keep what stands in an `extern` small.
 
@@ -33,7 +33,7 @@ does not contain its signatures. So read its documentation, and keep what stands
 
 This one compresses bytes with zlib:
 
-```terium
+```eciton
 extern "libz.so.1" do
   fn crc32(before: U64, data: Bytes, size: U32) U64
   fn compress_bound(size: Int) Int as "compressBound"
@@ -61,10 +61,10 @@ end
 
 ## Output parameters
 
-A function in C has one return value. If it has more results, it takes pointers and writes there. In Tetramorium
+A function in C has one return value. If it has more results, it takes pointers and writes there. In Eciton
 values are immutable, so all of the results are returned, as a tuple:
 
-| In C | In Tetramorium | What you pass | What is returned |
+| In C | In Eciton | What you pass | What is returned |
 | --- | --- | --- | --- |
 | `int *n`, only written | `n: Out[I32]` | nothing | an `I32` |
 | `int *n`, read and written | `n: InOut[I32]` | an `I32` | an `I32` |
@@ -80,7 +80,7 @@ other memory (a *buffer overflow*). The buffer is filled with zeros before.
 A struct that C takes a pointer to is only some bytes too. A [binary pattern](../reference/packed.md) destructures
 it, and describes its memory layout:
 
-```terium
+```eciton
 extern "libc.so.6" do
   fn clock_gettime(clock: I32, time: Out[Bytes]) I32
 end
@@ -95,10 +95,10 @@ end
 
 ## Pointers and ownership
 
-Many libraries return a pointer to something that only they can look into, an *opaque pointer*. In Tetramorium that is a
+Many libraries return a pointer to something that only they can look into, an *opaque pointer*. In Eciton that is a
 `type` without a definition:
 
-```terium
+```eciton
 extern "libc.so.6" do
   type Stream
 
@@ -120,7 +120,7 @@ fn main(), do: io.print(write_it())      # => Some(true)
   dereferenced, and there is no pointer arithmetic.
 - **NULL is `None`.** A function that declares `Stream` instead of `Option[Stream]` promises that it never returns
   NULL, and crashes its actor if it does.
-- **`defer` closes it**, also after a crash. Nothing is freed automatically, and Tetramorium does not know if
+- **`defer` closes it**, also after a crash. Nothing is freed automatically, and Eciton does not know if
   something is closed already. Using it after that (*use after free*) can crash the whole program.
 
 ### Long-lived handles
@@ -128,7 +128,7 @@ fn main(), do: io.print(write_it())      # => Some(true)
 A handle that stays open for longer belongs in the state of an actor, so only one actor uses it at a time. If that
 actor crashes, another one has to close it, which monitors the first and does nothing else:
 
-```terium
+```eciton
 extern "libc.so.6" do
   type Stream
 
@@ -197,7 +197,7 @@ A C function cannot be preempted. While it runs, it blocks its thread, and with
 A `String` or `Bytes` that is returned is a copy, and the memory of C is not freed. If the caller has to free it,
 declare an opaque type instead, and copy the contents with functions of C:
 
-```terium
+```eciton
 extern "libc.so.6" do
   type Text
 
@@ -226,13 +226,13 @@ Libraries are loaded when the program starts, so a missing one is not found out 
 what the program really uses has to be there:
 
 ```
-zlib.terium:4: cannot load the C library `libz.so.1`, which `crc32` is in. The system says: libz.so.1: cannot open shared object file: No such file or directory
-zlib.terium:5: the C library `libz.so.1` has no function `crc33`
+zlib.etn:4: cannot load the C library `libz.so.1`, which `crc32` is in. The system says: libz.so.1: cannot open shared object file: No such file or directory
+zlib.etn:5: the C library `libz.so.1` has no function `crc33`
 ```
 
 The name is that of the file, with its version: `libz.so.1`, and not `libz.so`, which is often only
 installed for C development. The system has a search path, and `LD_LIBRARY_PATH` adds to it. An
-absolute path like `/opt/x/libx.so` works too. `terium check` and `terium build` do not load anything.
+absolute path like `/opt/x/libx.so` works too. `eciton check` and `eciton build` do not load anything.
 
 ## Packages
 
@@ -245,22 +245,22 @@ name = "hello"
 calls_c = ["zlib"]
 ```
 
-Without it the program does not compile, and the error names the package. `terium add` and
-`terium update` say which packages call C, and which libraries they need.
+Without it the program does not compile, and the error names the package. `eciton add` and
+`eciton update` say which packages call C, and which libraries they need.
 
 ## Limitations
 
 These are not supported:
 
 - **Variadic functions**, with `...` at their end, like `printf` and `open`. They have another calling convention.
-  Tetramorium refuses those it knows by name. Never declare another one as if it had a fixed number of parameters:
+  Eciton refuses those it knows by name. Never declare another one as if it had a fixed number of parameters:
   on some computers that even works.
 - **Structs by value**, and not by pointer, as a parameter or a result.
-- **Callbacks**: C cannot call Tetramorium.
+- **Callbacks**: C cannot call Eciton.
 - **`errno`** is not accessible, except for the way above.
 - **Macros and `static inline` functions**. They are not in the library.
 
-For all of these, write a small wrapper library in C, with functions that Tetramorium can call. The exact
+For all of these, write a small wrapper library in C, with functions that Eciton can call. The exact
 rules are in the [reference](../reference/c.md).
 
 ## The end, and where to go now

@@ -1,6 +1,6 @@
 # A dashboard that never waits
 
-This is about a real program, written in Tetramorium. It shows the metrics of every machine in a cluster: CPU, memory, requests,
+This is about a real program, written in Eciton. It shows the metrics of every machine in a cluster: CPU, memory, requests,
 crashes, second by second in the browser. It is about what was planned, and about the bugs that only turned up in operation.
 
 ## The problem
@@ -48,7 +48,7 @@ The first one, a *delta*, looks handier, as it is what the chart needs. But if o
 lost for ever. With the second one, a cumulative *counter*, it does not matter. The next report has all of it, and the chart
 takes the difference:
 
-```terium
+```eciton
 struct Report do
   at: Int
   requests: Int
@@ -109,7 +109,7 @@ So now and then an interval had two points of a machine, and the next one had no
 
 It summed up the points that had *arrived* in the interval. What it needed was the *latest* point of each machine at that time:
 
-```terium
+```eciton
 fn together(said: List[List[(Int, Int)]], now: Int) Int do
   lists.map(said, points -> lists.filter(points, (at, _) -> at <= now))
     |> lists.filter_map(lists.last)

@@ -1,4 +1,4 @@
-//! Writes a file in the one style of Tetramorium. It decides about spaces, indentation, empty
+//! Writes a file in the one style of Eciton. It decides about spaces, indentation, empty
 //! lines and the order of imports. Where lines end is up to whoever wrote them.
 
 use super::lexer::{is_space, layout, quoted, tokenize, Kind, Token, CONTINUES, OPEN_ENDED};
@@ -37,7 +37,7 @@ pub fn format(code: Str) -> Res<String> {
     let mut lines = lines_of(code)?;
     // A program is worth more than its looks.
     if meaning(keep(write(&lines))).ok() != meaning(code).ok() {
-        return fail(START, "this file stays as it is: formatting would change what it says, which is a mistake in Tetramorium");
+        return fail(START, "this file stays as it is: formatting would change what it says, which is a mistake in Eciton");
     }
     sort_imports(&mut lines);
     Ok(write(&lines))

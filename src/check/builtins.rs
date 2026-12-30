@@ -5,11 +5,11 @@ use super::call::Arg;
 use super::*;
 
 macro_rules! modules {
-    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../library/", $name, ".terium")))),*] };
+    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../library/", $name, ".etn")))),*] };
 }
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
-/// `rt/library.rs`, and the rest in Tetramorium.
+/// `rt/library.rs`, and the rest in Eciton.
 pub const LIBRARY: &[(&str, &str)] = modules!["actors" "archives" "args" "assert" "assets" "bytes" "clib" "cluster" "cron" "crypto" "csv" "dns" "files" "html" "http" "ids" "io" "jobs" "json" "kv" "lists" "locales" "log" "mail" "maps" "math" "metrics" "openapi" "options" "paths" "processes" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "udp" "urls" "validations" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
@@ -111,7 +111,7 @@ const WORDS: &[(&str, &str, &str)] = &[
     ("Address", "type Address[A]", "A typed reference to an actor, to which messages are sent."),
 ];
 
-/// What Tetramorium itself tells an actor: the name, how the handler is written, and when it comes.
+/// What Eciton itself tells an actor: the name, how the handler is written, and when it comes.
 pub const NEWS: &[(&str, &str, &str)] = &[
     ("Start", "Start", "Runs once when the actor starts, before its first message, and again after every restart. Nobody can send it."),
     ("Down", "Down(who, reason)", "A monitored actor has terminated."),

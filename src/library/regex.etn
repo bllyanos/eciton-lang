@@ -1,0 +1,103 @@
+# Regular expressions. A pattern is written as `r"..."`, where a
+# backslash needs no escaping. A literal pattern is checked at compile time.
+#
+# ```eciton
+# regex.contains("order 66", r"\d+")                  # => true
+# regex.replace("2026-12-24", r"(\d+)-(\d+)-(\d+)", "$3.$2.$1")  # => "24.12.2026"
+# ```
+#
+# | Pattern | Matches |
+# | --- | --- |
+# | `abc` | these characters |
+# | `.` | any character except a line break |
+# | `[a-z_]`, `[^a-z]` | a character class, and a negated one |
+# | `\d` `\w` `\s` | an ASCII digit, an ASCII letter, digit or `_`, and whitespace. `\D` `\W` `\S` are all others |
+# | `\p{L}` `\p{Lu}` `\p{Ll}` `\p{N}` | Unicode classes: letters, upper case, lower case and numbers of any language |
+# | `a*` `a+` `a?` `a{2,5}` | quantifiers: zero or more, one or more, zero or one, from 2 to 5 |
+# | `a*?` | a lazy quantifier: as few as possible, and so for the others |
+# | `a\|b` | alternation: one or the other |
+# | `(a)`, `(?<name>a)`, `(?:a)` | a capturing group, a named group, and a non-capturing group |
+# | `^` `$` `\b` | the start and the end of the string, and a word boundary |
+# | `(?i)` `(?m)` `(?s)` | flags: ignore case, `^` and `$` match at line breaks, `.` matches line breaks too |
+#
+# Matching takes linear time in the length of the string, whatever the pattern, so there is no catastrophic backtracking
+# (ReDoS). Backreferences like `\1` and lookahead like `(?=...)` would need more, and do not exist. An invalid
+# pattern is a crash, so validate one from user input with `regex.check` first.
+
+import lists
+import strings
+
+## A match. `groups` are the captures, in the order of their `(`, and `None` if
+## a group did not take part in the match. Named groups that did are in `names` too.
+pub struct Match do
+  text: String
+  groups: List[Option[String]] = []
+  names: Map[String, String] = {}
+end
+
+## Returns `true` if `pattern` matches the whole string.
+##
+## ```eciton
+## regex.matches("ada_1", r"\w+")  # => true
+## regex.matches("ada 1", r"\w+")  # => false
+## ```
+pub extern fn matches(text: String, pattern: String) Bool
+
+## Returns `true` if `pattern` matches anywhere in the string.
+pub extern fn contains(text: String, pattern: String) Bool
+
+## Returns the first match, or `None` if there is none.
+##
+## ```eciton
+## month = match regex.find("on 2026-12-24", r"(\d+)-(\d+)") do
+##   Some(regex.Match(groups: [Some(year), Some(month)], ..)) -> "#{month}/#{year}"
+##   _ -> "no date"
+## end
+## month  # => "12/2026"
+## ```
+pub extern fn find(text: String, pattern: String) Option[Match]
+
+## Returns all matches that do not overlap, from left to right.
+##
+## ```eciton
+## regex.find_all("1 and 22", r"\d+") |> lists.map(m -> m.text)  # => ["1", "22"]
+## ```
+pub extern fn find_all(text: String, pattern: String) List[Match]
+
+## Replaces every match with `by`, in which `$1` is the first group,
+## `${name}` a named group, `$0` the whole match, and `$$` a literal dollar sign.
+pub extern fn replace(text: String, pattern: String, by: String) String
+
+extern fn parts(text: String, pattern: String) (List[(String, Match)], String)
+
+## Replaces every match with the string that `f` returns for it.
+##
+## ```eciton
+## regex.replace_with("ada and bob", r"\b[a-z]", m -> strings.upper(m.text))  # => "Ada And Bob"
+## ```
+pub fn replace_with(text: String, pattern: String, f: fn(Match) String) String do
+  before, rest = parts(text, pattern)
+  lists.join(lists.map(before, one -> together(one, f)), "") + rest
+end
+
+fn together(one: (String, Match), f: fn(Match) String) String do
+  before, found = one
+  before + f(found)
+end
+
+## Splits a string at every match.
+##
+## ```eciton
+## regex.split("a, b;c", r"[,;]\s*")  # => ["a", "b", "c"]
+## ```
+pub extern fn split(text: String, pattern: String) List[String]
+
+## Escapes a string, so that it matches literally inside of a pattern: `"^" + regex.escape(name)`.
+pub extern fn escape(text: String) String
+
+## Checks if a string is a valid pattern. An `Err` says what is wrong with it, and where.
+##
+## ```eciton
+## regex.check("a(b")  # => Err("`a(b` is no pattern, at character 2: this group has no `)`")
+## ```
+pub extern fn check(text: String) Result[Void, String]

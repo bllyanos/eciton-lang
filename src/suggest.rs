@@ -299,7 +299,7 @@ const DECLARATIONS: &[(&str, &str, &str)] = &[
     ("struct", "values with several fields", "struct ${1:Name} do\n  ${2:name}: ${0:String}\nend"),
     ("type", "one of several variants", "type ${1:Name} =\n  | ${2:First}\n  | ${0:Second}"),
     ("actor", "state of its own, and messages", "actor ${1:Name} do\n  state ${2:count}: ${3:Int} = ${4:0}\n\n  $0\nend"),
-    ("test", "a check for `terium test`", "test \"${1:name}\" do\n  $0\nend"),
+    ("test", "a check for `eciton test`", "test \"${1:name}\" do\n  $0\nend"),
     ("pub", "for other modules too", "pub $0"),
     ("registry", "names for actors", "registry ${1:names}: ${0:Actor}"),
     ("supervisor", "restarts actors that crash", "supervisor ${1:Name} do\n  $0\nend"),
@@ -372,7 +372,7 @@ pub fn complete(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u3
             item["detail"] = (*about).into();
             make.list.push(item);
         }
-        let is_start = path.ends_with("src/main.terium") && !lines.iter().any(|l| l.starts_with("fn main("));
+        let is_start = path.ends_with("src/main.etn") && !lines.iter().any(|l| l.starts_with("fn main("));
         if is_start {
             let item = make.item("fn main", 3, "0", Some("fn main() do\n  $0\nend".into()));
             make.list.push(item);
@@ -416,7 +416,7 @@ pub fn complete(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u3
     }
     if own_line.starts_with('@') {
         // An annotation belongs to what follows.
-        let next = if start.starts_with('@') { "\nstruct Terium_is_there do\n  x: Int\nend" } else { "\n  x: Int" };
+        let next = if start.starts_with('@') { "\nstruct Eciton_is_there do\n  x: Int\nend" } else { "\n  x: Int" };
         for name in names { add(format!("{head}{name}{}", close(&found.open, next)), false) }
     }
     for name in names {
@@ -425,7 +425,7 @@ pub fn complete(path: &Path, open: &HashMap<PathBuf, String>, line: u32, col: u3
     if is_member {
         // Nothing can stand here, but what a module has does not depend on that.
         let module = last_word(start_of.trim_end_matches('.'));
-        if !module.is_empty() { add(format!("fn terium_is_there() do\n  {module}.{}\nend", HERE[0]), false) }
+        if !module.is_empty() { add(format!("fn eciton_is_there() do\n  {module}.{}\nend", HERE[0]), false) }
     }
 
     for (piece, is_field) in texts.into_iter().take(MOST_LOOKS) {
@@ -569,7 +569,7 @@ impl Making<'_> {
         let is_near = |m: &Ref<Module>| *m == own || m.is_library || own.imports.borrow().values().any(|i| i == m);
         let mut seen = HashSet::new();
         modules.iter().filter(|m| is_near(m) && m.texts.is_none()).flat_map(|m| m.all_funcs.borrow().iter().filter(|f| f.is_pub || *m == own).copied().collect::<Vec<_>>())
-            .filter(|f| f.of.is_none() && f.name != "terium_is_there" && seen.insert((f.module.name, f.name, f.params.len()))).collect()
+            .filter(|f| f.of.is_none() && f.name != "eciton_is_there" && seen.insert((f.module.name, f.name, f.params.len()))).collect()
     }
 
     /// The functions that take such a value first, and how near they are.
@@ -888,14 +888,14 @@ fn modules(make: &Making, path: &Path, line: &str) -> Vec<Value> {
         for e in list.flatten() {
             let file = e.file_name().to_string_lossy().into_owned();
             let path = e.path();
-            if let Some(name) = file.strip_suffix(".terium") { out.push((format!("{under}{name}"), path)) }
+            if let Some(name) = file.strip_suffix(".etn") { out.push((format!("{under}{name}"), path)) }
             else if deep < 4 && !file.starts_with('.') && !["packages", "tests", "target"].contains(&&*file) && path.is_dir() { walk(&path, format!("{under}{file}."), deep + 1, out) }
         }
     }
     walk(if is_flat { root } else { &src }, String::new(), 0, &mut files);
     files.sort();
     for (module, file) in files {
-        if file == *path || module == "main" && own != "src/main.terium" { continue }
+        if file == *path || module == "main" && own != "src/main.etn" { continue }
         all.push((format!("{name}.{module}"), 0, first(&std::fs::read_to_string(&file).unwrap_or_default())));
     }
     let mut packages: Vec<String> = root.join("packages").read_dir().into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect();

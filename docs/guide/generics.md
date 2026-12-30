@@ -7,7 +7,7 @@ Your own types and functions can be generic too.
 
 A web page often shows ten things at once, and a link to the next ten. The type of these things does not matter much:
 
-```terium
+```eciton
 struct Page[A] do
   items: List[A]
   more: Option[Int]
@@ -27,7 +27,7 @@ put a number into it.
 
 Which of two values is larger? A generic function for that should work for numbers, and for strings too:
 
-```terium
+```eciton
 fn larger[T](a: T, b: T) T do
   if a > b do a else b end      # error: `T` can be any type
 end
@@ -36,7 +36,7 @@ end
 `T` could be anything, says the compiler, so `>` may not work on it. It could be a function, and who can say which of two functions is larger? So we have to *constrain* the type parameter to types that
 have an order:
 
-```terium
+```eciton
 fn larger[T: Ord](a: T, b: T) T do
   if a > b do a else b end
 end
@@ -56,7 +56,7 @@ All of this is resolved at compile time. Generics have no runtime cost.
 
 Here is a mistake that types should catch, and do not:
 
-```terium
+```eciton
 fn refund(ticket: Int, amount: Int) String, do: "ticket #{ticket} gets back #{amount}"
 
 fn main() do
@@ -67,7 +67,7 @@ end
 It should have been ticket 1042, and 25 back. Both are an `Int`, so the compiler is happy, and somebody gets a lot of money. A `newtype` wraps an existing type in a new, distinct
 one:
 
-```terium
+```eciton
 newtype TicketId = Int
 
 fn refund(ticket: TicketId, amount: Int) String, do: "ticket #{ticket.value} gets back #{amount}"
@@ -84,7 +84,7 @@ Now nobody can mix them up. At runtime a `TicketId` is just the number, so the w
 A `newtype` does not inherit the operations of the type that it wraps. That makes sense for a ticket: what would ticket 7 plus ticket 8 be? But take the level of a player in a game. There you do need
 arithmetic:
 
-```terium
+```eciton
 newtype Level = Int
 
 fn main() do
@@ -94,7 +94,7 @@ end
 
 There are two ways to unwrap the number, `.value` and a pattern. The name of the type is the constructor, which wraps it again:
 
-```terium levels.terium "Out of a newtype, and into it again"
+```eciton levels.etn "Out of a newtype, and into it again"
 newtype Level = Int
 
 fn up(level: Level) Level, do: Level(level.value + 1)

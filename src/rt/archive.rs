@@ -850,7 +850,7 @@ mod tests {
     struct Place(PathBuf);
     impl Place {
         fn new(name: &str) -> Place {
-            let path = std::env::temp_dir().join(format!("terium-archive-{}-{name}", std::process::id()));
+            let path = std::env::temp_dir().join(format!("eciton-archive-{}-{name}", std::process::id()));
             fs::create_dir_all(path.join("in")).unwrap();
             fs::write(path.join("mine"), "mine").unwrap();
             Place(path)
@@ -870,7 +870,7 @@ mod tests {
         let bad = [
             tar_of(&[("../mine", FILE, "", b"bad")]),
             tar_of(&[("a/../../mine", FILE, "", b"bad")]),
-            tar_of(&[("/tmp/terium-bad", FILE, "", b"bad")]),
+            tar_of(&[("/tmp/eciton-bad", FILE, "", b"bad")]),
             tar_of(&[("l", b'2', "..", b""), ("l/mine", FILE, "", b"bad")]),
             tar_of(&[("l", b'2', "/etc", b"")]),
             tar_of(&[("a/l", b'2', "b/../../..", b"")]),
@@ -887,7 +887,7 @@ mod tests {
         for i in [0, 1, 2, 9] { assert!(untar(&bad[i], 1000).is_err(), "number {i}") }
         assert!(unzip(&bad[10], 1000).is_err());
         assert_eq!(fs::read_to_string(place.0.join("mine")).unwrap(), "mine");
-        assert!(!Path::new("/tmp/terium-bad").exists());
+        assert!(!Path::new("/tmp/eciton-bad").exists());
     }
 
     #[test]

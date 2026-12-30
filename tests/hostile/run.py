@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Does to a server what somebody would who wants it to fail, and looks whether it stands. Each of these worked once.
 
-    tests/hostile/run.py target/release/terium [names,...]
+    tests/hostile/run.py target/release/eciton [names,...]
 
 A server for each, some of them at the same time. The limits have much room, as other things run along.
 """
 import concurrent.futures as cf, os, re, select, socket, ssl, struct, subprocess, sys, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TERIUM = os.path.abspath(sys.argv[1])
+ECITON = os.path.abspath(sys.argv[1])
 SECRETS = os.path.join(HERE, '../tls')
 FOLDER = tempfile.mkdtemp(prefix='hostile-')
 BIG = os.path.join(FOLDER, 'big.bin')
 open(BIG, 'wb').write(bytes(3_000_000))
-SOURCE = open(os.path.join(HERE, 'server.terium')).read()
+SOURCE = open(os.path.join(HERE, 'server.etn')).read()
 
 
 def free(port):
@@ -28,9 +28,9 @@ class Server:
     def __init__(self, name, number, **env):
         # Others have those below, see `free_port` in tests/cluster.rs.
         self.port = next(p for n in range(100) if free(p := 26000 + (os.getpid() * 97 + n * 100) % 6000 + number * 2) and free(p + 1))
-        code, self.log = os.path.join(FOLDER, name + '.terium'), os.path.join(FOLDER, name + '.log')
+        code, self.log = os.path.join(FOLDER, name + '.etn'), os.path.join(FOLDER, name + '.log')
         open(code, 'w').write(SOURCE.replace('18871', str(self.port)).replace('18872', str(self.port + 1)))
-        self.job = subprocess.Popen([TERIUM, 'run', '--threads=2', code], env={**os.environ, 'BIG': BIG, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.log, 'w'))
+        self.job = subprocess.Popen([ECITON, 'run', '--threads=2', code], env={**os.environ, 'BIG': BIG, **env}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(self.log, 'w'))
         while self.job.poll() is None:
             try: return self.connect().close()
             except OSError: time.sleep(0.05)
@@ -357,7 +357,7 @@ def strangers(s):
     assert not ss, f'{len(ss)} are still there after 7 seconds'
 
 
-ALL = {f.__name__: (f, env) for f, env in [(yaml, {}), (json, {}), (prices, {}), (patterns, {}), (logins, {}), (log, {}), (chunks, {}), (pieces, {}), (opened, {}), (ranges, {}), (silent_reader, {}), (endless, {}), (incomplete, {'TERIUM_MEMORY': '200000000'}), (remembered, {}), (handshakes, {'SECRETS': SECRETS}), (crowd, {'LIMIT': '1'}), (strangers, {'CLUSTER': '1'})]}
+ALL = {f.__name__: (f, env) for f, env in [(yaml, {}), (json, {}), (prices, {}), (patterns, {}), (logins, {}), (log, {}), (chunks, {}), (pieces, {}), (opened, {}), (ranges, {}), (silent_reader, {}), (endless, {}), (incomplete, {'ECITON_MEMORY': '200000000'}), (remembered, {}), (handshakes, {'SECRETS': SECRETS}), (crowd, {'LIMIT': '1'}), (strangers, {'CLUSTER': '1'})]}
 
 
 def run(name):

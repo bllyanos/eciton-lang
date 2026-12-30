@@ -4,7 +4,7 @@
 
 ## Sending messages
 
-```terium
+```eciton
 actor Room do
   state guests: Int = 0
 

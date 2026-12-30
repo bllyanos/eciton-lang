@@ -1,0 +1,111 @@
+# How long a text takes to server.etn and back, while more and more connections are open.
+#   eciton run latency.etn <connections> <connections> ...
+# At each number, first a tenth of them sends a text every second, and then only 1,000 do.
+# Prints `begin`, and then: connections, senders, texts sent, texts that were back, and p50, p90,
+# p99 and the slowest in ms. The time starts when a text should go out, so a client that is late counts too.
+
+import http
+import io
+import lists
+import math
+import options
+import strings
+import system
+import tasks
+import time
+
+pub DIALERS = 16
+pub SECONDS = 8
+# Milliseconds between two groups of texts.
+pub TURN = 10
+
+actor Hub do
+  state sockets: List[Address[WebSocket]] = []
+  state took: List[Int] = []
+
+  on Add(socket: Address[WebSocket]), do: next with (sockets: lists.append(sockets, socket))
+
+  on Received(text: String) do
+    sent = strings.parse_int(text) |> options.unwrap_or(0)
+    next with (took: lists.append(took, time.ticks() - sent))
+  end
+
+  on Sockets() List[Address[WebSocket]], do: sockets
+
+  on Take() List[Int], do: reply took with (took: [])
+end
+
+fn main() do
+  hub = spawn Hub()
+  steps = system.args() |> lists.map(a -> strings.parse_int(a) |> options.unwrap_or(0))
+  _ = lists.reduce(steps, 0, (count, more) -> step(hub, count, more))
+end
+
+fn step(hub: Address[Hub], count: Int, goal: Int) Int do
+  match tasks.map(1..DIALERS, n -> dial(hub, count + n, goal)) do
+    Err(why) -> stop_with("failed after #{count}: #{why}")
+    Ok(results) -> match lists.find(results, r -> r != "") do
+      Some(why) -> stop_with("failed after #{count}: #{why}")
+      None -> do
+        time.sleep(2000)
+        measure(hub, goal, goal / 10)
+        measure(hub, goal, 1000)
+      end
+    end
+  end
+  goal
+end
+
+fn stop_with(why: String) do
+  io.print(why)
+  system.exit(1)
+end
+
+fn measure(hub: Address[Hub], count: Int, senders: Int) do
+  sockets = call Sockets on hub
+  # Those that send are spread over all of them, old and new.
+  chosen = lists.map(0..(senders - 1), i -> lists.get(sockets, i * (count / senders)))
+  _ = call Take on hub
+  io.print("begin")
+  start = time.ticks()
+  for turn in 0..(SECONDS * 100 - 1) do
+    # Every 10 ms a hundredth of them.
+    due = start + turn * TURN
+    wait_until(due)
+    first = turn % 100 * senders / 100
+    last = (turn % 100 + 1) * senders / 100 - 1
+    for i in first..last do
+      match chosen[i] do
+        Some(socket) -> cast Send("#{due}") on socket
+        None -> panic("too few connections")
+      end
+    end
+  end
+  time.sleep(2000)
+  took = lists.sort(call Take on hub)
+  n = lists.length(took)
+  at = part -> lists.get(took, math.min(n - 1, n * part / 1000)) |> options.unwrap_or(-1)
+  io.print(count, senders, SECONDS * senders, n, at(500), at(900), at(990), at(1000))
+end
+
+fn wait_until(due: Int) do
+  left = due - time.ticks()
+  if left > 0 do
+    time.sleep(left)
+  end
+end
+
+# Every address of this computer has ports of its own, and one has too few.
+fn dial(hub: Address[Hub], n: Int, last: Int) String do
+  if n > last do
+    ""
+  else
+    match http.connect("ws://127.0.0.#{1 + n % 16}:18210/", _ -> hub) do
+      Ok(socket) -> do
+        cast Add(socket) on hub
+        dial(hub, n + DIALERS, last)
+      end
+      Err(why) -> why
+    end
+  end
+end

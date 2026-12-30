@@ -1,23 +1,23 @@
 {
-  "name": "terium",
-  "displayName": "Tetramorium",
-  "description": "Mistakes, types, definitions and completion for the Tetramorium language",
+  "name": "eciton",
+  "displayName": "Eciton",
+  "description": "Mistakes, types, definitions and completion for the Eciton language",
   "version": "0.0.1",
   "publisher": "bllyanos",
   "icon": "icon.png",
   "private": true,
-  "repository": "https://github.com/bllyanos/tetramorium-lang",
+  "repository": "https://github.com/bllyanos/eciton-lang",
   "engines": { "vscode": "^1.82.0" },
   "main": "extension.js",
-  "activationEvents": ["onLanguage:terium"],
+  "activationEvents": ["onLanguage:eciton"],
   "contributes": {
-    "languages": [{ "id": "terium", "extensions": [".terium"], "configuration": "language.json", "icon": { "light": "./icon-light.svg", "dark": "./icon-dark.svg" } }],
-    "grammars": [{ "language": "terium", "scopeName": "source.terium", "path": "grammar.json" }],
-    "configurationDefaults": { "[terium]": { "editor.formatOnSave": true } },
+    "languages": [{ "id": "eciton", "extensions": [".etn"], "configuration": "language.json", "icon": { "light": "./icon-light.svg", "dark": "./icon-dark.svg" } }],
+    "grammars": [{ "language": "eciton", "scopeName": "source.eciton", "path": "grammar.json" }],
+    "configurationDefaults": { "[eciton]": { "editor.formatOnSave": true } },
     "configuration": {
-      "title": "Tetramorium",
+      "title": "Eciton",
       "properties": {
-        "terium.path": { "type": "string", "default": "terium", "description": "Where the Tetramorium program is", "scope": "machine" }
+        "eciton.path": { "type": "string", "default": "eciton", "description": "Where the Eciton program is", "scope": "machine" }
       }
     }
   },

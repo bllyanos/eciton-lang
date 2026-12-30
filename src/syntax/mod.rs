@@ -1,6 +1,6 @@
-//! Turns Tetramorium source text into a syntax tree.
+//! Turns Eciton source text into a syntax tree.
 //!
-//! Compiling happens once in a run of Tetramorium, and everything it finds out is needed
+//! Compiling happens once in a run of Eciton, and everything it finds out is needed
 //! until the end. So names and trees are never given back, which lets them point at
 //! each other freely.
 
@@ -76,7 +76,7 @@ impl Error {
     }
 }
 
-/// What Tetramorium has instead of a word of another language that people try.
+/// What Eciton has instead of a word of another language that people try.
 pub fn foreign_hint(word: &str) -> Option<&'static str> {
     Some(match word {
         "let" | "var" | "val" | "const" => "a name is declared by its first value: `x = 1`",

@@ -15,6 +15,6 @@ no more news
 [workers("one"), workers("two"), workers("three")]
 slept 0
 --- errors
-[Worker crashed: bad job -1. Team restarted Worker, Worker] actors.terium:33
-[Worker crashed: bad job -5. Stopped] actors.terium:33
+[Worker crashed: bad job -1. Team restarted Worker, Worker] actors.etn:33
+[Worker crashed: bad job -5. Stopped] actors.etn:33
 main crashed: its link Worker crashed: bad job -5

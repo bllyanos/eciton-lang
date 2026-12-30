@@ -1,0 +1,245 @@
+# File paths as strings: their parts, and how they fit together. These functions only look at the text of a path
+# and not at the disk, so they work for files that do not exist, and know nothing of symbolic links. A path
+# has `/` between its parts, and one that starts with `/` is absolute.
+#
+# ```eciton
+# "/srv/films" |> paths.join("alien.mp4")          # => "/srv/films/alien.mp4"
+# "/srv/films/alien.mp4" |> paths.with_extension("txt") |> paths.name  # => "alien.txt"
+# ```
+
+import lists
+import options
+import regex
+import strings
+import system
+
+## Joins two paths and normalizes the result. An absolute second path is appended too. For a path that comes
+## from outside there is `join_inside`.
+##
+## ```eciton
+## paths.join("films/new", "../old/a.mp4")  # => "films/old/a.mp4"
+## ```
+pub fn join(path: String, other: String) String do
+  if path == "" do
+    normalize(other)
+  else
+    normalize("#{path}/#{other}")
+  end
+end
+
+## Joins a folder and a path that comes from outside, like the name of an upload. An absolute path, or one that
+## leads out of the folder with `..`, is an `Err`. A symbolic link in the folder can still lead out: see `files.resolve`.
+##
+## ```eciton
+## paths.join_inside("/srv/films", "new/a.mp4")   # => Ok("/srv/films/new/a.mp4")
+## paths.join_inside("/srv/films", "../keys.pem") # => Err("../keys.pem leads out of the folder")
+## ```
+pub fn join_inside(folder: String, path: String) Result[String, String] do
+  plain = normalize(path)
+  if strings.contains(path, "\0") do
+    Err("a path cannot contain a zero byte")
+  elsif is_absolute(path) do
+    Err("#{path} is an absolute path")
+  elsif leads_out(plain) do
+    Err("#{path} leads out of the folder")
+  else
+    Ok(join(folder, plain))
+  end
+end
+
+## Returns the path without `.`, `..` and `/` that it does not need. The empty path becomes `.`.
+##
+## ```eciton
+## paths.normalize("a//b/./../c/")  # => "a/c"
+## ```
+pub fn normalize(path: String) String do
+  is_rooted = is_absolute(path)
+  text = strings.split(path, "/") |> lists.reduce([], (kept, part) -> add(kept, part, is_rooted)) |> lists.join("/")
+  if is_rooted do
+    "/" + text
+  elsif text == "" do
+    "."
+  else
+    text
+  end
+end
+
+fn add(kept: List[String], part: String, is_rooted: Bool) List[String]
+fn add(kept, "", _), do: kept
+fn add(kept, ".", _), do: kept
+fn add(kept, "..", is_rooted) do
+  match lists.last(kept) do
+    Some(last) when last != ".." -> lists.take(kept, lists.length(kept) - 1)
+    _ when is_rooted -> kept
+    _ -> lists.append(kept, "..")
+  end
+end
+
+fn add(kept, part, _), do: lists.append(kept, part)
+
+## Returns the folder that contains the path. The parent of `/` is `/`.
+##
+## ```eciton
+## paths.parent("films/a.mp4")  # => "films"
+## paths.parent("a.mp4")        # => "."
+## ```
+pub fn parent(path: String) String, do: join(path, "..")
+
+## Returns the last part of the path, or the empty string if there is none, as for `/`.
+##
+## ```eciton
+## paths.name("films/a.mp4")  # => "a.mp4"
+## ```
+pub fn name(path: String) String do
+  strings.split(path, "/") |> lists.filter(part -> part != "") |> lists.last |> options.unwrap_or("")
+end
+
+## Returns the name without its extension.
+##
+## ```eciton
+## paths.stem("films/a.tar.gz")  # => "a.tar"
+## ```
+pub fn stem(path: String) String do
+  match extension(path) do
+    "" -> name(path)
+    ending -> strings.slice(name(path), 0, strings.length(name(path)) - strings.length(ending) - 1)
+  end
+end
+
+## Returns what follows the last dot of the name, or the empty string if there is no extension. The dot at the
+## start of a hidden file is none.
+##
+## ```eciton
+## paths.extension("films/a.mp4")  # => "mp4"
+## paths.extension(".bashrc")      # => ""
+## ```
+pub fn extension(path: String) String do
+  match strings.split(name(path), ".") |> lists.reverse do
+    [_] -> ""
+    [_, ""] -> ""
+    [ending | _] -> ending
+    [] -> ""
+  end
+end
+
+## Replaces the extension of the path, or adds one. An empty `ending` removes it. A path without a name, like `/` or
+## `..`, stays as it is.
+##
+## ```eciton
+## paths.with_extension("films/a.mp4", "srt")  # => "films/a.srt"
+## ```
+pub fn with_extension(path: String, ending: String) String do
+  match name(path) do
+    "" -> path
+    "." -> path
+    ".." -> path
+    _ -> parent(path) |> join(if ending == "" do stem(path) else "#{stem(path)}.#{ending}" end)
+  end
+end
+
+## Returns `true` if the path starts with `/`.
+pub fn is_absolute(path: String) Bool, do: strings.starts_with(path, "/")
+
+## Returns the path as an absolute one, starting from the current folder of the program.
+pub fn absolute(path: String) String do
+  if is_absolute(path) do normalize(path) else join(system.current_folder(), path) end
+end
+
+## Returns the path as seen from a folder, or `None` if that cannot be said: if only one of the two is absolute, or
+## if `folder` starts with `..`.
+##
+## ```eciton
+## paths.relative("/srv/films/a.mp4", "/srv")   # => Some("films/a.mp4")
+## paths.relative("/srv/a.mp4", "/srv/films")   # => Some("../a.mp4")
+## ```
+pub fn relative(path: String, folder: String) Option[String] do
+  if is_absolute(path) != is_absolute(folder) do
+    return None
+  end
+  below(parts(path), parts(folder))
+end
+
+fn parts(path: String) List[String] do
+  normalize(path) |> strings.split("/") |> lists.filter(part -> part != "" and part != ".")
+end
+
+fn below(path: List[String], folder: List[String]) Option[String]
+fn below([a | path], [b | folder]) when a == b, do: below(path, folder)
+fn below(path, folder) do
+  if lists.contains(folder, "..") do
+    None
+  else
+    Some(normalize(lists.join(lists.map(folder, _ -> "..") + path, "/")))
+  end
+end
+
+## Returns `true` if the path is the folder or something in it. The disk is not asked, so links are not followed.
+##
+## ```eciton
+## paths.is_inside("/srv/films/../keys.pem", "/srv/films")  # => false
+## ```
+pub fn is_inside(path: String, folder: String) Bool do
+  match relative(path, folder) do
+    Some(found) -> not leads_out(found)
+    None -> false
+  end
+end
+
+fn leads_out(plain: String) Bool, do: plain == ".." or strings.starts_with(plain, "../")
+
+## Returns `true` if the whole path matches a pattern, as in a shell: `*` is any part of a name, `?` one character,
+## `[a-z]` one of several, `[!a-z]` any other, `{jpg,png}` one of these texts, and `**` any number of folders. A
+## backslash takes the special meaning away. Hidden names, which start with a dot, need a dot in the pattern too.
+##
+## ```eciton
+## paths.matches("src/rt/heap.rs", "src/**/*.rs")   # => true
+## paths.matches("src/rt/heap.rs", "src/*.{rs,py}") # => false
+## ```
+pub fn matches(path: String, pattern: String) Bool do
+  if is_absolute(path) != is_absolute(pattern) do
+    return false
+  end
+  fits(parts(path), lists.map(parts(pattern), in_regex), 0, 0, None)
+end
+
+## Returns `true` if a single name matches a pattern without `/`.
+pub fn matches_name(name: String, pattern: String) Bool, do: fits_name(name, in_regex(pattern))
+
+# After a `**` it is tried at each later place. Only the last one has to be: it can skip whatever one before it can.
+fn fits(names: List[String], patterns: List[String], n: Int, p: Int, last: Option[(Int, Int)]) Bool do
+  match (lists.get(names, n), lists.get(patterns, p), last) do
+    (_, Some("**"), _) -> fits(names, patterns, n, p + 1, Some((n, p + 1)))
+    (None, None, _) -> true
+    (Some(name), Some(pattern), _) when fits_name(name, pattern) -> fits(names, patterns, n + 1, p + 1, last)
+    (Some(_), _, Some((from, after))) when not is_hidden(names[from]) -> fits(names, patterns, from + 1, after, Some((from + 1, after)))
+    _ -> false
+  end
+end
+
+fn is_hidden(name: String) Bool, do: strings.starts_with(name, ".")
+
+fn fits_name(name: String, pattern: String) Bool do
+  (not is_hidden(name) or strings.starts_with(pattern, r"\.")) and regex.matches(name, pattern)
+end
+
+fn in_regex(pattern: String) String
+fn in_regex("**"), do: "**"
+fn in_regex(pattern), do: translate(strings.chars(pattern), false, "")
+
+fn translate(letters: List[String], in_braces: Bool, done: String) String
+fn translate([], _, done), do: done
+fn translate(["\\", letter | rest], in_braces, done), do: translate(rest, in_braces, done + regex.escape(letter))
+fn translate(["*" | rest], in_braces, done), do: translate(rest, in_braces, done + r"[^/]*")
+fn translate(["?" | rest], in_braces, done), do: translate(rest, in_braces, done + r"[^/]")
+fn translate(["{" | rest], false, done) when lists.contains(rest, "}"), do: translate(rest, true, done + "(?:")
+fn translate(["," | rest], true, done), do: translate(rest, true, done + "|")
+fn translate(["}" | rest], true, done), do: translate(rest, false, done + ")")
+fn translate(["[", "!" | rest], in_braces, done) when lists.contains(rest, "]"), do: one_of(rest, in_braces, done + "[^/")
+fn translate(["[" | rest], in_braces, done) when lists.contains(rest, "]"), do: one_of(rest, in_braces, done + "[")
+fn translate([letter | rest], in_braces, done), do: translate(rest, in_braces, done + regex.escape(letter))
+
+fn one_of(letters: List[String], in_braces: Bool, done: String) String
+fn one_of(["]" | rest], in_braces, done), do: translate(rest, in_braces, done + "]")
+fn one_of(["-" | rest], in_braces, done), do: one_of(rest, in_braces, done + "-")
+fn one_of([letter | rest], in_braces, done), do: one_of(rest, in_braces, done + regex.escape(letter))
+fn one_of([], _, done), do: done

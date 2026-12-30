@@ -7,7 +7,7 @@ We build the heart of a deploy pipeline. Somebody pushes a new version, it is bu
 goes live. If anything fails, the old version stays where it is. You control it from the terminal:
 
 ```text
-$ terium run
+$ eciton run
 Commands: push <version>, pass, fail
 v1 is live
 > push v2
@@ -34,18 +34,18 @@ find them everywhere: in orders, logins, connections, games and traffic lights.
 You know how that goes:
 
 ```sh
-$ terium new deploy
+$ eciton new deploy
 $ cd deploy
 ```
 
-We do not need the greetings, so delete `src/greetings.terium` and `tests/greetings_test.terium`. What is in `src/main.terium` we write anew.
+We do not need the greetings, so delete `src/greetings.etn` and `tests/greetings_test.etn`. What is in `src/main.etn` we write anew.
 
 ## The states
 
 We begin with a type that says what the pipeline can be doing, and with another one for what can happen to it. Both go into a new file,
-`src/pipeline.terium`:
+`src/pipeline.etn`:
 
-```terium src/pipeline.terium "States and events"
+```eciton src/pipeline.etn "States and events"
 ## What the pipeline is doing. `live` is the version that users see.
 pub type State =
   | Idle(live: String)
@@ -71,7 +71,7 @@ Many languages would use one object with an `is_building`, an `is_testing` and a
 
 Now the table from above. Each row becomes a line of code, a *clause* of the function `step`:
 
-```terium src/pipeline.terium "The first try"
+```eciton src/pipeline.etn "The first try"
 #| ## What the pipeline is doing. `live` is the version that users see, in every state.
 #| type State =
 #|   | Idle(live: String)
@@ -111,7 +111,7 @@ Somebody pushes a version while another one is still being
 built or tested. That was no typing mistake. It is a question about the pipeline that nobody had asked yet, and we have to decide it. We say that there is one version at
 a time:
 
-```terium src/pipeline.terium "All transitions"
+```eciton src/pipeline.etn "All transitions"
 #| ## What the pipeline is doing. `live` is the version that users see, in every state.
 #| pub type State =
 #|   | Idle(live: String)
@@ -140,9 +140,9 @@ where the tests have passed. A version that fails can never go live.
 
 ## From text to events
 
-The terminal gives us text, and `step` wants an `Event`. Two more functions for `src/pipeline.terium` translate between them:
+The terminal gives us text, and `step` wants an `Event`. Two more functions for `src/pipeline.etn` translate between them:
 
-```terium src/pipeline.terium "Text in, text out"
+```eciton src/pipeline.etn "Text in, text out"
 #| import strings
 #| 
 #| ## What the pipeline is doing. `live` is the version that users see, in every state.
@@ -176,16 +176,16 @@ end
   line, trim the whitespace at its ends, and split it at the spaces*.
 - `match` compares a value with patterns, and takes the first branch that matches. `["push", version]` matches a list of exactly two strings, of
   which the first is `"push"`.
-- `parse` returns an `Option`. That is `Some(event)`, or `None` if the line is no command. There is no `null` in Tetramorium, so whoever calls `parse` has to handle
+- `parse` returns an `Option`. That is `Some(event)`, or `None` if the line is no command. There is no `null` in Eciton, so whoever calls `parse` has to handle
   both.
 
 At the top of the file, `import strings` is needed too.
 
 ## Making it run
 
-What is left is `src/main.terium`. It reads a line, makes a step, shows the new state, and starts over:
+What is left is `src/main.etn`. It reads a line, makes a step, shows the new state, and starts over:
 
-```shown src/main.terium "The program"
+```shown src/main.etn "The program"
 import deploy.pipeline
 import io
 
@@ -231,7 +231,7 @@ command, that is simply the old one. When the input ends, because somebody press
 Let us break something on purpose:
 
 ```sh
-$ terium run
+$ eciton run
 Commands: push <version>, pass, fail
 v1 is live
 > push v2
@@ -251,7 +251,7 @@ Version 2 failed its tests, and `v1` has been live the whole time.
 
 `step` reads nothing and prints nothing, and its result depends only on its arguments. That is a *pure function*, and nothing is easier to test:
 
-```shown tests/pipeline_test.terium "The transitions, tested"
+```shown tests/pipeline_test.etn "The transitions, tested"
 import assert
 import deploy.pipeline
 
@@ -275,15 +275,15 @@ end
 ```
 
 ```sh
-$ terium test
-tests/pipeline_test.terium
+$ eciton test
+tests/pipeline_test.etn
   ok      a version that passes everything goes live
   ok      a version that fails its tests never goes live
   ok      only one version at a time
 3 passed, 0 failed
 ```
 
-This is a habit worth having: **pure functions decide, and side effects stay at the boundary of the program.** `pipeline.terium` decides, and `main.terium` talks to
+This is a habit worth having: **pure functions decide, and side effects stay at the boundary of the program.** `pipeline.etn` decides, and `main.etn` talks to
 the world.
 
 The whole program is one of [the examples](../examples/deploy.md).
@@ -291,9 +291,9 @@ The whole program is one of [the examples](../examples/deploy.md).
 ## Where this is going
 
 In a real company, the events do not come from one terminal. A Git server pushes, a build machine reports, and ten people look at a web page, all at once.
-Then the state needs one owner. In Tetramorium that is an *actor*, and here is a glimpse of it:
+Then the state needs one owner. In Eciton that is an *actor*, and here is a glimpse of it:
 
-```terium "The same machine, as an actor"
+```eciton "The same machine, as an actor"
 #| ## What the pipeline is doing. `live` is the version that users see, in every state.
 #| pub type State =
 #|   | Idle(live: String)

@@ -1,0 +1,32 @@
+# What a program says about its work. The tests run this with other settings too, which stand
+# at the top of `src/library/log.etn`.
+
+import lists
+import log
+import system
+import time
+
+struct LinkAdded do
+  code: String
+  clicks: Int
+  tags: List[String]
+end
+
+actor Worker() do
+  on Work() do
+    panic("no work today")
+  end
+end
+
+fn main() do
+  log.debug("only with LOG_LEVEL=debug", {"a": 1})
+  log.info("started")
+  log.info("link added", {"code": "abc", "note": "two words"})
+  log.warn("slow", LinkAdded(code: "x", clicks: 3, tags: ["a", "b"]))
+  log.error("one\ntwo")
+  ["here", "there"] |> lists.for_each(log.info)
+  if system.env("CRASHES") == Some("yes") do
+    cast Work on (spawn Worker())
+    time.sleep(1000)
+  end
+end

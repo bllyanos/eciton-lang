@@ -1,0 +1,224 @@
+# Bodies that are made and read piece by piece.
+
+import actors
+import bytes
+import files
+import http
+import io
+import lists
+import options
+import random
+import results
+import strings
+import tcp
+import time
+
+registry servers: HttpServer
+registry places: News
+registry visitors: Visitor
+
+# Tells everybody who listens, and knows when they are gone.
+actor News do
+  state all: List[Address[Stream]] = []
+  state gone: Int = 0
+  state quiet: Int = 0
+
+  on Subscribe(out: Address[Stream]) do
+    monitor out
+    next with (all: [out] + all)
+  end
+
+  on Tell(text: String) do
+    for out in all do
+      cast Send(http.event(text, "news")) on out
+    end
+  end
+
+  on Quiet() do
+    next with (quiet: quiet + 1)
+  end
+
+  on Count() (Int, Int, Int), do: (lists.length(all), gone, quiet)
+
+  on Down(_, _) do
+    next with (gone: gone + 1)
+  end
+end
+
+fn count(out: Address[Stream], from: Int, to: Int) Void do
+  if from <= to do
+    cast Send(strings.bytes("#{from}\n")) on out
+    count(out, from + 1, to)
+  end
+end
+
+fn route(request: Request) Response
+fn route(Request(path: ["count", to], ..)) do
+  http.stream("text/plain", out -> count(out, 1, options.unwrap_or(strings.parse_int(to), 0)))
+end
+
+fn route(Request(path: ["closes"], ..)) do
+  http.stream("text/plain", out -> do
+    cast Send(b"all") on out
+    cast Send(b"") on out
+    cast Close on out
+    time.sleep(time.infinity)
+  end)
+end
+
+fn route(Request(path: ["crash"], ..)) do
+  http.stream("text/plain", out -> do
+    cast Send(b"half") on out
+    panic("asked to")
+  end)
+end
+
+fn route(Request(path: ["news"], ..)) do
+  http.events(out -> do
+    defer cast Quiet on places("news")
+    cast Subscribe(out) on places("news")
+    time.sleep(time.infinity)
+  end)
+end
+
+# What comes in, in three ways.
+fn route(Request(path: ["size"], ..) as request) do
+  found = http.fold_body(request, (0, 0), (all, piece) -> do
+    size, pieces = all
+    Ok((size + bytes.length(piece), pieces + 1))
+  end)
+  match found do
+    Ok((size, pieces)) -> http.text("#{size} in many pieces: #{pieces > 1}")
+    Err(why) -> http.text(why)
+  end
+end
+
+fn route(Request(path: ["whole", most], ..) as request) do
+  match http.body(request, options.unwrap_or(strings.parse_int(most), 0)) do
+    Ok(data) -> http.text("#{bytes.length(data)} #{bytes.slice(data, 0, 3)}")
+    Err(why) -> http.text(why) with (status: 413)
+  end
+end
+
+fn route(Request(path: ["save", name], ..) as request) do
+  http.text("#{http.save_body(request, "/tmp/eciton-#{name}", 5_000_000)} #{files.exists("/tmp/eciton-#{name}")}")
+end
+
+fn route(Request(path: ["slowly"], ..) as request) do
+  actors.limit_time(100)
+  http.text("#{http.body(request)}")
+end
+
+fn route(Request(path: ["ignores"], ..)), do: http.text("no, thanks")
+fn route(_), do: http.text("home")
+
+# Sends bytes as they are, and keeps what comes back.
+actor Visitor(socket: Address[Socket]) do
+  state got: Bytes = b""
+  state is_over: Bool = false
+
+  on Received(data: Bytes) do
+    next with (got: got + data)
+  end
+
+  on Look() (Bytes, Bool), do: (got, is_over)
+
+  on Down(_, _) do
+    next with (is_over: true)
+  end
+end
+
+fn visit(name: String, request: String) Address[Socket] do
+  port = call Port on servers("web")
+  socket = results.unwrap(tcp.connect("127.0.0.1", port, socket -> spawn Visitor(socket) as visitors(name)))
+  cast Send(strings.bytes(request)) on socket
+  socket
+end
+
+# Waits until this is there, or the connection does.
+fn show(name: String, last: String) Void do
+  got, is_over = call Look on visitors(name)
+  text = results.unwrap(strings.from_bytes(got))
+  if is_over or strings.contains(text, last) do
+    io.print("--- #{name}, over: #{is_over}")
+    for line in strings.split(text, "\r\n") do
+      if not strings.starts_with(line, "date: ") do
+        io.print(line)
+      end
+    end
+  else
+    time.sleep(5)
+    show(name, last)
+  end
+end
+
+fn get(path: String) String, do: "GET #{path} HTTP/1.1\r\nhost: h\r\n\r\n"
+
+fn until(is_so: fn() Bool) Void do
+  if not is_so() do
+    time.sleep(5)
+    until(is_so)
+  end
+end
+
+fn double(data: Bytes, times: Int) Bytes
+fn double(data, 0), do: data
+fn double(data, times), do: double(data + data, times - 1)
+
+fn main() do
+  spawn HttpServer(0, route) as servers("web")
+  spawn News() as places("news")
+  at = "http://localhost:#{call Port on servers("web")}"
+
+  # Both of them, and the connection goes on.
+  visit("two", get("/count/2") + get("/closes") + "HEAD /count/5 HTTP/1.1\r\nhost: h\r\n\r\n" + get("/"))
+  show("two", "home")
+  visit("old", "GET /count/2 HTTP/1.0\r\nconnection: keep-alive\r\n\r\n")
+  show("old", "nothing")
+  visit("the last one", "GET /count/1 HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n")
+  show("the last one", "nothing")
+
+  # Far more than waits in between.
+  all = results.unwrap(http.send(http.Outgoing(url: at + "/count/200000", timeout: 120_000))).body
+  io.print(bytes.length(all), bytes.slice(all, 0, 6), bytes.slice(all, 1_288_888, 1_288_895))
+  io.print(http.get(at + "/crash") |> results.is_err)
+
+  # Others may run this program at the same time.
+  name = bytes.to_hex(random.bytes(8))
+  path = "/tmp/eciton-#{name}"
+
+  # Going up, with a size and in chunks.
+  large = double(b"0123456789", 18)
+  for page in ["/size", "/whole/5000000", "/whole/1000", "/ignores", "/", "/save/#{name}"] do
+    sent = http.send(http.Outgoing(method: "PUT", url: at + page, body: large)) |> results.unwrap
+    io.print(sent.status, strings.from_bytes(sent.body) |> results.unwrap)
+  end
+  io.print(files.read_bytes(path) == Ok(large))
+  more = http.send(http.Outgoing(method: "PUT", url: at + "/save/#{name}-more", body: large + large)) |> results.unwrap
+  io.print(more.body)
+  head = "PUT /size HTTP/1.1\r\nhost: h\r\nexpect: 100-continue\r\ntransfer-encoding: chunked\r\n\r\n"
+  upload = visit("chunks", head + "1e8480\r\n")
+  show("chunks", "100 Continue")
+  cast Send(bytes.slice(large, 0, 2_000_000)) on upload
+  cast Send(strings.bytes("\r\n3\r\nabc\r\n0\r\n\r\n" + get("/"))) on upload
+  show("chunks", "home")
+  slow = visit("slow", "PUT /slowly HTTP/1.1\r\nhost: h\r\ncontent-length: 1000003\r\n\r\n")
+  time.sleep(200)
+  cast Send(b"abc") on slow
+  cast Close on slow
+
+  # Coming down, into a file and through a function.
+  io.print(http.download(at + "/count/200000", path), files.read_bytes(path) == Ok(all))
+  io.print(http.download(at + "/crash", path), files.exists(path))
+  found = http.fold_answer(http.Outgoing(url: at + "/count/200000"), 0, (size, piece) -> if size > 1000 do Err("enough") else Ok(size + bytes.length(piece)) end)
+  io.print(found)
+  _ = files.delete(path)
+
+  listener = visit("news", get("/news"))
+  until(() -> call Count on places("news") == (1, 0, 0))
+  cast Tell("one\ntwo") on places("news")
+  show("news", "\n\n\r\n")
+  cast Close on listener
+  until(() -> call Count on places("news") == (1, 1, 1))
+  io.print(http.event("a\r\nb", "x\ndata: no", "7"))
+end

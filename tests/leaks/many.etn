@@ -1,0 +1,299 @@
+# What an actor can be in the middle of when it ends, for `tests/leaks/run.py`: `/go/<name>/<n>` does it so many times.
+import actors
+import archives
+import bytes
+import files
+import http
+import io
+import lists
+import math
+import options
+import processes
+import results
+import strings
+import system
+import tasks
+import tcp
+import time
+import topics
+import udp
+
+NEWS: Topic[String] = topics.topic("news")
+
+actor Echo(socket: Address[WebSocket]) do
+  on Received(text: String), do: cast Send(text) on socket
+end
+
+actor Hears(socket: Address[WebSocket]) do
+  on Received(text: String), do: cast Send(text) on socket
+  on Down(_, _), do: stop
+end
+
+actor Quiet() do
+  on Received(text: String), do: io.print(text)
+  on Down(_, _), do: stop
+end
+
+actor Slow() do
+  on Work(data: String) String do
+    time.sleep(60_000)
+    data
+  end
+  on Fast(n: Int) Int, do: n
+  on Bad(n: Int) Int, do: 10 / n
+  on Close, do: stop
+end
+
+actor Lasting() do
+  on Hi Int, do: 1
+end
+
+# It stays, while those who watch it come and go.
+registry lasting: Caller
+
+actor Caller() do
+  on Connect(n: Int) Int do
+    for _ in 1..n do
+      match http.connect("ws://localhost:18741/ws", _ -> spawn Quiet()) do
+        Ok(socket) -> cast Close on socket
+        Err(why) -> io.print(why)
+      end
+    end
+    n
+  end
+end
+
+actor Looks(at: Address) do
+  on Start do
+    monitor at
+    cast Bye on self
+  end
+  on Bye, do: stop
+  on Down(_, _), do: stop
+end
+
+BIG = strings.repeat("0123456789", 300)
+
+fn each(n: Int, work: fn(Int)) do
+  for i in 1..n do
+    _ = tasks.await(tasks.async(() -> work(i)), 5_000)
+  end
+end
+
+fn go(name: String, n: Int) do
+  match name do
+    "crash_index" -> each(n, i -> do
+      all = [BIG]
+      io.print(all[i + 5])
+    end)
+    "crash_panic" -> each(n, i -> panic("#{BIG} #{i}"))
+    "crash_big" -> each(n, i -> io.print(9_223_372_036_854_775_807 + i))
+    "crash_numbers" -> each(n, i -> do
+      large = Decimal("123456789012345678901234567890.5") * i
+      match i % 6 do
+        0 -> io.print(math.floor(large))
+        1 -> io.print(math.round(large))
+        2 -> io.print(large / (large - large))
+        3 -> io.print(math.pow(large, 100_000))
+        4 -> io.print(math.pow(large - large, -1))
+        _ -> io.print(math.pow(i + 1, 1_000))
+      end
+    end)
+    "crash_put" -> each(n, i -> io.print([BIG] |> lists.put(i, "#{BIG} #{i}")))
+    "crash_topic" -> each(n, _ -> do
+      wrong: Topic[Int] = topics.topic("news")
+      topics.publish(wrong, 1)
+    end)
+    "crash_in_call" -> each(n, _ -> do
+      s = spawn Slow()
+      io.print(call Bad(0) on s)
+    end)
+    "crash_nobody" -> each(n, i -> io.print(call Fast(i) on gone()))
+    "limit_time" -> for i in 1..n do
+      _ = tasks.await(tasks.async(() -> do
+        actors.limit_time(1)
+        time.sleep(1000)
+        io.print(i)
+      end), 5_000)
+    end
+    "cut_asleep" -> for _ in 1..n do
+      _ = tasks.await(tasks.async(() -> time.sleep(60_000)), 0)
+    end
+    "cut_asking" -> for _ in 1..n do
+      _ = tasks.await(tasks.async(() -> io.print(call Work(BIG) on bound() within 50_000)), 1)
+    end
+    "cut_full" -> for _ in 1..n do
+      # Its mailbox is full, so whoever sends waits with a message in its hand.
+      _ = tasks.await(tasks.async(() -> fill(bound())), 1)
+    end
+    "call_late" -> each(n, _ -> do
+      io.print(call Work(BIG) on bound() within 1)
+    end)
+    "fetch" -> each(n, _ -> io.print(size_in(http.get("http://localhost:18741/big"))))
+    "fetch_refused" -> for _ in 1..n do
+      _ = http.get("http://localhost:1/")
+    end
+    "fetch_cut" -> for _ in 1..n do
+      _ = tasks.await(tasks.async(() -> http.get("http://localhost:18741/hangs")), 2)
+    end
+    "client_ws" -> for _ in 1..n do
+      match http.connect("ws://localhost:18741/ws", _ -> spawn Quiet()) do
+        Ok(socket) -> cast Close on socket
+        Err(why) -> io.print(why)
+      end
+    end
+    "client_ws_long" -> io.print(call Connect(n) on lasting("caller") within 60_000)
+    "monitors" -> for _ in 1..n do
+      spawn Looks(lasting("caller"))
+    end
+    "topics" -> each(n, _ -> do
+      topics.watch(NEWS, text -> io.print(text))
+      time.sleep(0)
+    end)
+    "process" -> each(n, _ -> io.print(length_of(processes.run("echo", [BIG]))))
+    "process_none" -> for _ in 1..n do
+      _ = processes.run("/nowhere/at/all", [BIG])
+    end
+    "process_cut" -> for _ in 1..n do
+      _ = tasks.await(tasks.async(() -> processes.run(processes.Command(program: "sleep", args: ["100"], input: strings.bytes(BIG)))), 3)
+    end
+    "temp" -> each(n, _ -> io.print(files.temp_folder(), files.temp_file()))
+    "temp_long" -> for _ in 1..n do
+      _ = made_and_deleted()
+    end
+    "lines" -> do
+      port = call Port on lasting_lines()
+      each(n, _ -> do
+        one = tcp.open("127.0.0.1", port) |> results_of_open
+        _ = call Write(strings.bytes(BIG + "\n")) on one
+        io.print(call ReadLine(5_000) on one)
+      end)
+    end
+    "lines_bad" -> do
+      port = call Port on lasting_lines()
+      each(n, _ -> do
+        one = tcp.open("127.0.0.1", port) |> results_of_open
+        _ = call Write(b"\xff\n") on one
+        io.print(call Read(5_000) on one)
+      end)
+    end
+    "listeners" -> each(n, _ -> do
+      listener = lasting_lines()
+      io.print(call Port on listener)
+      cast Close on listener
+    end)
+    "unix" -> each(n, i -> do
+      path = "/tmp/eciton-leaks-#{system.process_id()}-#{i}"
+      listener = spawn UnixListener(path, socket -> spawn LineSocket(socket, lines -> spawn Says(lines)))
+      _ = call Path on listener
+      one = tcp.open_unix(path) |> results_of_open
+      _ = call Write(strings.bytes(BIG + "\n")) on one
+      io.print(call ReadLine(5_000) on one)
+      cast Close on listener
+    end)
+    "udp" -> each(n, _ -> do
+      socket = spawn UdpSocket("127.0.0.1", 0, socket -> spawn Returns(socket))
+      io.print(udp.ask("127.0.0.1", call Port on socket, strings.bytes(BIG), 5_000))
+      cast Close on socket
+    end)
+    "archives" -> each(n, _ -> do
+      all = {"a": strings.bytes(BIG), "b/c": b"x"}
+      _ = archives.zip(all) |> results.then(data -> archives.unzip(data, 10_000))
+      _ = archives.tar(all) |> results.then(data -> archives.untar(data, 1))
+      _ = archives.unzip(strings.bytes(BIG), 10)
+      _ = archives.unpack("/nowhere", "/nowhere/at/all")
+    end)
+    _ -> io.print("what is #{name}?")
+  end
+end
+
+fn length_of(r: Result[processes.Finished, String]) Int, do: match r do
+  Ok(a) -> bytes.length(a.output)
+  Err(_) -> 0
+end
+
+fn made_and_deleted() Result[Void, String] do
+  files.delete(files.temp_file()?)
+end
+
+actor Says(lines: Address[LineSocket]) do
+  on Line(text: String), do: cast Send(text) on lines
+end
+
+actor Returns(socket: Address[UdpSocket]) do
+  on Received(data: Bytes, from: Peer), do: cast Send(data, from) on socket
+end
+
+fn lasting_lines() Address[ListenerAt], do: spawn ListenerAt("127.0.0.1", 0, socket -> spawn LineSocket(socket, lines -> spawn Says(lines)))
+
+fn results_of_open(r: Result[Address[OpenConnection], String]) Address[OpenConnection], do: match r do
+  Ok(one) -> one
+  Err(why) -> panic(why)
+end
+
+fn bound() Address[Slow] do
+  s = spawn Slow()
+  link s
+  s
+end
+
+fn fill(s: Address[Slow]) do
+  for _ in 1..40 do
+    cast Work(BIG) on s
+  end
+end
+
+fn size_in(r: Result[http.Response, String]) Int, do: match r do
+  Ok(a) -> bytes.length(a.body)
+  Err(_) -> 0
+end
+
+fn gone() Address[Slow] do
+  s = spawn Slow()
+  cast Close on s
+  time.sleep(1)
+  s
+end
+
+fn route(r: Request) Response do
+  match r.path do
+    ["go", name, n] -> do
+      done = tasks.await(tasks.async(() -> go(name, options.unwrap(strings.parse_int(n)))), 600_000)
+      http.text("#{done}")
+    end
+    ["ws"] -> http.websocket(socket -> spawn Echo(socket))
+    ["hears"] -> http.websocket(socket -> spawn Hears(socket))
+    ["big"] -> http.text(strings.repeat(BIG, 100))
+    ["hangs"] -> do
+      time.sleep(100)
+      http.text("late")
+    end
+    ["stream"] -> http.stream("text/plain", out -> do
+      for _ in 1..1000 do
+        cast Send(strings.bytes(strings.repeat(BIG, 10))) on out
+      end
+    end)
+    ["events"] -> http.events(out -> do
+      cast Send(http.event(BIG)) on out
+      time.sleep(time.infinity)
+    end)
+    ["crash"] -> panic(BIG)
+    ["body"] -> http.text("#{options.unwrap_or(strings.parse_int("1"), 0)} #{results_of(http.body(r))}")
+    _ -> http.status(404)
+  end
+end
+
+fn results_of(r: Result[Bytes, String]) Int, do: match r do
+  Ok(b) -> bytes.length(b)
+  Err(_) -> 0
+end
+
+fn main() do
+  spawn Caller() as lasting("caller")
+  if system.env("TLS") == None do
+    spawn HttpServer(18741, route)
+  else
+    spawn HttpsServer(18741, route, http.Certificate(chain: "tests/tls/server.pem", key: "tests/tls/server.key"))
+  end
+  time.sleep(time.infinity)
+end

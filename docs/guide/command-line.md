@@ -8,21 +8,21 @@ On the way there you learn how to read and write files, how to parse command-lin
 
 What somebody types after the name of your program are its *command-line arguments*. `system.args()` returns them as a list of strings, and a list can be destructured with patterns:
 
-```terium
+```eciton
 #| fn add(text: String), do: io.print("added", text)
 fn main() do
   match system.args() do
     ["add", text] -> add(text)
     _ -> do
-      io.print("usage: terium run notes.terium add <text>")
+      io.print("usage: eciton run notes.etn add <text>")
       system.exit(2)
     end
   end
 end
 ```
 
-- Everything after the file goes to the program, so a flag for Tetramorium itself, like `--time`, stands before it:
-  `terium run --time notes.terium add milk`.
+- Everything after the file goes to the program, so a flag for Eciton itself, like `--time`, stands before it:
+  `eciton run --time notes.etn add milk`.
 - `system.env("PORT")` reads an environment variable, as an `Option`. `io.read_line()` returns the next line
   of standard input, and `None` at the end.
 - `system.current_folder()`, `system.host_name()` and `system.cores()` describe where the program runs.
@@ -38,7 +38,7 @@ That is all you need for one or two arguments. When there are flags and numbers,
 `args` parses the command line into a struct. The type of a field says which values are valid, and its doc
 comment is the help text:
 
-```terium
+```eciton
 ## Greets people.
 struct Options do
   ## Who to greet.
@@ -71,7 +71,7 @@ Ok(Options { names: ["ada", "grace"], times: 2, loud: true })
 
 `clib` is for programs with subcommands, like `git add` and `git log`. Each command has a struct for its options:
 
-```terium notes.terium "A program that keeps notes"
+```eciton notes.etn "A program that keeps notes"
 ## Adds a note.
 struct Add do
   @args.Positional
@@ -102,7 +102,7 @@ This is a whole program, and it is really useful. Try to add a command `clear` t
 
 A file may not be there, so everything about files is a [`Result`](errors.md):
 
-```terium
+```eciton
 fn main() do
   match files.lines("orders.txt") do
     Ok(lines) -> lines |> lists.for_each(io.print)
@@ -118,7 +118,7 @@ creates a file or overwrites it, and `files.append` adds to its end. Nothing has
 an actor for the file, and every operation is a message. So many actors can use one file concurrently, and
 their lines never mix:
 
-```terium
+```eciton
 log = files.open("app.log", Adding)?
 call WriteLine("ready") on log?
 ```
@@ -135,10 +135,10 @@ call WriteLine("ready") on log?
 `files.glob` takes a pattern as in a shell, and `files.walk` returns everything in a folder, recursively, with size,
 time and permissions:
 
-```terium
+```eciton
 files.glob("docs/guide/w*.md")  # => ["docs/guide/web-apps.md", "docs/guide/web.md"]
 
-sources = files.walk("programs")? |> lists.filter(one -> paths.extension(one.path) == "terium")
+sources = files.walk("programs")? |> lists.filter(one -> paths.extension(one.path) == "etn")
 io.print(lists.sum(lists.map(sources, one -> one.size)) > 0)  # => true
 ```
 
@@ -150,7 +150,7 @@ io.print(lists.sum(lists.map(sources, one -> one.size)) > 0)  # => true
 The module `paths` takes paths apart and puts them together. **A path that comes from outside belongs into
 `paths.join_inside`**, so nobody gets out of a folder with `../`:
 
-```terium
+```eciton
 paths.join_inside("/srv/films", "new/alien.mp4")  # => Ok("/srv/films/new/alien.mp4")
 paths.join_inside("/srv/films", "../../etc/passwd") |> results.is_ok  # => false
 "/srv/films/alien.mp4" |> paths.with_extension("srt")  # => "/srv/films/alien.srt"
@@ -158,7 +158,7 @@ paths.join_inside("/srv/films", "../../etc/passwd") |> results.is_ok  # => false
 
 ### Changing files
 
-```terium
+```eciton
 folder = files.temp_folder()?
 files.write("#{folder}/draft.txt", "hello")?
 files.copy("#{folder}/draft.txt", "#{folder}/final.txt")?
@@ -179,7 +179,7 @@ files.read("#{folder}/final.txt")  # => Ok("hello world")
 Templates, migrations and images belong to a program like its code. The module `assets` embeds them at
 compile time:
 
-```terium
+```eciton
 PAGE = assets.text("templates/page.html")
 LOGO = assets.bytes("public/logo.png")
 MIGRATIONS = assets.folder("migrations")
@@ -191,9 +191,9 @@ fn main() do
 end
 ```
 
-- **It is the same with `terium run` and in a file from `terium build`**, which has them inside. Nothing is
+- **It is the same with `eciton run` and in a file from `eciton build`**, which has them inside. Nothing is
   read from the disk at runtime, so a change there needs a restart.
-- **A path is a literal**, relative to the folder with the `terium.toml`. A file that does not exist is a
+- **A path is a literal**, relative to the folder with the `eciton.toml`. A file that does not exist is a
   compile error. In a package the path is relative to the folder of the package.
 - **Nothing outside of the project gets in**, not even through a symbolic link. Hidden files, which start with
   a dot, stay out of `assets.folder`.
@@ -208,7 +208,7 @@ end
 
 `archives.pack` packs a folder, and the end of the name says into what. `archives.unpack` looks at the content:
 
-```terium
+```eciton
 archives.pack("site", "site.tar.gz")?        # or .zip, .tar and .tgz
 archives.unpack("upload.zip", "films")?
 archives.unpack("upload.zip", "films", 50_000_000)?  # at most 50 MB
@@ -216,7 +216,7 @@ archives.unpack("upload.zip", "films", 50_000_000)?  # at most 50 MB
 
 `archives.zip` and `archives.unzip` do the same in memory, for example for a download:
 
-```terium
+```eciton
 report = archives.zip({"films.csv": b"title\nMetropolis\n", "about.txt": b"All films"})?
 archives.unzip(report, 1_000)?["about.txt"]  # => b"All films"
 ```
@@ -232,7 +232,7 @@ so a small file that expands to very much does no harm either.
 
 `processes.output` runs a program and returns what it wrote. If it fails, the `Err` has its error message:
 
-```terium
+```eciton
 processes.output("echo", ["two words"])  # => Ok("two words")
 processes.output("sh", ["-c", "echo no such branch >&2; exit 1"])  # => Err("sh ended with exit code 1: no such branch")
 ```
@@ -243,7 +243,7 @@ stands in `branch`. Nothing expands `*` and `~` either: `files.glob` finds files
 `processes.run` returns the exit code and both outputs as `Bytes`, whatever the exit code is. Both take a `Command`
 too, with everything else that a program needs:
 
-```terium
+```eciton
 sort = processes.Command(
   program: "sort",
   args: ["-r"],
@@ -268,7 +268,7 @@ io.print(done.code, done.output)  # => 0 b"grace\nada\n"
 
 `processes.start` sends the output to an actor while the program runs. This one shows how a build goes on:
 
-```terium
+```eciton
 actor Shows do
   on Output(data: Bytes), do: io.write(results.unwrap_or(strings.from_bytes(data), "?"))
   on Errors(data: Bytes), do: io.write(results.unwrap_or(strings.from_bytes(data), "?"))
@@ -299,7 +299,7 @@ end
 A timestamp is the same everywhere, so programs store and send timestamps. A time zone is only needed to
 format one, or to parse what a person wrote:
 
-```terium
+```eciton
 jakarta = results.unwrap(time.zone("Asia/Jakarta"))
 moment = options.unwrap(time.parse_iso("2026-12-24T18:00:00Z"))
 time.to_iso(moment, jakarta)          # => "2026-12-25T01:00:00.000+07:00"

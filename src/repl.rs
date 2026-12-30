@@ -1,4 +1,4 @@
-//! `terium repl`: reads line by line, and runs each once. The lines become one program that grows: a name is a
+//! `eciton repl`: reads line by line, and runs each once. The lines become one program that grows: a name is a
 //! constant, whose value is there for good. So nothing that ran before has to run again.
 
 use crate::check::{Before, Gift, Head, Heard, Problem, Project, Step, Talk};

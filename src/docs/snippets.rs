@@ -11,8 +11,8 @@ use crate::syntax::{is_upper, Loc};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-const FILE: &str = "src/shown_in_docs.terium";
-const TEST: &str = "tests/shown_in_docs_test.terium"; // where tests have to stand
+const FILE: &str = "src/shown_in_docs.etn";
+const TEST: &str = "tests/shown_in_docs_test.etn"; // where tests have to stand
 const HIDDEN: &str = "#| ";
 const GIVES: &str = "# => ";
 const FAILS: &str = "# error: ";
@@ -152,7 +152,7 @@ impl Snippet {
 
     fn project(&self, home: &Home) -> Project {
         let nowhere = home.name.is_empty();
-        let root = if nowhere { "/dev/null/terium".into() } else { home.root.clone() };
+        let root = if nowhere { "/dev/null/eciton".into() } else { home.root.clone() };
         let file = if self.has_tests { TEST } else { FILE }.to_string();
         let open = HashMap::from([(file.clone(), self.code())]);
         let (main, tests) = if self.has_tests { (None, vec![file]) } else { (Some(file), vec![]) };
@@ -193,7 +193,7 @@ impl Snippet {
         Some((from, Loc { line: from as u32 + 1, col: at.col.checked_sub(line.shift).filter(|c| *c > 0)? }))
     }
 
-    /// A short text that is only the same for the same code, what it gives, and this very Tetramorium.
+    /// A short text that is only the same for the same code, what it gives, and this very Eciton.
     pub fn print(&self, output: Option<&str>) -> String {
         use std::hash::{Hash, Hasher};
         let made = std::env::current_exe().and_then(|f| f.metadata()).and_then(|m| m.modified()).ok();

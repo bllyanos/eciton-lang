@@ -1593,6 +1593,7 @@ library! {
             w
         }), r)
     }
+    "terminal_release" (_, _, _, _, _) { actors::forget_held::<terminal::Hold>(|_| true); 0 }
     "terminal_read" (keys, _, _, r, _) { option(actors::read_keys(keys as i32).map(|b| bytes::make(&b)), r) }
     "terminal_is_resized" (bell, _, _, _, _) { actors::read_keys(bell as i32).is_some() as i64 }
     "terminal_read_hidden" (question, _, _, r, _) {

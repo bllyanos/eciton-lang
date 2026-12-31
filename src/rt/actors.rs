@@ -4005,7 +4005,13 @@ fn ask_for_news(d: &Desk) {
     if !news.is_empty() { d.add_news(news) }
 }
 
+/// Whoever hands out what is due. Two at once could bring two messages to one actor the wrong way round.
+static HANDS_OUT: Mutex<()> = Mutex::new(());
+
 fn look_at_timers(now: Instant) {
+    if DUE.load(Ordering::Relaxed) > time_of(now) { return }
+    // The other one goes on with it, and nobody sleeps before all is done, see `rest`.
+    let Ok(_mine) = HANDS_OUT.try_lock() else { return };
     while DUE.load(Ordering::Relaxed) <= time_of(now) {
         let mut timers = open(&TIMERS);
         let due = timers.all.first_entry().filter(|t| t.key().0 <= now).map(|t| t.remove_entry());
@@ -4032,12 +4038,10 @@ fn look_at_timers(now: Instant) {
                 if far::is_far(id) { far::cast_now(id, &m); continue }
                 let Some(mut a) = grip(id) else { continue };
                 if !is_one_of(kind_of(a.mine.job), m.spec as usize) { continue }
-                if a.mailbox.len() < MAILBOX {
-                    a.mailbox.push_back(News::Message(m));
-                    tell_it(id, &mut a);
-                } else {
-                    send_at(now + Duration::from_millis(1), to, m);
-                }
+                // Also if it is full, as it takes no more memory there than here. Whoever waited would come behind those
+                // that were sent later.
+                a.mailbox.push_back(News::Message(m));
+                tell_it(id, &mut a);
             }
         }
     }

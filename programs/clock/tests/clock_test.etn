@@ -139,7 +139,8 @@ test "nobody jumps while another program runs" do
   slow = spawn Slow()
   assert.is_true(call Run("0.1") on slow within 5_000)
   passed = time.ticks() - start
-  assert.is_true(passed >= 90 and passed < 5_000)
+  # Not all of the 100 ms: time stands still while an actor runs, also if the other program does already.
+  assert.is_true(passed > 0 and passed < 5_000)
 end
 
 test "a limit still counts while another program runs" do
@@ -263,4 +264,19 @@ test "a test begins with the clock of the system" do
   time.sleep(20)
   passed = time.ticks() - start
   assert.is_true(passed >= 20 and passed < 5_000)
+end
+
+actor Collector do
+  state got: List[Int] = []
+  on Put(n: Int), do: next with (got: got + [n])
+  on Got List[Int], do: got
+end
+
+test "many messages that are due at once keep their order" do
+  time.pause()
+  collector = spawn Collector()
+  for i in 1..60 do cast Put(i) on collector after 100 end
+  for i in 61..63 do cast Put(i) on collector after 101 end
+  time.sleep(101)
+  assert.equal(call Got on collector, lists.map(1..63, n -> n))
 end

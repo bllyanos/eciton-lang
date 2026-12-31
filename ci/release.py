@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes a version: number, changelog, commit, tag, and a file to give away.
 
-    ci/release.py 0.2.0             looks at everything first, unless ci/run.py --commit has done so for the same files
+    ci/release.py 0.2.0             looks at everything first, unless ci/run.py --commit has done so for the same files, in any worktree
     ci/release.py 0.2.0 --try       says what it would do
 
 What is new has to stand in CHANGELOG.md under `## Unreleased`. Nothing leaves this computer: at

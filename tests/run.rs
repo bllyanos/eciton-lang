@@ -2973,9 +2973,12 @@ fn in_a_terminal(name: &str, code: &str, steps: &[(&str, &[u8])], ends: Option<i
     }
     if let Some(signal) = ends { unsafe { libc::kill(child.id() as i32, signal) }; }
     child.wait().unwrap();
-    while let Ok(part) = came.recv_timeout(std::time::Duration::from_millis(200)) { all.extend(part) }
+    let is_as_before = settings() == before;
+    // Nobody has the other side any more, so this ends after the last text.
+    drop(theirs);
+    while let Ok(part) = came.recv_timeout(std::time::Duration::from_secs(30)) { all.extend(part) }
     std::fs::remove_file(file).unwrap();
-    (String::from_utf8_lossy(&all).replace("\r\n", "\n"), settings() == before)
+    (String::from_utf8_lossy(&all).replace("\r\n", "\n"), is_as_before)
 }
 
 const KEYS: &str = r##"

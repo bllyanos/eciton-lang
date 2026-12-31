@@ -376,6 +376,20 @@ fn wants_every_name_used() {
 }
 
 #[test]
+fn says_nothing_about_branches_below_a_wrong_pattern() {
+    let code = "type S =\n  | A(n: Int, m: Int)\n  | B(s: String)\n  | C\nfn f(s: S) Int do\n  match s do\n    A(n) -> n\n    B(_) -> 2\n  end\nend\nfn g(s: S) Int\nfn g(A(n)), do: n\nfn g(B(_)), do: 2\nfn g(C), do: 3\nfn main(), do: io.print(f(C), g(C))\n";
+    let found = mistakes_in("wrong-pattern", code);
+    assert!(found.len() == 2 && found.iter().all(|p| p.error.message.starts_with("`A` has 2 fields, got 1")), "{found:?}");
+}
+
+#[test]
+fn constants_can_use_those_of_the_library() {
+    let code = "NIGHT = cron.parse(\"0 3 * * *\") |> results.unwrap\nDAY = time.parse(\"2026-05-01\", \"yyyy-MM-dd\")\nfn main(), do: io.print(NIGHT, DAY)\n";
+    let found = mistakes_in("constants-library", code);
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
 fn knows_the_variant_after_as_and_what_main_returns() {
     let shapes = "type S =\n  | A(n: Int, all: List[Int])\n  | B(n: Int)\n  | C\n";
     let cases = [
@@ -655,7 +669,7 @@ fn keeps_registries_apart() {
     let found = |code: &str| {
         put("src/main.etn", code);
         let out = check(&Project { root: root.clone(), name: "a".into(), main: Some("src/main.etn".into()), ..Default::default() });
-        out.err().unwrap_or_default().into_iter().map(|p| p.error.message).collect::<Vec<_>>()
+        out.err().unwrap_or_default().into_iter().map(|p| format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)).collect::<Vec<_>>()
     };
     let none: [&str; 0] = [];
     assert_eq!(found(start), none);
@@ -663,7 +677,7 @@ fn keeps_registries_apart() {
     put("src/other.etn", "pub fn tell(), do: None\nfn notes() Int, do: 1\npub fn count() Int, do: notes()\n");
     let out = found(start);
     std::fs::remove_dir_all(&root).unwrap();
-    assert_eq!(out, ["`notes` is a registry and something else as well"]);
+    assert_eq!(out, ["src/main.etn:6: `notes` is a registry, and also a function in src/other.etn:2. One of them needs another name"]);
 }
 
 #[test]

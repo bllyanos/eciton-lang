@@ -29,6 +29,16 @@ to do about it stands under **Changed**.
 - For a missing `end` of a handler or of a function without a name, and for an `end` too many. A block that has its `end` in its own column is no longer blamed.
 - For a keyword as a name, like a field `type:`, for `_ as name`, and for `|` inside of a pattern.
 
+## 0.10.1 - 2026-12-31
+
+### Fixed
+
+- A constant can use every function of the library. `cron.parse`, `time.parse`, `locales.get` and `toml.parse` were refused there with "this needs `MONTHS`, which gets its value later".
+- One wrong pattern no longer makes the compiler say of the branches below it that they never run.
+- Messages from `cast ... after` arrive in the order in which they are due, also if more than 16 of them are due at once. Later ones could overtake them.
+- When `terminal.run` returns, the usual screen is there again. Sometimes it came a moment later, and what the program printed first was gone with the screen of the app. If the app crashed right at its start, `terminal.run` could crash too, instead of returning an `Err`.
+- If a registry has the name of a function or a constant in another file, the message says where both are. It named the wrong file.
+
 ## 0.10.0 - 2026-12-31
 
 ### New

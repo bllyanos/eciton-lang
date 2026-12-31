@@ -351,6 +351,8 @@ impl<'a> Checker<'a> {
         self.each(Self::declare_rest);
         self.check_registries();
         self.each(Self::defaults);
+        // Those of the library first, as others can need them.
+        self.work.sort_by_key(|(m, _)| !m.is_library);
         self.each(|c, n| if let Syntax::Let(l) = &n.kind { c.constant(l, n.loc) });
         let is_new = |f: &Ref<Func>| f.in_rust.is_none() && f.in_c.is_none() && f.body.get().is_none();
         for (m, _) in self.work.clone() {
@@ -384,6 +386,9 @@ impl<'a> Checker<'a> {
         self.order_of_constants();
         // Their values may need functions that nobody looked into.
         self.constants.retain(|k| near.contains(&k.module));
+        for (i, k) in self.constants.iter().enumerate() {
+            for (g, _) in &k.globals { g.order.set(self.before + i) }
+        }
         main
     }
 
@@ -763,10 +768,10 @@ impl<'a> Checker<'a> {
                 self.report(h.func.loc, format!("{} is in `{}`, which is `across nodes`, and {t} cannot leave its node", r.holds.unwrap().name, r.name));
             }
             for m in self.modules.clone().into_iter().filter(|m| !m.is_library && module::package_of(m.file) == module::package_of(r.module.file)) {
-                if m.funcs.borrow().contains_key(r.name) || m.globals.borrow().contains_key(r.name) {
-                    self.m = m;
-                    self.report(r.loc, format!("`{}` is a registry and something else as well", r.name));
-                }
+                let func = m.funcs.borrow().get(r.name).map(|all| ("function", all[0].loc.line));
+                let Some((what, line)) = func.or_else(|| m.globals.borrow().get(r.name).map(|g| ("constant", g.loc.line))) else { continue };
+                self.m = r.module;
+                self.report(r.loc, format!("`{}` is a registry, and also a {what} in {}:{line}. One of them needs another name", r.name, m.file));
             }
         }
     }

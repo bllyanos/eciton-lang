@@ -26,6 +26,7 @@ Always use `--release`, for the tests as well. Without it they are too slow.
 ```sh
 ci/run.py                 # everything: warnings, tests, documentation, style, fuzzing, stress. About five minutes
 ci/run.py --quick         # without the long ones
+ci/run.py --merge         # what a merge needs for the last commit: only the documentation if just texts changed
 ```
 
 It has to end with `all right`. There is no CI on GitHub yet, so please say in the pull request that you ran it.

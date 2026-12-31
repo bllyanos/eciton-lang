@@ -5,6 +5,10 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `eciton test` takes files too, like `eciton test tests/users_test.etn`, and `--only="a guest"` only runs the tests with this text in their name.
+
 ## 0.9.0 - 2026-12-31
 
 ### New

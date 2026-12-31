@@ -65,6 +65,15 @@ Each test runs in a program of its own, and fails if it crashes. So tests are is
 
 If the assertion `assert.equal` fails, it shows both values. `assert.is_true` can only say that it was not true, so use `equal` where you can.
 
+To run only some of the tests, name their files, or a part of their names:
+
+```sh
+eciton test tests/seats_test.etn tests/prices_test.etn
+eciton test --only="a guest"          # the tests with this text in their name
+```
+
+Both work together, and with `--watch` too. `--only` can be there several times, and then runs every test that one of the texts fits. If no test has such a name, `eciton test` says so and ends with the exit code 1.
+
 ### Test coverage
 
 `eciton test --coverage` reports how much of each file the tests executed, and `--coverage=src/users.etn`, or a
@@ -109,6 +118,6 @@ so examples cannot get out of date. See [Comments and documentation](../referenc
 
 - A file is a module. `pub` exports something, and every use says which module it comes from.
 - Split a program where things change for different reasons.
-- `eciton test` runs what is in `tests/`, and `--coverage` shows what the tests did not execute.
+- `eciton test` runs what is in `tests/`, or the files that you name. `--only="a guest"` runs the tests with this text in their name, and `--coverage` shows what the tests did not execute.
 
 The next page is about [using what others wrote](packages.md), and the one after it about [working faster](tools.md).

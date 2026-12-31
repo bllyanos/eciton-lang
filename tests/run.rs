@@ -2457,6 +2457,45 @@ what the tests came to
 }
 
 #[test]
+fn runs_some_of_the_tests() {
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-some-tests", std::process::id())) };
+    for app in ["app", "other"] { y.put(&format!("{app}/eciton.toml"), &format!("[package]\nname = \"{app}\"\nversion = \"0.1.0\"\n")) }
+    y.put("app/src/sizes.etn", "pub fn two() Int, do: 2\n");
+    y.put("app/tests/a_test.etn", "import app.sizes\nimport assert\n\ntest \"a guest comes\" do\n  assert.equal(sizes.two(), 2)\nend\n\ntest \"a guest (or two) goes\" do\nend\n");
+    y.put("app/tests/deep/b_test.etn", "test \"a cook comes\" do\nend\n");
+    y.put("app/tests/broken_test.etn", "test \"never\" do\n  missing()\nend\n");
+    y.put("other/tests/c_test.etn", "test \"elsewhere\" do\nend\n");
+    y.put("loose/tests/d_test.etn", "test \"without a toml\" do\nend\n");
+    let (a, b) = ("tests/a_test.etn\n", "tests/deep/b_test.etn\n");
+    let (comes, goes, cook) = ("  ok      a guest comes\n", "  ok      a guest (or two) goes\n", "  ok      a cook comes\n");
+    let good = |args: &[&str], want: String| {
+        let ran = y.eciton(&[&["test"], args].concat());
+        assert_eq!((ran.code, ran.out, ran.err), (0, want, String::new()), "{args:?}");
+    };
+    // Mistakes in other files do not matter.
+    good(&["tests/a_test.etn"], format!("{a}{comes}{goes}2 passed, 0 failed\n"));
+    good(&["./tests/deep/../deep/b_test.etn", "tests/a_test.etn", "tests/a_test.etn"], format!("{b}{cook}{a}{comes}{goes}3 passed, 0 failed\n"));
+    good(&["tests/a_test.etn", "tests/deep/b_test.etn", "--only=comes"], format!("{a}{comes}{b}{cook}2 passed, 0 failed\n"));
+    good(&["--only=(or two)", "tests/a_test.etn"], format!("{a}{goes}1 passed, 0 failed\n"));
+    good(&["--only=cook", "--only=goes", "tests/a_test.etn", "tests/deep/b_test.etn"], format!("{a}{goes}{b}{cook}2 passed, 0 failed\n"));
+    good(&["../other/tests/c_test.etn"], "tests/c_test.etn\n  ok      elsewhere\n1 passed, 0 failed\n".into());
+    good(&["../loose/tests/d_test.etn"], "tests/d_test.etn\n  ok      without a toml\n1 passed, 0 failed\n".into());
+    let bad = |args: &[&str], why: &str| {
+        let ran = y.eciton(&[&["test"], args].concat());
+        assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), format!("{why}\n")), "{args:?}");
+    };
+    bad(&["tests/a_test.etn", "--only=nobody"], "no test has \"nobody\" in its name");
+    bad(&["tests/a_test.etn", "--only=x", "--only=A guest", "--coverage"], "no test has \"x\" or \"A guest\" in its name");
+    bad(&["tests/z_test.etn"], "there is no tests/z_test.etn");
+    bad(&["src/sizes.etn"], "src/sizes.etn is no file with tests: their names end in _test.etn");
+    bad(&["tests/a_test.etn", "."], ". is a folder, and `eciton test` takes one folder or several files");
+    bad(&["tests/a_test.etn", "../other/tests/c_test.etn"], "../other/tests/c_test.etn belongs to another project than tests/a_test.etn");
+    assert_eq!(y.eciton(&["test", "--only="]).code, 2);
+    let ran = y.eciton(&["test", "tests/a_test.etn", "--only=comes", "--coverage"]);
+    assert!(ran.code == 0 && ran.out.starts_with(&format!("{a}{comes}1 passed, 0 failed\n")) && ran.out.contains("src/sizes.etn  100 %"), "{}{}", ran.out, ran.err);
+}
+
+#[test]
 fn says_where_the_time_goes() {
     use std::io::Read;
     let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-profile", std::process::id())) };
@@ -2589,6 +2628,13 @@ end
     y.put("app/tests/more/new_test.etn", "test \"nothing\" do\nend\n");
     out.until("2 passed, 0 failed");
     end(child);
+    // Only one file, which starts again when what it imports changes.
+    let mut one = Watching(Command::new(env!("CARGO_BIN_EXE_eciton")).args(["test", "--watch", "--only=greets", "app/tests/words_test.etn"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
+    let out = Lines::of(one.0.stdout.take().unwrap());
+    out.until("1 passed, 0 failed");
+    y.put("app/tests/words_test.etn", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n\ntest \"greets twice\" do\nend\n");
+    out.until("2 passed, 0 failed");
+    end(one);
     y.put("app/src/main.etn", "fn main(), do: missing()\n");
     let (child, out, err) = start("run");
     err.until("watch: this has mistakes, and starts when a file changes");

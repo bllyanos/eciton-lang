@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.10.1 - 2026-12-31
+
 ### Fixed
 
 - A constant can use every function of the library. `cron.parse`, `time.parse`, `locales.get` and `toml.parse` were refused there with "this needs `MONTHS`, which gets its value later".

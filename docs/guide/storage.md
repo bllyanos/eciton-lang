@@ -4,7 +4,7 @@ The state of an actor is only in memory. It is gone when the program ends, and a
 
 SQLite is embedded in `eciton`, so there is nothing to install. It keeps everything in one file, and is good for much more than people think.
 
-If you prefer structs over SQL, there is an [ORM](https://eciton.editiano.com/orm/) for SQLite and PostgreSQL, with a documentation of its own.
+If you prefer structs over SQL, there is an [ORM](https://eciton.editiano.com/orm/) for SQLite and PostgreSQL, with a documentation of its own. It also shows [how a sum type is stored in a table](https://eciton.editiano.com/orm/guide/sum-types.html).
 
 ## SQL
 

@@ -133,3 +133,5 @@ end
 Only a paid order can become a sent one, and a sent one always has its parcel. Nobody has to check that anywhere else.
 
 You can use this as a rule of thumb. When you find yourself writing *this field is only set if that one is `true`*, it is time for a `type`.
+
+How such an order gets into a table of a database, and safely back, is a [case study](https://eciton.editiano.com/orm/guide/sum-types.html) of its own.

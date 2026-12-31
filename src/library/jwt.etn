@@ -90,7 +90,7 @@ end
 fn checked(token: String, keys: List[SigningKey]) Result[String, String] do
   match strings.split(token, ".") do
     [head, body, code] -> do
-      header: Header = part(head) |> results.then(json.read) |> results.map_err(_ -> "the header of this token is invalid")?
+      header: Header = json.read(part(head)?) |> results.map_err(_ -> "the header of this token is invalid")?
       # It names what has to be understood, and nothing is.
       if header.crit != None do
         return Err("this token needs an extension that is not supported")
@@ -128,8 +128,8 @@ fn part(text: String) Result[String, String], do: bytes.from_base64_url(text) |>
 ## Returns the name of the key in the header of a token, `kid`, to find the key for `verify`. Nothing is checked yet.
 pub fn key_id(token: String) Option[String] do
   head, _ = strings.split_once(token, ".")?
-  header: Result[Header, String] = part(head) |> results.then(json.read)
-  options.then(results.ok(header), header -> header.kid)
+  header: Result[Header, String] = json.read(results.ok(part(head))?)
+  results.ok(header)?.kid
 end
 
 struct Found do

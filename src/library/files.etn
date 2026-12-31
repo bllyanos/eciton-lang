@@ -284,7 +284,6 @@ end
 extern fn begin_watch(path: String) Result[Int, String]
 extern fn changed(handle: Int) List[String]
 extern fn await(handle: Int)
-extern fn opener() Address
 
 QUIET = 50
 LONGEST = 1000

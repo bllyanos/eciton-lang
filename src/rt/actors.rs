@@ -4005,7 +4005,13 @@ fn ask_for_news(d: &Desk) {
     if !news.is_empty() { d.add_news(news) }
 }
 
+/// Whoever hands out what is due. Two at once could bring two messages to one actor the wrong way round.
+static HANDS_OUT: Mutex<()> = Mutex::new(());
+
 fn look_at_timers(now: Instant) {
+    if DUE.load(Ordering::Relaxed) > time_of(now) { return }
+    // The other one goes on with it, and nobody sleeps before all is done, see `rest`.
+    let Ok(_mine) = HANDS_OUT.try_lock() else { return };
     while DUE.load(Ordering::Relaxed) <= time_of(now) {
         let mut timers = open(&TIMERS);
         let due = timers.all.first_entry().filter(|t| t.key().0 <= now).map(|t| t.remove_entry());

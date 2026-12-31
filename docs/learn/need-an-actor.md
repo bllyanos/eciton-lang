@@ -222,4 +222,4 @@ Before you write `actor`, try to finish this sentence:
 If nothing comes to mind for the first gap, it is a function. If the second one says "everybody", cut it into smaller ones: one
 for each seat, each room, each guest.
 
-How that goes is the next page. [Designing a chat](designing-a-chat.md)
+How that goes is the next page. [From an idea to a design](from-idea-to-design.md)

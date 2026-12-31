@@ -47,7 +47,7 @@ fn main() do
 end
 ```
 
-It works. Now try the two questions of [the last page](need-an-actor.md#a-short-test):
+It works. Now try two questions from [the list](from-idea-to-design.md#on-one-page):
 
 - *While it is busy, who has to wait?* Everybody. A big quarrel among the dogs holds up the cats.
 - *If it crashes, who loses something?* Everybody again.
@@ -149,14 +149,10 @@ And the check: *if this part gets slow, or crashes, who notices?*
 
 The last line shows where to look first if it ever gets slow. It is good to know that before.
 
-## The steps, for your own program
+## What to take along
 
-1. Write down what it should do, in sentences and not in classes.
-2. For each noun: does it change? If not, it is a struct.
-3. For what changes: who should not have to wait for whom? There you cut.
-4. For each actor: what would you miss after a crash? Only that is persisted.
-5. Draw the arrows. Those of `call` must not make a cycle, or there can be a deadlock.
-6. For each part: who notices if it is slow?
+- **Independent state should not share an actor.** The cats do not wait for the dogs.
+- **Look for what has a beginning and an end of its own**, like a visit, and not for what has a name.
+- **Some state is only true while the program runs.** Do not save it.
 
-Next is a program where these steps were taken, and where some things still went wrong. [A dashboard that never
-waits](dashboard.md)
+Next is a program where the first of these leads to the opposite: everything depends on everything. [Designing a game](designing-a-game.md)

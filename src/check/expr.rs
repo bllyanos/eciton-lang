@@ -495,7 +495,7 @@ impl Checker<'_> {
             (shape("None", vec![]), made(text, Kind::Text("this was None")))
         };
         let good = shape(if is_result { "Ok" } else { "Some" }, vec![Pattern::Bind(v)]);
-        let arm = |pattern, e: Expr| Arm { loc, patterns: vec![pattern], when: None, body: Block { loc, ty: e.ty, body: vec![e], points: vec![] } };
+        let arm = |pattern, e: Expr| Arm { loc, patterns: vec![pattern], is_wrong: false, when: None, body: Block { loc, ty: e.ty, body: vec![e], points: vec![] } };
         let arms = vec![arm(good, made(t.args[0], Kind::Var(v))), arm(bad, made(never, Kind::Builtin("panic", vec![why])))];
         made(t.args[0], Kind::Match(vec![value], arms))
     }

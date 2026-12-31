@@ -217,8 +217,10 @@ fn look_at(project: &Project) -> Result<(Checker<'_>, Option<Ref<Func>>), Proble
     for file in &project.also { l.load(file.trim_end_matches(".etn"), "", nowhere)?; }
     for file in &project.tests { l.load(file.trim_end_matches(".etn"), "", nowhere)?.is_test.set(true) }
     l.order.extend(l.library.iter());
+    let near = module::within_reach(&l.order);
+    module::read_whole(&near);
     let mut c = Checker::new(project, l.order.clone());
-    let main = c.run(main, project.is_part, module::within_reach(&l.order));
+    let main = c.run(main, project.is_part, near);
     c.report_missing();
     // What was left out is not missing.
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
@@ -292,7 +294,7 @@ impl<'a> Checker<'a> {
         let first = modules[0];
         let mut c = Checker {
             project, assets: Assets::new(),
-            errors: vec![], warnings: vec![], unused: vec![], work: modules.iter().map(|m| (*m, &m.get().program.body[..])).collect(), line: None, before: 0, modules, registries: vec![], constants: vec![], tests: vec![],
+            errors: vec![], warnings: vec![], unused: vec![], work: modules.iter().map(|m| (*m, &m.get().program.get().body[..])).collect(), line: None, before: 0, modules, registries: vec![], constants: vec![], tests: vec![],
             builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, here: Here::default(), is_whole: true, wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), points: vec![], point_at: HashMap::new(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
         };
         c.builtins = c.read_builtins();

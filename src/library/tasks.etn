@@ -1,6 +1,11 @@
 # Concurrent work: a task runs a function in its own actor and returns its result.
 # `tasks.async` starts it, and `tasks.await` waits for the result.
 
+import lists
+import math
+import random
+import time
+
 # Private to this module, so every task has been started.
 struct Number do
   number: Int
@@ -39,3 +44,41 @@ fn gather[A](started: List[Task[A]], at: Int, found: List[A]) Result[List[A], St
     None -> Ok(found)
   end
 end
+
+## Runs a function until it returns an `Ok`, at most `attempts` times, and returns the last `Err` otherwise. It waits in
+## between, for about 1, 2, 4 seconds and so on, up to 30. Each wait is up to half shorter by chance, so that many who
+## failed together do not come back together. A crash is not caught.
+##
+## ```eciton
+## fn rates() Result[String, String] do
+##   answer = http.get("https://example.com/rates")?
+##   # Another attempt does not help against a 404, so only errors of the server are an `Err`.
+##   if answer.status >= 500 do Err("status #{answer.status}") else strings.from_bytes(answer.body) end
+## end
+##
+## fn main(), do: io.print(tasks.retry(4, rates))
+## ```
+##
+## Only repeat what may happen twice: if a payment timed out, it can still have been made. For work that has to survive a
+## restart of the program, there is the module `jobs`.
+pub fn retry[A, E](attempts: Int, work: fn() Result[A, E]) Result[A, E], do: retry(attempts, 1000, work)
+
+## The same with another first wait, in milliseconds.
+##
+## ```eciton
+## tasks.retry(3, 1, () -> Err("closed"))  # => Err("closed")
+## ```
+pub fn retry[A, E](attempts: Int, wait: Int, work: fn() Result[A, E]) Result[A, E] do
+  if attempts < 1 do
+    panic("there has to be at least one attempt, and not #{attempts}")
+  end
+  match work() do
+    Err(_) when attempts > 1 -> do
+      time.sleep(random.int((wait + 1) / 2, wait))
+      retry(attempts - 1, math.max(wait, math.min(wait * 2, LONGEST_WAIT)), work)
+    end
+    result -> result
+  end
+end
+
+LONGEST_WAIT = 30_000

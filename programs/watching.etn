@@ -1,0 +1,59 @@
+# Hearing which files change, and a message from a function without a name.
+import files
+import io
+import lists
+import results
+import strings
+import time
+
+actor News(folder: String) do
+  state all: List[String] = []
+  on Changed(path: String), do: next with (all: lists.append(all, strings.trim_prefix(path, folder)))
+  on Take List[String], do: reply lists.sort(all) with (all: [])
+end
+
+fn run(f: fn()), do: f()
+
+# Nothing more came for a while, but it takes longer if the machine has much to do.
+fn heard(news: Address[News], count: Int, tries: Int, before: List[String]) List[String] do
+  time.sleep(100)
+  all = lists.unique(before + call Take on news) |> lists.sort
+  if lists.length(all) >= count or tries == 0 do all else heard(news, count, tries - 1, all) end
+end
+
+fn main() do
+  folder = results.unwrap(files.temp_folder())
+  news = spawn News(folder)
+  watch = results.unwrap(files.watch(folder, path -> news |> cast Changed(path)))
+  results.unwrap(files.write("#{folder}/a", "1"))
+  results.unwrap(files.append("#{folder}/a", "2"))
+  io.print(heard(news, 1, 50, []))
+  # In folders that are new too.
+  results.unwrap(files.make_folder("#{folder}/sub"))
+  results.unwrap(files.write("#{folder}/sub/b", ""))
+  io.print(heard(news, 2, 50, []))
+  results.unwrap(files.write("#{folder}/sub/c", ""))
+  io.print(heard(news, 1, 50, []))
+  results.unwrap(files.rename("#{folder}/a", "#{folder}/z"))
+  results.unwrap(files.delete("#{folder}/sub/c"))
+  io.print(heard(news, 3, 50, []))
+
+  # Only one file, also if another one takes its place.
+  one = spawn News(folder)
+  _ = files.watch("#{folder}/z", path -> one |> cast Changed(path))
+  results.unwrap(files.write("#{folder}/other", "1"))
+  results.unwrap(files.write_atomic("#{folder}/z", "3"))
+  io.print(heard(one, 1, 50, []))
+
+  cast Close on watch
+  time.sleep(50)
+  _ = call Take on news
+  results.unwrap(files.write("#{folder}/late", ""))
+  io.print(heard(news, 1, 3, []))
+  io.print(files.watch("#{folder}/nothing", _ -> None) |> results.is_err)
+
+  run(() -> cast Changed(folder + "said") on news)
+  run(() -> news ! Changed(folder + "so"))
+  run(() -> cast Changed(folder + "late") on news after 1)
+  io.print(heard(news, 3, 50, []))
+end

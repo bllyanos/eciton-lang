@@ -88,7 +88,7 @@ impl Parser {
         let params = params.into_iter().enumerate().map(|(i, part)| take_apart(part, keep(format!("({i})")), &mut first)).collect::<Res<_>>()?;
         self.nested(|p| {
             let body = if p.at_word("do") { Kind::Block([first, p.block()?].concat()) } else {
-                let value = p.expression()?;
+                let value = p.told()?;
                 if first.is_empty() { return Ok(Some(node(t.loc, Kind::Lambda(params, value)))) }
                 first.push(value);
                 Kind::Block(first)
@@ -96,6 +96,22 @@ impl Parser {
             let body = node(t.loc, body);
             Ok(Some(node(t.loc, Kind::Lambda(params, body))))
         })
+    }
+
+    /// What a function without a name does behind its arrow: a value, or a message that it sends, as in
+    /// `() -> cast Add(1) on counter`.
+    fn told(&mut self) -> Res<N> {
+        let loc = self.tok().loc;
+        let (target, message) = if self.says("cast") {
+            let message = self.said()?;
+            (self.address()?, message)
+        } else {
+            let target = self.expression()?;
+            if !self.eat("!") { return Ok(target) }
+            (target, self.expression()?)
+        };
+        let tell = Kind::Tell { target, message, delay: self.delay()?, gives: false };
+        Ok(node(loc, Kind::Block(vec![node(loc, tell)])))
     }
 
     pub fn binary(&mut self, level: usize) -> Res<N> {

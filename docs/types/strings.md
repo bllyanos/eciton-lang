@@ -68,7 +68,14 @@ There is no character type. A character is a string of length 1, and `strings.ch
 Strings cannot be indexed: `text[0]` does not compile. UTF-8 is a variable-width encoding, so finding the n-th character is O(n), and a loop over all indices would be accidentally quadratic. Use a
 pattern, or call `strings.chars` once.
 
-Strings are not normalized. An é can also be encoded as an e followed by a combining accent. It looks the same, but `==` compares bytes, so the two are not equal.
+Strings are not normalized. An é can also be encoded as an e followed by a combining accent. It looks the same, but `==` compares bytes, so the two are not equal. `strings.normalize` turns the second into the first: use it on names before you compare or store them.
+
+In a terminal, a character can take two columns, or none. `strings.width` counts those, and `strings.take_width` cuts a text to fit:
+
+```eciton
+strings.width("お茶")               # => 4
+strings.take_width("お茶です", 5)   # => "お茶"
+```
 
 ## Performance
 

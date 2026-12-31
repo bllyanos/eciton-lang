@@ -1,0 +1,398 @@
+# The terminal of the program, for apps that react to every key, like an editor or a menu. For a program that only
+# prints and asks for a line, `io` is enough.
+#
+# ```eciton
+# actor Menu(terminal: Address[Terminal]) do
+#   on Key(key: Key) do
+#     match key do
+#       ArrowUp -> io.write("up\n")
+#       Char(text) -> io.write("#{text}\n")
+#       # Nothing happens by itself, so an app has to end when somebody presses Ctrl-C.
+#       Ctrl("c") -> cast Close on terminal
+#       _ -> None
+#     end
+#   end
+#   on Pasted(text: String), do: io.write(text)
+#   on Mouse(_: Mouse), do: None
+#   on Resized(_: Size), do: None
+# end
+#
+# fn main() do
+#   match terminal.run(terminal -> spawn Menu(terminal)) do
+#     Ok(_) -> io.print("bye")
+#     Err(why) -> io.print(why)
+#   end
+# end
+# ```
+#
+# Write with `io.write`, and move the cursor and set colours with the escape sequences of terminals. `strings.width` says
+# how many columns a text takes. However the program ends, the terminal is as it was before.
+
+import actors
+import bytes
+import lists
+import strings
+import time
+
+## The size of the window, in characters.
+pub struct Size do
+  rows: Int
+  columns: Int
+end
+
+## A key. With Shift, Ctrl or Alt, arrows and the other keys without a letter are the same as without.
+pub type Key =
+  ## One character, also a space, as the keyboard makes it: with Shift it is `A`.
+  | Char(text: String)
+  ## A letter with Ctrl, in lower case. Terminals send the same for Ctrl-I and Tab, Ctrl-M and Enter, and Ctrl-H and Backspace.
+  | Ctrl(letter: String)
+  ## A character with Alt.
+  | Alt(text: String)
+  | Enter
+  | Tab
+  ## Tab with Shift.
+  | BackTab
+  | Backspace
+  | Escape
+  | ArrowUp
+  | ArrowDown
+  | ArrowLeft
+  | ArrowRight
+  | Home
+  | End
+  | PageUp
+  | PageDown
+  | Insert
+  | Delete
+  ## `Function(1)` is F1.
+  | Function(number: Int)
+
+## What happened with the mouse, and where. Rows and columns count from 0.
+pub struct Mouse do
+  kind: MouseKind
+  row: Int
+  column: Int
+end
+
+## Which button, or the wheel. `Press` and `Release` are about the left one.
+pub type MouseKind =
+  | Press
+  | Release
+  | ScrollUp
+  | ScrollDown
+
+## The program has an actor for the terminal, which implements this protocol.
+pub protocol Receiver do
+  on Key(key: Key)
+  ## Somebody pasted a text. Its keys do not come one by one.
+  on Pasted(text: String)
+  ## Only with `mouse: true`.
+  on Mouse(mouse: Mouse)
+  on Resized(size: Size)
+end
+
+## How to use the terminal.
+pub struct Settings do
+  ## Whether the app has a screen of its own, which is empty at first. What was there before comes back at the end.
+  full_screen: Bool = false
+  ## Whether clicks come to the app. Then nobody can select text with the mouse as usual.
+  mouse: Bool = false
+end
+
+## Returns whether somebody sits in front of this program: input and output are a terminal, and no file or pipe.
+pub fn is_terminal() Bool, do: is_there()
+
+extern fn is_there() Bool
+
+## Returns the size of the window, or `None` if the output is no terminal.
+pub extern fn size() Option[Size]
+
+## Asks for a password or a key, and shows nothing of what is typed. If the input is no terminal, it is the next line.
+pub fn read_secret(question: String) Result[String, String], do: read_hidden(question)
+
+# Asks only when nothing is shown any more, as somebody may type at once.
+extern fn read_hidden(question: String) Result[String, String]
+extern fn take(full_screen: Bool, mouse: Bool) Result[(Int, Int), String]
+extern fn read(keys: Int) Option[Bytes]
+extern fn is_resized(bell: Int) Bool
+extern fn await(handle: Int)
+# Like `monitor`, but if the owner is gone already, `Down` comes at once instead of a crash.
+extern fn watch(owner: Address)
+
+## Does the same as `open`, and waits until the app has ended. Most programs do that in `main`. If the app crashed, this is an
+## `Err` that says why, as the log went to a screen that is gone.
+pub fn run(start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String], do: run(Settings(), start)
+
+## The same with settings: `terminal.run(terminal.Settings(full_screen: true), start)`.
+pub fn run(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String] do
+  terminal = open(settings, start)?
+  call Wait on terminal within time.infinity
+end
+
+## Takes the terminal, so every key arrives at once. `start` returns the actor of the program that receives them. If one
+## of the two ends, so does the other. An `Err` means that there is no terminal, or another actor has it.
+pub fn open(start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String], do: open(Settings(), start)
+
+## The same with settings: `terminal.open(terminal.Settings(full_screen: true), start)`.
+pub fn open(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String] do
+  terminal = spawn Terminal(settings, start)
+  call Begin on terminal?
+  Ok(terminal)
+end
+
+# After an Escape alone, the rest of a longer key would be there within this time.
+PATIENCE = 30
+
+## The terminal, as returned by `open`.
+pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) do
+  state handles: Option[(Int, Int)] = None
+  state owner: Option[Address[Receiver]] = None
+  # The beginning of a key, whose end is still on its way.
+  state rest: Bytes = b""
+  state count: Int = 0
+  state waiting: List[Caller[Result[Void, String]]] = []
+
+  on Wait Result[Void, String] from caller do
+    next with (waiting: lists.append(waiting, caller))
+  end
+
+  on Begin Result[Void, String] do
+    match take(settings.full_screen, settings.mouse) do
+      Ok((keys, bell)) -> do
+        app = start(self)
+        watch(app)
+        await(keys)
+        await(bell)
+        reply Ok() with (handles: Some((keys, bell)), owner: Some(app))
+      end
+      Err(why) -> do
+        cast Close on self
+        Err(why)
+      end
+    end
+  end
+
+  ## Gives the terminal back, after all messages that were sent before.
+  on Close() do
+    lists.for_each(waiting, caller -> actors.reply(caller, Ok()))
+    stop
+  end
+
+  # Something was typed, or the window has another size.
+  on Ready() do
+    match (handles, owner) do
+      (Some((keys, bell)), Some(owner)) -> do
+        if is_resized(bell) do
+          match size() do
+            Some(size) -> cast Resized(size) on owner
+            None -> None
+          end
+        end
+        await(bell)
+        match read(keys) do
+          # The window is gone.
+          Some(b"") -> cast Close on self
+          Some(data) -> do
+            left = tell(owner, decode(rest + data, false))
+            await(keys)
+            if left != b"" do
+              cast Settle(count + 1) on self after PATIENCE
+            end
+            next with (rest: left, count: count + 1)
+          end
+          None -> await(keys)
+        end
+      end
+      _ -> None
+    end
+  end
+
+  on Settle(number: Int) do
+    match owner do
+      Some(owner) when number == count and not bytes.starts_with(rest, b"\x1b[200~") -> do
+        _ = tell(owner, decode(rest, true))
+        next with (rest: b"")
+      end
+      _ -> None
+    end
+  end
+
+  on Down(_, reason) do
+    answer = if reason == "normal" do Ok() else Err("the app crashed: #{reason}") end
+    lists.for_each(waiting, caller -> actors.reply(caller, answer))
+    stop
+  end
+end
+
+# What came, in one type, so it stays in order.
+type Event =
+  | Typed(key: Key)
+  | Gave(text: String)
+  | Moved(mouse: Mouse)
+
+fn tell(owner: Address[Receiver], found: (List[Event], Bytes)) Bytes do
+  events, left = found
+  for event in events do
+    match event do
+      Typed(key) -> cast Key(key) on owner
+      Gave(text) -> cast Pasted(text) on owner
+      Moved(mouse) -> cast Mouse(mouse) on owner
+    end
+  end
+  left
+end
+
+# The keys, and the bytes at the end that are only the beginning of one. If `is_all`, nothing more comes.
+fn decode(data: Bytes, is_all: Bool) (List[Event], Bytes), do: decode(data, is_all, [])
+
+fn decode(data: Bytes, is_all: Bool, done: List[Event]) (List[Event], Bytes) do
+  match data do
+    b"" -> (done, b"")
+    <<0x1b: U8, 0x5b: U8 | rest>> -> do
+      if bytes.starts_with(rest, b"200~") do
+        text = bytes.slice(rest, 4, bytes.length(rest))
+        return match bytes.find(text, b"\x1b[201~") do
+          Some(at) -> decode(bytes.slice(text, at + 6, bytes.length(text)), is_all, lists.append(done, Gave(pasted(bytes.slice(text, 0, at)))))
+          None -> (done, data)
+        end
+      end
+      match sequence(rest, 0) do
+        Some(size) -> decode(bytes.slice(rest, size, bytes.length(rest)), is_all, done + special(bytes.slice(rest, 0, size)))
+        # Nothing that a terminal sends is that long.
+        None -> if is_all and rest == b"" do (lists.append(done, Typed(Alt("["))), b"") elsif is_all or bytes.length(rest) > 40 do (done, b"") else (done, data) end
+      end
+    end
+    # Some terminals send the arrows like this, and F1 to F4.
+    <<0x1b: U8, 0x4f: U8, name: U8 | rest>> -> decode(rest, is_all, done + named(name))
+    <<0x1b: U8>> -> if is_all do (lists.append(done, Typed(Escape)), b"") else (done, data) end
+    <<0x1b: U8, 0x1b: U8 | rest>> -> decode(<<0x1b: U8, rest: Bytes>>, is_all, lists.append(done, Typed(Escape)))
+    <<0x1b: U8, 0x4f: U8>> when not is_all -> (done, data)
+    <<0x1b: U8 | rest>> -> match letter(rest) do
+      Some((text, after)) -> decode(after, is_all, lists.append(done, Typed(if is_plain(text) do Alt(text) else Escape end)))
+      None -> if is_all do (done, b"") else (done, data) end
+    end
+    _ -> match letter(data) do
+      Some((text, after)) -> decode(after, is_all, done + typed(text))
+      None -> if is_all do (done, b"") else (done, data) end
+    end
+  end
+end
+
+fn pasted(data: Bytes) String do
+  # A terminal sends line breaks like the key Enter.
+  text = match strings.from_bytes(data) do
+    Ok(text) -> text
+    Err(_) -> ""
+  end
+  strings.replace(text, "\r\n", "\n") |> strings.replace("\r", "\n")
+end
+
+# The first character, and the bytes after it. It can still be on its way.
+fn letter(data: Bytes) Option[(String, Bytes)] do
+  size = match bytes.at(data, 0) do
+    Some(first) when first >= 0xf0 -> 4
+    Some(first) when first >= 0xe0 -> 3
+    Some(first) when first >= 0xc0 -> 2
+    Some(_) -> 1
+    None -> return None
+  end
+  if bytes.length(data) < size do
+    return None
+  end
+  match strings.from_bytes(bytes.slice(data, 0, size)) do
+    Ok(text) -> Some((text, bytes.slice(data, size, bytes.length(data))))
+    # Not UTF-8, so nobody knows what it was.
+    Err(_) -> Some(("", bytes.slice(data, 1, bytes.length(data))))
+  end
+end
+
+fn is_plain(text: String) Bool, do: text != "" and not lists.any(strings.code_points(text), code -> code < 32 or code == 127)
+
+fn typed(text: String) List[Event] do
+  match text do
+    "" -> []
+    "\r" -> [Typed(Enter)]
+    "\n" -> [Typed(Enter)]
+    "\t" -> [Typed(Tab)]
+    "\u{7f}" -> [Typed(Backspace)]
+    "\u{8}" -> [Typed(Backspace)]
+    _ -> do
+      code = strings.code_points(text)[0]
+      if code >= 32 do
+        [Typed(Char(text))]
+      elsif code >= 1 and code <= 26 do
+        [Typed(Ctrl(strings.slice("abcdefghijklmnopqrstuvwxyz", code - 1, code)))]
+      else
+        []
+      end
+    end
+  end
+end
+
+# The length of a sequence after `ESC [`, up to the letter that ends it.
+fn sequence(data: Bytes, at: Int) Option[Int] do
+  byte = bytes.at(data, at)?
+  if byte >= 0x40 and byte <= 0x7e do Some(at + 1) else sequence(data, at + 1) end
+end
+
+fn special(data: Bytes) List[Event] do
+  last = bytes.length(data) - 1
+  text = match strings.from_bytes(bytes.slice(data, 0, last)) do
+    Ok(text) -> text
+    Err(_) -> return []
+  end
+  numbers = strings.trim_prefix(text, "<") |> strings.split(";") |> lists.filter_map(strings.parse_int)
+  match (bytes.at(data, last), numbers) do
+    (Some(0x4d), [button, column, row]) -> mouse(button, row, column, Press)
+    (Some(0x6d), [button, column, row]) -> mouse(button, row, column, Release)
+    (Some(0x5a), _) -> [Typed(BackTab)]
+    (Some(0x7e), [number | _]) -> numbered(number)
+    (Some(name), _) -> named(U8(name))
+    (None, _) -> []
+  end
+end
+
+fn mouse(button: Int, row: Int, column: Int, kind: MouseKind) List[Event] do
+  match button do
+    64 -> [Moved(Mouse(kind: ScrollUp, row: row - 1, column: column - 1))]
+    65 -> [Moved(Mouse(kind: ScrollDown, row: row - 1, column: column - 1))]
+    0 -> [Moved(Mouse(kind:, row: row - 1, column: column - 1))]
+    _ -> []
+  end
+end
+
+fn named(name: U8) List[Event] do
+  match name do
+    0x41 -> [Typed(ArrowUp)]
+    0x42 -> [Typed(ArrowDown)]
+    0x43 -> [Typed(ArrowRight)]
+    0x44 -> [Typed(ArrowLeft)]
+    0x46 -> [Typed(End)]
+    0x48 -> [Typed(Home)]
+    0x50 -> [Typed(Function(1))]
+    0x51 -> [Typed(Function(2))]
+    0x52 -> [Typed(Function(3))]
+    0x53 -> [Typed(Function(4))]
+    _ -> []
+  end
+end
+
+fn numbered(number: Int) List[Event] do
+  match number do
+    1 -> [Typed(Home)]
+    2 -> [Typed(Insert)]
+    3 -> [Typed(Delete)]
+    4 -> [Typed(End)]
+    5 -> [Typed(PageUp)]
+    6 -> [Typed(PageDown)]
+    7 -> [Typed(Home)]
+    8 -> [Typed(End)]
+    _ -> do
+      # The numbers of the keys F1 to F12 have gaps.
+      match lists.find_index([11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23, 24], code -> code == number) do
+        Some(at) -> [Typed(Function(at + 1))]
+        None -> []
+      end
+    end
+  end
+end

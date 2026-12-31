@@ -62,9 +62,9 @@ impl Entry {
 const GROUPS: &[(&str, &[&str])] = &[
     ("Values", &["strings", "lists", "maps", "sets", "queues", "options", "results", "math", "random", "ids", "bytes", "time", "locales", "regex", "reflection"]),
     ("Actors", &["actors", "tasks", "cron", "tables", "topics", "cluster"]),
-    ("Data", &["json", "yaml", "csv", "validations", "files", "paths", "archives", "assets", "sqlite", "kv", "jobs"]),
-    ("The web", &["http", "urls", "html", "sessions", "openapi", "mail", "tcp", "udp", "dns", "crypto"]),
-    ("Programs", &["io", "args", "system", "processes", "log", "metrics", "traces", "assert", "clib"]),
+    ("Data", &["json", "yaml", "toml", "xml", "csv", "validations", "files", "paths", "archives", "assets", "sqlite", "kv", "jobs"]),
+    ("The web", &["http", "urls", "html", "sessions", "openapi", "mail", "tcp", "udp", "dns", "crypto", "jwt", "totp"]),
+    ("Programs", &["io", "args", "terminal", "system", "processes", "log", "metrics", "traces", "assert", "clib"]),
 ];
 
 struct Site {

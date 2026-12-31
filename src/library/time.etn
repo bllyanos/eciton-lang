@@ -2,6 +2,12 @@
 # milliseconds since 1970. It is the same everywhere, and only a date depends on the time zone. Without
 # a `Zone` dates are in UTC.
 
+import lists
+import maps
+import math
+import options
+import strings
+
 # `infinity`, a timeout that never expires, is here as well. No type can be written for
 # it, so the checker knows it by name.
 
@@ -107,3 +113,218 @@ pub fn weekday(moment: Int, zone: Zone) Int, do: weekday(moment + offset(moment,
 ## time.to_iso(0, results.unwrap(time.zone("Asia/Tokyo")))  # => "1970-01-01T09:00:00.000+09:00"
 ## ```
 pub fn to_iso(moment: Int, zone: Zone) String, do: iso_in_zone(moment, zone)
+
+## Formats a timestamp in UTC by a pattern. For people, the module `locales` writes dates as they are used to.
+##
+## | In the pattern | Stands for |
+## | --- | --- |
+## | `yyyy`, `yy` | the year: `2026`, `26` |
+## | `MM`, `M` | the month: `07`, `7` |
+## | `MMMM`, `MMM` | its name: `July`, `Jul` |
+## | `dd`, `d` | the day: `05`, `5` |
+## | `EEEE`, `EEE` | the day of the week: `Sunday`, `Sun` |
+## | `HH`, `H` | the hour from 0 to 23 |
+## | `hh`, `h`, and `a` | the hour from 1 to 12, and `AM` or `PM` |
+## | `mm`, `ss`, `SSS` | minutes, seconds and milliseconds |
+## | `XXX` | the offset from UTC: `+07:00` or `Z` |
+## | `'at'` | exactly this text. `''` is one quote |
+##
+## Everything that is no letter stands for itself. These are the patterns of Unicode, as in Java and Swift, so a year is
+## `yyyy` and not `YYYY`. An unknown letter crashes.
+##
+## ```eciton
+## time.format(0, "dd/MM/yyyy HH:mm")       # => "01/01/1970 00:00"
+## time.format(0, "EEE, d MMM yyyy 'UTC'")  # => "Thu, 1 Jan 1970 UTC"
+## ```
+pub fn format(moment: Int, pattern: String) String, do: formatted(moment, date(moment), 0, pattern, [])
+
+## The same with the local time of a zone.
+##
+## ```eciton
+## time.format(0, "yyyy-MM-dd HH:mm XXX", results.unwrap(time.zone("Asia/Jakarta")))  # => "1970-01-01 07:00 +07:00"
+## ```
+pub fn format(moment: Int, pattern: String, zone: Zone) String, do: format(moment, pattern, zone, [])
+
+## The same with the names of the months in another language, for `MMMM` and `MMM`. `locales.months` returns them.
+pub fn format(moment: Int, pattern: String, zone: Zone, months: List[String]) String do
+  formatted(moment, date(moment, zone), offset(moment, zone), pattern, months)
+end
+
+fn formatted(moment: Int, date: Date, ahead: Int, pattern: String, months: List[String]) String do
+  day = weekday(moment + ahead) - 1
+  parts_of(pattern)
+    |> lists.map(part -> match part do
+      Plain(text) -> text
+      Field("yyyy") -> strings.pad_start("#{date.year}", 4, "0")
+      Field("yy") -> two(math.mod(date.year, 100))
+      Field("MMMM") -> if months == [] do MONTHS[date.month - 1] else months[date.month - 1] end
+      Field("MMM") -> if months == [] do strings.slice(MONTHS[date.month - 1], 0, 3) else months[date.month - 1] end
+      Field("MM") -> two(date.month)
+      Field("M") -> "#{date.month}"
+      Field("dd") -> two(date.day)
+      Field("d") -> "#{date.day}"
+      Field("EEEE") -> DAYS[day]
+      Field("EEE") -> strings.slice(DAYS[day], 0, 3)
+      Field("HH") -> two(date.hour)
+      Field("H") -> "#{date.hour}"
+      Field("hh") -> two((date.hour + 11) % 12 + 1)
+      Field("h") -> "#{(date.hour + 11) % 12 + 1}"
+      Field("a") -> if date.hour < 12 do "AM" else "PM" end
+      Field("mm") -> two(date.minute)
+      Field("ss") -> two(date.second)
+      Field("SSS") -> strings.pad_start("#{date.millisecond}", 3, "0")
+      Field(_) -> if ahead == 0 do "Z" else "#{if ahead < 0 do "-" else "+" end}#{two(math.abs(ahead) / 3_600_000)}:#{two(math.abs(ahead) / 60_000 % 60)}" end
+    end)
+    |> lists.join("")
+end
+
+## Parses a date and time in UTC by a pattern, as in `format`, and returns the timestamp. What the pattern does not have is
+## the first possible: the 1st, or midnight. `yy` is a year from 1970 to 2069. Upper and lower case are the same in
+## names. An `Err` says what is wrong, and a date that does not exist is wrong too.
+##
+## ```eciton
+## time.parse("31/12/2026", "dd/MM/yyyy") |> results.map(time.to_iso)  # => Ok("2026-12-31T00:00:00.000Z")
+## time.parse("31/02/2026", "dd/MM/yyyy")                              # => Err("`31/02/2026` is no date that exists")
+## time.parse("2026", "dd/MM/yyyy")                                    # => Err("`2026` is not written like `dd/MM/yyyy`")
+## ```
+pub fn parse(text: String, pattern: String) Result[Int, String], do: parsed(text, pattern, None, [])
+
+## The same for the local time in a zone. With `XXX` in the pattern, the offset in the text counts.
+pub fn parse(text: String, pattern: String, zone: Zone) Result[Int, String], do: parsed(text, pattern, Some(zone), [])
+
+## The same with the names of the months in another language, for `MMMM` and `MMM`. With `locales.months` and
+## `locales.short_months`, both kinds can be there.
+##
+## ```eciton
+## jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+## time.parse("17 Agustus 2026", "d MMMM yyyy", jakarta, locales.months(locales.Locale(tag: "id-ID"))) |> results.map(time.to_iso)  # => Ok("2026-08-16T17:00:00.000Z")
+## ```
+pub fn parse(text: String, pattern: String, zone: Zone, months: List[String]) Result[Int, String], do: parsed(text, pattern, Some(zone), months)
+
+fn parsed(text: String, pattern: String, zone: Option[Zone], months: List[String]) Result[Int, String] do
+  other = "`#{strings.truncate(text, 40)}` is not written like `#{pattern}`"
+  found = read_parts(parts_of(pattern), text, if months == [] do MONTHS else months end, {}) |> options.ok_or(other)?
+  get = (name, otherwise) -> options.unwrap_or(maps.get(found, name), otherwise)
+  hour = match maps.get(found, "h") do
+    Some(hour) when hour < 1 or hour > 12 -> return Err("`#{strings.truncate(text, 40)}` has no hour from 1 to 12")
+    Some(hour) -> hour % 12 + get("a", 0) * 12
+    None -> get("H", 0)
+  end
+  written = Date(year: get("y", 1970), month: get("M", 1), day: get("d", 1), hour:, minute: get("m", 0), second: get("s", 0), millisecond: get("S", 0))
+  shown = moment(written)
+  # Fields that are too large would go over into the next one.
+  if date(shown) != written or get("E", weekday(shown)) != weekday(shown) do
+    return Err("`#{strings.truncate(text, 40)}` is no date that exists")
+  end
+  Ok(match (maps.get(found, "X"), zone) do
+    (Some(ahead), _) -> shown - ahead
+    (None, Some(zone)) -> moment(written, zone)
+    (None, None) -> shown
+  end)
+end
+
+fn read_parts(parts: List[Part], text: String, months: List[String], found: Map[String, Int]) Option[Map[String, Int]] do
+  match parts do
+    [] -> if text == "" do Some(found) else None end
+    [Plain(plain) | rest] -> if strings.starts_with(text, plain) do read_parts(rest, strings.trim_prefix(text, plain), months, found) else None end
+    [Field(field) | rest] -> do
+      number, left = read_field(field, text, months)?
+      name = strings.slice(field, 0, 1)
+      if options.unwrap_or(maps.get(found, name), number) != number do
+        return None
+      end
+      read_parts(rest, left, months, maps.put(found, name, number))
+    end
+  end
+end
+
+fn read_field(field: String, text: String, months: List[String]) Option[(Int, String)] do
+  match field do
+    "yyyy" -> digits(text, 4, 4)
+    "yy" -> options.map(digits(text, 2, 2), (year, rest) -> (if year < 70 do 2000 + year else 1900 + year end, rest))
+    "SSS" -> digits(text, 3, 3)
+    "MMMM" -> name_in(text, months)
+    "MMM" -> name_in(text, if months == MONTHS do lists.map(MONTHS, m -> strings.slice(m, 0, 3)) else months end)
+    "EEEE" -> name_in(text, DAYS)
+    "EEE" -> name_in(text, lists.map(DAYS, day -> strings.slice(day, 0, 3)))
+    "a" -> options.map(name_in(text, ["AM", "PM"]), (at, rest) -> (at - 1, rest))
+    "XXX" -> ahead_in(text)
+    "M" -> digits(text, 1, 2)
+    "d" -> digits(text, 1, 2)
+    "H" -> digits(text, 1, 2)
+    "h" -> digits(text, 1, 2)
+    _ -> digits(text, 2, 2)
+  end
+end
+
+fn digits(text: String, least: Int, most: Int) Option[(Int, String)] do
+  count = strings.slice(text, 0, most) |> strings.chars |> lists.take_while(char -> strings.contains("0123456789", char)) |> lists.length
+  if count < least do
+    return None
+  end
+  strings.parse_int(strings.slice(text, 0, count)) |> options.map(n -> (n, strings.slice(text, count, strings.length(text))))
+end
+
+# Which of the names the text begins with, from 1. The longest one that fits is meant.
+fn name_in(text: String, names: List[String]) Option[(Int, String)] do
+  lists.enumerate(names)
+    |> lists.filter((_, name) -> name != "" and strings.lower(strings.slice(text, 0, strings.length(name))) == strings.lower(name))
+    |> lists.max_by((_, name) -> strings.length(name))
+    |> options.map((at, name) -> (at + 1, strings.slice(text, strings.length(name), strings.length(text))))
+end
+
+fn ahead_in(text: String) Option[(Int, String)] do
+  if strings.starts_with(text, "Z") do
+    return Some((0, strings.trim_prefix(text, "Z")))
+  end
+  sign = match strings.slice(text, 0, 1) do
+    "+" -> 1
+    "-" -> -1
+    _ -> return None
+  end
+  hours, rest = digits(strings.slice(text, 1, strings.length(text)), 2, 2)?
+  minutes, rest = digits(strings.trim_prefix(rest, ":"), 2, 2)?
+  if hours > 23 or minutes > 59 do None else Some((sign * (hours * 60 + minutes) * 60_000, rest)) end
+end
+
+type Part =
+  | Field(letters: String)
+  | Plain(text: String)
+
+FIELDS = ["yyyy", "yy", "MMMM", "MMM", "MM", "M", "dd", "d", "EEEE", "EEE", "HH", "H", "hh", "h", "a", "mm", "ss", "SSS", "XXX"]
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+fn two(n: Int) String, do: strings.pad_start("#{n}", 2, "0")
+
+fn parts_of(pattern: String) List[Part], do: parts_from(strings.chars(pattern), [])
+
+fn parts_from(chars: List[String], done: List[Part]) List[Part] do
+  match chars do
+    [] -> done
+    ["'", "'" | rest] -> parts_from(rest, lists.append(done, Plain("'")))
+    ["'" | rest] -> do
+      text = lists.take_while(rest, char -> char != "'")
+      if lists.length(text) == lists.length(rest) do
+        panic("a `'` is missing in the pattern of a date")
+      end
+      parts_from(lists.drop(rest, lists.length(text) + 1), lists.append(done, Plain(lists.join(text, ""))))
+    end
+    [first | rest] when is_letter(first) -> do
+      same = lists.take_while(rest, char -> char == first)
+      field = strings.repeat(first, lists.length(same) + 1)
+      if not lists.contains(FIELDS, field) do
+        hint = match first do
+          "Y" -> ". The year is `yyyy`"
+          "D" -> ". The day is `dd`"
+          _ -> ". Text stands in quotes, like `'at'`"
+        end
+        panic("`#{field}` is no part of a date#{hint}")
+      end
+      parts_from(lists.drop(rest, lists.length(same)), lists.append(done, Field(field)))
+    end
+    [first | rest] -> parts_from(rest, lists.append(done, Plain(first)))
+  end
+end
+
+fn is_letter(char: String) Bool, do: strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", char)

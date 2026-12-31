@@ -5,6 +5,28 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- The module `terminal`, for apps that react to every key: keys, the mouse, pasted text and the size of the window arrive as messages, and the terminal is as before however the program ends. `terminal.read_secret` asks for a password without showing it.
+- The modules `xml` and `toml`, to read both formats, and to write XML.
+- The module `jwt`, to sign and verify JSON Web Tokens with HS256, RS256 and ES256, and to read the public keys of a provider.
+- The module `totp`, for codes from an app as the second step of a log-in.
+- `crypto.sign_rsa` and `crypto.sign_ecdsa` sign with keys in the PEM format, as Google, Apple and GitHub ask for it. `crypto.sha1` and `crypto.hmac_sha1` are for old protocols.
+- `time.parse` and `time.format` take a pattern, like `dd/MM/yyyy`. `locales.short_months` returns the short names of the months.
+- `strings.width` and `strings.take_width` count columns in a terminal, where 茶 takes two. `strings.normalize` makes an é the same as an e with an accent.
+- `tasks.retry` calls a function again until it succeeds, and waits longer each time.
+- `files.watch` tells which files in a folder change.
+- `random.seed` and the functions that begin with `next_` give values that can be repeated.
+- A function without a name can send a message: `() -> cast Add(1) on counter`.
+
+### Changed
+
+- `terminal`, `xml`, `toml`, `jwt` and `totp` are names of the library now, so a file of a project or a package needs another one: `src/xml.etn` can become `src/feeds.etn`. The compiler says so where the file is imported.
+
+### Faster
+
+- Programs start sooner, as Eciton only reads the modules of the library in full that a program can come to. A small one is compiled in 16 ms instead of 19.
+
 ## 0.8.1 - 2026-12-30
 
 ### Fixed

@@ -278,9 +278,10 @@ fn run(line: String, slot: Int) String do
       flood(number(n), "x")
       "sent"
     end
-    ["race", n] -> do
+    # Each begins somewhere else, so everybody wins some names and comes too late for others.
+    ["race", n, start] -> do
       for i in 1..number(n) do
-        spawn Room("r") as rooms("race #{i}") unless taken
+        spawn Room("r") as rooms("race #{(i + number(start)) % number(n) + 1}") unless taken
       end
       "raced"
     end

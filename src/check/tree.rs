@@ -23,7 +23,7 @@ pub struct Module {
     pub code: Str,
     pub is_library: bool,
     pub is_test: Cell<bool>,
-    pub program: &'static syntax::Program,
+    pub program: Cell<&'static syntax::Program>,
     pub imports: RefCell<HashMap<Str, Ref<Module>>>,
     pub funcs: RefCell<HashMap<Str, Vec<Ref<Func>>>>,
     pub all_funcs: RefCell<Vec<Ref<Func>>>,

@@ -729,7 +729,7 @@ fn source_of(thing: &Thing, used_in: Ref<Module>, project: &str) -> Option<Strin
     if home.name.is_empty() || !home.is_library && home.file == used_in.file { return None }
     let is_it = |m: &Ref<Module>| m.is_library == home.is_library && m.file == home.file && (!m.is_library || m.name == home.name);
     let imported = used_in.imports.borrow().iter().find(|(_, m)| is_it(m)).map(|(name, _)| *name);
-    let said = used_in.program.body.iter().find_map(|n| match n.kind {
+    let said = used_in.program.get().body.iter().find_map(|n| match n.kind {
         Kind::Import(path) if imported.is_some() && path.rsplit('.').next() == imported => Some(path.to_string()),
         _ => None,
     });
@@ -769,7 +769,7 @@ fn look(path: &Path, open: &HashMap<PathBuf, String>) -> Value {
     let mut names = vec![];
     for (name, all) in m.funcs.borrow().iter() { names.push((*name, Thing::Func(all[0]))) }
     for (name, t) in m.types.borrow().iter() { names.push((*name, Thing::Type(*t))) }
-    json!({ "problems": problems, "is_read": true, "is_whole": is_whole, "marks": marks, "symbols": symbols(&m.program, m.code), "names": offered(&names, Some(m)), "calls": calls(m, &modules), "messages": messages })
+    json!({ "problems": problems, "is_read": true, "is_whole": is_whole, "marks": marks, "symbols": symbols(m.program.get(), m.code), "names": offered(&names, Some(m)), "calls": calls(m, &modules), "messages": messages })
 }
 
 /// Everything that can be called in a file, by how it is written there. A name can have

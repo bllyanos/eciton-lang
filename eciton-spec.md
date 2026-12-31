@@ -633,27 +633,35 @@ end
 ```
 
 A key pair for signatures. What `secret` signs, everybody with `public` can verify, and
-the public key alone cannot sign.
+the public key alone cannot sign. `"#{keys}"` shows both, so do not write a key pair to a log.
 
 | Function | What it does |
 | --- | --- |
 | `fn sha256(data: Bytes) Bytes` | Returns the SHA-256 hash of `data`, which has 32 bytes. |
 | `fn sha512(data: Bytes) Bytes` | Returns the SHA-512 hash of `data`, which has 64 bytes. |
-| `fn hmac(key: Bytes, data: Bytes) Bytes` | Returns a message authentication code: HMAC with SHA-256. Only holders of the key can compute it, so it proves that data comes from one of them, as with webhooks and signed cookies. |
+| `fn hmac(key: Bytes, data: Bytes) Bytes` | Returns a message authentication code: HMAC with SHA-256. Only holders of the key can compute it, so it proves that data comes from one of them, as with webhooks and signed cookies. An empty key works too, and everybody has it: if a key is missing in the configuration, stop, instead of going on with `""`. |
+| `fn hmac_sha1(key: Bytes, data: Bytes) Bytes` | The same with SHA-1, for protocols that ask for it, like the codes in `totp` and some webhooks. For your own data, use `hmac`. |
+| `fn sha1(data: Bytes) Bytes` | Returns the SHA-1 hash of `data`, which has 20 bytes. It is broken: two files with the same hash can be made. So it is only for formats that ask for it, like the identifiers of Git. |
 | `fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool` | Returns `true` if `code` is the valid HMAC for this key and data. |
 | `fn is_same(one: Bytes, other: Bytes) Bool` | Compares two secrets in constant time: the duration does not depend on where the first difference is, so a timing attack learns nothing. |
 | `fn hash_password(password: String) String` | Hashes a password for storage, with Argon2id and a random salt, so the result differs every time. It is slow on purpose: about 20 ms and 19 MB. Other actors keep running meanwhile. |
 | `fn is_password(password: String, hash: String) Bool` | Returns `true` if `password` matches a hash from `hash_password`. Argon2id hashes from other programs work too. |
 | `fn is_outdated(hash: String) Bool` | Returns `true` if `hash_password` uses stronger parameters today than this hash. Then create a new hash at the next login of the user, as only then the password is available. |
-| `fn derive_key(password: String, salt: Bytes, rounds: Int) Bytes` | Derives a key from a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and rounds. Some protocols of other systems require it. To store passwords, use `hash_password`. |
+| `fn derive_key(password: String, salt: Bytes, rounds: Int) Bytes` | Derives a key from a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and rounds. Some protocols of other systems require it, and say how many rounds. If you choose, take 600,000 or more, and a random salt of 16 bytes. To store passwords, use `hash_password`. |
 | `fn token() String` | Returns a random token that cannot be guessed, for sessions, links and API keys. It is safe to use in a URL. |
 | `fn new_key() Bytes` | Returns a random key for `seal` and `hmac`, with 32 bytes. |
 | `fn new_keys() Keys` | Returns a random key pair for `sign` and `is_signed`, with 32 bytes for each key. |
 | `fn public_key(secret: Bytes) Result[Bytes, String]` | Returns the public key for a secret key, so only the secret key has to be stored. |
 | `fn sign(secret: Bytes, data: Bytes) Result[Bytes, String]` | Signs data with Ed25519. The signature has 64 bytes. Unlike with `hmac`, verifying it needs no secret. |
-| `fn is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool` | Returns `true` if `signature` is valid: the owner of the secret key signed exactly this data. |
-| `fn seal(key: Bytes, data: Bytes) Result[Bytes, String]` | Encrypts data with AES-256-GCM, so only somebody with the key can read it. The key has 32 bytes. |
+| `fn is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool` | Returns `true` if `signature` is valid: the owner of the secret key signed exactly this data. It is `false` for the few public keys that belong to no secret key (*small order*). |
+| `fn seal(key: Bytes, data: Bytes) Result[Bytes, String]` | Encrypts data with AES-256-GCM, so only somebody with the key can read it. The key has 32 bytes. Use a key of its own for each purpose, as `open` cannot know what the data was meant for, and a new one after 2^32 messages at the latest: `crypto.hmac(key, b"cookies")` derives one from another. |
 | `fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]` | Decrypts the output of `seal`. Returns an `Err` if the key is wrong, or the data was changed. |
+| `fn sign_rsa(key: String, data: Bytes) Result[Bytes, String]` | Signs data with RSA and SHA-256 (PKCS #1 v1.5), as services of Google and GitHub ask for it. `key` is a private key in the PEM format, `-----BEGIN PRIVATE KEY-----`, with 2048 to 4096 bits. `openssl genrsa -out key.pem 2048` makes one. For your own data, `sign` is faster and has shorter keys. |
+| `fn is_signed_rsa(key: String, data: Bytes, signature: Bytes) Bool` | Returns `true` if `signature` is valid for this data and the public key, in the PEM format, `-----BEGIN PUBLIC KEY-----`. |
+| `fn sign_ecdsa(key: String, data: Bytes) Result[Bytes, String]` | Signs data with ECDSA, the curve P-256 and SHA-256, as Apple asks for it. `key` is a private key in the PEM format, like the file `.p8` of Apple. The signature has 64 bytes: two numbers of 32 bytes, as in a JSON Web Token. |
+| `fn is_signed_ecdsa(key: String, data: Bytes, signature: Bytes) Bool` | Returns `true` if `signature`, with 64 bytes, is valid for this data and the public key in the PEM format. |
+| `fn rsa_public_key(modulus: Bytes, exponent: Bytes) Result[String, String]` | Makes a public key for `is_signed_rsa` of its two numbers, the modulus and the exponent, with the first byte first. |
+| `fn ecdsa_public_key(x: Bytes, y: Bytes) Result[String, String]` | Makes a public key for `is_signed_ecdsa` of the point on the curve P-256 that it is, with 32 bytes for each number. |
 
 ### csv
 
@@ -790,6 +798,14 @@ and closes the file, along with the actor that started it.
 - `Size`: Returns the size of the file in bytes.
 - `Close`: Closes the file, after all messages that were sent before.
 
+```etn
+pub actor FileWatch(owner: Address, path: String, tell: fn(String))
+  on Close
+```
+
+What `watch` returns.
+- `Close`: Stops watching.
+
 | Function | What it does |
 | --- | --- |
 | `fn read(path: String) Result[String, String]` | Reads a whole file as a string. An `Err` says why it cannot be read. |
@@ -821,6 +837,7 @@ and closes the file, along with the actor that started it.
 | `fn resolve(path: String) Result[String, String]` | Returns the absolute path without any symbolic links and `..`. Everything in it has to exist. So `paths.is_inside(files.resolve(path)?, files.resolve(folder)?)` is `true` only if the file really is in the folder. |
 | `fn set_mode(path: String, mode: String) Result[Void, String]` | Sets the permissions of a file or folder, as in `chmod`: `files.set_mode("deploy.sh", "755")`. |
 | `fn open(path: String, access: Access) Result[Address[OpenFile], String]` | Opens a file as an actor. An `Err` says why it cannot be opened. |
+| `fn watch(path: String, tell: fn(String)) Result[Address[FileWatch], String]` | Watches a file, or a folder with everything in it, until the calling actor ends or the returned address gets a `Close`. `tell` is called with the path of each file that was written, created, deleted or renamed. It usually sends a message: `files.watch("notes", path -> index \|> cast Changed(path))`. - It does not say what happened. Look at the file then, which may be gone again. - Several changes shortly after each other are told once, when nothing more has come for 50 ms, or after a second. - If very much changes at once, the system leaves something out. Then `path` is that of the folder itself. - It needs Linux, and changes made by other machines in a network folder are not seen. |
 
 ### html
 
@@ -1309,6 +1326,43 @@ Sets the name of a field or a variant in JSON, if it differs.
 | `fn as_list(value: Json) Option[List[Json]]` | Returns the items of an Array, or `None` if `value` is something else. |
 | `fn as_map(value: Json) Option[Map[String, Json]]` | Returns the fields of an Object, or `None` if `value` is something else. |
 
+### jwt
+
+JSON Web Tokens: signed claims, as identity providers and many APIs use them. Everybody can read the claims of a token,
+and nobody can change them without the key.
+
+```eciton
+struct Claims do
+  sub: String
+  exp: Int
+end
+token = jwt.sign(Claims(sub: "ada", exp: now + 3600), Hs256(key))
+claims: Result[Claims, String] = jwt.verify(results.unwrap(token), [Hs256(key)])
+```
+
+For the log-in of a web page, use the module `sessions`: a session can be ended at once, and a token is valid until it
+expires.
+
+```etn
+pub type SigningKey =
+  | Hs256(secret: Bytes)
+  | Rs256(pem: String)
+  | Es256(pem: String)
+```
+
+How a token is signed, and the key for that. `Hs256` has one secret for both sides, of at least 32 bytes. The others
+have a key pair in the PEM format: `sign` takes the private key and `verify` the public one.
+- `Rs256`: RSA with SHA-256, the most common one.
+- `Es256`: ECDSA with the curve P-256, as Apple uses it.
+
+| Function | What it does |
+| --- | --- |
+| `fn sign[A](claims: A, key: SigningKey) Result[String, String]` | Signs the claims, which can be any value that `json.write` takes. `exp` is when the token expires, in seconds since 1970: without it, the token is valid forever. |
+| `fn sign[A](claims: A, key: SigningKey, id: String) Result[String, String]` | The same with the name of the key in the header, `kid`, by which the other side finds the key. |
+| `fn verify[A](token: String, keys: List[SigningKey]) Result[A, String]` | Checks the signature and the time of a token, and decodes its claims. It has to be signed with one of the keys, in the way that belongs to the key: what the token says about that alone is never trusted. `exp` and `nbf` are checked, with a minute of tolerance. What `iss` and `aud` have to be only the program knows, so compare them afterwards. |
+| `fn key_id(token: String) Option[String]` | Returns the name of the key in the header of a token, `kid`, to find the key for `verify`. Nothing is checked yet. |
+| `fn read_keys(text: String) Result[Map[String, SigningKey], String]` | Reads the public keys of a provider, by their name: a *JSON Web SigningKey Set*, as found under an address like `https://www.googleapis.com/oauth2/v3/certs`. Keys of other kinds are left out. Providers change them, so if a name is missing, fetch the keys again. |
+
 ### kv
 
 A persistent key-value store, for data that needs no tables of its own: settings,
@@ -1458,6 +1512,7 @@ How much of a date is written: `Tuesday, December 29, 2026`, `December 29, 2026`
 | `fn time_of_day(locale: Locale, moment: Int, zone: Zone) String` | Writes the time of day of a timestamp in a time zone, without seconds. |
 | `fn date_time(locale: Locale, moment: Int, zone: Zone, style: Style) String` | Writes the date and the time of day. |
 | `fn months(locale: Locale) List[String]` | Returns the names of the months, beginning with January. |
+| `fn short_months(locale: Locale) List[String]` | Returns the short names of the months. Some languages write them with a point. |
 | `fn weekdays(locale: Locale) List[String]` | Returns the names of the days of the week, beginning with Monday, as `time.weekday` counts them. |
 | `fn number[A: Num](locale: Locale, n: A) String` | Writes a number, with at most three decimals. |
 | `fn number[A: Num](locale: Locale, n: A, decimals: Int) String` | The same with exactly so many decimals. It is rounded like `math.round`. |
@@ -2002,8 +2057,27 @@ A queue of items of the type `A`, with priorities of the type `P`.
 
 ### random
 
-Random values. They all come from the operating system and are cryptographically secure, so they are suitable for
-passwords and tokens too.
+Random values. They come from the operating system and are cryptographically secure, so they are suitable for
+passwords and tokens too. Only those that begin with `next_` can be repeated, from a `seed`.
+
+```etn
+pub struct Seed do
+  a: Int
+  b: Int
+  c: Int
+  d: Int
+end
+```
+
+The state of a generator whose values can be repeated: the same seed always gives the same ones, on every machine and in
+every version. It is for tests, games and simulations, and not for secrets, because who sees some values can work out the
+next ones.
+
+```eciton
+start = random.seed(42)
+dice, later = random.next_int(start, 1, 6)
+coin, _ = random.next_int(later, 0, 1)
+```
 
 | Function | What it does |
 | --- | --- |
@@ -2012,6 +2086,10 @@ passwords and tokens too.
 | `fn bytes(length: Int) Bytes` | Returns `length` random bytes: `random.bytes(16) \|> bytes.to_hex` creates a token. |
 | `fn pick[A](list: List[A]) Option[A]` | Returns a random item of `list`, or `None` if it is empty. |
 | `fn shuffle[A](list: List[A]) List[A]` | Returns the items of `list` in random order. |
+| `fn seed(number: Int) Seed` | Returns the start of a generator. Every number gives other values. |
+| `fn next_int(seed: Seed, from: Int, to: Int) (Int, Seed)` | Returns an integer between `from` and `to`, inclusive, and the seed for the next value. |
+| `fn next_float(seed: Seed) (Float, Seed)` | Returns a number from 0.0 up to 1.0, exclusive, and the seed for the next value. |
+| `fn next_shuffle[A](seed: Seed, list: List[A]) (List[A], Seed)` | Returns the items of `list` in another order, and the seed for the next value. |
 
 ### reflection
 
@@ -2202,7 +2280,7 @@ it, but then some browsers do not accept it from `http://localhost`.
 | `fn start[A](all: Sessions[A], request: Request, value: A) Result[Cookie, String]` | Starts a session, and returns the cookie for `http.with_cookie`. An existing session of the browser ends. |
 | `fn update[A](all: Sessions[A], request: Request, change: fn(A) A) Result[Option[A], String]` | Updates the data of a session, if there is one, and returns the new value. The expiry does not change. |
 | `fn finish[A](all: Sessions[A], request: Request) Result[Cookie, String]` | Ends the session of `request`, and returns the cookie that deletes the one in the browser. |
-| `fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String]` | Ends all sessions for which `is_meant` returns `true`: `sessions.finish_all(all, user -> user == 7)`. Use it for example when a user changes their password. It checks every session, in linear time. |
+| `fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String]` | Ends all sessions for which `is_meant` returns `true`: `sessions.finish_all(all, user -> user == 7)`. Use it for example when a user changes their password. It checks every session, in linear time. Sessions whose data does not fit `A` any more end too, as nobody can tell whose they are. |
 
 ### sets
 
@@ -2333,6 +2411,9 @@ and indices count characters from 0.
 | `fn lower(text: String) String` | Converts `text` to lower case. |
 | `fn capitalize(text: String) String` | Converts the first character to upper case. The others stay as they are. |
 | `fn truncate(text: String, width: Int) String` | Truncates `text` to at most `width` characters. The last one is `…` if something is missing. |
+| `fn width(text: String) Int` | Returns how many columns `text` takes in a terminal. Chinese characters and emoji take two, and an accent none, so `length` would make a table crooked. |
+| `fn take_width(text: String, columns: Int) String` | Returns the longest start of `text` that fits into so many columns of a terminal. No character is cut in half. |
+| `fn normalize(text: String) String` | Writes characters that can be encoded in several ways in one of them (the form NFC of Unicode). An `é` can be one character, or an `e` with an accent behind it, and files from macOS often have the second. They look the same, but `==` says that they differ. So normalize names before you compare or store them. |
 | `fn wrap(text: String, width: Int) String` | Wraps `text` at whitespace into lines of at most `width` characters. A longer word gets a line of its own. Line breaks in `text` stay. |
 | `fn indent(text: String, by: String) String` | Puts `by` in front of every line that is not empty. |
 | `fn distance(text: String, other: String) Int` | Returns the edit distance (Levenshtein): how many characters have to be inserted, deleted or replaced to turn one string into the other. Good for "did you mean" messages. It takes time in proportion to the product of both lengths. |
@@ -2427,6 +2508,8 @@ await it, and only once. When that actor ends, the task ends too.
 | `fn async[A](work: fn() A) Task[A]` | Runs a function concurrently in its own actor, and returns at once. |
 | `fn await[A](task: Task[A]) Result[A, String]`<br>`fn await[A](task: Task[A], limit: Int) Result[A, String]` | Waits for the result of a task. If it crashed, or on a timeout, this is an `Err` that says why. `limit` is the timeout in milliseconds, by default 5 seconds. After a timeout the task can be awaited again. |
 | `fn map[A, B](list: List[A], f: fn(A) B) Result[List[B], String]` | Applies a function to every item concurrently, and returns the results in the order of the items, or the `Err` of the first one that crashed. There is no timeout. |
+| `fn retry[A, E](attempts: Int, work: fn() Result[A, E]) Result[A, E]` | Runs a function until it returns an `Ok`, at most `attempts` times, and returns the last `Err` otherwise. It waits in between, for about 1, 2, 4 seconds and so on, up to 30. Each wait is up to half shorter by chance, so that many who failed together do not come back together. A crash is not caught. Only repeat what may happen twice: if a payment timed out, it can still have been made. For work that has to survive a restart of the program, there is the module `jobs`. |
+| `fn retry[A, E](attempts: Int, wait: Int, work: fn() Result[A, E]) Result[A, E]` | The same with another first wait, in milliseconds. |
 
 ### tcp
 
@@ -2592,6 +2675,135 @@ can be reused, as in a pool.
 | `fn open(host: String, port: Int) Result[Address[OpenConnection], String]` | Connects to a port of a host, for reading on demand. After a timeout of 10 seconds it is an `Err`. |
 | `fn open_unix(path: String) Result[Address[OpenConnection], String]` | Connects to the Unix socket at a path, for reading on demand. |
 
+### terminal
+
+The terminal of the program, for apps that react to every key, like an editor or a menu. For a program that only
+prints and asks for a line, `io` is enough.
+
+```eciton
+actor Menu(terminal: Address[Terminal]) do
+  on Key(key: Key) do
+    match key do
+      ArrowUp -> io.write("up\n")
+      Char(text) -> io.write("#{text}\n")
+      # Nothing happens by itself, so an app has to end when somebody presses Ctrl-C.
+      Ctrl("c") -> cast Close on terminal
+      _ -> None
+    end
+  end
+  on Pasted(text: String), do: io.write(text)
+  on Mouse(_: Mouse), do: None
+  on Resized(_: Size), do: None
+end
+
+fn main() do
+  match terminal.run(terminal -> spawn Menu(terminal)) do
+    Ok(_) -> io.print("bye")
+    Err(why) -> io.print(why)
+  end
+end
+```
+
+Write with `io.write`, and move the cursor and set colours with the escape sequences of terminals. `strings.width` says
+how many columns a text takes. However the program ends, the terminal is as it was before.
+
+```etn
+pub struct Size do
+  rows: Int
+  columns: Int
+end
+```
+
+The size of the window, in characters.
+
+```etn
+pub type Key =
+  | Char(text: String)
+  | Ctrl(letter: String)
+  | Alt(text: String)
+  | Enter
+  | Tab
+  | BackTab
+  | Backspace
+  | Escape
+  | ArrowUp
+  | ArrowDown
+  | ArrowLeft
+  | ArrowRight
+  | Home
+  | End
+  | PageUp
+  | PageDown
+  | Insert
+  | Delete
+  | Function(number: Int)
+```
+
+A key. With Shift, Ctrl or Alt, arrows and the other keys without a letter are the same as without.
+- `Char`: One character, also a space, as the keyboard makes it: with Shift it is `A`.
+- `Ctrl`: A letter with Ctrl, in lower case. Terminals send the same for Ctrl-I and Tab, Ctrl-M and Enter, and Ctrl-H and Backspace.
+- `Alt`: A character with Alt.
+- `BackTab`: Tab with Shift.
+- `Function`: `Function(1)` is F1.
+
+```etn
+pub struct Mouse do
+  kind: MouseKind
+  row: Int
+  column: Int
+end
+```
+
+What happened with the mouse, and where. Rows and columns count from 0.
+
+```etn
+pub type MouseKind = Press | Release | ScrollUp | ScrollDown
+```
+
+Which button, or the wheel. `Press` and `Release` are about the left one.
+
+```etn
+pub protocol Receiver do
+  on Key(key: Key)
+  on Pasted(text: String)
+  on Mouse(mouse: Mouse)
+  on Resized(size: Size)
+end
+```
+
+The program has an actor for the terminal, which implements this protocol.
+- `Pasted`: Somebody pasted a text. Its keys do not come one by one.
+- `Mouse`: Only with `mouse: true`.
+
+```etn
+pub struct Settings do
+  full_screen: Bool = false
+  mouse: Bool = false
+end
+```
+
+How to use the terminal.
+- `full_screen`: Whether the app has a screen of its own, which is empty at first. What was there before comes back at the end.
+- `mouse`: Whether clicks come to the app. Then nobody can select text with the mouse as usual.
+
+```etn
+pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Receiver])
+  on Close
+```
+
+The terminal, as returned by `open`.
+- `Close`: Gives the terminal back, after all messages that were sent before.
+
+| Function | What it does |
+| --- | --- |
+| `fn is_terminal() Bool` | Returns whether somebody sits in front of this program: input and output are a terminal, and no file or pipe. |
+| `fn size() Option[Size]` | Returns the size of the window, or `None` if the output is no terminal. |
+| `fn read_secret(question: String) Result[String, String]` | Asks for a password or a key, and shows nothing of what is typed. If the input is no terminal, it is the next line. |
+| `fn run(start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String]` | Does the same as `open`, and waits until the app has ended. Most programs do that in `main`. If the app crashed, this is an `Err` that says why, as the log went to a screen that is gone. |
+| `fn run(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String]` | The same with settings: `terminal.run(terminal.Settings(full_screen: true), start)`. |
+| `fn open(start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String]` | Takes the terminal, so every key arrives at once. `start` returns the actor of the program that receives them. If one of the two ends, so does the other. An `Err` means that there is no terminal, or another actor has it. |
+| `fn open(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String]` | The same with settings: `terminal.open(terminal.Settings(full_screen: true), start)`. |
+
 ### time
 
 Clocks, dates, time zones and sleeping. All durations are in milliseconds, and a moment is a Unix timestamp: the
@@ -2637,6 +2849,29 @@ A time zone, with its past and future changes of the clocks. `time.zone` returns
 | `fn moment(date: Date, zone: Zone) Int` | Converts a local date and time in a zone to a timestamp. When clocks are set back, some times occur twice, and the first one is used. When they are set forward, some times are skipped, and then the result is as much later. |
 | `fn weekday(moment: Int, zone: Zone) Int` | Returns the day of the week in a zone, from 1 for Monday to 7 for Sunday. |
 | `fn to_iso(moment: Int, zone: Zone) String` | Formats a timestamp as ISO 8601, with the local time and the offset of a zone. |
+| `fn format(moment: Int, pattern: String) String` | Formats a timestamp in UTC by a pattern. For people, the module `locales` writes dates as they are used to. \| In the pattern \| Stands for \| \| --- \| --- \| \| `yyyy`, `yy` \| the year: `2026`, `26` \| \| `MM`, `M` \| the month: `07`, `7` \| \| `MMMM`, `MMM` \| its name: `July`, `Jul` \| \| `dd`, `d` \| the day: `05`, `5` \| \| `EEEE`, `EEE` \| the day of the week: `Sunday`, `Sun` \| \| `HH`, `H` \| the hour from 0 to 23 \| \| `hh`, `h`, and `a` \| the hour from 1 to 12, and `AM` or `PM` \| \| `mm`, `ss`, `SSS` \| minutes, seconds and milliseconds \| \| `XXX` \| the offset from UTC: `+07:00` or `Z` \| \| `'at'` \| exactly this text. `''` is one quote \| Everything that is no letter stands for itself. These are the patterns of Unicode, as in Java and Swift, so a year is `yyyy` and not `YYYY`. An unknown letter crashes. |
+| `fn format(moment: Int, pattern: String, zone: Zone) String` | The same with the local time of a zone. |
+| `fn format(moment: Int, pattern: String, zone: Zone, months: List[String]) String` | The same with the names of the months in another language, for `MMMM` and `MMM`. `locales.months` returns them. |
+| `fn parse(text: String, pattern: String) Result[Int, String]` | Parses a date and time in UTC by a pattern, as in `format`, and returns the timestamp. What the pattern does not have is the first possible: the 1st, or midnight. `yy` is a year from 1970 to 2069. Upper and lower case are the same in names. An `Err` says what is wrong, and a date that does not exist is wrong too. |
+| `fn parse(text: String, pattern: String, zone: Zone) Result[Int, String]` | The same for the local time in a zone. With `XXX` in the pattern, the offset in the text counts. |
+| `fn parse(text: String, pattern: String, zone: Zone, months: List[String]) Result[Int, String]` | The same with the names of the months in another language, for `MMMM` and `MMM`. With `locales.months` and `locales.short_months`, both kinds can be there. |
+
+### toml
+
+Decoding of TOML 1.0, the format of many configuration files. It uses the same `Json` as the module `json`.
+
+```eciton
+struct Settings do
+  name: String
+  ports: List[Int] = []
+end
+settings: Result[Settings, String] = toml.read("name = 'tea'\nports = [80, 443]")
+```
+
+| Function | What it does |
+| --- | --- |
+| `fn read[A](text: String) Result[A, String]` | Decodes TOML directly into a type, as `json.read` does. Dates and times arrive as a `String`, which `time.parse_iso` can read. |
+| `fn parse(text: String) Result[Json, String]` | Parses TOML into a `Json`, whose outermost value is always an `Object`. Dates and times are a `Text`, and `inf` and `nan` are an error, as JSON does not have them. The error says where the syntax is invalid. |
 
 ### topics
 
@@ -2687,6 +2922,24 @@ A subscription, as returned by `watch`.
 | `fn across_nodes[T](name: String) Topic[T]` | Returns a topic for all nodes of a cluster: subscribers on other nodes get the messages too. Without a cluster it is like `topic`. |
 | `fn publish[T](topic: Topic[T], value: T)` | Publishes a value to all subscribers, including the calling actor if it is one. It does not block, and costs next to nothing without subscribers. |
 | `fn watch[T](topic: Topic[T], tell: fn(T)) Address[Watch]` | Subscribes to a topic, until the calling actor ends, or the returned address gets a `Close`. `tell` is called for every value, and usually sends a message, of a type that the receiver chooses: `topics.watch(ORDERS, order -> page \|> cast Changed(order))`. - The values that one actor publishes arrive in order. - `tell` runs in its own actor. If it is too slow, up to 1,000 values or 16 MB are buffered. After that the oldest ones are dropped, with a warning in the log. The publisher and other subscribers are not affected. - Values from another node can be lost if the connection to it breaks. |
+
+### totp
+
+Codes for a log-in with two steps: six digits that change every 30 seconds, as Google Authenticator, 1Password and other
+apps show them (RFC 6238).
+
+```eciton
+secret = totp.new_secret()                       # store it with the user, encrypted with `crypto.seal`
+totp.url(secret, "Tea shop", "ada@example.com")  # show it as a QR code, once
+totp.check(secret, code, None) |> options.is_some  # => true
+```
+
+| Function | What it does |
+| --- | --- |
+| `fn new_secret() String` | Returns a random secret for one user, with 160 bits, in the letters that apps expect. |
+| `fn url(secret: String, issuer: String, account: String) String` | Returns the address that an app reads from a QR code. `issuer` is the name of your program, and `account` that of the user. |
+| `fn code(secret: String, moment: Int) String` | Returns the code at a point in time. It crashes if the secret is invalid. |
+| `fn check(secret: String, code: String, last: Option[Int]) Option[Int]` | Checks the code that a user has typed. The one before and the next one are valid too, as clocks differ. Returns the number of the time step if it is right: store it with the user, and hand it in as `last` the next time, so nobody can use a code twice. A code only has a million possibilities, so also limit the attempts, with `http.Limiter`. |
 
 ### traces
 
@@ -2913,6 +3166,47 @@ A validation error, with its path: `address.lines[2]`. The path of the whole val
 | `fn check[A](value: A) Result[A, List[Problem]]` | Validates an existing value, and returns it. |
 | `fn check[A](value: A, look: fn(String) Option[Int]) Result[A, List[Problem]]` | The same for rules with a `Config`. |
 
+### xml
+
+Reading and writing XML 1.0, as in RSS feeds, sitemaps, SOAP and the files of other programs.
+
+```eciton
+feed = xml.parse("<feed><post id='1'>Tea &amp; cake</post><post id='2'>Milk</post></feed>")?
+xml.all(feed, "post") |> lists.map(xml.text)  # => ["Tea & cake", "Milk"]
+```
+
+A document cannot declare entities of its own. Those can blow up a small document into gigabytes, or read files of the
+server, so `parse` refuses them.
+
+```etn
+pub struct Element do
+  name: String
+  attributes: List[(String, String)] = []
+  children: List[Node] = []
+end
+```
+
+An element with its attributes, in the order in which they are written. A name keeps its prefix, as in `soap:Body`.
+
+```etn
+pub type Node =
+  | Child(element: Element)
+  | Text(text: String)
+```
+
+What is inside an element.
+
+| Function | What it does |
+| --- | --- |
+| `fn parse(text: String) Result[Element, String]` | Parses a document and returns its outermost element. Comments and instructions like `<?xml ...?>` are left out, and whitespace between elements stays, as text. An `Err` says in which line the mistake is. |
+| `fn write(element: Element) String` | Writes a document in UTF-8. An `Element` without children becomes one tag, like `<br/>`. Names have to be valid, and so do not take them from users. |
+| `fn escape(text: String) String` | Escapes the characters that have a meaning in XML. `write` does that by itself. Control characters, which XML cannot contain, are left out. |
+| `fn text(element: Element) String` | Returns all text inside of an element, also that of the elements in it. |
+| `fn first(element: Element, name: String) Option[Element]` | Returns the first element with this name directly inside of `element`. |
+| `fn all(element: Element, name: String) List[Element]` | Returns all elements with this name directly inside of `element`. |
+| `fn elements(element: Element) List[Element]` | Returns all elements directly inside of `element`, without the text between them. |
+| `fn attribute(element: Element, name: String) Option[String]` | Returns the value of an attribute. |
+
 ### yaml
 
 Encoding and decoding of YAML 1.2. It uses the same `Json` as the module `json`.
@@ -3001,6 +3295,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `pattern as name` also binds the whole value, with the type it had before. It can stand anywhere in a pattern. A name alone or `_` needs none.
 - A one-line function holds one statement.
 - The body of an anonymous function is one expression or a block. `return` returns from that function, and not from the enclosing one.
+- It can also send a message and return nothing: `() -> cast Add(1) on counter`.
 - Where the argument is one tuple, an anonymous function can destructure it in its parameters: `(name, price) -> price`. Next to other parameters the tuple has parentheses of its own, to any depth: `(sum, (name, price)) -> sum + price`. Loops do the same: `for (name, (first, last)) in ...`.
 - If the type of the argument is unknown, several names for one value make it a tuple. An unused element is like any other unused variable, and `_` ignores it.
 - `?` returns early from the innermost function, anonymous or not.
@@ -3679,7 +3974,7 @@ condition     = "when" , or ;
 expression    = lambda | request , { "|>" , ( or | sent ) } ;
 request       = or , [ "!?" , or , [ "within" , sum ] ] ;
 lambda        = ( identifier | "(" , [ names , { "," , names } ] , ")" ) , "->" , (
-                expression | block ) ;
+                expression | send | block ) ;
 names         = identifier | "(" , names , "," , names , { "," , names } , ")" ;
 or            = and , { ( "||" | "or" ) , and } ;
 and           = equality , { ( "&&" | "and" ) , equality } ;

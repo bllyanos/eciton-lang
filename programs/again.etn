@@ -1,0 +1,29 @@
+# What can be repeated: values by chance, and work that failed.
+import io
+import lists
+import random
+import tables
+import tasks
+
+fn main() do
+  seed = random.seed(42)
+  io.print(seed)
+  dice, _ = lists.reduce(1..10, ([], seed), (so_far, _) -> do
+    done, seed = so_far
+    n, seed = random.next_int(seed, 1, 6)
+    (lists.append(done, n), seed)
+  end)
+  io.print(dice)
+  io.print(random.next_float(seed)[0], random.next_int(seed, -3, -3)[0], random.next_shuffle(seed, ["a", "b", "c", "d"])[0], random.next_shuffle(seed, [1])[0])
+  empty: List[Int] = []
+  io.print(random.next_shuffle(seed, empty)[0], random.seed(42) == seed, random.seed(43) == seed)
+
+  tries: Table[String, Int] = tables.new()
+  work = () -> do
+    n = tables.add(tries, "n", 1)
+    if n < 3 do Err("try #{n}") else Ok(n) end
+  end
+  io.print(tasks.retry(5, 1, work))
+  _ = tables.put(tries, "n", 0)
+  io.print(tasks.retry(2, 1, work))
+end

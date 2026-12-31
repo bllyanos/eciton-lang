@@ -1,0 +1,19 @@
+3
+Err("this token has expired") Err("this token is not signed with a key that is known here")
+[true, false, false]
+Err("this token has expired") Err("this token is not signed with a key that is known here")
+[false, true, false]
+Err("this token has expired") Err("this token is not signed with a key that is known here")
+[false, false, true]
+Err("this token is not signed with a key that is known here") Err("this is no token")
+Some("k1") None Ok(Claims { iss: "me", exp: None, nbf: None })
+Err("a secret for HS256 has at least 32 bytes, and this one has 5")
+Err("this token is not valid yet")
+true
+Err("this key is of another kind") Ok(64)
+Err("a key in the PEM format begins with `-----BEGIN`") false Err("a key for RSA has 2048 to 8192 bits") Err("a point of P-256 has two numbers with 32 bytes")
+a9993e364706816aba3e25717850c26c9cd0d89d effcdf6ae5eb2fa2d27416d5f184df9c259a7c79
+["287082", "081804", "050471", "005924", "279037", "353130"]
+32 true None None
+"otpauth://totp/Tea%20%26%20more:ada%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Tea%20%26%20more"
+--- errors

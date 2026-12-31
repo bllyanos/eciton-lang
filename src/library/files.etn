@@ -266,3 +266,75 @@ fn begin(number: Int, owner: Address) Int do
   monitor owner
   number
 end
+
+## Watches a file, or a folder with everything in it, until the calling actor ends or the returned address gets a `Close`.
+## `tell` is called with the path of each file that was written, created, deleted or renamed. It usually sends a message:
+## `files.watch("notes", path -> index |> cast Changed(path))`.
+##
+## - It does not say what happened. Look at the file then, which may be gone again.
+## - Several changes shortly after each other are told once, when nothing more has come for 50 ms, or after a second.
+## - If very much changes at once, the system leaves something out. Then `path` is that of the folder itself.
+## - It needs Linux, and changes made by other machines in a network folder are not seen.
+pub fn watch(path: String, tell: fn(String)) Result[Address[FileWatch], String] do
+  watch = spawn FileWatch(opener(), path, tell)
+  call Begin on watch?
+  Ok(watch)
+end
+
+extern fn begin_watch(path: String) Result[Int, String]
+extern fn changed(handle: Int) List[String]
+extern fn await(handle: Int)
+
+QUIET = 50
+LONGEST = 1000
+
+## What `watch` returns.
+pub actor FileWatch(owner: Address, path: String, tell: fn(String)) do
+  state handle: Option[Int] = None
+  # What has changed and nobody knows yet, when that began, and how often something came since.
+  state news: List[String] = []
+  state since: Int = 0
+  state count: Int = 0
+
+  on Start, do: monitor owner
+
+  on Begin Result[Void, String] do
+    match begin_watch(path) do
+      Ok(handle) -> do
+        await(handle)
+        reply Ok() with (handle: Some(handle))
+      end
+      Err(why) -> do
+        cast Close on self
+        Err(why)
+      end
+    end
+  end
+
+  # The runtime sends this when something happened.
+  on Ready() do
+    match handle do
+      Some(handle) -> do
+        found = changed(handle)
+        await(handle)
+        if found != [] do
+          cast Settle(count + 1) on self after QUIET
+          next with (news: lists.unique(news + found), since: if news == [] do time.ticks() else since end, count: count + 1)
+        end
+      end
+      None -> None
+    end
+  end
+
+  on Settle(number: Int) do
+    if news != [] and (number == count or time.ticks() - since >= LONGEST) do
+      lists.for_each(news, tell)
+      next with (news: [])
+    end
+  end
+
+  ## Stops watching.
+  on Close(), do: stop
+
+  on Down(_, _), do: stop
+end

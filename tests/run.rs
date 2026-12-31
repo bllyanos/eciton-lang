@@ -112,6 +112,12 @@ programs! {
     uploads "programs/uploads.etn" 0
     regex "programs/regex.etn" 1
     zones "programs/zones.etn" 0
+    dates "programs/dates.etn" 0
+    xml "programs/xml.etn" 0
+    toml "programs/toml.etn" 0
+    tokens "programs/tokens.etn" 0
+    again "programs/again.etn" 0
+    watching "programs/watching.etn" 0
     http "programs/http.etn" 0
     secure "programs/secure.etn" 0
     after_stream "programs/after_stream.etn" 0
@@ -2787,4 +2793,112 @@ fn main() do
 end
 "#);
     assert_eq!((ran.out.as_str(), ran.code), ("true it has ended already\ntrue nobody is registered as rooms(\"none\")\n", 0), "{}", ran.err);
+}
+
+/// Runs `code` in a terminal of its own, waits for each text, and then types what stands beside it. Gives everything that
+/// it wrote, and whether the terminal is as it was before.
+fn in_a_terminal(name: &str, code: &str, steps: &[(&str, &[u8])], ends: Option<i32>) -> (String, bool) {
+    use std::io::{Read, Write};
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::process::CommandExt;
+    let (mut ours, mut theirs) = (0, 0);
+    let size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
+    assert_eq!(unsafe { libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null(), &size) }, 0);
+    let (mut ours, theirs) = unsafe { (std::fs::File::from_raw_fd(ours), std::fs::File::from_raw_fd(theirs)) };
+    let settings = || unsafe {
+        let mut t: libc::termios = std::mem::zeroed();
+        libc::tcgetattr(theirs.as_raw_fd(), &mut t);
+        (t.c_iflag, t.c_oflag, t.c_lflag, t.c_cc)
+    };
+    let before = settings();
+    let file = std::env::temp_dir().join(format!("eciton-terminal-{}-{name}.etn", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_eciton"));
+    command.arg("run").arg(&file).stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs.try_clone().unwrap());
+    unsafe { command.pre_exec(|| { libc::setsid(); libc::ioctl(0, libc::TIOCSCTTY as _, 0); Ok(()) }) };
+    let mut child = command.spawn().unwrap();
+    drop(command);
+    let (send, came) = std::sync::mpsc::channel();
+    let mut from = ours.try_clone().unwrap();
+    std::thread::spawn(move || {
+        let mut part = [0; 4096];
+        while let Ok(n @ 1..) = from.read(&mut part) { if send.send(part[..n].to_vec()).is_err() { return } }
+    });
+    let mut all = vec![];
+    let mut at = 0;
+    for (wanted, typed) in steps {
+        loop {
+            let text = String::from_utf8_lossy(&all[at..]).into_owned();
+            if text.contains(wanted) { break }
+            all.extend(came.recv_timeout(std::time::Duration::from_secs(30)).unwrap_or_else(|_| panic!("{name}: no {wanted:?} in {text:?}")));
+        }
+        at = all.len();
+        if typed.is_empty() {
+            let size = libc::winsize { ws_row: 30, ws_col: 100, ws_xpixel: 0, ws_ypixel: 0 };
+            unsafe { libc::ioctl(ours.as_raw_fd(), libc::TIOCSWINSZ, &size) };
+        }
+        ours.write_all(typed).unwrap();
+    }
+    if let Some(signal) = ends { unsafe { libc::kill(child.id() as i32, signal) }; }
+    child.wait().unwrap();
+    while let Ok(part) = came.recv_timeout(std::time::Duration::from_millis(200)) { all.extend(part) }
+    std::fs::remove_file(file).unwrap();
+    (String::from_utf8_lossy(&all).replace("\r\n", "\n"), settings() == before)
+}
+
+const KEYS: &str = r##"
+import io
+import terminal
+import time
+
+actor App(terminal: Address[Terminal]) do
+  on Key(key: Key) do
+    io.write("#{key};\n")
+    match key do
+      Ctrl("c") -> cast Close on terminal
+      Char("!") -> panic("no luck")
+      _ -> None
+    end
+  end
+  on Pasted(text: String), do: io.write("pasted #{text};\n")
+  on Mouse(mouse: Mouse), do: io.write("#{mouse};\n")
+  on Resized(size: Size), do: io.write("#{size};\n")
+end
+
+fn main() do
+  io.print("hidden", terminal.read_secret("Password: "), terminal.is_terminal(), terminal.size())
+  io.print(terminal.run(terminal.Settings(full_screen: true, mouse: true), t -> do
+    # Nobody else can have it now.
+    _ = tasks.async(() -> io.write("#{terminal.open(t -> spawn App(t))}\n"))
+    spawn App(t)
+  end))
+end
+"##;
+
+#[test]
+fn gives_every_key_to_an_app() {
+    let code = &KEYS.replace("import time\n", "import tasks\n");
+    let start: [(&str, &[u8]); 2] = [("Password: ", b"tea 1\r"), ("another actor", b"a\xc3\xa9 \r\x7f\t\x1b[Z\x1b[A\x1bOB\x1b[1;5C\x1b[5~\x1b[3~\x1bOP\x1b[24~\x1bx\x14\x1b[<0;3;2M\x1b[<65;1;1M")];
+    let more: [(&str, &[u8]); 6] = [
+        ("ScrollDown", b"\x1b[200~two\rlines\x03\x1b[201~"), ("pasted two", b"\x1b"), ("Escape", b"\xe8\x8c"), ("", b"\xb6"), ("茶", b""), ("Size { rows: 30, columns: 100 }", b"\x03"),
+    ];
+    let (out, is_as_before) = in_a_terminal("keys", code, &[&start[..], &more].concat(), None);
+    assert!(is_as_before, "{out}");
+    assert!(!out.contains("tea 1\n\"") && out.contains("hidden Ok(\"tea 1\") true Some(Size { rows: 24, columns: 80 })"), "{out}");
+    let keys: Vec<&str> = out.split(";\n").map(|k| k.rsplit('\n').next().unwrap()).collect();
+    let want = [
+        "Char(\"a\")", "Char(\"é\")", "Char(\" \")", "Enter", "Backspace", "Tab", "BackTab", "ArrowUp", "ArrowDown", "ArrowRight", "PageUp", "Delete", "Function(1)", "Function(12)", "Alt(\"x\")", "Ctrl(\"t\")",
+        "Mouse { kind: Press, row: 1, column: 2 }", "Mouse { kind: ScrollDown, row: 0, column: 0 }", "lines\u{3}", "Escape", "Char(\"茶\")", "Size { rows: 30, columns: 100 }", "Ctrl(\"c\")",
+    ];
+    assert_eq!(keys[..want.len()], want, "{out}");
+    let (_, after) = out.split_once("\x1b[?1049l").expect("the usual screen again");
+    assert_eq!(after, "Ok()\n");
+
+    // Whatever happens, the terminal is as before.
+    let (out, is_as_before) = in_a_terminal("crash", code, &[start[0], ("another actor", b"!")], None);
+    assert!(is_as_before && out.ends_with("\x1b[?1049lErr(\"the app crashed: no luck\")\n"), "{out}");
+    let (out, is_as_before) = in_a_terminal("signal", code, &[start[0], ("another actor", b"a"), ("Char", b"b")], Some(libc::SIGTERM));
+    assert!(is_as_before && out.contains("\x1b[?1049l"), "{out}");
+    let (out, is_as_before) = in_a_terminal("asking", code, &[("Password: ", b"x")], Some(libc::SIGINT));
+    assert!(is_as_before, "{out}");
 }

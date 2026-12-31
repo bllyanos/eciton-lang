@@ -189,7 +189,7 @@ fn share_names_and_values() {
 #[test]
 fn only_one_gets_a_name() {
     let mut all = cluster(["a", "b", "c", "d"]);
-    for n in &mut all { n.tell("race 1000") }
+    for (i, n) in all.iter_mut().enumerate() { n.tell(&format!("race 1000 {}", i * 250)) }
     for n in &mut all { n.hears("= raced"); }
     let found: Vec<String> = all.iter_mut().map(|n| n.asks("raced 1000")).collect();
     assert!(found.iter().all(|f| *f == found[0]), "{found:#?}");

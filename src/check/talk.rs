@@ -95,6 +95,7 @@ impl Talk {
     /// With the library, which is all there is at first.
     pub fn new(project: &'static Project) -> (Talk, Program) {
         let library = module::library();
+        module::read_whole(&library);
         let m = Ref::new(module::new(NAME, NAME, "", module::nothing(), false));
         let mut c = Checker::new(project, library.iter().copied().chain([m]).collect());
         // Nobody knows yet what will be asked for.
@@ -169,7 +170,7 @@ impl Talk {
         }
         let new = &self.loader.order[old..];
         self.c.modules.extend(new);
-        self.c.work = new.iter().map(|m| (*m, &m.get().program.body[..])).collect();
+        self.c.work = new.iter().map(|m| (*m, &m.get().program.get().body[..])).collect();
         nodes.iter().for_each(|n| self.forget(n));
         self.c.work.push((self.m, nodes.leak()));
         let all = self.c.modules.clone();

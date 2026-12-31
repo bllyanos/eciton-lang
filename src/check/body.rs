@@ -508,7 +508,7 @@ impl Checker<'_> {
 }
 
 /// The modules of the library with functions that only compute something.
-const ONLY_VALUES: &[&str] = &["bytes", "csv", "html", "json", "lists", "maps", "math", "options", "paths", "queues", "results", "sets", "strings", "urls", "yaml"];
+const ONLY_VALUES: &[&str] = &["bytes", "csv", "html", "json", "lists", "maps", "math", "options", "paths", "queues", "results", "sets", "strings", "toml", "urls", "xml", "yaml"];
 
 fn widened(e: Expr, want: Ty) -> Expr {
     Expr { loc: e.loc, ty: want.now(), kind: Kind::Widen(Box::new(e)) }

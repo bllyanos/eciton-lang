@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, processes::{self, Heard}, sockets, Place, P
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{archive, bytes, c, client, crypto, data::{self, filled}, database, folders, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, text, url, websocket, world, yaml, zone};
+use crate::rt::{archive, bytes, c, client, crypto, data::{self, filled}, database, folders, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, terminal, text, unicode, url, watching, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -1075,6 +1075,9 @@ library! {
     }
     "upper" (s, _, _, _, _) { text::make(&text::str(s).to_uppercase()) }
     "lower" (s, _, _, _, _) { text::make(&text::str(s).to_lowercase()) }
+    "strings_width" (s, _, _, _, _) { unicode::width(text::str(s)) as i64 }
+    "strings_take_width" (s, width, _, _, _) { text::make(unicode::fitting(text::str(s), width.max(0) as usize)) }
+    "strings_normalize" (s, _, _, _, _) { text::make(&unicode::normalized(text::str(s))) }
     "bytes" (s, _, _, _, _) { bytes::of_text(s) }
     "from_bytes" (b, _, _, r, _) { result(bytes::to_text(b).map_err(|at| format!("these bytes are no text in UTF-8, from position {at} on")), r) }
 
@@ -1133,6 +1136,15 @@ library! {
     "crypto_sha256" (data, _, _, _, _) { bytes::make(&crypto::sha256(bytes::data(data))) }
     "crypto_sha512" (data, _, _, _, _) { bytes::make(&crypto::sha512(bytes::data(data))) }
     "crypto_hmac" (key, data, _, _, _) { bytes::make(&crypto::hmac(bytes::data(key), bytes::data(data))) }
+    "crypto_hmac_sha1" (key, data, _, _, _) { bytes::make(&crypto::hmac_sha1(bytes::data(key), bytes::data(data))) }
+    "crypto_sha1" (data, _, _, _, _) { bytes::make(&crypto::sha1(bytes::data(data))) }
+    "crypto_rsa_sign" (key, data, _, r, _) {
+        let (key, data) = (bytes::data(key).to_vec(), bytes::data(data).to_vec());
+        result(actors::elsewhere("a signature", move || crypto::rsa_sign(&key, &data)).map(|b| bytes::make(&b)), r)
+    }
+    "crypto_rsa_is_signed" (key, data, signature, _, _) { crypto::rsa_is_signed(bytes::data(key), bytes::data(data), bytes::data(signature)) as i64 }
+    "crypto_p256_sign" (secret, public, data, r, _) { result(crypto::p256_sign(bytes::data(secret), bytes::data(public), bytes::data(data)).map(|b| bytes::make(&b)), r) }
+    "crypto_p256_is_signed" (public, data, signature, _, _) { crypto::p256_is_signed(bytes::data(public), bytes::data(data), bytes::data(signature)) as i64 }
     "crypto_is_hmac" (key, data, code, _, _) { crypto::is_hmac(bytes::data(key), bytes::data(data), bytes::data(code)) as i64 }
     "crypto_is_same" (a, b, _, _, _) { crypto::is_same(bytes::data(a), bytes::data(b)) as i64 }
     "crypto_hash_password" (password, _, _, _, _) {
@@ -1549,6 +1561,43 @@ library! {
     "files_resolve" (path, _, _, r, _) { result(folders::resolve(text::str(path)).map(|p| text::make(&p)), r) }
     "files_set_mode" (path, mode, _, r, _) { done(folders::set_mode(text::str(path), text::str(mode)), r) }
     "files_make_folder" (path, _, _, r, _) { done(world::make_folder(text::str(path)), r) }
+    "files_begin_watch" (path, _, _, r, _) {
+        result(watching::begin(text::str(path)).map(|(fd, hold)| {
+            actors::own_connection(fd);
+            actors::hold_on(hold);
+            fd as i64
+        }), r)
+    }
+    "files_changed" (fd, _, _, r, _) {
+        let all = if actors::may_come(fd as i32) { watching::changed(fd as i32) } else { vec![] };
+        texts(all.iter().map(String::as_str), r)
+    }
+    "terminal_is_there" (_, _, _, _, _) { terminal::is_there() as i64 }
+    "terminal_size" (_, _, _, r, _) { option(terminal::size().map(|(rows, columns)| filled(shapes(r as usize)[0].fields[0].1, 0, &[rows, columns])), r) }
+    "terminal_take" (has_screen, has_mouse, _, r, _) {
+        // What was printed before belongs on the usual screen.
+        actors::flush();
+        result(terminal::take(has_screen != 0, has_mouse != 0).map(|(hold, keys, bell)| {
+            actors::own_connection(keys);
+            actors::own_connection(bell);
+            actors::hold_on(hold);
+            let w = make(2, shapes(r as usize)[0].fields[0].1 as i64, 0);
+            set(w, 0, keys as i64);
+            set(w, 1, bell as i64);
+            w
+        }), r)
+    }
+    "terminal_read" (keys, _, _, r, _) { option(actors::read_keys(keys as i32).map(|b| bytes::make(&b)), r) }
+    "terminal_is_resized" (bell, _, _, _, _) { actors::read_keys(bell as i32).is_some() as i64 }
+    "terminal_read_hidden" (question, _, _, r, _) {
+        let question = text::str(question).to_string();
+        let line = actors::elsewhere("somebody to type", move || {
+            let _hold = terminal::hide()?;
+            actors::write_out(&question);
+            world::read_input_line()
+        });
+        result(line.and_then(|l| l.ok_or("nobody typed anything".into())).map(|l| text::make(&l)), r)
+    }
     "io_write" (s, _, _, _, _) { actors::write_out(text::str(s)); 0 }
     "io_read_line" (_, _, _, r, _) { option(or_crash(actors::read_input_line()).map(|s| text::make(&s)), r) }
     "io_read_all" (_, _, _, _, _) { text::make(&or_crash(actors::read_input())) }

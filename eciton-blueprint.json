@@ -940,6 +940,7 @@
         "`pattern as name` also binds the whole value, with the type it had before. It can stand anywhere in a pattern. A name alone or `_` needs none.",
         "A one-line function holds one statement.",
         "The body of an anonymous function is one expression or a block. `return` returns from that function, and not from the enclosing one.",
+        "It can also send a message and return nothing: `() -> cast Add(1) on counter`.",
         "Where the argument is one tuple, an anonymous function can destructure it in its parameters: `(name, price) -> price`. Next to other parameters the tuple has parentheses of its own, to any depth: `(sum, (name, price)) -> sum + price`. Loops do the same: `for (name, (first, last)) in ...`.",
         "If the type of the argument is unknown, several names for one value make it a tuple. An unused element is like any other unused variable, and `_` ignores it.",
         "`?` returns early from the innermost function, anonymous or not.",
@@ -1483,7 +1484,7 @@
       "types": [
         {
           "text": "pub struct Keys do\n  secret: Bytes\n  public: Bytes\nend",
-          "about": "A key pair for signatures. What `secret` signs, everybody with `public` can verify, and\nthe public key alone cannot sign."
+          "about": "A key pair for signatures. What `secret` signs, everybody with `public` can verify, and\nthe public key alone cannot sign. `\"#{keys}\"` shows both, so do not write a key pair to a log."
         }
       ],
       "rows": [
@@ -1497,7 +1498,15 @@
         },
         {
           "text": "fn hmac(key: Bytes, data: Bytes) Bytes",
-          "about": "Returns a message authentication code: HMAC with SHA-256. Only holders of the key can compute it, so it proves\nthat data comes from one of them, as with webhooks and signed cookies."
+          "about": "Returns a message authentication code: HMAC with SHA-256. Only holders of the key can compute it, so it proves\nthat data comes from one of them, as with webhooks and signed cookies. An empty key works too, and everybody has it: if a\nkey is missing in the configuration, stop, instead of going on with `\"\"`."
+        },
+        {
+          "text": "fn hmac_sha1(key: Bytes, data: Bytes) Bytes",
+          "about": "The same with SHA-1, for protocols that ask for it, like the codes in `totp` and some webhooks. For your own data, use `hmac`."
+        },
+        {
+          "text": "fn sha1(data: Bytes) Bytes",
+          "about": "Returns the SHA-1 hash of `data`, which has 20 bytes. It is broken: two files with the same hash can be made. So it is\nonly for formats that ask for it, like the identifiers of Git."
         },
         {
           "text": "fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool",
@@ -1521,7 +1530,7 @@
         },
         {
           "text": "fn derive_key(password: String, salt: Bytes, rounds: Int) Bytes",
-          "about": "Derives a key from a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and\nrounds. Some protocols of other systems require it. To store passwords, use\n`hash_password`."
+          "about": "Derives a key from a password, with PBKDF2 and SHA-256: 32 bytes, the same for the same salt and\nrounds. Some protocols of other systems require it, and say how many rounds. If you choose, take 600,000 or more, and a random\nsalt of 16 bytes. To store passwords, use `hash_password`."
         },
         {
           "text": "fn token() String",
@@ -1545,15 +1554,39 @@
         },
         {
           "text": "fn is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool",
-          "about": "Returns `true` if `signature` is valid: the owner of the secret key signed exactly this data."
+          "about": "Returns `true` if `signature` is valid: the owner of the secret key signed exactly this data. It is `false` for the few\npublic keys that belong to no secret key (*small order*)."
         },
         {
           "text": "fn seal(key: Bytes, data: Bytes) Result[Bytes, String]",
-          "about": "Encrypts data with AES-256-GCM, so only somebody with the key can read it. The key has 32 bytes."
+          "about": "Encrypts data with AES-256-GCM, so only somebody with the key can read it. The key has 32 bytes.\nUse a key of its own for each purpose, as `open` cannot know what the data was meant for, and a new one after 2^32\nmessages at the latest: `crypto.hmac(key, b\"cookies\")` derives one from another."
         },
         {
           "text": "fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]",
           "about": "Decrypts the output of `seal`. Returns an `Err` if the key is wrong, or the data was changed."
+        },
+        {
+          "text": "fn sign_rsa(key: String, data: Bytes) Result[Bytes, String]",
+          "about": "Signs data with RSA and SHA-256 (PKCS #1 v1.5), as services of Google and GitHub ask for it. `key` is a private key in the\nPEM format, `-----BEGIN PRIVATE KEY-----`, with 2048 to 4096 bits. `openssl genrsa -out key.pem 2048` makes one. For\nyour own data, `sign` is faster and has shorter keys."
+        },
+        {
+          "text": "fn is_signed_rsa(key: String, data: Bytes, signature: Bytes) Bool",
+          "about": "Returns `true` if `signature` is valid for this data and the public key, in the PEM format, `-----BEGIN PUBLIC KEY-----`."
+        },
+        {
+          "text": "fn sign_ecdsa(key: String, data: Bytes) Result[Bytes, String]",
+          "about": "Signs data with ECDSA, the curve P-256 and SHA-256, as Apple asks for it. `key` is a private key in the PEM format, like\nthe file `.p8` of Apple. The signature has 64 bytes: two numbers of 32 bytes, as in a JSON Web Token."
+        },
+        {
+          "text": "fn is_signed_ecdsa(key: String, data: Bytes, signature: Bytes) Bool",
+          "about": "Returns `true` if `signature`, with 64 bytes, is valid for this data and the public key in the PEM format."
+        },
+        {
+          "text": "fn rsa_public_key(modulus: Bytes, exponent: Bytes) Result[String, String]",
+          "about": "Makes a public key for `is_signed_rsa` of its two numbers, the modulus and the exponent, with the first byte first."
+        },
+        {
+          "text": "fn ecdsa_public_key(x: Bytes, y: Bytes) Result[String, String]",
+          "about": "Makes a public key for `is_signed_ecdsa` of the point on the curve P-256 that it is, with 32 bytes for each number."
         }
       ]
     },
@@ -1675,6 +1708,10 @@
         {
           "text": "pub actor OpenFile(handle: Handle, owner: Address)\n  on ReadLine Result[Option[String], String]\n  on Read(most: Int) Result[Option[Bytes], String]\n  on Write(data: Bytes) Result[Void, String]\n  on WriteLine(line: String) Result[Void, String]\n  on Seek(position: Int) Result[Void, String]\n  on Size Result[Int, String]\n  on Close",
           "about": "An open file. It processes one message after the other, so lines of several actors never interleave. It ends,\nand closes the file, along with the actor that started it.\n- `ReadLine`: Reads the next line, without its line break. Returns `None` at the end of the file.\n- `Read`: Reads the next bytes, at most as many as given. Returns `None` at the end of the file.\n- `Write`: Writes bytes. When the reply comes, the operating system has them.\n- `WriteLine`: Writes a string and a line break.\n- `Seek`: Moves to another position, in bytes from the start.\n- `Size`: Returns the size of the file in bytes.\n- `Close`: Closes the file, after all messages that were sent before."
+        },
+        {
+          "text": "pub actor FileWatch(owner: Address, path: String, tell: fn(String))\n  on Close",
+          "about": "What `watch` returns.\n- `Close`: Stops watching."
         }
       ],
       "rows": [
@@ -1793,6 +1830,10 @@
         {
           "text": "fn open(path: String, access: Access) Result[Address[OpenFile], String]",
           "about": "Opens a file as an actor. An `Err` says why it cannot be opened."
+        },
+        {
+          "text": "fn watch(path: String, tell: fn(String)) Result[Address[FileWatch], String]",
+          "about": "Watches a file, or a folder with everything in it, until the calling actor ends or the returned address gets a `Close`.\n`tell` is called with the path of each file that was written, created, deleted or renamed. It usually sends a message:\n`files.watch(\"notes\", path -> index |> cast Changed(path))`.\n\n- It does not say what happened. Look at the file then, which may be gone again.\n- Several changes shortly after each other are told once, when nothing more has come for 50 ms, or after a second.\n- If very much changes at once, the system leaves something out. Then `path` is that of the folder itself.\n- It needs Linux, and changes made by other machines in a network folder are not seen."
         }
       ]
     },
@@ -2286,6 +2327,39 @@
       ]
     },
     {
+      "title": "jwt",
+      "pack": null,
+      "about": "JSON Web Tokens: signed claims, as identity providers and many APIs use them. Everybody can read the claims of a token,\nand nobody can change them without the key.\n\n```eciton\nstruct Claims do\n  sub: String\n  exp: Int\nend\ntoken = jwt.sign(Claims(sub: \"ada\", exp: now + 3600), Hs256(key))\nclaims: Result[Claims, String] = jwt.verify(results.unwrap(token), [Hs256(key)])\n```\n\nFor the log-in of a web page, use the module `sessions`: a session can be ended at once, and a token is valid until it\nexpires.",
+      "types": [
+        {
+          "text": "pub type SigningKey =\n  | Hs256(secret: Bytes)\n  | Rs256(pem: String)\n  | Es256(pem: String)",
+          "about": "How a token is signed, and the key for that. `Hs256` has one secret for both sides, of at least 32 bytes. The others\nhave a key pair in the PEM format: `sign` takes the private key and `verify` the public one.\n- `Rs256`: RSA with SHA-256, the most common one.\n- `Es256`: ECDSA with the curve P-256, as Apple uses it."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn sign[A](claims: A, key: SigningKey) Result[String, String]",
+          "about": "Signs the claims, which can be any value that `json.write` takes. `exp` is when the token expires, in seconds since\n1970: without it, the token is valid forever."
+        },
+        {
+          "text": "fn sign[A](claims: A, key: SigningKey, id: String) Result[String, String]",
+          "about": "The same with the name of the key in the header, `kid`, by which the other side finds the key."
+        },
+        {
+          "text": "fn verify[A](token: String, keys: List[SigningKey]) Result[A, String]",
+          "about": "Checks the signature and the time of a token, and decodes its claims. It has to be signed with one of the keys, in the\nway that belongs to the key: what the token says about that alone is never trusted. `exp` and `nbf` are checked, with a\nminute of tolerance. What `iss` and `aud` have to be only the program knows, so compare them afterwards."
+        },
+        {
+          "text": "fn key_id(token: String) Option[String]",
+          "about": "Returns the name of the key in the header of a token, `kid`, to find the key for `verify`. Nothing is checked yet."
+        },
+        {
+          "text": "fn read_keys(text: String) Result[Map[String, SigningKey], String]",
+          "about": "Reads the public keys of a provider, by their name: a *JSON Web SigningKey Set*, as found under an address like\n`https://www.googleapis.com/oauth2/v3/certs`. Keys of other kinds are left out. Providers change them, so if a name is\nmissing, fetch the keys again."
+        }
+      ]
+    },
+    {
       "title": "kv",
       "pack": null,
       "about": "A persistent key-value store, for data that needs no tables of its own: settings,\nsessions, carts, counters. It is stored in a database of `sqlite`, next to the other tables.\n\n```eciton\ndb = sqlite.open(\"app.db\")?\ncarts: Store[(String, Int), Cart] = kv.store(db, \"carts\")?\nkv.put(carts, (\"ada\", 1), cart)?\nkv.get(carts, (\"ada\", 1))?          # Some(...)\nkv.list(carts, \"ada\")?              # all carts of ada, in the order of their keys\n```\n\nA key is a string, an integer, a Bool, Bytes, or a tuple of them. Keys are ordered element by\nelement, as with `<`. A value is anything that can be serialized as JSON. If its type gets another\nfield later, the old values can still be read, as long as that field has a default value or is\nan Option.",
@@ -2624,6 +2698,10 @@
         {
           "text": "fn months(locale: Locale) List[String]",
           "about": "Returns the names of the months, beginning with January.\n\n```eciton\nlocales.months(locales.Locale(tag: \"ms-MY\")) |> lists.take(3)  # => [\"Januari\", \"Februari\", \"Mac\"]\n```"
+        },
+        {
+          "text": "fn short_months(locale: Locale) List[String]",
+          "about": "Returns the short names of the months. Some languages write them with a point.\n\n```eciton\nlocales.short_months(locales.Locale(tag: \"id-ID\")) |> lists.take(3)  # => [\"Jan\", \"Feb\", \"Mar\"]\n```"
         },
         {
           "text": "fn weekdays(locale: Locale) List[String]",
@@ -3274,8 +3352,13 @@
     {
       "title": "random",
       "pack": null,
-      "about": "Random values. They all come from the operating system and are cryptographically secure, so they are suitable for\npasswords and tokens too.",
-      "types": [],
+      "about": "Random values. They come from the operating system and are cryptographically secure, so they are suitable for\npasswords and tokens too. Only those that begin with `next_` can be repeated, from a `seed`.",
+      "types": [
+        {
+          "text": "pub struct Seed do\n  a: Int\n  b: Int\n  c: Int\n  d: Int\nend",
+          "about": "The state of a generator whose values can be repeated: the same seed always gives the same ones, on every machine and in\nevery version. It is for tests, games and simulations, and not for secrets, because who sees some values can work out the\nnext ones.\n\n```eciton\nstart = random.seed(42)\ndice, later = random.next_int(start, 1, 6)\ncoin, _ = random.next_int(later, 0, 1)\n```"
+        }
+      ],
       "rows": [
         {
           "text": "fn int(from: Int, to: Int) Int",
@@ -3296,6 +3379,22 @@
         {
           "text": "fn shuffle[A](list: List[A]) List[A]",
           "about": "Returns the items of `list` in random order."
+        },
+        {
+          "text": "fn seed(number: Int) Seed",
+          "about": "Returns the start of a generator. Every number gives other values."
+        },
+        {
+          "text": "fn next_int(seed: Seed, from: Int, to: Int) (Int, Seed)",
+          "about": "Returns an integer between `from` and `to`, inclusive, and the seed for the next value.\n\n```eciton\nrandom.next_int(random.seed(1), 1, 100)[0]  # => 40\n```"
+        },
+        {
+          "text": "fn next_float(seed: Seed) (Float, Seed)",
+          "about": "Returns a number from 0.0 up to 1.0, exclusive, and the seed for the next value."
+        },
+        {
+          "text": "fn next_shuffle[A](seed: Seed, list: List[A]) (List[A], Seed)",
+          "about": "Returns the items of `list` in another order, and the seed for the next value."
         }
       ]
     },
@@ -3474,7 +3573,7 @@
         },
         {
           "text": "fn finish_all[A](all: Sessions[A], is_meant: fn(A) Bool) Result[Void, String]",
-          "about": "Ends all sessions for which `is_meant` returns `true`: `sessions.finish_all(all, user -> user == 7)`.\nUse it for example when a user changes their password. It checks every session, in linear time."
+          "about": "Ends all sessions for which `is_meant` returns `true`: `sessions.finish_all(all, user -> user == 7)`.\nUse it for example when a user changes their password. It checks every session, in linear time.\nSessions whose data does not fit `A` any more end too, as nobody can tell whose they are."
         }
       ]
     },
@@ -3687,6 +3786,18 @@
           "about": "Truncates `text` to at most `width` characters. The last one is `…` if something is missing.\n\n```eciton\nstrings.truncate(\"chamomile\", 6)  # => \"chamo…\"\n```"
         },
         {
+          "text": "fn width(text: String) Int",
+          "about": "Returns how many columns `text` takes in a terminal. Chinese characters and emoji take two, and an accent none, so\n`length` would make a table crooked.\n\n```eciton\nstrings.width(\"お茶\")  # => 4\nstrings.width(\"tea\")   # => 3\n```"
+        },
+        {
+          "text": "fn take_width(text: String, columns: Int) String",
+          "about": "Returns the longest start of `text` that fits into so many columns of a terminal. No character is cut in half.\n\n```eciton\nstrings.take_width(\"お茶です\", 5)  # => \"お茶\"\n```"
+        },
+        {
+          "text": "fn normalize(text: String) String",
+          "about": "Writes characters that can be encoded in several ways in one of them (the form NFC of Unicode). An `é` can be one\ncharacter, or an `e` with an accent behind it, and files from macOS often have the second. They look the same, but `==`\nsays that they differ. So normalize names before you compare or store them.\n\n```eciton\nstrings.normalize(\"e\\u{301}\") == \"é\"  # => true\n```"
+        },
+        {
           "text": "fn wrap(text: String, width: Int) String",
           "about": "Wraps `text` at whitespace into lines of at most `width` characters. A longer word gets a line of its own. Line breaks in\n`text` stay.\n\n```eciton\nstrings.wrap(\"two cups of green tea\", 11)  # => \"two cups of\\ngreen tea\"\n```"
         },
@@ -3847,6 +3958,14 @@
         {
           "text": "fn map[A, B](list: List[A], f: fn(A) B) Result[List[B], String]",
           "about": "Applies a function to every item concurrently, and returns the results in the\norder of the items, or the `Err` of the first one that crashed. There is no\ntimeout."
+        },
+        {
+          "text": "fn retry[A, E](attempts: Int, work: fn() Result[A, E]) Result[A, E]",
+          "about": "Runs a function until it returns an `Ok`, at most `attempts` times, and returns the last `Err` otherwise. It waits in\nbetween, for about 1, 2, 4 seconds and so on, up to 30. Each wait is up to half shorter by chance, so that many who\nfailed together do not come back together. A crash is not caught.\n\n```eciton\nfn rates() Result[String, String] do\n  answer = http.get(\"https://example.com/rates\")?\n  # Another attempt does not help against a 404, so only errors of the server are an `Err`.\n  if answer.status >= 500 do Err(\"status #{answer.status}\") else strings.from_bytes(answer.body) end\nend\n\nfn main(), do: io.print(tasks.retry(4, rates))\n```\n\nOnly repeat what may happen twice: if a payment timed out, it can still have been made. For work that has to survive a\nrestart of the program, there is the module `jobs`."
+        },
+        {
+          "text": "fn retry[A, E](attempts: Int, wait: Int, work: fn() Result[A, E]) Result[A, E]",
+          "about": "The same with another first wait, in milliseconds.\n\n```eciton\ntasks.retry(3, 1, () -> Err(\"closed\"))  # => Err(\"closed\")\n```"
         }
       ]
     },
@@ -3916,6 +4035,71 @@
         {
           "text": "fn open_unix(path: String) Result[Address[OpenConnection], String]",
           "about": "Connects to the Unix socket at a path, for reading on demand."
+        }
+      ]
+    },
+    {
+      "title": "terminal",
+      "pack": null,
+      "about": "The terminal of the program, for apps that react to every key, like an editor or a menu. For a program that only\nprints and asks for a line, `io` is enough.\n\n```eciton\nactor Menu(terminal: Address[Terminal]) do\n  on Key(key: Key) do\n    match key do\n      ArrowUp -> io.write(\"up\\n\")\n      Char(text) -> io.write(\"#{text}\\n\")\n      # Nothing happens by itself, so an app has to end when somebody presses Ctrl-C.\n      Ctrl(\"c\") -> cast Close on terminal\n      _ -> None\n    end\n  end\n  on Pasted(text: String), do: io.write(text)\n  on Mouse(_: Mouse), do: None\n  on Resized(_: Size), do: None\nend\n\nfn main() do\n  match terminal.run(terminal -> spawn Menu(terminal)) do\n    Ok(_) -> io.print(\"bye\")\n    Err(why) -> io.print(why)\n  end\nend\n```\n\nWrite with `io.write`, and move the cursor and set colours with the escape sequences of terminals. `strings.width` says\nhow many columns a text takes. However the program ends, the terminal is as it was before.",
+      "types": [
+        {
+          "text": "pub struct Size do\n  rows: Int\n  columns: Int\nend",
+          "about": "The size of the window, in characters."
+        },
+        {
+          "text": "pub type Key =\n  | Char(text: String)\n  | Ctrl(letter: String)\n  | Alt(text: String)\n  | Enter\n  | Tab\n  | BackTab\n  | Backspace\n  | Escape\n  | ArrowUp\n  | ArrowDown\n  | ArrowLeft\n  | ArrowRight\n  | Home\n  | End\n  | PageUp\n  | PageDown\n  | Insert\n  | Delete\n  | Function(number: Int)",
+          "about": "A key. With Shift, Ctrl or Alt, arrows and the other keys without a letter are the same as without.\n- `Char`: One character, also a space, as the keyboard makes it: with Shift it is `A`.\n- `Ctrl`: A letter with Ctrl, in lower case. Terminals send the same for Ctrl-I and Tab, Ctrl-M and Enter, and Ctrl-H and Backspace.\n- `Alt`: A character with Alt.\n- `BackTab`: Tab with Shift.\n- `Function`: `Function(1)` is F1."
+        },
+        {
+          "text": "pub struct Mouse do\n  kind: MouseKind\n  row: Int\n  column: Int\nend",
+          "about": "What happened with the mouse, and where. Rows and columns count from 0."
+        },
+        {
+          "text": "pub type MouseKind = Press | Release | ScrollUp | ScrollDown",
+          "about": "Which button, or the wheel. `Press` and `Release` are about the left one."
+        },
+        {
+          "text": "pub protocol Receiver do\n  on Key(key: Key)\n  on Pasted(text: String)\n  on Mouse(mouse: Mouse)\n  on Resized(size: Size)\nend",
+          "about": "The program has an actor for the terminal, which implements this protocol.\n- `Pasted`: Somebody pasted a text. Its keys do not come one by one.\n- `Mouse`: Only with `mouse: true`."
+        },
+        {
+          "text": "pub struct Settings do\n  full_screen: Bool = false\n  mouse: Bool = false\nend",
+          "about": "How to use the terminal.\n- `full_screen`: Whether the app has a screen of its own, which is empty at first. What was there before comes back at the end.\n- `mouse`: Whether clicks come to the app. Then nobody can select text with the mouse as usual."
+        },
+        {
+          "text": "pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Receiver])\n  on Close",
+          "about": "The terminal, as returned by `open`.\n- `Close`: Gives the terminal back, after all messages that were sent before."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn is_terminal() Bool",
+          "about": "Returns whether somebody sits in front of this program: input and output are a terminal, and no file or pipe."
+        },
+        {
+          "text": "fn size() Option[Size]",
+          "about": "Returns the size of the window, or `None` if the output is no terminal."
+        },
+        {
+          "text": "fn read_secret(question: String) Result[String, String]",
+          "about": "Asks for a password or a key, and shows nothing of what is typed. If the input is no terminal, it is the next line."
+        },
+        {
+          "text": "fn run(start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String]",
+          "about": "Does the same as `open`, and waits until the app has ended. Most programs do that in `main`. If the app crashed, this is an\n`Err` that says why, as the log went to a screen that is gone."
+        },
+        {
+          "text": "fn run(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String]",
+          "about": "The same with settings: `terminal.run(terminal.Settings(full_screen: true), start)`."
+        },
+        {
+          "text": "fn open(start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String]",
+          "about": "Takes the terminal, so every key arrives at once. `start` returns the actor of the program that receives them. If one\nof the two ends, so does the other. An `Err` means that there is no terminal, or another actor has it."
+        },
+        {
+          "text": "fn open(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Address[Terminal], String]",
+          "about": "The same with settings: `terminal.open(terminal.Settings(full_screen: true), start)`."
         }
       ]
     },
@@ -3993,6 +4177,46 @@
         {
           "text": "fn to_iso(moment: Int, zone: Zone) String",
           "about": "Formats a timestamp as ISO 8601, with the local time and the offset of a zone.\n\n```eciton\ntime.to_iso(0, results.unwrap(time.zone(\"Asia/Tokyo\")))  # => \"1970-01-01T09:00:00.000+09:00\"\n```"
+        },
+        {
+          "text": "fn format(moment: Int, pattern: String) String",
+          "about": "Formats a timestamp in UTC by a pattern. For people, the module `locales` writes dates as they are used to.\n\n| In the pattern | Stands for |\n| --- | --- |\n| `yyyy`, `yy` | the year: `2026`, `26` |\n| `MM`, `M` | the month: `07`, `7` |\n| `MMMM`, `MMM` | its name: `July`, `Jul` |\n| `dd`, `d` | the day: `05`, `5` |\n| `EEEE`, `EEE` | the day of the week: `Sunday`, `Sun` |\n| `HH`, `H` | the hour from 0 to 23 |\n| `hh`, `h`, and `a` | the hour from 1 to 12, and `AM` or `PM` |\n| `mm`, `ss`, `SSS` | minutes, seconds and milliseconds |\n| `XXX` | the offset from UTC: `+07:00` or `Z` |\n| `'at'` | exactly this text. `''` is one quote |\n\nEverything that is no letter stands for itself. These are the patterns of Unicode, as in Java and Swift, so a year is\n`yyyy` and not `YYYY`. An unknown letter crashes.\n\n```eciton\ntime.format(0, \"dd/MM/yyyy HH:mm\")       # => \"01/01/1970 00:00\"\ntime.format(0, \"EEE, d MMM yyyy 'UTC'\")  # => \"Thu, 1 Jan 1970 UTC\"\n```"
+        },
+        {
+          "text": "fn format(moment: Int, pattern: String, zone: Zone) String",
+          "about": "The same with the local time of a zone.\n\n```eciton\ntime.format(0, \"yyyy-MM-dd HH:mm XXX\", results.unwrap(time.zone(\"Asia/Jakarta\")))  # => \"1970-01-01 07:00 +07:00\"\n```"
+        },
+        {
+          "text": "fn format(moment: Int, pattern: String, zone: Zone, months: List[String]) String",
+          "about": "The same with the names of the months in another language, for `MMMM` and `MMM`. `locales.months` returns them."
+        },
+        {
+          "text": "fn parse(text: String, pattern: String) Result[Int, String]",
+          "about": "Parses a date and time in UTC by a pattern, as in `format`, and returns the timestamp. What the pattern does not have is\nthe first possible: the 1st, or midnight. `yy` is a year from 1970 to 2069. Upper and lower case are the same in\nnames. An `Err` says what is wrong, and a date that does not exist is wrong too.\n\n```eciton\ntime.parse(\"31/12/2026\", \"dd/MM/yyyy\") |> results.map(time.to_iso)  # => Ok(\"2026-12-31T00:00:00.000Z\")\ntime.parse(\"31/02/2026\", \"dd/MM/yyyy\")                              # => Err(\"`31/02/2026` is no date that exists\")\ntime.parse(\"2026\", \"dd/MM/yyyy\")                                    # => Err(\"`2026` is not written like `dd/MM/yyyy`\")\n```"
+        },
+        {
+          "text": "fn parse(text: String, pattern: String, zone: Zone) Result[Int, String]",
+          "about": "The same for the local time in a zone. With `XXX` in the pattern, the offset in the text counts."
+        },
+        {
+          "text": "fn parse(text: String, pattern: String, zone: Zone, months: List[String]) Result[Int, String]",
+          "about": "The same with the names of the months in another language, for `MMMM` and `MMM`. With `locales.months` and\n`locales.short_months`, both kinds can be there.\n\n```eciton\njakarta = results.unwrap(time.zone(\"Asia/Jakarta\"))\ntime.parse(\"17 Agustus 2026\", \"d MMMM yyyy\", jakarta, locales.months(locales.Locale(tag: \"id-ID\"))) |> results.map(time.to_iso)  # => Ok(\"2026-08-16T17:00:00.000Z\")\n```"
+        }
+      ]
+    },
+    {
+      "title": "toml",
+      "pack": null,
+      "about": "Decoding of TOML 1.0, the format of many configuration files. It uses the same `Json` as the module `json`.\n\n```eciton\nstruct Settings do\n  name: String\n  ports: List[Int] = []\nend\nsettings: Result[Settings, String] = toml.read(\"name = 'tea'\\nports = [80, 443]\")\n```",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn read[A](text: String) Result[A, String]",
+          "about": "Decodes TOML directly into a type, as `json.read` does. Dates and times arrive as a `String`, which `time.parse_iso` can\nread."
+        },
+        {
+          "text": "fn parse(text: String) Result[Json, String]",
+          "about": "Parses TOML into a `Json`, whose outermost value is always an `Object`. Dates and times are a `Text`, and `inf` and `nan`\nare an error, as JSON does not have them. The error says where\nthe syntax is invalid.\n\n```eciton\ntoml.parse(\"[owner]\\nname = \\\"Ada\\\"\") |> results.map(json.write)  # => Ok(\"{\\\"owner\\\":{\\\"name\\\":\\\"Ada\\\"}}\")\n```"
         }
       ]
     },
@@ -4026,6 +4250,30 @@
         {
           "text": "fn watch[T](topic: Topic[T], tell: fn(T)) Address[Watch]",
           "about": "Subscribes to a topic, until the calling actor ends, or the returned address gets a `Close`.\n`tell` is called for every value, and usually sends a message, of a type that the receiver chooses:\n`topics.watch(ORDERS, order -> page |> cast Changed(order))`.\n\n- The values that one actor publishes arrive in order.\n- `tell` runs in its own actor. If it is too slow, up to 1,000 values or 16 MB are buffered. After\n  that the oldest ones are dropped, with a warning in the log. The publisher and other subscribers are not affected.\n- Values from another node can be lost if the connection to it breaks."
+        }
+      ]
+    },
+    {
+      "title": "totp",
+      "pack": null,
+      "about": "Codes for a log-in with two steps: six digits that change every 30 seconds, as Google Authenticator, 1Password and other\napps show them (RFC 6238).\n\n```eciton\nsecret = totp.new_secret()                       # store it with the user, encrypted with `crypto.seal`\ntotp.url(secret, \"Tea shop\", \"ada@example.com\")  # show it as a QR code, once\ntotp.check(secret, code, None) |> options.is_some  # => true\n```",
+      "types": [],
+      "rows": [
+        {
+          "text": "fn new_secret() String",
+          "about": "Returns a random secret for one user, with 160 bits, in the letters that apps expect."
+        },
+        {
+          "text": "fn url(secret: String, issuer: String, account: String) String",
+          "about": "Returns the address that an app reads from a QR code. `issuer` is the name of your program, and `account` that of the\nuser.\n\n```eciton\ntotp.url(\"JBSWY3DPEHPK3PXP\", \"Tea\", \"ada\")  # => \"otpauth://totp/Tea:ada?secret=JBSWY3DPEHPK3PXP&issuer=Tea\"\n```"
+        },
+        {
+          "text": "fn code(secret: String, moment: Int) String",
+          "about": "Returns the code at a point in time. It crashes if the secret is invalid.\n\n```eciton\ntotp.code(\"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\", 59_000)  # => \"287082\"\n```"
+        },
+        {
+          "text": "fn check(secret: String, code: String, last: Option[Int]) Option[Int]",
+          "about": "Checks the code that a user has typed. The one before and the next one are valid too, as clocks differ. Returns the number\nof the time step if it is right: store it with the user, and hand it in as `last` the next time, so nobody can\nuse a code twice. A code only has a million possibilities, so also limit the attempts, with `http.Limiter`.\n\n```eciton\nstep = totp.check(secret, totp.code(secret, time.now()), None)\ntotp.check(secret, totp.code(secret, time.now()), step)  # => None\n```"
         }
       ]
     },
@@ -4205,6 +4453,55 @@
       ]
     },
     {
+      "title": "xml",
+      "pack": null,
+      "about": "Reading and writing XML 1.0, as in RSS feeds, sitemaps, SOAP and the files of other programs.\n\n```eciton\nfeed = xml.parse(\"<feed><post id='1'>Tea &amp; cake</post><post id='2'>Milk</post></feed>\")?\nxml.all(feed, \"post\") |> lists.map(xml.text)  # => [\"Tea & cake\", \"Milk\"]\n```\n\nA document cannot declare entities of its own. Those can blow up a small document into gigabytes, or read files of the\nserver, so `parse` refuses them.",
+      "types": [
+        {
+          "text": "pub struct Element do\n  name: String\n  attributes: List[(String, String)] = []\n  children: List[Node] = []\nend",
+          "about": "An element with its attributes, in the order in which they are written. A name keeps its prefix, as in `soap:Body`."
+        },
+        {
+          "text": "pub type Node =\n  | Child(element: Element)\n  | Text(text: String)",
+          "about": "What is inside an element."
+        }
+      ],
+      "rows": [
+        {
+          "text": "fn parse(text: String) Result[Element, String]",
+          "about": "Parses a document and returns its outermost element. Comments and instructions like `<?xml ...?>` are left out, and\nwhitespace between elements stays, as text. An `Err` says in which line the mistake is.\n\n```eciton\nxml.parse(\"<a><b></a>\")  # => Err(\"line 1: `</a>` closes `<b>`\")\n```"
+        },
+        {
+          "text": "fn write(element: Element) String",
+          "about": "Writes a document in UTF-8. An `Element` without children becomes one tag, like `<br/>`. Names have to be valid, and so\ndo not take them from users.\n\n```eciton\npage = xml.Element(name: \"url\", children: [xml.Child(xml.Element(name: \"loc\", children: [xml.Text(\"/a?b&c\")]))])\nxml.write(page) |> strings.lines |> lists.last  # => Some(\"<url><loc>/a?b&amp;c</loc></url>\")\n```"
+        },
+        {
+          "text": "fn escape(text: String) String",
+          "about": "Escapes the characters that have a meaning in XML. `write` does that by itself. Control characters, which XML cannot\ncontain, are left out.\n\n```eciton\nxml.escape(\"a < b & c\")  # => \"a &lt; b &amp; c\"\n```"
+        },
+        {
+          "text": "fn text(element: Element) String",
+          "about": "Returns all text inside of an element, also that of the elements in it.\n\n```eciton\nxml.parse(\"<p>two <b>cups</b></p>\") |> results.map(xml.text)  # => Ok(\"two cups\")\n```"
+        },
+        {
+          "text": "fn first(element: Element, name: String) Option[Element]",
+          "about": "Returns the first element with this name directly inside of `element`."
+        },
+        {
+          "text": "fn all(element: Element, name: String) List[Element]",
+          "about": "Returns all elements with this name directly inside of `element`."
+        },
+        {
+          "text": "fn elements(element: Element) List[Element]",
+          "about": "Returns all elements directly inside of `element`, without the text between them."
+        },
+        {
+          "text": "fn attribute(element: Element, name: String) Option[String]",
+          "about": "Returns the value of an attribute.\n\n```eciton\nxml.parse(\"<a href='/tea'/>\") |> results.map(a -> xml.attribute(a, \"href\"))  # => Ok(Some(\"/tea\"))\n```"
+        }
+      ]
+    },
+    {
       "title": "yaml",
       "pack": null,
       "about": "Encoding and decoding of YAML 1.2. It uses the same `Json` as the module `json`.",
@@ -4234,7 +4531,7 @@
       ]
     }
   ],
-  "grammar": "(* Eciton grammar, ISO-style EBNF *)\n\n(* Structure *)\nprogram       = { import | declaration | test | binding , terminator } ;\nimport        = \"import\" , source , terminator ;\nsource        = string | identifier , { \".\" , identifier } ;\ntest          = \"test\" , string , block ;\nblock         = \"do\" , { statement } , \"end\"   (* value: last expression *) ;\nstatement     = simple , terminator | compound ;\nterminator    = \";\" | NEWLINE ;\nsimple        = defer | binding | return | leave | send | next | reply | delegate | watch\n                | \"stop\" | expression ;\ncompound      = if | match | loop | receive ;\n\n(* Declarations *)\ndeclaration   = function | extern | struct | variants | alias | newtype | annotation |\n                trait | impl | actor | protocol | supervisor | registry ;\nvisibility    = \"pub\" ;\nsignature     = [ visibility ] , \"fn\" , identifier , [ type_params ] , \"(\" , [ params ] ,\n                \")\" , [ type ] ;\nfunction      = signature , body\n                | [ signature , terminator ] , version , { version }   (* one name, one\n                arity *) ;\nversion       = [ visibility ] , \"fn\" , identifier , \"(\" , [ patterns ] , \")\" , [\n                condition ] , body ;\npatterns      = pattern , { \",\" , pattern } ;\nbody          = block | \",\" , \"do\" , \":\" , statement ;\nextern        = \"extern\" , string , [ \"on\" , ( \"one\" , \"thread\" | \"other\" , \"threads\" ) ] ,\n                \"do\" , { c_type } , { c_function } , \"end\"   (* types and functions in\n                any order *) ;\nc_type        = [ visibility ] , \"type\" , type_name , terminator ;\nc_function    = \"fn\" , identifier , \"(\" , [ params ] , \")\" , [ type ] , [ \"as\" , string ] ,\n                terminator   (* its name in C *) ;\ntype_params   = \"[\" , type_param , { \",\" , type_param } , \"]\" ;\ntype_param    = type_name , [ \":\" , type_name , { \"+\" , type_name } ] ;\nparams        = param , { \",\" , param } ;\nparam         = typed_name | \"self\" ;\ntyped_name    = identifier , [ \":\" , type ] ;\nstruct        = { note } , [ visibility ] , \"struct\" , type_name , [ type_params ] , \"do\" ,\n                { field_decl , ( \",\" | \";\" | NEWLINE ) } , \"end\" ;\nvariants      = { note } , [ visibility ] , \"type\" , type_name , [ type_params ] , \"=\" ,\n                [ \"|\" ] , variant , { \"|\" , variant } , terminator ;\nvariant       = { note } , type_name , [ fields ] ;\nfields        = \"(\" , [ field_decl , { \",\" , field_decl } ] , \")\" ;\nfield_decl    = { note } , typed_name , [ \"=\" , expression ] ;\nannotation    = [ visibility ] , \"annotation\" , type_name , [ \"(\" , params , \")\" ] ,\n                terminator ;\nnote          = \"@\" , [ identifier , \".\" ] , type_name , [ \"(\" , [ literal , { \",\" ,\n                literal } ] , \")\" ] , [ NEWLINE ]   (* `literal` is any value without a\n                calculation *) ;\nalias         = [ visibility ] , \"alias\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* the same type *) ;\nnewtype       = { note } , [ visibility ] , \"newtype\" , type_name , [ type_params ] , \"=\" ,\n                type , terminator   (* a distinct type *) ;\ntrait         = [ visibility ] , \"trait\" , type_name , \"do\" , { signature , ( \",\" | \";\" |\n                NEWLINE ) } , \"end\" ;\nimpl          = \"impl\" , type_name , \"for\" , type_name , [ type_params ] , \"do\" , {\n                function } , \"end\" ;\nactor         = [ visibility ] , \"actor\" , type_name , [ \"(\" , [ params ] , \")\" ] , \"do\" ,\n                { state } , { handler } , \"end\" ;\nstate         = \"state\" , typed_name , \"=\" , expression , terminator ;\nhandler       = accepts , body\n                | [ accepts , terminator ] , answer , { answer }   (* one message *) ;\naccepts       = \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [ type\n                ] , [ \"from\" , identifier ] ;\nanswer        = \"on\" , type_name , [ \"(\" , [ patterns ] , \")\" ] , [ condition ] , body ;\nprotocol      = [ visibility ] , \"protocol\" , type_name , \"do\" , { promised } , \"end\" ;\npromised      = ( \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [\n                type ] ) , terminator ;\nsupervisor    = [ visibility ] , \"supervisor\" , type_name , [ \"(\" , [ params ] , \")\" ] ,\n                \"do\" , { ( strategy | limit | child ) , terminator } , \"end\" ;\nstrategy      = \"restart\" , ( \"one\" | \"all\" | \"rest\" ) ;\nlimit         = \"limit\" , number , \"per\" , number   (* milliseconds *) ;\nchild         = \"child\" , postfix , [ \"as\" , address ] , [ \"always\" | \"on_crash\" |\n                \"never\" ] ;\nregistry      = \"registry\" , typed_name , [ \"across\" , \"nodes\" ] , terminator ;\naddress       = or   (* registry(name), or any other expression with an address *) ;\ntype          = type_name , [ \"[\" , type , { \",\" , type } , \"]\" ]\n                | \"(\" , type , { \",\" , type } , \")\"\n                | \"fn\" , \"(\" , [ type , { \",\" , type } ] , \")\" , [ type ]   (* a function\n                *) ;\n\n(* Statements *)\nbinding       = typed_name , { \",\" , identifier } , \"=\" , expression\n                | pattern , \"=\" , expression   (* a value with one shape, taken apart *) ;\nreturn        = \"return\" , [ expression , { \",\" , expression } ] ;\ndefer         = \"defer\" , expression ;\nif            = \"if\" , expression , \"do\" , { statement } ,\n                { \"elsif\" , expression , \"do\" , { statement } } ,\n                [ \"else\" , { statement } ] , \"end\" ;\nmatch         = \"match\" , expression , \"do\" , arm , { arm } , \"end\" ;\narm           = pattern , [ condition ] , \"->\" , ( block | simple ) , ( \",\" | \";\" |\n                NEWLINE ) ;\nloop          = ( for | while | \"loop\" , block ) ;\nloop_variable = names ;\nfor           = \"for\" , loop_variable , [ \",\" , loop_variable ] , \"in\" , expression ,\n                block ;\nwhile         = \"while\" , expression , block ;\nleave         = ( \"break\" | \"continue\" ) ;\nsend          = expression , \"!\" , expression , [ \"after\" , sum ]\n                | \"cast\" , postfix , \"on\" , postfix , [ \"after\" , sum ] ;\nnext          = \"next\" , [ state_changes ] ;\nreply         = \"reply\" , expression , state_changes ;\ndelegate      = \"delegate\" , expression , [ state_changes ] ;\nstate_changes = \"with\" , \"(\" , identifier , \":\" , expression , { \",\" , identifier , \":\" ,\n                expression } , \")\" ;\nwatch         = ( \"monitor\" | \"link\" ) , expression ;\nreceive       = \"receive\" , \"do\" , arm , { arm } , [ \"after\" , expression , \"->\" , simple\n                ] , \"end\" ;\nfield_pattern = identifier , \":\" , [ pattern ] ;\npattern       = plain_pattern , [ \"as\" , identifier ] ;\nplain_pattern = \"_\" | literal | identifier\n                | type_name , [ \"(\" , pattern , { \",\" , pattern } , \")\" ]\n                | type_name , \"(\" , [ field_pattern , { \",\" , field_pattern } ] , [ [ \",\"\n                ] , \"..\" ] , \")\"\n                | \"(\" , pattern , { \",\" , pattern } , \")\"\n                | \"[\" , [ pattern , { \",\" , pattern } , [ \"|\" , pattern ] ] , \"]\"\n                | joined\n                | packed ;\njoined        = known , \"+\" , part , [ \"+\" , known ]\n                | part , \"+\" , known ;\nknown         = string | bytes ;\npart          = \"_\" | identifier ;\npacked        = \"<<\" , stored , { \",\" , stored } , [ \"|\" , sum ] , \">>\"   (* segments are\n                sums in an expression, and names, \"_\" or numbers in a pattern *) ;\nstored        = bytes | sum , \":\" , unit ;\nunit          = number_type | \"Little\" , \"(\" , number_type , \")\" | \"Bits\" , \"(\" , number ,\n                \")\" | \"Bytes\" , [ \"(\" , sum , \")\" ] ;\nnumber_type   = ( \"U\" | \"I\" ) , ( \"8\" | \"16\" | \"32\" | \"64\" ) ;\ncondition     = \"when\" , or ;\n\n(* Expressions, loosest binding first *)\nexpression    = lambda | request , { \"|>\" , ( or | sent ) } ;\nrequest       = or , [ \"!?\" , or , [ \"within\" , sum ] ] ;\nlambda        = ( identifier | \"(\" , [ names , { \",\" , names } ] , \")\" ) , \"->\" , (\n                expression | block ) ;\nnames         = identifier | \"(\" , names , \",\" , names , { \",\" , names } , \")\" ;\nor            = and , { ( \"||\" | \"or\" ) , and } ;\nand           = equality , { ( \"&&\" | \"and\" ) , equality } ;\nequality      = comparison , { ( \"==\" | \"!=\" ) , comparison } ;\ncomparison    = range , { ( \"<\" | \">\" | \"<=\" | \">=\" ) , range } ;\nrange         = sum , [ \"..\" , sum ] ;\nsum           = product , { ( \"+\" | \"-\" ) , product } ;\nproduct       = unary , { ( \"*\" | \"/\" | \"%\" ) , unary } ;\nunary         = ( \"-\" | \"!\" | \"not\" ) , unary | postfix | said | \"spawn\" , unary , [ \"as\" ,\n                address , [ \"unless\" , \"taken\" ] ] , [ \"under\" , unary ] ;\nsent          = \"cast\" , postfix , [ \"after\" , sum ] | \"call\" , postfix , [ \"within\" ,\n                postfix ] ;\nsaid          = \"call\" , postfix , \"on\" , postfix , [ \"within\" , postfix ] ;\npostfix       = primary , { arguments | update |  \"[\" , expression , \"]\" | \".\" ,\n                identifier | \"?\" } ;\narguments     = \"(\" , [ argument , { \",\" , argument } ] , \")\" ;\nargument      = expression ;\nupdate        = \"with\" , \"(\" , change , { \",\" , change } , \")\" ;\nprimary       = literal | identifier | type_name , \".\" , identifier | \"self\" | construct\n                | packed | list | map | \"(\" , expression , { \",\" , expression } , \")\" |\n                if | match ;\nconstruct     = type_name , [ \"(\" , [ field , { \",\" , field } ] , \")\" ] ;\nfield         = identifier , \":\" , [ expression ] ;\nchange        = identifier , \":\" , expression ;\nlist          = \"[\" , [ expression , { \",\" , expression } , [ \"|\" , expression ] ] , \"]\" ;\nmap           = \"{\" , [ entry , { \",\" , entry } ] , \"}\" ;\nentry         = expression , \":\" , expression ;\nliteral       = number | string | raw_string | bytes | html | boolean | \"None\" ;\n\n(* Lexical *)\nidentifier    = ( letter | \"_\" ) , { letter | digit | \"_\" } ;\ntype_name     = uppercase , { letter | digit } ;\nnumber        = digits , [ \".\" , digits ] , [ ( \"e\" | \"E\" ) , [ \"+\" | \"-\" ] , digits ]\n                | \"0x\" , hex , { hex | \"_\" } | \"0b\" , bit , { bit | \"_\" } ;\ndigits        = digit , { digit | \"_\" } ;\nstring        = '\"' , { character | hole } , '\"' | \"'\" , { character } , \"'\"\n                | '\"\"\"' , { character | newline | hole } , '\"\"\"'   (* loses its\n                indentation *) ;\nraw_string    = 'r\"' , { any , except '\"' } , '\"' | 'r\"\"\"' , { any | newline } , '\"\"\"'  \n                (* no escape sequences *) ;\nhole          = \"#{\" , expression , \"}\" ;\nhtml          = \"html\" , string   (* without a space between them. Interpolated values\n                are escaped *) ;\nbytes         = 'b\"' , { character | \"\\x\" , hex , hex } , '\"' ;\ncharacter     = any , except quotes and \"\\\" | \"\\\" , ( \"n\" | \"t\" | \"r\" | \"0\" | \"u{\" , hex ,\n                { hex } , \"}\" | any , except letter and digit ) ;\nboolean       = \"true\" | \"false\" ;\ncomment       = \"#\" , { any } , newline ;\ndoc_comment   = \"##\" , { any } , newline   (* documents what follows *) ;",
+  "grammar": "(* Eciton grammar, ISO-style EBNF *)\n\n(* Structure *)\nprogram       = { import | declaration | test | binding , terminator } ;\nimport        = \"import\" , source , terminator ;\nsource        = string | identifier , { \".\" , identifier } ;\ntest          = \"test\" , string , block ;\nblock         = \"do\" , { statement } , \"end\"   (* value: last expression *) ;\nstatement     = simple , terminator | compound ;\nterminator    = \";\" | NEWLINE ;\nsimple        = defer | binding | return | leave | send | next | reply | delegate | watch\n                | \"stop\" | expression ;\ncompound      = if | match | loop | receive ;\n\n(* Declarations *)\ndeclaration   = function | extern | struct | variants | alias | newtype | annotation |\n                trait | impl | actor | protocol | supervisor | registry ;\nvisibility    = \"pub\" ;\nsignature     = [ visibility ] , \"fn\" , identifier , [ type_params ] , \"(\" , [ params ] ,\n                \")\" , [ type ] ;\nfunction      = signature , body\n                | [ signature , terminator ] , version , { version }   (* one name, one\n                arity *) ;\nversion       = [ visibility ] , \"fn\" , identifier , \"(\" , [ patterns ] , \")\" , [\n                condition ] , body ;\npatterns      = pattern , { \",\" , pattern } ;\nbody          = block | \",\" , \"do\" , \":\" , statement ;\nextern        = \"extern\" , string , [ \"on\" , ( \"one\" , \"thread\" | \"other\" , \"threads\" ) ] ,\n                \"do\" , { c_type } , { c_function } , \"end\"   (* types and functions in\n                any order *) ;\nc_type        = [ visibility ] , \"type\" , type_name , terminator ;\nc_function    = \"fn\" , identifier , \"(\" , [ params ] , \")\" , [ type ] , [ \"as\" , string ] ,\n                terminator   (* its name in C *) ;\ntype_params   = \"[\" , type_param , { \",\" , type_param } , \"]\" ;\ntype_param    = type_name , [ \":\" , type_name , { \"+\" , type_name } ] ;\nparams        = param , { \",\" , param } ;\nparam         = typed_name | \"self\" ;\ntyped_name    = identifier , [ \":\" , type ] ;\nstruct        = { note } , [ visibility ] , \"struct\" , type_name , [ type_params ] , \"do\" ,\n                { field_decl , ( \",\" | \";\" | NEWLINE ) } , \"end\" ;\nvariants      = { note } , [ visibility ] , \"type\" , type_name , [ type_params ] , \"=\" ,\n                [ \"|\" ] , variant , { \"|\" , variant } , terminator ;\nvariant       = { note } , type_name , [ fields ] ;\nfields        = \"(\" , [ field_decl , { \",\" , field_decl } ] , \")\" ;\nfield_decl    = { note } , typed_name , [ \"=\" , expression ] ;\nannotation    = [ visibility ] , \"annotation\" , type_name , [ \"(\" , params , \")\" ] ,\n                terminator ;\nnote          = \"@\" , [ identifier , \".\" ] , type_name , [ \"(\" , [ literal , { \",\" ,\n                literal } ] , \")\" ] , [ NEWLINE ]   (* `literal` is any value without a\n                calculation *) ;\nalias         = [ visibility ] , \"alias\" , type_name , [ type_params ] , \"=\" , type ,\n                terminator   (* the same type *) ;\nnewtype       = { note } , [ visibility ] , \"newtype\" , type_name , [ type_params ] , \"=\" ,\n                type , terminator   (* a distinct type *) ;\ntrait         = [ visibility ] , \"trait\" , type_name , \"do\" , { signature , ( \",\" | \";\" |\n                NEWLINE ) } , \"end\" ;\nimpl          = \"impl\" , type_name , \"for\" , type_name , [ type_params ] , \"do\" , {\n                function } , \"end\" ;\nactor         = [ visibility ] , \"actor\" , type_name , [ \"(\" , [ params ] , \")\" ] , \"do\" ,\n                { state } , { handler } , \"end\" ;\nstate         = \"state\" , typed_name , \"=\" , expression , terminator ;\nhandler       = accepts , body\n                | [ accepts , terminator ] , answer , { answer }   (* one message *) ;\naccepts       = \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [ type\n                ] , [ \"from\" , identifier ] ;\nanswer        = \"on\" , type_name , [ \"(\" , [ patterns ] , \")\" ] , [ condition ] , body ;\nprotocol      = [ visibility ] , \"protocol\" , type_name , \"do\" , { promised } , \"end\" ;\npromised      = ( \"on\" , type_name , [ type_params ] , [ \"(\" , [ params ] , \")\" ] , [\n                type ] ) , terminator ;\nsupervisor    = [ visibility ] , \"supervisor\" , type_name , [ \"(\" , [ params ] , \")\" ] ,\n                \"do\" , { ( strategy | limit | child ) , terminator } , \"end\" ;\nstrategy      = \"restart\" , ( \"one\" | \"all\" | \"rest\" ) ;\nlimit         = \"limit\" , number , \"per\" , number   (* milliseconds *) ;\nchild         = \"child\" , postfix , [ \"as\" , address ] , [ \"always\" | \"on_crash\" |\n                \"never\" ] ;\nregistry      = \"registry\" , typed_name , [ \"across\" , \"nodes\" ] , terminator ;\naddress       = or   (* registry(name), or any other expression with an address *) ;\ntype          = type_name , [ \"[\" , type , { \",\" , type } , \"]\" ]\n                | \"(\" , type , { \",\" , type } , \")\"\n                | \"fn\" , \"(\" , [ type , { \",\" , type } ] , \")\" , [ type ]   (* a function\n                *) ;\n\n(* Statements *)\nbinding       = typed_name , { \",\" , identifier } , \"=\" , expression\n                | pattern , \"=\" , expression   (* a value with one shape, taken apart *) ;\nreturn        = \"return\" , [ expression , { \",\" , expression } ] ;\ndefer         = \"defer\" , expression ;\nif            = \"if\" , expression , \"do\" , { statement } ,\n                { \"elsif\" , expression , \"do\" , { statement } } ,\n                [ \"else\" , { statement } ] , \"end\" ;\nmatch         = \"match\" , expression , \"do\" , arm , { arm } , \"end\" ;\narm           = pattern , [ condition ] , \"->\" , ( block | simple ) , ( \",\" | \";\" |\n                NEWLINE ) ;\nloop          = ( for | while | \"loop\" , block ) ;\nloop_variable = names ;\nfor           = \"for\" , loop_variable , [ \",\" , loop_variable ] , \"in\" , expression ,\n                block ;\nwhile         = \"while\" , expression , block ;\nleave         = ( \"break\" | \"continue\" ) ;\nsend          = expression , \"!\" , expression , [ \"after\" , sum ]\n                | \"cast\" , postfix , \"on\" , postfix , [ \"after\" , sum ] ;\nnext          = \"next\" , [ state_changes ] ;\nreply         = \"reply\" , expression , state_changes ;\ndelegate      = \"delegate\" , expression , [ state_changes ] ;\nstate_changes = \"with\" , \"(\" , identifier , \":\" , expression , { \",\" , identifier , \":\" ,\n                expression } , \")\" ;\nwatch         = ( \"monitor\" | \"link\" ) , expression ;\nreceive       = \"receive\" , \"do\" , arm , { arm } , [ \"after\" , expression , \"->\" , simple\n                ] , \"end\" ;\nfield_pattern = identifier , \":\" , [ pattern ] ;\npattern       = plain_pattern , [ \"as\" , identifier ] ;\nplain_pattern = \"_\" | literal | identifier\n                | type_name , [ \"(\" , pattern , { \",\" , pattern } , \")\" ]\n                | type_name , \"(\" , [ field_pattern , { \",\" , field_pattern } ] , [ [ \",\"\n                ] , \"..\" ] , \")\"\n                | \"(\" , pattern , { \",\" , pattern } , \")\"\n                | \"[\" , [ pattern , { \",\" , pattern } , [ \"|\" , pattern ] ] , \"]\"\n                | joined\n                | packed ;\njoined        = known , \"+\" , part , [ \"+\" , known ]\n                | part , \"+\" , known ;\nknown         = string | bytes ;\npart          = \"_\" | identifier ;\npacked        = \"<<\" , stored , { \",\" , stored } , [ \"|\" , sum ] , \">>\"   (* segments are\n                sums in an expression, and names, \"_\" or numbers in a pattern *) ;\nstored        = bytes | sum , \":\" , unit ;\nunit          = number_type | \"Little\" , \"(\" , number_type , \")\" | \"Bits\" , \"(\" , number ,\n                \")\" | \"Bytes\" , [ \"(\" , sum , \")\" ] ;\nnumber_type   = ( \"U\" | \"I\" ) , ( \"8\" | \"16\" | \"32\" | \"64\" ) ;\ncondition     = \"when\" , or ;\n\n(* Expressions, loosest binding first *)\nexpression    = lambda | request , { \"|>\" , ( or | sent ) } ;\nrequest       = or , [ \"!?\" , or , [ \"within\" , sum ] ] ;\nlambda        = ( identifier | \"(\" , [ names , { \",\" , names } ] , \")\" ) , \"->\" , (\n                expression | send | block ) ;\nnames         = identifier | \"(\" , names , \",\" , names , { \",\" , names } , \")\" ;\nor            = and , { ( \"||\" | \"or\" ) , and } ;\nand           = equality , { ( \"&&\" | \"and\" ) , equality } ;\nequality      = comparison , { ( \"==\" | \"!=\" ) , comparison } ;\ncomparison    = range , { ( \"<\" | \">\" | \"<=\" | \">=\" ) , range } ;\nrange         = sum , [ \"..\" , sum ] ;\nsum           = product , { ( \"+\" | \"-\" ) , product } ;\nproduct       = unary , { ( \"*\" | \"/\" | \"%\" ) , unary } ;\nunary         = ( \"-\" | \"!\" | \"not\" ) , unary | postfix | said | \"spawn\" , unary , [ \"as\" ,\n                address , [ \"unless\" , \"taken\" ] ] , [ \"under\" , unary ] ;\nsent          = \"cast\" , postfix , [ \"after\" , sum ] | \"call\" , postfix , [ \"within\" ,\n                postfix ] ;\nsaid          = \"call\" , postfix , \"on\" , postfix , [ \"within\" , postfix ] ;\npostfix       = primary , { arguments | update |  \"[\" , expression , \"]\" | \".\" ,\n                identifier | \"?\" } ;\narguments     = \"(\" , [ argument , { \",\" , argument } ] , \")\" ;\nargument      = expression ;\nupdate        = \"with\" , \"(\" , change , { \",\" , change } , \")\" ;\nprimary       = literal | identifier | type_name , \".\" , identifier | \"self\" | construct\n                | packed | list | map | \"(\" , expression , { \",\" , expression } , \")\" |\n                if | match ;\nconstruct     = type_name , [ \"(\" , [ field , { \",\" , field } ] , \")\" ] ;\nfield         = identifier , \":\" , [ expression ] ;\nchange        = identifier , \":\" , expression ;\nlist          = \"[\" , [ expression , { \",\" , expression } , [ \"|\" , expression ] ] , \"]\" ;\nmap           = \"{\" , [ entry , { \",\" , entry } ] , \"}\" ;\nentry         = expression , \":\" , expression ;\nliteral       = number | string | raw_string | bytes | html | boolean | \"None\" ;\n\n(* Lexical *)\nidentifier    = ( letter | \"_\" ) , { letter | digit | \"_\" } ;\ntype_name     = uppercase , { letter | digit } ;\nnumber        = digits , [ \".\" , digits ] , [ ( \"e\" | \"E\" ) , [ \"+\" | \"-\" ] , digits ]\n                | \"0x\" , hex , { hex | \"_\" } | \"0b\" , bit , { bit | \"_\" } ;\ndigits        = digit , { digit | \"_\" } ;\nstring        = '\"' , { character | hole } , '\"' | \"'\" , { character } , \"'\"\n                | '\"\"\"' , { character | newline | hole } , '\"\"\"'   (* loses its\n                indentation *) ;\nraw_string    = 'r\"' , { any , except '\"' } , '\"' | 'r\"\"\"' , { any | newline } , '\"\"\"'  \n                (* no escape sequences *) ;\nhole          = \"#{\" , expression , \"}\" ;\nhtml          = \"html\" , string   (* without a space between them. Interpolated values\n                are escaped *) ;\nbytes         = 'b\"' , { character | \"\\x\" , hex , hex } , '\"' ;\ncharacter     = any , except quotes and \"\\\" | \"\\\" , ( \"n\" | \"t\" | \"r\" | \"0\" | \"u{\" , hex ,\n                { hex } , \"}\" | any , except letter and digit ) ;\nboolean       = \"true\" | \"false\" ;\ncomment       = \"#\" , { any } , newline ;\ndoc_comment   = \"##\" , { any } , newline   (* documents what follows *) ;",
   "samples": {
     "user_service.etn": "import io\n\npub type User =\n  | Admin(name: String, email: Option[String])\n  | Member(name: String, email: Option[String])\n\n# An absent email is None, never null\nfn contact_line(user: User) String do\n  match user.email do\n    Some(email) -> email\n    None -> \"no email\"\n  end\nend\n\nfn find_user(id: Int) Result[User, String] do\n  match id do\n    1 -> Ok(Admin(name: \"Ada\", email: Some(\"ada@example.dev\")))\n    2 -> Ok(Member(name: \"Linus\", email: None))\n    _ -> Err(\"user not found\")\n  end\nend\n\n# Errors are values, ? hands them to the caller\npub fn greet_user(id: Int, greeting: String) Result[String, String] do\n  user = find_user(id)?\n  contact = contact_line(user)\n  message = \"#{greeting}, #{user.name} <#{contact}>\"\n  Ok(message)\nend\n\nfn report(id: Int) do\n  greeting = \"Hello\"\n  match greet_user(id, greeting) do\n    Ok(message) -> io.print(message)\n    Err(reason) -> io.print(\"Error:\", reason)\n  end\nend\n\nfn main() do\n  for id in 1..3 do\n    report(id)\n  end\nend\n",
     "recursion.etn": "import io\n\npub fn fibonacci(n: Int) Int\nfn fibonacci(0), do: 0\nfn fibonacci(1), do: 1\nfn fibonacci(n), do: fibonacci(n - 1) + fibonacci(n - 2)\n\n## Looks at the first item, and calls itself with the rest\nfn largest(items: List[Int], best: Int) Int\nfn largest([], best), do: best\nfn largest([first | rest], best) when first > best, do: largest(rest, first)\nfn largest([_ | rest], best), do: largest(rest, best)\n\nfn main() do\n  result = fibonacci(10)\n  io.print(\"fibonacci(10) =\", result)\n  io.print(\"largest =\", largest([3, 9, 4], 0))\nend\n",

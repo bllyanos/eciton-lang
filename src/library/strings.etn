@@ -222,6 +222,31 @@ pub fn truncate(text: String, width: Int) String do
   end
 end
 
+## Returns how many columns `text` takes in a terminal. Chinese characters and emoji take two, and an accent none, so
+## `length` would make a table crooked.
+##
+## ```eciton
+## strings.width("お茶")  # => 4
+## strings.width("tea")   # => 3
+## ```
+pub extern fn width(text: String) Int
+
+## Returns the longest start of `text` that fits into so many columns of a terminal. No character is cut in half.
+##
+## ```eciton
+## strings.take_width("お茶です", 5)  # => "お茶"
+## ```
+pub extern fn take_width(text: String, columns: Int) String
+
+## Writes characters that can be encoded in several ways in one of them (the form NFC of Unicode). An `é` can be one
+## character, or an `e` with an accent behind it, and files from macOS often have the second. They look the same, but `==`
+## says that they differ. So normalize names before you compare or store them.
+##
+## ```eciton
+## strings.normalize("e\u{301}") == "é"  # => true
+## ```
+pub extern fn normalize(text: String) String
+
 ## Wraps `text` at whitespace into lines of at most `width` characters. A longer word gets a line of its own. Line breaks in
 ## `text` stay.
 ##

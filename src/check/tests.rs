@@ -449,6 +449,7 @@ fn checks_messages_of_functions() {
         ("x: Address[Sum] = actors.cast(sum, Add(1))\n io.print(actors.call(x, Total()) + 1)", ""),
         ("actors.call(sum, Add(1))\n sum |> actors.cast(Total())\n sum ! Total()\n cast Total on sum\n call Add(1) on sum", ""),
         ("cast Add(1) on sum\n cast Add(2) on sum after 5\n io.print(call Total() on sum + 1, call Total() on sum within 100)", ""),
+        ("ask = (f) -> f()\n ask(() -> cast Add(1) on sum)\n ask(() -> sum ! Add(2))\n ask(() -> cast Add(3) on sum after 5)\n lists.for_each([1], n -> cast Add(n) on sum)", ""),
         ("on = 2\n call = 3\n cast Add(on) on sum\n io.print(call Total() on sum * call)", ""),
         ("sum |> cast Add(1) |> cast Add(2) after 10 |> call Total() within 100 |> io.print", ""),
         ("x: Address[Sum] = sum |> cast Add(1)\n io.print(x)", ""),
@@ -952,6 +953,8 @@ fn examples_of_a_description_can_be_read() {
     assert!(found.len() == 1 && found[0].error.message == "fn(Int) Int, which is in A, cannot be read from data", "{found:?}");
 }
 
+thread_local!(pub static USED: std::cell::RefCell<std::collections::BTreeSet<(Str, Str)>> = Default::default());
+
 /// Programs only look into the modules that they can come to, so somebody has to look into all of them.
 #[test]
 fn the_whole_library_is_right() {
@@ -962,6 +965,33 @@ fn the_whole_library_is_right() {
     assert_eq!(wrong, Vec::<String>::new());
     let near = module::within_reach(&look.modules);
     assert!(builtins::LIBRARY.iter().all(|(name, _)| near.iter().any(|m| m.is_library && m.name == *name)));
+
+    // Every module that another one really uses is seen by the quick look at its words.
+    let library: Vec<_> = look.modules.iter().copied().filter(|m| m.is_library && m.file.is_empty()).collect();
+    let homes = module::homes(&library);
+    let used = USED.take();
+    assert!(used.len() > 100, "{used:?}");
+    for (name, other) in used {
+        let Some(m) = library.iter().find(|m| m.name == name) else { continue };
+        assert!(module::mentioned(*m, &library, &homes).iter().any(|m| m.name == other), "{name} uses {other}");
+    }
+}
+
+/// Only the bodies of functions may be missing in a module that a program does not come to.
+#[test]
+fn leaves_out_nothing_but_bodies() {
+    for (name, code) in builtins::LIBRARY {
+        let short = syntax::keep(module::without_bodies(code));
+        assert_eq!(short.lines().count(), code.lines().count(), "{name}");
+        let (short, whole) = (syntax::parse(short).unwrap(), syntax::parse(code).unwrap());
+        let seen = |p: &syntax::Program| -> Vec<String> {
+            p.body.iter().map(|n| match &n.kind {
+                syntax::Kind::Fn(f) => format!("{:?} {} {} {}", n.loc, f.name, f.params.len(), f.ret.is_some()),
+                _ => format!("{:?}", n.loc),
+            }).collect()
+        };
+        assert_eq!(seen(&short), seen(&whole), "{name}");
+    }
 }
 
 #[test]

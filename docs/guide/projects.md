@@ -34,7 +34,7 @@ fn secret() Int, do: 7 # --ignore
 Another file uses it with an import that starts with the name of the project: `import hello.users`. From there on, every use is qualified with the module: `users.is_valid(user)`. When you read a file, you never have to
 search for where a function lives.
 
-Types and their variants are used so often that they need no qualifier, as long as only one of the imported modules has that name. Where two of them do, `users.Row` says which one is meant.
+Types, their variants and actors are used so often that they need no qualifier, as long as only one of the imported modules has that name: `User(name: "Ada")` works without `users.` in front. Where two of them have it, `users.Row` says which one is meant.
 
 Circular imports are not allowed: two modules cannot import each other. If you feel that they have to, there is mostly a third one hiding in them, with what both need.
 
@@ -63,6 +63,18 @@ end
 
 Each test runs in a program of its own, and fails if it crashes. So tests are isolated: one can never leave state behind for the next one. Actors can be started in there like anywhere else, and they are gone when the test is over.
 
+If a function returns a `Result` or an `Option`, a test can use [`?`](errors.md). An `Err` or a `None` fails the test, with the error and its line. The test needs no `Ok()` at its end:
+
+```eciton
+#| import assert
+#| import files
+#|
+test "keeps a note" do
+  files.write("/tmp/note.txt", "buy tea")?
+  assert.equal(files.read("/tmp/note.txt")?, "buy tea")
+end
+```
+
 If the assertion `assert.equal` fails, it shows both values. `assert.is_true` can only say that it was not true, so use `equal` where you can.
 
 To run only some of the tests, name their files, or a part of their names:
@@ -73,6 +85,12 @@ eciton test --only="a guest"          # the tests with this text in their name
 ```
 
 Both work together, and with `--watch` too. `--only` can be there several times, and then runs every test that one of the texts fits. If no test has such a name, `eciton test` says so and ends with the exit code 1.
+
+If a test runs for more than three seconds, `eciton test` prints its name to standard error while it is still running, so you know what you are waiting for.
+
+### Files that nobody imports
+
+`eciton check` also checks the files in `src/` that no other file imports. An error in one of them counts like any other, and without one there is a warning that nobody imports the file. `eciton run`, `build` and `test` ignore these files. There is no warning for a file with a `main` of its own, nor in a [package](packages.md), where others do the importing.
 
 ### Waiting for another actor
 
@@ -96,6 +114,8 @@ test "a relay passes it on" do
   assert.eventually(() -> call Total on second == 3)
 end
 ```
+
+To compare a value, `assert.eventually_equal(() -> call Total on second, 3)` is better: if it fails, it shows the last value and the expected one, like `assert.equal`.
 
 A `call` from the same actor needs none of that: messages from one actor to another arrive in order, so the reply comes after
 the effect of every `cast` before it.
@@ -177,6 +197,7 @@ so examples cannot get out of date. See [Comments and documentation](../referenc
 - `eciton test` runs what is in `tests/`, or the files that you name. `--only="a guest"` runs the tests with this text in their name, and `--coverage` shows what the tests did not execute.
 
 - `eciton test` runs what is in `tests/`, and `--coverage` shows what the tests did not execute.
-- `assert.eventually` waits for the effect of another actor, and after `time.pause()` a test never waits for a timer.
+- `?` in a test fails it with the error. `eciton check` also finds mistakes in files that nobody imports.
+- `assert.eventually` and `assert.eventually_equal` wait for the effect of another actor, and after `time.pause()` a test never waits for a timer.
 
 The next page is about [using what others wrote](packages.md), and the one after it about [working faster](tools.md).

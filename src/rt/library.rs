@@ -1615,6 +1615,7 @@ library! {
     "system_cores" (_, _, _, _, _) { std::thread::available_parallelism().map_or(1, |n| n.get() as i64) }
     "system_process_id" (_, _, _, _, _) { std::process::id() as i64 }
     "system_env" (name, _, _, r, _) { option(system::env(text::str(name)).map(|s| text::make(&s)), r) }
+    "jobs_is_paused" (_, _, _, _, _) { actors::paused_now().is_some() as i64 }
     "main_failed" (text, _, _, _, _) {
         eprintln!("{}", text::str(text));
         actors::exit(1)

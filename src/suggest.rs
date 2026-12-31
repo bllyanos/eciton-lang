@@ -688,7 +688,12 @@ impl Making<'_> {
         let mut all: Vec<(String, Ref<Actor>)> = own.all_actors.borrow().iter().map(|a| (a.name.to_string(), *a)).collect();
         let mut near: Vec<_> = own.imports.borrow().values().copied().collect();
         near.sort_by_key(|m| m.name);
-        for m in near { all.extend(m.all_actors.borrow().iter().filter(|a| a.is_pub).map(|a| (format!("{}.{}", m.name, a.name), *a))) }
+        let others: Vec<Ref<Actor>> = near.iter().flat_map(|m| m.all_actors.borrow().iter().filter(|a| a.is_pub).copied().collect::<Vec<_>>()).collect();
+        for a in &others {
+            let is_clear = !all.iter().any(|(_, o)| o.module == own && o.name == a.name) && others.iter().filter(|o| o.name == a.name).count() == 1;
+            let name = if is_clear { a.name.to_string() } else { format!("{}.{}", a.module.name, a.name) };
+            all.push((name, *a));
+        }
         for (name, a) in all.into_iter().filter(|(_, a)| !a.is_protocol()) {
             let code = self.called(&name, a.params.all().len());
             let mut item = self.described(&Thing::Actor(a), &name, if a.module == own { "0" } else { "1" }, code);

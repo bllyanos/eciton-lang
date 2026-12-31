@@ -5,6 +5,30 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `?` works in a test: an `Err` or a `None` fails it with the error and its line, and the test needs no `Ok()` at its end.
+- `assert.eventually_equal` waits until a function returns the expected value. If it fails, it shows both values, like `assert.equal`.
+- Structs and actors of an imported module need no module in front, as the book always said: `User(name: "Ada")` and `spawn Room()`. If two imported modules have the name, the compiler asks which one is meant.
+- `eciton check` also checks files in `src/` that nobody imports, and warns about them.
+- `eciton test` prints the name of a test that runs for more than three seconds.
+
+### Changed
+
+- `eciton check` can fail for a mistake in a file of `src/` that nobody imports. `run`, `build` and `test` still ignore it.
+- If two imported modules of the library have a type with the same name, like `Settings` in `cluster` and `terminal`, the compiler asks for the module. Before, it silently took the first one.
+- If a project asks for another installed version of Eciton, a line on standard error says which one runs.
+
+### Faster
+
+- A job that the program itself adds starts at once, and no longer up to 250 ms later.
+- In a test with `time.pause`, a worker of `jobs` on SQLite sleeps until the next job. A week takes less than a second, instead of about two minutes.
+
+### Better messages
+
+- For a missing `end` of a handler or of a function without a name, and for an `end` too many. A block that has its `end` in its own column is no longer blamed.
+- For a keyword as a name, like a field `type:`, for `_ as name`, and for `|` inside of a pattern.
+
 ## 0.10.0 - 2026-12-31
 
 ### New

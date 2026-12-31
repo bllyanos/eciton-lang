@@ -381,9 +381,14 @@ impl Checker<'_> {
             Syntax::Field(object, name) => self.space(object).map(|m| (Some(m), name)),
             _ => None,
         };
-        let Some((actor, name, m)) = named.and_then(|(m, name)| self.actor_called(m, name).map(|a| (a, name, m))) else {
-            return self.report(kind.loc, "`as` needs the name of an actor or a protocol");
+        let found = match named {
+            None => None,
+            Some((m, name)) => match self.actor_called(m, name, kind.loc) {
+                Ok(a) => a.map(|a| (a, name, m)),
+                Err(e) => return e,
+            },
         };
+        let Some((actor, name, m)) = found else { return self.report(kind.loc, "`as` needs the name of an actor or a protocol") };
         if m.is_none() { self.uses(actor.module, name, kind.loc) }
         self.mark(kind.loc, name, Thing::Actor(actor));
         if let Some(m) = m.filter(|_| !actor.is_pub) { return self.report(kind.loc, format!("`{name}` is private to module `{}`", m.name)) }
@@ -484,7 +489,11 @@ impl Checker<'_> {
     }
 
     pub fn spawn(&mut self, loc: Loc, value: N, address: Option<N>, under: Option<N>, unless_taken: bool) -> Expr {
-        if self.actor_in(value).is_none() {
+        let found = match self.actor_in(value) {
+            Ok(found) => found,
+            Err(e) => return e,
+        };
+        if found.is_none() {
             if let Syntax::Name(name) = value.kind {
                 if self.m.actors.borrow().contains_key(name) { return self.report(loc, format!("`{name}` is started with its arguments: {name}()")) }
             }
@@ -514,27 +523,38 @@ impl Checker<'_> {
     }
 
     /// The actor that a call would start, the module in front of it, and the arguments.
-    fn actor_in(&self, value: N) -> Option<(Ref<Actor>, Option<Ref<Module>>, &'static [N])> {
+    /// The error says that something was reported.
+    #[allow(clippy::type_complexity)]
+    fn actor_in(&mut self, value: N) -> Result<Option<(Ref<Actor>, Option<Ref<Module>>, &'static [N])>, Expr> {
         let (m, name, args) = match &value.kind {
             Syntax::Call(syntax::Node { kind: Syntax::Name(name), .. }, args) => (None, *name, args),
-            Syntax::MethodCall(object, name, args) => (Some(self.space(object)?), *name, args),
-            _ => return None,
+            Syntax::MethodCall(object, name, args) => match self.space(object) {
+                Some(m) => (Some(m), *name, args),
+                None => return Ok(None),
+            },
+            _ => return Ok(None),
         };
-        Some((self.actor_called(m, name)?, m, args))
+        match self.actor_called(m, name, value.loc) {
+            Ok(found) => Ok(found.map(|a| (a, m, &args[..]))),
+            Err(e) => {
+                for a in args { self.value(a, None); }
+                Err(e)
+            }
+        }
     }
 
-    fn actor_called(&self, m: Option<Ref<Module>>, name: Str) -> Option<Ref<Actor>> {
-        let own = m.unwrap_or(self.m).actors.borrow().get(name).copied();
-        // Those of the library need no module in front.
-        own.or_else(|| {
-            let library = self.modules.iter().filter(|l| m.is_none() && l.is_library);
-            library.filter_map(|l| l.actors.borrow().get(name).copied()).find(|a| a.is_pub)
-        })
+    /// Without a module in front, that of an imported module counts too, like every type.
+    fn actor_called(&mut self, m: Option<Ref<Module>>, name: Str, loc: Loc) -> Result<Option<Ref<Actor>>, Expr> {
+        let find = |m: Ref<Module>| m.actors.borrow().get(name).map(|a| (*a, a.is_pub));
+        match m {
+            Some(m) => Ok(find(m).map(|a| a.0)),
+            None => self.reach(name, find, loc),
+        }
     }
 
     /// What `spawn` starts, or a line of a supervisor.
     pub fn start(&mut self, loc: Loc, value: N, address: Option<N>) -> Result<Start, Expr> {
-        let Some((actor, m, args)) = self.actor_in(value) else { return Err(self.report(loc, "a supervisor starts actors, and this is not one")) };
+        let Some((actor, m, args)) = self.actor_in(value)? else { return Err(self.report(loc, "a supervisor starts actors, and this is not one")) };
         let name = actor.name;
         if m.is_none() { self.uses(actor.module, name, value.loc) }
         self.mark(value.loc, name, Thing::Actor(actor));

@@ -38,7 +38,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("json", "from") => "json_from",
         ("json", "write") => "json_write",
         ("json", "pretty") => "json_pretty",
-        ("archives" | "args" | "assets" | "cluster" | "crypto" | "csv" | "kv" | "metrics" | "openapi" | "random" | "reflection" | "regex" | "system" | "topics" | "traces" | "urls", _) => syntax::keep(format!("{module}_{name}")),
+        ("archives" | "args" | "assets" | "cluster" | "crypto" | "csv" | "jobs" | "kv" | "metrics" | "openapi" | "random" | "reflection" | "regex" | "system" | "topics" | "traces" | "urls", _) => syntax::keep(format!("{module}_{name}")),
         ("udp", "own" | "await" | "watch" | "with_receipt" | "tell_end" | "leave") => syntax::keep(format!("tcp_{name}")),
         ("dns" | "udp", _) => syntax::keep(format!("{module}_{name}")),
         ("processes", "push" | "watch" | "with_receipt" | "opener") => syntax::keep(format!("tcp_{name}")),

@@ -165,7 +165,7 @@ end
 
 test "after files and databases the time is exact again" do
   time.pause()
-  db = results.unwrap(sqlite.open(":memory:"))
+  db = sqlite.open(":memory:")?
   for n in 1..20 do
     found: Option[Int] = results.unwrap(call First("select ?", n) on db)
     assert.equal(found, Some(n))
@@ -177,7 +177,7 @@ end
 
 test "a value in kv expires, and whoever watches hears it" do
   time.pause()
-  db = results.unwrap(sqlite.open(":memory:"))
+  db = sqlite.open(":memory:")?
   sessions: Store[String, Int] = results.unwrap(kv.store(db, "sessions"))
   me = spawn Notes()
   _ = results.unwrap(kv.watch(sessions, change -> me |> cast Note(strings.from(change.value))))
@@ -207,7 +207,7 @@ end
 
 test "a job runs when it is due" do
   time.pause()
-  db = results.unwrap(sqlite.open(":memory:"))
+  db = sqlite.open(":memory:")?
   notes = spawn Notes()
   mails: Queue[String] = results.unwrap(jobs.queue(db, "mails"))
   _ = spawn Worker(jobs.work(mails, to -> do
@@ -219,6 +219,29 @@ test "a job runs when it is due" do
   assert.equal(call All on notes, [])
   time.sleep(2000)
   assert.eventually(() -> call All on notes == ["ada"])
+end
+
+test "a week of jobs, with one in between that crashes for a while" do
+  time.pause()
+  db = sqlite.open(":memory:")?
+  notes = spawn Notes()
+  mails: Queue[String] = jobs.queue(db, "mails")?
+  _ = spawn Worker(jobs.work(mails, to -> do
+    cast Note(to) on notes
+    # Longer than the half minute after which somebody else may take it.
+    if to == "long" do time.sleep(2 * HOUR) end
+    if to == "bad" do Err("no") else Ok() end
+  end), 2)
+  jobs.schedule(mails, "daily", cron.parse("0 8 * * *")?, time.zone("UTC")?, "day")?
+  time.sleep(HOUR / 2)
+  jobs.add(mails, "bad")?
+  jobs.add(mails, "long")?
+  time.sleep(7 * 24 * HOUR)
+  all = call All on notes
+  assert.equal(lists.length(lists.filter(all, n -> n == "day")), 7)
+  assert.equal(lists.length(lists.filter(all, n -> n == "bad")), 10)
+  assert.equal(lists.length(lists.filter(all, n -> n == "long")), 1)
+  assert.equal(lists.length(jobs.failed(mails)?), 1)
 end
 
 test "eventually goes by the paused clock" do

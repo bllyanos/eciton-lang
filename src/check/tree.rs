@@ -76,6 +76,7 @@ pub struct Func {
     pub node: Option<&'static syntax::Fn>,
     pub in_rust: Option<Str>, // its name there, if it is no function of Eciton
     pub in_c: Option<Ref<crate::rt::c::Function>>, // or one of C
+    pub is_test: bool, // a body with a description in place of a name
     pub of: Option<(Ref<Trait>, usize)>, // it stands for the same function of every impl, and has no body
     pub calls: RefCell<HashSet<Ref<Func>>>,
     pub reads: RefCell<HashSet<Ref<Global>>>,

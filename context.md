@@ -264,7 +264,10 @@ To choose from:
 - **`maps.update` puts the first value in the place of the old one while the function runs**, so what is inside can change in place.
 - **`Type.field` is a value of its own type `FieldOf`**, lowered as `reflection_field`. It keeps the layout of `Field`. An `Option` around its type is taken off, as one compares with what is inside.
 - **`kv.watch` uses temporary tables and triggers** on the connection that writes. `src/rt/database.rs` looks for news after each commit, and only once somebody watches.
-- **`jobs` knows databases only through its protocol `Statements`**, and asks `select version()` which one it is. It looks for work every 250 ms, as `NOTIFY` takes a lock of the whole database at every commit.
+- **A missing `end` is found by columns** (`without_end`, `end_too_many` in `src/syntax/parser.rs`), and only after the parser cannot go on. So a program that is right never depends on how it is indented.
+- **`?` in a test is a `match` that panics** (`or_fail` in `src/check/expr.rs`), as nobody is there to get the error. Inside of a function without a name it returns as always.
+- **`eciton check` looks at all of `src/`** (`Project.own`), and says which files nobody imports. Those with a `main` and those of packages are left out of that.
+- **`jobs` knows databases only through its protocol `Statements`**, and asks `select version()` which one it is. It looks for work every 250 ms, as `NOTIFY` takes a lock of the whole database at every commit. A topic of the program wakes it sooner. With a paused clock and SQLite it sleeps until the next `starts` instead, at most an hour.
 - **No tokens against CSRF in forms**: browsers say where a request comes from, and `http.same_origin` looks at that.
 - **`http.html` takes only `Html`**, and `html.Html(text)` is the one way to vouch for a text.
 - **`openapi` takes examples and no types**, as `List[User]` is no value, and an example shows more.

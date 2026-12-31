@@ -208,6 +208,9 @@ jobs.schedule(reports, "weekly", cron.parse("0 8 * * mon")?, time.zone("Asia/Jak
 The next run is stored in the database. If the program is down on Monday at eight, the report runs once when it is up
 again.
 
+In a test with [`time.pause`](projects.md#testing-with-time), the worker sleeps until the next job of an SQLite database, so a week of a
+schedule passes in well under a second.
+
 ### Jobs in a cluster
 
 A SQLite file belongs to one machine. With the package `pg`, the same jobs are stored in a Postgres that several
@@ -223,7 +226,8 @@ emails: Queue[Email] = jobs.queue(db, "emails")?
 - **A recurring job exists once**, however many machines schedule it, and each time only one runs it.
 - The clock of the database counts, so those of the machines need not be synchronized. Only the times of `jobs.schedule`
   are computed by the machine that ran the job last.
-- A worker polls for jobs four times a second, so one that is added starts within about 250 ms.
+- A worker polls for jobs four times a second, so one that another program added starts within about 250 ms. A job
+  that the program itself adds starts at once, unless its transaction is still open.
 
 ## Passwords and secrets
 

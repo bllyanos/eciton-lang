@@ -459,6 +459,7 @@ impl Checker<'_> {
             let way = if is_result { "results" } else { "options" };
             return self.report(loc, format!("there is nothing around this line that `?` could leave. `{way}.unwrap` gives the value, or crashes"));
         }
+        if self.b.f.is_test && self.b.lambda.is_none() { return self.or_fail(e, t, is_result, loc) }
         let (ret, name) = self.returns();
         if ret.is_unknown() {
             let inner = self.fresh();
@@ -478,6 +479,25 @@ impl Checker<'_> {
             }
         }
         Expr { loc, ty: t.args[0], kind: Kind::Try(Box::new(e), ret) }
+    }
+
+    /// `?` in a test: there is nobody to give the error to, so the test fails with it.
+    fn or_fail(&mut self, value: Expr, t: Ty, is_result: bool, loc: Loc) -> Expr {
+        let made = |ty, kind| Expr { loc, ty, kind };
+        let (text, never) = (basic(Head::Text), basic(Head::Never));
+        let v = new_var("value", t.args[0], loc, true);
+        let shape = |name, parts| Pattern::Shape(ShapePattern { name, shape: None, ty: value.ty, parts });
+        let (bad, why) = if is_result {
+            let e = new_var("error", t.args[1], loc, true);
+            let parts = vec![made(text, Kind::Text("this failed: ")), made(t.args[1], Kind::Var(e))];
+            (shape("Err", vec![Pattern::Bind(e)]), made(text, Kind::Template(parts)))
+        } else {
+            (shape("None", vec![]), made(text, Kind::Text("this was None")))
+        };
+        let good = shape(if is_result { "Ok" } else { "Some" }, vec![Pattern::Bind(v)]);
+        let arm = |pattern, e: Expr| Arm { loc, patterns: vec![pattern], when: None, body: Block { loc, ty: e.ty, body: vec![e], points: vec![] } };
+        let arms = vec![arm(good, made(t.args[0], Kind::Var(v))), arm(bad, made(never, Kind::Builtin("panic", vec![why])))];
+        made(t.args[0], Kind::Match(vec![value], arms))
     }
 
     fn index(&mut self, object: N, i: N, loc: Loc) -> Expr {
@@ -745,15 +765,9 @@ impl Checker<'_> {
         self.reach(name, |m| m.shapes.borrow().get(name).map(|s| (*s, s.def.is_pub)), loc)
     }
 
-    /// Finds a shape for an expression. That of a struct needs its module in front.
+    /// Finds a shape for an expression. It needs its module in front only if several imported ones have that name.
     pub fn shape_in(&mut self, m: Option<Ref<Module>>, name: Str, loc: Loc) -> Result<Option<Ref<Shape>>, Expr> {
-        let Some(m) = m else {
-            let found = self.find_shape(name, loc)?;
-            return match found.filter(|s| s.def.module != self.m && s.def.form != syntax::TypeForm::Shapes) {
-                Some(s) => Err(self.report(loc, format!("`{name}` belongs to module `{0}`: write `{0}.{name}`", s.def.module.name))),
-                None => Ok(found),
-            };
-        };
+        let Some(m) = m else { return self.find_shape(name, loc) };
         let found = m.shapes.borrow().get(name).copied();
         match found.filter(|s| !s.def.is_pub) {
             Some(_) => Err(self.report(loc, format!("`{name}` is private to module `{}`", m.name))),

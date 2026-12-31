@@ -35,7 +35,9 @@ pub fn hand_over(root: &Path) {
     if own().fits(wanted) || std::env::var_os("ECITON_HANDED_OVER").is_some() { return }
     let all = shelf().and_then(|s| s.read_dir().ok()).into_iter().flatten().flatten();
     let best = all.filter_map(|e| Some((Version::read(e.file_name().to_str()?)?, e.path().join("eciton")))).filter(|(v, file)| v.fits(wanted) && file.is_file()).max();
-    let Some((_, file)) = best else { return };
+    let Some((version, file)) = best else { return };
+    // Not in what a program reads: that is on the standard output.
+    if !std::env::args().any(|a| a == "lsp") { eprintln!("this project uses Eciton {version}, as eciton.toml says, and not {}", own()) }
     let why = std::os::unix::process::CommandExt::exec(std::process::Command::new(&file).args(std::env::args_os().skip(1)).env("ECITON_HANDED_OVER", "1"));
     crate::fail(format!("cannot start {}: {why}", file.display()))
 }

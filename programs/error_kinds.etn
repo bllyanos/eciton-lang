@@ -1,0 +1,55 @@
+# Predicates that tell what an error of the library is about.
+
+import files
+import http
+import io
+import results
+import sqlite
+import time
+
+fn shown[A](found: Result[A, String]) do
+  why = results.unwrap_err(found)
+  io.print(why)
+  io.print(
+    "  missing",
+    files.is_missing(why),
+    "denied",
+    files.is_denied(why),
+    "conflict",
+    sqlite.is_conflict(why),
+    "busy",
+    sqlite.is_busy(why),
+    "timeout",
+    http.is_timeout(why),
+    "unreachable",
+    http.is_unreachable(why),
+  )
+end
+
+fn slow(_: Request) Response do
+  time.sleep(2_000)
+  http.status(204)
+end
+
+fn main() do
+  shown(files.read("nope: permission denied"))
+  shown(files.write("nope/a.txt", ""))
+  shown(files.list("nope"))
+  shown(files.open("nope", Reading))
+
+  db = results.unwrap(sqlite.open(":memory:"))
+  call Run("create table users (id integer primary key, email text unique, age int check (age > 0))") on db |> results.unwrap
+  add = (email, age) -> call Run("insert into users (email, age) values (?, ?)", (email, age)) on db
+  add("ada@example.com", 36) |> results.unwrap
+  shown(add("ada@example.com", 5))
+  shown(add("UNIQUE constraint failed: ", 0))
+  shown(sqlite.transaction(db, tx -> call Run("insert into users (id) values (1)") on tx))
+
+  shown(http.get("http://127.0.0.1:1/: it took too long"))
+  shown(http.get("cannot connect to you"))
+  server = spawn HttpServer(0, slow)
+  port = call Port() on server
+  found = http.send(http.Outgoing(method: "POST", url: "http://127.0.0.1:#{port}/", timeout: 100))
+  why = results.unwrap_err(found)
+  io.print(http.is_timeout(why), http.is_unreachable(why))
+end

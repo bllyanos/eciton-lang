@@ -106,6 +106,7 @@ programs! {
     anagram "programs/anagram.etn" 0
     accounts "programs/accounts.etn" 0
     errors "programs/errors.etn" 0
+    error_kinds "programs/error_kinds.etn" 0
     json_data "programs/json_data.etn" 0
     missing_or_null "programs/missing_or_null.etn" 0
     tcp "programs/tcp.etn" 0

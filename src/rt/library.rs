@@ -5,7 +5,7 @@ use crate::rt::actors::{self, crash, processes::{self, Heard}, sockets, Place, P
 use crate::rt::decimal::Decimal;
 use crate::rt::heap::*;
 use crate::rt::values::{self, base, compare, equal, quote, release, shapes, show, shown, ty, Form};
-use crate::rt::{archive, bytes, c, client, crypto, data::{self, filled}, database, folders, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, terminal, text, unicode, url, watching, websocket, world, yaml, zone};
+use crate::rt::{archive, bytes, c, client, crypto, data::{self, filled}, database, dial, folders, guests, gzip, html as page, http, json, key, list, log, map, metrics, net, otlp, regex, rules, sort, system, table, terminal, text, unicode, url, watching, websocket, world, yaml, zone};
 use std::cmp::Ordering;
 use std::sync::Mutex;
 
@@ -1245,6 +1245,8 @@ library! {
     "yaml_write" (v, _, _, _, t) { written(v, t, data::YAML, |d, out| { yaml::write(d, 0, out); Ok(()) }) }
 
     "sqlite_connect" (path, _, _, r, _) { result(database::open(text::str(path)), r) }
+    "sqlite_is_conflict" (error, _, _, _, _) { database::is_conflict(text::str(error)) as i64 }
+    "sqlite_is_busy" (error, _, _, _, _) { database::is_busy(text::str(error)) as i64 }
     "sqlite_own" (door, _, _, _, _) { actors::own_database(door); 0 }
     "sqlite_opener" (_, _, _, _, _) { own_address() }
     "sqlite_line_up" (door, _, _, _, _) { database::line_up(door) }
@@ -1304,6 +1306,8 @@ library! {
     "http_close_answer" (number, _, _, _, _) { actors::close_answer(number); 0 }
     "http_length_of" (b, _, _, _, _) { bytes::data(b).len() as i64 }
     "http_joined" (l, _, _, _, _) { bytes::make(&list::items(l).iter().map(|b| bytes::data(*b)).collect::<Vec<_>>().concat()) }
+    "http_is_timeout" (error, _, _, _, _) { dial::is_late(text::str(error)) as i64 }
+    "http_is_unreachable" (error, _, _, _, _) { client::is_unreachable(text::str(error)) as i64 }
     "http_dial" (request, _, _, r, _) { result(actors::dial_socket(asked(request)).map(i64::from), r) }
     "urls_split" (s, _, _, r, _) {
         let split = careful(|| url::split(text::str(s))).map(|p| {
@@ -1519,6 +1523,8 @@ library! {
     "files_move" (i, position, _, r, _) { done(world::seek(i, position), r) }
     "files_size" (i, _, _, r, _) { result(world::size(i), r) }
     "files_exists" (path, _, _, _, _) { std::fs::exists(text::str(path)).unwrap_or(false) as i64 }
+    "files_is_missing" (error, _, _, _, _) { world::is_missing(text::str(error)) as i64 }
+    "files_is_denied" (error, _, _, _, _) { world::is_denied(text::str(error)) as i64 }
     "files_delete" (path, _, _, r, _) { done(world::delete(text::str(path)), r) }
     "files_list" (path, _, _, r, _) {
         result(world::list(text::str(path)).map(|l| texts(l.iter().map(String::as_str), shapes(r as usize)[0].fields[0].1 as i64)), r)

@@ -76,20 +76,20 @@ pub fn delete_all(path: &str) -> Failing<()> {
 
 pub fn copy(from: &str, to: &str) -> Failing<()> {
     let of = fs::metadata(from).map_err(|e| world::reason(from, e))?;
-    if of.is_dir() { return Err(format!("{from} is a folder, and `files.copy_all` copies those")) }
+    if of.is_dir() { return Err(format!("{} is a folder, and `files.copy_all` copies those", world::named(from))) }
     copy_file(Path::new(from), &of, Path::new(to))
 }
 
 fn copy_file(from: &Path, of: &Metadata, to: &Path) -> Failing<()> {
-    if !of.is_file() { return Err(format!("{} is no file but a socket, a pipe or a device", from.display())) }
+    if !of.is_file() { return Err(format!("{} is no file but a socket, a pipe or a device", world::named(&from.to_string_lossy()))) }
     match fs::metadata(to) {
         // Opening it to write would empty what is to be read.
-        Ok(m) if (m.dev(), m.ino()) == (of.dev(), of.ino()) => return Err(format!("{} and {} are the same file", from.display(), to.display())),
-        Ok(m) if m.is_dir() => return Err(format!("{} is a folder", to.display())),
-        Ok(m) if !m.is_file() => return Err(format!("{} is no file but a socket, a pipe or a device", to.display())),
+        Ok(m) if (m.dev(), m.ino()) == (of.dev(), of.ino()) => return Err(format!("{} and {} are the same file", world::named(&from.to_string_lossy()), to.display())),
+        Ok(m) if m.is_dir() => return Err(format!("{} is a folder", world::named(&to.to_string_lossy()))),
+        Ok(m) if !m.is_file() => return Err(format!("{} is no file but a socket, a pipe or a device", world::named(&to.to_string_lossy()))),
         _ => {}
     }
-    fs::copy(from, to).map(|_| ()).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("there is no folder for {}", to.display()) } else { failed(to)(e) })
+    fs::copy(from, to).map(|_| ()).map_err(|e| if e.kind() == ErrorKind::NotFound { world::no_folder_for(&to.to_string_lossy()) } else { failed(to)(e) })
 }
 
 pub fn copy_all(from: &str, to: &str) -> Failing<()> {
@@ -98,7 +98,7 @@ pub fn copy_all(from: &str, to: &str) -> Failing<()> {
         let own = fs::canonicalize(from).map_err(|e| world::reason(from, e))?;
         // The part of it that is there already says where it is.
         let there = Path::new(to).ancestors().find_map(|p| fs::canonicalize(if p.as_os_str().is_empty() { Path::new(".") } else { p }).ok());
-        if there.is_some_and(|t| t.starts_with(&own)) { return Err(format!("{to} is inside of {from}, so copying it would never end")) }
+        if there.is_some_and(|t| t.starts_with(&own)) { return Err(format!("{} is inside of {from}, so copying it would never end", world::named(to))) }
     }
     let mut todo = vec![(PathBuf::from(from), PathBuf::from(to))];
     let mut modes = vec![];
@@ -108,7 +108,7 @@ pub fn copy_all(from: &str, to: &str) -> Failing<()> {
         let there = fs::symlink_metadata(&to).ok();
         if there.as_ref().is_some_and(|m| m.is_symlink()) { fs::remove_file(&to).map_err(failed(&to))? }
         if of.is_dir() {
-            if there.is_none_or(|m| !m.is_dir()) { fs::create_dir(&to).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("there is no folder for {}", to.display()) } else { failed(&to)(e) })? }
+            if there.is_none_or(|m| !m.is_dir()) { fs::create_dir(&to).map_err(|e| if e.kind() == ErrorKind::NotFound { world::no_folder_for(&to.to_string_lossy()) } else { failed(&to)(e) })? }
             for one in fs::read_dir(&from).map_err(failed(&from))? {
                 let name = one.map_err(failed(&from))?.file_name();
                 todo.push((from.join(&name), to.join(&name)));
@@ -129,8 +129,8 @@ pub fn copy_all(from: &str, to: &str) -> Failing<()> {
 
 pub fn rename(from: &str, to: &str) -> Failing<()> {
     fs::rename(from, to).map_err(|e| match e.kind() {
-        ErrorKind::NotFound if fs::symlink_metadata(from).is_ok() => format!("there is no folder for {to}"),
-        ErrorKind::CrossesDevices => format!("{from} and {to} are on different file systems. Use `files.copy_all`, and then `files.delete_all`"),
+        ErrorKind::NotFound if fs::symlink_metadata(from).is_ok() => world::no_folder_for(to),
+        ErrorKind::CrossesDevices => format!("{} and {to} are on different file systems. Use `files.copy_all`, and then `files.delete_all`", world::named(from)),
         ErrorKind::NotFound => world::reason(from, e),
         _ => world::reason(to, e),
     })
@@ -148,11 +148,11 @@ pub fn write_atomic_with(path: &str, write: impl FnOnce(&mut File) -> Failing<()
     // The link stays, and what it leads to changes.
     let to = fs::canonicalize(path).unwrap_or_else(|_| path.into());
     let old = fs::metadata(&to).ok();
-    if old.as_ref().is_some_and(|m| m.is_dir()) { return Err(format!("{path} is a folder")) }
-    if old.as_ref().is_some_and(|m| !m.is_file()) { return Err(format!("{path} is no file but a socket, a pipe or a device")) }
+    if old.as_ref().is_some_and(|m| m.is_dir()) { return Err(format!("{} is a folder", world::named(path))) }
+    if old.as_ref().is_some_and(|m| !m.is_file()) { return Err(format!("{} is no file but a socket, a pipe or a device", world::named(path))) }
     let folder = to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let new = folder.join(format!(".eciton-{}", chance()));
-    let why = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { format!("there is no folder for {path}") } else { world::reason(path, e) };
+    let why = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { world::no_folder_for(path) } else { world::reason(path, e) };
     let mut file = OpenOptions::new().write(true).create_new(true).open(&new).map_err(why)?;
     let done = old.map_or(Ok(()), |m| file.set_permissions(m.permissions())).map_err(why)
         .and_then(|()| write(&mut file))
@@ -165,16 +165,16 @@ pub fn write_atomic_with(path: &str, write: impl FnOnce(&mut File) -> Failing<()
 }
 
 pub fn link(path: &str, target: &str) -> Failing<()> {
-    std::os::unix::fs::symlink(target, path).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("there is no folder for {path}") } else { world::reason(path, e) })
+    std::os::unix::fs::symlink(target, path).map_err(|e| if e.kind() == ErrorKind::NotFound { world::no_folder_for(path) } else { world::reason(path, e) })
 }
 
 pub fn link_target(path: &str) -> Failing<String> {
-    fs::read_link(path).map(|p| p.to_string_lossy().into_owned()).map_err(|e| if e.kind() == ErrorKind::InvalidInput { format!("{path} is no link") } else { world::reason(path, e) })
+    fs::read_link(path).map(|p| p.to_string_lossy().into_owned()).map_err(|e| if e.kind() == ErrorKind::InvalidInput { format!("{} is no link", world::named(path)) } else { world::reason(path, e) })
 }
 
 pub fn resolve(path: &str) -> Failing<String> {
     let found = fs::canonicalize(path).map_err(|e| world::reason(path, e))?;
-    found.into_os_string().into_string().map_err(|_| format!("{path} leads to a name that is no text in UTF-8"))
+    found.into_os_string().into_string().map_err(|_| format!("{} leads to a name that is no text in UTF-8", world::named(path)))
 }
 
 pub fn set_mode(path: &str, mode: &str) -> Failing<()> {
@@ -249,7 +249,7 @@ pub fn temp(is_folder: bool) -> Failing<String> {
     let path = std::env::temp_dir().join(format!("eciton-{}", chance()));
     let name = path.to_str().ok_or("the folder for temporary files has a name that is no text in UTF-8")?.to_string();
     let made = if is_folder { fs::DirBuilder::new().mode(0o700).create(&path) } else { OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map(|_| ()) };
-    made.map_err(|e| if e.kind() == ErrorKind::NotFound { format!("there is no folder {}", std::env::temp_dir().display()) } else { world::reason(&name, e) })?;
+    made.map_err(|e| if e.kind() == ErrorKind::NotFound { world::no_folder(&std::env::temp_dir().to_string_lossy()) } else { world::reason(&name, e) })?;
     temporary().insert(path.clone(), None);
     // Whoever lives for long and deletes them itself does not have to remember them all.
     actors::forget_held(|t: &Temporary| fs::symlink_metadata(&t.0).is_err());

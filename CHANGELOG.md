@@ -8,10 +8,12 @@ to do about it stands under **Changed**.
 ### New
 
 - `eciton test` takes files too, like `eciton test tests/users_test.etn`, and `--only="a guest"` only runs the tests with this text in their name.
+- Functions that recognize an error of the library, so no program has to search in its text: `files.is_missing` and `files.is_denied`, `sqlite.is_conflict` and `sqlite.is_busy`, `http.is_timeout` and `http.is_unreachable`.
 
 ### Changed
 
 - For a field that is an `Option[Option[A]]`, `null` in JSON and YAML is `Some(None)` now, and only a missing field is `None`. Writing follows the same rule: `None` leaves the field out. So a `PATCH` can tell "remove it" from "leave it as it is". Before, both were `None`. A field that is an `Option[A]` works as always.
+- Some errors have another text. A request that finds no server begins with `cannot connect to` and no longer with `cannot fetch`. A WebSocket that a server does not accept begins with `cannot open a WebSocket at`. If another program has locked an SQLite database, the error begins with `database is locked: `.
 
 ## 0.9.0 - 2026-12-31
 

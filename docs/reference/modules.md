@@ -12,8 +12,8 @@ used with a qualified name:
 | `import hello.db.users` | `src/db/users.etn`, which is used as `users` |
 | `import greetings` | the main module of a [package](../guide/packages.md), `packages/greetings/src/greetings.etn` |
 
-- Functions and constants are qualified with the module: `users.find(1)`. Types, their variants and traits need no
-  qualifier, as long as only one imported module has that name.
+- Functions and constants are qualified with the module: `users.find(1)`. Types, their variants, actors and
+  traits need no qualifier, as long as only one imported module has that name. If several do, the compiler asks for it.
 - Circular imports are not allowed.
 - A module of the program cannot have the name of a library module. A variable can, and shadows it.
 - A missing import is reported once for each module, and editors can add it.
@@ -70,3 +70,4 @@ end
 - Tests are only allowed in files below `tests/` that end in `_test.etn`.
 - Such a file is a module like any other: it imports what it tests, and only sees the public API.
 - `eciton test` runs each test in isolation, as a program of its own. A test fails if it crashes. `eciton test tests/users_test.etn` only runs the tests in this file, and `--only="text"` only those whose name contains the text.
+- `?` works in a test: an `Err` or a `None` fails it, with the error and the line.

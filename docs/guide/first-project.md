@@ -78,7 +78,7 @@ tests/greetings_test.etn
 ## Type checking without running
 
 While you write, you often only want to know whether the types still fit together. `eciton check` does the type checking and runs nothing.
-If it says nothing, there are no errors.
+If it says nothing, there are no errors. It also looks at files that [nobody imports yet](projects.md#files-that-nobody-imports).
 
 Even better is to have it done for you. `eciton run --watch` restarts the program [whenever you save a file](tools.md#watch-mode).
 

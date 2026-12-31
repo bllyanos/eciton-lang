@@ -6,7 +6,6 @@ import chat.messages
 import chat.messages_store
 import chat.room
 import lists
-import results
 
 actor Ear do
   state heard: List[String] = []
@@ -17,10 +16,10 @@ actor Ear do
 end
 
 # What was sent to others may still be on its way.
-fn waits_for(ear: Address[Ear], want: List[String]), do: assert.eventually(() -> call Heard on ear == want)
+fn waits_for(ear: Address[Ear], want: List[String]), do: assert.eventually_equal(() -> call Heard on ear, want)
 
 test "everybody in the room hears it" do
-  tea = spawn room.Room("tea", results.unwrap(messages_store.open(":memory:")))
+  tea = spawn room.Room("tea", messages_store.open(":memory:")?)
   ada = spawn Ear()
   bob = spawn Ear()
   call Join(ada, "ada") on tea
@@ -35,7 +34,7 @@ test "everybody in the room hears it" do
 end
 
 test "who comes later sees what was said" do
-  db = results.unwrap(messages_store.open(":memory:"))
+  db = messages_store.open(":memory:")?
   first = spawn lobby.Lobby(db)
   call Say("ada", "one") on (call Enter("tea") on first)
   call Say("ada", "two") on (call Enter("tea") on first)

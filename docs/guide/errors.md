@@ -186,6 +186,8 @@ fn main() Result[Void, String] do
 end
 ```
 
+In a [test](projects.md#tests), `?` needs no `Ok()` at the end: an `Err` or a `None` fails the test.
+
 ## Unrecoverable errors
 
 `panic` crashes the actor that it is called in, with a reason:

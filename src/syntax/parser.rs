@@ -209,7 +209,8 @@ impl Parser {
     }
 
     pub fn unexpected<T>(&self) -> Res<T> {
-        if let Some(message) = self.foreign_sign() { return self.fail(message) }
+        if let Some(message) = self.foreign_sign().or_else(|| self.keyword_as_name()) { return self.fail(message) }
+        if let Some(problem) = self.about_ends() { return problem }
         let t = self.tok();
         if let Some(name) = self.prev().filter(|b| b.kind == Tok::Name && b.loc.line == t.loc.line && self.starts_value()) {
             if name.value == "go" { return self.fail("Eciton has no `go`: `spawn work()` starts a function of its own, or an actor") }
@@ -223,7 +224,7 @@ impl Parser {
     }
 
     pub fn expected<T>(&self, what: &str) -> Res<T> {
-        if let Some(message) = self.foreign_sign() { return self.fail(message) }
+        if let Some(message) = self.foreign_sign().or_else(|| self.keyword_as_name()) { return self.fail(message) }
         self.fail(format!("expected {what}, found {}", self.tok().describe()))
     }
 
@@ -319,31 +320,89 @@ impl Parser {
     }
 
     fn close(&mut self, opener: Token) -> Res<()> {
-        if !self.at("end") && let Some(t) = self.without_end() {
-            let what = if t.kind == Tok::Keyword { format!("`{}`", t.value) } else { "block".into() };
-            return fail(t.loc, format!("this {what} seems to have no `end`, as the lines after it stand further left"));
-        }
+        if !self.at("end") && let Some((t, why)) = self.without_end() { return fail(t.loc, no_end(&t, &why)) }
         self.expect("end", &format!("to close the block opened on line {}", opener.loc.line))?;
         Ok(())
     }
 
-    /// If an `end` is missing somewhere, only how far in the lines are says where. This finds the first block whose
-    /// `end` stands further left than its beginning, by the token its line begins with.
-    fn without_end(&self) -> Option<Token> {
-        let (mut open, mut first): (Vec<Token>, Option<Token>) = (vec![], None);
-        for (i, t) in self.toks.iter().enumerate() {
+    /// If an `end` is missing somewhere, mostly only how far in the lines are says where. This finds the first block
+    /// without one before this place, by the token its line begins with, and what shows that.
+    fn without_end(&self) -> Option<(Token, String)> {
+        let is_end = |t: &Token| t.kind == Tok::Keyword && t.value == "end";
+        // Blocks and brackets that are open, each with the first token of its line, and the one to show.
+        let (mut open, mut first): (Vec<(bool, Token, Token)>, Option<Token>) = (vec![], None);
+        for (i, t) in self.toks.iter().enumerate().take(self.pos + 1) {
             if t.kind == Tok::NewLine { continue }
             let begins = first.is_none_or(|f| f.loc.line != t.loc.line);
             if begins { first = Some(*t) }
-            let closes = t.kind == Tok::Keyword && t.value == "end";
-            // Between declarations, the next one is enough.
-            let declares = t.loc.col == 1 && t.is_one(&["fn", "pub", "type", "struct", "actor", "supervisor", "impl", "trait", "import"]);
-            let goes_left = |o: &&Token| t.loc.col < o.loc.col || declares;
-            if begins && open.last().filter(goes_left).is_some() { return open.pop() }
-            if closes { open.pop(); }
-            if t.kind == Tok::Keyword && t.value == "do" && !self.toks.get(i + 1).is_some_and(|n| n.is(":")) { open.push(first.unwrap()) }
+            if begins && let Some((_, o, shown)) = open.last().filter(|o| o.0) {
+                // Between declarations, the next one is enough.
+                let declares = t.loc.col == 1 && t.is_one(&["fn", "pub", "type", "struct", "actor", "supervisor", "impl", "trait", "import"])
+                    || t.kind == Tok::Keyword && t.is("on") && o.is("on") && t.loc.col <= o.loc.col;
+                if declares { return Some((*shown, format!("as `{}` on line {} begins something new", t.value, t.loc.line))) }
+                if t.loc.col < o.loc.col && !self.has_own_end(i, o) { return Some((*shown, "as the lines after it stand further left".into())) }
+            }
+            if is_end(t) {
+                while open.pop().is_some_and(|o| !o.0) {}
+            } else if t.is_one(&["(", "[", "{"]) {
+                open.push((false, first.unwrap(), *t));
+            } else if t.is_one(&[")", "]", "}"]) {
+                if let Some((true, _, shown)) = open.last() && open.iter().any(|o| !o.0) { return Some((*shown, format!("as the `{}` on line {} comes before it", t.value, t.loc.line))) }
+                if open.last().is_some_and(|o| !o.0) { open.pop(); }
+            } else if self.opens_block(i) {
+                // In a call the line can begin with much else, so that shows the `do`.
+                open.push((true, first.unwrap(), if open.last().is_some_and(|o| !o.0) { *t } else { first.unwrap() }));
+            }
         }
         None
+    }
+
+    /// Whether a `do` has an `end` of its own. That of an `elsif` belongs to its `if`.
+    fn opens_block(&self, i: usize) -> bool {
+        let is_keyword = |t: &Token, word: &str| t.kind == Tok::Keyword && t.value == word;
+        let head = self.toks[..i].iter().rev().take_while(|t| t.kind != Tok::NewLine && !is_keyword(t, "do") && !is_keyword(t, "end"));
+        is_keyword(&self.toks[i], "do") && !self.toks.get(i + 1).is_some_and(|n| n.is(":")) && !head.into_iter().any(|t| is_keyword(t, "elsif"))
+    }
+
+    /// Whether an `end` stands right below the beginning of a block after all, so only the lines in it are oddly placed.
+    fn has_own_end(&self, from: usize, o: &Token) -> bool {
+        let begins = |i: usize| i == 0 || self.toks[i - 1].kind == Tok::NewLine;
+        // Another one that begins there has its own.
+        let mut there = (from..self.toks.len()).filter(|i| begins(*i)).map(|i| self.toks[i]).filter(|t| t.loc.col == o.loc.col && t.kind != Tok::NewLine);
+        there.find(|t| !t.is_one(&["else", "elsif"])).is_some_and(|t| t.kind == Tok::Keyword && t.value == "end")
+    }
+
+    /// An `end` that is further in than the block it closes, so another one is left at last.
+    fn end_too_many(&self) -> Option<Token> {
+        let (mut open, mut first): (Vec<Token>, Option<Token>) = (vec![], None);
+        for (i, t) in self.toks.iter().enumerate().take(self.pos + 1).filter(|(_, t)| t.kind != Tok::NewLine) {
+            let begins = first.is_none_or(|f| f.loc.line != t.loc.line);
+            if begins { first = Some(*t) }
+            if t.kind != Tok::Keyword { continue }
+            if t.value == "end" && open.pop().is_some_and(|o| begins && t.loc.col > o.loc.col) { return Some(*t) }
+            if self.opens_block(i) { open.push(first.unwrap()) }
+        }
+        None
+    }
+
+    /// What an `end` that is missing or too many has to do with a token that cannot stand here.
+    fn about_ends<T>(&self) -> Option<Res<T>> {
+        let t = self.tok();
+        let is_on = t.kind == Tok::Keyword && t.is("on");
+        if is_on || t.is_one(&[")", "]", "}"]) {
+            if let Some((o, why)) = self.without_end() { return Some(fail(o.loc, no_end(&o, &why))) }
+        }
+        if (is_on || t.kind == Tok::Keyword && t.is("end")) && let Some(end) = self.end_too_many() {
+            return Some(fail(end.loc, "this `end` seems to be one too many, as no block begins above it in this column"));
+        }
+        None
+    }
+
+    /// Whether a keyword stands where only a name makes sense.
+    fn keyword_as_name(&self) -> Option<String> {
+        let t = self.tok();
+        let is_named = t.kind == Tok::Keyword && self.peek(1).is_one(&[":", ",", ")", "=", "->"]) && !t.is_one(&["end", "do", "else", "self", "None", "true", "false"]);
+        is_named.then(|| format!("`{}` is a keyword in Eciton, so nothing can have it as its name", t.value))
     }
 
     pub fn block(&mut self) -> Res<Body> {
@@ -671,9 +730,13 @@ impl Parser {
     fn head_of_arm(&mut self) -> Res<(Pattern, Option<N>)> {
         let head = (self.pattern()?, self.guard()?);
         if self.at("=>") { return self.fail("a branch has `->` between its pattern and its value, and not `=>`") }
-        if self.at("|") { return self.fail("`or` stands between two patterns: `1 or 2 -> ...`") }
+        self.no_bar()?;
         self.expect("->", "after the pattern")?;
         Ok(head)
+    }
+
+    fn no_bar(&self) -> Res<()> {
+        if self.at("|") { self.fail("`or` stands between two patterns: `1 or 2 -> ...`") } else { Ok(()) }
     }
 
     /// Whether a `->` stands on this line, outside of brackets.
@@ -848,6 +911,7 @@ impl Parser {
         if self.eat("(") {
             let mut items = vec![self.pattern()?];
             while self.eat(",") { items.push(self.pattern()?) }
+            self.no_bar()?;
             self.expect(")", "to close the pattern")?;
             return if items.len() == 1 { Ok(items.remove(0)) } else { made(PatternKind::Tuple(items)) };
         }
@@ -912,6 +976,7 @@ impl Parser {
             }
             if !self.eat(",") { break }
         }
+        self.no_bar()?;
         self.expect(")", "to close the pattern")?;
         if !args.is_empty() && (open || !fields.is_empty()) { return self.fail("either all parts of a pattern have a name or none") }
         Ok(Pattern { loc: name.loc, kind: PatternKind::Shape { module, name: name.value, args, fields, open } })
@@ -1292,7 +1357,7 @@ impl Parser {
             let t = p.tok();
             if p.at("..") { return p.fail("`...` stands for any number of values, and Eciton cannot hand those to C: they can go another way than others. Take a function without it, or write a small one in C around it") }
             if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
-            if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is_one(&["+", "or", "||"])) {
+            if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is_one(&["+", "or", "||", "as"])) {
                 let pattern = Some(p.pattern()?);
                 if p.at(":") { return p.fail("types go in a line of their own above the clauses, with a name for every parameter") }
                 return Ok(Param { loc: Some(t.loc), name: "", ann: None, pattern });
@@ -1418,4 +1483,9 @@ fn is_size(n: N, names: &[Str]) -> Res<()> {
         Kind::Binary("+" | "-" | "*", a, b) => is_size(a, names).and_then(|_| is_size(b, names)),
         _ => fail(n.loc, "a size is made of integers and parts that stand before it, with `+`, `-` and `*`"),
     }
+}
+
+fn no_end(first: &Token, why: &str) -> String {
+    let what = if first.kind == Tok::Keyword { format!("`{}`", first.value) } else { "block".into() };
+    format!("this {what} seems to have no `end`, {why}")
 }

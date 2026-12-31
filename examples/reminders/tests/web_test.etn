@@ -88,7 +88,7 @@ test "what is wrong with a reminder stands on the page" do
   site = new_site()
   answer = ask(site, "POST", ["reminders"], sign_up(site, "ada"), "text=&minutes=soon")
   assert.equal(answer.status, 422)
-  assert.is_true(strings.contains(results.unwrap(strings.from_bytes(answer.body)), "minutes: expected an integer"))
+  assert.is_true(strings.contains(strings.from_bytes(answer.body)?, "minutes: expected an integer"))
 end
 
 test "a delivered reminder is sent" do

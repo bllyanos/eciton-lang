@@ -655,6 +655,70 @@ fn runs_scripts() {
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 
+/// What a test says when it fails, and which files `eciton check` looks at.
+#[test]
+fn tells_about_tests_and_files() {
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-tests", std::process::id())) };
+    std::fs::remove_dir_all(&y.root).ok();
+    y.put("app/eciton.toml", "[package]\nname = \"app\"\n");
+    y.put("app/src/main.etn", "import app.rooms\nimport io\n\nfn main() do\n  room = spawn Room(2)\n  io.print(call Size on room, Seat(row: 1), rooms.Seat(row: 2))\nend\n");
+    let rooms = "pub struct Seat do\n  row: Int\nend\n\npub actor Room(size: Int) do\n  on Size Int, do: size\nend\n";
+    y.put("app/src/rooms.etn", rooms);
+    // Structs and actors of others need no module in front, as long as it is clear whose they are.
+    let ran = y.eciton(&["run"]);
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("2 Seat { row: 1 } Seat { row: 2 }\n", ""));
+    y.put("app/src/halls.etn", rooms);
+    y.put("app/src/both.etn", "import app.halls\nimport app.rooms\n\nfn main() do\n  _ = Seat(row: 1)\n  _ = spawn Room(1)\n  _ = halls.Seat(row: 1)\n  _ = spawn rooms.Room(1)\nend\n");
+    let ran = y.eciton(&["check", "src/both.etn"]);
+    let found: Vec<&str> = ran.err.lines().filter(|l| l.starts_with("src/")).collect();
+    assert_eq!(found, ["src/both.etn:5:7: more than one module has a `Seat`: write `halls.Seat` or `rooms.Seat`", "src/both.etn:6:13: more than one module has a `Room`: write `halls.Room` or `rooms.Room`"]);
+    std::fs::remove_file(y.root.join("app/src/both.etn")).unwrap();
+
+    // Now nobody imports the halls. What begins somewhere else is a program of its own.
+    y.put("app/src/tool.etn", "fn main() do\nend\n");
+    let ran = y.eciton(&["check"]);
+    assert_eq!((ran.code, ran.err.lines().next()), (0, Some("src/halls.etn:1:1: warning: nobody imports this file, so it is in no program")));
+    assert!(!ran.err.contains("tool.etn"), "{}", ran.err);
+    y.put("app/src/halls.etn", "pub fn a() Int, do: \"\"\n");
+    let ran = y.eciton(&["check"]);
+    assert!(ran.code == 1 && ran.err.starts_with("src/halls.etn:1:21: `a` expects Int, got String (nobody imports this file)\n"), "{}", ran.err);
+    assert_eq!(y.eciton(&["run"]).code, 0);
+
+    y.put("app/tests/a_test.etn", r#"import assert
+import files
+import strings
+import time
+
+test "fine" do
+  assert.equal(strings.parse_int("1")? + Ok(2)?, 3)
+  files.make_folder("/tmp")?
+end
+
+test "an error" do
+  _ = files.read("nowhere")?
+end
+
+test "nothing" do
+  for word in ["1", "x"] do
+    _ = strings.parse_int(word)?
+  end
+end
+
+test "never equal" do
+  time.pause()
+  assert.eventually_equal(() -> [1], [2])
+end
+
+test "slow" do
+  time.sleep(3_500)
+end
+"#);
+    let ran = y.eciton(&["test"]);
+    assert_eq!(ran.out, "tests/a_test.etn\n  ok      fine\n  FAILED  an error\n          this failed: there is no file nowhere\n          at tests/a_test.etn:12\n  FAILED  nothing\n          this was None\n          at nothing tests/a_test.etn:17\n  FAILED  never equal\n          expected [2], got [1]\n          at tests/a_test.etn:23\n  ok      slow\n2 passed, 3 failed\n");
+    assert_eq!(ran.err, "  ...     slow (still running after 3 s)\n");
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 /// A folder with repositories, and a project that takes packages from them.
 struct Yard {
     root: std::path::PathBuf,
@@ -896,7 +960,8 @@ fn knows_which_eciton_a_project_needs() {
     // If the right one is there, it takes over.
     y.put("data/eciton/0.0.9/eciton", "#!/bin/sh\necho old \"$@\"\n");
     Command::new("chmod").arg("+x").arg(y.root.join("data/eciton/0.0.9/eciton")).status().unwrap();
-    assert_eq!(y.eciton(&["run", ".", "x"]).out, "old run . x\n");
+    let ran = y.eciton(&["run", ".", "x"]);
+    assert_eq!((ran.out.as_str(), ran.err), ("old run . x\n", format!("this project uses Eciton 0.0.9, as eciton.toml says, and not {own}\n")));
     std::fs::remove_dir_all(&y.root).unwrap();
 }
 

@@ -316,7 +316,12 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
     if command == "check" && !p.root.join("src/main.etn").is_file() && p.root.join(format!("src/{}.etn", p.name)).is_file() {
         return Ok(names::whole(&p.root.join(format!("src/{}.etn", p.name)), &Default::default()));
     }
-    if command == "check" { p.also = scripts::own(&p.root) }
+    if command == "check" {
+        p.also = scripts::own(&p.root);
+        // Others can import every file of a package.
+        let own = if p.root.join(format!("src/{}.etn", p.name)).is_file() { &mut p.also } else { &mut p.own };
+        names::find(&p.root, "src", own);
+    }
     find_tests(&p.root, "tests", &mut p.tests).map_err(|e| format!("cannot look for tests: {e}"))?;
     p.tests.sort();
     if command == "test" {
@@ -397,13 +402,23 @@ fn show(project: &Project, list: &[Problem], kind: &str) {
     }
 }
 
+const SLOW: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Every test runs in a program of its own.
 pub fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 {
     let (mut failed, count, mut last) = (0, tests.len(), "");
     for (name, file, entry) in tests {
         if file != last { println!("{file}") }
         last = file;
+        let (done, is_done) = std::sync::mpsc::channel::<()>();
+        let shown = name.to_string();
+        // Whoever waits for long wants to know what for. It is no part of the result.
+        let teller = std::thread::spawn(move || if is_done.recv_timeout(SLOW) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            eprintln!("  ...     {shown} (still running after {} s)", SLOW.as_secs());
+        });
         let (code, problem) = rt::actors::run(entry, true, threads);
+        drop(done);
+        let _ = teller.join();
         println!("  {}  {name}", if code == 0 { "ok    " } else { "FAILED" });
         if code != 0 {
             failed += 1;

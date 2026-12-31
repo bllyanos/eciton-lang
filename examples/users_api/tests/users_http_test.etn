@@ -19,7 +19,7 @@ fn text_of(response: Response) String, do: results.unwrap(strings.from_bytes(res
 ADA = "{\"name\": \"Ada\", \"email\": \"ada@example.com\", \"birth_year\": 1990}"
 
 test "adds a user, and gives all" do
-  db = results.unwrap(users_store.open(":memory:"))
+  db = users_store.open(":memory:")?
   assert.equal(ask(db, "POST", ADA).status, 201)
   all = ask(db, "GET", "")
   assert.equal(all.status, 200)
@@ -27,18 +27,18 @@ test "adds a user, and gives all" do
 end
 
 test "does what its description says" do
-  db = results.unwrap(users_store.open(":memory:"))
+  db = users_store.open(":memory:")?
   assert.equal(openapi.check(users_http.API, request -> users_http.route(request, db)), [])
 end
 
 test "an email is only taken once" do
-  db = results.unwrap(users_store.open(":memory:"))
+  db = users_store.open(":memory:")?
   assert.equal(ask(db, "POST", ADA).status, 201)
   assert.equal(ask(db, "POST", ADA).status, 409)
 end
 
 test "says what is wrong with a user" do
-  db = results.unwrap(users_store.open(":memory:"))
+  db = users_store.open(":memory:")?
   wrong = ask(db, "POST", "{\"name\": \"A\", \"email\": \"ada\", \"birth_year\": 1990}")
   assert.equal(wrong.status, 422)
   assert.is_true(strings.contains(text_of(wrong), "email"))

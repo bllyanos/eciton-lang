@@ -5,7 +5,7 @@ import strings
 import uptime.config
 
 test "reads sites, with a time if there is none" do
-  sites = results.unwrap(config.parse("sites:\n  - {name: a, url: 'http://a'}\n  - {name: b, url: 'http://b', every: 5}"))
+  sites = config.parse("sites:\n  - {name: a, url: 'http://a'}\n  - {name: b, url: 'http://b', every: 5}")?
   assert.equal(lists.map(sites, site -> site.every), [60, 5])
 end
 

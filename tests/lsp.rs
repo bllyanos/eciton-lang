@@ -608,6 +608,20 @@ fn knows_shapes_of_modules() {
     assert_eq!(e.messages("src/main.etn"), ["more than one module has a `Failed`: write `a.Failed` or `b.Failed`"]);
 }
 
+/// Structs and actors of an imported module are offered as they can be written.
+#[test]
+fn offers_structs_and_actors_of_others() {
+    let code = "import hello.a\nimport io\n\nfn main() do\n  io.print(Sea)\n  spawn Ro\nend\n";
+    let a = "pub struct Seat do\n  row: Int\nend\nstruct Secret do\n  n: Int\nend\npub actor Room do\nend\n";
+    let mut e = Editor::new("others", &[("eciton.toml", "[package]\nname = \"hello\"\n"), ("src/main.etn", code), ("src/a.etn", a)]);
+    e.open("src/main.etn");
+    let list = e.offers("src/main.etn", 4, 14);
+    assert!(list.iter().any(|l| l == "Seat") && !list.iter().any(|l| l == "Secret"), "{list:?}");
+    let list = e.offers("src/main.etn", 5, 10);
+    assert!(list.iter().any(|l| l == "Room") && !list.iter().any(|l| l == "a.Room"), "{list:?}");
+    e.leave();
+}
+
 /// `User.age` is a field without a value that has it.
 #[test]
 fn knows_fields_alone() {

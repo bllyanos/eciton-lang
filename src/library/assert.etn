@@ -32,6 +32,38 @@ pub fn eventually(is_so: fn() Bool), do: eventually(is_so, 5_000)
 ## The same with another limit in milliseconds.
 pub fn eventually(is_so: fn() Bool, limit: Int), do: wait_for(is_so, limit, time.ticks())
 
+## Waits until `get` returns `want`, and otherwise fails like `equal`, with what it returned last. The limit is five seconds.
+##
+## ```eciton
+## #| import assert
+## #| actor Ear do
+## #|   state heard: List[String] = []
+## #|   on Say(word: String), do: next with (heard: heard + [word])
+## #|   on Heard List[String], do: heard
+## #| end
+## #| test "words arrive" do
+## #|   ear = spawn Ear()
+## #|   cast Say("hi") on ear
+## assert.eventually_equal(() -> call Heard on ear, ["hi"])
+## #| end
+## ```
+pub fn eventually_equal[A](get: fn() A, want: A), do: eventually_equal(get, want, 5_000)
+
+## The same with another limit in milliseconds.
+pub fn eventually_equal[A](get: fn() A, want: A, limit: Int), do: wait_for_equal(get, want, limit, time.ticks())
+
+fn wait_for_equal[A](get: fn() A, want: A, limit: Int, since: Int) do
+  is_late = time.ticks() - since >= limit
+  got = get()
+  if got != want do
+    if is_late do
+      equal(got, want)
+    end
+    rest(limit, since)
+    wait_for_equal(get, want, limit, since)
+  end
+end
+
 fn wait_for(is_so: fn() Bool, limit: Int, since: Int) do
   # In this order, so it is called once more after the last pause.
   is_late = time.ticks() - since >= limit
@@ -39,9 +71,13 @@ fn wait_for(is_so: fn() Bool, limit: Int, since: Int) do
     if is_late do
       panic("this was still not true after #{limit} ms")
     end
-    # Often enough to be fast, and at most about a thousand times.
-    pause = math.max(limit / 1000, 5)
-    time.sleep(math.min(pause, math.max(since + limit - time.ticks(), 1)))
+    rest(limit, since)
     wait_for(is_so, limit, since)
   end
+end
+
+# Often enough to be fast, and at most about a thousand times.
+fn rest(limit: Int, since: Int) do
+  pause = math.max(limit / 1000, 5)
+  time.sleep(math.min(pause, math.max(since + limit - time.ticks(), 1)))
 end

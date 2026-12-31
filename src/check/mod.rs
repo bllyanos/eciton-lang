@@ -49,6 +49,7 @@ pub struct Project {
     pub main: Option<String>, // the file with main, or none to only look at the tests
     pub tests: Vec<String>,
     pub also: Vec<String>, // files to look at that nobody has to import
+    pub own: Vec<String>, // more of them, with a warning if nobody imports one
     pub open: HashMap<String, String>, // what an editor has of a file, by its path from the root
     pub is_mended: bool, // what cannot be read is left out, and the rest is looked at
     pub is_part: bool, // main need not have a function `main`
@@ -217,12 +218,22 @@ fn look_at(project: &Project) -> Result<(Checker<'_>, Option<Ref<Func>>), Proble
     };
     for file in &project.also { l.load(file.trim_end_matches(".etn"), "", nowhere)?; }
     for file in &project.tests { l.load(file.trim_end_matches(".etn"), "", nowhere)?.is_test.set(true) }
+    let own: Vec<Ref<Module>> = project.own.iter().map(|file| l.load(file.trim_end_matches(".etn"), "", nowhere)).collect::<Result<_, _>>()?;
     l.order.extend(l.library.iter());
     let near = module::within_reach(&l.order);
     module::read_whole(&near);
     let mut c = Checker::new(project, l.order.clone());
     let main = c.run(main, project.is_part, near);
     c.report_missing();
+    for m in own {
+        // What has a `main` is a program of its own, for `eciton run src/import.etn`.
+        let is_used = m.funcs.borrow().contains_key("main") || l.order.iter().any(|o| o.imports.borrow().values().any(|i| *i == m));
+        if is_used { continue }
+        match c.errors.iter_mut().filter(|p| p.file == m.file).min_by_key(|p| p.error.loc) {
+            Some(p) => p.error.message += " (nobody imports this file)",
+            None => c.warnings.push(Problem { file: m.file, error: Error { loc: Loc { line: 1, col: 1 }, message: "nobody imports this file, so it is in no program".into() } }),
+        }
+    }
     // What was left out is not missing.
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     c.errors.retain(|p| !l.lost.iter().any(|name| p.error.message.split(|c| !is_word(c)).any(|w| w == *name)));
@@ -265,7 +276,7 @@ fn type_named(name: Str) -> impl Fn(Ref<Module>) -> Option<(Result<Ref<TypeDef>,
 /// Something that runs, without parameters and without a value.
 fn new_func(name: Str, module: Ref<Module>, loc: Loc) -> Func {
     Func {
-        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None, in_rust: None, in_c: None, of: None,
+        name, module, is_pub: false, type_params: vec![], params: vec![], ret: basic(Head::Unit), body: Later::new(), loc, node: None, in_rust: None, in_c: None, is_test: false, of: None,
         calls: Default::default(), reads: Default::default(),
     }
 }
@@ -362,7 +373,7 @@ impl<'a> Checker<'a> {
                     let name = c.m.name;
                     c.report(n.loc, format!("tests have files of their own: this one goes into tests/{name}_test.etn"));
                 }
-                let t = Ref::new(new_func(name, c.m, n.loc));
+                let t = Ref::new(Func { is_test: true, ..new_func(name, c.m, n.loc) });
                 c.function(t, None, body);
                 c.tests.push(t);
             }
@@ -783,6 +794,10 @@ impl<'a> Checker<'a> {
             } else if is_imported || hidden.is_none() {
                 hidden = Some((m.name, is_imported));
             }
+        }
+        // The library has some names twice too. Of those only what is imported counts.
+        if found.is_none() && !self.m.is_library && !matches!(hidden, Some((_, true))) {
+            homes = self.modules.iter().filter(|m| m.is_library && self.imports(**m) && find(**m).is_some_and(|x| x.1)).map(|m| format!("`{}.{what}`", m.name)).collect();
         }
         if homes.len() > 1 {
             homes.sort();

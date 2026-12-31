@@ -296,6 +296,8 @@ impl Checker<'_> {
         self.offer_module(self.m, false);
         let imported: Vec<_> = self.m.imports.borrow().values().flat_map(|m| m.traits.borrow().values().filter(|t| t.is_pub).map(|t| (t.name, Thing::Trait(*t))).collect::<Vec<_>>()).collect();
         self.offers.extend(imported);
+        let structs: Vec<_> = self.m.imports.borrow().values().filter(|m| !m.is_library).flat_map(|m| m.shapes.borrow().iter().filter(|(_, s)| s.def.is_pub && s.def.form != syntax::TypeForm::Shapes).map(|(n, s)| (*n, Thing::Shape(*s))).collect::<Vec<_>>()).collect();
+        self.offers.extend(structs);
         let registries: Vec<_> = self.own_registries().map(|r| (r.name, Thing::Registry(r))).collect();
         self.offers.extend(registries);
         self.offers.extend(self.m.imports.borrow().iter().map(|(name, m)| (*name, Thing::Module(*m))));

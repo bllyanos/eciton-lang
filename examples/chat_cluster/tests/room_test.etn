@@ -12,7 +12,7 @@ actor Ear do
   on Leave(), do: stop
 end
 
-fn waits_for(ear: Address[Ear], want: List[String]), do: assert.eventually(() -> call Heard on ear == want)
+fn waits_for(ear: Address[Ear], want: List[String]), do: assert.eventually_equal(() -> call Heard on ear, want)
 
 test "everybody finds the same room" do
   ada = spawn Ear()

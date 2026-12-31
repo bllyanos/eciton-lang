@@ -30,7 +30,7 @@ test "sends people on, and counts them" do
     assert.is_true(lists.contains(answer.headers, ("location", "https://example.com/way")))
   end
   call Save on counters("clicks")
-  assert.equal(results.unwrap(links_store.all(store))[0].clicks, 3)
+  assert.equal(links_store.all(store)?[0].clicks, 3)
 end
 
 test "a code is only taken once" do
@@ -42,7 +42,7 @@ end
 test "makes a code if there is none" do
   store = start()
   assert.equal(ask(store, "POST", ["links"], "{\"url\": \"https://example.com\"}").status, 201)
-  assert.equal(strings.length(results.unwrap(links_store.all(store))[0].code), 7)
+  assert.equal(strings.length(links_store.all(store)?[0].code), 7)
 end
 
 test "says what is wrong" do

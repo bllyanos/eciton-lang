@@ -128,6 +128,26 @@ pub fn build(data: &Data, t: usize) -> Result<i64, String> {
     })
 }
 
+/// Whether a type is an Option of an Option. As a field in JSON and YAML it tells what is missing from what
+/// is null: `None` is not there at all, and `Some(None)` is null.
+pub fn is_double(t: usize) -> bool {
+    let within = |t: usize| match &ty(base(t)).form { Form::Shapes { name, shapes, .. } if name == "Option" => Some(shapes[0].fields[0].1), _ => None };
+    within(t).and_then(within).is_some()
+}
+
+/// Whether a field is left out where fields have names.
+pub fn is_left_out(w: i64, t: usize) -> bool {
+    w == NOTHING && is_double(t)
+}
+
+/// `None`.
+const NOTHING: i64 = 2;
+
+/// `Some(None)`, for a type that `is_double`.
+pub fn just_null(t: usize) -> i64 {
+    filled(base(t), 0, &[NOTHING])
+}
+
 /// Turns any value into data.
 pub fn read(w: i64, t: usize, format: usize) -> Result<Data<'static>, String> {
     read_at(w, base(t), format, 0)
@@ -172,7 +192,7 @@ fn read_at(w: i64, t: usize, format: usize, depth: usize) -> Result<Data<'static
                 _ => {}
             }
             let kind = (!is_struct).then(|| Ok(("type".into(), Data::Text(shape.name_in(format).into()))));
-            let fields = parts.map(|(name, w, t)| Ok((name.into(), inner(w, t)?)));
+            let fields = parts.filter(|(_, w, t)| !(matches!(format, JSON | YAML) && is_left_out(*w, *t))).map(|(name, w, t)| Ok((name.into(), inner(w, t)?)));
             Data::Map(kind.into_iter().chain(fields).collect::<Result<_, String>>()?)
         }
         Form::New(..) => unreachable!("a type behind newtypes"),
@@ -448,7 +468,7 @@ fn fit_in(d: &Data, t: usize, format: usize) -> Result<i64, Unfit> {
         (Form::Map(..), _) => wanted("an object"),
         (Form::Shapes { .. }, _) if is_json(t) => build(d, t).or_else(unfit),
         (Form::Shapes { name, .. }, _) if name == "Option" => match d {
-            Data::Null => Ok(2), // None
+            Data::Null => Ok(NOTHING),
             _ => {
                 let item = shapes(t)[0].fields[0].1;
                 let v = with_room(|| fit_in(d, base(item), format))?;
@@ -583,13 +603,14 @@ fn fit_shape(all: &[(Cow<str>, Data)], t: usize, tag: usize, shape: &Shape, form
         // Of two with one name the last one counts.
         let found = all.iter().rev().find(|e| e.0 == name);
         let part = match found {
+            Some((_, Data::Null)) if matches!(format, JSON | YAML) && is_double(*of) => Ok(just_null(*of)),
             Some((_, d)) => with_room(|| fit_in(d, base(*of), format)).map_err(|e| e.within(|| format!(".{name}"))),
             None => match shape.defaults.iter().find(|d| d.0 == i) {
                 Some((_, constant)) => {
                     let w = global(*constant);
                     Ok(if ty(*of).counted { keep(w) } else { w })
                 }
-                None if is_option => Ok(2), // None
+                None if is_option => Ok(NOTHING),
                 None => Err(Unfit(vec![Miss { path: vec![], why: format!("`{name}` is missing"), missing: Some(name.into()) }])),
             },
         };

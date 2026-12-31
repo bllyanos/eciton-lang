@@ -19,6 +19,7 @@ binding.
 | `[first \| rest]` | a list with at least one item |
 | `"/users/" + id` | a string with this prefix |
 | `id + ".json"` | a string with this suffix |
+| `"GET" or "HEAD"` | either of them, see [or patterns](#or-patterns) |
 | `b"\x89PNG" + rest` | the same for `Bytes` |
 | `<<size: U16, data: Bytes(size)>>` | bytes with this layout, see [Binary patterns](packed.md) |
 
@@ -39,6 +40,29 @@ fn main() do
 end
 ```
 
+## or patterns
+
+`or` between two patterns matches if one of them does. It can stand anywhere in a pattern:
+
+```eciton
+fn calls(method: String) Int
+fn calls("GET" or "HEAD"), do: 1
+fn calls(_), do: 2
+
+fn first(pair: (Option[Int], Option[Int])) Int
+fn first((Some(n), _) or (None, Some(n))), do: n
+fn first((None, None)), do: 0
+
+fn main() do
+  io.print(calls("HEAD"), first((None, Some(7))))      # => 1 7
+end
+```
+
+- All alternatives bind the same variables, with the same types. For all others write `_`.
+- They are tried from left to right. If a guard is false for one alternative, the next one is tried.
+- `as` after them binds the whole value: `1 or 2 as n`. Parentheses limit it to one of them.
+- An alternative that can never match does not compile.
+
 ## Guards
 
 `when` adds a guard, a condition that can use the variables of the pattern. As the guard may be false, such a branch
@@ -54,6 +78,19 @@ fn first_two([a, b | _] as all), do: "#{a} and #{b} of #{lists.length(all)}"
 fn first_two(all), do: "only #{lists.length(all)}"
 
 fn main(), do: io.print(first_two([1, 2, 3]))      # => 1 and 2 of 3
+```
+
+If the pattern is a variant, the variable is known to be that variant. So all of its fields can be read, and changed with
+`with`:
+
+```eciton
+type Status = Offline | Online(user: String, sent: Int)
+
+fn count(status: Status) Status
+fn count(Online(..) as here), do: here with (sent: here.sent + 1)
+fn count(Offline), do: Offline
+
+fn main(), do: io.print(count(Online("ada", 1)))      # => Online("ada", 2)
 ```
 
 ## Variant resolution

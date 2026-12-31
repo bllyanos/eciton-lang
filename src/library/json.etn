@@ -16,17 +16,20 @@ pub annotation Name(value: String)
 
 ## Decodes JSON directly into a type, which has to be known from the context:
 ## `user: Result[User, String] = json.read(text)`. Unknown fields are
-## ignored. A missing field gets its default value, or None if it is an Option. The
-## error says where the JSON does not match the type.
+## ignored. A missing field gets its default value, or None if it is an Option. For a field that is an
+## `Option[Option[A]]`, `null` is `Some(None)`, so it differs from a missing one. The error says where the
+## JSON does not match the type.
 pub extern fn read[A](text: String) Result[A, String]
 
 ## Parses JSON into a `Json`. The error says where the syntax is invalid.
 pub extern fn parse(text: String) Result[Json, String]
 
 ## Converts any value to `Json`: a struct becomes an Object, a list an Array, and None is Null.
+## A field that is an `Option[Option[A]]` is left out if it is None.
 pub extern fn from[A](value: A) Json
 
-## Serializes any value as JSON, on one line.
+## Serializes any value as JSON, on one line. None is `null`, except for a field that is an `Option[Option[A]]`: there it
+## is left out, and `Some(None)` is `null`.
 pub extern fn write[A](value: A) String
 
 ## Serializes any value as JSON, indented on several lines for people to read.

@@ -325,8 +325,7 @@ actor Counter(terminal: Address[Terminal]) do
         show(count + 1)
         next with (count: count + 1)
       end
-      Char("q") -> cast Close on terminal
-      Ctrl("c") -> cast Close on terminal
+      Char("q") or Ctrl("c") -> cast Close on terminal
       _ -> None
     end
   end

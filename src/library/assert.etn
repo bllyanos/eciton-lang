@@ -1,7 +1,47 @@
 # Assertions for tests. A test that crashes has failed.
 
+import math
+import time
+
 ## Crashes if `ok` is `false`.
 pub extern fn is_true(ok: Bool)
 
 ## Crashes if `got` and `want` are not equal.
 pub extern fn equal[A](got: A, want: A)
+
+## Waits until `is_so` returns `true`, and crashes if that takes longer than five seconds. This is for what happens
+## in another actor at some time, like the effect of a `cast`:
+##
+## ```eciton
+## #| import assert
+## #| import tables
+## #| test "the total arrives" do
+## #|   totals: Table[String, Int] = tables.new()
+## #|   _ = spawn Adder(totals)
+## assert.eventually(() -> tables.get(totals, "ada") == Some(3))
+## #| end
+## #| actor Adder(totals: Table[String, Int]) do
+## #|   on Start, do: tables.put(totals, "ada", 3)
+## #| end
+## ```
+##
+## The function is called again and again, every 5 ms with this limit, so it should only look. After `time.pause` the time
+## is that of the paused clock.
+pub fn eventually(is_so: fn() Bool), do: eventually(is_so, 5_000)
+
+## The same with another limit in milliseconds.
+pub fn eventually(is_so: fn() Bool, limit: Int), do: wait_for(is_so, limit, time.ticks())
+
+fn wait_for(is_so: fn() Bool, limit: Int, since: Int) do
+  # In this order, so it is called once more after the last pause.
+  is_late = time.ticks() - since >= limit
+  if not is_so() do
+    if is_late do
+      panic("this was still not true after #{limit} ms")
+    end
+    # Often enough to be fast, and at most about a thousand times.
+    pause = math.max(limit / 1000, 5)
+    time.sleep(math.min(pause, math.max(since + limit - time.ticks(), 1)))
+    wait_for(is_so, limit, since)
+  end
+end

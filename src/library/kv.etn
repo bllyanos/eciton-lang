@@ -307,8 +307,7 @@ fn tell_one[K, V](store: Store[K, V], row: News, tell: fn(Change[K, V])) do
   value = value_in(store, row.value)
   match (key, value) do
     (Ok(key), Ok(value)) -> tell(Change(key:, value:))
-    (Err(why), _) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
-    (_, Err(why)) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
+    (Err(why), _) or (_, Err(why)) -> log.error("cannot tell a change", {"store": store.name, "reason": why})
   end
 end
 

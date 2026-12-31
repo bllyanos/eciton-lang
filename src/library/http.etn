@@ -71,6 +71,28 @@ pub struct Outgoing do
   size: Option[Int] = None
 end
 
+## Returns `true` if this error of a request says that `timeout` was over. The server may have done what the request asked for, unless
+## `is_unreachable` is `true` too. It is for the error as it was returned, without anything added to it.
+pub extern fn is_timeout(error: String) Bool
+
+## Returns `true` if this error of a request or a WebSocket says that there was no connection to the server: its host is not
+## known, nobody listens there, or it did not answer in time. No server has seen the request, so it can be sent again, also a `POST`.
+##
+## ```eciton
+## #| import http
+## #| import time
+## fn order(request: Outgoing) Result[Response, String] do
+##   match http.send(request) do
+##     Err(why) when http.is_unreachable(why) -> do
+##       time.sleep(1_000)
+##       http.send(request)
+##     end
+##     other -> other
+##   end
+## end
+## ```
+pub extern fn is_unreachable(error: String) Bool
+
 extern fn exchange(request: Outgoing) Result[Response, String]
 extern fn dial(request: Outgoing) Result[Int, String]
 
@@ -577,16 +599,12 @@ pub fn kind_of(name: String) String do
     "css" -> "text/css; charset=utf-8"
     "csv" -> "text/csv; charset=utf-8"
     "gif" -> "image/gif"
-    "htm" -> "text/html; charset=utf-8"
-    "html" -> "text/html; charset=utf-8"
+    "htm" or "html" -> "text/html; charset=utf-8"
     "ico" -> "image/x-icon"
-    "jpeg" -> "image/jpeg"
-    "jpg" -> "image/jpeg"
-    "js" -> "text/javascript; charset=utf-8"
-    "json" -> "application/json"
-    "map" -> "application/json"
+    "jpeg" or "jpg" -> "image/jpeg"
+    "js" or "mjs" -> "text/javascript; charset=utf-8"
+    "json" or "map" -> "application/json"
     "md" -> "text/markdown; charset=utf-8"
-    "mjs" -> "text/javascript; charset=utf-8"
     "mp3" -> "audio/mpeg"
     "mp4" -> "video/mp4"
     "pdf" -> "application/pdf"

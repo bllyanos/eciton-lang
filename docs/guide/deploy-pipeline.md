@@ -88,14 +88,13 @@ fn step(current: State, event: Event) Result[State, String]      # error: `step(
 fn step(Idle(live), Push(version)), do: Ok(Building(version:, live:))
 fn step(Building(version, live), Pass), do: Ok(Testing(version:, live:))
 fn step(Testing(version, _), Pass), do: Ok(Idle(live: version))
-fn step(Building(_, live), Fail), do: Ok(Idle(live:))
-fn step(Testing(_, live), Fail), do: Ok(Idle(live:))
+fn step(Building(_, live) or Testing(_, live), Fail), do: Ok(Idle(live:))
 fn step(Idle(_), _), do: Err("nothing is running")
 ```
 
 Read the second line like this: *when the pipeline is idle and somebody pushes a version, it starts to build that version, and what was live stays live.* The names
 inside of the parentheses are *patterns*. They take a value apart, and bind its fields to variables. `_` is the *wildcard*: something is there, but we do not need
-it. And `version:` is short for `version: version`.
+it. `version:` is short for `version: version`. And `or` stands between two patterns if either of them will do.
 
 A step can be refused, as there is nothing to pass while nothing runs. So `step` returns a `Result`: either `Ok` with the new state, or `Err` with a
 reason.
@@ -128,8 +127,7 @@ pub fn step(current: State, event: Event) Result[State, String]
 pub fn step(Idle(live), Push(version)), do: Ok(Building(version:, live:))
 pub fn step(Building(version, live), Pass), do: Ok(Testing(version:, live:))
 pub fn step(Testing(version, _), Pass), do: Ok(Idle(live: version))
-pub fn step(Building(_, live), Fail), do: Ok(Idle(live:))
-pub fn step(Testing(_, live), Fail), do: Ok(Idle(live:))
+pub fn step(Building(_, live) or Testing(_, live), Fail), do: Ok(Idle(live:))
 pub fn step(Idle(_), _), do: Err("nothing is running")
 pub fn step(Building(version, _), Push(_)), do: Err("still building #{version}")
 pub fn step(Testing(version, _), Push(_)), do: Err("still testing #{version}")

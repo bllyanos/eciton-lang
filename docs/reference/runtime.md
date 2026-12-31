@@ -49,8 +49,10 @@
 | Code | When |
 | --- | --- |
 | 0 | `main` has returned |
-| 1 | a compile error, a crash in `main` or in a [spawned function](actors.md#lifecycle), or a [deadlock](actors.md#deadlocks) |
+| 1 | a compile error, an `Err` that `main` returns, a crash in `main` or in a [spawned function](actors.md#lifecycle), or a [deadlock](actors.md#deadlocks) |
 | 2 | invalid command-line arguments |
 | any | `system.exit(code)` |
 
 Actors that still run when `main` returns are terminated.
+
+`main` returns nothing, or `Result[Void, E]` with any type for the error. An `Err` is printed to standard error.

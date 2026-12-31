@@ -1,6 +1,6 @@
 use super::expr::SUM;
 use super::lexer::{is_upper, layout, tokenize, Kind as Tok, Token};
-use super::versions::{join_versions, named_once};
+use super::versions::{join_versions, named_once, same_names};
 use super::*;
 
 pub type Res<T> = Result<T, Error>;
@@ -319,8 +319,31 @@ impl Parser {
     }
 
     fn close(&mut self, opener: Token) -> Res<()> {
+        if !self.at("end") && let Some(t) = self.without_end() {
+            let what = if t.kind == Tok::Keyword { format!("`{}`", t.value) } else { "block".into() };
+            return fail(t.loc, format!("this {what} seems to have no `end`, as the lines after it stand further left"));
+        }
         self.expect("end", &format!("to close the block opened on line {}", opener.loc.line))?;
         Ok(())
+    }
+
+    /// If an `end` is missing somewhere, only how far in the lines are says where. This finds the first block whose
+    /// `end` stands further left than its beginning, by the token its line begins with.
+    fn without_end(&self) -> Option<Token> {
+        let (mut open, mut first): (Vec<Token>, Option<Token>) = (vec![], None);
+        for (i, t) in self.toks.iter().enumerate() {
+            if t.kind == Tok::NewLine { continue }
+            let begins = first.is_none_or(|f| f.loc.line != t.loc.line);
+            if begins { first = Some(*t) }
+            let closes = t.kind == Tok::Keyword && t.value == "end";
+            // Between declarations, the next one is enough.
+            let declares = t.loc.col == 1 && t.is_one(&["fn", "pub", "type", "struct", "actor", "supervisor", "impl", "trait", "import"]);
+            let goes_left = |o: &&Token| t.loc.col < o.loc.col || declares;
+            if begins && open.last().filter(goes_left).is_some() { return open.pop() }
+            if closes { open.pop(); }
+            if t.kind == Tok::Keyword && t.value == "do" && !self.toks.get(i + 1).is_some_and(|n| n.is(":")) { open.push(first.unwrap()) }
+        }
+        None
     }
 
     pub fn block(&mut self) -> Res<Body> {
@@ -502,7 +525,15 @@ impl Parser {
             depth == 0
         });
         let has_value = |n: usize| self.peek(n).is("=") || self.peek(n).is("as") && self.peek(n + 2).is("=");
-        if !end.is_some_and(|n| has_value(start + n + 2)) { return Ok(None) }
+        // `Ok(n) or Err(n) = result`
+        let is_split = |n: usize| self.peek(n).is_one(&["or", "||"]) && {
+            let mut depth = 0;
+            self.toks[self.pos + n..].iter().take_while(|t| t.kind != Tok::NewLine && t.kind != Tok::End).any(|t| {
+                depth += t.is_one(&["(", "[", "{"]) as i32 - t.is_one(&[")", "]", "}"]) as i32;
+                depth == 0 && t.is("=")
+            })
+        };
+        if !end.is_some_and(|n| has_value(start + n + 2) || is_split(start + n + 2)) { return Ok(None) }
         let pattern = self.pattern()?;
         named_once([&pattern])?;
         self.expect("=", "after the pattern")?;
@@ -606,15 +637,20 @@ impl Parser {
     }
 
     fn arms(&mut self, receives: bool) -> Res<(Vec<Arm>, Option<(N, Body)>)> {
-        let (mut arms, mut after) = (vec![], None);
+        let (mut arms, mut after, mut goes_on) = (vec![], None, None);
         self.skip_lines();
         while !self.at_block_end() {
             let loc = self.tok().loc;
             let limit = if receives && self.eat_word("after") { Some(self.binary(0)?) } else { None };
-            let head = if limit.is_none() { Some((self.pattern()?, self.guard()?)) } else { None };
-            if self.at("=>") { return self.fail("a branch has `->` between its pattern and its value, and not `=>`") }
-            self.expect("->", "after the pattern")?;
+            let from = self.pos;
+            let head = if limit.is_none() { self.head_of_arm().map(Some) } else { self.expect("->", "after the pattern").map(|_| None) };
+            let head = match head {
+                // A second line of the branch above, where one is all that fits without a `do`.
+                Err(_) if goes_on.is_some_and(|col| loc.col > col) && !self.has_arrow(from) => return fail(loc, "a branch with several lines needs a block: `... -> do`, and `end` below its last line"),
+                head => head?,
+            };
             let is_block = self.at_word("do");
+            goes_on = (!is_block).then_some(loc.col);
             let body = if is_block { self.block()? } else { vec![self.statement()?] };
             if let Some((pattern, when)) = head {
                 named_once([&pattern])?;
@@ -631,6 +667,24 @@ impl Parser {
         Ok((arms, after))
     }
 
+    /// What stands in front of the value of a branch.
+    fn head_of_arm(&mut self) -> Res<(Pattern, Option<N>)> {
+        let head = (self.pattern()?, self.guard()?);
+        if self.at("=>") { return self.fail("a branch has `->` between its pattern and its value, and not `=>`") }
+        if self.at("|") { return self.fail("`or` stands between two patterns: `1 or 2 -> ...`") }
+        self.expect("->", "after the pattern")?;
+        Ok(head)
+    }
+
+    /// Whether a `->` stands on this line, outside of brackets.
+    fn has_arrow(&self, from: usize) -> bool {
+        let mut depth = 0;
+        self.toks[from..].iter().take_while(|t| t.kind != Tok::NewLine && t.kind != Tok::End).any(|t| {
+            depth += t.is_one(&["(", "[", "{"]) as i32 - t.is_one(&[")", "]", "}"]) as i32;
+            depth == 0 && t.is("->")
+        })
+    }
+
     /// `when n > 0` after a pattern
     fn guard(&mut self) -> Res<Option<N>> {
         if self.at_word("if") { return self.fail("conditions on a pattern start with `when` in Eciton") }
@@ -641,8 +695,13 @@ impl Parser {
     // ---- patterns
 
     fn pattern(&mut self) -> Res<Pattern> {
-        let mut p = self.nested(Self::read_pattern)?;
-        if self.at("+") { p = self.joined(p)? }
+        let mut p = self.one_pattern()?;
+        if self.at_one(&["or", "||"]) {
+            let mut all = vec![p];
+            while self.eat("or") || self.eat("||") { all.push(self.one_pattern()?) }
+            same_names(&all)?;
+            p = Pattern { loc: all[0].loc, kind: PatternKind::Or(all) };
+        }
         if !self.eat("as") { return Ok(p) }
         if matches!(p.kind, PatternKind::Any | PatternKind::Bind(_)) {
             return fail(p.loc, "this stands for the whole value already, so one name is enough");
@@ -651,6 +710,11 @@ impl Parser {
         if !t.is_name() || t.is_upper() || t.value == "_" { return self.expected("a name for the whole value") }
         self.next();
         Ok(Pattern { loc: p.loc, kind: PatternKind::Whole(Box::new(p), t.value, t.loc) })
+    }
+
+    fn one_pattern(&mut self) -> Res<Pattern> {
+        let p = self.nested(Self::read_pattern)?;
+        if self.at("+") { self.joined(p) } else { Ok(p) }
     }
 
     /// `"GET " + path`: known text or bytes around one part that is open.
@@ -1228,7 +1292,7 @@ impl Parser {
             let t = p.tok();
             if p.at("..") { return p.fail("`...` stands for any number of values, and Eciton cannot hand those to C: they can go another way than others. Take a function without it, or write a small one in C around it") }
             if p.eat_word("self") { return Ok(Param { loc: None, name: "self", ann: None, pattern: None }) }
-            if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is("+")) {
+            if patterns && (!t.is_name() || t.is_upper() || p.peek(1).is_one(&["+", "or", "||"])) {
                 let pattern = Some(p.pattern()?);
                 if p.at(":") { return p.fail("types go in a line of their own above the clauses, with a name for every parameter") }
                 return Ok(Param { loc: Some(t.loc), name: "", ann: None, pattern });

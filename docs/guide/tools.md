@@ -17,6 +17,7 @@ ignore files for Git and Docker. The folder has to be new, so nothing gets overw
 ```sh
 eciton run --watch          # what follows is for the program, as always
 eciton test --watch
+eciton test --watch tests/seats_test.etn
 ```
 
 This restarts the program when one of its files changes, and says so:

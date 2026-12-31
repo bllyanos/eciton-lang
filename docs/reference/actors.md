@@ -211,6 +211,7 @@ end
   `never` not at all. The default is `always`.
 - A restarted actor has its initial state, and runs `on Start` again. The message that crashed it is gone, and the
   others stay in the mailbox.
+- The log says which actor crashed, with its key in a registry, in which handler, and the call chain. It never has the values of the message.
 - A child can be a supervisor, which makes a supervision tree.
 
 ## Monitors and links

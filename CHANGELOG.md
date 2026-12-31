@@ -5,6 +5,31 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `or` between patterns: `"apple" or "pear" -> ...`, also inside of others, as in `Some(1 or 2)`. Names stand on every side: `Held(name) or Sold(name)`.
+- `main` can return a `Result[Void, String]`, so `?` works there. An `Err` is printed to standard error, and the program ends with the exit code 1.
+- After `Online(..) as here`, the compiler knows that `here` is an `Online`: `here.sent` and `here with (sent: 1)` work.
+- `eciton test` takes files too, like `eciton test tests/users_test.etn`, and `--only="a guest"` only runs the tests with this text in their name.
+- Functions that recognize an error of the library, so no program has to search in its text: `files.is_missing` and `files.is_denied`, `sqlite.is_conflict` and `sqlite.is_busy`, `http.is_timeout` and `http.is_unreachable`.
+- `time.pause` pauses the clock of a test: it jumps to the next timer as soon as all actors wait, so a test of something that takes an hour takes no time.
+- `assert.eventually` waits until something is true, for what another actor does at some time, and fails after five seconds or another limit.
+- A crash says which actor it was, in which handler, and which functions called each other: `[Room rooms("attic") crashed in Look: ...]`, and below it `at first_tag room.etn:8` and `by render room.etn:14`. This costs nothing while the program runs. Keys of registries are in the log now, but never the values of a message.
+- With `LOG_FORMAT=json` and in a collector, a crash has the attributes `actor`, `name`, `handler`, `place` and `chain`.
+- `eciton top` shows the five actors with the longest mailboxes by their name.
+
+### Changed
+
+- A loop that always ends in its first round does not compile. `next` in every branch of a loop looked as if it changed the state in every round, and only did so once.
+- For a field that is an `Option[Option[A]]`, `null` in JSON and YAML is `Some(None)` now, and only a missing field is `None`. Writing follows the same rule: `None` leaves the field out. So a `PATCH` can tell "remove it" from "leave it as it is". Before, both were `None`. A field that is an `Option[A]` works as always.
+- Some errors have another text. A request that finds no server begins with `cannot connect to` and no longer with `cannot fetch`. A WebSocket that a server does not accept begins with `cannot open a WebSocket at`. If another program has locked an SQLite database, the error begins with `database is locked: `.
+- A `call` that takes too long says which message it was: `Pool did not answer Take within 5000 ms`. Where a program or an alert looks for the old text of this or of a crash, it needs the new one.
+
+### Better messages
+
+- If an `end` is missing, the message says which block has none, and no longer stands at the end of the file.
+- For an `if` without `else` whose value is used, a branch with several lines and no `do`, a field without a name like `Num(Float)`, `|` between patterns, and a name after `under`.
+
 ## 0.9.0 - 2026-12-31
 
 ### New

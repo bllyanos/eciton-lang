@@ -273,8 +273,19 @@ pub fn secrets(host: &str, file: &str) -> Result<ClientConnection, String> {
     ClientConnection::new(Arc::new(config), name).map_err(|e| e.to_string())
 }
 
-fn connect(url: &Url, until: Instant, trust: Trust) -> Result<Line, String> {
-    let stream = dial::connect(&url.host, url.port, until)?;
+/// Why a request failed.
+struct Why {
+    text: String,
+    /// There was no connection, so no server has seen any of it.
+    is_unsent: bool,
+}
+
+impl<S: Into<String>> From<S> for Why {
+    fn from(text: S) -> Why { Why { text: text.into(), is_unsent: false } }
+}
+
+fn connect(url: &Url, until: Instant, trust: Trust) -> Result<Line, Why> {
+    let stream = dial::connect(&url.host, url.port, until).map_err(|text| Why { text, is_unsent: true })?;
     let _ = stream.set_nodelay(true);
     let stream = Timed { stream, until, waits: true };
     if !url.secure { return Ok(Line::Plain(stream)) }
@@ -320,7 +331,8 @@ fn unpacks(asked: &Asked) -> bool {
 fn told(e: io::Error) -> String {
     match e.kind() {
         io::ErrorKind::UnexpectedEof => "the connection ended in the middle of the answer".into(),
-        io::ErrorKind::InvalidData | io::ErrorKind::TimedOut => e.to_string(),
+        io::ErrorKind::TimedOut => dial::LATE.into(),
+        io::ErrorKind::InvalidData => e.to_string(),
         _ => crate::rt::net::reason(&e),
     }
 }
@@ -588,29 +600,34 @@ impl Coming {
     }
 }
 
-fn failed(start: &str, why: String) -> String {
-    format!("cannot fetch {start}: {why}")
+// Programs ask with `http.is_unreachable` whether a request can be sent again, so this text is only made here.
+const UNSENT: &str = "cannot connect to ";
+
+pub fn is_unreachable(error: &str) -> bool { error.starts_with(UNSENT) }
+
+fn failed(start: &str, why: Why) -> String {
+    format!("{}{start}: {}", if why.is_unsent { UNSENT } else { "cannot fetch " }, why.text)
 }
 
 /// Sends a request, and gives the head of the answer. Its body comes piece by piece, unless it is
 /// about something that went wrong.
 pub fn open_answer(asked: Asked) -> Result<Opened, String> {
     let start = asked.url.clone();
-    Way::new(asked).and_then(|way| way.go(&trusted, true)?.opened()).map_err(|why| failed(&start, why))
+    Way::new(asked).and_then(|way| Ok(way.go(&trusted, true)?.opened()?)).map_err(|why| failed(&start, why))
 }
 
 type Trust<'a> = &'a dyn Fn() -> Result<Arc<ClientConfig>, String>;
 
 /// Asks over a connection from before or a new one. Without `keeps` it is always a new one.
-fn reach(url: &Url, asked: &Asked, until: Instant, trust: Trust, keeps: bool) -> Result<Coming, String> {
+fn reach(url: &Url, asked: &Asked, until: Instant, trust: Trust, keeps: bool) -> Result<Coming, Why> {
     let head = head_of(url, asked, false);
-    let coming = |line, head: Head| Coming::new(url, asked, line, Head { stays: head.stays && keeps, ..head });
+    let coming = |line, head: Head| Coming::new(url, asked, line, Head { stays: head.stays && keeps, ..head }).map_err(Why::from);
     if keeps && let Some(mut line) = kept(url, &asked.method, until) {
         match ask(&mut line, &head, asked.body.here()) {
             Ok(head) => return coming(line, head),
             // The server closed it at the same moment.
             Err((true, _)) if can_repeat(&asked.method) => {}
-            Err((_, why)) => return Err(why),
+            Err((_, why)) => return Err(why.into()),
         }
     }
     let mut line = BufReader::with_capacity(16 * 1024, connect(url, until, trust)?);
@@ -625,7 +642,7 @@ pub fn send(asked: Asked) -> Result<Page, String> {
 
 fn send_with(asked: Asked, trust: Trust, keeps: bool) -> Result<Page, String> {
     let start = asked.url.clone();
-    Way::new(asked).and_then(|way| way.go(trust, keeps)?.all()).map_err(|why| failed(&start, why))
+    Way::new(asked).and_then(|way| Ok(way.go(trust, keeps)?.all()?)).map_err(|why| failed(&start, why))
 }
 
 /// Whether a header can go to another server than the one that it was written for. A secret can have any name,
@@ -643,16 +660,21 @@ struct Way {
 }
 
 impl Way {
-    fn new(asked: Asked) -> Result<Way, String> {
-        if let Some(why) = mistake(&asked) { return Err(why) }
+    fn new(asked: Asked) -> Result<Way, Why> {
+        if let Some(why) = mistake(&asked) { return Err(why.into()) }
         Ok(Way { url: Url::parse(&asked.url)?, asked, steps: 0 })
     }
 
+    /// The server that led here has seen the request.
+    fn failed(&self, why: Why) -> Why {
+        Why { is_unsent: why.is_unsent && self.steps == 0, ..why }
+    }
+
     /// The first answer that leads nowhere else.
-    fn go(mut self, trust: Trust, keeps: bool) -> Result<Coming, String> {
+    fn go(mut self, trust: Trust, keeps: bool) -> Result<Coming, Why> {
         let until = Instant::now() + self.asked.timeout;
         loop {
-            let coming = reach(&self.url, &self.asked, until, trust, keeps)?;
+            let coming = reach(&self.url, &self.asked, until, trust, keeps).map_err(|why| self.failed(why))?;
             if let Some(last) = self.follow(coming)? { return Ok(last) }
         }
     }
@@ -725,7 +747,7 @@ impl Going {
     fn begin_with(asked: Asked, trust: Trust) -> Result<Going, String> {
         let start = asked.url.clone();
         let is_body = !matches!(asked.method.as_str(), "GET" | "HEAD" | "OPTIONS" | "TRACE");
-        let way = if is_body { Way::new(asked) } else { Err(format!("a body in pieces needs a method like `PUT` or `POST`, and this is `{}`", asked.method.escape_debug())) };
+        let way = if is_body { Way::new(asked) } else { Err(format!("a body in pieces needs a method like `PUT` or `POST`, and this is `{}`", asked.method.escape_debug()).into()) };
         way.and_then(|way| Going::set_out(way, trust)).map_err(|why| failed(&start, why))
     }
 
@@ -733,14 +755,14 @@ impl Going {
         match self.way.asked.body { Body::Pieces(size) => size, Body::Whole(_) => None }
     }
 
-    fn set_out(way: Way, trust: Trust) -> Result<Going, String> {
+    fn set_out(way: Way, trust: Trust) -> Result<Going, Why> {
         let until = Instant::now() + way.asked.timeout;
         let hopes = !matches!(way.asked.body, Body::Pieces(Some(size)) if size < LARGE);
         // Nobody can make the pieces again if the server hangs up meanwhile, so this is like a `POST`.
         let line = kept(&way.url, "POST", until);
         let is_kept = line.is_some();
         let on = |line: BufReader<Line>, way: Way| Going { way, line, out: vec![], done: 0, sent: 0, stage: Stage::Open, head: None };
-        let new = |way: &Way| Ok::<_, String>(BufReader::with_capacity(16 * 1024, connect(&way.url, until, trust)?));
+        let new = |way: &Way| Ok::<_, Why>(BufReader::with_capacity(16 * 1024, connect(&way.url, until, trust).map_err(|why| way.failed(why))?));
         let mut going = on(match line { Some(line) => line, None => new(&way)? }, way);
         match going.greet(hopes) {
             // The server closed it at the same moment.
@@ -921,7 +943,7 @@ impl Going {
         let start = self.way.asked.url.clone();
         self.end();
         let next = move || {
-            if let Stage::Failed(why) = self.stage { return Err(why) }
+            if let Stage::Failed(why) = self.stage { return Err(Why::from(why)) }
             self.listen(Instant::now() + self.way.asked.timeout)?;
             let mut head = match self.head.take() { Some(head) => head, None => read_head(&mut self.line)? };
             head.stays &= self.stage == Stage::Complete;
@@ -951,7 +973,7 @@ pub fn open(asked: Asked) -> Result<Socket, String> {
 }
 
 fn open_with(asked: Asked, trust: Trust) -> Result<Socket, String> {
-    let failed = |why: String| format!("cannot connect to {}: {why}", asked.url);
+    let failed = |why: String| format!("cannot open a WebSocket at {}: {why}", asked.url);
     if let Some(why) = mistake(&asked) { return Err(failed(why)) }
     let own = ["upgrade", "sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions"];
     if let Some((name, _)) = asked.headers.iter().find(|(n, _)| own.iter().any(|o| n.eq_ignore_ascii_case(o))) { return Err(failed(format!("the header `{name}` is set by itself"))) }
@@ -965,7 +987,7 @@ fn open_with(asked: Asked, trust: Trust) -> Result<Socket, String> {
     let key = bytes::base64(&system::random_bytes(16));
     let mut head = format!("GET {} HTTP/1.1\r\nhost: {}\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: {key}\r\n", url.target, url.place());
     for (name, value) in &asked.headers { head.push_str(&format!("{name}: {value}\r\n")) }
-    let mut line = BufReader::new(connect(&url, Instant::now() + asked.timeout, trust).map_err(failed)?);
+    let mut line = BufReader::new(connect(&url, Instant::now() + asked.timeout, trust).map_err(|why| if why.is_unsent { self::failed(&asked.url, why) } else { failed(why.text) })?);
     let to = line.get_mut();
     to.write_all((head + "\r\n").as_bytes()).and_then(|()| to.flush()).map_err(|e| failed(told(e)))?;
     let Head { status, headers, .. } = read_head(&mut line).map_err(failed)?;
@@ -1017,6 +1039,45 @@ mod tests {
 
     fn asked(method: &str, url: &str) -> Asked {
         Asked { method: method.into(), url: url.into(), headers: vec![], body: Body::Whole(vec![]), timeout: Duration::from_secs(5), follows: true }
+    }
+
+    /// The real errors, also for addresses that try to look like others.
+    #[test]
+    fn tells_errors_apart() {
+        let closed = { let l = TcpListener::bind("127.0.0.1:0").unwrap(); format!("http://{}/", l.local_addr().unwrap()) };
+        let quiet = TcpListener::bind("127.0.0.1:0").unwrap();
+        let silent = format!("http://{}/", quiet.local_addr().unwrap());
+        let soon = |method: &str, url: &str| Asked { timeout: Duration::from_millis(100), ..asked(method, url) };
+        let kinds = |why: &str| (dial::is_late(why), is_unreachable(why));
+        for url in [&closed, "http://nowhere.invalid/"] {
+            let why = send(asked("POST", url)).err().unwrap();
+            assert_eq!(kinds(&why), (false, true), "{why}");
+            let why = Going::begin(Asked { body: Body::Pieces(None), ..asked("POST", url) }).err().unwrap();
+            assert_eq!(kinds(&why), (false, true), "{why}");
+            let why = open(asked("GET", url)).err().unwrap();
+            assert_eq!(kinds(&why), (false, true), "{why}");
+        }
+        // It is connected, and has sent something.
+        let why = send(soon("POST", &silent)).err().unwrap();
+        assert_eq!(kinds(&why), (true, false), "{why}");
+        let why = open(soon("GET", &silent)).err().unwrap();
+        assert_eq!(kinds(&why), (true, false), "{why}");
+        // No time at all to connect, or to find the name.
+        let why = failed(&silent, connect(&Url::parse(&silent).unwrap(), Instant::now(), &trusted).err().unwrap());
+        assert_eq!(kinds(&why), (true, true), "{why}");
+        let why = failed(&silent, connect(&Url::parse("http://nowhere.invalid").unwrap(), Instant::now(), &trusted).err().unwrap());
+        assert_eq!(kinds(&why), (true, true), "{why}");
+        assert_eq!(kinds(&failed("a", told(io::Error::from_raw_os_error(libc::ETIMEDOUT)).into())), (true, false));
+        // The first server has seen the request.
+        let (at, run) = server(vec![format!("HTTP/1.1 307 Go\r\nlocation: {closed}\r\ncontent-length: 0\r\n\r\n")]);
+        let why = send(asked("POST", &at)).err().unwrap();
+        assert_eq!(kinds(&why), (false, false), "{why}");
+        run.join().unwrap();
+        for url in ["cannot connect to a: it took too long", "http://: it took too long", "ftp://a/: it took too long"] {
+            for why in [send(asked("GET", url)).err().unwrap(), open(asked("GET", url)).err().unwrap()] { assert_eq!(kinds(&why), (false, false), "{why}") }
+        }
+        let why = send(asked("it took too long", &silent)).err().unwrap();
+        assert_eq!(kinds(&why), (false, false), "{why}");
     }
 
     /// Gives each connection the next answer, and then everything it was sent.
@@ -1103,7 +1164,7 @@ mod tests {
     #[test]
     fn says_what_is_wrong() {
         let closed = { let l = TcpListener::bind("127.0.0.1:0").unwrap(); format!("http://{}/", l.local_addr().unwrap()) };
-        assert_eq!(send(asked("GET", &closed)).err().unwrap(), format!("cannot fetch {closed}: connection refused"));
+        assert_eq!(send(asked("GET", &closed)).err().unwrap(), format!("cannot connect to {closed}: connection refused"));
         assert!(send(asked("GET", "http://nowhere.invalid/")).err().unwrap().ends_with("there is no such host"));
         assert!(send(asked("GE T", &closed)).is_err());
         for (name, value) in [("a b", "c"), ("a", "b\r\nc: d"), ("Host", "x")] { assert!(send(Asked { headers: vec![(name.into(), value.into())], ..asked("GET", &closed) }).err().unwrap().contains("header")) }

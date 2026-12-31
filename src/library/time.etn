@@ -31,6 +31,27 @@ pub extern fn now() Int
 ## Returns the milliseconds of a monotonic clock, which never goes back. Only the difference of two values has a meaning.
 pub extern fn ticks() Int
 
+## Pauses the clock of a test, so it never has to wait: time stands still while an actor runs, and as soon as all of them
+## wait, it jumps to the next timer. This crashes outside of tests.
+##
+## ```eciton
+## #| import assert
+## #| import time
+## test "an hour takes no time" do
+##   time.pause()
+##   start = time.now()
+##   time.sleep(3_600_000)
+##   assert.equal(time.now() - start, 3_600_000)
+## end
+## ```
+##
+## - This applies to `time.sleep`, `cast ... after`, timeouts, `time.now` and `time.ticks`, and to all that is built on
+##   them, like `cron`, `jobs` and the values in `kv` that expire. The clock of a database itself is still that of the system.
+## - While something from outside can still come, time passes as usual: there is a file, a database or another
+##   program at work, or a connection or a port is open. So a `call` does not time out only because a query takes a while.
+## - Call it first in a test. The next test begins with the usual clock again.
+pub extern fn pause()
+
 ## Converts a timestamp to a date in UTC.
 pub extern fn date(moment: Int) Date
 
@@ -249,10 +270,7 @@ fn read_field(field: String, text: String, months: List[String]) Option[(Int, St
     "EEE" -> name_in(text, lists.map(DAYS, day -> strings.slice(day, 0, 3)))
     "a" -> options.map(name_in(text, ["AM", "PM"]), (at, rest) -> (at - 1, rest))
     "XXX" -> ahead_in(text)
-    "M" -> digits(text, 1, 2)
-    "d" -> digits(text, 1, 2)
-    "H" -> digits(text, 1, 2)
-    "h" -> digits(text, 1, 2)
+    "M" or "d" or "H" or "h" -> digits(text, 1, 2)
     _ -> digits(text, 2, 2)
   end
 end

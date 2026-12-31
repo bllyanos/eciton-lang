@@ -25,6 +25,7 @@ pub use builtins::{builtin, home, is_library, names as builtin_names, LIBRARY, N
 pub use marks::{signature, Mark, Thing, HERE};
 pub use module::{library_file, warm_up, Problem};
 pub use notes::{is_written_out, FORMATS};
+pub use pattern::each_way;
 pub use talk::{Before, Gift, Heard, Step, Talk};
 pub use tree::*;
 pub use types::*;
@@ -270,7 +271,7 @@ fn new_func(name: Str, module: Ref<Module>, loc: Loc) -> Func {
 }
 
 fn new_var(name: Str, ty: Ty, loc: Loc, used: bool) -> Ref<Var> {
-    Ref::new(Var { name, ty, loc, used: Cell::new(used) })
+    Ref::new(Var { name, ty, loc, used: Cell::new(used), shape: Cell::new(None) })
 }
 
 fn invalid() -> Ty {
@@ -380,7 +381,8 @@ impl<'a> Checker<'a> {
         match found {
             None => { self.report(Loc { line: 1, col: 1 }, "there is no `main` function to start with"); }
             Some(f) if !f.params.is_empty() => { self.report(f.loc, "`main` takes no arguments"); }
-            Some(f) if !f.ret.is(Head::Unit) => { self.report(f.loc, "`main` gives nothing back, because nobody is there to look at it"); }
+            Some(f) if f.ret.is(Head::Result) && f.ret.now().args[0].is(Head::Unit) => {}
+            Some(f) if !f.ret.is(Head::Unit) => { self.report(f.loc, format!("`main` returns nothing, or `Result[Void, String]` if it can fail. Nobody is there to look at {}", f.ret)); }
             _ => {}
         }
         found
@@ -501,6 +503,7 @@ impl<'a> Checker<'a> {
                 if fields.iter().any(|g| g.name == f.name) { self.report(loc, format!("`{name}` has two fields called `{}`", f.name)); }
                 let ty = match &f.ann {
                     Some(ann) => self.type_of(ann, &def.params, loc),
+                    None if f.name.starts_with(char::is_uppercase) => self.report(loc, format!("a field needs a name in front of its type: `{name}({}: {})`", if s.fields.len() == 1 { "value" } else { "first" }, f.name)).ty,
                     None => self.report(loc, format!("`{}` in `{}` needs a type", f.name, d.name)).ty,
                 };
                 fields.push(Ref::new(Field { name: f.name, begins: f.loc, ty, node: f.default, notes: Later::new(), default: Later::new() }));

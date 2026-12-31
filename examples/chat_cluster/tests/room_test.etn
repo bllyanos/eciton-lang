@@ -3,7 +3,6 @@
 import assert
 import chat_cluster.room
 import lists
-import time
 
 actor Ear do
   state heard: List[String] = []
@@ -13,14 +12,7 @@ actor Ear do
   on Leave(), do: stop
 end
 
-fn waits_for(ear: Address[Ear], want: List[String], tries: Int) do
-  if call Heard on ear != want and tries > 0 do
-    time.sleep(5)
-    waits_for(ear, want, tries - 1)
-  else
-    assert.equal(call Heard on ear, want)
-  end
-end
+fn waits_for(ear: Address[Ear], want: List[String]), do: assert.eventually(() -> call Heard on ear == want)
 
 test "everybody finds the same room" do
   ada = spawn Ear()
@@ -28,8 +20,8 @@ test "everybody finds the same room" do
   call Join(ada, "ada") on room.enter("tea")
   call Say("ada", "hello") on room.enter("tea")
   call Join(bob, "bob") on room.enter("tea")
-  waits_for(bob, ["hello", "bob is here. tea is on this machine"], 200)
+  waits_for(bob, ["hello", "bob is here. tea is on this machine"])
   cast Leave on ada
-  waits_for(bob, ["hello", "bob is here. tea is on this machine", "ada has left"], 200)
+  waits_for(bob, ["hello", "bob is here. tea is on this machine", "ada has left"])
   assert.equal(call Names on rooms("tea"), ["bob"])
 end

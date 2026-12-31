@@ -311,11 +311,9 @@ fn is_plain(text: String) Bool, do: text != "" and not lists.any(strings.code_po
 fn typed(text: String) List[Event] do
   match text do
     "" -> []
-    "\r" -> [Typed(Enter)]
-    "\n" -> [Typed(Enter)]
+    "\r" or "\n" -> [Typed(Enter)]
     "\t" -> [Typed(Tab)]
-    "\u{7f}" -> [Typed(Backspace)]
-    "\u{8}" -> [Typed(Backspace)]
+    "\u{7f}" or "\u{8}" -> [Typed(Backspace)]
     _ -> do
       code = strings.code_points(text)[0]
       if code >= 32 do

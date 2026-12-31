@@ -146,7 +146,7 @@ fn reads_around_mistakes() {
     let good = "fn a() do\n  1\nend\n\n";
     assert_eq!(of(&format!("{good}fn b() do\n  x = = 1\nend\n\nfn c() do\n  f(\nend\n\nfn d(), do: 1\n")), some("a b c d", &[6, 11], ""));
     // Without its `end`, a function goes on until the next one.
-    assert_eq!(of(&format!("fn b() do\n  if x do\nend\n\n{good}")), some("b a", &[3], ""));
+    assert_eq!(of(&format!("fn b() do\n  if x do\nend\n\n{good}")), some("b a", &[2], ""));
     assert_eq!(of(&format!("actor A do\n  state n: Int = 1\n\n  on One, do: 1\n  on Two do\n    = 2\n  end\n  on Three, do: 3\nend\n{good}")), some("A/One+Two+Three a", &[6], ""));
     // The clauses of a function are lost with its types, and nobody hears more about it.
     assert_eq!(of(&format!("fn f(n: Int) Int\nfn f(1), do: = 1\n\n{good}")), some("a", &[2], "f f"));

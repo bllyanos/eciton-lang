@@ -137,8 +137,7 @@ end
 pub fn takes_form[A](example: A) Option[Body] do
   fields = match json.from(example) do
     Object(fields) -> maps.entries(fields) |> lists.flat_map((name, value) -> match value do
-      Null -> []
-      Flag(false) -> []
+      Null or Flag(false) -> []
       Flag(true) -> [(name, "on")]
       Array(items) -> lists.map(items, item -> (name, plain(item)))
       other -> [(name, plain(other))]

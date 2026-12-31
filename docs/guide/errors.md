@@ -94,9 +94,44 @@ end
 [`options`](../library/options.md) and [`results`](../library/results.md) both have them. `options.ok_or` converts an `Option` to a `Result`, `results.ok` converts it back,
 and `results.all` turns a list of results into one result with a list.
 
+## Errors of the library
+
+The functions of the library return a `String` as their error, which says what went wrong. Often that is all you need, for a log
+or for a person. For the few cases where a program goes on in another way, the module has a function that recognizes the error:
+
+```eciton
+fn settings() Result[String, String] do
+  match files.read("settings.toml") do
+    # Without a file, the defaults are fine. With one that cannot be read, they are not.
+    Err(why) when files.is_missing(why) -> Ok("")
+    other -> other
+  end
+end
+
+fn sign_up(db: Address[Database], email: String) Result[Void, String] do
+  match call Run("insert into users (email) values (?)", [email]) on db do
+    Ok(_) -> Ok()
+    Err(why) when sqlite.is_conflict(why) -> Err("#{email} has an account already")
+    Err(why) -> Err(why)
+  end
+end
+```
+
+| | |
+| --- | --- |
+| `files.is_missing` | the file does not exist, or the folder that it should go into |
+| `files.is_denied` | the program does not have the permission |
+| `sqlite.is_conflict` | a `unique` or `primary key` constraint: another row has this value already |
+| `sqlite.is_busy` | others kept the database busy for too long, so it can be tried again later |
+| `http.is_timeout` | the server did not answer in time |
+| `http.is_unreachable` | there was no connection, so no server has seen the request. Even a `POST` can be sent again |
+
+Use them, and not `strings.contains`: the wording of an error can change with a new version, and it can contain anything, like the name of a file
+that a user has chosen. Pass the error as you got it. After `"cannot load: #{why}"` it is not recognized any more.
+
 ## Custom error types
 
-A string is fine as an error if a person reads it. It is bad if a *program* has to decide something. Did the payment fail because the number was wrong, or
+In your own functions, a string is fine as an error if a person reads it. It is bad if a *program* has to decide something. Did the payment fail because the number was wrong, or
 because the thing is sold out? You do not want to search in a string for that. So define an error type, with a variant for each case:
 
 ```eciton orders.etn "Errors with a type of their own"
@@ -137,6 +172,16 @@ What if a function can fail, but has nothing to return on success? Then its retu
 fn save(name: String, text: String) Result[Void, String] do
   files.make_folder("notes")?
   files.write("notes/#{name}", text)?
+  Ok()
+end
+```
+
+`main` can fail in the same way. Then `?` works there too, and an error is printed to standard error, with the exit code 1:
+
+```eciton
+fn main() Result[Void, String] do
+  text = files.read("notes.txt")?
+  io.print(text)
   Ok()
 end
 ```
@@ -228,7 +273,7 @@ Nothing in here crashes, because invalid input is an expected error.
 - `Result` is for recoverable errors, and a crash for bugs in the program.
 - An unused `Result` does not compile.
 - `?` unwraps the value, or propagates the error to the caller.
-- If a program has to decide something because of an error, define an error type.
+- If a program has to decide something because of an error, define an error type. For errors of the library there are functions like `files.is_missing`.
 
 That was the last chapter about things that other languages have as well. You can write useful programs now. But they are sequential, doing one thing after the other, and they
 forget everything when they end. Now for what Eciton was made for: [actors](actors.md).

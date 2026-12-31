@@ -100,7 +100,7 @@ end
 ```
 
 - The arguments of a constructor are named or positional. Trailing fields with a default can be omitted.
-- A field that every variant has can be accessed directly. The others need [pattern matching](patterns.md).
+- A field that every variant has can be accessed directly. The others need [pattern matching](patterns.md), and `Rect(..) as r` gives access to all fields of one variant.
 - A type can be recursive, like a tree.
 
 ## Alias

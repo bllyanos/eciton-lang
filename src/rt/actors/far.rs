@@ -949,7 +949,7 @@ fn hear_name(link: &Arc<Link>, reg: usize, name: &str, h: Holder) {
         });
         // The one here ends as soon as no actor runs.
         let own = all[&place].iter().skip(1).find(|o| !is_far(o.id))?;
-        w.ends.push_back(End { id: own.id, life: CUT, reason: NO_NAME.into(), failed: false, place: String::new(), trace: None });
+        w.ends.push_back(End { id: own.id, life: CUT, reason: NO_NAME.into(), failed: false, at: Spot::default(), trace: None });
         ENDS.store(true, Ordering::SeqCst);
         Some(())
     });
@@ -1252,7 +1252,7 @@ pub(super) fn call(id: usize, to: i64, m: Message, until: Option<Instant>, limit
     let found = exchange(link, h.ret, until, ("an answer from ", name), CALL, out);
     match found {
         Ok(v) => Ok(v.open(&[h.ret])[0]),
-        Err(why) if why.is_empty() => Err(format!("{name}{} did not answer within {limit} ms", suffix(id))),
+        Err(why) if why.is_empty() => Err(format!("{name}{} did not answer {} within {limit} ms", suffix(id), plain_name(h))),
         Err(why) => Err(why),
     }
 }

@@ -599,7 +599,7 @@ impl Checker<'_> {
             }
             Some(value) => answer = Some(keep(self.fitting(value, ret, &what))),
             None if self.b.f.from().is_some() => {}
-            None if changes.is_empty() => { self.report(loc, "`next` also says how the state changes, as in `next with (count: 1)`. Only a handler with `from` can leave that out"); }
+            None if changes.is_empty() => { self.report(loc, "`next` also says how the state changes, as in `next with (count: 1)`. If nothing changes, write `return`. Only a handler with `from` can leave that out"); }
             None if !fits(ret, basic(Head::Unit)) => { self.report(loc, format!("{name} has to reply with {ret}: write `reply ... with (...)`. To reply later, keep who waits: `on {name}(...) {ret} from caller`")); }
             None => {}
         }

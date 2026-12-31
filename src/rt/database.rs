@@ -9,7 +9,7 @@
 use crate::rt::actors;
 use crate::rt::data::Data;
 use rusqlite::types::{Value, ValueRef};
-use rusqlite::{Batch, Connection, Error, OpenFlags, Statement, fallible_iterator::FallibleIterator};
+use rusqlite::{ffi, Batch, Connection, Error, ErrorCode, OpenFlags, Statement, fallible_iterator::FallibleIterator};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -125,8 +125,24 @@ pub struct Found {
     pub rows: Vec<Vec<Data<'static>>>,
 }
 
+// Programs ask with `sqlite.is_conflict` and `sqlite.is_busy` what an error is about. So these texts are only made
+// here, and what a trigger says with `raise` cannot look like them.
+const CONFLICT: &str = "UNIQUE constraint failed: ";
+/// It was not the turn of a statement in this program, or another program has locked the file.
+const BUSY: [&str; 2] = ["the database is busy: ", "database is locked: "];
+
+pub fn is_conflict(error: &str) -> bool { error.starts_with(CONFLICT) }
+
+pub fn is_busy(error: &str) -> bool { BUSY.iter().any(|b| error.starts_with(b)) }
+
 fn shown(e: Error) -> String {
     match e {
+        Error::SqliteFailure(why, _) if why.code == ErrorCode::DatabaseBusy => format!("{}another program is writing", BUSY[1]),
+        Error::SqliteFailure(why, message) if matches!(why.extended_code.get(), ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY | ffi::SQLITE_CONSTRAINT_ROWID) => {
+            let message = message.unwrap_or_default();
+            if is_conflict(&message) { message } else { format!("{CONFLICT}{message}") }
+        }
+        Error::SqliteFailure(_, Some(message)) | Error::SqlInputError { msg: message, .. } if is_conflict(&message) || is_busy(&message) => format!("the database says: {message}"),
         Error::SqliteFailure(_, Some(message)) | Error::SqlInputError { msg: message, .. } => message,
         Error::MultipleStatement => "these are several statements, and only `Run` without values takes them".into(),
         Error::Empty => "there is no statement in this text".into(),
@@ -243,11 +259,11 @@ fn ask(number: i64, what: What, sql: &str, given: Failing<Given>) -> Failing<Ans
     let given = given.inspect_err(|_| pool.clone().is_done(number, &turn))?;
     let (until, sql) = (turn.until, sql.to_string());
     // This answers a little before whoever waits gives up, so they hear why.
-    let started = Instant::now();
+    let started = actors::clock();
     let until = until.map(|u| started + u.saturating_duration_since(started).mul_f64(0.8));
     let own = pool.clone();
     let made = actors::handed_in_until("a database", until, move |give| own.take(Order { number, turn, what, sql, given, give }), || pool.withdraw(number));
-    made.unwrap_or_else(|| Err(format!("the database is busy: after {} ms it was still not the turn of this, so nothing was done. Inside of a transaction, use the address that it gives", started.elapsed().as_millis())))
+    made.unwrap_or_else(|| Err(format!("{}after {} ms it was still not the turn of this, so nothing was done. Inside of a transaction, use the address that it gives", BUSY[0], actors::clock().saturating_duration_since(started).as_millis())))
 }
 
 pub fn run(turn: i64, sql: &str, given: Failing<Given>) -> Failing<i64> {
@@ -277,8 +293,8 @@ pub fn next_news(number: i64, watch: i64, limit: i64) -> Failing<bool> {
     let door = DOORS.lock().unwrap().get_or_insert_default().get(&number).cloned().ok_or(CLOSED)?;
     if door.lease.is_some() { return Err("a transaction cannot be watched, as nobody else sees what happens in there. Watch the store outside of it".into()) }
     let (pool, own, number) = (door.pool.clone(), door.pool, new_number());
-    let until = Instant::now() + Duration::from_millis(limit.max(0) as u64);
-    let found = actors::handed_in_until("a change in a database", Some(until), move |give| {
+    let until = actors::clock() + Duration::from_millis(limit.max(0) as u64);
+    let found = actors::handed_in_until(actors::CHANGE, Some(until), move |give| {
         let mut desk = pool.desk();
         if desk.is_closed || desk.is_over {
             drop(desk);
@@ -644,4 +660,52 @@ fn value(d: Data) -> Failing<Value> {
         Data::Bytes(b) => Value::Blob(b),
         Data::List(_) | Data::Map(_) => return Err("a list, a map or a struct does not fit in a column. `json.write` makes a string of it".into()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The real errors of SQLite, also those of triggers that try to look like others.
+    #[test]
+    fn tells_errors_apart() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("
+            create table a (id integer primary key, name text unique, size int check (size > 0), code text not null default '');
+            create table b (x text primary key, y int, unique (x, y)) without rowid;
+            create unique index lower_name on a (lower(name));
+            create table c (x text);
+            create trigger t before insert on c begin select raise(abort, 'UNIQUE constraint failed: c.x'); end;
+            create table d (x text);
+            create trigger u before insert on d begin select raise(abort, 'database is locked: really'); end;
+            insert into a (id, name) values (1, 'ada');
+            insert into b values ('k', 1);
+        ").unwrap();
+        let why = |sql: &str| conn.execute_batch(sql).map_err(shown).unwrap_err();
+        for sql in [
+            "insert into a (id) values (1)", "insert into a (name) values ('ada')", "insert into a (name) values ('ADA')", "insert into b values ('k', 2)",
+            "insert into a (id, name) values (2, 'bob'); update a set name = 'bob' where id = 1",
+        ] {
+            let why = why(sql);
+            assert!(is_conflict(&why) && !is_busy(&why), "{sql}: {why}");
+        }
+        for sql in [
+            "insert into a (size) values (0)", "insert into a (code) values (null)", "insert into c values ('x')", "insert into d values ('x')", "select \"UNIQUE constraint failed: \" from a where", "nonsense",
+            "select * from \"UNIQUE constraint failed: a.id\"",
+        ] {
+            let why = why(sql);
+            assert!(!is_conflict(&why) && !is_busy(&why), "{sql}: {why}");
+        }
+    }
+
+    #[test]
+    fn knows_a_locked_file() {
+        let path = std::env::temp_dir().join(format!("eciton-locked-{}.db", std::process::id()));
+        let (one, two) = (Connection::open(&path).unwrap(), Connection::open(&path).unwrap());
+        two.busy_timeout(Duration::ZERO).unwrap();
+        one.execute_batch("create table a (x); begin immediate").unwrap();
+        let why = two.execute_batch("insert into a values (1)").map_err(shown).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        assert!(is_busy(&why) && !is_conflict(&why), "{why}");
+    }
 }

@@ -117,3 +117,20 @@ pub fn named_once<'a>(patterns: impl IntoIterator<Item = &'a Pattern>) -> Res<()
         None => Ok(()),
     }
 }
+
+/// Fails if a name stands on one side of an `or` only, as nobody knew its value then.
+pub fn same_names(all: &[Pattern]) -> Res<()> {
+    let names = |p: &Pattern| {
+        let mut out = vec![];
+        p.each_name(&mut |name, loc| out.push((name, loc)));
+        out
+    };
+    let first = names(&all[0]);
+    for p in all {
+        named_once([p])?;
+        let own = names(p);
+        let lone = own.iter().find(|n| !first.iter().any(|f| f.0 == n.0)).or(first.iter().find(|f| !own.iter().any(|n| n.0 == f.0)));
+        if let Some((name, loc)) = lone { return fail(*loc, format!("`{name}` stands on one side of `or` only, so it would not always have a value. Write `_`, or a branch for each")) }
+    }
+    Ok(())
+}

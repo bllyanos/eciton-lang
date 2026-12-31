@@ -1,0 +1,11 @@
+[1, 1, 2, 0]
+["c", "b", "nothing", "nothing"]
+[true, true, false, true]
+long! words! none short
+[1, 2] [7] []
+/a /b [QUIT] PUT
+[Circle(6, "co"), Ball("b", 3.0), Dot, Line((0, 0), (1, 1))] Circle(10, "x")
+4 5 12 -1
+1 2
+--- errors
+it ends here

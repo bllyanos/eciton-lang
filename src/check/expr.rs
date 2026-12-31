@@ -116,26 +116,39 @@ impl Checker<'_> {
                 (self.b.lambda, self.b.loops) = (lambda, loops);
                 made(Head::Unit, Kind::Defer(value))
             }
-            Syntax::Reply(value, changes) => self.reply(*value, changes, loc, false),
-            Syntax::Delegate(value, changes) => self.reply(Some(*value), changes, loc, true),
+            Syntax::Reply(value, changes) => {
+                self.leaves_loop(if value.is_some() { "reply" } else { "next" });
+                self.reply(*value, changes, loc, false)
+            }
+            Syntax::Delegate(value, changes) => {
+                self.leaves_loop("delegate");
+                self.reply(Some(*value), changes, loc, true)
+            }
             Syntax::Stop if self.b.actor.is_none() => self.report(loc, "`stop` only works inside a message handler"),
-            Syntax::Stop => made(Head::Never, Kind::Stop),
+            Syntax::Stop => {
+                self.leaves_loop("stop");
+                made(Head::Never, Kind::Stop)
+            }
             Syntax::Monitor(who) => self.watch(who, loc, false),
             Syntax::Link(who) => self.watch(who, loc, true),
             Syntax::Break => match self.b.loops.last_mut() {
-                Some(breaks) => {
-                    *breaks = true;
+                Some(l) => {
+                    l.breaks = true;
                     made(Head::Never, Kind::Break)
                 }
                 None => self.report(loc, "`break` only works inside a loop"),
             },
             Syntax::Continue if self.b.loops.is_empty() => self.report(loc, "`continue` only works inside a loop"),
-            Syntax::Continue => made(Head::Never, Kind::Continue),
+            Syntax::Continue => {
+                self.b.loops.last_mut().unwrap().continues = true;
+                made(Head::Never, Kind::Continue)
+            }
             Syntax::While(cond, body) => {
                 let cond = if let Syntax::Bool(true) = cond.kind { None } else { Some(Box::new(self.condition(cond))) };
-                self.b.loops.push(false);
+                self.b.loops.push(body::Loop::default());
                 let body = self.scoped(body, false, None);
-                let breaks = self.b.loops.pop().unwrap();
+                let breaks = self.b.loops.last().unwrap().breaks;
+                self.end_loop(&body, loc);
                 made(if cond.is_none() && !breaks { Head::Never } else { Head::Unit }, Kind::While(cond, body))
             }
             Syntax::For { index, name, over, body } => self.for_in(*index, name, over, body, loc),
@@ -224,11 +237,29 @@ impl Checker<'_> {
         self.open_scope();
         let index = index.filter(|n| *n != "_").map(|n| self.introduce(n, first, loc));
         let item = Some(name).filter(|n| *n != "_").map(|n| self.introduce(n, second, loc));
-        self.b.loops.push(false);
+        self.b.loops.push(body::Loop::default());
         let body = self.block(body, false, None, "");
-        self.b.loops.pop();
+        self.end_loop(&body, loc);
         self.close_scope();
         Expr { loc, ty: basic(Head::Unit), kind: Kind::For { index, item, over: source, body } }
+    }
+
+    /// Looks whether a loop can come to a second round at all.
+    fn end_loop(&mut self, body: &Block, loc: Loc) {
+        let l = self.b.loops.pop().unwrap();
+        if !body.ty.is(Head::Never) || l.continues { return }
+        let message = match l.leaves {
+            Some("next") => "this loop ends after its first round, because `next` ends the whole handler. Compute the new state first, for example with `lists.reduce`, and write `next with (...)` once, after it".to_string(),
+            Some(word) => format!("this loop ends after its first round, because `{word}` stands on every way through it"),
+            None if l.breaks => "this loop ends after its first round, because `break` stands on every way through it".into(),
+            None => return,
+        };
+        self.report(loc, message);
+    }
+
+    /// Notes that something leaves the function from within a loop.
+    pub fn leaves_loop(&mut self, word: Str) {
+        if let Some(l) = self.b.loops.last_mut() { l.leaves = Some(word) }
     }
 
     /// What `return` and `?` have to give back here, and who says so.
@@ -238,6 +269,7 @@ impl Checker<'_> {
 
     fn leaves(&mut self, value: Option<N>, loc: Loc) -> Expr {
         if self.is_line() { return self.report(loc, "there is nothing around this line that `return` could leave") }
+        self.leaves_loop("return");
         let (ret, what) = self.returns();
         let mut out = None;
         if let Some(value) = value {
@@ -488,6 +520,12 @@ impl Checker<'_> {
                     ty
                 }
                 None => {
+                    let own = if let Kind::Var(v) = object.kind { v.shape.get().filter(|s| s.def == def) } else { None };
+                    if let Some((s, f)) = own.and_then(|s| Some((s, s.fields[s.field(name)?]))) {
+                        let ty = f.ty.fill(&def.params, &t.args);
+                        self.mark(loc, name, Thing::Field(f, s, ty));
+                        return Expr { loc, ty, kind: Kind::Field(Box::new(object), name) };
+                    }
                     let some: Vec<Str> = def.shapes.all().iter().filter(|s| s.field(name).is_some()).map(|s| s.name).collect();
                     if some.is_empty() { return self.no_field(loc, def.name, name, def.shapes.all().iter().flat_map(|s| s.fields.iter().map(|f| f.name)).collect()) }
                     let verb = if some.len() > 1 { "have" } else { "has" };

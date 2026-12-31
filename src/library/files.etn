@@ -35,6 +35,23 @@ pub extern fn append(path: String, text: String) Result[Void, String]
 ## Returns `true` if a file or folder exists at `path`.
 pub extern fn exists(path: String) Bool
 
+## Returns `true` if this error of `files` says that a file or folder does not exist: the one at the path, or the folder that
+## it should go into. It is for the error as it was returned, without anything added to it.
+##
+## ```eciton
+## #| import files
+## fn settings() Result[String, String] do
+##   match files.read("settings.toml") do
+##     Err(why) when files.is_missing(why) -> Ok("")
+##     other -> other
+##   end
+## end
+## ```
+pub extern fn is_missing(error: String) Bool
+
+## Returns `true` if this error of `files` says that the user of the program does not have the permission.
+pub extern fn is_denied(error: String) Bool
+
 ## Deletes a file or an empty folder.
 pub extern fn delete(path: String) Result[Void, String]
 

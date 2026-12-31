@@ -19,6 +19,7 @@
 //! An end that takes others along waits until no actor runs. Then one thread sorts it
 //! out alone, so nobody is ever stopped in the middle of something.
 
+use crate::chain;
 use crate::profile::{self, Link, Top};
 use crate::rt::heap::*;
 use crate::rt::sort::{self, Sorting};
@@ -160,7 +161,33 @@ enum Pause {
     Wait,
     /// As before, but nothing on the stack is needed again.
     Rest,
-    End { reason: String, failed: bool, place: String },
+    End { reason: String, failed: bool, at: Option<Box<Spot>> }, // small, as every pause hands one over
+}
+
+/// Where something crashed.
+#[derive(Default)]
+struct Spot {
+    place: String, // the file and the line
+    handler: &'static str, // of the message that the actor worked on
+    chain: Vec<String>, // who called whom, see `chain`
+}
+
+impl Spot {
+    /// The lines below the message. Only one of them says nothing new if it is `main` or has no name of its own, like a
+    /// handler or a lambda.
+    fn lines(&self) -> String {
+        if let [one] = &self.chain[..] && one.strip_suffix(&*self.place).is_some_and(|name| name == "main " || name.trim_end().contains(' ')) { return String::new() }
+        let word = |i: usize, c: &str| if c.starts_with("...") { "" } else if i == 0 { "at " } else { "by " };
+        self.chain.iter().enumerate().map(|(i, c)| format!("\n  {}{c}", word(i, c))).collect()
+    }
+
+    /// The same where the place does not stand behind the message.
+    fn lines_or_place(&self) -> String {
+        match self.lines() { l if l.is_empty() && !self.place.is_empty() => format!("\n  at {}", self.place), l => l }
+    }
+
+    /// Behind the message.
+    fn behind(&self) -> String { if self.place.is_empty() { String::new() } else { format!(" {}", self.place) } }
 }
 
 type Routine = Coroutine<(), Pause, (), Own>;
@@ -327,7 +354,8 @@ struct Mine {
     serving: Option<(usize, u64)>,
     asked: Option<Arc<Waiting>>, // the same, if the handler wants to know
     ending: Option<Box<(String, bool)>>,
-    crash: Option<Box<(String, String)>>,
+    crash: Option<Box<(String, Spot)>>,
+    works_on: &'static str, // the name of the handler that runs
     large: Option<Box<Own>>, // where it goes on when its own stack is full
     is_large: bool,          // it is there
     has_begun: bool,
@@ -388,7 +416,7 @@ struct End {
     life: u64,
     reason: String,
     failed: bool,
-    place: String,
+    at: Spot,
     trace: Option<(u128, u64)>, // for the log
 }
 
@@ -625,6 +653,8 @@ struct World {
     names: Vec<HashMap<String, usize>>,
     lasting: Heap,
     fetching: usize,
+    outside: usize, // so many of them wait for more than this program
+    idle_since: Option<Instant>, // the clock is paused, and all wait for something from outside
     connections: Lines,
     ends: VecDeque<End>, // they wait until no actor runs
     looked: (Instant, u64), // when somebody last looked whether it is quiet, and the turns by then
@@ -709,16 +739,21 @@ pub fn name_of_sort(sort: usize) -> &'static str {
 
 pub struct Look {
     pub kinds: Vec<Sort>,
+    pub mailboxes: Vec<(u64, String)>, // the longest ones, and whose they are
     pub threads: usize,
     pub ready: usize,
     pub connections: usize,
 }
 
+/// So many mailboxes are shown by themselves.
+const MAILBOXES: usize = 5;
+
 /// Counts everything. That can be a million actors, so the others go on in between.
 pub fn look() -> Look {
     let p = program();
     let mut all: Vec<Sort> = OTHERS.into_iter().chain(p.specs.iter().map(|s| s.name.as_str())).map(|n| Sort { name: n.into(), ..Sort::default() }).collect();
-    let mut out = Look { kinds: vec![], threads: 0, ready: 0, connections: CONNECTIONS.load(Ordering::Relaxed) };
+    let mut longest: Vec<(u64, usize, usize, Option<Place>)> = vec![];
+    let mut out = Look { kinds: vec![], mailboxes: vec![], threads: 0, ready: 0, connections: CONNECTIONS.load(Ordering::Relaxed) };
     let mut next = 0;
     let mut is_over = false;
     while !is_over {
@@ -742,6 +777,11 @@ pub fn look() -> Look {
                         k.alive += 1;
                         k.waiting += waiting;
                         k.longest = k.longest.max(waiting);
+                        if waiting > 0 && (longest.len() < MAILBOXES || longest[MAILBOXES - 1].0 < waiting) {
+                            longest.truncate(MAILBOXES - 1);
+                            let i = longest.partition_point(|l| l.0 >= waiting);
+                            longest.insert(i, (waiting, sort_of(a.mine.job), a.mine.id, a.mine.place.clone()));
+                        }
                         k.memory += size;
                         k.largest = k.largest.max(size);
                     }
@@ -750,6 +790,14 @@ pub fn look() -> Look {
             }
         });
     }
+    out.mailboxes = longest.into_iter().map(|(waiting, sort, id, place)| {
+        let mut name = all[sort].name.clone();
+        if let Some(place) = place {
+            name.push(' ');
+            show_place(&place, &mut name);
+        } else { write!(name, "#{id}").unwrap() }
+        (waiting, log::plain(&name))
+    }).collect();
     for d in desks() {
         out.threads += 1;
         out.ready += d.queued.load(Ordering::Relaxed);
@@ -873,10 +921,48 @@ static WATCHED: AtomicBool = AtomicBool::new(false);
 static RUNG: AtomicBool = AtomicBool::new(false);
 static WATCHED_UNTIL: AtomicU64 = AtomicU64::new(0);
 
+static BEGINNING: LazyLock<Instant> = LazyLock::new(Instant::now);
+
 /// The time in ns, as the clock for turns.
 fn time_of(at: Instant) -> u64 {
-    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
-    at.saturating_duration_since(*START).as_nanos() as u64
+    at.saturating_duration_since(*BEGINNING).as_nanos() as u64
+}
+
+/// After `time.pause` in a test, the time in ns that everything goes by that a program sees: timers, limits and
+/// `time.now`. 0 if it is that of the system. It stands still while an actor runs, and only changes with the lock
+/// of the world, see `World::jumps` and `World::catch_up`.
+static CLOCK: AtomicU64 = AtomicU64::new(0);
+/// What `system::now` was when this clock was at 0, in ms.
+static WALL: AtomicI64 = AtomicI64::new(0);
+
+/// A moment of the system, or what the paused clock says instead.
+fn on_clock(now: Instant) -> Instant {
+    match CLOCK.load(Ordering::Relaxed) { 0 => now, ns => *BEGINNING + Duration::from_nanos(ns) }
+}
+
+/// The time for all that a program waits for.
+pub fn clock() -> Instant {
+    on_clock(Instant::now())
+}
+
+/// The same for `time.ticks`, in ms.
+pub fn ticks() -> i64 {
+    (time_of(clock()) / 1_000_000) as i64
+}
+
+/// For `time.now`, if the clock is paused.
+pub fn paused_now() -> Option<i64> {
+    match CLOCK.load(Ordering::Relaxed) { 0 => None, ns => Some(WALL.load(Ordering::Relaxed) + (ns / 1_000_000) as i64) }
+}
+
+/// From here on the time only goes on when nothing else does. There is no way back, as every test is a program of its own.
+pub fn pause_clock() {
+    if !shared(|| seen().is_test) { crash("`time.pause` only works in tests") }
+    locked(|_| if CLOCK.load(Ordering::Relaxed) == 0 {
+        let now = time_of(Instant::now()).max(1);
+        WALL.store(system::now() - (now / 1_000_000) as i64, Ordering::Relaxed);
+        CLOCK.store(now, Ordering::Relaxed);
+    })
 }
 
 fn open<T>(all: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1153,7 +1239,7 @@ fn pause(why: Pause) {
 }
 
 fn look_at_deadline() {
-    if let Some((at, ms)) = me().deadline && Instant::now() >= at { crash(format!("this took longer than {ms} ms. `actors.limit_time` sets another limit")) }
+    if let Some((at, ms)) = me().deadline && clock() >= at { crash(format!("this took longer than {ms} ms. `actors.limit_time` sets another limit")) }
 }
 
 /// The running actor has too much memory, so its next step is a turn, where it can crash.
@@ -1190,12 +1276,12 @@ pub fn limit_time(ms: i64) {
 fn give_up() -> ! {
     let (reason, failed) = *me().ending.take().unwrap();
     run_later(0);
-    end(reason, failed, String::new())
+    end(reason, failed, None)
 }
 
-fn end(reason: String, failed: bool, place: String) -> ! {
+fn end(reason: String, failed: bool, at: Option<Box<Spot>>) -> ! {
     let yielder = me().yielder;
-    unsafe { (*yielder).suspend(Pause::End { reason, failed, place }) };
+    unsafe { (*yielder).suspend(Pause::End { reason, failed, at }) };
     unreachable!("whoever ended never runs again")
 }
 
@@ -1207,17 +1293,20 @@ pub fn crash(message: impl Into<String>) -> ! {
     me().deadline = None;
     me().heap.most = usize::MAX;
     if me().crash.is_none() {
-        me().crash = Some(Box::new((message.into(), place)));
+        // Everything began right below this.
+        let base = me().yielder as usize;
+        let chain = chain::now(base - SMALL.bytes + 64..base + 1, &program().files);
+        me().crash = Some(Box::new((message.into(), Spot { place, handler: me().works_on, chain })));
         if me().is_large { ctx().stack_limit -= LARGE.reserve / 2 } // there has to be room again for what was put off
     }
     run_later(0);
-    let (reason, place) = *me().crash.take().unwrap(); // the first one counts
-    end(reason, true, place)
+    let (reason, at) = *me().crash.take().unwrap(); // the first one counts
+    end(reason, true, Some(Box::new(at)))
 }
 
 pub fn stop() -> ! {
     run_later(0);
-    end("normal".into(), false, String::new())
+    end("normal".into(), false, None)
 }
 
 /// Runs what was put off, up to a mark, the last first.
@@ -1297,11 +1386,11 @@ fn shown_size(bytes: usize) -> String {
 }
 
 fn moment(ms: i64) -> Option<Instant> {
-    Instant::now().checked_add(Duration::from_millis(ms.max(0) as u64)).filter(|_| ms < FOR_EVER / 1_000_000)
+    clock().checked_add(Duration::from_millis(ms.max(0) as u64)).filter(|_| ms < FOR_EVER / 1_000_000)
 }
 
 fn is_over(until: Option<Instant>) -> bool {
-    until.is_some_and(|t| Instant::now() >= t)
+    until.is_some_and(|t| clock() >= t)
 }
 
 pub fn sleep(ms: i64) {
@@ -1582,7 +1671,7 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
             Delivered::Yes => {}
             Delivered::Nobody => return Err(format!("{name} has stopped")),
             Delivered::Far(id, message) => return far::call(id, to, message, until, limit),
-            Delivered::TooLate => return Err(format!("{name} did not answer within {limit} ms")),
+            Delivered::TooLate => return Err(format!("{name} did not answer {} within {limit} ms", plain_name(h))),
         },
     }
     loop {
@@ -1591,7 +1680,7 @@ fn ask_for(to: i64, spec: usize, tag: usize, args: &[i64], limit: Option<i64>, s
             if let Some(r) = a.reply.take() { return Some(r) }
             if is_over(until) {
                 a.calls += 1; // an answer that still comes is for nobody
-                return Some(Reply::Failed(format!("{name} did not answer within {limit} ms")));
+                return Some(Reply::Failed(format!("{name} did not answer {} within {limit} ms", plain_name(h))));
             }
             will_wait_it(now, &mut a, until, ("an answer from ", name));
             None
@@ -1671,6 +1760,7 @@ fn serve(own: usize) {
     let mut first = None;
     if !std::mem::replace(&mut a.has_begun, true) {
         a.state[..spec.params.len()].copy_from_slice(&a.args.open(&spec.params));
+        a.works_on = "";
         (spec.init)(c, std::ptr::null());
         first = spec.handlers.iter().any(|h| h.name == START).then_some(News::Start);
     }
@@ -1694,6 +1784,7 @@ fn serve(own: usize) {
         let is_message = caller.is_some();
         me().serving = caller;
         me().given = args;
+        me().works_on = plain_name(h);
         let value = (h.run)(c, me().given.as_ptr());
         if me().asked.is_some() {
             // A handler without a type for its reply has no way to say that it replies now.
@@ -1728,8 +1819,11 @@ pub fn context() -> Option<&'static Context> {
     if my_part().is_null() { None } else { following() }
 }
 
+/// Without the number of its arguments.
+fn plain_name(h: &Handler) -> &'static str { h.name.split('/').next().unwrap() }
+
 fn name_of(spec: usize, h: &Handler) -> String {
-    format!("{}.{}", program().specs[spec].name, h.name.split('/').next().unwrap())
+    format!("{}.{}", program().specs[spec].name, plain_name(h))
 }
 
 /// An actor takes a message that belongs to a trace. Whoever waits for the answer has a step for
@@ -2243,6 +2337,9 @@ impl Pool {
     }
 }
 
+/// What only changes when this program does something. So a paused clock does not wait for it.
+pub const CHANGE: &str = "a change in a database";
+
 /// Waits for something that another thread makes. `begin` starts that, and gets what hands it in.
 pub fn handed_in<T: Send + 'static>(what: &'static str, begin: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> T {
     handed_in_until(what, None, begin, || false).unwrap()
@@ -2251,9 +2348,10 @@ pub fn handed_in<T: Send + 'static>(what: &'static str, begin: impl FnOnce(Box<d
 /// The same, but not for ever. When the time is over, `withdraw` says whether nothing will come
 /// any more, and then this gives nothing.
 pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Instant>, begin: impl FnOnce(Box<dyn FnOnce(T) + Send>), withdraw: impl FnOnce() -> bool) -> Option<T> {
-    let id = me().id;
+    let (id, is_outside) = (me().id, what != CHANGE);
     let (number, call) = locked(|w| {
         w.fetching += 1;
+        w.outside += is_outside as usize;
         let a = actor(id).unwrap();
         a.calls += 1;
         a.fetched = None;
@@ -2264,6 +2362,8 @@ pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Inst
         let _lock = lock();
         // That world may be gone by now.
         if !unsafe { WORLD }.is_null() && world().number == number {
+            world().catch_up();
+            world().outside -= is_outside as usize;
             world().arrived(id, call, found);
             ring();
         }
@@ -2279,7 +2379,10 @@ pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Inst
         if is_over(until) {
             until = None;
             if withdraw.take().is_some_and(|w| w()) {
-                locked(|w| w.fetching -= 1);
+                locked(|w| {
+                    w.fetching -= 1;
+                    w.outside -= is_outside as usize;
+                });
                 return None;
             }
             continue;
@@ -2906,7 +3009,7 @@ pub fn is_idle(fd: RawFd) -> bool {
 
 /// Ends the actor of a connection. Whoever goes away does not have to say why.
 pub fn hang_up() -> ! {
-    end("normal".into(), false, String::new())
+    end("normal".into(), false, None)
 }
 
 /// The next request. None if it is not there yet, and at the end the actor ends too.
@@ -2971,7 +3074,7 @@ pub fn upload_of(fd: RawFd, request: &http::Request) -> i64 {
 /// Waits for the next piece of the body of a request. None is the end of it.
 pub fn next_piece(fd: RawFd, request: i64) -> Result<Option<Vec<u8>>, String> {
     if with_http(fd, |r| r.count != request || r.is_over) { return Err(http::TOO_LATE.into()) }
-    let until = Instant::now() + SILENCE;
+    let until = clock() + SILENCE;
     loop {
         match with_http(fd, |r| r.pull()).map_err(|r| r.1.to_string())? {
             http::Pulled::Some(data) => return Ok(Some(data)),
@@ -2988,7 +3091,7 @@ pub fn next_piece(fd: RawFd, request: i64) -> Result<Option<Vec<u8>>, String> {
                 return Err(gone(std::io::ErrorKind::UnexpectedEof.into()));
             }
             net::Read::Later => {
-                if Instant::now() >= until { return Err(format!("nothing more of the body came for {} s", SILENCE.as_secs())) }
+                if clock() >= until { return Err(format!("nothing more of the body came for {} s", SILENCE.as_secs())) }
                 let waits = shared(|| {
                     will_wait(Some(until), ("the other side of a connection to send more", ""));
                     let mut c = grip_line(fd);
@@ -3012,11 +3115,11 @@ pub fn hold_limit() -> i64 {
     // What takes weeks does not need it.
     let Some((at, ms)) = me().deadline.filter(|d| d.1 < 1 << 31) else { return 0 };
     me().deadline = None;
-    ((at.saturating_duration_since(Instant::now()).as_millis() as i64).max(1)) << 32 | ms
+    ((at.saturating_duration_since(clock()).as_millis() as i64).max(1)) << 32 | ms
 }
 
 pub fn go_on_with_limit(held: i64) {
-    if held != 0 { me().deadline = Some((Instant::now() + Duration::from_millis((held >> 32) as u64), held as u32 as i64)) }
+    if held != 0 { me().deadline = Some((clock() + Duration::from_millis((held >> 32) as u64), held as u32 as i64)) }
 }
 
 /// The answer to a request is known.
@@ -3095,7 +3198,7 @@ pub fn cut(who: i64) {
 fn cut_it(id: usize) {
     locked(|w| {
         if !awake(id) { return }
-        w.ends.push_back(End { id, life: CUT, reason: String::new(), failed: false, place: String::new(), trace: None });
+        w.ends.push_back(End { id, life: CUT, reason: String::new(), failed: false, at: Spot::default(), trace: None });
         ENDS.store(true, Ordering::SeqCst);
     })
 }
@@ -3433,7 +3536,7 @@ pub fn leave(owner: i64, reason: String) -> ! {
         if actor(id).is_none_or(|a| a.starter != now) || grip_me().watchers.iter().any(|(who, _)| *who == id) { return }
         put(id, News::Stop);
     });
-    end(reason, false, String::new())
+    end(reason, false, None)
 }
 
 pub fn print(line: &str) {
@@ -3516,7 +3619,7 @@ fn end_well(patience: Duration) -> bool {
         let (left, _) = ONE_LESS.wait_timeout_while(open(&LEFT), time, |n| *n > 0).unwrap_or_else(|e| e.into_inner());
         if *left > 0 {
             drop(left);
-            log::crash(&format!("[{name} was not done {} ms after the program was asked to end. Stopped]", patience.as_millis()), None);
+            log::crash(&format!("[{name} was not done {} ms after the program was asked to end. Stopped]", patience.as_millis()), "", vec![], None);
             over(1);
             return true;
         }
@@ -3671,7 +3774,7 @@ fn interrupt() -> bool {
     if !talks() { return false }
     let is_busy = locked(|w| {
         let Some(a) = actor(0).filter(|a| a.waits.is_none_or(|w| w.0 != TYPING)) else { return false };
-        w.ends.push_back(End { id: 0, life: a.lives, reason: "interrupted".into(), failed: true, place: String::new(), trace: None });
+        w.ends.push_back(End { id: 0, life: a.lives, reason: "interrupted".into(), failed: true, at: Spot::default(), trace: None });
         ENDS.store(true, Ordering::SeqCst);
         true
     });
@@ -3692,7 +3795,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
         DESKS = (0..threads.max(1)).map(|_| Desk::new()).collect();
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::new(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
-            lasting: Heap::new(), fetching: 0, connections: Lines { all: vec![], room: AtomicUsize::new(0) }, ends: VecDeque::new(), looked: (Instant::now(), 0), given_back: 0, is_test, over: None,
+            lasting: Heap::new(), fetching: 0, outside: 0, idle_since: None, connections: Lines { all: vec![], room: AtomicUsize::new(0) }, ends: VecDeque::new(), looked: (Instant::now(), 0), given_back: 0, is_test, over: None,
         }))
     }
     *open(&TIMERS) = Timers { all: BTreeMap::new(), count: 0 };
@@ -3701,6 +3804,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     guests::forget();
     processes::forget();
     DUE.store(u64::MAX, Ordering::SeqCst);
+    CLOCK.store(0, Ordering::SeqCst);
     open(&SLEEPERS).clear();
     for n in [&NAPPING, &ASLEEP, &CONNECTIONS, &HELD] { n.store(0, Ordering::SeqCst) }
     for b in [&ENDS, &IS_OVER, &WATCHED, &RUNG] { b.store(false, Ordering::SeqCst) }
@@ -3737,9 +3841,10 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
 fn is_wanted() -> bool {
     let d = desk().unwrap();
     if d.queued.load(Ordering::Relaxed) + d.heard.load(Ordering::Relaxed) > 0 || ENDS.load(Ordering::Relaxed) || IS_OVER.load(Ordering::Relaxed) { return true }
-    let now = time_of(Instant::now());
+    let real = Instant::now();
+    let now = time_of(real);
     let has_more = HAS_OUT.load(Ordering::Relaxed) || CONNECTIONS.load(Ordering::Relaxed) > 0 && !WATCHED.load(Ordering::Relaxed);
-    DUE.load(Ordering::Relaxed) <= now || has_more && now.saturating_sub(d.own.calm.load(Ordering::Relaxed)) > SLICE
+    DUE.load(Ordering::Relaxed) <= time_of(on_clock(real)) || has_more && now.saturating_sub(d.own.calm.load(Ordering::Relaxed)) > SLICE
 }
 
 fn queue_up(id: usize, a: &mut Actor) {
@@ -4030,7 +4135,7 @@ fn work(number: usize) {
         let next = shared(|| {
             // Whoever is alone with the world sees either this or that an actor runs.
             if ENDS.load(Ordering::SeqCst) { return None }
-            look_at_timers(now);
+            look_at_timers(on_clock(now));
             look_at_news(d, ns);
             loop {
                 let id = d.pop()?;
@@ -4053,15 +4158,16 @@ fn work(number: usize) {
             // So whoever watches must not sleep for ever.
             else if d.queued.load(Ordering::Relaxed) > 0 && !is_unwatched && WATCHED_UNTIL.load(Ordering::Relaxed) > ns + 2 * GLANCE.as_nanos() as u64 && !RUNG.swap(true, Ordering::SeqCst) { net::ring() }
             let (out, life) = resume(mine, life, &mut stacks);
-            if let Pause::End { reason, failed, place } = out {
+            if let Pause::End { reason, failed, at } = out {
                 let life = stacks.keep(life);
+                let at = at.map_or(Spot::default(), |at| *at);
                 // Whatever it had goes while others work on.
                 let mine = unsafe { &mut *mine };
                 mine.is_done = true;
                 let trace = stop_following(&mut mine.trace, failed.then_some(&reason));
                 if failed {
                     tally(d, sort_of(mine.job), |t| &t.crashed, 1);
-                    metrics::note_crash(sort_of(mine.job), &reason, &place);
+                    metrics::note_crash(sort_of(mine.job), &reason, &at.place);
                 }
                 let lines = mine.connections.take();
                 if !lines.is_empty() { shared(|| lines.iter().for_each(|fd| seen().connections.remove(*fd))) }
@@ -4080,7 +4186,7 @@ fn work(number: usize) {
                 d.is_running.store(false, Ordering::Release);
                 let a = actor(id).unwrap();
                 a.life = Some(life);
-                let end = End { id, life: a.lives, reason, failed, place, trace };
+                let end = End { id, life: a.lives, reason, failed, at, trace };
                 if w.takes_others_along(id, failed) {
                     w.ends.push_back(end);
                     ENDS.store(true, Ordering::SeqCst);
@@ -4128,18 +4234,25 @@ fn work(number: usize) {
 fn rest(number: usize, d: &'static Desk) {
     let held = lock();
     let w = world();
-    let now = time_of(Instant::now());
+    w.catch_up();
+    let real = Instant::now();
+    let (now, clock) = (time_of(real), time_of(on_clock(real)));
     let runs = desks().iter().any(|d| d.is_running.load(Ordering::SeqCst));
     // Something may have come in the meantime.
-    if IS_OVER.load(Ordering::SeqCst) || w.ends.iter().next().is_some() && !runs || DUE.load(Ordering::SeqCst) <= now { return }
+    if IS_OVER.load(Ordering::SeqCst) || w.ends.iter().next().is_some() && !runs || DUE.load(Ordering::SeqCst) <= clock { return }
     if w.ends.is_empty() && (d.queued.load(Ordering::Acquire) + d.heard.load(Ordering::Acquire) > 0 || desks().iter().any(|o| o.too_much(now) != (0, 0))) {
         drop(held);
         d.help(number);
         return;
     }
     let is_empty = desks().iter().all(|d| d.queued.load(Ordering::Acquire) + d.heard.load(Ordering::Acquire) == 0);
-    if !runs && is_empty && w.is_stuck() { return }
-    let due = DUE.load(Ordering::SeqCst);
+    if !runs && is_empty && (w.is_stuck() || w.jumps(real)) { return }
+    let due = match DUE.load(Ordering::SeqCst) {
+        u64::MAX => u64::MAX,
+        // The clock stands still as long as somebody runs.
+        due if clock != now => if runs || !is_empty { u64::MAX } else { now.saturating_add(due - clock) },
+        due => due,
+    };
     d.is_away.store(true, Ordering::SeqCst);
     if WATCHED.load(Ordering::SeqCst) {
         // Who watches may have begun before there was this timer.
@@ -4161,6 +4274,7 @@ fn rest(number: usize, d: &'static Desk) {
     let mut news = vec![];
     net::wait(next, |n| news.push(n));
     let _held = lock();
+    world().catch_up();
     for b in [&WATCHED, &RUNG, &d.is_away] { b.store(false, Ordering::SeqCst) }
     d.add_news(news);
 }
@@ -4379,7 +4493,7 @@ fn live(yielder: &Yielder<(), Pause>, limit: usize) {
             }
             Job::Super(_) => unreachable!(),
         }
-        end("normal".into(), false, String::new())
+        end("normal".into(), false, None)
     }
 }
 
@@ -4450,10 +4564,45 @@ fn refuse(mailbox: VecDeque<News>, senders: VecDeque<usize>, how: &str) {
     senders.into_iter().for_each(|s| { wake(s); });
 }
 
+/// The kind of an actor, and its name if it is in a registry: `Room rooms("attic")`.
+fn called(a: &Actor) -> String {
+    let Some(place) = &a.mine.place else { return a.name.into() };
+    let mut out = format!("{} ", a.name);
+    show_place(place, &mut out);
+    log::plain(&out)
+}
+
+fn crashed(a: &Actor, reason: &str, at: &Spot) -> String {
+    let handler = if at.handler.is_empty() { String::new() } else { format!(" in {}", at.handler) };
+    format!("{} crashed{handler}: {}", called(a), log::plain(reason))
+}
+
+/// The same in parts, for logs that a program reads.
+fn about(a: &Actor, at: &Spot) -> otlp::Fields {
+    let mut name = String::new();
+    if let Some(place) = &a.mine.place { show_place(place, &mut name) }
+    let texts = [("actor", a.name), ("name", &name), ("handler", at.handler), ("place", &at.place)];
+    let mut out: otlp::Fields = texts.into_iter().filter(|t| !t.1.is_empty()).map(|(k, v)| (k.into(), otlp::text(v))).collect();
+    if !at.chain.is_empty() { out.push(("chain".into(), Data::List(at.chain.iter().map(|c| otlp::text(c)).collect()))) }
+    out
+}
+
+/// What `about` says of whatever ended the program.
+static WHY: Mutex<otlp::Fields> = Mutex::new(Vec::new());
+
+/// Why the program is over, as `run` gives it.
+pub fn say_why(problem: &str) {
+    let fields = std::mem::take(&mut *open(&WHY));
+    // Without them it is not about a crash, and has lines of its own.
+    let end = if fields.is_empty() { problem.len() } else { problem.find('\n').unwrap_or(problem.len()) };
+    log::crash(&problem[..end], &problem[end..], fields, None)
+}
+
 impl World {
-    fn say(&mut self, line: String, trace: Option<(u128, u64)>) {
+    /// Actor `id` crashed or stopped, and `line` says what comes of that.
+    fn say(&mut self, id: usize, line: String, at: &Spot, trace: Option<(u128, u64)>) {
         flush_all(&mut open(&OUT));
-        log::crash(&line, trace);
+        log::crash(&line, &at.lines(), about(actor(id).unwrap(), at), trace);
     }
 
     /// The program is over. Whoever notices tells the others.
@@ -4529,12 +4678,32 @@ impl World {
         }
     }
 
+    /// Nothing runs and nothing is ready. A paused clock goes on to the next timer, and says whether somebody has to look
+    /// again. But as long as something from outside can still come, time passes as it does for the others.
+    fn jumps(&mut self, now: Instant) -> bool {
+        if CLOCK.load(Ordering::Relaxed) == 0 { return false }
+        // Somebody is about to hear that no answer comes.
+        if ANY_FORSAKEN.load(Ordering::SeqCst) { return true }
+        let due = DUE.load(Ordering::SeqCst);
+        if due == u64::MAX || self.outside > 0 || CONNECTIONS.load(Ordering::SeqCst) > 0 || far::is_joined() {
+            self.idle_since = Some(now);
+            return false;
+        }
+        CLOCK.fetch_max(due, Ordering::Relaxed);
+        true
+    }
+
+    /// Adds the time to a paused clock in which all waited for something from outside. This comes before anybody goes on.
+    fn catch_up(&mut self) {
+        if let Some(since) = self.idle_since.take() { CLOCK.fetch_add(since.elapsed().as_nanos() as u64, Ordering::Relaxed); }
+    }
+
     /// Nothing runs and nothing is ready. If nothing can ever come, the program is over.
     fn is_stuck(&mut self) -> bool {
         // A main that sleeps for ever is a service, until somebody stops it.
         if DUE.load(Ordering::SeqCst) != u64::MAX || self.fetching > 0 || far::is_joined() || CONNECTIONS.load(Ordering::SeqCst) > 0 || actor(0).is_some_and(|a| a.waits.is_some_and(|w| w.0 == "the end of time")) { return false }
         if talks() {
-            self.ended(End { id: 0, life: 0, reason: "this waits for something, and nothing can ever come".into(), failed: true, place: String::new(), trace: None });
+            self.ended(End { id: 0, life: 0, reason: "this waits for something, and nothing can ever come".into(), failed: true, at: Spot::default(), trace: None });
             return true;
         }
         let mut report = String::from("deadlock: every task is waiting and nothing can wake them");
@@ -4577,7 +4746,7 @@ impl World {
     }
 
     /// An actor ended by itself or crashed.
-    fn ended(&mut self, End { id, reason, failed, place, trace, .. }: End) {
+    fn ended(&mut self, End { id, reason, failed, at, trace, .. }: End) {
         let a = actor(id).unwrap();
         cut_off(a);
         if a.has_tasks() {
@@ -4594,42 +4763,40 @@ impl World {
             Job::Main(_) if !failed => return self.is_over_with(0, String::new()),
             // Only what somebody typed is over, and the next line needs somebody who runs it.
             Job::Main(_) if talks() => {
-                let place = if place.is_empty() { place } else { format!("\n  at {place}") };
-                self.say(format!("crashed: {}{place}", log::plain(&reason)), trace);
+                flush_all(&mut open(&OUT));
+                log::crash(&format!("crashed: {}", log::plain(&reason)), &at.lines_or_place(), about(a, &at), trace);
                 self.finish(vec![(id, reason, true)], &[]);
                 return self.start(id);
             }
             Job::Main(_) | Job::Task if failed && !talks() => {
-                let place = if place.is_empty() { place } else { format!("\n  at {place}") };
-                return self.is_over_with(1, format!("{} crashed: {}{place}", a.name, log::plain(&reason)));
+                *open(&WHY) = about(a, &at);
+                return self.is_over_with(1, format!("{} crashed: {}{}", a.name, log::plain(&reason), at.lines_or_place()));
             }
             _ => {}
         }
-        let place = if place.is_empty() { place } else { format!(" {place}") };
         let mut news = vec![(id, reason, failed)];
         let Some(boss) = a.parent else {
-            if failed { self.report(id, &news[0].1, &place, trace) }
+            if failed { self.report(id, &news[0].1, &at, trace) }
             return self.finish(news, &[id]);
         };
         if !starts_again(a.restart, failed) {
-            if failed { self.report(id, &news[0].1, &place, trace) }
+            if failed { self.report(id, &news[0].1, &at, trace) }
             if a.joined { actor(boss).unwrap().children.retain(|c| *c != id) }
             return self.finish(news, &[id]);
         }
         let b = actor(boss).unwrap();
         let sup = supervises(b);
-        b.recent.retain(|t| t.elapsed() < Duration::from_millis(sup.per));
-        let verb = if failed { "crashed: " } else { "stopped" };
-        let what = format!("{verb}{}", if failed { log::plain(&news[0].1) } else { String::new() });
+        let now = clock();
+        b.recent.retain(|t| now.saturating_duration_since(*t) < Duration::from_millis(sup.per));
+        let what = if failed { crashed(a, &news[0].1, &at) } else { format!("{} stopped", called(a)) };
         if b.recent.len() >= sup.count {
-            let line = format!("[{} {what}. {} gives up]{place}", a.name, b.name);
-            self.say(line, trace);
+            self.say(id, format!("[{what}. {} gives up]{}", b.name, at.behind()), &at, trace);
             self.stop_children(boss, &mut news);
             self.finish(news, &[]);
             let reason = format!("its actors ended more than {} times in {} ms", sup.count, sup.per);
-            return self.ended(End { id: boss, life: 0, reason, failed: true, place: String::new(), trace: None });
+            return self.ended(End { id: boss, life: 0, reason, failed: true, at: Spot::default(), trace: None });
         }
-        b.recent.push(Instant::now());
+        b.recent.push(now);
         let all = b.children.clone();
         let from = all.iter().position(|c| *c == id).unwrap();
         let affected = match sup.strategy.as_str() { "all" => &all[..], "rest" => &all[from..], _ => &all[from..=from] };
@@ -4642,13 +4809,13 @@ impl World {
         let starting: Vec<usize> = affected.iter().copied().filter(|c| awake(*c) && !gone.contains(c)).collect();
         let names: Vec<&str> = starting.iter().map(|c| actor(*c).unwrap().name).collect();
         let who = if names.len() == 1 { "it".to_string() } else { names.join(", ") };
-        self.say(format!("[{} {what}. {} restarted {who}]{place}", a.name, b.name), trace);
+        self.say(id, format!("[{what}. {} restarted {who}]{}", b.name, at.behind()), &at, trace);
         starting.iter().for_each(|c| self.start(*c));
         self.finish(news, &gone);
     }
 
-    fn report(&mut self, id: usize, reason: &str, place: &str, trace: Option<(u128, u64)>) {
-        self.say(format!("[{} crashed: {}. Stopped]{place}", actor(id).unwrap().name, log::plain(reason)), trace);
+    fn report(&mut self, id: usize, reason: &str, at: &Spot, trace: Option<(u128, u64)>) {
+        self.say(id, format!("[{}. Stopped]{}", crashed(actor(id).unwrap(), reason, at), at.behind()), at, trace);
     }
 
     /// Ends an actor from outside. What it put off still runs, unless that takes too long.
@@ -4717,7 +4884,7 @@ impl World {
             self.stop_children(id, &mut news);
             self.finish(news, &[]);
             if actor(id).unwrap().life.is_some() { self.last_words(id, reason.clone(), true) }
-            self.ended(End { id, life: 0, reason, failed: true, place: String::new(), trace: None });
+            self.ended(End { id, life: 0, reason, failed: true, at: Spot::default(), trace: None });
         }
     }
 
@@ -4763,7 +4930,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, taken: Rare::default(), unread: AtomicUsize::new(0), given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0, top: NO_TOP, link: null() }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), held: Rare::default(), receipt: false, listens: false, serving: None, asked: None, ending: None, crash: None, large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), held: Rare::default(), receipt: false, listens: false, serving: None, asked: None, ending: None, crash: None, works_on: "", large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, is_drowsy: false, dormant: false, waits: None, asleep: false,

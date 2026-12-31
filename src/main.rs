@@ -2,6 +2,7 @@
 //! and runs them.
 
 mod bundle;
+mod chain;
 mod check;
 mod compile;
 mod coverage;
@@ -35,7 +36,8 @@ const USAGE: &str = "usage:
                                        --for aarch64-linux or x86_64-linux makes it for that system
   eciton do [name] ...                  runs scripts/<name>.etn of this project, or <package>.<name>. Without a name
                                        it says which there are
-  eciton test [folder]                  runs the tests of a project
+  eciton test [folder | file_test.etn ...]   runs the tests of a project, or of some of its files. --only=guest runs
+                                       the tests with that in their name
   eciton repl [folder]                  runs what you type, line by line. It can import the files of a project
   eciton check [file.etn | folder]      only looks for mistakes
   eciton format [--check] [file | folder] ...   writes files in the style of Eciton
@@ -105,7 +107,7 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
     rt::otlp::NAME.set(own_name(project)).unwrap();
     rt::metrics::start();
     let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
-    if !problem.is_empty() { rt::log::crash(&problem, None) }
+    if !problem.is_empty() { rt::actors::say_why(&problem) }
     profile::report();
     // What is left has a few seconds to go out.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -174,6 +176,9 @@ fn run() -> i32 {
         Some(_) => return usage(),
     };
     let (coverage, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--coverage" || f.starts_with("--coverage=")) && command == "test");
+    let (only, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--only=") && command == "test");
+    let only: Vec<&str> = only.iter().map(|f| &f["--only=".len()..]).collect();
+    if only.contains(&"") { return usage() }
     let (profile, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--profile" || f.starts_with("--profile=")) && command == "run");
     if let Some(f) = profile.last() { profile::begin(f.strip_prefix("--profile=").unwrap_or("profile.folded").into()) }
     let has = |flag: &str| flags.iter().any(|f| f == flag);
@@ -206,7 +211,8 @@ fn run() -> i32 {
         "add" | "remove" if args.len() == 1 => return packages(command, args, has("--local")),
         "fetch" if args.is_empty() => return packages(command, args, has("--local")),
         "update" => return packages(command, args, has("--local")),
-        "run" | "test" | "check" if args.len() < 2 => {}
+        "run" | "check" if args.len() < 2 => {}
+        "test" => {}
         "build" if args.len() < 3 => {}
         _ => return usage(),
     }
@@ -220,7 +226,7 @@ fn run() -> i32 {
         std::env::set_current_dir(root).unwrap_or_else(|e| fail(format!("cannot go to {}: {e}", root.display())));
     }
     let find = |path: &str, command: &str| {
-        if !is_script { return find(path, command) }
+        if !is_script { return if command == "test" { find_tested(args) } else { find(path, command) } }
         std::env::current_dir().map_err(|e| e.to_string()).and_then(|root| scripts::find(&root, args.first()))
     };
     let mut gate = None;
@@ -229,7 +235,11 @@ fn run() -> i32 {
         release::hand_over(&project.root);
         let mut g = watch::begin(&project.root, command == "test");
         for file in packages::manifests(&project.root) { g.send(Seen::now(file, Look::File)) }
-        g.send(Seen::now(project.place(project.main.as_deref().unwrap_or("tests")), if command == "test" { Look::Tests } else { Look::File }));
+        match project.main.as_deref() {
+            Some(main) => g.send(Seen::now(project.place(main), Look::File)),
+            None if args.iter().any(|a| Path::new(a).is_file()) => project.tests.iter().for_each(|t| g.send(Seen::now(project.place(t), Look::File))),
+            None => g.send(Seen::now(project.place("tests"), Look::Tests)),
+        }
         gate = Some(g);
     }
     let begin = Instant::now();
@@ -260,7 +270,11 @@ fn run() -> i32 {
     let points = program.points.clone();
     let wanted: Vec<String> = coverage.iter().filter_map(|f| f.strip_prefix("--coverage=")).map(str::to_string).collect();
     if project.measures { coverage::begin(&project, points.len(), &wanted).unwrap_or_else(|e| fail(e)) }
-    let program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
+    let mut program = compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), has("--ir"));
+    if !only.is_empty() {
+        program.tests.retain(|(name, ..)| only.iter().any(|o| name.contains(o)));
+        if program.tests.is_empty() { fail(format!("no test has {} in its name", only.iter().map(|o| format!("\"{o}\"")).collect::<Vec<_>>().join(" or "))) }
+    }
     let compiled = begin.elapsed();
     if let Some(gate) = gate { gate.wait() }
     let begin = Instant::now();
@@ -293,7 +307,6 @@ fn usage() -> i32 {
 fn find(path: &str, command: &str) -> Result<Project, String> {
     let full = Path::new(path).canonicalize().map_err(|_| format!("there is no {path}"))?;
     if full.is_file() {
-        if command == "test" { return Err("tests belong to a project: give its folder".into()) }
         let (root, main) = home_of(&full);
         return Ok(Project { root: root.into(), name: name_of(root), main: Some(main), calls_c: packages::may_call_c(root), ..Project::default() });
     }
@@ -311,6 +324,31 @@ fn find(path: &str, command: &str) -> Result<Project, String> {
         if p.tests.is_empty() { return Err("there are no tests: they go into files like tests/users_test.etn".into()) }
     }
     Ok(p)
+}
+
+/// The tests of a project, or only those in some of its files.
+fn find_tested(paths: &[String]) -> Result<Project, String> {
+    let mut found: Option<Project> = None;
+    for path in paths {
+        let full = Path::new(path).canonicalize().map_err(|_| format!("there is no {path}"))?;
+        if !full.is_file() {
+            if paths.len() > 1 { return Err(format!("{path} is a folder, and `eciton test` takes one folder or several files")) }
+            continue;
+        }
+        if !path.ends_with("_test.etn") { return Err(format!("{path} is no file with tests: their names end in _test.etn")) }
+        let (home, _) = home_of(&full);
+        // Without an eciton.toml, the project is what the folder `tests` is in.
+        let root = if home.join("eciton.toml").is_file() { home } else { full.ancestors().skip(1).find(|p| p.ends_with("tests")).and_then(Path::parent).unwrap_or(home) };
+        let file = full.strip_prefix(root).unwrap_or(&full).to_string_lossy().into_owned();
+        if !file.starts_with("tests/") { return Err(format!("{path} is not in the folder `tests` of a project")) }
+        let p = found.get_or_insert_with(|| Project { root: root.into(), name: name_of(root), calls_c: packages::may_call_c(root), ..Project::default() });
+        if p.root != root { return Err(format!("{path} belongs to another project than {}", paths[0])) }
+        if !p.tests.contains(&file) { p.tests.push(file) }
+    }
+    match found {
+        Some(p) => Ok(p),
+        None => find(paths.first().map_or(".", |p| p), "test"),
+    }
 }
 
 /// The root of the project that a file stands in, and the path from there. Without a

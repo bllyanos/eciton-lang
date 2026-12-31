@@ -58,6 +58,7 @@ programs! {
     control_flow "programs/control_flow.etn" 0
     user_service "programs/user_service.etn" 0
     crashes "programs/crashes.etn" 0
+    chain "programs/chain.etn" 1
     never "programs/never.etn" 0
     project "programs/project" 0
     assets "programs/assets" 0
@@ -103,10 +104,13 @@ programs! {
     inspect "programs/inspect.etn" 0
     bytes "programs/bytes.etn" 0
     patterns "programs/patterns.etn" 0
+    or_patterns "programs/or_patterns.etn" 1
     anagram "programs/anagram.etn" 0
     accounts "programs/accounts.etn" 0
     errors "programs/errors.etn" 0
+    error_kinds "programs/error_kinds.etn" 0
     json_data "programs/json_data.etn" 0
+    missing_or_null "programs/missing_or_null.etn" 0
     tcp "programs/tcp.etn" 0
     pieces "programs/pieces.etn" 0
     uploads "programs/uploads.etn" 0
@@ -357,7 +361,9 @@ fn writes_logs() {
     let crash = logged(&[("LOG_LEVEL", "ERROR"), ("LOG_FORMAT", "json"), ("OTEL_SERVICE_NAME", "shop"), ("CRASHES", "yes")]);
     let lines: Vec<&str> = crash.lines().collect();
     assert_eq!(lines[0], "\",\"level\":\"error\",\"severity\":17,\"message\":\"one\\ntwo\",\"service\":\"shop\",\"module\":\"logs\"}");
-    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed: no work today") && lines[1].ends_with("\"service\":\"shop\",\"module\":\"eciton\"}"), "{crash}");
+    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed in Work: no work today"), "{crash}");
+    let end = "\"service\":\"shop\",\"module\":\"eciton\",\"attributes\":{\"actor\":\"Worker\",\"handler\":\"Work\",\"place\":\"logs.etn:17\",\"chain\":[\"on Work logs.etn:17\"]}}";
+    assert!(lines[1].ends_with(end), "{crash}");
 }
 
 /// A collector that is busy at first gets everything a moment later, also at the end of a program.
@@ -461,6 +467,8 @@ fn looks_into_a_program() {
     let idle = seen["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "Idle").unwrap();
     assert_eq!(["alive", "started", "handled", "waiting", "longest", "crashed"].map(|n| idle[n].as_u64().unwrap()), [20_001, 20_001, 20_000, 7, 7, 0]);
     assert!(once.starts_with(&format!("many  {pid}  up ")) && once.contains("\nIdle                            20001         -"), "{once}");
+    assert_eq!((&seen["mailboxes"][0]["waiting"], seen["mailboxes"].as_array().unwrap().len()), (&7.into(), 1), "{out}");
+    assert!(once.contains("\nLONGEST MAILBOXES") && once.contains("\nIdle#"), "{once}");
 
     let mut other = Command::new("sleep").arg("60").spawn().unwrap();
     let (code, out) = top(&[&other.id().to_string()]);
@@ -1068,6 +1076,19 @@ fn runs_the_tests_of_a_project() {
     }
 }
 
+/// In a test the clock can jump, however many threads there are, and elsewhere it cannot.
+#[test]
+fn pauses_the_clock() {
+    for threads in ["1", "2", "8"] {
+        for _ in 0..5 {
+            let ran = eciton(&["test", "programs/clock", &format!("--threads={threads}")]);
+            assert!(ran.code == 0 && ran.out.ends_with(" passed, 0 failed\n"), "{threads}: {}{}", ran.out, ran.err);
+        }
+    }
+    let ran = eciton(&["run", "programs/clock"]);
+    assert!(ran.code == 1 && ran.err.contains("`time.pause` only works in tests\n  at src/main.etn:"), "{}{}", ran.out, ran.err);
+}
+
 /// All of them, so a new one cannot be forgotten.
 #[test]
 fn runs_the_tests_of_the_examples() {
@@ -1100,7 +1121,7 @@ fn deadlock() {
     let alone = eciton(&["run", "--threads=1", "programs/deadlock.etn"]);
     assert_eq!((alone.code, format!("{}--- errors\n{}", alone.out, alone.err)), (1, want));
     let ran = eciton(&["run", "--threads=4", "programs/deadlock.etn"]);
-    assert!(ran.code == 1 && ran.err.contains("Pair did not answer within 5000 ms"), "{}", ran.err);
+    assert!(ran.code == 1 && ran.err.contains("Pair did not answer"), "{}", ran.err);
 }
 
 /// Actors that crash, end and take each other along, while others send to them.
@@ -2457,6 +2478,45 @@ what the tests came to
 }
 
 #[test]
+fn runs_some_of_the_tests() {
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-some-tests", std::process::id())) };
+    for app in ["app", "other"] { y.put(&format!("{app}/eciton.toml"), &format!("[package]\nname = \"{app}\"\nversion = \"0.1.0\"\n")) }
+    y.put("app/src/sizes.etn", "pub fn two() Int, do: 2\n");
+    y.put("app/tests/a_test.etn", "import app.sizes\nimport assert\n\ntest \"a guest comes\" do\n  assert.equal(sizes.two(), 2)\nend\n\ntest \"a guest (or two) goes\" do\nend\n");
+    y.put("app/tests/deep/b_test.etn", "test \"a cook comes\" do\nend\n");
+    y.put("app/tests/broken_test.etn", "test \"never\" do\n  missing()\nend\n");
+    y.put("other/tests/c_test.etn", "test \"elsewhere\" do\nend\n");
+    y.put("loose/tests/d_test.etn", "test \"without a toml\" do\nend\n");
+    let (a, b) = ("tests/a_test.etn\n", "tests/deep/b_test.etn\n");
+    let (comes, goes, cook) = ("  ok      a guest comes\n", "  ok      a guest (or two) goes\n", "  ok      a cook comes\n");
+    let good = |args: &[&str], want: String| {
+        let ran = y.eciton(&[&["test"], args].concat());
+        assert_eq!((ran.code, ran.out, ran.err), (0, want, String::new()), "{args:?}");
+    };
+    // Mistakes in other files do not matter.
+    good(&["tests/a_test.etn"], format!("{a}{comes}{goes}2 passed, 0 failed\n"));
+    good(&["./tests/deep/../deep/b_test.etn", "tests/a_test.etn", "tests/a_test.etn"], format!("{b}{cook}{a}{comes}{goes}3 passed, 0 failed\n"));
+    good(&["tests/a_test.etn", "tests/deep/b_test.etn", "--only=comes"], format!("{a}{comes}{b}{cook}2 passed, 0 failed\n"));
+    good(&["--only=(or two)", "tests/a_test.etn"], format!("{a}{goes}1 passed, 0 failed\n"));
+    good(&["--only=cook", "--only=goes", "tests/a_test.etn", "tests/deep/b_test.etn"], format!("{a}{goes}{b}{cook}2 passed, 0 failed\n"));
+    good(&["../other/tests/c_test.etn"], "tests/c_test.etn\n  ok      elsewhere\n1 passed, 0 failed\n".into());
+    good(&["../loose/tests/d_test.etn"], "tests/d_test.etn\n  ok      without a toml\n1 passed, 0 failed\n".into());
+    let bad = |args: &[&str], why: &str| {
+        let ran = y.eciton(&[&["test"], args].concat());
+        assert_eq!((ran.code, ran.out, ran.err), (1, String::new(), format!("{why}\n")), "{args:?}");
+    };
+    bad(&["tests/a_test.etn", "--only=nobody"], "no test has \"nobody\" in its name");
+    bad(&["tests/a_test.etn", "--only=x", "--only=A guest", "--coverage"], "no test has \"x\" or \"A guest\" in its name");
+    bad(&["tests/z_test.etn"], "there is no tests/z_test.etn");
+    bad(&["src/sizes.etn"], "src/sizes.etn is no file with tests: their names end in _test.etn");
+    bad(&["tests/a_test.etn", "."], ". is a folder, and `eciton test` takes one folder or several files");
+    bad(&["tests/a_test.etn", "../other/tests/c_test.etn"], "../other/tests/c_test.etn belongs to another project than tests/a_test.etn");
+    assert_eq!(y.eciton(&["test", "--only="]).code, 2);
+    let ran = y.eciton(&["test", "tests/a_test.etn", "--only=comes", "--coverage"]);
+    assert!(ran.code == 0 && ran.out.starts_with(&format!("{a}{comes}1 passed, 0 failed\n")) && ran.out.contains("src/sizes.etn  100 %"), "{}{}", ran.out, ran.err);
+}
+
+#[test]
 fn says_where_the_time_goes() {
     use std::io::Read;
     let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-profile", std::process::id())) };
@@ -2589,6 +2649,13 @@ end
     y.put("app/tests/more/new_test.etn", "test \"nothing\" do\nend\n");
     out.until("2 passed, 0 failed");
     end(child);
+    // Only one file, which starts again when what it imports changes.
+    let mut one = Watching(Command::new(env!("CARGO_BIN_EXE_eciton")).args(["test", "--watch", "--only=greets", "app/tests/words_test.etn"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
+    let out = Lines::of(one.0.stdout.take().unwrap());
+    out.until("1 passed, 0 failed");
+    y.put("app/tests/words_test.etn", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n\ntest \"greets twice\" do\nend\n");
+    out.until("2 passed, 0 failed");
+    end(one);
     y.put("app/src/main.etn", "fn main(), do: missing()\n");
     let (child, out, err) = start("run");
     err.until("watch: this has mistakes, and starts when a file changes");

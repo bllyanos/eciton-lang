@@ -223,8 +223,7 @@ fn hear(connection: Address[OpenConnection], through: MailServer, line: String, 
   what = match about do
     "MAIL" -> "the sender"
     "RCPT" -> regex.replace(line, r"^RCPT TO:<|>\s*$", "")
-    "DATA" -> "the mail"
-    "." -> "the mail"
+    "DATA" or "." -> "the mail"
     "" -> "the connection"
     "EHLO" -> "the greeting"
     "STARTTLS" -> "TLS"

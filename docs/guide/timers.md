@@ -34,6 +34,8 @@ Every `Tick` schedules the next one, which makes a periodic timer. Between two o
 Why not a loop with `time.sleep` in it? Because then the handler would never return, and block the actor. A caller that asks for `Ticks` would never get a reply. That is a mistake that
 nearly everybody makes once.
 
+A test does not have to wait for any of this: after [`time.pause()`](projects.md#testing-with-time) the clock jumps from timer to timer.
+
 ## Schedules
 
 "Every night at three" is no interval, as some days have 23 hours. The module `cron` knows calendars and time zones, with the

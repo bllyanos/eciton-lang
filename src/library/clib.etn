@@ -63,8 +63,7 @@ pub fn simple(name: String, about: String, run: fn() Result[Void, String]) Comma
   Command(name:, about:, start: (program, words) -> do
     match words do
       [] -> run() |> results.map_err(reason -> Failed(reason))
-      ["--help"] -> Err(Asked("#{about}\n\nUsage: #{program} #{name}"))
-      ["-h"] -> Err(Asked("#{about}\n\nUsage: #{program} #{name}"))
+      ["--help" or "-h"] -> Err(Asked("#{about}\n\nUsage: #{program} #{name}"))
       [word | _] -> Err(Misused("nothing takes `#{word}`\nTry #{program} #{name} --help"))
     end
   end)

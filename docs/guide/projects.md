@@ -65,6 +65,71 @@ Each test runs in a program of its own, and fails if it crashes. So tests are is
 
 If the assertion `assert.equal` fails, it shows both values. `assert.is_true` can only say that it was not true, so use `equal` where you can.
 
+To run only some of the tests, name their files, or a part of their names:
+
+```sh
+eciton test tests/seats_test.etn tests/prices_test.etn
+eciton test --only="a guest"          # the tests with this text in their name
+```
+
+Both work together, and with `--watch` too. `--only` can be there several times, and then runs every test that one of the texts fits. If no test has such a name, `eciton test` says so and ends with the exit code 1.
+
+### Waiting for another actor
+
+After a `cast`, the other actor may not have done its work yet. `assert.eventually` calls a function until it returns `true`, and fails
+after five seconds, or another limit in milliseconds:
+
+```eciton
+#| import assert
+#|
+#| actor Counter do
+#|   state count: Int = 0
+#|   on Add(n: Int), do: next with (count: count + n)
+#|   on Relay(n: Int, to: Address[Counter]), do: cast Add(n) on to
+#|   on Total Int, do: count
+#| end
+#|
+test "a relay passes it on" do
+  first = spawn Counter()
+  second = spawn Counter()
+  cast Relay(3, second) on first
+  assert.eventually(() -> call Total on second == 3)
+end
+```
+
+A `call` from the same actor needs none of that: messages from one actor to another arrive in order, so the reply comes after
+the effect of every `cast` before it.
+
+### Testing with time
+
+A session that expires after an hour should not need a test that takes an hour. `time.pause()` pauses the clock of a test: time stands still
+while an actor runs, and as soon as all of them wait, it jumps to the next [timer](timers.md).
+
+```eciton
+#| import assert
+#| import time
+#|
+actor Session do
+  on Start, do: cast Expire on self after 3_600_000
+  on Expire, do: stop
+end
+
+test "a session expires after an hour" do
+  time.pause()
+  session = spawn Session()
+  time.sleep(3_599_999)
+  assert.is_true(actors.alive(session))
+  time.sleep(2)
+  assert.is_true(not actors.alive(session))
+end
+```
+
+This applies to `time.sleep`, `cast ... after`, timeouts, `time.now` and `time.ticks`, and to what is built on them, like `cron`, `jobs`
+and values in `kv` that expire. Such a test is not only fast: a slow computer cannot make it fail either.
+
+While something from outside can still come, there is no jump, and time passes as usual: a query or another program is still running, or a connection or a
+port is open. So a `call` does not time out only because a query takes a while.
+
 ### Test coverage
 
 `eciton test --coverage` reports how much of each file the tests executed, and `--coverage=src/users.etn`, or a
@@ -109,6 +174,9 @@ so examples cannot get out of date. See [Comments and documentation](../referenc
 
 - A file is a module. `pub` exports something, and every use says which module it comes from.
 - Split a program where things change for different reasons.
+- `eciton test` runs what is in `tests/`, or the files that you name. `--only="a guest"` runs the tests with this text in their name, and `--coverage` shows what the tests did not execute.
+
 - `eciton test` runs what is in `tests/`, and `--coverage` shows what the tests did not execute.
+- `assert.eventually` waits for the effect of another actor, and after `time.pause()` a test never waits for a timer.
 
 The next page is about [using what others wrote](packages.md), and the one after it about [working faster](tools.md).

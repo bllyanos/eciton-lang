@@ -349,18 +349,23 @@ pub fn note_crash(sort: usize, reason: &str, place: &str) {
 // ---- for `eciton top`
 
 /// What it wants to know, as JSON.
-fn snapshot() -> String { written(&map(numbers())) }
+fn snapshot() -> String {
+    let look = actors::look();
+    let longest = look.mailboxes.iter().map(|(n, name)| map(vec![("name", text(name)), ("waiting", Data::Int(*n as i64))])).collect();
+    let mut all = numbers(look);
+    all.push(("mailboxes", Data::List(longest)));
+    written(&map(all))
+}
 
 /// The same for other nodes, which know this one by more than its name.
 pub fn report() -> String {
-    let mut all = numbers();
+    let mut all = numbers(actors::look());
     all.retain(|(k, _)| *k != "node");
     if let Some((name, id)) = actors::far::nodes().first() { all.push(("node", map(vec![("name", text(name)), ("id", text(id))]))) }
     written(&map(all))
 }
 
-fn numbers() -> Vec<(&'static str, Data<'static>)> {
-    let look = actors::look();
+fn numbers(look: actors::Look) -> Vec<(&'static str, Data<'static>)> {
     let (memory, cpu) = process();
     let int = |n: u64| Data::Int(n as i64);
     let kinds = look.kinds.iter().map(|k| map(vec![

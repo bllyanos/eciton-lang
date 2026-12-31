@@ -34,6 +34,6 @@ true
 true
 true
 --- errors
-[HttpStream crashed: the body has 9 bytes and not 8, as was said. Stopped]
-[HttpStream crashed: the body has 9 bytes and not 10, as was said. Stopped]
-[HttpStream crashed: the body has 9 bytes and not 2000, as was said. Stopped]
+[HttpStream crashed in Send: the body has 9 bytes and not 8, as was said. Stopped]
+[HttpStream crashed in Close: the body has 9 bytes and not 10, as was said. Stopped]
+[HttpStream crashed in Close: the body has 9 bytes and not 2000, as was said. Stopped]

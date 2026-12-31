@@ -23,7 +23,7 @@ needs no root, and the same line updates it later. You can also download it your
 
 ```sh
 $ eciton version
-eciton 0.9.0
+eciton 0.10.0
 ```
 
 If you see a number, everything is ready. If your shell does not know `eciton`, then `~/.local/bin` is not on your `PATH`.

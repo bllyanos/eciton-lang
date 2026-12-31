@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-31
+
 ### New
 
 - `or` between patterns: `"apple" or "pear" -> ...`, also inside of others, as in `Some(1 or 2)`. Names stand on every side: `Held(name) or Sold(name)`.

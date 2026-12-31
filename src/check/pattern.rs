@@ -19,8 +19,11 @@ impl Checker<'_> {
             }
             PatternKind::Whole(p, name, loc) => {
                 let inner = self.pattern(p, t);
+                let elsewhere = self.b.same.get(name).map(|v| v.shape.get());
                 let v = self.introduce(name, t.now(), *loc);
-                if let Pattern::Shape(s) = &inner { v.shape.set(s.shape) }
+                // On another side of an `or`, it may be another variant.
+                let shape = if let Pattern::Shape(s) = &inner { s.shape } else { None };
+                v.shape.set(shape.filter(|_| elsewhere.is_none_or(|e| e == shape)));
                 Pattern::Whole(Box::new(inner), v)
             }
             PatternKind::Or(all) => {

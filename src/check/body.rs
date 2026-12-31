@@ -408,6 +408,7 @@ impl Checker<'_> {
     pub fn introduce(&mut self, name: Str, ty: Ty, loc: Loc) -> Ref<Var> {
         if let Some(v) = self.b.same.get(name).copied() {
             self.mark(loc, name, Thing::Var(v));
+            v.shape.set(None);
             let (a, b) = (v.ty.to_string(), ty.to_string());
             if !fits(v.ty, ty) { self.report(loc, format!("`{name}` is {a} on one side of `or`, and {b} on another")); }
             return v;

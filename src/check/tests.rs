@@ -383,10 +383,13 @@ fn knows_the_variant_after_as_and_what_main_returns() {
         ("fn f(A(..) as a), do: a.x", "S has no field `x`"),
         ("fn f(B(..) as b), do: b with (all: [])", "only A has `all`, so look first which S it is"),
         ("fn f(A(..) or B(..) as s), do: s with (all: [])", "only A has `all`, so look first which S it is"),
+        ("fn f((A(..) as s) or (B(..) as s)), do: s with (all: [])", "only A has `all`, so look first which S it is"),
+        ("fn f((B(..) as s) or (A(..) as s)), do: s with (all: [])", "only A has `all`, so look first which S it is"),
+        ("fn f((A(n: 1, ..) as s) or (A(n: 2, ..) as s)), do: s with (all: [])", ""),
         ("fn f(A(n: 1, ..) or A(n: 2, ..) as s), do: s", "`f` is not exhaustive"),
     ];
     for (i, (code, want)) in cases.iter().enumerate() {
-        let rest = if want.is_empty() || want.contains("exhaustive") { "" } else { "\nfn f(s), do: s" };
+        let rest = if (want.is_empty() && !code.contains("n: 1")) || want.contains("exhaustive") { "" } else { "\nfn f(s), do: s" };
         let found = mistakes_in(&format!("as-{i}"), &format!("{shapes}fn f(s: S) S\n{code}{rest}\nfn main(), do: io.print(f(C))\n"));
         let good = if want.is_empty() { found.is_empty() } else { found.iter().any(|p| p.error.message.starts_with(want)) };
         assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");

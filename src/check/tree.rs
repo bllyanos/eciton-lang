@@ -60,6 +60,7 @@ pub struct Var {
     pub ty: Ty,
     pub loc: Loc,
     pub used: Cell<bool>, // or it may stay unused without a warning
+    pub shape: Cell<Option<Ref<Shape>>>, // which variant it is, if a pattern looked at that
 }
 
 /// A function, a handler of an actor, or a test.
@@ -345,6 +346,8 @@ pub enum Pattern {
     Join { is_text: bool, before: &'static [u8], part: Box<Pattern>, after: &'static [u8] },
     /// Bytes, part by part. What is nowhere in here stands in the last pattern, or cannot be there.
     Packed(Vec<(Pattern, Stored)>, Option<Box<Pattern>>),
+    /// The names are the same in all of them.
+    Or(Vec<Pattern>),
 }
 
 impl Pattern {
@@ -360,6 +363,7 @@ impl Pattern {
             Pattern::Tuple(_, parts) => parts.iter().for_each(|p| p.each_name(f)),
             Pattern::List(parts, rest) => parts.iter().chain(rest.as_deref()).for_each(|p| p.each_name(f)),
             Pattern::Join { part, .. } => part.each_name(f),
+            Pattern::Or(all) => all[0].each_name(f),
             Pattern::Packed(parts, rest) => parts.iter().map(|p| &p.0).chain(rest.as_deref()).for_each(|p| p.each_name(f)),
             Pattern::Any | Pattern::Number(..) | Pattern::Text(_) | Pattern::Bytes(_) | Pattern::Bool(_) => {}
         }

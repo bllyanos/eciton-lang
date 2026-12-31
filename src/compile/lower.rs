@@ -168,7 +168,7 @@ impl Lowerer {
             }
         }
         l.finish(basic(Head::Unit), stmt(0, Op::Block(body)));
-        let main = p.main.map(|f| l.instance(f, vec![]));
+        let main = p.main.map(|f| if f.ret.is(Head::Result) { l.main_that_can_fail(f) } else { l.instance(f, vec![]) });
         let tests = p.tests.iter().map(|t| (t.name, t.module.file, l.instance(*t, vec![]))).collect();
         loop {
             let next = (0..all.len()).find(|i| l.needed[*i] && l.made[*i].is_none());
@@ -274,8 +274,11 @@ fn stmt(line: u32, op: Op) -> Expr {
     Expr { op, ty: 0, line }
 }
 
-fn position(s: &check::Shape, name: &str) -> usize {
-    s.field(name).expect("a field that every shape has")
+/// Where a field stands in every shape of a type. A pattern may have looked at which one it is, and then the others
+/// do not need to have it.
+fn positions(all: &[Ref<check::Shape>], name: &str) -> Vec<usize> {
+    let some = all.iter().find_map(|s| s.field(name)).expect("a field of this type");
+    all.iter().map(|s| s.field(name).unwrap_or(some)).collect()
 }
 
 impl Lowerer {
@@ -427,6 +430,26 @@ impl Lowerer {
     }
 
     /// A function with its type parameters filled in.
+    /// Calls main, and ends the program with its error if there is one.
+    fn main_that_can_fail(&mut self, main: Ref<Func>) -> usize {
+        let loc = main.loc;
+        let of = |ty, kind| check::Expr { loc, ty, kind };
+        let mut c = self.new_function(named(main), main.module.file, loc.line);
+        let at = c.at;
+        c.is_inner = false;
+        self.stack.push(c);
+        let error = main.ret.now().args[1];
+        let v = Ref::new(Var { name: "error", ty: error, loc, used: true.into(), shape: None.into() });
+        let text = of(basic(Head::Text), Kind::Template(vec![of(error, Kind::Var(v))]));
+        let ends = of(basic(Head::Unit), Kind::Builtin("main_failed", vec![text]));
+        let shape = |name, part| check::Pattern::Shape(check::ShapePattern { name, shape: None, ty: main.ret, parts: vec![part] });
+        let arm = |pattern, body| check::Arm { loc, patterns: vec![pattern], when: None, body: Block { loc, ty: basic(Head::Unit), body, points: vec![] } };
+        let arms = vec![arm(shape("Ok", check::Pattern::Any), vec![]), arm(shape("Err", check::Pattern::Bind(v)), vec![ends])];
+        let body = self.expr(&of(basic(Head::Unit), Kind::Match(vec![of(main.ret, Kind::Call(main, vec![], vec![]))], arms)));
+        self.finish(basic(Head::Unit), body);
+        at
+    }
+
     fn instance(&mut self, f: Ref<Func>, types: Vec<Ty>) -> usize {
         let types: Vec<Ty> = types.into_iter().map(|t| self.filled(t)).collect();
         if types.iter().any(|t| is_huge(t)) { self.endless = Some(f.name) }
@@ -932,12 +955,14 @@ impl Lowerer {
                 match t.head {
                     Head::Address(_) => Op::Runtime("name", vec![*object]),
                     Head::Def(def) if def.is_new() => Op::Same(object),
-                    _ => Op::Get(object, t.def().unwrap().shapes.all().iter().map(|s| position(s, name)).collect()),
+                    _ => Op::Get(object, positions(t.def().unwrap().shapes.all(), name)),
                 }
             }
             Kind::With(object, changes) => {
                 let shapes = self.filled(object.ty).def().unwrap();
-                let places = shapes.shapes.all().iter().map(|s| changes.iter().map(|(name, _)| position(s, name)).collect()).collect();
+                let all = shapes.shapes.all();
+                let by_name: Vec<_> = changes.iter().map(|(name, _)| positions(all, name)).collect();
+                let places = (0..all.len()).map(|i| by_name.iter().map(|p| p[i]).collect()).collect();
                 let object = self.part(object);
                 Op::With(object, places, changes.iter().map(|(_, value)| self.expr(value)).collect())
             }
@@ -984,7 +1009,7 @@ impl Lowerer {
                 let mut body = vec![];
                 let mut given = vec![];
                 for a in args {
-                    let v = Ref::new(Var { name: "argument", ty: a.ty, loc: a.loc, used: true.into() });
+                    let v = Ref::new(Var { name: "argument", ty: a.ty, loc: a.loc, used: true.into(), shape: None.into() });
                     let value = self.part(a);
                     body.push(stmt(line, Op::Let(self.variable(Some(v)), value)));
                     given.push(v);
@@ -998,7 +1023,7 @@ impl Lowerer {
                 Op::Block(body)
             }
             Kind::Send(m) if !e.ty.is(Head::Unit) => {
-                let v = Ref::new(Var { name: "to", ty: m.to.ty, loc: e.loc, used: true.into() });
+                let v = Ref::new(Var { name: "to", ty: m.to.ty, loc: e.loc, used: true.into(), shape: None.into() });
                 let to = self.part(&m.to);
                 let first = stmt(line, Op::Let(self.variable(Some(v)), to));
                 let again = Box::new(self.read(Key::Var(v), v.ty, line));
@@ -1021,7 +1046,7 @@ impl Lowerer {
             Kind::Take(pattern, value) => {
                 let never = self.never_comes(value);
                 let value = self.part(value);
-                Op::Take(if never { self.only_names(pattern) } else { self.pattern(pattern) }, value)
+                Op::Take(if never { vec![self.only_names(pattern)] } else { self.ways(std::slice::from_ref(pattern)).into_iter().flatten().collect() }, value)
             }
             Kind::Return(Some(value)) if self.top().source.is_some() => Op::Return(Some(Box::new(self.tail(value)))),
             Kind::Return(value) => Op::Return(self.maybe(value)),
@@ -1075,7 +1100,7 @@ impl Lowerer {
     fn matches(&mut self, subjects: &[check::Expr], arms: &[check::Arm], body: impl Fn(&mut Self, &Block) -> Expr) -> Op {
         use check::Pattern as P;
         let apart: Vec<Option<&Vec<check::Expr>>> = subjects.iter().enumerate().map(|(i, s)| match &s.kind {
-            Kind::Tuple(items) if arms.iter().all(|a| matches!(a.patterns[i], P::Tuple(..) | P::Any)) => Some(items),
+            Kind::Tuple(items) if arms.iter().all(|a| ways(&a.patterns).iter().all(|w| matches!(w[i], P::Tuple(..) | P::Any))) => Some(items),
             _ => None,
         }).collect();
         let values = subjects.iter().zip(&apart).flat_map(|(s, items)| match items {
@@ -1083,8 +1108,8 @@ impl Lowerer {
             None => vec![self.expr(s)],
         }).collect();
         let mut made = self.arms_with(arms, body);
-        for a in &mut made {
-            a.patterns = std::mem::take(&mut a.patterns).into_iter().zip(&apart).flat_map(|(p, items)| match (p, items) {
+        for way in made.iter_mut().flat_map(|a| &mut a.ways) {
+            *way = std::mem::take(way).into_iter().zip(&apart).flat_map(|(p, items)| match (p, items) {
                 (tree::Pattern::Shape(_, _, parts), Some(_)) => parts,
                 (_, Some(items)) => items.iter().map(|_| tree::Pattern::Any).collect(),
                 (p, None) => vec![p],
@@ -1099,10 +1124,20 @@ impl Lowerer {
 
     fn arms_with(&mut self, arms: &[check::Arm], body: impl Fn(&mut Self, &Block) -> Expr) -> Vec<tree::Arm> {
         arms.iter().map(|a| tree::Arm {
-            patterns: a.patterns.iter().map(|p| self.pattern(p)).collect(),
+            ways: self.ways(&a.patterns),
             when: a.when.as_ref().map(|w| self.expr(w)),
             body: body(self, &a.body),
         }).collect()
+    }
+
+    fn ways(&mut self, patterns: &[check::Pattern]) -> Vec<Vec<tree::Pattern>> {
+        patterns.iter().for_each(|p| p.each_name(&mut |v| { self.declare(Key::Var(v), v.ty); }));
+        ways(patterns).iter().map(|w| w.iter().map(|p| self.pattern(p)).collect()).collect()
+    }
+
+    /// The name of a pattern, which is there already if it stands on another side of an `or`.
+    fn declared(&mut self, v: Ref<Var>) -> usize {
+        match self.top().vars.get(&Key::Var(v)) { Some(i) => *i, None => self.declare(Key::Var(v), v.ty) }
     }
 
     /// Whether there never is such a value, as after `panic`. Then nobody knows its type, and what
@@ -1124,8 +1159,9 @@ impl Lowerer {
         let literal = |ty, op| tree::Pattern::Same(Box::new(Expr { op, ty, line: 0 }));
         match p {
             P::Any => tree::Pattern::Any,
-            P::Bind(v) => tree::Pattern::Bind(self.declare(Key::Var(*v), v.ty)),
-            P::Whole(p, v) => tree::Pattern::Whole(Box::new(self.pattern(p)), self.declare(Key::Var(*v), v.ty)),
+            P::Or(_) => unreachable!("taken apart before"),
+            P::Bind(v) => tree::Pattern::Bind(self.declared(*v)),
+            P::Whole(p, v) => tree::Pattern::Whole(Box::new(self.pattern(p)), self.declared(*v)),
             P::Number(n, t) => literal(self.ty(t), self.number(n, t)),
             P::Bytes(b) => literal(self.ty(basic(Head::Bytes)), Op::Bytes(b)),
             P::Text(s) => literal(self.ty(basic(Head::Text)), Op::Text(s)),
@@ -1157,6 +1193,10 @@ impl Lowerer {
             }
         }
     }
+}
+
+fn ways(patterns: &[check::Pattern]) -> Vec<Vec<check::Pattern>> {
+    check::each_way(patterns).expect("the checker counted them")
 }
 
 /// What a format like JSON calls a shape, if something is noted there.

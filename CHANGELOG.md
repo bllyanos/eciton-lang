@@ -5,6 +5,21 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `or` between patterns: `"apple" or "pear" -> ...`, also inside of others, as in `Some(1 or 2)`. Names stand on every side: `Held(name) or Sold(name)`.
+- `main` can return a `Result[Void, String]`, so `?` works there. An `Err` is printed to standard error, and the program ends with the exit code 1.
+- After `Online(..) as here`, the compiler knows that `here` is an `Online`: `here.sent` and `here with (sent: 1)` work.
+
+### Changed
+
+- A loop that always ends in its first round does not compile. `next` in every branch of a loop looked as if it changed the state in every round, and only did so once.
+
+### Better messages
+
+- If an `end` is missing, the message says which block has none, and no longer stands at the end of the file.
+- For an `if` without `else` whose value is used, a branch with several lines and no `do`, a field without a name like `Num(Float)`, `|` between patterns, and a name after `under`.
+
 ## 0.9.0 - 2026-12-31
 
 ### New

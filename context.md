@@ -39,6 +39,8 @@ It uses all cores.
 - [x] HTTP server: `http.serve(port, route)` and `HttpServer`, one function from `Request` to `Response`. HTTP/1.1 with open connections, chunks, limits and timeouts. About 32,000 requests per second on one core, shared with the program that asked
 - [x] `Bytes`: data that is no text, as `b"..."`, with a module of its own. Files, `tcp` and the bodies of HTTP use it
 - [x] A name for the whole value next to its pattern: `Request(path:, ..) as request`
+- [x] `or` between patterns. The parser wants the same names on every side, the checker gives them one variable, and `check/pattern.rs` (`each_way`) writes out every combination, for what is covered as well as for the machine code: several ways, each with its own test of the condition, lead to one body
+- [x] A loop that always ends in its first round is an error, `main` may return `Result[Void, E]`, and a name after `as` knows its variant (`Var.shape`)
 - [x] HTTP follows RFC 9110 and RFC 9112 for what it does
 - [x] `bench/http/run.py` compares the HTTP server with `net/http` of Go, `axum` of Rust and `Plug` on `Bandit` of Elixir, and `bench/report.py` makes `report.html` of the results and of this file
 - [x] Actors that are gone leave nothing behind. A web server lost 48 bytes with every request

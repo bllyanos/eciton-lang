@@ -1161,16 +1161,20 @@ impl Builder<'_, '_, '_> {
                 }
                 self.nothing()
             }
-            Op::Take(pattern, value) => {
+            Op::Take(ways, value) => {
                 let v = self.expr(value, false);
-                let nowhere = self.b.create_block();
-                let mut names = vec![];
-                self.fits(pattern, v.v, value.ty, nowhere, &mut names);
-                self.name(names);
-                self.done(v, value.ty);
                 let go = self.b.create_block();
-                self.b.ins().jump(go, &[]);
-                self.b.switch_to_block(nowhere);
+                let depth = self.scopes.last().unwrap().len();
+                for pattern in ways {
+                    let next = self.b.create_block();
+                    let mut names = vec![];
+                    self.fits(pattern, v.v, value.ty, next, &mut names);
+                    self.scopes.last_mut().unwrap().truncate(depth);
+                    self.name(names);
+                    self.done(v, value.ty);
+                    self.b.ins().jump(go, &[]);
+                    self.b.switch_to_block(next);
+                }
                 self.b.ins().trap(TrapCode::unwrap_user(1)); // the checker knows that it always fits
                 self.b.switch_to_block(go);
                 self.nothing()
@@ -1390,39 +1394,51 @@ impl Builder<'_, '_, '_> {
     /// Tries branches in their order. Whatever is left goes nowhere.
     fn arms(&mut self, arms: &[Arm], given: &[Val], kinds: &[usize], t: usize, meet: Block, nowhere: Block, last: bool) {
         let temps = self.temps.len();
-        // Where each branch begins, and what comes after the last one.
-        let heads: Vec<Block> = (0..=arms.len()).map(|_| self.b.create_block()).collect();
+        // Where each way of a branch begins, and what comes after the last one.
+        let count = arms.iter().map(|a| a.ways.len()).sum::<usize>();
+        let heads: Vec<Block> = (0..=count).map(|_| self.b.create_block()).collect();
         self.look_up(arms, given, kinds, &heads);
-        for (i, a) in arms.iter().enumerate() {
-            self.b.switch_to_block(heads[i]);
-            let next = heads[i + 1];
-            let mut names = vec![];
-            for ((p, v), t) in a.patterns.iter().zip(given).zip(kinds) { self.fits(p, v.v, *t, next, &mut names) }
-            self.scopes.push(vec![]);
-            let hands_on = a.when.is_none() && given.iter().any(|v| v.owned);
-            if hands_on {
-                for ((p, v), t) in a.patterns.iter().zip(given).zip(kinds) {
-                    if v.owned { self.hand_on(p, v.v, *t, &names) } else { self.hold_names(p, &names) }
+        let mut head = 0;
+        for a in arms {
+            // Several ways lead to one body, and each gives the names their values.
+            let body = if a.ways.len() > 1 { Some(self.b.create_block()) } else { None };
+            for (n, way) in a.ways.iter().enumerate() {
+                self.b.switch_to_block(heads[head]);
+                head += 1;
+                let next = heads[head];
+                let mut names = vec![];
+                for ((p, v), t) in way.iter().zip(given).zip(kinds) { self.fits(p, v.v, *t, next, &mut names) }
+                self.scopes.push(vec![]);
+                let hands_on = a.when.is_none() && given.iter().any(|v| v.owned);
+                if hands_on {
+                    for ((p, v), t) in way.iter().zip(given).zip(kinds) {
+                        if v.owned { self.hand_on(p, v.v, *t, &names) } else { self.hold_names(p, &names) }
+                    }
+                    self.scopes.last_mut().unwrap().extend(names.iter().map(|n| n.name));
+                } else {
+                    self.name(names);
                 }
-                self.scopes.last_mut().unwrap().extend(names.iter().map(|n| n.name));
-            } else {
-                self.name(names);
+                if let Some(when) = &a.when {
+                    let owned: Vec<_> = given.iter().zip(kinds).filter(|(v, t)| v.owned && ty(**t).counted).map(|(v, t)| (v.v, *t)).collect();
+                    self.temps.extend(owned);
+                    let c = self.expr(when, false).v;
+                    self.temps.truncate(temps);
+                    let (go, no) = (self.b.create_block(), self.b.create_block());
+                    self.b.ins().brif(c, go, &[], no, &[]);
+                    self.b.switch_to_block(no);
+                    let names = self.scopes.last().unwrap().clone();
+                    self.let_go_of(&names);
+                    self.b.ins().jump(next, &[]);
+                    self.b.switch_to_block(go);
+                }
+                // From here on only the names matter, so what nobody else holds can be used again.
+                if !hands_on { for (v, t) in given.iter().zip(kinds) { self.done(*v, *t) } }
+                if let Some(body) = body {
+                    self.b.ins().jump(body, &[]);
+                    if n + 1 < a.ways.len() { self.scopes.pop(); }
+                }
             }
-            if let Some(when) = &a.when {
-                let owned: Vec<_> = given.iter().zip(kinds).filter(|(v, t)| v.owned && ty(**t).counted).map(|(v, t)| (v.v, *t)).collect();
-                self.temps.extend(owned);
-                let c = self.expr(when, false).v;
-                self.temps.truncate(temps);
-                let (go, no) = (self.b.create_block(), self.b.create_block());
-                self.b.ins().brif(c, go, &[], no, &[]);
-                self.b.switch_to_block(no);
-                let names = self.scopes.last().unwrap().clone();
-                self.let_go_of(&names);
-                self.b.ins().jump(next, &[]);
-                self.b.switch_to_block(go);
-            }
-            // From here on only the names matter, so what nobody else holds can be used again.
-            if !hands_on { for (v, t) in given.iter().zip(kinds) { self.done(*v, *t) } }
+            if let Some(body) = body { self.b.switch_to_block(body) }
             let v = self.expr(&a.body, last);
             let v = if ty(t).counted { self.own(v, a.body.ty) } else {
                 self.done(v, a.body.ty);
@@ -1431,7 +1447,7 @@ impl Builder<'_, '_, '_> {
             self.end_scope();
             self.b.ins().jump(meet, &[BlockArg::Value(v)]);
         }
-        self.b.switch_to_block(heads[arms.len()]);
+        self.b.switch_to_block(heads[count]);
         self.b.ins().jump(nowhere, &[]);
     }
 
@@ -1449,8 +1465,8 @@ impl Builder<'_, '_, '_> {
             }
         }
         for (i, (v, t)) in given.iter().zip(kinds).enumerate() {
-            let Ok(keys) = arms.iter().map(|a| key(&a.patterns[i])).collect::<Result<Vec<_>, _>>() else { continue };
-            let first = |k: Option<i64>| heads[keys.iter().position(|own| own.is_none() || *own == k).unwrap_or(arms.len())];
+            let Ok(keys) = arms.iter().flat_map(|a| &a.ways).map(|w| key(&w[i])).collect::<Result<Vec<_>, _>>() else { continue };
+            let first = |k: Option<i64>| heads[keys.iter().position(|own| own.is_none() || *own == k).unwrap_or(heads.len() - 1)];
             let different: HashSet<i64> = keys.iter().flatten().copied().collect();
             // A few are tried as quickly, because a processor guesses well.
             if different.len() < 16 { continue }

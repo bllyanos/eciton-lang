@@ -105,6 +105,22 @@ fn finds_mistakes() {
         ("match b\"a\" do\n b\"a\" -> io.print(1)\n end", "match is not exhaustive"),
         ("match b\"a\" do\n b\"a\" -> io.print(1)\n b\"\\x61\" -> io.print(2)\n _ -> io.print(3)\n end", "this never runs, because"),
         ("match 1 do\n _ -> io.print(1)\n 1 -> io.print(2)\n end", "this never runs, because what stands above covers it already"),
+        ("match 1 do\n 1 or 2 -> io.print(1)\n _ -> io.print(2)\n end", fine),
+        ("match (1, 2) do\n (1, _) or (_, 1) when true -> io.print(1)\n _ -> io.print(2)\n end", fine),
+        ("match Some(1) do\n Some(1 or 2) or None as x -> io.print(x)\n end", "match is not exhaustive: `Some(_)` not covered"),
+        ("match true do\n true or false -> io.print(1)\n end", fine),
+        ("match true do\n true or false -> io.print(1)\n _ -> io.print(2)\n end", "this never runs, because what stands above covers it already"),
+        ("match 1 do\n 1 or 2 -> io.print(1)\n 2 or 3 -> io.print(3)\n _ -> io.print(2)\n end", "a part of this never fits, because what stands before it covers it already"),
+        ("match 1 do\n 1 or 1 -> io.print(1)\n _ -> io.print(2)\n end", "a part of this never fits"),
+        ("match (Some(1), Some(\"a\")) do\n (Some(x), _) or (_, Some(x)) -> io.print(x)\n _ -> io.print(2)\n end", "`x` is Int on one side of `or`, and String on another"),
+        ("r: Result[Int, Int] = Ok(1)\n Ok(n) or Err(n) = r\n io.print(n)", fine),
+        ("x = if true do 1 end\n io.print(x)", "this `if` has no value if its condition is false, so it needs an `else`"),
+        ("lists.for_each([1], n -> if n > 0 do io.print(n) end)", fine),
+        ("for n in [1, 2] do\n if n > 1 do return end\n io.print(n)\n end", fine),
+        ("for n in [1, 2] do\n io.print(n)\n return\n end", "this loop ends after its first round, because `return` stands on every way through it"),
+        ("for n in [1, 2] do\n if n > 1 do continue end\n return\n end", fine),
+        ("loop do\n io.print(1)\n break\n end", "this loop ends after its first round, because `break` stands on every way"),
+        ("for n in [1, 2] do\n panic(\"#{n}\")\n end", fine),
         ("x = if true do\n 1\n else\n \"a\"\n end\n io.print(x)", "this value is Int or String, depending on the branch. It needs one type"),
         ("io.print(let_me)", "`let_me` is not defined"),
         ("io.print(\"abc\"[0])", "a String has no positions in Eciton"),
@@ -360,6 +376,35 @@ fn wants_every_name_used() {
 }
 
 #[test]
+fn knows_the_variant_after_as_and_what_main_returns() {
+    let shapes = "type S =\n  | A(n: Int, all: List[Int])\n  | B(n: Int)\n  | C\n";
+    let cases = [
+        ("fn f(A(..) as a), do: a with (all: [a.n], n: 2)\nfn f(B(..) or C as s), do: s", ""),
+        ("fn f(A(..) as a), do: a.x", "S has no field `x`"),
+        ("fn f(B(..) as b), do: b with (all: [])", "only A has `all`, so look first which S it is"),
+        ("fn f(A(..) or B(..) as s), do: s with (all: [])", "only A has `all`, so look first which S it is"),
+        ("fn f(A(n: 1, ..) or A(n: 2, ..) as s), do: s", "`f` is not exhaustive"),
+    ];
+    for (i, (code, want)) in cases.iter().enumerate() {
+        let rest = if want.is_empty() || want.contains("exhaustive") { "" } else { "\nfn f(s), do: s" };
+        let found = mistakes_in(&format!("as-{i}"), &format!("{shapes}fn f(s: S) S\n{code}{rest}\nfn main(), do: io.print(f(C))\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.iter().any(|p| p.error.message.starts_with(want)) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+    for (i, (code, want)) in [
+        ("fn main() Result[Void, String] do\n  io.print(files.read(\"a\")?)\n  Ok()\nend", ""),
+        ("type E = Bad\nfn main() Result[Void, E], do: Err(Bad)", ""),
+        ("fn main() Int, do: 1", "`main` returns nothing, or `Result[Void, String]` if it can fail"),
+        ("fn main() Result[Int, String], do: Ok(1)", "`main` returns nothing, or `Result[Void, String]` if it can fail"),
+        ("type E = Num(Float)\nfn main(), do: io.print(1)", "a field needs a name in front of its type: `Num(value: Float)`"),
+    ].iter().enumerate() {
+        let found = mistakes_in(&format!("main-{i}"), &format!("{code}\n"));
+        let good = if want.is_empty() { found.is_empty() } else { found.first().is_some_and(|p| p.error.message.starts_with(want)) };
+        assert!(good, "{code}\n  gives: {found:?}\n  wants: {want:?}");
+    }
+}
+
+#[test]
 fn checks_how_handlers_end() {
     let cases = [
         ("on Add(n: Int), do: next with (count: count + n)", ""),
@@ -376,6 +421,9 @@ fn checks_how_handlers_end() {
         ("on Take() Int, do: next with (count: 1)", "Take has to reply with Int: write `reply ... with (...)`"),
         ("on Take(), do: reply 1 with (count: 1)", "Take says no type for its reply"),
         ("on Take() Int, do: reply \"a\" with (count: 1)", "`Take` expects Int, got String"),
+        ("on Add(all: List[Int]) do\n for n in all do\n match n do\n 1 -> next with (count: 1)\n _ -> next with (count: count + n)\n end\n end\n end", "this loop ends after its first round, because `next` ends the whole handler"),
+        ("on Add(all: List[Int]) do\n for n in all do\n if n == 1 do next with (count: 1) end\n end\n end", ""),
+        ("on Add(), do: next", "`next` also says how the state changes, as in `next with (count: 1)`. If nothing changes, write `return`"),
         ("on Take() Int, do: reply 1", "`reply` also says how the state changes"),
         ("on Take() Int, do: reply with (count: 1)", "`reply` needs a value before `with`"),
         ("on Add(), do: next (count: 1)", "expected `with` after `next`, as in `next with (count: 1)`"),

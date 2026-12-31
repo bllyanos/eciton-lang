@@ -1609,6 +1609,10 @@ library! {
     "system_cores" (_, _, _, _, _) { std::thread::available_parallelism().map_or(1, |n| n.get() as i64) }
     "system_process_id" (_, _, _, _, _) { std::process::id() as i64 }
     "system_env" (name, _, _, r, _) { option(system::env(text::str(name)).map(|s| text::make(&s)), r) }
+    "main_failed" (text, _, _, _, _) {
+        eprintln!("{}", text::str(text));
+        actors::exit(1)
+    }
     "system_exit" (code, _, _, _, _) {
         if !(0..=255).contains(&code) { crash(format!("a program ends with a number from 0 to 255, not {code}")) }
         actors::exit(code as i32)

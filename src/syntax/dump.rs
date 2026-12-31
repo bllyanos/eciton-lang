@@ -114,6 +114,7 @@ fn pattern(p: &Pattern) -> Value {
         PatternKind::Packed(parts, rest) => ("PBytes", vec![
             ("items", all(parts, |p| pattern(&p.0))), ("units", all(parts, |p| unit(&p.1))), ("rest", rest.as_ref().map_or(Value::Null, |p| pattern(p))),
         ]),
+        PatternKind::Or(all) => ("POr", vec![("items", patterns(all))]),
         PatternKind::Whole(p, name, _) => ("PWhole", vec![("pattern", pattern(p)), ("name", json!(name))]),
     };
     fields.extend([("type", kind.into()), ("loc", at(p.loc))]);

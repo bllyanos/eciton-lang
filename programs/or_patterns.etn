@@ -1,0 +1,89 @@
+import io
+import lists
+import strings
+
+type Shape =
+  | Circle(radius: Int, name: String)
+  | Ball(name: String, weight: Float)
+  | Dot
+  | Line(from: (Int, Int), to: (Int, Int))
+
+fn kind(food: String) Int do
+  match food do
+    "apple" or "pear" or "plum" -> 1
+    "bread" or "cake" -> 2
+    _ -> 0
+  end
+end
+
+fn name(shape: Shape) String
+fn name(Circle(name:, ..) or Ball(name:, ..)), do: name
+fn name(Dot or Line(..)), do: "nothing"
+
+fn small(n: Int) Bool
+fn small(1 or 2 or -3), do: true
+fn small(_), do: false
+
+fn either(pair: (Option[String], Option[String])) String do
+  match pair do
+    (Some(text), _) or (_, Some(text)) when strings.length(text) > 3 -> text + "!"
+    (None, None) -> "none"
+    _ -> "short"
+  end
+end
+
+fn rest(list: List[Int]) List[Int] do
+  match list do
+    [0 | more] or [_, 0 | more] -> more
+    _ -> []
+  end
+end
+
+fn request(line: String) String do
+  match line do
+    "GET " + path or "HEAD " + path -> path
+    "" or "QUIT" as word -> "[#{word}]"
+    other -> other
+  end
+end
+
+fn grow(shape: Shape) Shape do
+  match shape do
+    Circle(radius:, ..) as c when radius > 5 -> c with (radius: c.radius + 1)
+    Circle(..) as c -> c with (radius: c.radius * 2, name: c.name + "o")
+    Ball(..) as b -> b with (weight: b.weight * 2.0)
+    Dot or Line(..) as other -> other
+  end
+end
+
+fn nested(list: List[Option[Int]]) Int do
+  match list do
+    [None or Some(0), Some(n)] or [Some(n), None or Some(0)] -> n
+    [Some(1 or 2), Some(1 or 2)] -> 12
+    _ -> -1
+  end
+end
+
+fn both(r: Result[Int, Int]) Int do
+  Ok(n) or Err(n) = r
+  n
+end
+
+fn main() Result[Void, String] do
+  io.print(lists.map(["apple", "plum", "cake", "tea"], kind))
+  shapes = [Circle(3, "c"), Ball("b", 1.5), Dot, Line((0, 0), (1, 1))]
+  io.print(lists.map(shapes, name))
+  io.print(lists.map([1, 2, 3, -3], small))
+  io.print(either((Some("ab"), Some("long"))), either((Some("words"), None)), either((None, None)), either((Some("a"), None)))
+  io.print(rest([0, 1, 2]), rest([5, 0, 7]), rest([1, 1]))
+  io.print(request("GET /a"), request("HEAD /b"), request("QUIT"), request("PUT"))
+  io.print(lists.map(shapes, grow), grow(Circle(9, "x")))
+  io.print(nested([None, Some(4)]), nested([Some(5), Some(0)]), nested([Some(1), Some(2)]), nested([Some(7), Some(7)]))
+  io.print(both(Ok(1)), both(Err(2)))
+  for i in 1..100_000 do
+    text = "number #{i}"
+    long = either((Some(text), Some("ab" + text)))
+    if either((Some("ab"), Some(text))) != long do return Err("differs at #{i}") end
+  end
+  Err("it ends here")
+end

@@ -114,7 +114,7 @@ pub enum Op {
     Watch(bool, Part),
     Receive(usize, Vec<Arm>, Maybe, Maybe),
     Let(Option<usize>, Part),
-    Take(Pattern, Part),
+    Take(Vec<Pattern>, Part), // the ways in which it can fit, of which one does
     Return(Maybe),
     Defer(Part),
     Next(usize, Part),
@@ -132,7 +132,8 @@ pub enum Op {
 
 #[derive(Clone)]
 pub struct Arm {
-    pub patterns: Vec<Pattern>,
+    /// Every way in which the values can fit: more than one if there is an `or`.
+    pub ways: Vec<Vec<Pattern>>,
     pub when: Option<Expr>,
     pub body: Expr,
 }
@@ -243,7 +244,15 @@ impl Finder {
             let mut inside = after.clone();
             self.expr(&mut a.body, &mut inside);
             live.or(&inside);
-            if let Some(w) = &mut a.when { self.expr(w, live) }
+            if let Some(w) = &mut a.when {
+                // It is asked again for the next way.
+                if a.ways.len() > 1 {
+                    let mut again = Uses { read: live.clone(), own: vec![] };
+                    again.expr(w);
+                    *live = again.read;
+                }
+                self.expr(w, live)
+            }
         }
     }
 
@@ -343,8 +352,8 @@ impl Uses {
             Op::Var(v, _) => self.read.vars[*v] = true,
             Op::State(i, _) => self.read.read[*i] = true,
             Op::Let(Some(v), _) => self.own.push(*v),
-            Op::Take(p, _) => names(p, &mut self.own),
-            Op::Match(_, arms) | Op::Receive(_, arms, ..) => arms.iter().for_each(|a| a.patterns.iter().for_each(|p| names(p, &mut self.own))),
+            Op::Take(ways, _) => names(&ways[0], &mut self.own),
+            Op::Match(_, arms) | Op::Receive(_, arms, ..) => arms.iter().for_each(|a| a.ways[0].iter().for_each(|p| names(p, &mut self.own))),
             Op::Range { index, item, .. } | Op::Each { index, item, .. } => self.own.extend(index.iter().chain(item)),
             _ => {}
         }

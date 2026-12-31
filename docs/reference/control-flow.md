@@ -54,6 +54,8 @@ for key, value in {"a": 1} do io.write("#{key}#{value}") end
 - `while condition do` repeats as long as the condition is true, and `loop do` repeats until it is left.
 - `break` leaves the innermost loop, and `continue` skips to its next iteration. `return` returns from the function,
   and so leaves all loops.
+- A loop whose body always ends in its first round does not compile, as with a `next` in every branch of it. `next` ends the
+  handler, and not only the round.
 - A loop is a statement, not an expression. `lists.map`, `lists.filter` and `lists.reduce` compute one from a list.
 
 A binding inside of a loop body goes out of scope after each iteration, so a loop cannot accumulate a value.

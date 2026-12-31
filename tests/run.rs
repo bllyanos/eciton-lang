@@ -103,6 +103,7 @@ programs! {
     inspect "programs/inspect.etn" 0
     bytes "programs/bytes.etn" 0
     patterns "programs/patterns.etn" 0
+    or_patterns "programs/or_patterns.etn" 1
     anagram "programs/anagram.etn" 0
     accounts "programs/accounts.etn" 0
     errors "programs/errors.etn" 0

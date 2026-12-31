@@ -47,6 +47,21 @@ the compiler has nothing more to say, you are done. Nobody has to remember where
 > For this to work, avoid the wildcard `_ ->` in a `match` on your own types. It says *everything else*, and that includes the variants that nobody has
 > thought of yet.
 
+What if several variants need the same? Then name them, with `or` between them:
+
+```eciton
+type Seat = Free | Held(by: String) | Sold(to: String) | Broken
+
+fn label(seat: Seat) String
+fn label(Free), do: "free"
+fn label(Held(name) or Sold(name)), do: "taken by #{name}"
+fn label(Broken), do: "closed"
+
+fn main(), do: io.print(label(Held("ada")), label(Free))      # => taken by ada free
+```
+
+`name` stands on both sides, so it has a value whichever of them fits. And if a fifth kind of seat comes, the compiler still asks.
+
 ## Option instead of null
 
 You have met `Some` and `None` a few times. There is no magic behind them. `Option` is a type of the library, with two variants: `Some(value)` and `None`.

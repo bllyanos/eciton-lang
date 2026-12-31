@@ -13,7 +13,11 @@ pub struct Body {
     /// What `return` and `?` give back in a function without a name.
     pub lambda: Option<Ty>,
     pub delegates: bool, // another process works this out
-    pub loops: Vec<bool>, // whether each loop around has a break
+    pub loops: Vec<Loop>,
+    /// The names of an `or` that stand in its first pattern already.
+    pub same: HashMap<Str, Ref<Var>>,
+    /// The next block belongs to an `if` that has no `else`, though its value is used.
+    pub lacks_else: bool,
     open: Vec<Ty>,        // variables that get a type at the end
     pub to_read: Vec<(Ty, Loc)>, // what data becomes, which has to be known by the end
     pub later: Vec<Box<dyn FnOnce(&mut Checker)>>,
@@ -21,7 +25,7 @@ pub struct Body {
 
 impl Body {
     pub fn new(f: Ref<Func>) -> Body {
-        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], hiding: vec![], lambda: None, delegates: false, loops: vec![], open: vec![], to_read: vec![], later: vec![] }
+        Body { f, actor: None, around: None, scopes: vec![HashMap::new()], hiding: vec![], lambda: None, delegates: false, loops: vec![], same: HashMap::new(), lacks_else: false, open: vec![], to_read: vec![], later: vec![] }
     }
 
     pub fn find(&self, name: &str) -> Option<Ref<Var>> {
@@ -152,13 +156,22 @@ impl Checker<'_> {
     /// what says whose value it is; else want is a hint.
     pub fn block(&mut self, nodes: &'static [N], has_value: bool, want: Option<Ty>, what: &str) -> Block {
         let mut b = Block { loc: nodes.first().map_or(Loc::default(), |n| n.loc), ty: basic(Head::Unit), body: vec![], points: vec![] };
+        let lacks_else = std::mem::take(&mut self.b.lacks_else);
         for (i, n) in nodes.iter().enumerate() {
             if self.is_measured() { b.points.push((!is_hidden(n)).then(|| self.point(n.loc))) }
             let mut e;
             if has_value && i == nodes.len() - 1 {
-                e = self.value(n, want);
+                // In a function without a name, nobody may want the value.
+                let is_open = matches!(n.kind, Syntax::If(_, _, None)) && self.b.lambda.is_some();
+                e = if is_open { self.expr(n, want) } else { self.value(n, want) };
                 if let Some(want) = want.filter(|_| !what.is_empty()) { e = self.fit(e, want, what) }
                 b.ty = e.ty;
+            } else if lacks_else && i == nodes.len() - 1 {
+                e = self.expr(n, None);
+                let t = e.ty;
+                self.later(move |c| if !t.is_silent() && !t.is(Head::Unit) {
+                    c.report(n.loc, "this `if` has no value if its condition is false, so it needs an `else`");
+                });
             } else {
                 e = self.discard(n);
             }
@@ -268,6 +281,14 @@ impl Checker<'_> {
     pub fn value(&mut self, n: N, want: Option<Ty>) -> Expr {
         match &n.kind {
             Syntax::If(_, _, Some(_)) => self.if_else(n, true, want),
+            Syntax::If(cond, then, None) => {
+                let cond = Box::new(self.condition(cond));
+                self.b.lacks_else = true;
+                let then = self.scoped(then, false, None);
+                self.b.lacks_else = false;
+                self.is_branch(&then);
+                Expr { loc: n.loc, ty: basic(Head::Unit), kind: Kind::If(cond, then, None) }
+            }
             Syntax::Match(..) => self.match_on(n, true, want),
             _ => self.expr(n, want),
         }
@@ -385,6 +406,12 @@ impl Checker<'_> {
     // ---- names
 
     pub fn introduce(&mut self, name: Str, ty: Ty, loc: Loc) -> Ref<Var> {
+        if let Some(v) = self.b.same.get(name).copied() {
+            self.mark(loc, name, Thing::Var(v));
+            let (a, b) = (v.ty.to_string(), ty.to_string());
+            if !fits(v.ty, ty) { self.report(loc, format!("`{name}` is {a} on one side of `or`, and {b} on another")); }
+            return v;
+        }
         let v = new_var(name, ty, loc, name == "_");
         self.mark(loc, name, Thing::Var(v));
         if name == "_" { return v }
@@ -525,4 +552,13 @@ fn widen(e: &mut Expr, want: Ty) {
 /// Whether the parser has put this in, to take a tuple apart. No program can write such a name.
 fn is_hidden(n: N) -> bool {
     matches!(&n.kind, Syntax::Let(l) if matches!(l.value.kind, Syntax::Name(name) if name.starts_with('(')))
+}
+
+/// What is known about a loop once its body was looked at.
+#[derive(Default)]
+pub struct Loop {
+    pub breaks: bool,
+    pub continues: bool,
+    /// The last word in there that ends the whole function.
+    pub leaves: Option<Str>,
 }

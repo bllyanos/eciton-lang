@@ -19,7 +19,18 @@ impl Checker<'_> {
             }
             PatternKind::Whole(p, name, loc) => {
                 let inner = self.pattern(p, t);
-                Pattern::Whole(Box::new(inner), self.introduce(name, t.now(), *loc))
+                let v = self.introduce(name, t.now(), *loc);
+                if let Pattern::Shape(s) = &inner { v.shape.set(s.shape) }
+                Pattern::Whole(Box::new(inner), v)
+            }
+            PatternKind::Or(all) => {
+                let first = self.pattern(&all[0], t);
+                let around = self.b.same.clone();
+                first.each_name(&mut |v| { self.b.same.insert(v.name, v); });
+                let mut out = vec![first];
+                out.extend(all[1..].iter().map(|p| self.pattern(p, t)));
+                self.b.same = around;
+                Pattern::Or(out)
             }
             PatternKind::Join { is_text, before, part, after } => {
                 let own = basic(if *is_text { Head::Text } else { Head::Bytes });
@@ -260,10 +271,25 @@ impl Checker<'_> {
         if types.iter().any(|t| t.is_silent()) { return vec![] }
         let mut rows: Vec<Row> = vec![];
         for a in arms {
-            if !a.patterns.is_empty() && !is_reachable(&rows, &a.patterns, types) {
-                self.report(a.loc, "this never runs, because what stands above covers it already");
+            let Some(own) = each_way(&a.patterns) else {
+                self.report(a.loc, format!("with every `or` in it, this stands for more than {MOST_WAYS} patterns. Take it apart into several branches"));
+                return vec![];
+            };
+            let (before, several) = (rows.len(), own.len() > 1);
+            let mut runs = 0;
+            for way in &own {
+                let is_new = way.is_empty() || is_reachable(&rows, way, types);
+                runs += is_new as usize;
+                // With a condition, a second way is looked at if it fails for the first.
+                if several && is_new { rows.push(way.clone()) }
             }
-            if a.when.is_none() { rows.push(a.patterns.clone()) }
+            if runs == 0 {
+                self.report(a.loc, "this never runs, because what stands above covers it already");
+            } else if runs < own.len() {
+                self.report(a.loc, "a part of this never fits, because what stands before it covers it already");
+            }
+            rows.truncate(before);
+            if a.when.is_none() { rows.extend(own) }
         }
         uncovered(&rows, types, 4)
     }
@@ -315,8 +341,46 @@ struct Form {
     shape: Option<Ref<Shape>>,
 }
 
+/// So many rows can one branch have. Each `or` in a tuple multiplies them.
+const MOST_WAYS: usize = 1000;
+
+/// The same patterns without any `or`: every way in which a value can fit, in their order.
+pub fn each_way(row: &[Pattern]) -> Option<Vec<Row>> {
+    let mut out: Vec<Row> = vec![vec![]];
+    for p in row {
+        let ways = ways_of(p)?;
+        if out.len() * ways.len() > MOST_WAYS { return None }
+        out = out.iter().flat_map(|row| ways.iter().map(move |p| [&row[..], std::slice::from_ref(p)].concat())).collect();
+    }
+    Some(out)
+}
+
+fn ways_of(p: &Pattern) -> Option<Vec<Pattern>> {
+    let all = |parts: &[Pattern], make: &dyn Fn(Row) -> Pattern| Some(each_way(parts)?.into_iter().map(make).collect());
+    match p {
+        Pattern::Or(ways) => {
+            let mut out = vec![];
+            for p in ways { out.extend(ways_of(p)?) }
+            (out.len() <= MOST_WAYS).then_some(out)
+        }
+        Pattern::Whole(p, v) => Some(ways_of(p)?.into_iter().map(|p| Pattern::Whole(Box::new(p), *v)).collect()),
+        Pattern::Shape(s) => all(&s.parts, &|parts| Pattern::Shape(ShapePattern { parts, ..s.clone() })),
+        Pattern::Tuple(t, parts) => all(parts, &|parts| Pattern::Tuple(*t, parts)),
+        Pattern::List(items, rest) => {
+            let parts: Row = items.iter().chain(rest.as_deref()).cloned().collect();
+            all(&parts, &|mut parts| {
+                let rest = rest.as_ref().map(|_| Box::new(parts.pop().unwrap()));
+                Pattern::List(parts, rest)
+            })
+        }
+        // Only names and numbers stand in those.
+        p => Some(vec![p.clone()]),
+    }
+}
+
 fn outside(p: &Pattern) -> Option<Outside> {
     let (key, parts) = match p {
+        Pattern::Or(_) => unreachable!("taken apart before"),
         Pattern::Any | Pattern::Bind(_) => return None,
         Pattern::Whole(p, _) => return outside(p),
         Pattern::Join { .. } | Pattern::Packed(..) => (shown(p), vec![]),
@@ -481,6 +545,7 @@ pub fn shown(p: &Pattern) -> String {
             let parts: Vec<String> = parts.iter().map(|(p, how)| format!("{}: {how:?}", if let Pattern::Bind(_) = p { "_".into() } else { shown(p) })).collect();
             format!("<<{}{}>>", parts.join(", "), if rest.is_some() { " | _" } else { "" })
         }
+        Pattern::Or(all) => all.iter().map(shown).collect::<Vec<_>>().join(" or "),
         Pattern::Shape(s) if s.parts.is_empty() => s.name.into(),
         Pattern::Shape(s) => match s.shape.filter(|shape| !shape.def.is_new()) {
             None => format!("{}({})", s.name, shown_all(&s.parts)),

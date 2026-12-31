@@ -349,6 +349,8 @@ pub enum PatternKind {
     Join { is_text: bool, before: Option<&'static [u8]>, part: Box<Pattern>, after: Option<&'static [u8]> },
     /// `<<size: U16, data: Bytes(size) | rest>>`
     Packed(Vec<(Pattern, Option<Unit>)>, Option<Box<Pattern>>),
+    /// `"food" or "snack"`: all of them have the same names.
+    Or(Vec<Pattern>),
 }
 
 /// How a part of some bytes is stored.
@@ -367,13 +369,14 @@ impl Pattern {
             PatternKind::Tuple(items) => items.iter().collect(),
             PatternKind::List(items, rest) => items.iter().chain(rest.as_deref()).collect(),
             PatternKind::Whole(p, ..) => vec![p],
+            PatternKind::Or(all) => vec![&all[0]],
             PatternKind::Join { part, .. } => vec![part],
             PatternKind::Packed(parts, rest) => parts.iter().map(|p| &p.0).chain(rest.as_deref()).collect(),
             _ => vec![],
         }
     }
 
-    /// Calls f for every name that this gives to a part of the value.
+    /// Calls f for every name that this gives to a part of the value. Those on both sides of an `or` are the same.
     pub fn each_name(&self, f: &mut dyn FnMut(Str, Loc)) {
         if let PatternKind::Bind(name) = self.kind { f(name, self.loc) }
         self.parts().into_iter().for_each(|p| p.each_name(f));

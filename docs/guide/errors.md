@@ -141,6 +141,16 @@ fn save(name: String, text: String) Result[Void, String] do
 end
 ```
 
+`main` can fail in the same way. Then `?` works there too, and an error is printed to standard error, with the exit code 1:
+
+```eciton
+fn main() Result[Void, String] do
+  text = files.read("notes.txt")?
+  io.print(text)
+  Ok()
+end
+```
+
 ## Unrecoverable errors
 
 `panic` crashes the actor that it is called in, with a reason:

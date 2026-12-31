@@ -152,6 +152,7 @@ impl Parser {
                     if !p.eat("taken") { return p.expected("`taken`, as in: spawn Room() as rooms(\"lobby\") unless taken") }
                 }
                 let under = if p.eat("under") { Some(p.unary()?) } else { None };
+                if under.is_some() && p.at_one(&["as", "unless"]) { return p.fail("the name comes before the supervisor: `spawn Room() as rooms(\"lobby\") under pool`") }
                 return Ok(node(t.loc, Kind::Spawn { value, address, under, unless_taken }));
             }
             if p.at("&") { return p.fail("Eciton has no `&`: values never change, so they are simply passed on") }

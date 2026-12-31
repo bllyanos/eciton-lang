@@ -1,3 +1,3 @@
 --- errors
-main crashed: Pair did not answer within 5000 ms
+main crashed: Pair did not answer Ask within 5000 ms
   at deadlock.etn:14

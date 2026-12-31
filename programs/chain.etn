@@ -1,0 +1,92 @@
+# Who called whom when something crashes, also through the runtime and from one stack to another.
+
+import io
+import lists
+import time
+
+registry rooms: Room
+
+actor Room(first: Int) do
+  state places: Int = 10 / first
+
+  on Look(tags: List[String]) Int do
+    size = render(tags)
+    size + places
+  end
+
+  # The library calls back
+  on Sort(tags: List[String]) Int do
+    all = lists.sort_by([3, 1, 2], n -> first_tag(tags) + n)
+    lists.length(all) + 1
+  end
+
+  # A stack is too small for this, so it goes on in another one
+  on Climb(n: Int) Int do
+    top = climb(n)
+    top + 1
+  end
+
+  # Another function takes the place of this one
+  on Last(tags: List[String]), do: show(tags)
+
+  on Wait(ms: Int), do: time.sleep(ms)
+
+  on Ask(ms: Int) Int do
+    n = call Wait(ms * 20) on rooms("cellar") within ms
+    io.print(n)
+    1
+  end
+end
+
+fn render(tags: List[String]) Int do
+  sizes = lists.map([1], n -> n + first_tag(tags))
+  lists.length(sizes) + 1
+end
+
+fn first_tag(tags: List[String]) Int do
+  tag = tags[0]
+  if tag == "" do 0 else 1 end
+end
+
+fn climb(n: Int) Int do
+  if n == 0 do
+    return 1 / n
+  end
+  lists.sum(lists.map([n], m -> climb(m - 1) + 1)) + 1
+end
+
+fn show(tags: List[String]) do
+  io.print(tags[0])
+end
+
+supervisor App do
+  restart one
+  child Room(1) as rooms("attic")
+  child Room(2) as rooms("a \"b\"\nc")
+  child Room(3) as rooms("cellar")
+end
+
+fn main() do
+  spawn App()
+  quoted = rooms("a \"b\"\nc")
+  steps: List[(Address[Room], fn(Address[Room]))] = [
+    (spawn Room(1), r -> cast Look([]) on r),
+    (spawn Room(1), r -> cast Sort([]) on r),
+    (spawn Room(1), r -> cast Climb(3) on r),
+    (spawn Room(1), r -> cast Climb(400) on r),
+    (spawn Room(1), r -> cast Last([]) on r),
+    (quoted, r -> cast Look([]) on r),
+    (rooms("attic"), r -> cast Ask(20) on r)
+  ]
+  for (room, tell) in steps do
+    monitor room
+    tell(room)
+    receive do
+      Down(_, reason) -> io.print(reason)
+    end
+  end
+  spawn Room(0)
+  time.sleep(50)
+  n = render([])
+  io.print(n)
+end

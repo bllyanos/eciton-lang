@@ -10,7 +10,17 @@ never.etn:66:3: warning: this never runs
  66 |   Ok(2)
     |   ^
 [a task crashed: no list. Stopped] never.etn:21
+  at loops never.etn:21
 [a task crashed: no value. Stopped] never.etn:25
+  at matches never.etn:25
+  by a lambda in main never.etn:71
 [a task crashed: no part. Stopped] never.etn:39
+  at parts never.etn:39
+  by a lambda in main never.etn:71
 [a task crashed: no name. Stopped] never.etn:49
+  at named never.etn:49
+  by a lambda in main never.etn:71
 [a task crashed: nobody. Stopped] never.etn:12
+  at nobody never.etn:12
+  by below never.etn:58
+  by a lambda in main never.etn:71

@@ -79,7 +79,7 @@ fn page(now: &Value, old: Option<&Value>, rows: usize) -> String {
     if now["requests"].as_array().is_some_and(|r| r.iter().any(|n| n.as_u64() != Some(0))) {
         writeln!(out, "requests {}/s  half {}  99 of 100 {}  with 5xx {}", count(each_second(parts.iter().sum())), within(&parts, &bounds, 50), within(&parts, &bounds, 99), count(was(&|v| int(v, "errors")))).unwrap();
     }
-    let mut rows = rows;
+    let mut rows = match now["mailboxes"].as_array().map_or(0, Vec::len) { 0 => rows, n => rows.saturating_sub(n + 2).max(3) };
     if let Some(own) = now["node"].as_str() {
         let nodes = now["nodes"].as_array().map_or(&[][..], |n| n);
         writeln!(out, "\n{:<28} {:>8} {:>11} {:>11} {:>8}", format!("NODE  (this is {own})"), "LATENCY", "SENT/S", "RECEIVED/S", "UNSENT").unwrap();
@@ -106,6 +106,14 @@ fn page(now: &Value, old: Option<&Value>, rows: usize) -> String {
     let more = kinds.len().saturating_sub(rows);
     for (_, line) in kinds.iter().take(rows) { writeln!(out, "{line}").unwrap() }
     if more > 0 { writeln!(out, "and {more} more").unwrap() }
+    if let Some(all) = now["mailboxes"].as_array().filter(|all| !all.is_empty()) {
+        writeln!(out, "\n{:<60} {:>8}", "LONGEST MAILBOXES", "WAITING").unwrap();
+        for m in all {
+            let name = m["name"].as_str().unwrap_or("?");
+            let short: String = if name.chars().count() > 60 { name.chars().take(59).chain(['…']).collect() } else { name.into() };
+            writeln!(out, "{short:<60} {:>8}", count(int(m, "waiting"))).unwrap();
+        }
+    }
     out
 }
 

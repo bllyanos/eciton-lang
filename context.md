@@ -129,6 +129,7 @@ It uses all cores.
 - [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
 - [x] `eciton do` and `[build] scripts` (`src/scripts.rs`): programs in `scripts/`, also inside of what `eciton build` makes. Each is compiled with a `main` of its own, and the executable has the files of all
 - [x] `observer` and `cluster.watch_reports`: the numbers of `eciton top` for other nodes, over a topic of all nodes (`Reporter` in `src/library/cluster.etn`, `report` in `src/rt/metrics.rs`)
+- [x] A crash says which actor, in which handler, and who called whom (`src/chain.rs`), as text and as attributes of logs
 - [x] Why actors crashed, by place (`note_crash` in `src/rt/metrics.rs`), for reports and `eciton top --json`
 - [x] Modules `sets`, `queues`, `ids`, all in Eciton. `lists.put` changes a list in place if nobody else has it, and the heap of `queues` rests on that
 - [x] Module `terminal` (`src/library/terminal.etn` takes the keys apart, `src/rt/terminal.rs` has the terminal and gives it back however the program ends)
@@ -175,6 +176,7 @@ To choose from:
 - One certificate for each server, and none asked of clients. No priorities of HTTP/2. The client only speaks HTTP/1.1.
 - ARM is only tested in emulation, which does not show mistakes in the order of memory. `tests/stress.py` with a scatter build belongs on a real one first.
 - A static build with musl works, but starts of actors are five times slower, so there is none. Programs do not run on Alpine.
+- The call chain of a crash has no functions that ended with a tail call, and stops counting at 1000.
 - `--profile` cannot see functions that ended with a tail call, helper threads and waiting, and `eciton top` cannot start it.
 - Values in `eciton repl` stay in memory until it ends.
 - Packing costs: an answer of 8 KB goes from about 13,000 to 5,400 requests per second on one core. Below 1 KB nothing is packed.
@@ -192,6 +194,8 @@ To choose from:
 - **Whoever has nothing to do waits for news about connections**, instead of a thread that only does that and hands everything on. The system tells each change once (`EPOLLET`), so what is known about a connection is forgotten before somebody tries to read or write, and never after.
 - **What is begun gets done first.** News about connections waits until no actor is ready, at most 0.2 ms, so an actor with 1,000 connections works on few at a time, whose memory is still in the cache.
 - **`on Shutdown` is only a message with a name that Eciton knows**, like `Down`. No new keyword, nobody has to register, and a test can send it. The order is that of the numbers of actors, backwards, which is that of a supervisor.
+- **The call chain of a crash is found when it crashes, and nothing is noted before.** The unwinder of GCC gets one rule for all compiled code (`__register_frame`: the frame pointer says everything), so it goes through the runtime and from one stack to another as well. Lines come from the source locations of Cranelift, only for calls. A return address without a known call is left out.
+- **Keys of registries stand in the log, values of messages never do.** The key is the name that `address.name` shows anyway, and without it nobody knows which of a thousand rooms it was. The docs say so.
 - **Too much memory is noticed by the heap, and the crash comes at the next step** (`look_soon` takes the fuel away). In the middle of the runtime an actor may hold a lock. So a single function of the library can go beyond the limit.
 - **An actor sets its own limits**, as with `process_flag` in Erlang. A route runs in the actor of its request, so it needs no settings of the server for that. `main` has none, as a program can be only that.
 - **Two ways through JSON.** The quick one knows only what is right and gives up at anything else. Then the slow one, through a tree of `Data`, finds the mistake and says it well. A test gives both the same broken texts and compares. YAML, databases and forms only have the slow one.

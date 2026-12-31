@@ -200,6 +200,8 @@ end
 - **Logs are structured.** The message is always the same string, and what differs goes into the attributes: a map,
   or a struct where they have different types. So they can be counted and searched later.
 - **There are four log levels**: `log.debug`, `log.info`, `log.warn` and `log.error`.
+- **A crash is logged as well**, as an error. With `LOG_FORMAT=json` and in a collector it has attributes: `actor`, `name` (the key in a registry), `handler`,
+  `place`, and `chain`, the [functions that called each other](supervision.md#reading-a-crash).
 - **They follow OpenTelemetry**, and go to a collector if there is one. The program goes on if it is
   slow or gone, and a warning says how many were lost.
 
@@ -229,10 +231,13 @@ requests 1840/s  half under 5 ms  99 of 100 under 25 ms  with 5xx -
 ACTOR                           ALIVE  STARTS/S    MSGS/S   CPU%  WAITING  LONGEST   MEMORY  LARGEST  CRASHES
 HttpRequest                         3      1840      1840   21.0        -        -    12 KB     4 KB        2
 Stock                               1         -      1840    4.1        7        7    88 KB    88 KB        -
+
+LONGEST MAILBOXES                                             WAITING
+Stock stocks("tea")                                                 7
 ```
 
 - **`LONGEST` is the one to watch.** It is the length of the longest mailbox among these actors. If it grows,
-  that actor is too slow for the messages it gets.
+  that actor is too slow for the messages it gets. Below the table are the five actors with the most messages, by their name.
 - `eciton top 4711` picks one of several programs, `--once` prints a single time, and `--json` is for
   scripts.
 - In a [cluster](cluster.md#monitoring) it shows the other nodes too.

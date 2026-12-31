@@ -34,7 +34,7 @@ repl:36:1: there is nothing around this line that `return` could leave
 c: Address[Counter] = counters("a")
 13 : Int
 16 : Int
-crashed: Counter did not answer within 20 ms
+crashed: Counter did not answer Never within 20 ms
   at repl:65
 17 : Int
 crashed: this waits for something, and nothing can ever come
@@ -80,7 +80,19 @@ Odd(n: 1) : Odd
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1... and 1080 more characters : List[Int]
 crashed: stack overflow
-  at repl:98
+  at endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  by endless repl:98
+  ... and more than 988
 repl:101:7: unexpected end of line
  101 |   3 ->
      |       ^

@@ -5,8 +5,8 @@ Some("start") true
 short: normal
 unlucky: its actors ended more than 2 times in 60000 ms false
 --- errors
-[Worker crashed: broken. Team restarted it] starting.etn:30
-[Broken crashed: no luck. Unlucky restarted it] starting.etn:86
-[Broken crashed: no luck. Unlucky restarted it] starting.etn:86
-[Broken crashed: no luck. Unlucky gives up] starting.etn:86
+[Worker workers("ada") crashed in Break: broken. Team restarted it] starting.etn:30
+[Broken crashed in Start: no luck. Unlucky restarted it] starting.etn:86
+[Broken crashed in Start: no luck. Unlucky restarted it] starting.etn:86
+[Broken crashed in Start: no luck. Unlucky gives up] starting.etn:86
 [Unlucky crashed: its actors ended more than 2 times in 60000 ms. Stopped]

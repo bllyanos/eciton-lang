@@ -5,6 +5,16 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- A crash says which actor it was, in which handler, and which functions called each other: `[Room rooms("attic") crashed in Look: ...]`, and below it `at first_tag room.etn:8` and `by render room.etn:14`. This costs nothing while the program runs. Keys of registries are in the log now, but never the values of a message.
+- With `LOG_FORMAT=json` and in a collector, a crash has the attributes `actor`, `name`, `handler`, `place` and `chain`.
+- `eciton top` shows the five actors with the longest mailboxes by their name.
+
+### Changed
+
+- A `call` that takes too long says which message it was: `Pool did not answer Take within 5000 ms`. Where a program or an alert looks for the old text of this or of a crash, it needs the new one.
+
 ## 0.9.0 - 2026-12-31
 
 ### New

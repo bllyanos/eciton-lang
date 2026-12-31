@@ -178,7 +178,7 @@ fn share_names_and_values() {
     assert_eq!(b.asks("asker x"), "= true");
     assert_eq!(c.asks("own x"), "= c", "a name of one node works in another as well");
     assert_eq!(b.asks("alive x"), "= true true");
-    assert_eq!(b.asks("short x"), "! a task crashed: Echo@a did not answer within 50 ms");
+    assert_eq!(b.asks("short x"), "! a task crashed: Echo@a did not answer Sleep within 50 ms");
     b.asks("after x");
     a.hears("told after");
     assert_eq!(b.asks("crash x"), "! a task crashed: Echo crashed while answering: on purpose");

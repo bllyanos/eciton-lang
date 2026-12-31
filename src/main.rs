@@ -2,6 +2,7 @@
 //! and runs them.
 
 mod bundle;
+mod chain;
 mod check;
 mod compile;
 mod coverage;
@@ -105,7 +106,7 @@ pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i
     rt::otlp::NAME.set(own_name(project)).unwrap();
     rt::metrics::start();
     let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
-    if !problem.is_empty() { rt::log::crash(&problem, None) }
+    if !problem.is_empty() { rt::actors::say_why(&problem) }
     profile::report();
     // What is left has a few seconds to go out.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);

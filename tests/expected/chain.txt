@@ -1,0 +1,54 @@
+index 0 is out of range (length 0)
+index 0 is out of range (length 0)
+division by zero
+division by zero
+index 0 is out of range (length 0)
+index 0 is out of range (length 0)
+Room did not answer Wait within 20 ms
+--- errors
+[Room crashed in Look: index 0 is out of range (length 0). Stopped] chain.etn:47
+  at first_tag chain.etn:47
+  by a lambda in render chain.etn:42
+  by render chain.etn:42
+  by on Look chain.etn:13
+[Room crashed in Sort: index 0 is out of range (length 0). Stopped] chain.etn:47
+  at first_tag chain.etn:47
+  by a lambda in Room.Sort chain.etn:19
+  by on Sort chain.etn:19
+[Room crashed in Climb: division by zero. Stopped] chain.etn:53
+  at climb chain.etn:53
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by on Climb chain.etn:25
+[Room crashed in Climb: division by zero. Stopped] chain.etn:53
+  at climb chain.etn:53
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by a lambda in climb chain.etn:55
+  by climb chain.etn:55
+  by a lambda in climb chain.etn:55
+  ... and 790 more
+[Room crashed in Last: index 0 is out of range (length 0). Stopped] chain.etn:59
+  at show chain.etn:59
+[Room rooms("a \"b\"\nc") crashed in Look: index 0 is out of range (length 0). App restarted it] chain.etn:47
+  at first_tag chain.etn:47
+  by a lambda in render chain.etn:42
+  by render chain.etn:42
+  by on Look chain.etn:13
+[Room rooms("attic") crashed in Ask: Room did not answer Wait within 20 ms. App restarted it] chain.etn:35
+[Room crashed: division by zero. Stopped] chain.etn:10
+main crashed: index 0 is out of range (length 0)
+  at first_tag chain.etn:47
+  by a lambda in render chain.etn:42
+  by render chain.etn:42
+  by main chain.etn:90

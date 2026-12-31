@@ -64,6 +64,8 @@ fn write(t: Ty, names: &mut Names, parts: &mut Parts) -> String {
         Head::Unit => known(r#"{"type":"null"}"#),
         Head::List => format!(r#"{{"type":"array","items":{}}}"#, write(t.args[0], names, parts)),
         Head::Map => format!(r#"{{"type":"object","additionalProperties":{}}}"#, write(t.args[1], names, parts)),
+        // One in another is null as well.
+        Head::Option if t.args[0].now().head == Head::Option => write(t.args[0], names, parts),
         Head::Option => or_null(write(t.args[0], names, parts)),
         Head::Tuple => {
             let items: Vec<_> = t.args.iter().map(|a| write(a, names, parts)).collect();
@@ -127,7 +129,7 @@ fn declared(def: Ref<TypeDef>, t: Ty, names: &mut Names, parts: &mut Parts) -> S
         for f in &s.fields {
             let (mut inner, name) = (f.ty.fill(&def.params, &t.args).now(), own(&f.notes, f.name));
             let is_option = inner.head == Head::Option;
-            if is_option { inner = inner.args[0].now() }
+            while inner.head == Head::Option { inner = inner.args[0].now() }
             // Rules are about what is in the Option.
             let mut schema = with(write(inner, names, parts), &rules(&f.notes, inner));
             if is_option { schema = or_null(schema) }

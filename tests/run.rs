@@ -107,6 +107,7 @@ programs! {
     accounts "programs/accounts.etn" 0
     errors "programs/errors.etn" 0
     json_data "programs/json_data.etn" 0
+    missing_or_null "programs/missing_or_null.etn" 0
     tcp "programs/tcp.etn" 0
     pieces "programs/pieces.etn" 0
     uploads "programs/uploads.etn" 0

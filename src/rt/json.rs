@@ -443,7 +443,8 @@ impl<'a> Direct<'a> {
                 continue;
             };
             let of = shape.fields[at].1;
-            let v = self.value(of)?;
+            self.p.blank();
+            let v = if self.p.peek() == Some(b'n') && data::is_double(of) { self.p.word("null").then(|| data::just_null(of))? } else { self.value(of)? };
             // Of two with one name the last one counts.
             if found >> at & 1 == 1 { let_go(word(w, at), of) }
             set(w, at, v);
@@ -569,8 +570,10 @@ fn write_at(w: i64, t: usize, depth: usize, out: &mut String) -> bool {
                         write_field("type", out);
                         quote(shape.name_in(data::JSON), out);
                     }
+                    let mut is_first = *is_struct;
                     for (i, (_, t)) in shape.fields.iter().enumerate() {
-                        if i > 0 || !is_struct { out.push(',') }
+                        if data::is_left_out(word(w, i), *t) { continue }
+                        if !std::mem::take(&mut is_first) { out.push(',') }
                         write_field(shape.field_in(data::JSON, i), out);
                         if !inner(word(w, i), *t, out) { return false }
                     }

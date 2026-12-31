@@ -1,0 +1,35 @@
+Ok(Changes { name: None, email: None, age: None })
+  same in YAML and with rules: true
+  {"name":null} true true true true
+Ok(Changes { name: None, email: Some(None), age: None })
+  same in YAML and with rules: true
+  {"name":null,"email":null} true true true true
+Ok(Changes { name: None, email: Some(Some("a@b.c")), age: Some(None) })
+  same in YAML and with rules: true
+  {"name":null,"email":"a@b.c","age":null} true true true true
+Ok(Changes { name: None, email: Some(None), age: Some(Some(5)) })
+  same in YAML and with rules: true
+  {"name":null,"email":null,"age":5} true true true true
+Ok(Changes { name: None, email: None, age: Some(Some(5)) })
+  same in YAML and with rules: false
+  {"name":null,"age":5} true true true true
+Ok(Changes { name: None, email: None, age: Some(None) })
+  same in YAML and with rules: false
+  {"name":null,"age":null} true true true true
+Err("line 1, column 9: expected a value, got `n`")
+  same in YAML and with rules: false
+  that is no struct
+Err("age: expected an integer, got \"x\"")
+  same in YAML and with rules: true
+  that is no struct
+{} {"note":null} ["Seen",{"type":"Changed"},{"type":"Changed","by":null},{"type":"Changed","note":null,"by":null}]
+- type: Changed
+  by: null
+
+Ok([Seen, Changed(None, None), Changed(Some(None), Some(None)), Changed(None, Some(Some(Array([Whole(1)]))))])
+Ok(Wide { all: [None, Some(Some(1))], named: {"a": None, "b": Some(Some(2))}, size: None }) Ok("{\"all\":[null,1],\"named\":{\"a\":null,\"b\":2}}")
+Err([Problem { path: "size", message: "has to be at least 3" }])
+Ok(Changes { name: None, email: None, age: Some(Some(7)) })
+Ok(Some(Changes { name: None, email: None, age: Some(Some(3)) }))
+{"schema":{"$ref":"#/components/schemas/Changes"},"parts":{"Changes":{"type":"object","properties":{"name":{"anyOf":[{"type":"string"},{"type":"null"}]},"email":{"anyOf":[{"type":"string"},{"type":"null"}]},"age":{"anyOf":[{"type":"integer","format":"int64"},{"type":"null"}]}}}}}
+--- errors

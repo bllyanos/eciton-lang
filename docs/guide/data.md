@@ -36,6 +36,53 @@ end
 - A sum type has the name of its variant in `type`: `{"type":"Paid","amount":5}`. A variant
   without fields is only its name.
 
+### Missing or null
+
+For an `Option[String]`, a missing field and `null` are both `None`. Mostly that is what a program wants. A
+`PATCH` request has to tell them apart: a missing field stays as it is, and `null` removes the value. For this,
+the field is an `Option[Option[String]]`:
+
+```eciton
+struct User do
+  name: String
+  email: Option[String]
+end
+
+struct Changes do
+  name: Option[String]
+  email: Option[Option[String]]
+end
+
+fn apply(user: User, changes: Changes) User do
+  User(name: options.unwrap_or(changes.name, user.name), email: options.unwrap_or(changes.email, user.email))
+end
+
+fn patch(user: User, body: String) Result[User, String] do
+  changes: Changes = json.read(body)?
+  Ok(apply(user, changes))
+end
+
+fn main() do
+  ada = User(name: "Ada", email: Some("ada@example.com"))
+  io.print(patch(ada, """{"name": "Ada L."}"""))      # => Ok(User { name: "Ada L.", email: Some("ada@example.com") })
+  io.print(patch(ada, """{"email": null}"""))         # => Ok(User { name: "Ada", email: None })
+  io.print(json.write(Changes(name: None, email: None)))        # => {"name":null}
+  io.print(json.write(Changes(name: None, email: Some(None))))  # => {"name":null,"email":null}
+end
+```
+
+| The field in JSON or YAML | `Option[String]` | `Option[Option[String]]` |
+| --- | --- | --- |
+| is missing | `None` | `None` |
+| is `null` | `None` | `Some(None)` |
+| is `"x"` | `Some("x")` | `Some(Some("x"))` |
+
+- Encoding follows the same rule: `None` of an `Option[Option[A]]` leaves the field out, and `Some(None)` writes `null`. So
+  a value that is written and read again is the same. A default value other than `None` would break that, as it takes the
+  place of a missing field.
+- The rule is about the fields of structs and variants. An item of a list cannot be missing, so there `null` always is `None`.
+- In a form, an empty field and a missing one are both `None`.
+
 ## Validation
 
 A type says what is in a value, and a validation rule says which values are valid:

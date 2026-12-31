@@ -9,6 +9,10 @@ to do about it stands under **Changed**.
 
 - `eciton test` takes files too, like `eciton test tests/users_test.etn`, and `--only="a guest"` only runs the tests with this text in their name.
 
+### Changed
+
+- For a field that is an `Option[Option[A]]`, `null` in JSON and YAML is `Some(None)` now, and only a missing field is `None`. Writing follows the same rule: `None` leaves the field out. So a `PATCH` can tell "remove it" from "leave it as it is". Before, both were `None`. A field that is an `Option[A]` works as always.
+
 ## 0.9.0 - 2026-12-31
 
 ### New

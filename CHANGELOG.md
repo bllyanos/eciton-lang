@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-31
+
 ### New
 
 - The module `terminal`, for apps that react to every key: keys, the mouse, pasted text and the size of the window arrive as messages, and the terminal is as before however the program ends. `terminal.read_secret` asks for a password without showing it.

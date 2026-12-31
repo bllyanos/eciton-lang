@@ -3,16 +3,21 @@
 
     ci/run.py              what is in this folder now
     ci/run.py --commit     the last commit, in a copy without anything else
-    ci/run.py --quick      without the minute of stress
+    ci/run.py --merge      the last commit, as far as a merge needs it: `--quick`, or if only texts differ from
+                           main, just those. ci/release.py still wants all of it
+    ci/run.py --quick      without broken input and stress
     ci/run.py --stress 600 with ten minutes of it
 
-It builds in `target/ci`, so the `eciton` that you use stays as it is.
+It builds in `target/ci`, so the `eciton` that you use stays as it is. What was right already for the same files is
+not done again, in whichever worktree of this repository that was, unless `--again` says so.
 """
-import argparse, concurrent.futures as cf, os, shutil, signal, subprocess, sys, time
+import argparse, concurrent.futures as cf, os, re, shutil, signal, subprocess, sys, time
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(HOME, 'target', 'ci')
-PASSED = os.path.join(OUT, 'passed') # a line for each commit with nothing wrong
+LEVELS = ['texts', 'quick', 'all'] # each has all of those before it
+# Files that neither the compiler nor a test reads, but for the one of the documentation.
+TEXTS = re.compile(r'(docs/.*|[^/]+)\.md|eciton-blueprint\.json')
 
 
 def copy_of(commit):
@@ -28,26 +33,54 @@ def copy_of(commit):
 
 def mark_of(commit):
     """What was looked at: the files of a commit, whatever it is called, and the compiler."""
-    said = lambda *command: subprocess.run(command, cwd=HOME, check=True, capture_output=True, text=True).stdout.strip()
     return f"{said('git', 'rev-parse', commit + '^{tree}')} {said('rustc', '--version')}"
 
 
-def is_done(commit):
-    """Whether all of this was right already for exactly these files."""
-    try: return mark_of(commit) in open(PASSED).read().splitlines()
+def said(*command): return subprocess.run(command, cwd=HOME, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def passed():
+    """The file with a line for each commit that had nothing wrong. All worktrees share it, as they share the commits."""
+    return os.path.join(HOME, said('git', 'rev-parse', '--git-common-dir'), 'eciton-ci-passed')
+
+
+def is_done(commit, level='all'):
+    """Whether this was right already for exactly these files."""
+    try: lines = open(passed()).read().splitlines()
     except FileNotFoundError: return False
+    return any(f'{mark_of(commit)} {l}' in lines for l in LEVELS[LEVELS.index(level):])
+
+
+def level_of_merge(commit):
+    """How much a merge into main needs."""
+    main = next((m for m in ['origin/main', 'main'] if not subprocess.run(['git', 'rev-parse', '-q', '--verify', m], cwd=HOME, capture_output=True).returncode), None)
+    if not main: return 'quick'
+    # Also what was deleted, and the old name of what was renamed.
+    changed = said('git', 'diff', '--name-only', '--no-renames', f'{main}...{commit}').splitlines()
+    # Texts alone are only enough if what they are added to was right.
+    base = said('git', 'merge-base', main, commit)
+    return 'texts' if changed and all(TEXTS.fullmatch(f) for f in changed) and is_done(base, 'quick') else 'quick'
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--commit', nargs='?', const='HEAD', metavar='which')
+    p.add_argument('--merge', action='store_true')
     p.add_argument('--quick', action='store_true')
+    p.add_argument('--again', action='store_true')
     p.add_argument('--stress', type=int, default=60, metavar='seconds')
     a = p.parse_args()
     # A shell that starts this with `&` lets it ignore Ctrl-C, and so would every program that a test wants to stop like that.
     signal.signal(signal.SIGINT, signal.default_int_handler)
     # Now, as somebody may commit while this runs.
-    mark = mark_of(a.commit) if a.commit and not a.quick and a.stress >= 60 else None
+    if a.merge: a.commit = a.commit or 'HEAD'
+    level = level_of_merge(a.commit) if a.merge else 'quick' if a.quick else 'all'
+    if a.commit and not a.again and a.stress <= 60 and is_done(a.commit, level):
+        print(f'all right already for these files ({level})')
+        return
+    if a.merge: print(f'for a merge: {level}', flush=True)
+    a.quick = level != 'all'
+    mark = f'{mark_of(a.commit)} {level}' if a.commit and (a.quick or a.stress >= 60) else None
     folder = copy_of(a.commit) if a.commit else HOME
     start, wrong = time.time(), []
 
@@ -81,10 +114,13 @@ def main():
 
     of = lambda *command, **env: (command, env)
     strict = {'RUSTFLAGS': '-D warnings'}
+    if level == 'texts':
+        eciton = os.path.join(OUT, 'release', 'eciton')
+        if step('build', 'cargo', 'build', '--locked', '--release', **strict): step('documentation', eciton, 'docs', '--check', '.')
     builds = [of('build, and the tests', 'cargo', 'test', '--locked', '--release', '--no-run', **strict)]
     if not a.quick: builds.append(of('build for stress', 'cargo', 'build', '--locked', '--release', '--features', 'scatter', CARGO_TARGET_DIR=os.path.join(OUT, 'scatter'), **strict))
     if not a.quick: builds.append(of('build for broken input', sys.executable, 'tests/fuzz.py', '--build', CARGO_TARGET_DIR=os.path.join(OUT, 'fuzz')))
-    if together(*builds):
+    if level != 'texts' and together(*builds):
         eciton = os.path.join(OUT, 'release', 'eciton')
         examples = sorted(e for e in os.listdir(os.path.join(folder, 'examples')) if os.path.exists(os.path.join(folder, 'examples', e, 'eciton.toml')))
         together(
@@ -106,7 +142,7 @@ def main():
         if not a.quick: step('stress of a cluster', sys.executable, 'tests/cluster_stress.py', os.path.join(OUT, 'scatter', 'release', 'eciton'), str(a.stress / 2))
     print(f'\n{"all right" if not wrong else "wrong: " + ", ".join(wrong)}, after {time.time() - start:.0f} s')
     if mark and not wrong:
-        with open(PASSED, 'a') as f: f.write(mark + '\n')
+        with open(passed(), 'a') as f: f.write(mark + '\n')
     sys.exit(bool(wrong))
 
 

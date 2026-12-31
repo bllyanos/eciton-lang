@@ -4032,12 +4032,10 @@ fn look_at_timers(now: Instant) {
                 if far::is_far(id) { far::cast_now(id, &m); continue }
                 let Some(mut a) = grip(id) else { continue };
                 if !is_one_of(kind_of(a.mine.job), m.spec as usize) { continue }
-                if a.mailbox.len() < MAILBOX {
-                    a.mailbox.push_back(News::Message(m));
-                    tell_it(id, &mut a);
-                } else {
-                    send_at(now + Duration::from_millis(1), to, m);
-                }
+                // Also if it is full, as it takes no more memory there than here. Whoever waited would come behind those
+                // that were sent later.
+                a.mailbox.push_back(News::Message(m));
+                tell_it(id, &mut a);
             }
         }
     }

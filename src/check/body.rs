@@ -132,16 +132,18 @@ impl Checker<'_> {
     pub fn arm(&mut self, patterns: &[&syntax::Pattern], types: &[Ty], when: Option<N>, nodes: &'static [N], has_value: bool, want: Option<Ty>, what: &str, are_params: bool) -> Arm {
         self.open_scope();
         let loc = patterns.first().map_or(Loc::default(), |p| p.loc);
+        let errors = self.errors.len();
         let patterns = patterns.iter().zip(types).map(|(p, t)| {
             let q = self.pattern(p, t);
             if let (Pattern::Bind(v), true) = (&q, are_params) { v.used.set(true) }
             q
         }).collect();
+        let is_wrong = self.errors.len() > errors;
         let when = when.map(|w| self.condition(w));
         let body = self.block(nodes, has_value, want, what);
         self.is_branch(&body);
         self.close_scope();
-        Arm { loc, patterns, when, body }
+        Arm { loc, patterns, is_wrong, when, body }
     }
 
     /// A block that has names of its own.
@@ -457,7 +459,7 @@ impl Checker<'_> {
             let before = self.errors.len();
             let q = self.pattern(p, if value.ty.is(Head::Never) { invalid() } else { value.ty });
             if self.errors.len() == before {
-                let arm = Arm { loc, patterns: vec![q.clone()], when: None, body: Block { loc, ty: value.ty, body: vec![], points: vec![] } };
+                let arm = Arm { loc, patterns: vec![q.clone()], is_wrong: false, when: None, body: Block { loc, ty: value.ty, body: vec![], points: vec![] } };
                 if let Some(row) = self.left_out(&[arm], &[value.ty]).first() {
                     self.report(p.loc, format!("this may not fit, because it could be `{}`. A binding has no other branch, so take it apart with `match`", pattern::shown(&row[0])));
                 }

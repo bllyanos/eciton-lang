@@ -443,7 +443,7 @@ impl Lowerer {
         let text = of(basic(Head::Text), Kind::Template(vec![of(error, Kind::Var(v))]));
         let ends = of(basic(Head::Unit), Kind::Builtin("main_failed", vec![text]));
         let shape = |name, part| check::Pattern::Shape(check::ShapePattern { name, shape: None, ty: main.ret, parts: vec![part] });
-        let arm = |pattern, body| check::Arm { loc, patterns: vec![pattern], when: None, body: Block { loc, ty: basic(Head::Unit), body, points: vec![] } };
+        let arm = |pattern, body| check::Arm { loc, patterns: vec![pattern], is_wrong: false, when: None, body: Block { loc, ty: basic(Head::Unit), body, points: vec![] } };
         let arms = vec![arm(shape("Ok", check::Pattern::Any), vec![]), arm(shape("Err", check::Pattern::Bind(v)), vec![ends])];
         let body = self.expr(&of(basic(Head::Unit), Kind::Match(vec![of(main.ret, Kind::Call(main, vec![], vec![]))], arms)));
         self.finish(basic(Head::Unit), body);

@@ -231,6 +231,7 @@ pub struct Block {
 pub struct Arm {
     pub loc: Loc,
     pub patterns: Vec<Pattern>,
+    pub is_wrong: bool, // something is wrong with a pattern, so nobody knows what it covers
     pub when: Option<Expr>,
     pub body: Block,
 }

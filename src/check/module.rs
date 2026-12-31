@@ -4,7 +4,7 @@ use super::types::Ref;
 use super::{builtins::LIBRARY, Project};
 use crate::syntax::{self, keep, Kind, Loc, Str};
 use crate::watch::Look;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -44,42 +44,96 @@ fn read(base: &str, code: Str) -> Result<Module, Problem> {
 pub fn warm_up() { library(); }
 
 /// The modules that come with Eciton. They have no file, so a crash in there belongs to
-/// whoever called.
+/// whoever called. The bodies of their functions are missing until `read_whole`, as most programs need few of them.
 pub fn library() -> Vec<Ref<Module>> {
     // Whoever looks at many programs reads it only once.
-    thread_local!(static READ: Vec<&'static syntax::Program> = LIBRARY.iter().map(|(_, code)| &*Box::leak(Box::new(syntax::parse(code).expect("a module of the library")))).collect());
+    thread_local!(static READ: Vec<&'static syntax::Program> = LIBRARY.iter().map(|(_, code)| read_library(keep(without_bodies(code)))).collect());
     READ.with(|all| LIBRARY.iter().zip(all).map(|((name, code), program)| Ref::new(new(name, "", code, program, true))).collect())
 }
 
+fn read_library(code: Str) -> &'static syntax::Program {
+    Box::leak(Box::new(syntax::parse(code).expect("a module of the library")))
+}
+
+/// Puts the bodies into the functions of these modules, if they are from the library.
+pub fn read_whole(modules: &[Ref<Module>]) {
+    thread_local!(static READ: RefCell<HashMap<Str, &'static syntax::Program>> = Default::default());
+    for m in modules.iter().filter(|m| m.is_library && m.file.is_empty() && !m.is_trait) {
+        m.program.set(READ.with(|all| *all.borrow_mut().entry(m.name).or_insert_with(|| read_library(m.code))));
+    }
+}
+
+/// The same lines, but those inside of functions are empty. The library is formatted, so a function ends with the first
+/// `end` at the start of a line.
+pub fn without_bodies(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    let mut is_inside = false;
+    for line in code.split_inclusive('\n') {
+        if is_inside && line.trim_end() == "end" { is_inside = false }
+        out.push_str(if is_inside { "\n" } else { line });
+        if line.starts_with("fn ") || line.starts_with("pub fn ") { is_inside = line.trim_end().ends_with(" do") }
+    }
+    out
+}
+
 /// The modules that a program can come to. The library is large, and most programs need little of it, so nobody looks
-/// into the functions of the others. Any word counts that is the name of a module, or of a type or an actor in one: some
-/// are used without an import, and one module too many does no harm.
+/// into the functions of the others. One module too many does no harm.
 pub fn within_reach(all: &[Ref<Module>]) -> Vec<Ref<Module>> {
     let (library, mut found): (Vec<_>, Vec<_>) = all.iter().copied().partition(|m| m.is_library && m.file.is_empty());
-    let mut homes: HashMap<Str, Vec<Ref<Module>>> = HashMap::new();
-    for m in library {
-        homes.entry(m.name).or_default().push(m);
-        for n in &m.get().program.body {
-            let name = match &n.kind {
-                Kind::Type(t) => t.name,
-                Kind::Alias(a) => a.name,
-                Kind::Server(s) => s.name,
-                Kind::Supervisor(s) => s.name,
-                Kind::Protocol(p) => p.name,
-                Kind::Trait(t) => t.name,
-                _ => continue,
-            };
-            homes.entry(name).or_default().push(m);
-        }
-    }
-    let mut add = |word: &str, found: &mut Vec<Ref<Module>>| for m in homes.remove(word).into_iter().flatten() { if !found.contains(&m) { found.push(m) } };
     // Written with a type, and not with its name.
-    add("reflection", &mut found);
+    found.extend(library.iter().filter(|m| m.name == "reflection"));
+    let homes = homes(&library);
     let mut next = 0;
     while let Some(m) = found.get(next).copied() {
         next += 1;
-        for line in m.texts.as_ref().map_or(m.code, |t| t.source).lines().filter(|l| !l.trim_start().starts_with('#')) {
-            for word in line.split(|c: char| !(c.is_alphanumeric() || c == '_')) { add(word, &mut found) }
+        for m in mentioned(m, &library, &homes) { if !found.contains(&m) { found.push(m) } }
+    }
+    found
+}
+
+/// Whether others can use it without its module in front, and its name.
+fn type_in(n: syntax::N) -> Option<(bool, Str)> {
+    Some(match &n.kind {
+        Kind::Type(t) => (t.is_pub, t.name),
+        Kind::Alias(a) => (a.is_pub, a.name),
+        Kind::Server(s) => (s.is_pub, s.name),
+        Kind::Supervisor(s) => (s.is_pub, s.name),
+        Kind::Protocol(p) => (p.is_pub, p.name),
+        Kind::Trait(t) => (t.is_pub, t.name),
+        _ => return None,
+    })
+}
+
+/// The modules that have a type or an actor with this name.
+type Homes = HashMap<Str, Vec<Ref<Module>>>;
+
+pub fn homes(library: &[Ref<Module>]) -> Homes {
+    let mut homes = Homes::new();
+    for m in library {
+        for n in &m.get().program.get().body {
+            if let Some((true, name)) = type_in(n) { homes.entry(name).or_default().push(*m) }
+        }
+    }
+    homes
+}
+
+/// The modules of the library that stand in the code of this one: `lists.map`, `import lists`, or one of their types.
+pub fn mentioned(m: Ref<Module>, library: &[Ref<Module>], homes: &Homes) -> Vec<Ref<Module>> {
+    // A type of its own hides that of another. In a program that is not certain, as it can have mistakes.
+    let own: Vec<Str> = if m.is_library { m.program.get().body.iter().filter_map(|n| type_in(n)).map(|t| t.1).collect() } else { vec![] };
+    let mut found = vec![];
+    for line in m.texts.as_ref().map_or(m.code, |t| t.source).lines().map(str::trim).filter(|l| !l.starts_with('#')) {
+        let is_import = line.starts_with("import ");
+        let mut rest = line;
+        while let Some(start) = rest.find(|c: char| c.is_alphanumeric() || c == '_') {
+            let from = &rest[start..];
+            let end = from.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(from.len());
+            let word = &from[..end];
+            rest = &from[end..];
+            // `html"..."` needs its module too, and a dot can stand in the next line.
+            let after = rest.trim_start();
+            if is_import || after.is_empty() || after.starts_with(['.', '"', '#']) { found.extend(library.iter().filter(|l| l.name == word)) }
+            if !own.contains(&word) { found.extend(homes.get(word).into_iter().flatten()) }
         }
     }
     found
@@ -148,7 +202,7 @@ fn made(base: &str, file: Str, code: Str, is_library: bool) -> Result<Module, Pr
 
 pub fn new(name: Str, file: Str, code: Str, program: &'static syntax::Program, is_library: bool) -> Module {
     Module {
-        name, file, code, program, is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
+        name, file, code, program: Cell::new(program), is_library, is_test: Cell::new(false), imports: Default::default(), funcs: Default::default(),
         all_funcs: Default::default(), types: Default::default(), aliases: Default::default(), shapes: Default::default(), annotations: Default::default(),
         actors: Default::default(), all_actors: Default::default(), globals: Default::default(), traits: Default::default(), impls: Default::default(), is_trait: false, texts: None,
     }
@@ -208,7 +262,7 @@ impl<'a> Loader<'a> {
         };
         let m = Ref::new(m);
         self.path.push(base.into());
-        for n in &m.program.body {
+        for n in &m.program.get().body {
             let Kind::Import(name) = n.kind else { continue };
             let other = match self.imported(name, base, m.file, n.loc) {
                 // Somebody still writes this line, and the rest has nothing to do with it.

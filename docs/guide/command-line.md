@@ -31,6 +31,8 @@ end
 - `random.int(1, 6)`, `random.pick(list)` and the others cannot be predicted, so they are good for
   tokens too.
 
+- `random.seed(42)` and the functions that begin with `next_` give the same values every time, for tests and games.
+
 That is all you need for one or two arguments. When there are flags and numbers, use a parser.
 
 ## Flags and options
@@ -174,6 +176,18 @@ files.read("#{folder}/final.txt")  # => Ok("hello world")
 - **`files.delete_all` deletes a folder with everything in it.** It never follows a symbolic link out of it, and
   refuses `/` and paths that end with `..`.
 
+### Watching files
+
+`files.watch` calls a function whenever something in a folder changes. So a program can read its configuration anew, or
+build an index of notes while somebody writes them:
+
+```eciton
+watch = files.watch("notes", path -> io.print("changed:", path))?
+```
+
+It says which file, and not what happened: look at the file then, as it may be gone. It works on Linux, and
+`cast Close on watch` ends it.
+
 ## Embedded files
 
 Templates, migrations and images belong to a program like its code. The module `assets` embeds them at
@@ -294,6 +308,66 @@ end
 - With `takes_input: true`, `call Input on process` returns the actor for its standard input. `call Write(data) on input`
   waits until the program can take it, and `cast Close on input` ends it.
 
+## Apps in the terminal
+
+An editor or a menu reacts to every key, and not only to whole lines. `terminal.run` gives the terminal to an actor, and
+every key becomes a message:
+
+```eciton
+actor Counter(terminal: Address[Terminal]) do
+  state count: Int = 0
+
+  on Start, do: show(count)
+
+  on Key(key: Key) do
+    match key do
+      ArrowUp -> do
+        show(count + 1)
+        next with (count: count + 1)
+      end
+      Char("q") -> cast Close on terminal
+      Ctrl("c") -> cast Close on terminal
+      _ -> None
+    end
+  end
+
+  on Pasted(_: String), do: None
+  on Mouse(_: Mouse), do: None
+  on Resized(_: Size), do: show(count)
+end
+
+fn show(count: Int), do: io.write("\u{1b}[2J\u{1b}[H#{count}   Up: more, q: quit")
+
+fn main() do
+  match terminal.run(terminal.Settings(full_screen: true), t -> spawn Counter(t)) do
+    Ok(_) -> None
+    Err(why) -> io.print(why)      # => there is no terminal here
+  end
+end
+```
+
+- **Ctrl-C is a key like any other**, so an app has to react to it. A signal from outside still ends the program.
+- However the program ends, the terminal is as before. If the app crashes, `run` returns an `Err` with the reason.
+- Everything is drawn with `io.write` and the escape sequences of terminals. [`strings.width`](../types/strings.md#unicode-and-length)
+  says how many columns a text takes.
+- `terminal.read_secret("Password: ")` asks for a line and does not show it. It needs no app.
+- `terminal.is_terminal()` tells whether somebody sits there, or the output goes to a file.
+
+## Dates in other formats
+
+Files of banks and old programs write dates in their own way. `time.parse` and `time.format` take a pattern, with the
+same letters as in Java and Swift:
+
+```eciton
+moment = time.parse("31/12/2026 23:15", "dd/MM/yyyy HH:mm")?
+time.format(moment, "d MMM yyyy")          # => "31 Dec 2026"
+time.parse("31/02/2026", "dd/MM/yyyy")     # => Err("`31/02/2026` is no date that exists")
+```
+
+Both take a time zone too, and after it the names of the months in another language:
+`time.parse("17 Agustus 2026", "d MMMM yyyy", jakarta, locales.months(indonesian))`. To write a date for people, use
+[`locales`](locales.md), which knows how each country does it.
+
 ## Time zones
 
 A timestamp is the same everywhere, so programs store and send timestamps. A time zone is only needed to
@@ -317,6 +391,7 @@ install its package `tzdata`.
 - `archives` packs and unpacks zip and tar, with limits.
 - `processes` runs other programs, without a shell, and never leaves one behind.
 - `assets` embeds files in the program at compile time.
+- `terminal` is for apps that react to every key.
 - Store timestamps, and use time zones only to format them.
 
 The example [log_report](../examples/log_report.md) is a larger program of this kind. It reads several logs at once, each in a task of its own.

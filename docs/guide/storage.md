@@ -276,5 +276,46 @@ crypto.is_signed(keys.public, b"version 3", signature)  # => false
 
 Both keys are `Bytes`. In a file or an environment variable, store them as `bytes.to_base64(keys.secret)`.
 
+### Keys of other systems
+
+Google, Apple and GitHub have keys of their own kinds, in the PEM format: `crypto.sign_rsa` and `crypto.sign_ecdsa` sign with
+them. Mostly that is for a *JSON Web Token*, and the module `jwt` makes and verifies those:
+
+```eciton
+#| import jwt
+struct Claims do
+  iss: String
+  exp: Int
+end
+
+fn token(key: String) Result[String, String] do
+  jwt.sign(Claims(iss: "1234", exp: time.now() / 1000 + 600), Rs256(key))
+end
+
+fn claims(token: String, keys: Map[String, SigningKey]) Result[Claims, String] do
+  key = options.then(jwt.key_id(token), id -> maps.get(keys, id)) |> options.ok_or("this key is unknown")?
+  jwt.verify(token, [key])
+end
+#| fn main(), do: io.print(results.is_err(token("")), results.is_err(claims("", {})))
+```
+
+`jwt.read_keys` reads the public keys that a provider publishes. For the log-in of your own pages, use
+[sessions](web-apps.md#sessions-and-authentication): they can be ended at once.
+
+### Log-in with two steps
+
+`totp` makes and checks the six digits that apps like Google Authenticator show:
+
+```eciton
+secret = totp.new_secret()                         # once for each user, stored with `crypto.seal`
+address = totp.url(secret, "Tea shop", "ada")      # what the QR code has to say
+#| assert.is_true(strings.starts_with(address, "otpauth://totp/Tea%20shop:ada"))
+step = totp.check(secret, totp.code(secret, time.now()), None)
+options.is_some(step)                              # => true
+totp.check(secret, totp.code(secret, time.now()), step)      # => None
+```
+
+`check` returns the number of the time step. Store it, and hand it in the next time, so nobody can use a code twice.
+
 Eciton implements none of this cryptography itself. Passwords use Argon2id with the parameters of OWASP, from the
-crate `argon2`. The rest is the crate `ring`: signatures are Ed25519, and `seal` is AES-256-GCM.
+crate `argon2`. The rest is the crate `ring`: signatures are Ed25519, RSA and ECDSA, and `seal` is AES-256-GCM.

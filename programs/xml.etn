@@ -1,0 +1,31 @@
+# Reading and writing XML.
+import io
+import lists
+import results
+import strings
+import xml
+
+fn main() do
+  feed = results.unwrap(xml.parse("<?xml version=\"1.0\"?>\n<!-- <old> -->\n<!DOCTYPE rss>\r\n<rss v='2>1'>\n  <item id=\"7\" x:b=\"a&#10;b\nc\">Tea &amp; <b>ca<!-- - -->ke</b><![CDATA[ <1> & ]]>&#x8336;</item>\n  <item/></rss>\n"))
+  io.print(feed.name, feed.attributes, lists.length(feed.children), lists.length(xml.elements(feed)))
+  for item in xml.all(feed, "item") do
+    io.print(xml.attribute(item, "id"), xml.attribute(item, "x:b"), xml.text(item), options_name(item))
+  end
+  io.print(xml.write(feed))
+  io.print(xml.parse(xml.write(feed)) == Ok(feed))
+
+  bad = [
+    "", "tea", "<a>", "<a>\n<b></a>", "</a>", "<a/><b/>", "<a/>x", "<a b=c/>", "<a b='1' b='2'/>", "<a b='1'c='2'/>", "<a>1 < 2</a>",
+    "<a>R&D</a>", "<a>&nbsp;</a>", "<a>&#0;</a>", "<a", "<a b='", "<a>\n<!-- ", "<a><![CDATA[", "<!DOCTYPE a [<!ENTITY b 'c'>]><a>&b;</a>",
+    strings.repeat("<a>", 501),
+  ]
+  for text in bad do
+    io.print(xml.parse(text))
+  end
+  # As deep as it may be.
+  deep = strings.repeat("<a>", 500) + strings.repeat("</a>", 500)
+  io.print(xml.parse(deep) |> results.map(xml.write) |> results.map(strings.length))
+  io.print(xml.escape("a\u{0}b\r <\"'>"))
+end
+
+fn options_name(item: Element) Option[Option[String]], do: Some(xml.attribute(item, "no"))

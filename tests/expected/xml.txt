@@ -1,0 +1,31 @@
+rss [("v", "2>1")] 4 2
+Some("7") Some("a\nb c") Tea & cake <1> & 茶 Some(None)
+None None  Some(None)
+<?xml version="1.0" encoding="UTF-8"?>
+<rss v="2&gt;1">
+  <item id="7" x:b="a&#10;b c">Tea &amp; <b>cake</b> &lt;1&gt; &amp; 茶</item>
+  <item/></rss>
+true
+Err("line 1: there is no element")
+Err("line 1: a document begins with `<`")
+Err("line 1: `<a>` is never closed")
+Err("line 2: `</a>` closes `<b>`")
+Err("line 1: `</a>` closes nothing")
+Err("line 1: a document has one outermost element")
+Err("line 1: there is text outside of the outermost element")
+Err("line 1: the value of `b` needs quotes")
+Err("line 1: `<a>` has the attribute `b` twice")
+Err("line 1: an attribute of `<a>` is written like name=\"value\"")
+Err("line 1: `<` begins a tag. In a text, write `&lt;`")
+Err("line 1: a `&` in a text is written `&amp;`")
+Err("line 1: there is no entity `&nbsp;`. A `&` in a text is written `&amp;`")
+Err("line 1: there is no entity `&#0;`. A `&` in a text is written `&amp;`")
+Err("line 1: `<a` without `>`")
+Err("line 1: the value of `b` never ends")
+Err("line 2: this comment never ends")
+Err("line 1: this CDATA never ends")
+Err("line 1: a document cannot declare entities of its own")
+Err("line 1: elements are nested deeper than 500")
+Ok(3536)
+ab&#13; &lt;&quot;'&gt;
+--- errors

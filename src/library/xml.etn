@@ -1,0 +1,336 @@
+# Reading and writing XML 1.0, as in RSS feeds, sitemaps, SOAP and the files of other programs.
+#
+# ```eciton
+# feed = xml.parse("<feed><post id='1'>Tea &amp; cake</post><post id='2'>Milk</post></feed>")?
+# xml.all(feed, "post") |> lists.map(xml.text)  # => ["Tea & cake", "Milk"]
+# ```
+#
+# A document cannot declare entities of its own. Those can blow up a small document into gigabytes, or read files of the
+# server, so `parse` refuses them.
+
+import lists
+import maps
+import options
+import strings
+
+## An element with its attributes, in the order in which they are written. A name keeps its prefix, as in `soap:Body`.
+pub struct Element do
+  name: String
+  attributes: List[(String, String)] = []
+  children: List[Node] = []
+end
+
+## What is inside an element.
+pub type Node =
+  | Child(element: Element)
+  | Text(text: String)
+
+## Elements can be nested this deep.
+MOST_DEPTH = 500
+
+HEAD = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+
+# An element that is not closed yet, and the line where it begins.
+struct Open do
+  element: Element
+  line: Int
+end
+
+## Parses a document and returns its outermost element. Comments and instructions like `<?xml ...?>` are left out, and
+## whitespace between elements stays, as text. An `Err` says in which line the mistake is.
+##
+## ```eciton
+## xml.parse("<a><b></a>")  # => Err("line 1: `</a>` closes `<b>`")
+## ```
+pub fn parse(text: String) Result[Element, String] do
+  # In XML, every line break is a `\n`.
+  text = if strings.contains(text, "\r") do strings.replace(text, "\r\n", "\n") |> strings.replace("\r", "\n") else text end
+  match strings.split(strings.trim_prefix(text, "\u{feff}"), "<") do
+    [before | pieces] -> do
+      if strings.trim(before) != "" do
+        return wrong(1, "a document begins with `<`")
+      end
+      read(pieces, 1 + strings.count(before, "\n"), [], None)
+    end
+    [] -> wrong(1, "there is no element")
+  end
+end
+
+fn wrong[A](line: Int, why: String) Result[A, String], do: Err("line #{line}: #{why}")
+
+# A `<` only ever begins a tag, a comment or CDATA. So every piece is a tag without its `<`, and the text behind it.
+fn read(pieces: List[String], line: Int, open: List[Open], done: Option[Element]) Result[Element, String] do
+  match pieces do
+    [] -> match (open, done) do
+      ([Open(element:, line:) | _], _) -> wrong(line, "`<#{element.name}>` is never closed")
+      (_, Some(element)) -> Ok(element)
+      _ -> wrong(line, "there is no element")
+    end
+    ["!--" + rest | others] -> do
+      _, behind, others = past(rest, others, "-->") |> options.ok_or("line #{line}: this comment never ends")?
+      step(others, "", behind, line_after(pieces, others, behind, line), line_after(pieces, others, "", line), open, done)
+    end
+    ["![CDATA[" + rest | others] -> do
+      inside, behind, others = past(rest, others, "]]>") |> options.ok_or("line #{line}: this CDATA never ends")?
+      if open == [] do
+        return wrong(line, "there is text outside of the outermost element")
+      end
+      step(others, inside, behind, line_after(pieces, others, behind, line), line_after(pieces, others, "", line), open, done)
+    end
+    ["?" + rest | others] -> do
+      _, behind, others = past(rest, others, "?>") |> options.ok_or("line #{line}: this `<?` never ends")?
+      step(others, "", behind, line_after(pieces, others, behind, line), line_after(pieces, others, "", line), open, done)
+    end
+    ["!DOCTYPE" + rest | others] -> do
+      # What such a declaration has inside of `[...]` begins before any `>`.
+      if strings.contains(options.unwrap_or(options.map(strings.split_once(rest, ">"), pair -> pair[0]), rest), "[") do
+        return wrong(line, "a document cannot declare entities of its own")
+      end
+      tag, behind = strings.split_once(rest, ">") |> options.ok_or("line #{line}: this `<!DOCTYPE` never ends")?
+      step(others, "", behind, line + strings.count(tag, "\n"), line + strings.count(rest, "\n"), open, done)
+    end
+    ["/" + rest | others] -> do
+      tag, behind = strings.split_once(rest, ">") |> options.ok_or("line #{line}: `</` without `>`")?
+      name = strings.trim_end(tag)
+      match open do
+        [] -> wrong(line, "`</#{name}>` closes nothing")
+        [Open(element:, line: begun) | outer] -> do
+          if element.name != name do
+            return wrong(line, "`</#{name}>` closes `<#{element.name}>`#{if begun == line do "" else " of line #{begun}" end}")
+          end
+          here = line + strings.count(tag, "\n")
+          match outer do
+            [] -> step(others, "", behind, here, line + strings.count(rest, "\n"), [], Some(element))
+            [_ | _] -> step(others, "", behind, here, line + strings.count(rest, "\n"), with_child(outer, Child(element)), done)
+          end
+        end
+      end
+    end
+    [piece | others] -> do
+      if open == [] and done != None do
+        return wrong(line, "a document has one outermost element")
+      end
+      if lists.length(open) >= MOST_DEPTH do
+        return wrong(line, "elements are nested deeper than #{MOST_DEPTH}")
+      end
+      element, is_closed, behind = tag(piece, line)?
+      here = line + strings.count(piece, "\n") - strings.count(behind, "\n")
+      after = line + strings.count(piece, "\n")
+      match (is_closed, open) do
+        (false, _) -> step(others, "", behind, here, after, [Open(element:, line:) | open], done)
+        (true, []) -> step(others, "", behind, here, after, [], Some(element))
+        (true, _) -> step(others, "", behind, here, after, with_child(open, Child(element)), done)
+      end
+    end
+  end
+end
+
+# Takes the text behind a tag, and goes on. `raw` is text that has no entities.
+fn step(pieces: List[String], raw: String, behind: String, line: Int, after: Int, open: List[Open], done: Option[Element]) Result[Element, String] do
+  match open do
+    [] when strings.trim(behind) != "" -> wrong(line, "there is text outside of the outermost element")
+    [] -> read(pieces, after, open, done)
+    [_ | _] -> do
+      text = raw + plain(behind, line)?
+      read(pieces, after, if text == "" do open else with_child(open, Text(text)) end, done)
+    end
+  end
+end
+
+fn with_child(open: List[Open], node: Node) List[Open] do
+  match open do
+    [Open(element:, line:) | outer] -> do
+      children = match (node, lists.last(element.children)) do
+        # Around a comment or CDATA, it is still one text.
+        (Text(text), Some(Text(before))) -> lists.put(element.children, lists.length(element.children) - 1, Text(before + text))
+        _ -> lists.append(element.children, node)
+      end
+      [Open(element: element with (children:), line:) | outer]
+    end
+    [] -> []
+  end
+end
+
+# Everything up to `end`, what stands behind it, and the other pieces. A `<` in between split it.
+fn past(first: String, others: List[String], end_mark: String) Option[(String, String, List[String])], do: past(first, others, end_mark, [])
+
+fn past(piece: String, others: List[String], end_mark: String, before: List[String]) Option[(String, String, List[String])] do
+  match (strings.split_once(piece, end_mark), others) do
+    (Some((inside, behind)), _) -> Some((lists.append(before, inside) |> lists.join("<"), behind, others))
+    (None, [other | rest]) -> past(other, rest, end_mark, lists.append(before, piece))
+    (None, []) -> None
+  end
+end
+
+# The line after some pieces, without what stands `behind` the last of them.
+fn line_after(pieces: List[String], left: List[String], behind: String, line: Int) Int do
+  taken = lists.take(pieces, lists.length(pieces) - lists.length(left))
+  line + lists.sum(lists.map(taken, p -> strings.count(p, "\n"))) - strings.count(behind, "\n")
+end
+
+ENDS = [" ", "\n", "\t", "/", ">"]
+
+# An element without its children, whether it ends at once, and the text behind the tag.
+fn tag(piece: String, line: Int) Result[(Element, Bool, String), String] do
+  size = ENDS |> lists.filter_map(end_mark -> strings.find(piece, end_mark)) |> lists.min |> options.ok_or("line #{line}: `<#{strings.truncate(piece, 20) |> strings.replace("\n", " ")}` without `>`")?
+  name = strings.slice(piece, 0, size)
+  if not is_name(name) do
+    return wrong(line, "`<` begins a tag. In a text, write `&lt;`")
+  end
+  attributes(name, strings.slice(piece, size, strings.length(piece)), line, [])
+end
+
+fn attributes(name: String, rest: String, line: Int, found: List[(String, String)]) Result[(Element, Bool, String), String] do
+  text = strings.trim_start(rest)
+  match text do
+    ">" + behind -> Ok((Element(name:, attributes: found), false, behind))
+    "/>" + behind -> Ok((Element(name:, attributes: found), true, behind))
+    _ -> do
+      key, value = strings.split_once(text, "=") |> options.ok_or("line #{line}: `<#{name}` without `>`")?
+      key = strings.trim_end(key)
+      if not is_name(key) or text == rest do
+        return wrong(line, "an attribute of `<#{name}>` is written like name=\"value\"")
+      end
+      if lists.any(found, pair -> pair[0] == key) do
+        return wrong(line, "`<#{name}>` has the attribute `#{key}` twice")
+      end
+      value = strings.trim_start(value)
+      quote = strings.slice(value, 0, 1)
+      if quote != "\"" and quote != "'" do
+        return wrong(line, "the value of `#{key}` needs quotes")
+      end
+      value, behind = strings.split_once(strings.slice(value, 1, strings.length(value)), quote) |> options.ok_or("line #{line}: the value of `#{key}` never ends")?
+      # A line break or a tab in an attribute is a space, unless it is written like `&#10;`.
+      value = strings.replace(value, "\n", " ") |> strings.replace("\t", " ")
+      attributes(name, behind, line, lists.append(found, (key, plain(value, line)?)))
+    end
+  end
+end
+
+NOT_IN_NAMES = [" ", "\n", "\t", "/", ">", "=", "\"", "'", "&", "!", "?", "(", ")", "[", "]", "{", "}", ";", ",", "#", "$", "%", "*", "+", "@", "^", "`", "|", "~", "\\"]
+
+fn is_name(name: String) Bool do
+  first = strings.slice(name, 0, 1)
+  name != "" and not strings.contains("0123456789-.", first) and not lists.any(NOT_IN_NAMES, sign -> strings.contains(name, sign))
+end
+
+NAMED = {"lt": "<", "gt": ">", "amp": "&", "quot": "\"", "apos": "'"}
+
+# A text without entities.
+fn plain(text: String, line: Int) Result[String, String] do
+  if not strings.contains(text, "&") do
+    return Ok(text)
+  end
+  match strings.split(text, "&") do
+    [first | parts] -> do
+      parts = lists.map(parts, part -> entity(part, line)) |> results_of([])
+      Ok(first + lists.join(parts?, ""))
+    end
+    [] -> Ok("")
+  end
+end
+
+fn results_of(all: List[Result[String, String]], done: List[String]) Result[List[String], String] do
+  match all do
+    [] -> Ok(done)
+    [first | rest] -> results_of(rest, lists.append(done, first?))
+  end
+end
+
+fn entity(part: String, line: Int) Result[String, String] do
+  name, behind = strings.split_once(part, ";") |> options.ok_or("line #{line}: a `&` in a text is written `&amp;`")?
+  number = match name do
+    "#x" + digits -> strings.parse_int(digits, 16)
+    "#" + digits -> strings.parse_int(digits)
+    _ -> None
+  end
+  found = match number do
+    Some(code) when code >= 32 or code == 9 or code == 10 or code == 13 -> strings.from_code_points([code])
+    _ -> maps.get(NAMED, name)
+  end
+  match found do
+    Some(char) -> Ok(char + behind)
+    None -> wrong(line, "there is no entity `&#{strings.truncate(name, 20)};`. A `&` in a text is written `&amp;`")
+  end
+end
+
+## Writes a document in UTF-8. An `Element` without children becomes one tag, like `<br/>`. Names have to be valid, and so
+## do not take them from users.
+##
+## ```eciton
+## page = xml.Element(name: "url", children: [xml.Child(xml.Element(name: "loc", children: [xml.Text("/a?b&c")]))])
+## xml.write(page) |> strings.lines |> lists.last  # => Some("<url><loc>/a?b&amp;c</loc></url>")
+## ```
+pub fn write(element: Element) String, do: HEAD + lists.join(written([], Child(element)), "")
+
+fn written(out: List[String], node: Node) List[String] do
+  match node do
+    Text(text) -> lists.append(out, escape(text))
+    Child(Element(name:, attributes:, children:)) -> do
+      if not is_name(name) or lists.any(attributes, pair -> not is_name(pair[0])) do
+        panic("`#{name}` or one of its attributes is no name in XML")
+      end
+      start = "<#{name}#{lists.map(attributes, (key, value) -> " #{key}=\"#{escape(value) |> strings.replace("\n", "&#10;") |> strings.replace("\t", "&#9;")}\"") |> lists.join("")}"
+      if children == [] do
+        lists.append(out, start + "/>")
+      else
+        lists.reduce(children, lists.append(out, start + ">"), written) |> lists.append("</#{name}>")
+      end
+    end
+  end
+end
+
+## Escapes the characters that have a meaning in XML. `write` does that by itself. Control characters, which XML cannot
+## contain, are left out.
+##
+## ```eciton
+## xml.escape("a < b & c")  # => "a &lt; b &amp; c"
+## ```
+pub fn escape(text: String) String do
+  text = lists.reduce(CONTROLS, text, (text, sign) -> if strings.contains(text, sign) do strings.replace(text, sign, "") else text end)
+  text
+    |> strings.replace("&", "&amp;")
+    |> strings.replace("<", "&lt;")
+    |> strings.replace(">", "&gt;")
+    |> strings.replace("\"", "&quot;")
+    |> strings.replace("\r", "&#13;")
+end
+
+CONTROLS = 0..31 |> lists.filter(code -> code != 9 and code != 10 and code != 13) |> lists.filter_map(code -> strings.from_code_points([code]))
+
+## Returns all text inside of an element, also that of the elements in it.
+##
+## ```eciton
+## xml.parse("<p>two <b>cups</b></p>") |> results.map(xml.text)  # => Ok("two cups")
+## ```
+pub fn text(element: Element) String do
+  element.children
+    |> lists.map(node -> match node do
+      Text(text) -> text
+      Child(inner) -> text(inner)
+    end)
+    |> lists.join("")
+end
+
+## Returns the first element with this name directly inside of `element`.
+pub fn first(element: Element, name: String) Option[Element], do: lists.first(all(element, name))
+
+## Returns all elements with this name directly inside of `element`.
+pub fn all(element: Element, name: String) List[Element], do: lists.filter(elements(element), inner -> inner.name == name)
+
+## Returns all elements directly inside of `element`, without the text between them.
+pub fn elements(element: Element) List[Element] do
+  lists.filter_map(element.children, node -> match node do
+    Child(inner) -> Some(inner)
+    Text(_) -> None
+  end)
+end
+
+## Returns the value of an attribute.
+##
+## ```eciton
+## xml.parse("<a href='/tea'/>") |> results.map(a -> xml.attribute(a, "href"))  # => Ok(Some("/tea"))
+## ```
+pub fn attribute(element: Element, name: String) Option[String] do
+  lists.find(element.attributes, pair -> pair[0] == name) |> options.map(pair -> pair[1])
+end

@@ -25,7 +25,7 @@ use crate::rt::sort::{self, Sorting};
 use crate::rt::stack::{self, Own, LARGE, SMALL};
 use crate::rt::values::{self, copy, release, ty};
 use crate::rt::traces::{self, Context, Open};
-use crate::rt::{c, client, data::Data, database, folders, guests, http, http2, log, metrics, net, otlp, system, text, websocket, world, table, tls};
+use crate::rt::{c, client, data::Data, database, folders, guests, http, http2, log, metrics, net, otlp, system, terminal, text, websocket, world, table, tls};
 use std::any::Any;
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use corosensei::{on_stack, Coroutine, CoroutineResult, Yielder};
@@ -2542,7 +2542,7 @@ impl Connection {
 }
 
 /// Whether it is worth to try. What comes from here on is news.
-fn may_come(fd: RawFd) -> bool {
+pub fn may_come(fd: RawFd) -> bool {
     shared(|| {
         let mut c = grip_line(fd);
         let ended = c.ended;
@@ -2697,6 +2697,15 @@ const LAST_HANDSHAKE: Duration = Duration::from_secs(2);
 /// When somebody has to look at a new connection for the first time, in ms. By then it has to be secure.
 pub fn first_look(fd: RawFd) -> i64 {
     if is_shaking(fd) { HANDSHAKE } else { 30_000 }
+}
+
+/// What came from a terminal, or from a bell. None if nothing did, and empty if nothing ever will.
+pub fn read_keys(fd: RawFd) -> Option<Vec<u8>> {
+    match read_piece(fd) {
+        Ok(net::Read::Some(data)) => Some(data),
+        Ok(net::Read::Later) => None,
+        Ok(net::Read::End) | Err(_) => Some(vec![]),
+    }
 }
 
 fn read_piece(fd: RawFd) -> std::io::Result<net::Read> {
@@ -3445,7 +3454,7 @@ pub fn write_out(text: &str) {
 }
 
 /// For whoever has nothing better to do.
-fn flush() {
+pub fn flush() {
     if HAS_OUT.load(Ordering::Relaxed) { flush_all(&mut open(&OUT)) }
 }
 
@@ -3538,6 +3547,7 @@ fn heed_signals() {
             let errno = *libc::__errno_location();
             if signal == libc::SIGUSR1 { ASKED.store(true, Ordering::SeqCst) }
             else if CAME.swap(signal, Ordering::SeqCst) != 0 {
+                terminal::give_back();
                 libc::signal(signal, libc::SIG_DFL);
                 libc::raise(signal);
             }
@@ -3575,6 +3585,7 @@ fn heed_signals() {
         far::leave();
         processes::end_all();
         folders::forget_all();
+        terminal::give_back();
         unsafe {
             libc::signal(signal, libc::SIG_DFL);
             libc::raise(signal);
@@ -3711,6 +3722,8 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     database::close_all();
     processes::end_all();
     folders::forget_all();
+    // Why the program ends is written after this, and has to stay on the screen.
+    terminal::give_back();
     if !is_test { return over }
     let _held = lock();
     let mut w = unsafe { Box::from_raw(std::mem::replace(&mut *(&raw mut WORLD), std::ptr::null_mut())) };

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-28
+Last updated: 2026-12-31
 
 ## Now
 
@@ -131,6 +131,12 @@ It uses all cores.
 - [x] `observer` and `cluster.watch_reports`: the numbers of `eciton top` for other nodes, over a topic of all nodes (`Reporter` in `src/library/cluster.etn`, `report` in `src/rt/metrics.rs`)
 - [x] Why actors crashed, by place (`note_crash` in `src/rt/metrics.rs`), for reports and `eciton top --json`
 - [x] Modules `sets`, `queues`, `ids`, all in Eciton. `lists.put` changes a list in place if nobody else has it, and the heap of `queues` rests on that
+- [x] Module `terminal` (`src/library/terminal.etn` takes the keys apart, `src/rt/terminal.rs` has the terminal and gives it back however the program ends)
+- [x] `files.watch` with inotify (`src/rt/watching.rs`), Linux only
+- [x] `xml`, `toml`, `jwt` and `totp`, all in Eciton. Compared with expat, `toml-test`, OpenSSL and the examples of the standards. `toml` refuses `inf` and `nan`, as JSON has none
+- [x] `crypto`: RSA (PKCS #1 with SHA-256) and ECDSA (P-256), with keys in the PEM format, taken apart in Eciton
+- [x] `time.parse` and `time.format` with patterns, `tasks.retry`, `random.seed`, `strings.width` and `strings.normalize` (tables from `ci/unicode.py`)
+- [x] A program only reads the bodies of functions in modules that it can come to (`within_reach` in `src/check/module.rs`), so a new module costs the others nothing. A test compares that with what the checker really uses
 - [x] Module `csv`: the parser is Eciton, and cells become structs in `fit_cells` in `src/rt/data.rs`, with CSV as a fourth format of names
 - [x] Module `urls`: one parser for programs and the HTTP client (`src/rt/url.rs`), with the fuzz target `address`
 - [x] What the system has: `paths`, more of `files` (`src/rt/folders.rs`), `processes` (`src/rt/actors/processes.rs`), `udp`, `dns` and Unix sockets (`src/rt/actors/sockets.rs`), `archives` (`src/rt/archive.rs`, with the fuzz target `archive`) and `cron`

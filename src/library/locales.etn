@@ -206,6 +206,13 @@ fn part(all: String, at: Int) String, do: strings.split(all, "|") |> lists.get(a
 ## ```
 pub fn months(locale: Locale) List[String], do: strings.split(data(locale.tag).months, "|")
 
+## Returns the short names of the months. Some languages write them with a point.
+##
+## ```eciton
+## locales.short_months(locales.Locale(tag: "id-ID")) |> lists.take(3)  # => ["Jan", "Feb", "Mar"]
+## ```
+pub fn short_months(locale: Locale) List[String], do: strings.split(data(locale.tag).short_months, "|")
+
 ## Returns the names of the days of the week, beginning with Monday, as `time.weekday` counts them.
 ##
 ## ```eciton

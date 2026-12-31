@@ -1,0 +1,434 @@
+# Decoding of TOML 1.0, the format of many configuration files. It uses the same `Json` as the module `json`.
+#
+# ```eciton
+# struct Settings do
+#   name: String
+#   ports: List[Int] = []
+# end
+# #| fn main() do
+# settings: Result[Settings, String] = toml.read("name = 'tea'\nports = [80, 443]")
+# #|   io.print(settings)
+# #| end
+# ```
+
+import json
+import lists
+import maps
+import math
+import options
+import regex
+import results
+import strings
+import time
+
+## Decodes TOML directly into a type, as `json.read` does. Dates and times arrive as a `String`, which `time.parse_iso` can
+## read.
+pub fn read[A](text: String) Result[A, String] do
+  value = parse(text)?
+  json.read(json.write(value))
+end
+
+# What stands in a table so far. Only the names of tables can go on with one that is there already.
+type Item =
+  | Value(value: Json)
+  | Items(items: List[Item])
+  ## `[a.b]` also makes `a`, which may still come itself. What is `closed` stays as it is.
+  | Table(fields: Map[String, Item], is_named: Bool, is_dotted: Bool)
+
+# The characters, and where to go on.
+struct Spot do
+  chars: List[String]
+  i: Int
+end
+
+EMPTY = Table(fields: {}, is_named: false, is_dotted: false)
+
+## Parses TOML into a `Json`, whose outermost value is always an `Object`. Dates and times are a `Text`, and `inf` and `nan`
+## are an error, as JSON does not have them. The error says where
+## the syntax is invalid.
+##
+## ```eciton
+## toml.parse("[owner]\nname = \"Ada\"") |> results.map(json.write)  # => Ok("{\"owner\":{\"name\":\"Ada\"}}")
+## ```
+pub fn parse(text: String) Result[Json, String] do
+  chars = strings.trim_prefix(text, "\u{feff}") |> strings.replace("\r\n", "\n") |> strings.chars
+  match lines(Spot(chars:, i: 0), EMPTY, []) do
+    Ok(table) -> Ok(plain(table))
+    Err((i, why)) -> do
+      before = lists.take(chars, i)
+      line = 1 + lists.count(before, char -> char == "\n")
+      Err("line #{line}: #{why}")
+    end
+  end
+end
+
+fn plain(item: Item) Json do
+  match item do
+    Value(value) -> value
+    Items(items) -> Array(lists.map(items, plain))
+    Table(fields, _, _) -> Object(maps.map_values(fields, plain))
+  end
+end
+
+fn char(at: Spot) String, do: options.unwrap_or(lists.get(at.chars, at.i), "")
+fn starts(at: Spot, text: String) Bool, do: lists.join(lists.slice(at.chars, at.i, at.i + strings.length(text)), "") == text
+fn past(at: Spot, count: Int) Spot, do: at with (i: at.i + count)
+
+fn blank(at: Spot) Spot, do: if char(at) == " " or char(at) == "\t" do blank(past(at, 1)) else at end
+
+fn is_control(char: String) Bool, do: lists.any(strings.code_points(char), code -> code < 32 and code != 9 or code == 127)
+
+# The end of a comment, if there is one.
+fn comment(at: Spot) Result[Spot, (Int, String)] do
+  if char(at) != "#" do
+    return Ok(at)
+  end
+  end_at = line_end(at)
+  if lists.any(lists.slice(at.chars, at.i, end_at.i), is_control) do
+    return Err((at.i, "this comment has a control character"))
+  end
+  Ok(end_at)
+end
+
+fn line_end(at: Spot) Spot, do: if char(at) == "" or char(at) == "\n" do at else line_end(past(at, 1)) end
+
+# Spaces, comments and empty lines.
+fn gap(at: Spot) Result[Spot, (Int, String)] do
+  at = comment(blank(at))?
+  if char(at) == "\n" do gap(past(at, 1)) else Ok(at) end
+end
+
+fn lines(at: Spot, root: Item, open: List[String]) Result[Item, (Int, String)] do
+  at = gap(at)?
+  if char(at) == "" do
+    return Ok(root)
+  end
+  start = at.i
+  if starts(at, "[[") do
+    names, at = key(blank(past(at, 2)))?
+    if not starts(at, "]]") do
+      return Err((at.i, "`]]` is missing"))
+    end
+    root = add_table(root, names) |> results.map_err(why -> (start, why))?
+    lines(ended(past(at, 2))?, root, names)
+  elsif char(at) == "[" do
+    names, at = key(blank(past(at, 1)))?
+    if char(at) != "]" do
+      return Err((at.i, "`]` is missing"))
+    end
+    root = name_table(root, names) |> results.map_err(why -> (start, why))?
+    lines(ended(past(at, 1))?, root, names)
+  else
+    names, item, at = pair(at)?
+    root = change(root, open, table -> put(table, names, item)) |> results.map_err(why -> (start, why))?
+    lines(ended(at)?, root, open)
+  end
+end
+
+fn ended(at: Spot) Result[Spot, (Int, String)] do
+  at = comment(blank(at))?
+  if char(at) == "" or char(at) == "\n" do Ok(at) else Err((at.i, "the line has to end here")) end
+end
+
+fn pair(at: Spot) Result[(List[String], Item, Spot), (Int, String)] do
+  names, at = key(at)?
+  if char(at) != "=" do
+    return Err((at.i, "`=` is missing after the key"))
+  end
+  item, at = value(blank(past(at, 1)), 0)?
+  Ok((names, item, at))
+end
+
+# ---- keys
+
+# `a."b c".d` has three parts. What follows is no space.
+fn key(at: Spot) Result[(List[String], Spot), (Int, String)], do: key(at, [])
+
+fn key(at: Spot, done: List[String]) Result[(List[String], Spot), (Int, String)] do
+  name, at = match char(at) do
+    "\"" when not starts(at, "\"\"\"") -> quoted(past(at, 1), at.i)?
+    "'" when not starts(at, "'''") -> literal(past(at, 1), at.i)?
+    _ -> do
+      name = lists.drop(at.chars, at.i) |> lists.take_while(is_bare) |> lists.join("")
+      if name == "" do
+        return Err((at.i, "a key is missing"))
+      end
+      (name, past(at, strings.length(name)))
+    end
+  end
+  at = blank(at)
+  done = lists.append(done, name)
+  if char(at) == "." do key(blank(past(at, 1)), done) else Ok((done, at)) end
+end
+
+fn is_bare(char: String) Bool, do: strings.contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_", char)
+
+# ---- tables
+
+# Changes the table with this name. In a list of tables, that is the last one.
+fn change(item: Item, names: List[String], f: fn(Item) Result[Item, String]) Result[Item, String] do
+  match (item, names) do
+    (Items(items), _) when items != [] -> do
+      last = lists.length(items) - 1
+      Ok(Items(lists.put(items, last, change(items[last], names, f)?)))
+    end
+    (_, []) -> f(item)
+    (Table(fields, is_named, is_dotted), [name | rest]) -> do
+      inner = options.unwrap_or(maps.get(fields, name), EMPTY)
+      Ok(Table(fields: maps.put(fields, name, change(inner, rest, f)?), is_named:, is_dotted:))
+    end
+    (_, [name | _]) -> Err("`#{name}` cannot be in a value")
+  end
+end
+
+fn name_table(root: Item, names: List[String]) Result[Item, String] do
+  outer, name = halves(names)
+  change(root, outer, table -> match table do
+    Table(fields, is_named, is_dotted) -> match maps.get(fields, name) do
+      None -> Ok(Table(fields: maps.put(fields, name, Table(fields: {}, is_named: true, is_dotted: false)), is_named:, is_dotted:))
+      Some(Table(inner, false, false)) -> Ok(Table(fields: maps.put(fields, name, Table(fields: inner, is_named: true, is_dotted: false)), is_named:, is_dotted:))
+      Some(_) -> Err("`#{lists.join(names, ".")}` is there already")
+    end
+    _ -> Err("`#{lists.join(outer, ".")}` is no table")
+  end)
+end
+
+fn add_table(root: Item, names: List[String]) Result[Item, String] do
+  outer, name = halves(names)
+  new = Table(fields: {}, is_named: true, is_dotted: false)
+  change(root, outer, table -> match table do
+    Table(fields, is_named, is_dotted) -> match maps.get(fields, name) do
+      None -> Ok(Table(fields: maps.put(fields, name, Items([new])), is_named:, is_dotted:))
+      Some(Items(items)) -> Ok(Table(fields: maps.put(fields, name, Items(lists.append(items, new))), is_named:, is_dotted:))
+      Some(_) -> Err("`#{lists.join(names, ".")}` is there already")
+    end
+    _ -> Err("`#{lists.join(outer, ".")}` is no table")
+  end)
+end
+
+fn halves(names: List[String]) (List[String], String) do
+  last = lists.length(names) - 1
+  (lists.take(names, last), names[last])
+end
+
+# `a.b = 1` makes the table `a`, or goes on with one that was made like that.
+fn put(table: Item, names: List[String], item: Item) Result[Item, String] do
+  match (table, names) do
+    (Table(fields, is_named, is_dotted), [name]) -> do
+      if maps.has_key(fields, name) do
+        return Err("`#{name}` is there already")
+      end
+      Ok(Table(fields: maps.put(fields, name, item), is_named:, is_dotted:))
+    end
+    (Table(fields, is_named, is_dotted), [name | rest]) -> do
+      inner = match maps.get(fields, name) do
+        None -> Table(fields: {}, is_named: false, is_dotted: true)
+        Some(Table(inner, false, true)) -> Table(fields: inner, is_named: false, is_dotted: true)
+        Some(_) -> return Err("`#{name}` is there already")
+      end
+      Ok(Table(fields: maps.put(fields, name, put(inner, rest, item)?), is_named:, is_dotted:))
+    end
+    _ -> Err("a key is missing")
+  end
+end
+
+# ---- values
+
+MOST_DEPTH = 200
+
+fn value(at: Spot, depth: Int) Result[(Item, Spot), (Int, String)] do
+  if depth > MOST_DEPTH do
+    return Err((at.i, "values are nested deeper than #{MOST_DEPTH}"))
+  end
+  match char(at) do
+    "\"" -> do
+      text, behind = if starts(at, "\"\"\"") do long_quoted(first_line(past(at, 3)), at.i, [])? else quoted(past(at, 1), at.i)? end
+      Ok((Value(Text(text)), behind))
+    end
+    "'" -> do
+      text, behind = if starts(at, "'''") do long_literal(first_line(past(at, 3)), at.i)? else literal(past(at, 1), at.i)? end
+      Ok((Value(Text(text)), behind))
+    end
+    "[" -> array(gap(past(at, 1))?, depth, [])
+    "{" -> do
+      behind = blank(past(at, 1))
+      if char(behind) == "}" do Ok((closed(EMPTY), past(behind, 1))) else inline(behind, depth, EMPTY) end
+    end
+    _ -> word(at)
+  end
+end
+
+fn array(at: Spot, depth: Int, done: List[Json]) Result[(Item, Spot), (Int, String)] do
+  if char(at) == "]" do
+    return Ok((Value(Array(done)), past(at, 1)))
+  end
+  item, at = value(at, depth + 1)?
+  at = gap(at)?
+  done = lists.append(done, plain(item))
+  match char(at) do
+    "," -> array(gap(past(at, 1))?, depth, done)
+    "]" -> Ok((Value(Array(done)), past(at, 1)))
+    _ -> Err((at.i, "`,` or `]` is missing in a list"))
+  end
+end
+
+# Nothing can be added to a table in braces later.
+fn closed(table: Item) Item, do: Value(plain(table))
+
+fn inline(at: Spot, depth: Int, table: Item) Result[(Item, Spot), (Int, String)] do
+  start = at.i
+  names, behind = key(at)?
+  if char(behind) != "=" do
+    return Err((behind.i, "`=` is missing after the key"))
+  end
+  item, behind = value(blank(past(behind, 1)), depth + 1)?
+  table = put(table, names, item) |> results.map_err(why -> (start, why))?
+  behind = blank(behind)
+  match char(behind) do
+    "," -> inline(blank(past(behind, 1)), depth, table)
+    "}" -> Ok((closed(table), past(behind, 1)))
+    _ -> Err((behind.i, "`,` or `}` is missing in a table"))
+  end
+end
+
+# ---- texts
+
+# A line break right after the quotes does not count.
+fn first_line(at: Spot) Spot, do: if char(at) == "\n" do past(at, 1) else at end
+
+fn literal(at: Spot, start: Int) Result[(String, Spot), (Int, String)] do
+  text = lists.drop(at.chars, at.i) |> lists.take_while(char -> char != "'" and char != "\n")
+  behind = past(at, lists.length(text))
+  if char(behind) != "'" or lists.any(text, is_control) do
+    return Err((start, "this string never ends, or has a control character"))
+  end
+  Ok((lists.join(text, ""), past(behind, 1)))
+end
+
+fn long_literal(at: Spot, start: Int) Result[(String, Spot), (Int, String)] do
+  size = long_size(at, "'")
+  text = lists.slice(at.chars, at.i, at.i + size)
+  if not starts(past(at, size), "'''") or lists.any(text, char -> char != "\n" and is_control(char)) do
+    return Err((start, "this string never ends, or has a control character"))
+  end
+  Ok((lists.join(text, ""), past(at, size + 3)))
+end
+
+# So many characters until three quotes. One or two more belong to the text.
+fn long_size(at: Spot, quote: String) Int, do: long_size(at, quote, 0)
+
+fn long_size(at: Spot, quote: String, size: Int) Int do
+  behind = past(at, size)
+  if char(behind) == "" do
+    return size
+  end
+  count = quotes(behind, quote, 0)
+  if count >= 3 do size + math.min(count - 3, 2) else long_size(at, quote, size + 1) end
+end
+
+# How many quotes stand here, one after the other.
+fn quotes(at: Spot, quote: String, count: Int) Int, do: if char(at) == quote do quotes(past(at, 1), quote, count + 1) else count end
+
+fn quoted(at: Spot, start: Int) Result[(String, Spot), (Int, String)], do: quoted(at, start, [])
+
+fn quoted(at: Spot, start: Int, done: List[String]) Result[(String, Spot), (Int, String)] do
+  match char(at) do
+    "\"" -> Ok((lists.join(done, ""), past(at, 1)))
+    "\\" -> do
+      text, at = escaped(at)?
+      quoted(at, start, lists.append(done, text))
+    end
+    char when char == "" or is_control(char) -> Err((start, "this string never ends, or has a control character"))
+    char -> quoted(past(at, 1), start, lists.append(done, char))
+  end
+end
+
+fn long_quoted(at: Spot, start: Int, done: List[String]) Result[(String, Spot), (Int, String)] do
+  if starts(at, "\"\"\"") do
+    # One or two more belong to the text.
+    more = math.min(quotes(at, "\"", 0) - 3, 2)
+    return Ok((lists.join(done, "") + strings.repeat("\"", more), past(at, 3 + more)))
+  end
+  match char(at) do
+    "\\" -> do
+      # Spot the end of a line, it takes all spaces and empty lines away.
+      if char(blank(past(at, 1))) == "\n" do
+        long_quoted(all_blank(past(at, 1)), start, done)
+      else
+        text, at = escaped(at)?
+        long_quoted(at, start, lists.append(done, text))
+      end
+    end
+    char when char == "" or char != "\n" and is_control(char) -> Err((start, "this string never ends, or has a control character"))
+    char -> long_quoted(past(at, 1), start, lists.append(done, char))
+  end
+end
+
+fn all_blank(at: Spot) Spot, do: if strings.contains(" \t\n", char(at)) and char(at) != "" do all_blank(past(at, 1)) else at end
+
+SIGNS = {"b": "\u{8}", "t": "\t", "n": "\n", "f": "\u{c}", "r": "\r", "\"": "\"", "\\": "\\"}
+
+fn escaped(at: Spot) Result[(String, Spot), (Int, String)] do
+  sign = char(past(at, 1))
+  size = match sign do
+    "u" -> 4
+    "U" -> 8
+    _ -> 0
+  end
+  if size == 0 do
+    text = maps.get(SIGNS, sign) |> options.ok_or((at.i, "there is no escape sequence `\\#{sign}`"))?
+    return Ok((text, past(at, 2)))
+  end
+  digits = lists.slice(at.chars, at.i + 2, at.i + 2 + size) |> lists.join("")
+  found = if regex.matches(digits, "[0-9a-fA-F]{#{size}}") do options.then(strings.parse_int(digits, 16), code -> strings.from_code_points([code])) else None end
+  text = found |> options.ok_or((at.i, "`\\#{sign}#{digits}` is no character"))?
+  Ok((text, past(at, 2 + size)))
+end
+
+# ---- numbers, booleans and dates
+
+DAY = "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+CLOCK = "([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?"
+WHEN = "#{DAY}([Tt ]#{CLOCK}([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])?)?|#{CLOCK}"
+WHOLE = "[+-]?(0|[1-9](_?[0-9])*)"
+FLOAT = "#{WHOLE}((\\.[0-9](_?[0-9])*)?([eE][+-]?[0-9](_?[0-9])*)?)"
+
+fn word(at: Spot) Result[(Item, Spot), (Int, String)] do
+  text = lists.drop(at.chars, at.i) |> lists.take_while(char -> not strings.contains(" \t\n,]}#", char)) |> lists.join("")
+  # A date can have a space before the time.
+  longer = lists.slice(at.chars, at.i, at.i + 11) |> lists.join("")
+  text = if regex.matches(longer, "#{DAY} ") and regex.contains(char(past(at, 11)), "[0-9]") do
+    longer + (lists.drop(at.chars, at.i + 11) |> lists.take_while(char -> not strings.contains(" \t\n,]}#", char)) |> lists.join(""))
+  else
+    text
+  end
+  behind = past(at, strings.length(text))
+  clean = strings.replace(text, "_", "")
+  if regex.matches(text, WHEN) do
+    if regex.contains(text, "^[0-9]{4}-") and time.parse_iso(strings.slice(text, 0, 10)) == None do
+      return Err((at.i, "there is no day `#{strings.slice(text, 0, 10)}`"))
+    end
+    return Ok((Value(Text(text)), behind))
+  end
+  based = [("0x", 16, "0x[0-9a-fA-F](_?[0-9a-fA-F])*"), ("0o", 8, "0o[0-7](_?[0-7])*"), ("0b", 2, "0b[01](_?[01])*")] |> lists.find((_, _, form) -> regex.matches(text, form))
+  match (text, based) do
+    ("true", _) -> Ok((Value(Flag(true)), behind))
+    ("false", _) -> Ok((Value(Flag(false)), behind))
+    (_, Some((start, base, _))) -> whole(strings.parse_int(strings.trim_prefix(clean, start), base), text, at, behind)
+    _ when regex.matches(text, WHOLE) -> whole(strings.parse_int(strings.trim_prefix(clean, "+")), text, at, behind)
+    _ when regex.matches(text, FLOAT) -> match strings.parse_float(strings.trim_prefix(clean, "+")) do
+      Some(number) -> Ok((Value(Number(number)), behind))
+      None -> Err((at.i, "`#{text}` is too large"))
+    end
+    _ when regex.matches(text, "[+-]?(inf|nan)") -> Err((at.i, "`#{text}` cannot be a value here, as in JSON"))
+    ("", _) -> Err((at.i, "a value is missing"))
+    _ -> Err((at.i, "`#{strings.truncate(text, 30)}` is no value. A string needs quotes"))
+  end
+end
+
+fn whole(number: Option[Int], text: String, at: Spot, behind: Spot) Result[(Item, Spot), (Int, String)] do
+  match number do
+    Some(number) -> Ok((Value(Whole(number)), behind))
+    None -> Err((at.i, "`#{text}` does not fit into an Int"))
+  end
+end

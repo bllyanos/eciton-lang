@@ -8,6 +8,14 @@
 #
 # Always use `hash_password` for passwords: a plain hash of one is cracked in no time.
 
+import bytes
+import lists
+import math
+import options
+import random
+import results
+import strings
+
 ## Returns the SHA-256 hash of `data`, which has 32 bytes.
 pub extern fn sha256(data: Bytes) Bytes
 
@@ -18,6 +26,13 @@ pub extern fn sha512(data: Bytes) Bytes
 ## that data comes from one of them, as with webhooks and signed cookies. An empty key works too, and everybody has it: if a
 ## key is missing in the configuration, stop, instead of going on with `""`.
 pub extern fn hmac(key: Bytes, data: Bytes) Bytes
+
+## The same with SHA-1, for protocols that ask for it, like the codes in `totp` and some webhooks. For your own data, use `hmac`.
+pub extern fn hmac_sha1(key: Bytes, data: Bytes) Bytes
+
+## Returns the SHA-1 hash of `data`, which has 20 bytes. It is broken: two files with the same hash can be made. So it is
+## only for formats that ask for it, like the identifiers of Git.
+pub extern fn sha1(data: Bytes) Bytes
 
 ## Returns `true` if `code` is the valid HMAC for this key and data.
 pub extern fn is_hmac(key: Bytes, data: Bytes, code: Bytes) Bool
@@ -82,3 +97,204 @@ pub extern fn seal(key: Bytes, data: Bytes) Result[Bytes, String]
 
 ## Decrypts the output of `seal`. Returns an `Err` if the key is wrong, or the data was changed.
 pub extern fn open(key: Bytes, sealed: Bytes) Result[Bytes, String]
+
+# ---- keys of other systems
+
+## Signs data with RSA and SHA-256 (PKCS #1 v1.5), as services of Google and GitHub ask for it. `key` is a private key in the
+## PEM format, `-----BEGIN PRIVATE KEY-----`, with 2048 to 4096 bits. `openssl genrsa -out key.pem 2048` makes one. For
+## your own data, `sign` is faster and has shorter keys.
+pub fn sign_rsa(key: String, data: Bytes) Result[Bytes, String] do
+  body = match pem(key)? do
+    ("RSA PRIVATE KEY", body) -> body
+    ("PRIVATE KEY", body) -> inside(body, RSA)?
+    (kind, _) -> return Err(no_key(kind, "a private key for RSA"))
+  end
+  rsa_sign(body, data)
+end
+
+## Returns `true` if `signature` is valid for this data and the public key, in the PEM format, `-----BEGIN PUBLIC KEY-----`.
+pub fn is_signed_rsa(key: String, data: Bytes, signature: Bytes) Bool do
+  body = match pem(key) do
+    Ok(("RSA PUBLIC KEY", body)) -> Ok(body)
+    Ok(("PUBLIC KEY", body)) -> shown(body, RSA)
+    _ -> Err("")
+  end
+  match body do
+    Ok(body) -> rsa_is_signed(body, data, signature)
+    Err(_) -> false
+  end
+end
+
+## Signs data with ECDSA, the curve P-256 and SHA-256, as Apple asks for it. `key` is a private key in the PEM format, like
+## the file `.p8` of Apple. The signature has 64 bytes: two numbers of 32 bytes, as in a JSON Web Token.
+pub fn sign_ecdsa(key: String, data: Bytes) Result[Bytes, String] do
+  body = match pem(key)? do
+    ("EC PRIVATE KEY", body) -> body
+    ("PRIVATE KEY", body) -> inside(body, P256)?
+    (kind, _) -> return Err(no_key(kind, "a private key for P-256"))
+  end
+  secret, public = ec_parts(body)?
+  p256_sign(secret, public, data)
+end
+
+## Returns `true` if `signature`, with 64 bytes, is valid for this data and the public key in the PEM format.
+pub fn is_signed_ecdsa(key: String, data: Bytes, signature: Bytes) Bool do
+  body = match pem(key) do
+    Ok(("PUBLIC KEY", body)) -> shown(body, P256)
+    _ -> Err("")
+  end
+  match body do
+    Ok(point) -> p256_is_signed(point, data, signature)
+    Err(_) -> false
+  end
+end
+
+## Makes a public key for `is_signed_rsa` of its two numbers, the modulus and the exponent, with the first byte first.
+pub fn rsa_public_key(modulus: Bytes, exponent: Bytes) Result[String, String] do
+  if bytes.length(trimmed(modulus)) < 256 or bytes.length(trimmed(modulus)) > 1024 or bytes.length(trimmed(exponent)) > 8 do
+    return Err("a key for RSA has 2048 to 8192 bits")
+  end
+  Ok(to_pem("PUBLIC KEY", packed(0x30, packed(0x30, RSA + b"\x05\x00") + bits(packed(0x30, whole(modulus) + whole(exponent))))))
+end
+
+## Makes a public key for `is_signed_ecdsa` of the point on the curve P-256 that it is, with 32 bytes for each number.
+pub fn ecdsa_public_key(x: Bytes, y: Bytes) Result[String, String] do
+  if bytes.length(x) != 32 or bytes.length(y) != 32 do
+    return Err("a point of P-256 has two numbers with 32 bytes")
+  end
+  Ok(to_pem("PUBLIC KEY", packed(0x30, packed(0x30, EC + P256) + bits(b"\x04" + x + y))))
+end
+
+extern fn rsa_sign(key: Bytes, data: Bytes) Result[Bytes, String]
+extern fn rsa_is_signed(key: Bytes, data: Bytes, signature: Bytes) Bool
+extern fn p256_sign(secret: Bytes, public: Bytes, data: Bytes) Result[Bytes, String]
+extern fn p256_is_signed(public: Bytes, data: Bytes, signature: Bytes) Bool
+
+# The names of what a key is for, in DER.
+RSA = b"\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01"
+EC = b"\x06\x07\x2a\x86\x48\xce\x3d\x02\x01"
+P256 = b"\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07"
+
+BROKEN = "this key is damaged"
+
+fn no_key(kind: String, wanted: String) String do
+  if strings.contains(kind, "ENCRYPTED") do
+    "this key has a password. `openssl pkey -in key.pem -out open.pem` takes it off"
+  else
+    "this is `#{kind}`, and #{wanted} is needed"
+  end
+end
+
+# The kind of the first part of a PEM file that is a key, and its bytes.
+fn pem(text: String) Result[(String, Bytes), String] do
+  missing = "a key in the PEM format begins with `-----BEGIN`"
+  _, rest = strings.split_once(text, "-----BEGIN ") |> options.ok_or(missing)?
+  kind, rest = strings.split_once(rest, "-----") |> options.ok_or(missing)?
+  body, behind = strings.split_once(rest, "-----END #{kind}-----") |> options.ok_or("the end of this key is missing")?
+  # Files of OpenSSL can begin with the name of the curve.
+  if kind == "EC PARAMETERS" do
+    return pem(behind)
+  end
+  # Old files with a password have lines like `Proc-Type: 4,ENCRYPTED`.
+  if strings.contains(body, ":") do
+    return Ok(("ENCRYPTED #{kind}", b""))
+  end
+  data = lists.join(strings.words(body), "") |> bytes.from_base64 |> results.map_err(_ -> BROKEN)?
+  Ok((kind, data))
+end
+
+fn to_pem(kind: String, data: Bytes) String do
+  lines = bytes.to_base64(data) |> strings.chars |> lists.chunk(64) |> lists.map(line -> lists.join(line, ""))
+  "-----BEGIN #{kind}-----\n#{lists.join(lines, "\n")}\n-----END #{kind}-----\n"
+end
+
+# The first item in DER: its tag, what is in it, and what stands behind it.
+fn item(data: Bytes) Result[(Int, Bytes, Bytes), String] do
+  tag, first = (options.unwrap_or(bytes.at(data, 0), -1), options.unwrap_or(bytes.at(data, 1), -1))
+  from, size = if first < 128 do
+    (2, first)
+  else
+    count = first - 128
+    if count < 1 or count > 3 or bytes.length(data) < 2 + count do
+      return Err(BROKEN)
+    end
+    (2 + count, lists.reduce(bytes.to_list(bytes.slice(data, 2, 2 + count)), 0, (n, byte) -> n * 256 + math.to_int(byte)))
+  end
+  if size < 0 or from + size > bytes.length(data) do
+    return Err(BROKEN)
+  end
+  Ok((tag, bytes.slice(data, from, from + size), bytes.slice(data, from + size, bytes.length(data))))
+end
+
+fn item_of(data: Bytes, wanted: Int) Result[(Bytes, Bytes), String] do
+  tag, inner, behind = item(data)?
+  if tag == wanted do Ok((inner, behind)) else Err(BROKEN) end
+end
+
+# The key in a private key of PKCS #8, if it is of this kind.
+fn inside(data: Bytes, kind: Bytes) Result[Bytes, String] do
+  all, _ = item_of(data, 0x30)?
+  _, rest = item_of(all, 0x02)?
+  about, rest = item_of(rest, 0x30)?
+  if bytes.find(about, kind) == None do
+    return Err("this key is of another kind")
+  end
+  key, _ = item_of(rest, 0x04)?
+  Ok(key)
+end
+
+# The same for a public key.
+fn shown(data: Bytes, kind: Bytes) Result[Bytes, String] do
+  all, _ = item_of(data, 0x30)?
+  about, rest = item_of(all, 0x30)?
+  key, _ = item_of(rest, 0x03)?
+  if bytes.find(about, kind) == None or bytes.at(key, 0) != Some(0) do Err(BROKEN) else Ok(bytes.slice(key, 1, bytes.length(key))) end
+end
+
+# The secret number of a key for ECDSA, and its public point.
+fn ec_parts(data: Bytes) Result[(Bytes, Bytes), String] do
+  all, _ = item_of(data, 0x30)?
+  _, rest = item_of(all, 0x02)?
+  secret, rest = item_of(rest, 0x04)?
+  tag, inner, behind = item(rest) |> results.map_err(_ -> NO_POINT)?
+  point = match tag do
+    # Which curve it is can stand in between.
+    0xa0 -> do
+      if bytes.find(inner, P256) == None do
+        return Err("this key is for another curve than P-256")
+      end
+      point, _ = item_of(behind, 0xa1) |> results.map_err(_ -> NO_POINT)?
+      point
+    end
+    0xa1 -> inner
+    _ -> return Err(BROKEN)
+  end
+  public, _ = item_of(point, 0x03)?
+  Ok((secret, bytes.slice(public, 1, bytes.length(public))))
+end
+
+NO_POINT = "the public part of this key is missing. `openssl pkey -in key.pem -out whole.pem` adds it"
+
+fn packed(tag: Int, data: Bytes) Bytes do
+  size = bytes.length(data)
+  length = if size < 128 do
+    <<size: U8>>
+  elsif size < 256 do
+    <<0x81: U8, size: U8>>
+  else
+    <<0x82: U8, size: U16>>
+  end
+  <<tag: U8>> + length + data
+end
+
+fn bits(data: Bytes) Bytes, do: packed(0x03, b"\x00" + data)
+
+# A number in DER has no zeros in front, but one if it would be negative otherwise.
+fn whole(number: Bytes) Bytes do
+  data = trimmed(number)
+  packed(0x02, if options.unwrap_or(bytes.at(data, 0), 0) >= 128 do b"\x00" + data else data end)
+end
+
+fn trimmed(number: Bytes) Bytes do
+  if bytes.length(number) > 1 and bytes.at(number, 0) == Some(0) do trimmed(bytes.slice(number, 1, bytes.length(number))) else number end
+end

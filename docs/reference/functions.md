@@ -56,6 +56,7 @@ end)
   element. Where a function with several parameters is expected, each one is an ordinary parameter.
 - Parameters can be tuple patterns, nested as deep as needed: `(sum, (key, value)) -> sum + value`. An unused
   variable in such a pattern is an error.
+- The body can also send a message: `() -> cast Add(1) on counter`.
 - They are closures, and can capture every variable in scope.
 - `return` and `?` return from them, and not from the enclosing function.
 - Named functions are first-class values too: `lists.map(names, strings.upper)`.

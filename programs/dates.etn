@@ -1,0 +1,30 @@
+# Dates by a pattern.
+import io
+import locales
+import results
+import time
+
+fn main() do
+  moment = 1_798_743_845_006
+  jakarta = results.unwrap(time.zone("Asia/Jakarta"))
+  newfoundland = results.unwrap(time.zone("America/St_Johns"))
+  for pattern in ["dd/MM/yyyy HH:mm:ss.SSS", "d.M.yy H", "EEEE, d MMMM yyyy", "EEE d MMM h:mm a, hh", "yyyy-MM-dd'T'HH:mmXXX", "'it''s' yyyy", "yyyyMMdd"] do
+    io.print(time.format(moment, pattern), time.format(moment, pattern, jakarta), time.format(moment, pattern, newfoundland))
+  end
+  io.print(time.format(-62_135_596_800_000, "d MMM yyyy"))
+
+  indonesian = locales.Locale(tag: "id-ID")
+  io.print(time.format(moment, "d MMMM yyyy", jakarta, locales.months(indonesian)), time.format(moment, "d MMM yyyy", jakarta, locales.short_months(indonesian)))
+  names = locales.months(indonesian) + locales.short_months(indonesian)
+  io.print(time.parse("17 agustus 2026", "d MMMM yyyy", jakarta, names) |> results.map(m -> time.to_iso(m, jakarta)))
+
+  for (text, pattern) in [
+    ("31/12/2026", "dd/MM/yyyy"), ("1/2/26", "d/M/yy"), ("1/2/70", "d/M/yy"), ("29/02/2028", "dd/MM/yyyy"), ("29/02/2026", "dd/MM/yyyy"), ("31/13/2026", "dd/MM/yyyy"), ("1/12/2026", "dd/MM/yyyy"),
+    ("31/12/2026 ", "dd/MM/yyyy"), ("12:05 am", "hh:mm a"), ("12:05 PM", "hh:mm a"), ("13:05 PM", "hh:mm a"), ("24:00", "HH:mm"), ("Thu 31 Dec 2026", "EEE d MMM yyyy"), ("Fri 31 Dec 2026", "EEE d MMM yyyy"),
+    ("2026-12-31T23:59:59.123+07:00", "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"), ("2026-12-31 0530Z", "yyyy-MM-dd HHmmXXX"), ("20261231", "yyyyMMdd"), ("may 2026", "MMM yyyy"), ("", "yyyy"), ("٣١/١٢/٢٠٢٦", "dd/MM/yyyy"),
+  ] do
+    io.print(time.parse(text, pattern) |> results.map(time.to_iso))
+  end
+  # Without an offset in the text, the zone counts.
+  io.print(time.parse("2026-01-01", "yyyy-MM-dd", jakarta) |> results.map(time.to_iso), time.parse("2026-01-01 Z", "yyyy-MM-dd XXX", jakarta) |> results.map(time.to_iso))
+end

@@ -45,6 +45,25 @@ fn main() do
 end
 ```
 
+### Trying again
+
+Another server can be busy for a moment. `tasks.retry` calls a function until it returns an `Ok`, and waits a little
+longer each time:
+
+```eciton
+fn price() Result[String, String] do
+  answer = http.get("https://prices.example.com/tea")?
+  if answer.status >= 500 do Err("status #{answer.status}") else strings.from_bytes(answer.body) end
+end
+
+fn price_of_tea() Result[String, String], do: tasks.retry(4, price)
+#| fn main() do
+#|   _ = price_of_tea
+#| end
+```
+
+Only repeat what may happen twice. A payment that timed out can still have been made.
+
 ## Tables
 
 Now think of a list of exchange rates. It changes once an hour, and every request looks something up in it. If an actor had it, all of them would queue, only to *read* something that is not even changing. That is

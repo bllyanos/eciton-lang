@@ -2,7 +2,7 @@ eciton itself is licensed under MIT or Apache-2.0. These are the licenses of the
 SQLite, which `libsqlite3-sys` brings, is in the public domain.
 
 ================================================================================
-CLDR of Unicode, the data in src/library/locales.etn (Unicode-3.0)
+CLDR and the character database of Unicode, the data in src/library/locales.etn and src/rt/unicode_data.rs (Unicode-3.0)
 ================================================================================
 
 UNICODE LICENSE V3

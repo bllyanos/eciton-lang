@@ -1,7 +1,10 @@
-# Random values. They all come from the operating system and are cryptographically secure, so they are suitable for
-# passwords and tokens too.
+# Random values. They come from the operating system and are cryptographically secure, so they are suitable for
+# passwords and tokens too. Only those that begin with `next_` can be repeated, from a `seed`.
 
+import crypto
 import lists
+import math
+import strings
 
 ## Returns a random integer between `from` and `to`, inclusive: `random.int(1, 6)`.
 pub extern fn int(from: Int, to: Int) Int
@@ -27,4 +30,90 @@ pub fn shuffle[A](list: List[A]) List[A] do
     |> lists.map(item -> (float(), item))
     |> lists.sort_by(placed -> placed[0])
     |> lists.map(placed -> placed[1])
+end
+
+## The state of a generator whose values can be repeated: the same seed always gives the same ones, on every machine and in
+## every version. It is for tests, games and simulations, and not for secrets, because who sees some values can work out the
+## next ones.
+##
+## ```eciton
+## start = random.seed(42)
+## dice, later = random.next_int(start, 1, 6)
+## #| assert.equal(random.next_int(random.seed(42), 1, 6)[0], dice)
+## coin, _ = random.next_int(later, 0, 1)
+## #| assert.is_true(coin < 2)
+## ```
+pub struct Seed do
+  a: Int
+  b: Int
+  c: Int
+  d: Int
+end
+
+## Returns the start of a generator. Every number gives other values.
+pub fn seed(number: Int) Seed do
+  match strings.bytes("#{number}") |> crypto.sha256 do
+    <<a: U32, b: U32, c: U32, d: U32 | _>> -> Seed(a: math.to_int(a), b: math.to_int(b), c: math.to_int(c), d: math.to_int(d))
+    _ -> panic("a hash has 32 bytes")
+  end
+end
+
+FULL = 4_294_967_295
+
+fn turn(n: Int, by: Int) Int, do: math.bit_and(math.shift_left(n, by), FULL) + math.shift_right(n, 32 - by)
+
+# 32 bits, with xoshiro128++ of Blackman and Vigna.
+fn step(seed: Seed) (Int, Seed) do
+  Seed(a:, b:, c:, d:) = seed
+  sum = math.bit_and(turn(math.bit_and(a + d, FULL), 7) + a, FULL)
+  moved = math.bit_and(math.shift_left(b, 9), FULL)
+  c = math.bit_xor(c, a)
+  d = math.bit_xor(d, b)
+  (sum, Seed(a: math.bit_xor(a, d), b: math.bit_xor(b, c), c: math.bit_xor(c, moved), d: turn(d, 11)))
+end
+
+fn two(seed: Seed) (Int, Int, Seed) do
+  one, later = step(seed)
+  other, later = step(later)
+  (one, other, later)
+end
+
+MOST = 4_611_686_018_427_387_904
+
+## Returns an integer between `from` and `to`, inclusive, and the seed for the next value.
+##
+## ```eciton
+## random.next_int(random.seed(1), 1, 100)[0]  # => 40
+## ```
+pub fn next_int(seed: Seed, from: Int, to: Int) (Int, Seed) do
+  if from > to do
+    panic("there is no number from #{from} to #{to}")
+  end
+  below(seed, from, to - from + 1)
+end
+
+fn below(seed: Seed, from: Int, size: Int) (Int, Seed) do
+  if size > MOST do
+    panic("there can be at most #{MOST} numbers to choose from")
+  end
+  one, other, later = two(seed)
+  number = math.shift_right(one, 1) * 2_147_483_648 + math.shift_right(other, 1)
+  # The last ones would make the small numbers a bit more likely.
+  if number >= MOST - MOST % size do below(later, from, size) else (from + number % size, later) end
+end
+
+## Returns a number from 0.0 up to 1.0, exclusive, and the seed for the next value.
+pub fn next_float(seed: Seed) (Float, Seed) do
+  one, other, later = two(seed)
+  (math.to_float(math.shift_right(one, 5) * 67_108_864 + math.shift_right(other, 6)) / 9_007_199_254_740_992.0, later)
+end
+
+## Returns the items of `list` in another order, and the seed for the next value.
+pub fn next_shuffle[A](seed: Seed, list: List[A]) (List[A], Seed) do
+  lists.reduce(lists.reverse(1..lists.length(list) - 1), (list, seed), (so_far, last) -> do
+    list, seed = so_far
+    at, seed = next_int(seed, 0, last)
+    item = list[at]
+    (lists.put(list, at, list[last]) |> lists.put(last, item), seed)
+  end)
 end

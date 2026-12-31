@@ -10,7 +10,7 @@ macro_rules! modules {
 
 /// Every one is a file. What stands there as `extern fn` is written in Rust, in
 /// `rt/library.rs`, and the rest in Eciton.
-pub const LIBRARY: &[(&str, &str)] = modules!["actors" "archives" "args" "assert" "assets" "bytes" "clib" "cluster" "cron" "crypto" "csv" "dns" "files" "html" "http" "ids" "io" "jobs" "json" "kv" "lists" "locales" "log" "mail" "maps" "math" "metrics" "openapi" "options" "paths" "processes" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "time" "topics" "traces" "udp" "urls" "validations" "yaml"];
+pub const LIBRARY: &[(&str, &str)] = modules!["actors" "archives" "args" "assert" "assets" "bytes" "clib" "cluster" "cron" "crypto" "csv" "dns" "files" "html" "http" "ids" "io" "jobs" "json" "jwt" "kv" "lists" "locales" "log" "mail" "maps" "math" "metrics" "openapi" "options" "paths" "processes" "queues" "random" "reflection" "regex" "results" "sessions" "sets" "sqlite" "strings" "system" "tables" "tasks" "tcp" "terminal" "time" "toml" "topics" "totp" "traces" "udp" "urls" "validations" "xml" "yaml"];
 
 /// What has another name in Rust, as names there have no module.
 fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
@@ -24,6 +24,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("actors", "reply" | "address") => syntax::keep(format!("{name}_caller")),
         ("tables", _) => syntax::keep(format!("tables_{name}")),
         ("bytes", _) => syntax::keep(format!("bytes_{name}")),
+        ("files", "await") => syntax::keep(format!("tcp_{name}")),
         ("files", _) => syntax::keep(format!("files_{name}")),
         ("http", "as_json") => "json_write",
         ("http" | "tcp", "limit_connections") => "limit_connections",
@@ -45,6 +46,9 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("sqlite", "run" | "query" | "first") if takes == 2 => syntax::keep(format!("sqlite_{name}_plain")),
         ("sqlite", _) => syntax::keep(format!("sqlite_{name}")),
         ("strings", "from") => "str",
+        ("strings", "width" | "take_width" | "normalize") => syntax::keep(format!("strings_{name}")),
+        ("terminal", "own" | "await" | "watch" | "leave") => syntax::keep(format!("tcp_{name}")),
+        ("terminal", _) => syntax::keep(format!("terminal_{name}")),
         ("strings", "parse_int") if takes == 2 => "parse_int_in",
         ("lists", "put") => "list_put",
         ("math", "round") if takes == 2 => "round_to",
@@ -303,6 +307,8 @@ impl Checker<'_> {
     /// Notes that something of the library is used here, in case the import is missing.
     /// Everything goes on as if it were there, so there is only one mistake about it.
     pub fn uses(&self, library: Ref<Module>, what: Str, loc: Loc) {
+        #[cfg(test)]
+        super::tests::USED.with(|u| if library.is_library && library != self.m { u.borrow_mut().insert((self.m.name, library.name)); });
         if self.m.is_library || !library.is_library || self.imports(library) { return }
         let mut all = self.missing.borrow_mut();
         match all.iter_mut().find(|x| x.module == self.m && x.library == library) {

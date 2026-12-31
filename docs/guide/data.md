@@ -181,9 +181,25 @@ fn main() do
 end
 ```
 
+- `toml.parse` and `toml.read` do the same for TOML 1.0. Dates in it are strings.
 - YAML is version 1.2, so `no` is a string. Custom tags, like `!Ref`, are errors.
 - An integer that overflows an `Int` is an error, and so is input that is nested deeper than
   128 levels.
+
+## XML
+
+XML has no fixed relation to structs and lists, so `xml.parse` returns the tree as it is, and a few functions find what is
+needed:
+
+```eciton
+feed = xml.parse("<rss><item id='7'><title>Tea &amp; cake</title></item></rss>")?
+for item in xml.all(feed, "item") do
+  io.print(xml.attribute(item, "id"), options.map(xml.first(item, "title"), xml.text))      # => Some("7") Some("Tea & cake")
+end
+```
+
+`xml.write` writes an `Element`, and escapes every text. A document that declares entities of its own is an `Err`, as
+such declarations are only used for attacks nowadays.
 
 ## CSV
 

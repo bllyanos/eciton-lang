@@ -1,0 +1,49 @@
+# Reading TOML.
+import io
+import json
+import results
+import strings
+import toml
+
+struct Server do
+  host: String
+  port: Int = 80
+end
+
+struct Settings do
+  name: String
+  ratio: Float
+  servers: List[Server]
+end
+
+fn main() do
+  text = """
+  # A comment.
+  name = 'tea' # and another
+  ratio = 5e-1
+  [[servers]]
+  host = "a\\u00e9\\tb"
+  [[servers]]
+  host = '''
+  C:\\tea'''
+  port = 0x1F_90
+  """
+  settings: Result[Settings, String] = toml.read(text)
+  io.print(settings)
+  for good in [
+    "a.b.c = 1\na.b.d = 2\n[x.y]\n[x]\nz = {k = [1, [2.5, true],], 'q r' = -0}",
+    "d = 1979-05-27 07:32:00Z\nt = 07:32:00.5\n",
+    "s = \"\"\"\none \\\n   two\"\"\"\"\"\nn = +1_000\r\n",
+    "[a]\n[[a.b]]\nc = 1\n[a.b.d]\ne = 2\n[[a.b]]",
+    "",
+  ] do
+    io.print(toml.parse(good) |> results.map(json.write))
+  end
+  for bad in [
+    "a", "a = ", "a = 1 b = 2", "a = 1\na = 2", "[a]\n[a]", "a = 1\n[a.b]", "a = {b = 1}\n[a.c]", "[a]\nb.c = 1\n[a.b]", "a = [1\nb = 2", "a = 01", "a = 1__0",
+    "a = \"x", "a = \"\\q\"", "a = \"\\ud800\"", "a = 9223372036854775808", "a = 2026-02-30", "a = tea", "a = nan", "[a\n", "a = [1]\n[[a]]", "a = '\u{1}'",
+    "a = " + strings.repeat("[", 300),
+  ] do
+    io.print(toml.parse(bad))
+  end
+end

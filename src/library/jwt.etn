@@ -1,0 +1,173 @@
+# JSON Web Tokens: signed claims, as identity providers and many APIs use them. Everybody can read the claims of a token,
+# and nobody can change them without the key.
+#
+# ```eciton
+# struct Claims do
+#   sub: String
+#   exp: Int
+# end
+# #| fn main() do
+# #|   key = strings.bytes("a secret with 32 bytes or more....")
+# #|   now = time.now() / 1000
+# token = jwt.sign(Claims(sub: "ada", exp: now + 3600), Hs256(key))
+# claims: Result[Claims, String] = jwt.verify(results.unwrap(token), [Hs256(key)])
+# #|   io.print(results.is_ok(claims))
+# #| end
+# ```
+#
+# For the log-in of a web page, use the module `sessions`: a session can be ended at once, and a token is valid until it
+# expires.
+
+import bytes
+import crypto
+import json
+import lists
+import maps
+import options
+import results
+import strings
+import time
+
+## How a token is signed, and the key for that. `Hs256` has one secret for both sides, of at least 32 bytes. The others
+## have a key pair in the PEM format: `sign` takes the private key and `verify` the public one.
+pub type SigningKey =
+  | Hs256(secret: Bytes)
+  ## RSA with SHA-256, the most common one.
+  | Rs256(pem: String)
+  ## ECDSA with the curve P-256, as Apple uses it.
+  | Es256(pem: String)
+
+## The clocks of two servers can differ by so many seconds.
+LEEWAY = 60
+
+struct Header do
+  alg: String
+  typ: Option[String] = None
+  kid: Option[String] = None
+  crit: Option[List[String]] = None
+end
+
+struct Times do
+  exp: Option[Float] = None
+  nbf: Option[Float] = None
+end
+
+fn name(key: SigningKey) String
+fn name(Hs256(_)), do: "HS256"
+fn name(Rs256(_)), do: "RS256"
+fn name(Es256(_)), do: "ES256"
+
+## Signs the claims, which can be any value that `json.write` takes. `exp` is when the token expires, in seconds since
+## 1970: without it, the token is valid forever.
+pub fn sign[A](claims: A, key: SigningKey) Result[String, String], do: signed(json.write(claims), key, "")
+
+## The same with the name of the key in the header, `kid`, by which the other side finds the key.
+pub fn sign[A](claims: A, key: SigningKey, id: String) Result[String, String], do: signed(json.write(claims), key, id)
+
+fn signed(claims: String, key: SigningKey, id: String) Result[String, String] do
+  named = if id == "" do "" else ",\"kid\":#{json.write(id)}" end
+  text = "#{to_text(strings.bytes("{\"alg\":\"#{name(key)}\",\"typ\":\"JWT\"#{named}}"))}.#{to_text(strings.bytes(claims))}"
+  data = strings.bytes(text)
+  signature = match key do
+    Hs256(secret) when bytes.length(secret) < 32 -> Err("a secret for HS256 has at least 32 bytes, and this one has #{bytes.length(secret)}")
+    Hs256(secret) -> Ok(crypto.hmac(secret, data))
+    Rs256(pem) -> crypto.sign_rsa(pem, data)
+    Es256(pem) -> crypto.sign_ecdsa(pem, data)
+  end
+  Ok("#{text}.#{to_text(signature?)}")
+end
+
+fn to_text(data: Bytes) String, do: bytes.to_base64_url(data)
+
+## Checks the signature and the time of a token, and decodes its claims. It has to be signed with one of the keys, in the
+## way that belongs to the key: what the token says about that alone is never trusted. `exp` and `nbf` are checked, with a
+## minute of tolerance. What `iss` and `aud` have to be only the program knows, so compare them afterwards.
+pub fn verify[A](token: String, keys: List[SigningKey]) Result[A, String] do
+  claims = checked(token, keys)?
+  json.read(claims)
+end
+
+fn checked(token: String, keys: List[SigningKey]) Result[String, String] do
+  match strings.split(token, ".") do
+    [head, body, code] -> do
+      header: Header = part(head) |> results.then(json.read) |> results.map_err(_ -> "the header of this token is invalid")?
+      # It names what has to be understood, and nothing is.
+      if header.crit != None do
+        return Err("this token needs an extension that is not supported")
+      end
+      signature = bytes.from_base64_url(code) |> results.map_err(_ -> "the signature of this token is invalid")?
+      data = strings.bytes("#{head}.#{body}")
+      if not lists.any(keys, key -> name(key) == header.alg and fits(key, data, signature)) do
+        return Err("this token is not signed with a key that is known here")
+      end
+      claims = part(body)?
+      times: Times = json.read(claims) |> results.map_err(why -> "the claims of this token are invalid: #{why}")?
+      now = time.now() / 1000
+      if options.is_some(times.exp) and options.unwrap(times.exp) + LEEWAY <= now do
+        return Err("this token has expired")
+      end
+      if options.is_some(times.nbf) and options.unwrap(times.nbf) - LEEWAY > now do
+        return Err("this token is not valid yet")
+      end
+      Ok(claims)
+    end
+    _ -> Err("this is no token")
+  end
+end
+
+fn fits(key: SigningKey, data: Bytes, signature: Bytes) Bool do
+  match key do
+    Hs256(secret) -> bytes.length(secret) >= 32 and crypto.is_hmac(secret, data, signature)
+    Rs256(pem) -> crypto.is_signed_rsa(pem, data, signature)
+    Es256(pem) -> crypto.is_signed_ecdsa(pem, data, signature)
+  end
+end
+
+fn part(text: String) Result[String, String], do: bytes.from_base64_url(text) |> results.then(strings.from_bytes) |> results.map_err(_ -> "a part of this token is no text")
+
+## Returns the name of the key in the header of a token, `kid`, to find the key for `verify`. Nothing is checked yet.
+pub fn key_id(token: String) Option[String] do
+  head, _ = strings.split_once(token, ".")?
+  header: Result[Header, String] = part(head) |> results.then(json.read)
+  options.then(results.ok(header), header -> header.kid)
+end
+
+struct Found do
+  kty: String
+  kid: Option[String] = None
+  crv: Option[String] = None
+  alg: Option[String] = None
+  n: Option[String] = None
+  e: Option[String] = None
+  x: Option[String] = None
+  y: Option[String] = None
+end
+
+struct All do
+  keys: List[Map[String, Json]]
+end
+
+## Reads the public keys of a provider, by their name: a *JSON Web SigningKey Set*, as found under an address like
+## `https://www.googleapis.com/oauth2/v3/certs`. Keys of other kinds are left out. Providers change them, so if a name is
+## missing, fetch the keys again.
+pub fn read_keys(text: String) Result[Map[String, SigningKey], String] do
+  all: All = json.read(text)?
+  Ok(maps.from(lists.filter_map(all.keys, key_of)))
+end
+
+fn key_of(fields: Map[String, Json]) Option[(String, SigningKey)] do
+  found: Result[Found, String] = json.read(json.write(fields))
+  match results.ok(found)? do
+    Found(kty: "RSA", kid:, n: Some(n), e: Some(e), alg:, ..) when alg == None or alg == Some("RS256") -> do
+      pem = crypto.rsa_public_key(number(n)?, number(e)?)
+      Some((options.unwrap_or(kid, ""), Rs256(results.ok(pem)?)))
+    end
+    Found(kty: "EC", crv: Some("P-256"), kid:, x: Some(x), y: Some(y), ..) -> do
+      pem = crypto.ecdsa_public_key(number(x)?, number(y)?)
+      Some((options.unwrap_or(kid, ""), Es256(results.ok(pem)?)))
+    end
+    _ -> None
+  end
+end
+
+fn number(text: String) Option[Bytes], do: results.ok(bytes.from_base64_url(text))

@@ -4,7 +4,8 @@
 use crate::rt::{bytes, system};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
-use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
+use ring::rand::SystemRandom;
+use ring::signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, ED25519, EcdsaKeyPair, Ed25519KeyPair, KeyPair, RSA_PKCS1_2048_8192_SHA256, RSA_PKCS1_SHA256, RsaKeyPair, UnparsedPublicKey};
 use ring::{digest, hmac, pbkdf2};
 use std::num::NonZeroU32;
 
@@ -25,6 +26,12 @@ pub fn sha512(data: &[u8]) -> Vec<u8> { digest::digest(&digest::SHA512, data).as
 
 pub fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
     hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), data).as_ref().into()
+}
+
+pub fn sha1(data: &[u8]) -> Vec<u8> { digest::digest(&digest::SHA1_FOR_LEGACY_USE_ONLY, data).as_ref().into() }
+
+pub fn hmac_sha1(key: &[u8], data: &[u8]) -> Vec<u8> {
+    hmac::sign(&hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, key), data).as_ref().into()
 }
 
 pub fn is_hmac(key: &[u8], data: &[u8], code: &[u8]) -> bool {
@@ -165,6 +172,32 @@ fn is_weak(public: &[u8]) -> bool {
 
 pub fn is_signed(public: &[u8], data: &[u8], signature: &[u8]) -> bool {
     !is_weak(public) && UnparsedPublicKey::new(&ED25519, public).verify(data, signature).is_ok()
+}
+
+/// Signs with RSA. The key is in DER, as PKCS #1 has it, and ring looks whether its numbers fit together.
+pub fn rsa_sign(key: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+    let key = RsaKeyPair::from_der(key).map_err(|e| format!("this key cannot sign: {}", match e.to_string().as_str() {
+        "TooSmall" => "it has fewer than 2048 bits".into(),
+        "TooLarge" => "it has more than 4096 bits".into(),
+        _ => "it is damaged".to_string(),
+    }))?;
+    let mut out = vec![0; key.public().modulus_len()];
+    key.sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), data, &mut out).map_err(|_| "this key cannot sign")?;
+    Ok(out)
+}
+
+pub fn rsa_is_signed(key: &[u8], data: &[u8], signature: &[u8]) -> bool {
+    UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key).verify(data, signature).is_ok()
+}
+
+pub fn p256_sign(secret: &[u8], public: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
+    let by_chance = SystemRandom::new();
+    let key = EcdsaKeyPair::from_private_key_and_public_key(&ECDSA_P256_SHA256_FIXED_SIGNING, secret, public, &by_chance).map_err(|_| "this key is damaged, or for another curve than P-256")?;
+    Ok(key.sign(&by_chance, data).map_err(|_| "this key cannot sign")?.as_ref().into())
+}
+
+pub fn p256_is_signed(public: &[u8], data: &[u8], signature: &[u8]) -> bool {
+    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public).verify(data, signature).is_ok()
 }
 
 /// 256 bits by chance, with letters that can stand in an address.

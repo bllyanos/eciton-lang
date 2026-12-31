@@ -1,0 +1,102 @@
+# Codes for a log-in with two steps: six digits that change every 30 seconds, as Google Authenticator, 1Password and other
+# apps show them (RFC 6238).
+#
+# ```eciton
+# secret = totp.new_secret()                       # store it with the user, encrypted with `crypto.seal`
+# totp.url(secret, "Tea shop", "ada@example.com")  # show it as a QR code, once
+# #| code = totp.code(secret, time.now())
+# totp.check(secret, code, None) |> options.is_some  # => true
+# ```
+
+import bytes
+import crypto
+import lists
+import math
+import options
+import random
+import strings
+import time
+import urls
+
+STEP = 30_000
+LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+## Returns a random secret for one user, with 160 bits, in the letters that apps expect.
+pub fn new_secret() String, do: random.bytes(20) |> bytes.to_list |> lists.chunk(5) |> lists.map(five) |> lists.join("")
+
+# Five bytes are eight letters.
+fn five(part: List[U8]) String do
+  whole = lists.reduce(part, 0, (n, byte) -> n * 256 + math.to_int(byte))
+  0..7 |> lists.map(i -> letter(math.shift_right(whole, 35 - 5 * i) % 32)) |> lists.join("")
+end
+
+fn letter(at: Int) String, do: strings.slice(LETTERS, at, at + 1)
+
+fn from_letters(secret: String) Result[Bytes, String] do
+  text = strings.replace(secret, " ", "") |> strings.replace("=", "") |> strings.upper
+  numbers = lists.filter_map(strings.chars(text), char -> strings.find(LETTERS, char))
+  if lists.length(numbers) != strings.length(text) or numbers == [] do
+    return Err("a secret only has the letters A to Z and the digits 2 to 7")
+  end
+  _, _, done = lists.reduce(numbers, (0, 0, []), (so_far, n) -> do
+    rest, size, done = so_far
+    rest = rest * 32 + n
+    if size + 5 >= 8 do
+      left = size + 5 - 8
+      (rest % math.shift_left(1, left), left, lists.append(done, U8(math.shift_right(rest, left))))
+    else
+      (rest, size + 5, done)
+    end
+  end)
+  Ok(bytes.from_list(done))
+end
+
+## Returns the address that an app reads from a QR code. `issuer` is the name of your program, and `account` that of the
+## user.
+##
+## ```eciton
+## totp.url("JBSWY3DPEHPK3PXP", "Tea", "ada")  # => "otpauth://totp/Tea:ada?secret=JBSWY3DPEHPK3PXP&issuer=Tea"
+## ```
+pub fn url(secret: String, issuer: String, account: String) String do
+  "otpauth://totp/#{urls.encode(issuer)}:#{urls.encode(account)}?secret=#{secret}&issuer=#{urls.encode(issuer)}"
+end
+
+## Returns the code at a point in time. It crashes if the secret is invalid.
+##
+## ```eciton
+## totp.code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59_000)  # => "287082"
+## ```
+pub fn code(secret: String, moment: Int) String do
+  match from_letters(secret) do
+    Ok(key) -> of_step(key, moment / STEP)
+    Err(why) -> panic(why)
+  end
+end
+
+fn of_step(key: Bytes, step: Int) String do
+  hash = bytes.to_list(crypto.hmac_sha1(key, <<step: U64>>)) |> lists.map(byte -> math.to_int(byte))
+  at = hash[19] % 16
+  number = (hash[at] % 128) * 16_777_216 + hash[at + 1] * 65_536 + hash[at + 2] * 256 + hash[at + 3]
+  strings.pad_start("#{number % 1_000_000}", 6, "0")
+end
+
+## Checks the code that a user has typed. The one before and the next one are valid too, as clocks differ. Returns the number
+## of the time step if it is right: store it with the user, and hand it in as `last` the next time, so nobody can
+## use a code twice. A code only has a million possibilities, so also limit the attempts, with `http.Limiter`.
+##
+## ```eciton
+## #| secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+## step = totp.check(secret, totp.code(secret, time.now()), None)
+## totp.check(secret, totp.code(secret, time.now()), step)  # => None
+## ```
+pub fn check(secret: String, code: String, last: Option[Int]) Option[Int] do
+  key = match from_letters(secret) do
+    Ok(key) -> key
+    Err(why) -> panic(why)
+  end
+  typed = strings.bytes(strings.replace(code, " ", ""))
+  now = time.now() / STEP
+  [now, now - 1, now + 1]
+    |> lists.filter(step -> crypto.is_same(strings.bytes(of_step(key, step)), typed))
+    |> lists.find(step -> step > options.unwrap_or(last, -1))
+end

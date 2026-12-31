@@ -100,13 +100,17 @@ def names(at):
     return cache[k]
 REAL='REST' in os.environ
 bad=0; N=int(os.environ.get('N','400'))
+def grown(x,y):
+    return sorted(((y[k][1]-x[k][1],y[k][0]-x[k][0],k) for k in y if (y[k][0]-x.get(k,(0,0))[0]>=N*.3 or y[k][1]-x.get(k,(0,0))[1]>=N*20) and (REAL or 'send_at@' not in names(k))),reverse=True)
 try:
     for name in chosen():
         t=time.time(); do(name,N); a,x=dump(); do(name,N); b,y=dump()
-        g=sorted(((y[k][1]-x[k][1],y[k][0]-x[k][0],k) for k in y if (y[k][0]-x.get(k,(0,0))[0]>=N*.3 or y[k][1]-x.get(k,(0,0))[1]>=N*20) and (REAL or 'send_at@' not in names(k))),reverse=True)
+        g=grown(x,y)
+        # Threads that help live for 5 seconds after their work, and how many there are is by chance.
+        if g and not REAL: time.sleep(6); b,y=dump(); g=grown(x,y)
         if g and all(q<N*.3 for _,q,_ in g):
             # Something that is there once got larger, as tables do now and then. If it stays behind, it does so again.
-            do(name,N); _,z=dump(); g=[(z[k][1]-y[k][1],q,k) for _,q,k in g if k in z and z[k][1]-y[k][1]>=N*20]
+            do(name,N); time.sleep(0 if REAL else 6); _,z=dump(); g=[(z[k][1]-y[k][1],q,k) for _,q,k in g if k in z and z[k][1]-y[k][1]>=N*20]
         print(f'{name:14} {(b-a)/N:8.1f} bytes each',f'{time.time()-t:.1f}s','' if not g else 'LEAK',flush=True)
         for s,q,k in g[:6]: print(f'      {q:5} x {s//max(q,1):6}  {names(k)[:330]}')
         bad+=bool(g)

@@ -33,7 +33,7 @@ end
 
 ```sh
 $ eciton run till.etn
-[Till crashed: negative amount. Stopped] till.etn:9
+[Till crashed in Pay: negative amount. Stopped] till.etn:9
 main goes on
 ```
 
@@ -84,6 +84,58 @@ state of an actor**. The money of a shop belongs in a [database](storage.md), an
 
 > Why does a restart help at all? The bug is still there. But most bugs that get through your tests only show up rarely: a race condition between messages, a connection that broke off at a bad moment. The next try mostly works. If it does
 > not, the supervisor gives up, as we will see.
+
+## Reading a crash
+
+Mostly it is not the handler itself that crashes, but a function that it calls. Then the *call chain* stands below the message:
+
+```eciton rooms.etn "A room that shows its first tag"
+registry rooms: Room
+
+actor Room do
+  state size: Int = 1
+
+  on Look(tags: List[String]) String do
+    shown = render(tags)
+    "#{shown} (#{size})"
+  end
+end
+
+fn render(tags: List[String]) String do
+  first = first_tag(tags)
+  "tagged #{first}"
+end
+
+fn first_tag(tags: List[String]) String, do: tags[0]
+
+supervisor App do
+  restart one
+  child Room() as rooms("attic")
+end
+
+fn main() do
+  spawn App()
+  cast Look([]) on rooms("attic")
+  time.sleep(20)
+end
+```
+
+```sh
+$ eciton run rooms.etn
+[Room rooms("attic") crashed in Look: index 0 is out of range (length 0). App restarted it] rooms.etn:17
+  at first_tag rooms.etn:17
+  by render rooms.etn:13
+  by on Look rooms.etn:7
+```
+
+- **Which actor**: its name, and the key if it is in a [registry](registries.md). So **keys end up in the log**. Take the number of a customer
+  as the key, and not an email address.
+- **In which handler**: `Look`. The values in the message are never shown, as they can be private.
+- **How it got there**: `at` is the function that crashed, and each `by` is the one that called it, with the line of the call. After 12 of them only the number of
+  the others follows.
+
+A function whose last step is the call of another one is missing there: the other one [took its place](../reference/functions.md#recursion-and-tail-calls). Functions of the library are
+left out too, as the mistake is seldom in there.
 
 ## Restart strategies
 

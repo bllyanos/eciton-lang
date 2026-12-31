@@ -80,10 +80,10 @@ pub fn write(level: Level, message: &str, fields: Fields, module: &str, of: Opti
 }
 
 /// What Eciton itself says when something crashed: `line` as people know it, with what the program said made `plain`, and a collector
-/// gets it as well.
-pub fn crash(line: &str, of: Option<(u128, u64)>) {
-    let record = || Record { time: system::now(), level: Level::Error, module: "eciton".into(), message: line.into(), fields: vec![], of };
-    if SETTINGS.is_json { show(&record()) } else { put(NODE.get().map_or(line.into(), |n| format!("{line} @{n}"))) }
+/// gets it as well. People find `more` below it, and programs read the fields.
+pub fn crash(line: &str, more: &str, fields: Fields, of: Option<(u128, u64)>) {
+    let record = || Record { time: system::now(), level: Level::Error, module: "eciton".into(), message: line.into(), fields: fields.clone(), of };
+    if SETTINGS.is_json { show(&record()) } else { put(NODE.get().map_or(format!("{line}{more}"), |n| format!("{line} @{n}{more}"))) }
     if let Some(export) = &SETTINGS.export { export.add(record()) }
 }
 

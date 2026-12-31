@@ -3,5 +3,31 @@ put off, after 40000
 at the bottom
 stack overflow
 --- errors
-[Sum crashed: at the bottom. Stopped] deep.etn:58
-[Endless crashed: stack overflow. Stopped] deep.etn:71
+[Sum sums("sum") crashed in Fall: at the bottom. Stopped] deep.etn:58
+  at fall deep.etn:58
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  by fall deep.etn:60
+  ... and more than 988
+[Endless crashed in Go: stack overflow. Stopped] deep.etn:71
+  at endless deep.etn:71
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  by endless deep.etn:73
+  ... and more than 988

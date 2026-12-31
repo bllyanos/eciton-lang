@@ -8,6 +8,11 @@ Ok("no limit any more")
 down: this took longer than 30 ms. `actors.limit_time` sets another limit
 --- errors
 [a task crashed: this needs more than 1000 KB of memory, the most that one actor may have. `actors.limit_memory` sets another limit. Stopped] limits.etn:9
+  at grow limits.etn:9
+  by hungry limits.etn:39
 [a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit. Stopped] limits.etn:11
+  at turn limits.etn:11
 [a task crashed: this took longer than 20 ms. `actors.limit_time` sets another limit. Stopped] limits.etn:60
-[Worker crashed: this took longer than 30 ms. `actors.limit_time` sets another limit. Stopped] limits.etn:11
+[Worker crashed in Turn: this took longer than 30 ms. `actors.limit_time` sets another limit. Stopped] limits.etn:11
+  at turn limits.etn:11
+  by on Turn limits.etn:18

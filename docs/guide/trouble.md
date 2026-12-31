@@ -129,9 +129,9 @@ fn route(_), do: http.status(404)
 
 | Symptom | Where to look first |
 | --- | --- |
-| Everything is slow | `eciton top`: a `LONGEST` that grows is the actor that all others wait for |
+| Everything is slow | `eciton top`: a `LONGEST` that grows is an actor that all others wait for, and its name stands below the table |
 | One core is busy, the others are not | the same one. [Split it](actors.md), or let others read from a `Table` |
-| Responses with 500 | the log. Each crash has the reason and the line of the program, and the trace shows what led there |
+| Responses with 500 | the log. Each crash has the reason, the actor, and [the functions that led there](supervision.md#reading-a-crash). A trace shows what came before |
 | Memory grows | `eciton top`: `ALIVE` that grows is actors that nobody ends, `LARGEST` one that keeps too much |
 | Connections are refused | `ss -tn state established` says from where. Then the [limits](production.md#connections) |
 | It ends with code 137 | the system killed it, mostly because it was out of memory. `dmesg` or `docker inspect` says so |

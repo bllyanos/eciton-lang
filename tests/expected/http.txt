@@ -108,6 +108,7 @@ connection: close
 the length of the body is said in two ways
 b"home" true
 --- errors
-[HttpRequest crashed: asked to. Stopped] http.etn:43
-[HttpRequest crashed: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.etn:44
-[HttpRequest crashed: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.etn:45
+[HttpRequest crashed in Work: asked to. Stopped] http.etn:43
+  at route http.etn:43
+[HttpRequest crashed in Work: the header `x` has a character that cannot be there: `a\r\nb: c`. Stopped] http.etn:44
+[HttpRequest crashed in Work: the status of a response goes from 200 to 599, and this is 1000. Stopped] http.etn:45

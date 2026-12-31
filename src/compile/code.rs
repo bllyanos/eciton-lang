@@ -5,6 +5,7 @@
 
 use super::tree::{self, Arm, Expr, Function, Message, Op, Pattern, Program};
 use super::lower::how_stored;
+use crate::chain;
 use crate::profile::{self, Label};
 use crate::check::{Length, Stored};
 use crate::rt::actors::{self, HEAP_AT, Entry, Handler, Spec, Super};
@@ -16,11 +17,11 @@ use crate::rt::{bytes, decimal, library, list, text};
 use crate::syntax::Str;
 use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F32, F64, I16, I32, I64, I8};
-use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, StackSlot, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
+use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, SourceLoc, StackSlot, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
 use cranelift_codegen::control::ControlPlane;
 use cranelift_codegen::isa::CallConv;
 use cranelift_codegen::settings::{self, Configurable};
-use cranelift_codegen::Context;
+use cranelift_codegen::{Context, MachBufferFinalized};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variable};
 use cranelift_jit::{ArenaMemoryProvider, JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module, ModuleReloc};
@@ -75,6 +76,7 @@ pub struct Compiler {
     code: Vec<(FuncId, usize, u32)>, // for a profile: how long each is, and its label
     labels: Vec<Label>,
     label_at: HashMap<Label, u32>,
+    known: HashMap<FuncId, (Str, chain::Kind, usize)>, // for the chain of a crash: the name, and the file
 }
 
 pub struct Compiled {
@@ -112,7 +114,7 @@ impl Compiler {
             sig.returns = vec![AbiParam::new(I64)];
             (name, module.declare_function(name, Linkage::Import, &sig).unwrap())
         }).collect();
-        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, waiting: vec![], code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new() }
+        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, waiting: vec![], code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new(), known: HashMap::new() }
     }
 
     fn label(&mut self, label: Label) -> u32 {
@@ -123,7 +125,7 @@ impl Compiler {
     }
 
     /// Makes machine code of all functions that wait for it, on several cores. That is where most of the time goes.
-    fn make_all(&mut self) {
+    fn make_all(&mut self) -> Vec<(FuncId, usize, Box<[(u32, u32)]>)> {
         let waiting: Vec<_> = std::mem::take(&mut self.waiting).into_iter().map(|w| Mutex::new(Some(w))).collect();
         let (isa, next, names) = (self.module.isa(), AtomicUsize::new(0), self.module.declarations());
         let work = || {
@@ -133,7 +135,7 @@ impl Compiler {
                 if let Err(e) = context.compile(isa, &mut control) { panic!("{}: {:?}", names.get_function_decl(id).linkage_name(id), e.inner) }
                 let code = context.compiled_code().unwrap();
                 let relocs: Vec<_> = code.buffer.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &context.func, id)).collect();
-                out.push((id, label, code.buffer.min_alignment as u64, code.code_buffer().to_vec(), relocs));
+                out.push((id, label, code.buffer.min_alignment as u64, code.code_buffer().to_vec(), relocs, lines_of_calls(&code.buffer)));
             }
             out
         };
@@ -145,13 +147,15 @@ impl Compiler {
             others.into_iter().flat_map(|t| t.join().unwrap()).chain(own).collect::<Vec<_>>()
         });
         made.sort_by_key(|m| m.0);
-        for (id, label, align, bytes, relocs) in made {
+        let made = made.into_iter().map(|(id, label, align, bytes, relocs, calls)| {
             self.module.define_function_bytes(id, align, &bytes, &relocs).unwrap();
             if profile::is_on() { self.code.push((id, bytes.len(), label)) }
-        }
+            (id, bytes.len(), calls)
+        }).collect();
         // The other threads leave a lot of free memory behind, which would stay with the program.
         drop(waiting);
         unsafe { libc::malloc_trim(0) };
+        made
     }
 
     /// Says where everything went.
@@ -212,13 +216,23 @@ impl Compiler {
             let init = a.init.filter(|_| a.sup.is_none()).map_or(constants, |i| entry(self, i));
             (init, a.handlers.iter().map(|h| h.func.map_or(constants, |i| entry(self, i))).collect::<Vec<_>>())
         }).collect();
+        for a in &p.actors {
+            let state = a.init.filter(|_| a.sup.is_none()).map(|i| (i, chain::Kind::State));
+            for (i, kind) in a.handlers.iter().filter_map(|h| Some((h.func?, chain::Kind::Handler))).chain(state) {
+                if let Some(k) = self.known.get_mut(&self.ids[i]) { k.1 = kind }
+            }
+        }
         let invoke = self.entry(None, &mut again);
         for (i, f) in p.c.iter().enumerate().skip(self.to_c.len()) {
             let id = self.to_c(i, f, &mut again);
             self.to_c.push(id);
         }
-        self.make_all();
+        let made = self.make_all();
         self.module.finalize_definitions().unwrap();
+        chain::add(made.into_iter().map(|(id, size, calls)| {
+            let (name, kind, file) = self.known.remove(&id).unwrap_or(("", chain::Kind::Named, 0));
+            chain::Code { start: self.module.get_finalized_function(id) as usize, size, name, kind, file, calls }
+        }).collect());
         if profile::is_on() { self.hand_over() }
 
         let get = |id: FuncId| unsafe { std::mem::transmute::<*const u8, Entry>(self.module.get_finalized_function(id)) };
@@ -389,6 +403,7 @@ impl Compiler {
         };
         let given = &args[1 + is_closure as usize..];
         for (v, a) in given.iter().enumerate() { g.define(v, *a) }
+        g.line(f.line);
         g.check_stack(i, &args[1..]);
         g.check_turn();
         if is_closure {
@@ -410,6 +425,7 @@ impl Compiler {
         let config = g.c.module.target_config();
         g.b.finalize(config);
         if self.dump { eprintln!("; {}\n{}", f.name, context.func.display()) }
+        if file != 0 { self.known.insert(self.ids[i], (f.name, if is_closure { chain::Kind::Lambda } else { chain::Kind::Named }, file)); }
         self.waiting.push((self.ids[i], context, label));
     }
 
@@ -439,6 +455,15 @@ impl Compiler {
         b.finalize(self.module.target_config());
         self.waiting.push((id, context, profile::HIDDEN));
     }
+}
+
+/// Where each call comes back to, and its line, where that is known.
+fn lines_of_calls(code: &MachBufferFinalized) -> Box<[(u32, u32)]> {
+    let mut lines = code.get_srclocs_sorted().iter().peekable();
+    code.call_sites().filter_map(|c| {
+        while lines.next_if(|l| l.end < c.ret_addr).is_some() {}
+        lines.peek().filter(|l| l.start < c.ret_addr && l.loc.is_abs()).map(|l| (c.ret_addr, l.loc.as_abs().bits()))
+    }).collect()
 }
 
 /// The runtime is going to call compiled code, so a profile has to find the way from there: see `profile::Link`.
@@ -648,7 +673,9 @@ impl Builder<'_, '_, '_> {
         let thunk = self.c.thunk(args.len());
         let (thunk, code) = (self.func(thunk), self.func(self.c.ids[i]));
         let (thunk, code) = (self.b.ins().func_addr(I64, thunk), self.b.ins().func_addr(I64, code));
+        self.line(self.f.line | chain::GROWS);
         let out = self.rt("grow", &[thunk, code, at]);
+        self.line(self.f.line);
         self.b.ins().return_(&[out]);
         self.b.switch_to_block(go);
     }
@@ -819,6 +846,19 @@ impl Builder<'_, '_, '_> {
 
     /// If it stands at the very end of the function, a call takes the place of this one.
     fn expr(&mut self, e: &Expr, last: bool) -> Val {
+        let around = self.b.srcloc();
+        self.line(e.line);
+        let out = self.value(e, last);
+        self.b.set_srcloc(around);
+        out
+    }
+
+    /// What comes next belongs to this line, for the chain of a crash. It costs nothing when the program runs.
+    fn line(&mut self, line: u32) {
+        if self.file != 0 && line != 0 { self.b.set_srcloc(SourceLoc::new(line)) }
+    }
+
+    fn value(&mut self, e: &Expr, last: bool) -> Val {
         let owned = |v| Val { v, owned: true };
         let line = e.line;
         match &e.op {

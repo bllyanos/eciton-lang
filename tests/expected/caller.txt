@@ -1,6 +1,6 @@
 [Ok(10), Ok(20), Ok(30), Ok(40), Ok(50), Ok(60)]
 (2, 0)
-Err("a task crashed: Pool did not answer within 5 ms")
+Err("a task crashed: Pool did not answer Take within 5 ms")
 (2, 0)
 lets in 3
 Ok()
@@ -23,11 +23,11 @@ Err("a task crashed: Careless let go of its caller before it answered")
 true
 Err("a task crashed: Careless crashed while answering: in the middle")
 --- errors
-[a task crashed: Pool did not answer within 5 ms. Stopped] caller.etn:133
+[a task crashed: Pool did not answer Take within 5 ms. Stopped] caller.etn:133
 [a task crashed: Careless let go of its caller before it answered. Stopped] caller.etn:153
 [a task crashed: Careless let go of its caller before it answered. Stopped] caller.etn:160
-[Careless crashed: no more. Room restarted it] caller.etn:104
+[Careless careless("one") crashed in Crash: no more. Room restarted it] caller.etn:104
 [a task crashed: Careless stopped before it answered. Stopped] caller.etn:160
 [a task crashed: Careless let go of its caller before it answered. Stopped] caller.etn:160
-[Careless crashed: in the middle. Room restarted it] caller.etn:108
+[Careless careless("one") crashed in Fail: in the middle. Room restarted it] caller.etn:108
 [a task crashed: Careless crashed while answering: in the middle. Stopped] caller.etn:163

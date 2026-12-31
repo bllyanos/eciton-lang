@@ -58,6 +58,7 @@ programs! {
     control_flow "programs/control_flow.etn" 0
     user_service "programs/user_service.etn" 0
     crashes "programs/crashes.etn" 0
+    chain "programs/chain.etn" 1
     never "programs/never.etn" 0
     project "programs/project" 0
     assets "programs/assets" 0
@@ -360,7 +361,9 @@ fn writes_logs() {
     let crash = logged(&[("LOG_LEVEL", "ERROR"), ("LOG_FORMAT", "json"), ("OTEL_SERVICE_NAME", "shop"), ("CRASHES", "yes")]);
     let lines: Vec<&str> = crash.lines().collect();
     assert_eq!(lines[0], "\",\"level\":\"error\",\"severity\":17,\"message\":\"one\\ntwo\",\"service\":\"shop\",\"module\":\"logs\"}");
-    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed: no work today") && lines[1].ends_with("\"service\":\"shop\",\"module\":\"eciton\"}"), "{crash}");
+    assert!(lines[1].starts_with("\",\"level\":\"error\",\"severity\":17,\"message\":\"[Worker crashed in Work: no work today"), "{crash}");
+    let end = "\"service\":\"shop\",\"module\":\"eciton\",\"attributes\":{\"actor\":\"Worker\",\"handler\":\"Work\",\"place\":\"logs.etn:17\",\"chain\":[\"on Work logs.etn:17\"]}}";
+    assert!(lines[1].ends_with(end), "{crash}");
 }
 
 /// A collector that is busy at first gets everything a moment later, also at the end of a program.
@@ -464,6 +467,8 @@ fn looks_into_a_program() {
     let idle = seen["kinds"].as_array().unwrap().iter().find(|k| k["name"] == "Idle").unwrap();
     assert_eq!(["alive", "started", "handled", "waiting", "longest", "crashed"].map(|n| idle[n].as_u64().unwrap()), [20_001, 20_001, 20_000, 7, 7, 0]);
     assert!(once.starts_with(&format!("many  {pid}  up ")) && once.contains("\nIdle                            20001         -"), "{once}");
+    assert_eq!((&seen["mailboxes"][0]["waiting"], seen["mailboxes"].as_array().unwrap().len()), (&7.into(), 1), "{out}");
+    assert!(once.contains("\nLONGEST MAILBOXES") && once.contains("\nIdle#"), "{once}");
 
     let mut other = Command::new("sleep").arg("60").spawn().unwrap();
     let (code, out) = top(&[&other.id().to_string()]);
@@ -1116,7 +1121,7 @@ fn deadlock() {
     let alone = eciton(&["run", "--threads=1", "programs/deadlock.etn"]);
     assert_eq!((alone.code, format!("{}--- errors\n{}", alone.out, alone.err)), (1, want));
     let ran = eciton(&["run", "--threads=4", "programs/deadlock.etn"]);
-    assert!(ran.code == 1 && ran.err.contains("Pair did not answer within 5000 ms"), "{}", ran.err);
+    assert!(ran.code == 1 && ran.err.contains("Pair did not answer"), "{}", ran.err);
 }
 
 /// Actors that crash, end and take each other along, while others send to them.

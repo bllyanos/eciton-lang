@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 pub struct Size {
-    bytes: usize,
+    pub bytes: usize,
     /// So much is left when compiled code stops: for functions of the runtime, and in a
     /// large one also for what was put off, after an overflow.
     pub reserve: usize,

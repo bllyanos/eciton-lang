@@ -1066,7 +1066,8 @@ mod tests {
         let why = failed(&silent, connect(&Url::parse(&silent).unwrap(), Instant::now(), &trusted).err().unwrap());
         assert_eq!(kinds(&why), (true, true), "{why}");
         let why = failed(&silent, connect(&Url::parse("http://nowhere.invalid").unwrap(), Instant::now(), &trusted).err().unwrap());
-        assert_eq!(kinds(&why), (true, true), "{why}");
+        // Whoever knows all names can also answer at once.
+        assert!(is_unreachable(&why) && (dial::is_late(&why) || why.ends_with("there is no such host")), "{why}");
         assert_eq!(kinds(&failed("a", told(io::Error::from_raw_os_error(libc::ETIMEDOUT)).into())), (true, false));
         // The first server has seen the request.
         let (at, run) = server(vec![format!("HTTP/1.1 307 Go\r\nlocation: {closed}\r\ncontent-length: 0\r\n\r\n")]);

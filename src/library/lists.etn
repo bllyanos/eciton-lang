@@ -154,8 +154,7 @@ end
 ## ```
 pub fn insert_sorted[A: Ord](list: List[A], item: A) List[A] do
   match binary_search(list, item) do
-    Ok(at) -> insert(list, at, item)
-    Err(at) -> insert(list, at, item)
+    Ok(at) or Err(at) -> insert(list, at, item)
   end
 end
 

@@ -249,10 +249,7 @@ fn read_field(field: String, text: String, months: List[String]) Option[(Int, St
     "EEE" -> name_in(text, lists.map(DAYS, day -> strings.slice(day, 0, 3)))
     "a" -> options.map(name_in(text, ["AM", "PM"]), (at, rest) -> (at - 1, rest))
     "XXX" -> ahead_in(text)
-    "M" -> digits(text, 1, 2)
-    "d" -> digits(text, 1, 2)
-    "H" -> digits(text, 1, 2)
-    "h" -> digits(text, 1, 2)
+    "M" or "d" or "H" or "h" -> digits(text, 1, 2)
     _ -> digits(text, 2, 2)
   end
 end

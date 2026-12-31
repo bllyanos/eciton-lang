@@ -65,8 +65,7 @@ pub fn normalize(path: String) String do
 end
 
 fn add(kept: List[String], part: String, is_rooted: Bool) List[String]
-fn add(kept, "", _), do: kept
-fn add(kept, ".", _), do: kept
+fn add(kept, "" or ".", _), do: kept
 fn add(kept, "..", is_rooted) do
   match lists.last(kept) do
     Some(last) when last != ".." -> lists.take(kept, lists.length(kept) - 1)
@@ -115,8 +114,7 @@ end
 ## ```
 pub fn extension(path: String) String do
   match strings.split(name(path), ".") |> lists.reverse do
-    [_] -> ""
-    [_, ""] -> ""
+    [_] or [_, ""] -> ""
     [ending | _] -> ending
     [] -> ""
   end
@@ -130,9 +128,7 @@ end
 ## ```
 pub fn with_extension(path: String, ending: String) String do
   match name(path) do
-    "" -> path
-    "." -> path
-    ".." -> path
+    "" or "." or ".." -> path
     _ -> parent(path) |> join(if ending == "" do stem(path) else "#{stem(path)}.#{ending}" end)
   end
 end

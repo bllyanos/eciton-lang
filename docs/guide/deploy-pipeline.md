@@ -88,8 +88,7 @@ fn step(current: State, event: Event) Result[State, String]      # error: `step(
 fn step(Idle(live), Push(version)), do: Ok(Building(version:, live:))
 fn step(Building(version, live), Pass), do: Ok(Testing(version:, live:))
 fn step(Testing(version, _), Pass), do: Ok(Idle(live: version))
-fn step(Building(_, live), Fail), do: Ok(Idle(live:))
-fn step(Testing(_, live), Fail), do: Ok(Idle(live:))
+fn step(Building(_, live) or Testing(_, live), Fail), do: Ok(Idle(live:))
 fn step(Idle(_), _), do: Err("nothing is running")
 ```
 
@@ -128,8 +127,7 @@ pub fn step(current: State, event: Event) Result[State, String]
 pub fn step(Idle(live), Push(version)), do: Ok(Building(version:, live:))
 pub fn step(Building(version, live), Pass), do: Ok(Testing(version:, live:))
 pub fn step(Testing(version, _), Pass), do: Ok(Idle(live: version))
-pub fn step(Building(_, live), Fail), do: Ok(Idle(live:))
-pub fn step(Testing(_, live), Fail), do: Ok(Idle(live:))
+pub fn step(Building(_, live) or Testing(_, live), Fail), do: Ok(Idle(live:))
 pub fn step(Idle(_), _), do: Err("nothing is running")
 pub fn step(Building(version, _), Push(_)), do: Err("still building #{version}")
 pub fn step(Testing(version, _), Push(_)), do: Err("still testing #{version}")

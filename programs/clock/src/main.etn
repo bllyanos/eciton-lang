@@ -1,0 +1,5 @@
+# Only its tests matter: they use the clock of `time.pause`.
+
+import time
+
+fn main(), do: time.pause()

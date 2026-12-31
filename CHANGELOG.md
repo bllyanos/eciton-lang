@@ -5,6 +5,11 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `time.pause` pauses the clock of a test: it jumps to the next timer as soon as all actors wait, so a test of something that takes an hour takes no time.
+- `assert.eventually` waits until something is true, for what another actor does at some time, and fails after five seconds or another limit.
+
 ## 0.9.0 - 2026-12-31
 
 ### New

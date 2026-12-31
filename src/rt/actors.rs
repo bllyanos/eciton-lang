@@ -625,6 +625,8 @@ struct World {
     names: Vec<HashMap<String, usize>>,
     lasting: Heap,
     fetching: usize,
+    outside: usize, // so many of them wait for more than this program
+    idle_since: Option<Instant>, // the clock is paused, and all wait for something from outside
     connections: Lines,
     ends: VecDeque<End>, // they wait until no actor runs
     looked: (Instant, u64), // when somebody last looked whether it is quiet, and the turns by then
@@ -873,10 +875,48 @@ static WATCHED: AtomicBool = AtomicBool::new(false);
 static RUNG: AtomicBool = AtomicBool::new(false);
 static WATCHED_UNTIL: AtomicU64 = AtomicU64::new(0);
 
+static BEGINNING: LazyLock<Instant> = LazyLock::new(Instant::now);
+
 /// The time in ns, as the clock for turns.
 fn time_of(at: Instant) -> u64 {
-    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
-    at.saturating_duration_since(*START).as_nanos() as u64
+    at.saturating_duration_since(*BEGINNING).as_nanos() as u64
+}
+
+/// After `time.pause` in a test, the time in ns that everything goes by that a program sees: timers, limits and
+/// `time.now`. 0 if it is that of the system. It stands still while an actor runs, and only changes with the lock
+/// of the world, see `World::jumps` and `World::catch_up`.
+static CLOCK: AtomicU64 = AtomicU64::new(0);
+/// What `system::now` was when this clock was at 0, in ms.
+static WALL: AtomicI64 = AtomicI64::new(0);
+
+/// A moment of the system, or what the paused clock says instead.
+fn on_clock(now: Instant) -> Instant {
+    match CLOCK.load(Ordering::Relaxed) { 0 => now, ns => *BEGINNING + Duration::from_nanos(ns) }
+}
+
+/// The time for all that a program waits for.
+pub fn clock() -> Instant {
+    on_clock(Instant::now())
+}
+
+/// The same for `time.ticks`, in ms.
+pub fn ticks() -> i64 {
+    (time_of(clock()) / 1_000_000) as i64
+}
+
+/// For `time.now`, if the clock is paused.
+pub fn paused_now() -> Option<i64> {
+    match CLOCK.load(Ordering::Relaxed) { 0 => None, ns => Some(WALL.load(Ordering::Relaxed) + (ns / 1_000_000) as i64) }
+}
+
+/// From here on the time only goes on when nothing else does. There is no way back, as every test is a program of its own.
+pub fn pause_clock() {
+    if !shared(|| seen().is_test) { crash("`time.pause` only works in tests") }
+    locked(|_| if CLOCK.load(Ordering::Relaxed) == 0 {
+        let now = time_of(Instant::now()).max(1);
+        WALL.store(system::now() - (now / 1_000_000) as i64, Ordering::Relaxed);
+        CLOCK.store(now, Ordering::Relaxed);
+    })
 }
 
 fn open<T>(all: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1153,7 +1193,7 @@ fn pause(why: Pause) {
 }
 
 fn look_at_deadline() {
-    if let Some((at, ms)) = me().deadline && Instant::now() >= at { crash(format!("this took longer than {ms} ms. `actors.limit_time` sets another limit")) }
+    if let Some((at, ms)) = me().deadline && clock() >= at { crash(format!("this took longer than {ms} ms. `actors.limit_time` sets another limit")) }
 }
 
 /// The running actor has too much memory, so its next step is a turn, where it can crash.
@@ -1297,11 +1337,11 @@ fn shown_size(bytes: usize) -> String {
 }
 
 fn moment(ms: i64) -> Option<Instant> {
-    Instant::now().checked_add(Duration::from_millis(ms.max(0) as u64)).filter(|_| ms < FOR_EVER / 1_000_000)
+    clock().checked_add(Duration::from_millis(ms.max(0) as u64)).filter(|_| ms < FOR_EVER / 1_000_000)
 }
 
 fn is_over(until: Option<Instant>) -> bool {
-    until.is_some_and(|t| Instant::now() >= t)
+    until.is_some_and(|t| clock() >= t)
 }
 
 pub fn sleep(ms: i64) {
@@ -2243,6 +2283,9 @@ impl Pool {
     }
 }
 
+/// What only changes when this program does something. So a paused clock does not wait for it.
+pub const CHANGE: &str = "a change in a database";
+
 /// Waits for something that another thread makes. `begin` starts that, and gets what hands it in.
 pub fn handed_in<T: Send + 'static>(what: &'static str, begin: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> T {
     handed_in_until(what, None, begin, || false).unwrap()
@@ -2251,9 +2294,10 @@ pub fn handed_in<T: Send + 'static>(what: &'static str, begin: impl FnOnce(Box<d
 /// The same, but not for ever. When the time is over, `withdraw` says whether nothing will come
 /// any more, and then this gives nothing.
 pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Instant>, begin: impl FnOnce(Box<dyn FnOnce(T) + Send>), withdraw: impl FnOnce() -> bool) -> Option<T> {
-    let id = me().id;
+    let (id, is_outside) = (me().id, what != CHANGE);
     let (number, call) = locked(|w| {
         w.fetching += 1;
+        w.outside += is_outside as usize;
         let a = actor(id).unwrap();
         a.calls += 1;
         a.fetched = None;
@@ -2264,6 +2308,8 @@ pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Inst
         let _lock = lock();
         // That world may be gone by now.
         if !unsafe { WORLD }.is_null() && world().number == number {
+            world().catch_up();
+            world().outside -= is_outside as usize;
             world().arrived(id, call, found);
             ring();
         }
@@ -2279,7 +2325,10 @@ pub fn handed_in_until<T: Send + 'static>(what: &'static str, until: Option<Inst
         if is_over(until) {
             until = None;
             if withdraw.take().is_some_and(|w| w()) {
-                locked(|w| w.fetching -= 1);
+                locked(|w| {
+                    w.fetching -= 1;
+                    w.outside -= is_outside as usize;
+                });
                 return None;
             }
             continue;
@@ -2971,7 +3020,7 @@ pub fn upload_of(fd: RawFd, request: &http::Request) -> i64 {
 /// Waits for the next piece of the body of a request. None is the end of it.
 pub fn next_piece(fd: RawFd, request: i64) -> Result<Option<Vec<u8>>, String> {
     if with_http(fd, |r| r.count != request || r.is_over) { return Err(http::TOO_LATE.into()) }
-    let until = Instant::now() + SILENCE;
+    let until = clock() + SILENCE;
     loop {
         match with_http(fd, |r| r.pull()).map_err(|r| r.1.to_string())? {
             http::Pulled::Some(data) => return Ok(Some(data)),
@@ -2988,7 +3037,7 @@ pub fn next_piece(fd: RawFd, request: i64) -> Result<Option<Vec<u8>>, String> {
                 return Err(gone(std::io::ErrorKind::UnexpectedEof.into()));
             }
             net::Read::Later => {
-                if Instant::now() >= until { return Err(format!("nothing more of the body came for {} s", SILENCE.as_secs())) }
+                if clock() >= until { return Err(format!("nothing more of the body came for {} s", SILENCE.as_secs())) }
                 let waits = shared(|| {
                     will_wait(Some(until), ("the other side of a connection to send more", ""));
                     let mut c = grip_line(fd);
@@ -3012,11 +3061,11 @@ pub fn hold_limit() -> i64 {
     // What takes weeks does not need it.
     let Some((at, ms)) = me().deadline.filter(|d| d.1 < 1 << 31) else { return 0 };
     me().deadline = None;
-    ((at.saturating_duration_since(Instant::now()).as_millis() as i64).max(1)) << 32 | ms
+    ((at.saturating_duration_since(clock()).as_millis() as i64).max(1)) << 32 | ms
 }
 
 pub fn go_on_with_limit(held: i64) {
-    if held != 0 { me().deadline = Some((Instant::now() + Duration::from_millis((held >> 32) as u64), held as u32 as i64)) }
+    if held != 0 { me().deadline = Some((clock() + Duration::from_millis((held >> 32) as u64), held as u32 as i64)) }
 }
 
 /// The answer to a request is known.
@@ -3692,7 +3741,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
         DESKS = (0..threads.max(1)).map(|_| Desk::new()).collect();
         WORLD = Box::into_raw(Box::new(World {
             number: COUNT.fetch_add(1, Ordering::Relaxed) as u64, actors: Table::new(), names: p.registries.iter().map(|_| HashMap::new()).collect(),
-            lasting: Heap::new(), fetching: 0, connections: Lines { all: vec![], room: AtomicUsize::new(0) }, ends: VecDeque::new(), looked: (Instant::now(), 0), given_back: 0, is_test, over: None,
+            lasting: Heap::new(), fetching: 0, outside: 0, idle_since: None, connections: Lines { all: vec![], room: AtomicUsize::new(0) }, ends: VecDeque::new(), looked: (Instant::now(), 0), given_back: 0, is_test, over: None,
         }))
     }
     *open(&TIMERS) = Timers { all: BTreeMap::new(), count: 0 };
@@ -3701,6 +3750,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     guests::forget();
     processes::forget();
     DUE.store(u64::MAX, Ordering::SeqCst);
+    CLOCK.store(0, Ordering::SeqCst);
     open(&SLEEPERS).clear();
     for n in [&NAPPING, &ASLEEP, &CONNECTIONS, &HELD] { n.store(0, Ordering::SeqCst) }
     for b in [&ENDS, &IS_OVER, &WATCHED, &RUNG] { b.store(false, Ordering::SeqCst) }
@@ -3737,9 +3787,10 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
 fn is_wanted() -> bool {
     let d = desk().unwrap();
     if d.queued.load(Ordering::Relaxed) + d.heard.load(Ordering::Relaxed) > 0 || ENDS.load(Ordering::Relaxed) || IS_OVER.load(Ordering::Relaxed) { return true }
-    let now = time_of(Instant::now());
+    let real = Instant::now();
+    let now = time_of(real);
     let has_more = HAS_OUT.load(Ordering::Relaxed) || CONNECTIONS.load(Ordering::Relaxed) > 0 && !WATCHED.load(Ordering::Relaxed);
-    DUE.load(Ordering::Relaxed) <= now || has_more && now.saturating_sub(d.own.calm.load(Ordering::Relaxed)) > SLICE
+    DUE.load(Ordering::Relaxed) <= time_of(on_clock(real)) || has_more && now.saturating_sub(d.own.calm.load(Ordering::Relaxed)) > SLICE
 }
 
 fn queue_up(id: usize, a: &mut Actor) {
@@ -4030,7 +4081,7 @@ fn work(number: usize) {
         let next = shared(|| {
             // Whoever is alone with the world sees either this or that an actor runs.
             if ENDS.load(Ordering::SeqCst) { return None }
-            look_at_timers(now);
+            look_at_timers(on_clock(now));
             look_at_news(d, ns);
             loop {
                 let id = d.pop()?;
@@ -4128,18 +4179,25 @@ fn work(number: usize) {
 fn rest(number: usize, d: &'static Desk) {
     let held = lock();
     let w = world();
-    let now = time_of(Instant::now());
+    w.catch_up();
+    let real = Instant::now();
+    let (now, clock) = (time_of(real), time_of(on_clock(real)));
     let runs = desks().iter().any(|d| d.is_running.load(Ordering::SeqCst));
     // Something may have come in the meantime.
-    if IS_OVER.load(Ordering::SeqCst) || w.ends.iter().next().is_some() && !runs || DUE.load(Ordering::SeqCst) <= now { return }
+    if IS_OVER.load(Ordering::SeqCst) || w.ends.iter().next().is_some() && !runs || DUE.load(Ordering::SeqCst) <= clock { return }
     if w.ends.is_empty() && (d.queued.load(Ordering::Acquire) + d.heard.load(Ordering::Acquire) > 0 || desks().iter().any(|o| o.too_much(now) != (0, 0))) {
         drop(held);
         d.help(number);
         return;
     }
     let is_empty = desks().iter().all(|d| d.queued.load(Ordering::Acquire) + d.heard.load(Ordering::Acquire) == 0);
-    if !runs && is_empty && w.is_stuck() { return }
-    let due = DUE.load(Ordering::SeqCst);
+    if !runs && is_empty && (w.is_stuck() || w.jumps(real)) { return }
+    let due = match DUE.load(Ordering::SeqCst) {
+        u64::MAX => u64::MAX,
+        // The clock stands still as long as somebody runs.
+        due if clock != now => if runs || !is_empty { u64::MAX } else { now.saturating_add(due - clock) },
+        due => due,
+    };
     d.is_away.store(true, Ordering::SeqCst);
     if WATCHED.load(Ordering::SeqCst) {
         // Who watches may have begun before there was this timer.
@@ -4161,6 +4219,7 @@ fn rest(number: usize, d: &'static Desk) {
     let mut news = vec![];
     net::wait(next, |n| news.push(n));
     let _held = lock();
+    world().catch_up();
     for b in [&WATCHED, &RUNG, &d.is_away] { b.store(false, Ordering::SeqCst) }
     d.add_news(news);
 }
@@ -4529,6 +4588,26 @@ impl World {
         }
     }
 
+    /// Nothing runs and nothing is ready. A paused clock goes on to the next timer, and says whether somebody has to look
+    /// again. But as long as something from outside can still come, time passes as it does for the others.
+    fn jumps(&mut self, now: Instant) -> bool {
+        if CLOCK.load(Ordering::Relaxed) == 0 { return false }
+        // Somebody is about to hear that no answer comes.
+        if ANY_FORSAKEN.load(Ordering::SeqCst) { return true }
+        let due = DUE.load(Ordering::SeqCst);
+        if due == u64::MAX || self.outside > 0 || CONNECTIONS.load(Ordering::SeqCst) > 0 || far::is_joined() {
+            self.idle_since = Some(now);
+            return false;
+        }
+        CLOCK.fetch_max(due, Ordering::Relaxed);
+        true
+    }
+
+    /// Adds the time to a paused clock in which all waited for something from outside. This comes before anybody goes on.
+    fn catch_up(&mut self) {
+        if let Some(since) = self.idle_since.take() { CLOCK.fetch_add(since.elapsed().as_nanos() as u64, Ordering::Relaxed); }
+    }
+
     /// Nothing runs and nothing is ready. If nothing can ever come, the program is over.
     fn is_stuck(&mut self) -> bool {
         // A main that sleeps for ever is a service, until somebody stops it.
@@ -4618,7 +4697,8 @@ impl World {
         }
         let b = actor(boss).unwrap();
         let sup = supervises(b);
-        b.recent.retain(|t| t.elapsed() < Duration::from_millis(sup.per));
+        let now = clock();
+        b.recent.retain(|t| now.saturating_duration_since(*t) < Duration::from_millis(sup.per));
         let verb = if failed { "crashed: " } else { "stopped" };
         let what = format!("{verb}{}", if failed { log::plain(&news[0].1) } else { String::new() });
         if b.recent.len() >= sup.count {
@@ -4629,7 +4709,7 @@ impl World {
             let reason = format!("its actors ended more than {} times in {} ms", sup.count, sup.per);
             return self.ended(End { id: boss, life: 0, reason, failed: true, place: String::new(), trace: None });
         }
-        b.recent.push(Instant::now());
+        b.recent.push(now);
         let all = b.children.clone();
         let from = all.iter().position(|c| *c == id).unwrap();
         let affected = match sup.strategy.as_str() { "all" => &all[..], "rest" => &all[from..], _ => &all[from..=from] };

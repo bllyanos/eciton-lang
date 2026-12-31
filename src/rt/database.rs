@@ -243,11 +243,11 @@ fn ask(number: i64, what: What, sql: &str, given: Failing<Given>) -> Failing<Ans
     let given = given.inspect_err(|_| pool.clone().is_done(number, &turn))?;
     let (until, sql) = (turn.until, sql.to_string());
     // This answers a little before whoever waits gives up, so they hear why.
-    let started = Instant::now();
+    let started = actors::clock();
     let until = until.map(|u| started + u.saturating_duration_since(started).mul_f64(0.8));
     let own = pool.clone();
     let made = actors::handed_in_until("a database", until, move |give| own.take(Order { number, turn, what, sql, given, give }), || pool.withdraw(number));
-    made.unwrap_or_else(|| Err(format!("the database is busy: after {} ms it was still not the turn of this, so nothing was done. Inside of a transaction, use the address that it gives", started.elapsed().as_millis())))
+    made.unwrap_or_else(|| Err(format!("the database is busy: after {} ms it was still not the turn of this, so nothing was done. Inside of a transaction, use the address that it gives", actors::clock().saturating_duration_since(started).as_millis())))
 }
 
 pub fn run(turn: i64, sql: &str, given: Failing<Given>) -> Failing<i64> {
@@ -277,8 +277,8 @@ pub fn next_news(number: i64, watch: i64, limit: i64) -> Failing<bool> {
     let door = DOORS.lock().unwrap().get_or_insert_default().get(&number).cloned().ok_or(CLOSED)?;
     if door.lease.is_some() { return Err("a transaction cannot be watched, as nobody else sees what happens in there. Watch the store outside of it".into()) }
     let (pool, own, number) = (door.pool.clone(), door.pool, new_number());
-    let until = Instant::now() + Duration::from_millis(limit.max(0) as u64);
-    let found = actors::handed_in_until("a change in a database", Some(until), move |give| {
+    let until = actors::clock() + Duration::from_millis(limit.max(0) as u64);
+    let found = actors::handed_in_until(actors::CHANGE, Some(until), move |give| {
         let mut desk = pool.desk();
         if desk.is_closed || desk.is_over {
             drop(desk);

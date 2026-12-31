@@ -1,7 +1,8 @@
 //! What a program finds around it: its arguments, the environment, the clock and chance.
 
-use std::sync::{LazyLock, OnceLock};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use crate::rt::actors;
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What stands behind the program on the command line.
 pub static ARGS: OnceLock<Vec<String>> = OnceLock::new();
@@ -38,17 +39,15 @@ pub fn memory() -> usize {
 
 /// Milliseconds since 1970. Clocks can be wrong, even that much.
 pub fn now() -> i64 {
+    if let Some(ms) = actors::paused_now() { return ms }
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_millis() as i64,
         Err(e) => -(e.duration().as_millis() as i64),
     }
 }
 
-/// Milliseconds since somebody asked first. It never goes back.
-pub fn ticks() -> i64 {
-    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
-    START.elapsed().as_millis() as i64
-}
+/// Milliseconds since the program began, more or less. It never goes back.
+pub fn ticks() -> i64 { actors::ticks() }
 
 const DAY: i64 = 86_400_000;
 

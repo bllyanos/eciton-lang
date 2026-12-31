@@ -1068,6 +1068,19 @@ fn runs_the_tests_of_a_project() {
     }
 }
 
+/// In a test the clock can jump, however many threads there are, and elsewhere it cannot.
+#[test]
+fn pauses_the_clock() {
+    for threads in ["1", "2", "8"] {
+        for _ in 0..5 {
+            let ran = eciton(&["test", "programs/clock", &format!("--threads={threads}")]);
+            assert!(ran.code == 0 && ran.out.ends_with(" passed, 0 failed\n"), "{threads}: {}{}", ran.out, ran.err);
+        }
+    }
+    let ran = eciton(&["run", "programs/clock"]);
+    assert!(ran.code == 1 && ran.err.contains("`time.pause` only works in tests\n  at src/main.etn:"), "{}{}", ran.out, ran.err);
+}
+
 /// All of them, so a new one cannot be forgotten.
 #[test]
 fn runs_the_tests_of_the_examples() {

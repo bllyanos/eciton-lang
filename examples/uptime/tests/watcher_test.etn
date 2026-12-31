@@ -3,7 +3,6 @@
 import assert
 import http
 import strings
-import time
 import uptime.config
 import uptime.health
 import uptime.status_http
@@ -11,17 +10,8 @@ import uptime.watcher
 
 fn watch(name: String, look: fn(String) Result[Int, String]) Record do
   one = spawn watcher.Watcher(config.Site(name:, url: "http://a"), look) as watchers(name)
-  wait_for(one, 200)
-end
-
-fn wait_for(one: Address[Watcher], tries: Int) Record do
-  record = call Report on one
-  if record.looks == 0 and tries > 0 do
-    time.sleep(5)
-    wait_for(one, tries - 1)
-  else
-    record
-  end
+  assert.eventually(() -> (call Report on one).looks > 0)
+  call Report on one
 end
 
 test "a good page, a bad one, and none at all" do

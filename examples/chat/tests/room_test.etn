@@ -7,7 +7,6 @@ import chat.messages_store
 import chat.room
 import lists
 import results
-import time
 
 actor Ear do
   state heard: List[String] = []
@@ -18,14 +17,7 @@ actor Ear do
 end
 
 # What was sent to others may still be on its way.
-fn waits_for(ear: Address[Ear], want: List[String], tries: Int) do
-  if call Heard on ear != want and tries > 0 do
-    time.sleep(5)
-    waits_for(ear, want, tries - 1)
-  else
-    assert.equal(call Heard on ear, want)
-  end
-end
+fn waits_for(ear: Address[Ear], want: List[String]), do: assert.eventually(() -> call Heard on ear == want)
 
 test "everybody in the room hears it" do
   tea = spawn room.Room("tea", results.unwrap(messages_store.open(":memory:")))
@@ -34,11 +26,11 @@ test "everybody in the room hears it" do
   call Join(ada, "ada") on tea
   call Join(bob, "bob") on tea
   call Say("ada", "hello") on tea
-  waits_for(ada, ["ada is here", "bob is here", "hello"], 200)
-  waits_for(bob, ["bob is here", "hello"], 200)
+  waits_for(ada, ["ada is here", "bob is here", "hello"])
+  waits_for(bob, ["bob is here", "hello"])
 
   cast Leave on bob
-  waits_for(ada, ["ada is here", "bob is here", "hello", "bob has left"], 200)
+  waits_for(ada, ["ada is here", "bob is here", "hello", "bob has left"])
   assert.equal(call Names on tea, ["ada"])
 end
 
@@ -53,5 +45,5 @@ test "who comes later sees what was said" do
   second = spawn lobby.Lobby(db)
   bob = spawn Ear()
   call Join(bob, "bob") on (call Enter("tea") on second)
-  waits_for(bob, ["one", "two", "bob is here"], 200)
+  waits_for(bob, ["one", "two", "bob is here"])
 end

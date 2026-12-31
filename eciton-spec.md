@@ -151,7 +151,7 @@ Files end in `.etn`. The command is `eciton`. Generated with PL Studio.
 | Decision | Choice | What it means |
 | --- | --- | --- |
 | Module unit | Each file | The file name is the module name. Python, JavaScript. |
-| Import style | Qualified names | The import brings in the module, and every use names it. Go, Elixir. |
+| Import style | Qualified names | The import brings in the module, and every use of a function or a constant names it. Go, Elixir. |
 | Import resolution | From the project root | The same path everywhere. Go, Rust. |
 | Import cycles | Not allowed | Two modules cannot import each other. Go, Elm. |
 | Entry point | main function | The top level only has declarations and constants. C, Go, Rust. |
@@ -304,6 +304,8 @@ Assertions for tests. A test that crashes has failed.
 | `fn equal[A](got: A, want: A)` | Crashes if `got` and `want` are not equal. |
 | `fn eventually(is_so: fn() Bool)` | Waits until `is_so` returns `true`, and crashes if that takes longer than five seconds. This is for what happens in another actor at some time, like the effect of a `cast`: The function is called again and again, every 5 ms with this limit, so it should only look. After `time.pause` the time is that of the paused clock. |
 | `fn eventually(is_so: fn() Bool, limit: Int)` | The same with another limit in milliseconds. |
+| `fn eventually_equal[A](get: fn() A, want: A)` | Waits until `get` returns `want`, and otherwise fails like `equal`, with what it returned last. The limit is five seconds. |
+| `fn eventually_equal[A](get: fn() A, want: A, limit: Int)` | The same with another limit in milliseconds. |
 
 ### assets
 
@@ -1271,8 +1273,8 @@ pub actor Worker(work: Work, at_once: Int)
 ```
 
 Runs the jobs of a queue, at most `at_once` concurrently and each in its own actor. Several
-workers, also in other programs, can share a queue, and each job goes to one of them. A worker
-polls for jobs four times a second. On a graceful shutdown it starts
+workers, also in other programs, can share a queue, and each job goes to one of them. A job that this program adds
+starts at once, and for those of others a worker polls four times a second. On a graceful shutdown it starts
 no more jobs and finishes the running ones.
 - `Running`: Returns the number of running jobs.
 
@@ -3267,8 +3269,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A default value is evaluated again for every value that needs it. It can use constants and functions, but not the other fields.
 - Fields can be given in any order.
 - A variant can be constructed and destructured by position, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be omitted.
-- A pattern resolves the name of a variant in the type of its value. So two modules can have variants with the same name, and no pattern has to qualify it. It can, with the module in front: `Err(users.NotFound)`. Constructing such a value needs the module if the name alone is ambiguous.
-- A type can be qualified with its module, as in `row: users.Row`. It has to be where two imported modules have a type with this name.
+- A pattern resolves the name of a variant in the type of its value. So two modules can have variants with the same name, and no pattern has to qualify it. It can, with the module in front: `Err(users.NotFound)`.
+- Types, their variants and actors need no module in front, also where a value is constructed. They have to be qualified, as in `row: users.Row`, where several imported modules have this name: the compiler asks which one is meant.
 - The arguments of a message are positional, like those of a function.
 - A binding can destructure a value if its type has one variant. Several variants need a match.
 - A newtype has none of the operations of its inner type: no addition, no concatenation. `UserId(5)` wraps a value, and `.value` or a pattern unwraps it. It has no runtime cost.
@@ -3380,6 +3382,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 ### Tests
 
 - Every test runs isolated, in a program of its own. It fails if it crashes.
+- `?` works in a test: an `Err` or a `None` fails it, with the error and its line.
 - A file with tests is a module of its own. It imports what it tests and sees only the public API.
 - A test in any other file does not compile. Everything in `tests` is for tests only, and never becomes part of the program.
 

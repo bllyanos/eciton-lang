@@ -905,8 +905,8 @@
         "A default value is evaluated again for every value that needs it. It can use constants and functions, but not the other fields.",
         "Fields can be given in any order.",
         "A variant can be constructed and destructured by position, without the names of its fields: `Rect(3, 4)`. A struct always needs them. Fields at the end that have a default can be omitted.",
-        "A pattern resolves the name of a variant in the type of its value. So two modules can have variants with the same name, and no pattern has to qualify it. It can, with the module in front: `Err(users.NotFound)`. Constructing such a value needs the module if the name alone is ambiguous.",
-        "A type can be qualified with its module, as in `row: users.Row`. It has to be where two imported modules have a type with this name.",
+        "A pattern resolves the name of a variant in the type of its value. So two modules can have variants with the same name, and no pattern has to qualify it. It can, with the module in front: `Err(users.NotFound)`.",
+        "Types, their variants and actors need no module in front, also where a value is constructed. They have to be qualified, as in `row: users.Row`, where several imported modules have this name: the compiler asks which one is meant.",
         "The arguments of a message are positional, like those of a function.",
         "A binding can destructure a value if its type has one variant. Several variants need a match.",
         "A newtype has none of the operations of its inner type: no addition, no concatenation. `UserId(5)` wraps a value, and `.value` or a pattern unwraps it. It has no runtime cost.",
@@ -1026,6 +1026,7 @@
       "title": "Tests",
       "rules": [
         "Every test runs isolated, in a program of its own. It fails if it crashes.",
+        "`?` works in a test: an `Err` or a `None` fails it, with the error and its line.",
         "A file with tests is a module of its own. It imports what it tests and sees only the public API.",
         "A test in any other file does not compile. Everything in `tests` is for tests only, and never becomes part of the program."
       ]
@@ -1248,6 +1249,14 @@
         },
         {
           "text": "fn eventually(is_so: fn() Bool, limit: Int)",
+          "about": "The same with another limit in milliseconds."
+        },
+        {
+          "text": "fn eventually_equal[A](get: fn() A, want: A)",
+          "about": "Waits until `get` returns `want`, and otherwise fails like `equal`, with what it returned last. The limit is five seconds.\n\n```eciton\nassert.eventually_equal(() -> call Heard on ear, [\"hi\"])\n```"
+        },
+        {
+          "text": "fn eventually_equal[A](get: fn() A, want: A, limit: Int)",
           "about": "The same with another limit in milliseconds."
         }
       ]
@@ -2229,7 +2238,7 @@
         },
         {
           "text": "pub actor Worker(work: Work, at_once: Int)\n  on Running Int",
-          "about": "Runs the jobs of a queue, at most `at_once` concurrently and each in its own actor. Several\nworkers, also in other programs, can share a queue, and each job goes to one of them. A worker\npolls for jobs four times a second. On a graceful shutdown it starts\nno more jobs and finishes the running ones.\n- `Running`: Returns the number of running jobs."
+          "about": "Runs the jobs of a queue, at most `at_once` concurrently and each in its own actor. Several\nworkers, also in other programs, can share a queue, and each job goes to one of them. A job that this program adds\nstarts at once, and for those of others a worker polls four times a second. On a graceful shutdown it starts\nno more jobs and finishes the running ones.\n- `Running`: Returns the number of running jobs."
         }
       ],
       "rows": [

@@ -94,7 +94,7 @@ fn step(Idle(_), _), do: Err("nothing is running")
 
 Read the second line like this: *when the pipeline is idle and somebody pushes a version, it starts to build that version, and what was live stays live.* The names
 inside of the parentheses are *patterns*. They take a value apart, and bind its fields to variables. `_` is the *wildcard*: something is there, but we do not need
-it. And `version:` is short for `version: version`.
+it. `version:` is short for `version: version`. And `or` stands between two patterns if either of them will do.
 
 A step can be refused, as there is nothing to pass while nothing runs. So `step` returns a `Result`: either `Ok` with the new state, or `Err` with a
 reason.

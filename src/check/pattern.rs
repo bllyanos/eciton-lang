@@ -271,7 +271,7 @@ impl Checker<'_> {
     /// Reports branches that can never run, and gives examples of what no branch covers.
     pub fn left_out(&mut self, arms: &[Arm], types: &[Ty]) -> Vec<Row> {
         // Nobody knows what such a value could be.
-        if types.iter().any(|t| t.is_silent()) { return vec![] }
+        if types.iter().any(|t| t.is_silent()) || arms.iter().any(|a| a.is_wrong) { return vec![] }
         let mut rows: Vec<Row> = vec![];
         for a in arms {
             let Some(own) = each_way(&a.patterns) else {

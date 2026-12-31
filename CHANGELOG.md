@@ -5,6 +5,13 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### Fixed
+
+- A constant can use every function of the library. `cron.parse`, `time.parse`, `locales.get` and `toml.parse` were refused there with "this needs `MONTHS`, which gets its value later".
+- One wrong pattern no longer makes the compiler say of the branches below it that they never run.
+- Messages from `cast ... after` arrive in the order in which they are due, also if more than 16 of them are due at once. Later ones could overtake them.
+- If a registry has the name of a function or a constant in another file, the message says where both are. It named the wrong file.
+
 ## 0.10.0 - 2026-12-31
 
 ### New

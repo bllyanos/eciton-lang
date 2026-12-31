@@ -19,6 +19,10 @@ to do about it stands under **Changed**.
 - `random.seed` and the functions that begin with `next_` give values that can be repeated.
 - A function without a name can send a message: `() -> cast Add(1) on counter`.
 
+### Changed
+
+- `terminal`, `xml`, `toml`, `jwt` and `totp` are names of the library now, so a file of a project or a package needs another one: `src/xml.etn` can become `src/feeds.etn`. The compiler says so where the file is imported.
+
 ### Faster
 
 - Programs start sooner, as Eciton only reads the modules of the library in full that a program can come to. A small one is compiled in 16 ms instead of 19.

@@ -169,7 +169,7 @@ pub fn ask_packet(host: &str, port: i64, data: &[u8], limit: i64) -> Failing<Vec
         socket.connect(to).map_err(failed)?;
         socket.send(&data).map_err(failed)?;
         let mut found = vec![0; PACKET];
-        let left = until.map(|u| u.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)));
+        let left = until.map(|u| u.saturating_duration_since(clock()).max(Duration::from_millis(1)));
         socket.set_read_timeout(left).map_err(failed)?;
         let n = socket.recv(&mut found).map_err(failed)?;
         found.truncate(n);

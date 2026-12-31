@@ -12,6 +12,8 @@ to do about it stands under **Changed**.
 - After `Online(..) as here`, the compiler knows that `here` is an `Online`: `here.sent` and `here with (sent: 1)` work.
 - `eciton test` takes files too, like `eciton test tests/users_test.etn`, and `--only="a guest"` only runs the tests with this text in their name.
 - Functions that recognize an error of the library, so no program has to search in its text: `files.is_missing` and `files.is_denied`, `sqlite.is_conflict` and `sqlite.is_busy`, `http.is_timeout` and `http.is_unreachable`.
+- `time.pause` pauses the clock of a test: it jumps to the next timer as soon as all actors wait, so a test of something that takes an hour takes no time.
+- `assert.eventually` waits until something is true, for what another actor does at some time, and fails after five seconds or another limit.
 
 ### Changed
 

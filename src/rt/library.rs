@@ -1670,6 +1670,7 @@ library! {
     "regex_check" (p, _, _, r, _) { done(careful(|| regex::kept(text::str(p), false)).map(|_| ()), r) }
     "time_now" (_, _, _, _, _) { system::now() }
     "time_ticks" (_, _, _, _, _) { system::ticks() }
+    "time_pause" (_, _, _, _, _) { actors::pause_clock(); 0 }
     "time_date" (ms, _, _, r, _) {
         let w = make(7, r, 0);
         for (i, part) in system::parts(ms).into_iter().enumerate() { set(w, i, part) }

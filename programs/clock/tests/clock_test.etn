@@ -1,0 +1,243 @@
+# With `time.pause` the clock jumps to the next timer once nobody has anything to do.
+
+import assert
+import cron
+import jobs
+import kv
+import lists
+import processes
+import results
+import sqlite
+import strings
+import tasks
+import tcp
+import time
+
+HOUR = 3_600_000
+
+actor Clock(every: Int) do
+  state ticks: List[Int] = []
+
+  on Start, do: cast Tick on self after every
+
+  on Tick() do
+    cast Tick on self after every
+    next with (ticks: ticks + [time.ticks()])
+  end
+
+  on Ticks() List[Int], do: ticks
+end
+
+actor Slow do
+  on Think(ms: Int) Int do
+    time.sleep(ms)
+    ms
+  end
+
+  # Something from outside: a real program that takes this long.
+  on Run(seconds: String) Bool do
+    results.is_ok(processes.run("sleep", [seconds]))
+  end
+end
+
+fn fib(n: Int) Int
+fn fib(n) when n < 2, do: n
+fn fib(n), do: fib(n - 1) + fib(n - 2)
+
+actor Busy do
+  on Work Int, do: fib(32)
+end
+
+test "sleeping takes exactly as long as it says, on both clocks" do
+  time.pause()
+  now, ticks = (time.now(), time.ticks())
+  time.sleep(24 * HOUR)
+  time.sleep(1)
+  assert.equal((time.now() - now, time.ticks() - ticks), (24 * HOUR + 1, 24 * HOUR + 1))
+end
+
+test "messages with a delay come at their time" do
+  time.pause()
+  start = time.ticks()
+  clock = spawn Clock(HOUR)
+  time.sleep(5 * HOUR + 1)
+  assert.equal(lists.map(call Ticks on clock, at -> at - start), [HOUR, 2 * HOUR, 3 * HOUR, 4 * HOUR, 5 * HOUR])
+end
+
+test "the time stands still while somebody works" do
+  time.pause()
+  start = time.ticks()
+  busy = spawn Busy()
+  assert.equal(call Work on busy within 1, 2_178_309)
+  assert.equal(time.ticks(), start)
+end
+
+test "a call to somebody who sleeps for too long fails at its limit" do
+  time.pause()
+  start = time.ticks()
+  slow = spawn Slow()
+  found = tasks.await(tasks.async(() -> call Think(HOUR) on slow within 60_000), time.infinity)
+  assert.is_true(results.is_err(found))
+  assert.equal(time.ticks() - start, 60_000)
+end
+
+test "an answer that comes in time counts" do
+  time.pause()
+  slow = spawn Slow()
+  assert.equal(call Think(HOUR) on slow within (HOUR + 1), HOUR)
+end
+
+# Passes everything on to the next one, so somebody always has something to do for a while.
+actor Link(next_one: Option[Address[Link]]) do
+  on Pass(steps: Int) Int do
+    match next_one do
+      Some(other) -> call Pass(steps + 1) on other
+      None -> steps
+    end
+  end
+end
+
+fn chain(length: Int) Address[Link], do: lists.reduce(1..length, spawn Link(None), (last, _) -> spawn Link(Some(last)))
+
+fn walk(n: Int, rounds: Int) do
+  if rounds > 0 do
+    before = time.ticks()
+    time.sleep(n)
+    assert.equal(call Pass(0) on chain(10), 10)
+    assert.equal(time.ticks() - before, n)
+    walk(n, rounds - 1)
+  end
+end
+
+test "nobody jumps while a message is on its way" do
+  time.pause()
+  start = time.ticks()
+  results.unwrap(tasks.map(1..40, n -> walk(n, 20)))
+  assert.equal(time.ticks() - start, 800)
+end
+
+actor Forgetful do
+  on Ask Int from who do
+    _ = who
+    stop
+  end
+end
+
+test "whoever gets no answer any more hears it at once" do
+  time.pause()
+  start = time.ticks()
+  for _ in 1..50 do
+    who = spawn Forgetful()
+    assert.is_true(results.is_err(tasks.await(tasks.async(() -> call Ask on who within HOUR), time.infinity)))
+  end
+  assert.equal(time.ticks(), start)
+end
+
+test "nobody jumps while another program runs" do
+  time.pause()
+  start = time.ticks()
+  slow = spawn Slow()
+  assert.is_true(call Run("0.1") on slow within 5_000)
+  passed = time.ticks() - start
+  assert.is_true(passed >= 90 and passed < 5_000)
+end
+
+test "a limit still counts while another program runs" do
+  time.pause()
+  slow = spawn Slow()
+  found = tasks.await(tasks.async(() -> call Run("2") on slow within 50), time.infinity)
+  assert.is_true(results.is_err(found))
+end
+
+test "nobody jumps while a port is open" do
+  time.pause()
+  listener = spawn Listener(0, _ -> spawn Nobody())
+  assert.is_true(call Port on listener > 0)
+  start = time.ticks()
+  time.sleep(30)
+  passed = time.ticks() - start
+  assert.is_true(passed >= 30 and passed < 5_000)
+end
+
+actor Nobody do
+  on Received(_: Bytes), do: stop
+end
+
+test "after files and databases the time is exact again" do
+  time.pause()
+  db = results.unwrap(sqlite.open(":memory:"))
+  for n in 1..20 do
+    found: Option[Int] = results.unwrap(call First("select ?", n) on db)
+    assert.equal(found, Some(n))
+    before = time.ticks()
+    time.sleep(HOUR)
+    assert.equal(time.ticks() - before, HOUR)
+  end
+end
+
+test "a value in kv expires, and whoever watches hears it" do
+  time.pause()
+  db = results.unwrap(sqlite.open(":memory:"))
+  sessions: Store[String, Int] = results.unwrap(kv.store(db, "sessions"))
+  me = spawn Notes()
+  _ = results.unwrap(kv.watch(sessions, change -> me |> cast Note(strings.from(change.value))))
+  results.unwrap(kv.put_for(sessions, "ada", 1, HOUR))
+  time.sleep(HOUR - 1000)
+  assert.equal(kv.get(sessions, "ada"), Ok(Some(1)))
+  time.sleep(1001)
+  assert.equal(kv.get(sessions, "ada"), Ok(None))
+  assert.eventually(() -> call All on me == ["Some(1)", "None"])
+end
+
+actor Notes do
+  state all: List[String] = []
+
+  on Note(text: String), do: next with (all: all + [text])
+  on All List[String], do: all
+end
+
+test "a schedule runs every night" do
+  time.pause()
+  notes = spawn Notes()
+  _ = spawn Cron(results.unwrap(cron.parse("0 3 * * *")), results.unwrap(time.zone("Europe/Berlin")), () -> notes |> cast Note("clean"))
+  time.sleep(10 * 24 * HOUR + 2 * HOUR)
+  count = lists.length(call All on notes)
+  assert.is_true(count == 10 or count == 11)
+end
+
+test "a job runs when it is due" do
+  time.pause()
+  db = results.unwrap(sqlite.open(":memory:"))
+  notes = spawn Notes()
+  mails: Queue[String] = results.unwrap(jobs.queue(db, "mails"))
+  _ = spawn Worker(jobs.work(mails, to -> do
+    notes |> cast Note(to)
+    Ok()
+  end), 2)
+  results.unwrap(jobs.add_in(mails, "ada", HOUR))
+  time.sleep(HOUR - 1000)
+  assert.equal(call All on notes, [])
+  time.sleep(2000)
+  assert.eventually(() -> call All on notes == ["ada"])
+end
+
+test "eventually goes by the paused clock" do
+  time.pause()
+  start = time.ticks()
+  clock = spawn Clock(HOUR)
+  assert.eventually(() -> lists.length(call Ticks on clock) == 3, 4 * HOUR)
+  passed = time.ticks() - start
+  assert.is_true(passed >= 3 * HOUR and passed < 3 * HOUR + 15_000)
+end
+
+test "eventually without a paused clock" do
+  clock = spawn Clock(10)
+  assert.eventually(() -> lists.length(call Ticks on clock) >= 3)
+end
+
+test "a test begins with the clock of the system" do
+  start = time.ticks()
+  time.sleep(20)
+  passed = time.ticks() - start
+  assert.is_true(passed >= 20 and passed < 5_000)
+end

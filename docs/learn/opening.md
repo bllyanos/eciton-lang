@@ -206,6 +206,32 @@ test "a seat is sold once, however many want it" do
 end
 ```
 
+One rule of the hall is still not tested: who does not pay within ten minutes loses the seat. Nobody wants to wait ten minutes for a test.
+`time.pause()` pauses the clock of a test, and it jumps to the next timer whenever all actors wait:
+
+```eciton
+#| HOLD = 600_000
+#| actor Hall do
+#|   state by: Option[String] = None
+#|   on Hold(who: String) Result[String, String] do
+#|     if by != None do return Err("taken") end
+#|     cast Release on self after HOLD
+#|     reply Ok(who) with (by: Some(who))
+#|   end
+#|   on Release, do: next with (by: None)
+#| end
+#| 
+test "a seat is free again after ten minutes" do
+  time.pause()
+  hall = spawn Hall()
+  assert.equal(call Hold("ada") on hall, Ok("ada"))
+  time.sleep(HOLD - 1)
+  assert.equal(call Hold("bob") on hall, Err("taken"))
+  time.sleep(2)
+  assert.equal(call Hold("bob") on hall, Ok("bob"))
+end
+```
+
 ## What to take along
 
 - **Write down the requests first.** The routes are that table, once more.

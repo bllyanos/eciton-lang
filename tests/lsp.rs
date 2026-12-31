@@ -246,7 +246,7 @@ fn offers_what_fits() {
     e.change("src/main.etn", &with("io.print(user.a)"));
     assert_eq!(e.offers("src/main.etn", 22, 17), ["age", "io.print", "json.write", "name", "strings.from"]);
     e.change("src/main.etn", &with("time."));
-    assert_eq!(e.offers("src/main.etn", 22, 7), ["Date", "Zone", "date", "format", "infinity", "local_zone", "moment", "now", "offset", "parse", "parse_iso", "sleep", "ticks", "to_iso", "weekday", "zone"]);
+    assert_eq!(e.offers("src/main.etn", 22, 7), ["Date", "Zone", "date", "format", "infinity", "local_zone", "moment", "now", "offset", "parse", "parse_iso", "pause", "sleep", "ticks", "to_iso", "weekday", "zone"]);
     e.change("src/main.etn", &with("user.name |> strings.up"));
     let list = e.offers("src/main.etn", 22, 25);
     assert!(has(&list, "upper") && !has(&list, "sort"), "{list:?}");

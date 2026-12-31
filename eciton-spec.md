@@ -71,6 +71,7 @@ Files end in `.etn`. The command is `eciton`. Generated with PL Studio.
 | Pattern guards | n when n \> 0 | A keyword of its own. Elixir, C#, OCaml. |
 | Head and tail of a list | \[first \| rest\] | Elixir, Erlang, Prolog. |
 | As-patterns | Circle(r) as shape | Reads like a sentence. Python, Gleam, OCaml, F#. |
+| Or-patterns | 1 or 2 | One branch for several patterns, with the same variables in each. C# writes it like this, and Rust, Python and Gleam use \`\|\`. |
 | String prefix patterns | "GET " + path | Concatenation as a pattern. One part is a variable, with a literal before it, after it or both. Elixir and Gleam only match a prefix. |
 | Binary patterns | \<\<size: U16, data: Bytes(size)\>\> | Each segment has a name and a type for its encoding. The same syntax constructs bytes. After the bit syntax of Erlang, Elixir and Gleam. |
 | Else-if keyword | elsif | Reads almost like English. Ruby, Perl, Ada. |
@@ -301,6 +302,8 @@ Assertions for tests. A test that crashes has failed.
 | --- | --- |
 | `fn is_true(ok: Bool)` | Crashes if `ok` is `false`. |
 | `fn equal[A](got: A, want: A)` | Crashes if `got` and `want` are not equal. |
+| `fn eventually(is_so: fn() Bool)` | Waits until `is_so` returns `true`, and crashes if that takes longer than five seconds. This is for what happens in another actor at some time, like the effect of a `cast`: The function is called again and again, every 5 ms with this limit, so it should only look. After `time.pause` the time is that of the paused clock. |
+| `fn eventually(is_so: fn() Bool, limit: Int)` | The same with another limit in milliseconds. |
 
 ### assets
 
@@ -815,6 +818,8 @@ What `watch` returns.
 | `fn write_bytes(path: String, data: Bytes) Result[Void, String]` | Writes bytes to a file, which is created or overwritten. |
 | `fn append(path: String, text: String) Result[Void, String]` | Appends `text` to a file, and creates the file if it does not exist. |
 | `fn exists(path: String) Bool` | Returns `true` if a file or folder exists at `path`. |
+| `fn is_missing(error: String) Bool` | Returns `true` if this error of `files` says that a file or folder does not exist: the one at the path, or the folder that it should go into. It is for the error as it was returned, without anything added to it. |
+| `fn is_denied(error: String) Bool` | Returns `true` if this error of `files` says that the user of the program does not have the permission. |
 | `fn delete(path: String) Result[Void, String]` | Deletes a file or an empty folder. |
 | `fn delete_all(path: String) Result[Void, String]` | Deletes a file, or a folder with everything in it. Symbolic links in there are deleted, and what they lead to stays. It is no error if nothing exists at `path`. After an `Err` a part may be gone. |
 | `fn list(folder: String) Result[List[String], String]` | Returns the names of the entries of a folder, sorted. |
@@ -1099,6 +1104,8 @@ by itself. The reason is "normal" if there was no error.
 
 | Function | What it does |
 | --- | --- |
+| `fn is_timeout(error: String) Bool` | Returns `true` if this error of a request says that `timeout` was over. The server may have done what the request asked for, unless `is_unreachable` is `true` too. It is for the error as it was returned, without anything added to it. |
+| `fn is_unreachable(error: String) Bool` | Returns `true` if this error of a request or a WebSocket says that there was no connection to the server: its host is not known, nobody listens there, or it did not answer in time. No server has seen the request, so it can be sent again, also a `POST`. |
 | `fn get(url: String) Result[Response, String]` | Sends a `GET` request. An `Err` says why there was no response. A status like 404 is a response, and no `Err`. |
 | `fn send(request: Outgoing) Result[Response, String]` | Sends a request with any method: `http.send(http.Outgoing(method: "DELETE", url:))`. |
 | `fn post_json[A](url: String, value: A) Result[Response, String]` | Sends a value as JSON in a `POST` request. |
@@ -1311,10 +1318,10 @@ Sets the name of a field or a variant in JSON, if it differs.
 
 | Function | What it does |
 | --- | --- |
-| `fn read[A](text: String) Result[A, String]` | Decodes JSON directly into a type, which has to be known from the context: `user: Result[User, String] = json.read(text)`. Unknown fields are ignored. A missing field gets its default value, or None if it is an Option. The error says where the JSON does not match the type. |
+| `fn read[A](text: String) Result[A, String]` | Decodes JSON directly into a type, which has to be known from the context: `user: Result[User, String] = json.read(text)`. Unknown fields are ignored. A missing field gets its default value, or None if it is an Option. For a field that is an `Option[Option[A]]`, `null` is `Some(None)`, so it differs from a missing one. The error says where the JSON does not match the type. |
 | `fn parse(text: String) Result[Json, String]` | Parses JSON into a `Json`. The error says where the syntax is invalid. |
-| `fn from[A](value: A) Json` | Converts any value to `Json`: a struct becomes an Object, a list an Array, and None is Null. |
-| `fn write[A](value: A) String` | Serializes any value as JSON, on one line. |
+| `fn from[A](value: A) Json` | Converts any value to `Json`: a struct becomes an Object, a list an Array, and None is Null. A field that is an `Option[Option[A]]` is left out if it is None. |
+| `fn write[A](value: A) String` | Serializes any value as JSON, on one line. None is `null`, except for a field that is an `Option[Option[A]]`: there it is left out, and `Some(None)` is `null`. |
 | `fn pretty[A](value: A) String` | Serializes any value as JSON, indented on several lines for people to read. |
 | `fn get(value: Json, key: String) Option[Json]` | Returns the value of the field `key` of an Object, or `None`. |
 | `fn at(value: Json, position: Int) Option[Json]` | Returns the item at the index `position` of an Array, or `None`. |
@@ -2373,6 +2380,8 @@ an `Err`.
 | Function | What it does |
 | --- | --- |
 | `fn open(path: String) Result[Address[Database], String]` | Opens a database, and creates the file if it does not exist. `:memory:` is an in-memory database without a file. |
+| `fn is_conflict(error: String) Bool` | Returns `true` if this error of a statement says that a `unique` or `primary key` constraint does not allow the value, because another row has it already. It is for the error as it was returned, without anything added to it. |
+| `fn is_busy(error: String) Bool` | Returns `true` if this error of a statement says that others kept the database busy for too long: a transaction of this program, or another program with the same file. Nothing was changed, so the same can be tried again later. In a transaction, that means all of it. |
 | `fn transaction[A](db: Address[Database], work: fn(Address[Database]) Result[A, String]) Result[A, String]` | Runs a function in a transaction, so its changes are atomic. If it returns an `Ok`, they are committed. If it returns an `Err` or crashes, they are rolled back. Only the statements sent to the address that the function gets are part of the transaction. Meanwhile others can read, and their writes wait. Transactions can be nested, and an inner one can be rolled back on its own. |
 
 ### strings
@@ -2837,6 +2846,7 @@ A time zone, with its past and future changes of the clocks. `time.zone` returns
 | `fn sleep(ms: Int)` | Suspends the current actor for `ms` milliseconds, or forever with `time.infinity`. |
 | `fn now() Int` | Returns the current Unix timestamp in milliseconds. The clock can be set, so measure durations with `time.ticks`. |
 | `fn ticks() Int` | Returns the milliseconds of a monotonic clock, which never goes back. Only the difference of two values has a meaning. |
+| `fn pause()` | Pauses the clock of a test, so it never has to wait: time stands still while an actor runs, and as soon as all of them wait, it jumps to the next timer. This crashes outside of tests. - This applies to `time.sleep`, `cast ... after`, timeouts, `time.now` and `time.ticks`, and to all that is built on them, like `cron`, `jobs` and the values in `kv` that expire. The clock of a database itself is still that of the system. - While something from outside can still come, time passes as usual: there is a file, a database or another program at work, or a connection or a port is open. So a `call` does not time out only because a query takes a while. - Call it first in a test. The next test begins with the usual clock again. |
 | `fn date(moment: Int) Date` | Converts a timestamp to a date in UTC. |
 | `fn moment(date: Date) Int` | Converts a date in UTC to a timestamp. Fields out of range overflow into the next one, so the 32nd of January is the first of February: `date with (day: date.day + 30)` is 30 days later. |
 | `fn weekday(moment: Int) Int` | Returns the day of the week, from 1 for Monday to 7 for Sunday. |
@@ -3293,6 +3303,9 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A size can use the segments before it, with `+`, `-` and `*`. Bytes that are too short or too long do not match, which is no crash. Without a rest, the pattern has to match all bytes. Bits have to fill whole bytes.
 - A number that overflows its segment is a crash where bytes are constructed.
 - `pattern as name` also binds the whole value, with the type it had before. It can stand anywhere in a pattern. A name alone or `_` needs none.
+- `1 or 2` is an or-pattern, which matches if one of its sides does. It can stand anywhere in a pattern. Every side binds the same variables, with the same types. `as` after it binds the whole value, whichever side matched. A side that can never match does not compile.
+- The sides are tried from left to right, and a guard is evaluated again for each side that matches.
+- After `Circle(..) as c` the variant of `c` is known, so its fields can be read and updated without another match.
 - A one-line function holds one statement.
 - The body of an anonymous function is one expression or a block. `return` returns from that function, and not from the enclosing one.
 - It can also send a message and return nothing: `() -> cast Add(1) on counter`.
@@ -3304,6 +3317,8 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - `&&`, `||` and `!` can be written for `and`, `or` and `not`. A formatter picks one.
 - A new line ends a statement, except inside ( ) and [ ], after an operator or a comma, and before `|>` or `.`.
 - Top-level constants are initialized before `main` runs, imported files first.
+- `main` returns nothing, or `Result[Void, String]` with any error type. If `main` returns an `Err`, the error goes to standard error as a string, and the program ends with exit code 1.
+- A loop that always ends in its first iteration does not compile, unless it ends in a crash.
 - Branches are tried from top to bottom, and the first match is taken.
 - A `match` has to be exhaustive, or it does not compile.
 
@@ -3949,7 +3964,8 @@ watch         = ( "monitor" | "link" ) , expression ;
 receive       = "receive" , "do" , arm , { arm } , [ "after" , expression , "->" , simple
                 ] , "end" ;
 field_pattern = identifier , ":" , [ pattern ] ;
-pattern       = plain_pattern , [ "as" , identifier ] ;
+pattern       = either , [ "as" , identifier ] ;
+either        = plain_pattern , { ( "or" | "||" ) , plain_pattern } ;
 plain_pattern = "_" | literal | identifier
                 | type_name , [ "(" , pattern , { "," , pattern } , ")" ]
                 | type_name , "(" , [ field_pattern , { "," , field_pattern } ] , [ [ ","
@@ -4036,7 +4052,7 @@ doc_comment   = "##" , { any } , newline   (* documents what follows *) ;
 | Beginner Friendliness | 60 / 100 |
 | Compiler Build Complexity (lower is easier) | 93 / 100 |
 
-Closest real-world cousins: Gleam (65%), F# (60%), Elixir (60%), OCaml (58%).
+Closest real-world cousins: Gleam (65%), Elixir (60%), F# (59%), OCaml (58%).
 
 - **Front end:** Hand-written recursive descent + Pratt parser. Closing keywords make error recovery easy: resynchronize on end.
 - **Semantics:** Bidirectional type checker. Check against annotations, synthesize the rest.

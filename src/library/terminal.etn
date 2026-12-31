@@ -113,6 +113,8 @@ pub fn read_secret(question: String) Result[String, String], do: read_hidden(que
 # Asks only when nothing is shown any more, as somebody may type at once.
 extern fn read_hidden(question: String) Result[String, String]
 extern fn take(full_screen: Bool, mouse: Bool) Result[(Int, Int), String]
+# Gives back what this actor took, and nothing if that was nothing.
+extern fn release()
 extern fn read(keys: Int) Option[Bytes]
 extern fn is_resized(bell: Int) Bool
 extern fn await(handle: Int)
@@ -125,8 +127,8 @@ pub fn run(start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String],
 
 ## The same with settings: `terminal.run(terminal.Settings(full_screen: true), start)`.
 pub fn run(settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[Void, String] do
-  terminal = open(settings, start)?
-  call Wait on terminal within time.infinity
+  terminal = spawn Terminal(settings, start)
+  call Run on terminal within time.infinity
 end
 
 ## Takes the terminal, so every key arrives at once. `start` returns the actor of the program that receives them. If one
@@ -150,31 +152,26 @@ pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Rece
   # The beginning of a key, whose end is still on its way.
   state rest: Bytes = b""
   state count: Int = 0
-  state waiting: List[Caller[Result[Void, String]]] = []
+  state waiting: Option[Caller[Result[Void, String]]] = None
 
-  on Wait Result[Void, String] from caller do
-    next with (waiting: lists.append(waiting, caller))
+  # One message for both, as the app can be gone before another one arrives.
+  on Run Result[Void, String] from caller do
+    match begin(self, settings, start) do
+      Ok((handles, app)) -> next with (handles: Some(handles), owner: Some(app), waiting: Some(caller))
+      Err(why) -> Err(why)
+    end
   end
 
   on Begin Result[Void, String] do
-    match take(settings.full_screen, settings.mouse) do
-      Ok((keys, bell)) -> do
-        app = start(self)
-        watch(app)
-        await(keys)
-        await(bell)
-        reply Ok() with (handles: Some((keys, bell)), owner: Some(app))
-      end
-      Err(why) -> do
-        cast Close on self
-        Err(why)
-      end
+    match begin(self, settings, start) do
+      Ok((handles, app)) -> reply Ok() with (handles: Some(handles), owner: Some(app))
+      Err(why) -> Err(why)
     end
   end
 
   ## Gives the terminal back, after all messages that were sent before.
   on Close() do
-    lists.for_each(waiting, caller -> actors.reply(caller, Ok()))
+    finish(waiting, Ok())
     stop
   end
 
@@ -219,8 +216,33 @@ pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Rece
 
   on Down(_, reason) do
     answer = if reason == "normal" do Ok() else Err("the app crashed: #{reason}") end
-    lists.for_each(waiting, caller -> actors.reply(caller, answer))
+    finish(waiting, answer)
     stop
+  end
+end
+
+fn begin(terminal: Address[Terminal], settings: Settings, start: fn(Address[Terminal]) Address[Receiver]) Result[((Int, Int), Address[Receiver]), String] do
+  match take(settings.full_screen, settings.mouse) do
+    Ok((keys, bell)) -> do
+      app = start(terminal)
+      watch(app)
+      await(keys)
+      await(bell)
+      Ok(((keys, bell), app))
+    end
+    Err(why) -> do
+      cast Close on terminal
+      Err(why)
+    end
+  end
+end
+
+# The terminal is as before when somebody hears that the app has ended, so what they print stays there.
+fn finish(waiting: Option[Caller[Result[Void, String]]], answer: Result[Void, String]) do
+  release()
+  match waiting do
+    Some(caller) -> actors.reply(caller, answer)
+    None -> None
   end
 end
 

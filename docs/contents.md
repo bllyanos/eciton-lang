@@ -69,8 +69,10 @@
 ### [Thinking in actors](learn/thinking.md)
 
 - [Do you need an actor?](learn/need-an-actor.md)
-- [Designing a chat](learn/designing-a-chat.md)
-- [A dashboard that never waits](learn/dashboard.md)
+- [From an idea to a design](learn/from-idea-to-design.md)
+- [Case study: a chat](learn/designing-a-chat.md)
+- [Case study: a game](learn/designing-a-game.md)
+- [Case study: a dashboard](learn/dashboard.md)
 
 ### [Running in production](guide/production.md)
 

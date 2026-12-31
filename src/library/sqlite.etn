@@ -123,6 +123,27 @@ pub fn open(path: String) Result[Address[Database], String] do
   Ok(spawn Database(Door(number:), opener()))
 end
 
+## Returns `true` if this error of a statement says that a `unique` or `primary key` constraint does not allow the value,
+## because another row has it already. It is for the error as it was returned, without anything added to it.
+##
+## ```eciton
+## #| import results
+## #| import sqlite
+## fn add(db: Address[Database], email: String) Result[Void, String] do
+##   match call Run("insert into users (email) values (?)", [email]) on db do
+##     Ok(_) -> Ok()
+##     Err(why) when sqlite.is_conflict(why) -> Err("#{email} has an account already")
+##     Err(why) -> Err(why)
+##   end
+## end
+## ```
+pub extern fn is_conflict(error: String) Bool
+
+## Returns `true` if this error of a statement says that others kept the database busy for too long: a transaction of this
+## program, or another program with the same file. Nothing was changed, so the same can be tried again later. In a
+## transaction, that means all of it.
+pub extern fn is_busy(error: String) Bool
+
 ## Runs a function in a transaction, so its changes are atomic. If it returns an
 ## `Ok`, they are committed. If it returns an `Err` or crashes, they are rolled back. Only the
 ## statements sent to the address that the function gets are part of the transaction. Meanwhile others can read, and

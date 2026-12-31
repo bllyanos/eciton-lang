@@ -7,7 +7,6 @@ import lists
 import random
 import results
 import sqlite
-import strings
 import tasks
 import time
 
@@ -186,7 +185,7 @@ fn transactions(db: Address[Database]) Result[Option[Int], String] do
 
   # Whoever asks from the outside does not wait for ever for the end of a transaction.
   stuck: Result[Int, String] = sqlite.transaction(db, _ -> call Run("delete from notes") on db within 200)
-  io.print(strings.starts_with(results.unwrap_err(stuck), "the database is busy"))
+  io.print(sqlite.is_busy(results.unwrap_err(stuck)))
   Ok(None)
 end
 

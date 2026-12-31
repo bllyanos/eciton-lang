@@ -71,6 +71,28 @@ pub struct Outgoing do
   size: Option[Int] = None
 end
 
+## Returns `true` if this error of a request says that `timeout` was over. The server may have done what the request asked for, unless
+## `is_unreachable` is `true` too. It is for the error as it was returned, without anything added to it.
+pub extern fn is_timeout(error: String) Bool
+
+## Returns `true` if this error of a request or a WebSocket says that there was no connection to the server: its host is not
+## known, nobody listens there, or it did not answer in time. No server has seen the request, so it can be sent again, also a `POST`.
+##
+## ```eciton
+## #| import http
+## #| import time
+## fn order(request: Outgoing) Result[Response, String] do
+##   match http.send(request) do
+##     Err(why) when http.is_unreachable(why) -> do
+##       time.sleep(1_000)
+##       http.send(request)
+##     end
+##     other -> other
+##   end
+## end
+## ```
+pub extern fn is_unreachable(error: String) Bool
+
 extern fn exchange(request: Outgoing) Result[Response, String]
 extern fn dial(request: Outgoing) Result[Int, String]
 

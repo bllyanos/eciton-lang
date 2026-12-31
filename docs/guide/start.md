@@ -52,7 +52,7 @@ You will meet most of these on the way, one at a time:
 | `eciton check` | type checks, and runs nothing |
 | `eciton repl` | evaluates [what you type](tools.md#the-repl), line by line |
 | `eciton do seed` | runs a [script](tools.md#scripts) of the project, `scripts/seed.etn` |
-| `eciton test` | runs the [tests](projects.md#tests) of a project |
+| `eciton test` | runs the [tests](projects.md#tests) of a project. It also takes files of `tests/`, and `--only="a guest"` runs the tests with this text in their name |
 | `eciton format` | writes files in the one style of Eciton |
 | `eciton build` | builds a [standalone executable](production.md#building-an-executable), which runs without Eciton |
 | `eciton docs --serve` | shows this book, and the pages of your project, at `http://localhost:4400` |

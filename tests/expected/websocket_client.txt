@@ -1,11 +1,11 @@
 ["one", "", "163841 letters", "the end: normal"]
 ["the end: normal"]
 ["hello Ada", "the end: normal"]
-cannot connect to /nowhere: the server answers 404 Not Found
-cannot connect to /hello: the server wants to speak `calm`, which nobody asked for
-cannot connect to /echo: the header `upgrade` is set by itself
-cannot connect to localhost: an address starts with ws:// or wss://
-cannot connect to ftp://localhost: an address starts with ws:// or wss://
+cannot open a WebSocket at /nowhere: the server answers 404 Not Found
+cannot open a WebSocket at /hello: the server wants to speak `calm`, which nobody asked for
+cannot open a WebSocket at /echo: the header `upgrade` is set by itself
+cannot open a WebSocket at localhost: an address starts with ws:// or wss://
+cannot open a WebSocket at ftp://localhost: an address starts with ws:// or wss://
 cannot connect to ws://nowhere.invalid/: there is no such host
 --- errors
 [Echo crashed: asked to. Stopped] websocket_client.etn:15

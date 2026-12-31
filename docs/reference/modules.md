@@ -69,4 +69,4 @@ end
 
 - Tests are only allowed in files below `tests/` that end in `_test.etn`.
 - Such a file is a module like any other: it imports what it tests, and only sees the public API.
-- `eciton test` runs each test in isolation, as a program of its own. A test fails if it crashes.
+- `eciton test` runs each test in isolation, as a program of its own. A test fails if it crashes. `eciton test tests/users_test.etn` only runs the tests in this file, and `--only="text"` only those whose name contains the text.

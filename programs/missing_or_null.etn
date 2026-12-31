@@ -1,0 +1,80 @@
+# A field that is an Option of an Option tells what is missing from what is null.
+
+import io
+import json
+import openapi
+import results
+import sqlite
+import validations
+import yaml
+
+struct Changes do
+  name: Option[String]
+  email: Option[Option[String]]
+  age: Option[Option[Int]] = None
+end
+
+type Event =
+  | Seen
+  | Changed(note: Option[Option[String]], by: Option[Option[Json]])
+
+struct Only do
+  note: Option[Option[String]]
+end
+
+struct Wide do
+  all: List[Option[Option[Int]]]
+  named: Map[String, Option[Option[Int]]]
+  @validations.Min(Fixed(3))
+  size: Option[Option[Int]]
+end
+
+fn show(text: String) do
+  read: Result[Changes, String] = json.read(text)
+  as_yaml: Result[Changes, String] = yaml.read(text)
+  checked: Result[Changes, List[Problem]] = validations.json(text)
+  io.print(read)
+  io.print("  same in YAML and with rules:", read == as_yaml and results.ok(read) == results.ok(checked))
+  match read do
+    Ok(changes) -> do
+      out = json.write(changes)
+      again: Result[Changes, String] = json.read(out)
+      yaml_again: Result[Changes, String] = yaml.read(yaml.write(changes))
+      from_pretty: Result[Changes, String] = json.read(json.pretty(changes))
+      io.print(" ", out, again == read, yaml_again == read, from_pretty == read, json.write(json.from(changes)) == out)
+    end
+    Err(_) -> io.print("  that is no struct")
+  end
+end
+
+fn main() do
+  show("{}")
+  show("""{"email": null, "name": null}""")
+  show("""{"email": "a@b.c", "age": null}""")
+  show("""{"age": 5, "email" :  null }""")
+  show("""{"age": null, "age": 5}""")
+  show("""{"age": 5, "age": null}""")
+  show("""{"age": nul}""")
+  show("""{"age": "x"}""")
+
+  # Nothing is left of a struct whose fields are all missing, and a variant keeps its name.
+  io.print(json.write(Only(note: None)), json.write(Only(note: Some(None))), json.write([Seen, Changed(None, None), Changed(None, Some(None)), Changed(Some(None), Some(Some(json.Null)))]))
+  io.print(yaml.write([Changed(None, Some(None))]))
+  events: Result[List[Event], String] = json.read("""["Seen", {"type": "Changed"}, {"type": "Changed", "note": null, "by": null}, {"by": [1], "type": "Changed"}]""")
+  io.print(events)
+
+  # Where nothing can be missing, null is None as always.
+  wide: Result[Wide, String] = json.read("""{"all": [null, 1], "named": {"a": null, "b": 2}}""")
+  io.print(wide, results.map(wide, json.write))
+  small: Result[Wide, List[Problem]] = validations.json("""{"all": [], "named": {}, "size": 2}""")
+  io.print(small)
+
+  # Forms and databases have no such difference.
+  form: Result[Changes, List[Problem]] = validations.form("email=&age=7")
+  io.print(form)
+  db = results.unwrap(sqlite.open(":memory:"))
+  found: Result[Option[Changes], String] = call First("select null as name, null as email, 3 as age") on db
+  io.print(found)
+
+  io.print(json.write(openapi.gives_json(200, "changes", Changes(name: None, email: None)).schema))
+end

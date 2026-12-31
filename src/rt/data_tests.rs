@@ -193,7 +193,7 @@ fn quick_and_slow_agree() {
         Form::Int, Form::Float, Form::Text, Form::Bool, Form::List(2),
         shapes("Json", false, vec![shape("Null", &[]), shape("Flag", &[("value", 3)]), shape("Whole", &[("value", 0)]), shape("Number", &[("value", 1)]), shape("Text", &[("value", 2)]), shape("Array", &[("items", 6)]), shape("Object", &[("fields", 7)])]),
         Form::List(TREE), Form::Map(2, TREE),
-        shapes("Item", true, vec![shape("Item", &[("id", 0), ("name", 2), ("price", 1), ("tags", 4), ("note", 9), ("more", 10), ("kind", 11), ("any", 12), ("size", 13)])]),
+        shapes("Item", true, vec![shape("Item", &[("id", 0), ("name", 2), ("price", 1), ("tags", 4), ("note", 9), ("more", 10), ("kind", 11), ("any", 12), ("size", 13), ("nick", 19), ("deep", 20)])]),
         shapes("Option", false, vec![shape("Some", &[("", 2)]), shape("None", &[])]),
         Form::List(ITEM),
         shapes("Kind", false, vec![shape("Small", &[]), shape("Large", &[("by", 0)])]),
@@ -201,11 +201,13 @@ fn quick_and_slow_agree() {
         shapes("Option", false, vec![shape("Some", &[("", 14)]), shape("None", &[])]),
         Form::Sized { name: "U8".into(), bits: 8, signed: false },
         Form::Map(0, 15), shapes("", false, vec![shape("", &[("", 2), ("", 3)])]), Form::Map(0, 16), Form::Map(2, 1),
+        shapes("Option", false, vec![shape("Some", &[("", 9)]), shape("None", &[])]),
+        shapes("Option", false, vec![shape("Some", &[("", 19)]), shape("None", &[])]),
     ], &[]);
     crate::rt::text::set_type(2);
     let texts = [
-        r#"{"id": 1, "name": "a\n\u00e9", "price": 2, "tags": ["x", ""], "note": null, "more": [{"id": -7, "name": "", "price": -0.5e2, "tags": [], "more": [], "kind": "Small", "note": "n", "x": {"y": [1]}}], "kind": {"type": "Large", "by": 3}, "any": [1, {"k": 1.5, "k": true}], "size": 200}"#,
-        r#"{"price":1e3,"id":123456789012345678,"id":2,"kind":"Small","tags":["\\"],"more":[],"name":"é😀"}"#,
+        r#"{"id": 1, "name": "a\n\u00e9", "price": 2, "tags": ["x", ""], "note": null, "more": [{"id": -7, "name": "", "price": -0.5e2, "tags": [], "more": [], "kind": "Small", "note": "n", "x": {"y": [1]}}], "kind": {"type": "Large", "by": 3}, "any": [1, {"k": 1.5, "k": true}], "size": 200, "nick": null, "deep": "n"}"#,
+        r#"{"price":1e3,"id":123456789012345678,"id":2,"kind":"Small","tags":["\\"],"more":[],"name":"é😀","nick":"n","deep" : null }"#,
         r#"{"a": -0, "b": -0.0, "c": 9007199254740993, "d": 1e300}"#,
         r#"[1, "a", false, null, [], {}, 1e5, 0.1]"#,
         r#"{"1": ["a", true], "2": ["b", false], "1": ["c", true]}"#,
@@ -251,6 +253,10 @@ fn quick_and_slow_agree() {
                 assert!(json::write_value(quick, t, &mut one));
                 json::write(&read(slow, t, JSON).unwrap(), None, &mut two).unwrap();
                 assert_eq!(one, two);
+                // It is the same value again.
+                let again = with_heap(mine, || json::read_value(&one, t, keeps_digits)).expect(&one);
+                assert_eq!(shown(again, t, true), shown(quick, t, true), "{one}");
+                with_heap(mine, || release(again));
                 with_heap(mine, || release(quick));
                 with_heap(other, || release(slow));
             }

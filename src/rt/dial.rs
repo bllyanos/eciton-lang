@@ -8,7 +8,9 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+// Programs ask with `http.is_timeout` whether an error is about time, so these texts are only made here.
 pub const LATE: &str = "it took too long";
+const LATE_NAME: &str = "looking up its name took too long";
 const NOWHERE: &str = "there is no such host";
 
 /// An address that does not answer gets so long before the next one is tried too, as in RFC 8305.
@@ -37,6 +39,16 @@ const FRESH: Duration = Duration::from_secs(5);
 struct Searches {
     all: Mutex<Vec<Arc<Search>>>,
     has_room: Condvar,
+}
+
+/// Whether an error that ends in a reason says that the time was over.
+pub fn is_late(error: &str) -> bool {
+    [LATE, LATE_NAME].iter().any(|l| error.strip_suffix(l).is_some_and(|start| start.ends_with(": ")))
+}
+
+/// The system gives up on its own too.
+fn told(e: &io::Error) -> String {
+    if e.kind() == io::ErrorKind::TimedOut { LATE.into() } else { reason(e) }
 }
 
 fn open<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -106,7 +118,7 @@ pub fn connect(host: &str, port: u16, until: Instant) -> Result<TcpStream, Strin
         Ok(ip) => vec![SocketAddr::new(ip, 0)],
         Err(_) => match SEARCHES.find(host, until, ask_system) {
             Some(found) => found.unwrap_or_default(),
-            None => return Err("looking up its name took too long".into()),
+            None => return Err(LATE_NAME.into()),
         }
     };
     all.iter_mut().for_each(|a| a.set_port(port));
@@ -141,7 +153,7 @@ fn race(places: &[SocketAddr], until: Instant) -> Result<TcpStream, String> {
                     next = Instant::now() + HEAD_START;
                 }
                 Some(Err(e)) => {
-                    why = reason(&e);
+                    why = told(&e);
                     continue;
                 }
                 None if open.is_empty() => return Err(why),
@@ -156,7 +168,7 @@ fn race(places: &[SocketAddr], until: Instant) -> Result<TcpStream, String> {
             let stream = open.remove(i);
             match stream.take_error().and_then(|e| e.map_or(Ok(()), Err)).and_then(|()| stream.set_nonblocking(false)) {
                 Ok(()) => return Ok(stream),
-                Err(e) => why = reason(&e),
+                Err(e) => why = told(&e),
             }
             next = Instant::now();
         }

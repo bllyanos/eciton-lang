@@ -4,7 +4,7 @@ A small program that has the pages of `eciton docs` in it: the page in front, an
 `Dockerfile` says how to make the image. To try it here:
 
 ```sh
-eciton docs . site/pages && eciton run site
+eciton docs . site/pages && cp -r site/media site/pages/ && eciton run site
 ```
 
 It listens on port 8792, or on the one in `PORT`.

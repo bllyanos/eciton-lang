@@ -1,0 +1,9 @@
+at first ten times a second
+["of somebody else"]
+after five crashes as often
+--- errors
+[Clock clocks("main") crashed in Crash: crash. App restarted it] own_timers.etn:27
+[Clock clocks("main") crashed in Crash: crash. App restarted it] own_timers.etn:27
+[Clock clocks("main") crashed in Crash: crash. App restarted it] own_timers.etn:27
+[Clock clocks("main") crashed in Crash: crash. App restarted it] own_timers.etn:27
+[Clock clocks("main") crashed in Crash: crash. App restarted it] own_timers.etn:27

@@ -1,19 +1,19 @@
 :root {
   color-scheme: light;
-  --paper: #ffffff; --side: #fcfdfe; --raised: #f5f7f9; --line: #e3e7eb; --ink: #252a2e; --strong: #14171a; --soft: #5b646c; --faint: #7b858e;
-  --accent: #30668f; --brand: #6288a7; --wash: #e9f1f8; --wrong: #b03a2e; --shade: rgb(20 30 42 / .09);
+  --paper: #ffffff; --side: #fdfcf9; --raised: #f7f5ef; --line: #e6e2d6; --ink: #262420; --strong: #0d0b04; --soft: #625d50; --faint: #7d7767;
+  --accent: #7c5700; --brand: #e2ac00; --wash: #fff3c9; --wrong: #b03a2e; --shade: rgb(20 30 42 / .09);
   --keyword: #7a3f8c; --type: #1f6473; --text: #8a5407; --number: #a5402d; --function: #2a57a0;
   --mono: "Fira Mono", ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
   --plain: "Fira Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --serif: Charter, "Bitstream Charter", "Iowan Old Style", "Source Serif 4", Georgia, "Noto Serif", serif;
-  --head: "DM Serif Display", Georgia, serif;
+  --head: "Archivo", "Fira Sans", system-ui, sans-serif;
   --body: var(--serif);
   --bar: 3.75rem;
   --ease: cubic-bezier(.22, 1, .36, 1);
 }
 :root[data-font="plain"] { --body: var(--plain); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --paper: #191c1e; --side: #16191b; --raised: #22262a; --line: #31393f; --ink: #d8dee3; --strong: #f0f4f8; --soft: #a4aeb7; --faint: #828c95; --accent: #8dc0ea; --brand: #6288a7; --wash: #252e36; --wrong: #ee9a88; --shade: rgb(0 0 0 / .35); --keyword: #cfa6dd; --type: #8accd9; --text: #e0ba7e; --number: #eba794; --function: #a6c5f0; } }
-:root[data-theme="dark"], .night { color-scheme: dark; --paper: #191c1e; --side: #16191b; --raised: #22262a; --line: #31393f; --ink: #d8dee3; --strong: #f0f4f8; --soft: #a4aeb7; --faint: #828c95; --accent: #8dc0ea; --brand: #6288a7; --wash: #252e36; --wrong: #ee9a88; --shade: rgb(0 0 0 / .35); --keyword: #cfa6dd; --type: #8accd9; --text: #e0ba7e; --number: #eba794; --function: #a6c5f0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --paper: #14130f; --side: #11100c; --raised: #1f1d17; --line: #353126; --ink: #dedacf; --strong: #f7f3e8; --soft: #aea897; --faint: #8b8574; --accent: #ffc803; --brand: #ffc803; --wash: #2f2a15; --wrong: #ee9a88; --shade: rgb(0 0 0 / .35); --keyword: #cfa6dd; --type: #8accd9; --text: #e0ba7e; --number: #eba794; --function: #a6c5f0; } }
+:root[data-theme="dark"], .night { color-scheme: dark; --paper: #14130f; --side: #11100c; --raised: #1f1d17; --line: #353126; --ink: #dedacf; --strong: #f7f3e8; --soft: #aea897; --faint: #8b8574; --accent: #ffc803; --brand: #ffc803; --wash: #2f2a15; --wrong: #ee9a88; --shade: rgb(0 0 0 / .35); --keyword: #cfa6dd; --type: #8accd9; --text: #e0ba7e; --number: #eba794; --function: #a6c5f0; }
 
 * { box-sizing: border-box; }
 html { scroll-padding-top: calc(var(--bar) + 1.5rem); -webkit-text-size-adjust: 100%; }
@@ -31,7 +31,7 @@ kbd { font: .72rem/1 var(--plain); color: var(--faint); letter-spacing: .02em; }
 
 /* ---- the bar */
 header { position: sticky; top: 0; z-index: 10; display: flex; align-items: stretch; height: var(--bar); padding: 0 1.5rem 0 2.1rem; background: var(--paper); border-bottom: 1px solid var(--line); box-shadow: 0 1px 6px var(--shade); font: 1rem/1.5 var(--plain); view-transition-name: bar; }
-.name { display: flex; align-items: center; margin-right: 1.4rem; font-size: 1.15rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--strong); text-decoration: none; }
+.name { display: flex; align-items: center; margin-right: 1.4rem; font: 800 1.3rem/1 var(--head); font-stretch: 112%; letter-spacing: -.03em; text-transform: capitalize; color: var(--strong); text-decoration: none; }
 .name svg { width: 1.55rem; height: 1.55rem; margin-right: .6rem; fill: currentColor; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; color: var(--brand); color: light-dark(var(--brand), var(--accent)); transition: rotate .3s; }
 .name:hover svg { rotate: -10deg; }
 .tabs { display: flex; }
@@ -72,6 +72,10 @@ header { position: sticky; top: 0; z-index: 10; display: flex; align-items: stre
 #open-menu[aria-expanded="true"] path:nth-child(3) { translate: 0 -4.5px; rotate: -45deg; }
 .dim { display: none; }
 
+/* By day the bar is a strip of the yellow sheet that the front page is. */
+:root:not(.is-dark) header { --paper: #ffc803; --ink: #1d1806; --strong: #0d0b04; --soft: #443807; --faint: #5f4e08; --accent: #0d0b04; --brand: #0d0b04; --raised: rgb(13 11 4 / .08); --wash: rgb(13 11 4 / .14); --line: transparent; --shade: transparent; }
+:root:not(.is-dark) header .drop { --paper: #fff; --raised: #fff3c9; --line: #e6e2d6; --shade: rgb(30 24 4 / .14); }
+
 /* ---- both sides */
 .columns { display: grid; grid-template-columns: 18rem minmax(0, 1fr) 17rem; }
 .menu { font-family: var(--plain); position: sticky; top: var(--bar); height: calc(100vh - var(--bar)); overflow-y: auto; overscroll-behavior: contain; padding: 2.6rem 1rem 4rem 1.4rem; background: var(--side); border-right: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: transparent transparent; view-transition-name: menu; }
@@ -109,10 +113,10 @@ header { position: sticky; top: 0; z-index: 10; display: flex; align-items: stre
 main { width: 100%; max-width: 51rem; margin: 0 auto; padding: 3.7rem 2.5rem 5rem; view-transition-name: text; }
 .crumb { margin: 0; font: .82rem/1.5 var(--plain); letter-spacing: .03em; text-transform: uppercase; color: var(--faint); }
 h1, h2, h3, h4 { color: var(--strong); text-wrap: balance; }
-h1, h2, h3 { font-family: var(--head); font-weight: 400; line-height: 1.15; }
-h1 { font-size: 3.3rem; margin: .1rem 0 1.9rem; letter-spacing: -.005em; }
-h2 { font-size: 2rem; margin: 3.4rem 0 1rem; }
-h3 { font-size: 1.45rem; margin: 2.5rem 0 .7rem; }
+h1, h2, h3 { font-family: var(--head); font-weight: 750; font-stretch: 106%; line-height: 1.08; letter-spacing: -.022em; }
+h1 { font-size: 3.1rem; margin: .1rem 0 1.9rem; letter-spacing: -.035em; }
+h2 { font-size: 1.8rem; margin: 3.4rem 0 1rem; }
+h3 { font-size: 1.3rem; margin: 2.5rem 0 .7rem; }
 h4 { font: 600 1.02rem/1.3 var(--plain); margin: 2rem 0 .6rem; }
 .here { opacity: 0; margin-left: .15rem; font-family: var(--plain); color: var(--brand); text-decoration: none; transition: opacity .15s; }
 :is(h2, h3, h4):hover .here, .here:focus { opacity: .8; }

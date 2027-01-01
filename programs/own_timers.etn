@@ -1,0 +1,53 @@
+# A timer that an actor starts for itself ends with its life. Otherwise there would be one more after each crash.
+
+import io
+import time
+
+registry clocks: Clock
+registry apps: App
+
+actor Clock do
+  state ticks: Int = 0
+  state said: List[String] = []
+
+  on Start, do: cast Tick on self after 100
+
+  on Tick do
+    cast Tick on self after 100
+    next with (ticks: ticks + 1)
+  end
+
+  on Ticks Int, do: ticks
+
+  # The message to itself goes with this life, and the ones of others stay.
+  on Crash do
+    cast Say("its own") on self
+    cast Say("its own, later") on self after 10
+    time.sleep(20)
+    panic("crash")
+  end
+
+  on Say(text: String), do: next with (said: said + [text])
+  on Said List[String], do: said
+end
+
+supervisor App do
+  restart one
+  limit 100 per 5000
+end
+
+fn main() do
+  spawn App() as apps("one")
+  spawn Clock() as clocks("main") under apps("one")
+  time.sleep(1050)
+  before = call Ticks on clocks("main")
+  io.print("at first", if before >= 8 and before <= 11 do "ten times a second" else "#{before} times" end)
+  for _ in 1..5 do
+    cast Crash on clocks("main")
+  end
+  cast Say("of somebody else") on clocks("main")
+  io.print(call Said on clocks("main"))
+  time.sleep(1050)
+  ticks = call Ticks on clocks("main")
+  io.print("after five crashes", if ticks >= 8 and ticks <= 11 do "as often" else "#{ticks} times" end)
+end

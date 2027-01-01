@@ -1,40 +1,106 @@
-/* The page in front: ants on the ground, seen from above, and then one column to read. */
-.front .wide { max-width: 50rem; margin: 0 auto; padding: 0 1.5rem; }
-.front section { padding: 4.2rem 0 0; }
-.front section:last-of-type { padding-bottom: 5rem; }
-.front h1 { max-width: 13em; margin: 0 0 1.6rem; font-size: clamp(2.5rem, 6vw, 4.1rem); line-height: 1.02; letter-spacing: -.012em; text-wrap: balance; }
-.front h2 { margin: 0 0 1rem; font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.12; }
+/* The page in front: one sheet of yellow, and a colony that forms what the text is about. Two colors, which change places at night. */
+.front { --paper: #ffc803; --side: #ffc803; --raised: rgb(13 11 4 / .07); --line: rgb(13 11 4 / .22); --ink: #1d1806; --strong: #0d0b04; --soft: #443807; --faint: #5f4e08; --accent: #0d0b04; --brand: #0d0b04; --wash: rgb(13 11 4 / .1); --wrong: #9c1006; --shade: transparent; --ants: #0d0b04; --glass: rgb(255 200 3 / .86); --keyword: #0d0b04; --type: #0d0b04; --text: #443807; --number: #0d0b04; --function: #0d0b04; }
+:root.is-dark .front { --paper: #0f0d07; --side: #0f0d07; --raised: rgb(255 200 3 / .09); --line: rgb(255 200 3 / .26); --ink: #ecd58a; --strong: #ffc803; --soft: #c9b061; --faint: #a8924a; --accent: #ffc803; --brand: #ffc803; --wash: rgb(255 200 3 / .14); --wrong: #ff8d73; --ants: #ffc803; --glass: rgb(15 13 7 / .86); --keyword: #ffc803; --type: #ffe28a; --text: #c9b061; --number: #ffe28a; --function: #ffe28a; }
+.front { font-family: var(--plain); font-size: 1.125rem; }
+.front header { border-bottom-color: transparent; }
+.front #font { display: none; }
+.front .raised { border: 0; box-shadow: none; background: none; }
+#colony { position: fixed; inset: 0; z-index: 0; width: 100%; pointer-events: none; }
+.front .columns { position: relative; z-index: 1; }
+.front main { overflow-x: clip; }
 .front .here { display: none; }
+.front a { text-decoration-thickness: 2px; text-underline-offset: .22em; }
+.front section { padding: 9rem 2.1rem; }
+.front h1, .front h2 { margin: 0; font-weight: 800; font-stretch: 110%; letter-spacing: -.035em; }
+.front h1 { font-size: clamp(2.5rem, 5.6vw, 5.9rem); line-height: .95; }
+.front h2 { font-size: clamp(2.1rem, 4.5vw, 4.6rem); line-height: .97; }
+.front section p { max-width: 34rem; text-wrap: pretty; }
 
-.front .sky { position: relative; isolation: isolate; overflow: hidden; min-height: min(46rem, calc(100svh - var(--bar))); display: flex; align-items: center; padding: 5rem 0 6.5rem; background: linear-gradient(#fff, var(--ground)); --ground: #e6eaee; --ants: #0b0c0e; --said: #48525b; }
-:root.is-dark .front .sky { --ground: #2a3036; --ants: #dfe5ea; --said: #b9c3cc; background: linear-gradient(#191c1e, var(--ground)); }
-.front .sky a { color: var(--strong); }
-.sky .wide { width: 100%; }
-.sky .wide > p { max-width: 33rem; font-size: 1.2rem; line-height: 1.6; color: var(--said); }
-/* The outline is never drawn: it tells home.js the color of the studs. */
-#ants { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; color: var(--ants); outline-color: var(--ground); opacity: .16; }
-.front .next { display: flex; flex-wrap: wrap; gap: .5rem 1.8rem; margin: 2.2rem 0 0; font: 500 1.08rem/1.6 var(--plain); }
-.next a { text-decoration-thickness: 2px; text-underline-offset: .35em; transition: text-underline-offset .2s var(--ease); }
-.next a:hover { text-underline-offset: .2em; }
-.front .sky .count { position: absolute; left: max(1.5rem, calc(50% - 23.5rem)); bottom: 1.1rem; max-width: none; margin: 0; font: .9rem/1.5 var(--plain); color: var(--said); }
+/* The word */
+.front .hero { display: flex; flex-direction: column; min-height: calc(100svh - var(--bar)); padding: 2.4rem 2.1rem 1.4rem; }
+.lead { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 1rem 3rem; align-items: end; }
+.lead h1 { max-width: 11.5em; }
+.lead p { margin: 0 0 1.1rem; }
+.lead p:last-child { margin-bottom: .4rem; }
+.hero .stage { flex: 1; min-height: 15rem; max-height: 34vw; margin: 2.6rem 2.2rem 1.6rem 0; }
+.front .hero .note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 2rem; max-width: none; margin: 0; padding-right: 2.2rem; font-size: 1rem; color: var(--soft); }
+.plain [data-shape="word"]::before { content: "ECITON"; display: block; font: 900 25vw/1 var(--head); font-stretch: 100%; letter-spacing: -.04em; color: var(--ants); }
 
-.front .word { padding-top: 2.2rem; }
-.word p { margin: 0; padding-bottom: 2.2rem; border-bottom: 1px solid var(--line); color: var(--soft); }
-.word strong { color: var(--strong); }
+.front .next { display: flex; flex-wrap: wrap; gap: .6rem 1.7rem; font-weight: 600; }
+.next a { transition: text-underline-offset .2s var(--ease); }
+.next a:hover { text-underline-offset: .1em; }
 
-.front pre { font-size: .92rem; }
-.front table { display: table; width: 100%; }
-.front thead { display: none; }
-.front td { padding: .8rem 0; vertical-align: top; }
-.front td:first-child { width: 8.5rem; font: 500 1rem/1.7 var(--plain); color: var(--strong); }
-.front footer { padding: 1.5rem; text-align: center; }
+/* Text on one side, and what the ants make of it on the other */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem 5rem; align-items: center; max-width: 96rem; margin: 0 auto; padding-right: 2.2rem; }
+.pair.turned > .says { order: 2; }
+.pair h2 { margin-bottom: 1.6rem; }
+.stage { position: relative; }
+.pair .stage { height: min(38rem, 72svh); }
+.pair .stage.wide { height: min(36rem, 70svh); }
+.stage button { position: absolute; translate: -50% -50%; display: block; padding: .5rem; border: 0; background: none; font: 600 1.02rem/1.2 var(--plain); color: var(--strong); text-align: center; white-space: nowrap; }
+.stage button:hover { text-decoration: underline 2px; text-underline-offset: .2em; }
+.stage button:disabled { color: var(--wrong); text-decoration: none; cursor: default; }
+.stage button[aria-pressed="true"] { opacity: .75; }
+.stage small { display: block; margin-top: .15rem; font-size: .84rem; font-weight: 400; line-height: 1.25; white-space: normal; }
+.stage .boss { position: absolute; translate: -50% -50%; font-weight: 600; line-height: 1.2; text-align: center; color: var(--strong); }
+[data-node] small { max-width: 7.5rem; }
+.adds { display: flex; flex-wrap: wrap; justify-content: center; gap: .8rem; margin-top: 1.6rem; }
+.adds button { padding: .7rem 1.1rem; border: 0; border-radius: 0; background: var(--strong); color: var(--paper); font: 500 .95rem/1.2 var(--mono); transition: translate .1s; }
+.adds button:hover { text-decoration: underline; text-underline-offset: .25em; }
+.adds button:active { translate: 0 2px; }
+.front .hint { max-width: none; margin: 1.2rem 0 0; font-size: 1rem; text-align: center; color: var(--soft); }
 
+/* Code stands on the sheet, without a frame. What matters is heavy. */
+.front pre, .front .shell, .front pre.output { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: clamp(.84rem, 1.12vw, 1.02rem); line-height: 1.62; color: var(--ink); }
+.front pre .k { font-weight: 700; }
+.front pre .c, .front pre .m { color: var(--soft); }
+.front pre .e { font-weight: 700; }
+.front .box { margin: 2rem 0 1.6rem; }
+.front .box + pre.output { width: max-content; max-width: 100%; margin: -.4rem 0 1.8rem; padding: .5rem .9rem; background: var(--strong); color: var(--paper); }
+.front .copy { display: none; }
+
+/* A wide window in black */
+.front .app { position: relative; margin: 2rem 0; padding: 6rem 2.1rem; background: #0b0a0a; color: #ddd6c6; --strong: #fff; --accent: #ffc803; }
+:root.is-dark .front .app { border-block: 1px solid var(--line); }
+.app .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 5rem; align-items: end; max-width: 80rem; margin: 0 auto 2.6rem; }
+.app .head p { margin: 0 0 .8rem; }
+.app h2 { color: #fff; }
+.app video { display: block; width: min(80rem, 100%); height: auto; aspect-ratio: 8 / 5; margin: 0 auto; background: #0b0a0a; }
+
+/* Errors, as large as they deserve */
+.front .errors pre { font-size: clamp(.84rem, 1.75vw, 1.6rem); line-height: 1.55; }
+.errors .wide, .all .wide { max-width: 96rem; margin: 0 auto; padding-right: 2.2rem; }
+.errors .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 5rem; align-items: end; margin-bottom: 3rem; }
+.errors .head p { margin: 0 0 .6rem; }
+
+/* What is included, as an index */
+.all table { display: table; width: 100%; margin: 3.4rem 0 0; }
+.all thead { display: none; }
+.all tr { border-top: 2px solid var(--strong); }
+.all td { padding: 1.3rem 1rem 1.6rem 0; border: 0; font-size: 1.18rem; line-height: 1.6; }
+.all td:first-child { width: 34%; font: 800 clamp(1.5rem, 2.6vw, 2.5rem)/1 var(--head); font-stretch: 110%; letter-spacing: -.03em; color: var(--strong); }
+.all td a { text-decoration-thickness: 1px; }
+
+.front .begin { padding-bottom: 5rem; }
+.front .begin pre { font-size: clamp(1rem, 1.7vw, 1.5rem); line-height: 1.7; }
+.front footer { margin: 0; padding: 1.4rem 2.1rem; color: var(--faint); }
+
+@media (max-width: 62rem) {
+  .lead, .pair, .app .head, .errors .head { grid-template-columns: minmax(0, 1fr); }
+  .pair.turned > .says { order: 0; }
+  .pair .stage { height: min(26rem, 92vw); }
+}
 @media (max-width: 52rem) {
-  .front .wide { padding: 0 1.1rem; }
-  .front section { padding-top: 3rem; }
-  .front .sky { min-height: calc(100svh - 6rem); align-items: start; padding: 3rem 0 19rem; }
-  .sky .wide > p { font-size: 1.05rem; }
-  .front .sky .count { left: 1.1rem; right: 1.1rem; bottom: .7rem; font-size: .8rem; line-height: 1.35; }
-  .front pre { font-size: .78rem; }
-  .front td:first-child { width: 6.2rem; }
+  .front { font-size: 1.05rem; }
+  .front section { padding: 5rem 1.1rem; }
+  .front .hero { padding: 1.8rem 1.1rem 1rem; }
+  .hero .stage { flex: none; height: 38vw; min-height: 0; max-height: none; margin: 2.4rem .9rem 1.6rem 0; }
+  .pair, .errors .wide, .all .wide, .front .hero .note { padding-right: 1rem; }
+  .front .app { padding: 4rem 0; }
+  .app .head { padding: 0 1.1rem; }
+  .stage button, .stage .boss { font-size: .9rem; }
+  .stage small { font-size: .74rem; }
+  [data-node] small { max-width: 5.5rem; }
+  .all td { display: block; width: auto !important; padding: 1rem 0 .2rem; }
+  .all td + td { padding: 0 0 1.3rem; }
 }

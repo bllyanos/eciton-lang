@@ -264,6 +264,8 @@ enum News {
     /// The actor has just begun, again or for the first time.
     Start,
     Message(Message),
+    /// It sent this to itself, also with `after`. It belongs to its life, so a timer does not run twice after a crash.
+    Own(Message),
     Down { who: Who, kind: u32, reason: String },
     /// Something happened to its connection, or the last message with a receipt is done.
     Ready,
@@ -886,7 +888,8 @@ impl Desk {
 /// When actors want to be woken, and messages for later. An actor is in here once at most, and not any
 /// more when it ends: most of them get their answer long before their time is over.
 struct Timers {
-    all: BTreeMap<Due, Option<Box<(Who, Message)>>>,
+    /// With a message to itself goes the number of the life that sent it. For others that is 0.
+    all: BTreeMap<Due, Option<Box<(Who, Message, u64)>>>,
     count: u64,
 }
 
@@ -1599,7 +1602,8 @@ fn deliver(to: i64, message: Message, until: Option<Instant>) -> Delivered {
                     return None;
                 }
             }
-            a.mailbox.push_back(News::Message(message.take().unwrap()));
+            let message = message.take().unwrap();
+            a.mailbox.push_back(if id == me && !has_receipt { News::Own(message) } else { News::Message(message) });
             tell_it(id, &mut a);
             Some(Delivered::Yes)
         });
@@ -1623,7 +1627,8 @@ pub fn send(to: i64, spec: usize, tag: usize, args: &[i64], delay: i64) {
             let to = who(to);
             let mut message = message;
             if let Some(t) = &mut message.trace { t.at = at }
-            send_at(at, to, message);
+            let life = if shared(|| find_who(&to)) == Some(me().id) { unsafe { (*me().whole).lives } } else { 0 };
+            send_at(at, to, message, life);
         }
     }
 }
@@ -1768,7 +1773,7 @@ fn serve(own: usize) {
     while let Some(news) = first.take().or_else(|| next_news(None, WORK, answer.take())) {
         let (h, args, caller) = match news {
             News::Start => (spec.handlers.iter().find(|h| h.name == START).unwrap(), [].into(), None),
-            News::Message(m) => {
+            News::Message(m) | News::Own(m) => {
                 let mut h = handler(m.spec as usize, m.tag as usize);
                 if m.spec as usize != own { h = spec.handlers.iter().find(|o| o.name == h.name).unwrap() }
                 if m.trace.is_some() || a_trace_is_left() { follow(own, h, m.trace, m.caller) }
@@ -3865,11 +3870,11 @@ fn forget_alarm(id: usize, a: &mut Actor) {
     if let Some(at) = a.alarm.take() { open(&TIMERS).all.remove(&(at, Alarm::Look(id))); }
 }
 
-fn send_at(at: Instant, to: Who, message: Message) {
+fn send_at(at: Instant, to: Who, message: Message, life: u64) {
     let mut timers = open(&TIMERS);
     timers.count += 1;
     let number = Alarm::Send(timers.count);
-    timers.all.insert((at, number), Some(Box::new((to, message))));
+    timers.all.insert((at, number), Some(Box::new((to, message, life))));
     DUE.fetch_min(time_of(at), Ordering::SeqCst);
 }
 
@@ -4033,14 +4038,15 @@ fn look_at_timers(now: Instant) {
                 }
             }
             Some((_, message)) => {
-                let (to, m) = *message.unwrap();
+                let (to, m, life) = *message.unwrap();
                 let Some(id) = find_who(&to) else { continue };
                 if far::is_far(id) { far::cast_now(id, &m); continue }
                 let Some(mut a) = grip(id) else { continue };
                 if !is_one_of(kind_of(a.mine.job), m.spec as usize) { continue }
+                if life != 0 && life != a.lives { continue }
                 // Also if it is full, as it takes no more memory there than here. Whoever waited would come behind those
                 // that were sent later.
-                a.mailbox.push_back(News::Message(m));
+                a.mailbox.push_back(if life == 0 { News::Message(m) } else { News::Own(m) });
                 tell_it(id, &mut a);
             }
         }
@@ -4653,6 +4659,12 @@ impl World {
             *a.children = own.clone();
             joined.into_iter().filter(|c| awake(*c)).for_each(|c| self.gone(c, "stopped before it answered", false));
             return own.into_iter().for_each(|c| self.start(c));
+        }
+        // Its next life starts its timers itself.
+        a.mailbox.retain(|n| !matches!(n, News::Own(_)));
+        if !a.mine.taken.is_empty() {
+            a.mine.taken.retain(|n| !matches!(n, News::Own(_)));
+            a.mine.unread.store(a.mine.taken.len(), Ordering::Relaxed);
         }
         a.begin();
         queue_up(id, a);

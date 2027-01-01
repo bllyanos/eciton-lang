@@ -78,6 +78,7 @@ pub struct Mouse do
   button: MouseButton = NoButton
 end
 
+## A button of the mouse.
 pub type MouseButton =
   | LeftButton
   | MiddleButton

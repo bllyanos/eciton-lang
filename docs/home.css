@@ -18,6 +18,10 @@
 .next a:hover { text-underline-offset: .2em; }
 .front .sky .count { position: absolute; left: max(1.5rem, calc(50% - 23.5rem)); bottom: 1.1rem; max-width: none; margin: 0; font: .9rem/1.5 var(--plain); color: var(--said); }
 
+/* The window is wider than the text. Its dots stay sharp at their own size. */
+.front .app video { display: block; width: min(80rem, calc(100% - 3rem)); height: auto; aspect-ratio: 8 / 5; margin: 1.8rem auto 1.4rem; background: #0b0a0a; }
+@media (max-width: 52rem) { .front .app video { width: 100%; } }
+
 .front .word { padding-top: 2.2rem; }
 .word p { margin: 0; padding-bottom: 2.2rem; border-bottom: 1px solid var(--line); color: var(--soft); }
 .word strong { color: var(--strong); }

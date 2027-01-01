@@ -60,6 +60,7 @@ macro_rules! programs {
 
 programs! {
     values "programs/values.etn" 0
+    own_timers "programs/own_timers.etn" 0
     data_types "programs/data_types.etn" 0
     tuples "programs/tuples.etn" 0
     taken_apart "programs/taken_apart.etn" 0

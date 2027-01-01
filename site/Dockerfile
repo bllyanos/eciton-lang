@@ -3,7 +3,7 @@
 ARG ECITON=eciton:0.11
 FROM ${ECITON} AS build
 COPY . .
-RUN eciton docs . site/pages && cp install.sh site/pages/ && eciton build site /server
+RUN eciton docs . site/pages && cp -r install.sh site/media site/pages/ && eciton build site /server
 
 FROM debian:trixie-slim
 COPY --from=build /server /usr/local/bin/server

@@ -209,8 +209,8 @@ end
   the supervisor crashes itself. The default is 3 in 5 seconds.
 - A child can have a restart policy: `always` restarts it however it ended, `on_crash` only after a crash, and
   `never` not at all. The default is `always`.
-- A restarted actor has its initial state, and runs `on Start` again. The message that crashed it is gone, and the
-  others stay in the mailbox.
+- A restarted actor has its initial state, and runs `on Start` again. The message that crashed it is gone, and so is
+  everything that it has sent to itself, also with `after`. The messages of others stay in the mailbox.
 - The log says which actor crashed, with its key in a registry, in which handler, and the call chain. It never has the values of the message.
 - A child can be a supervisor, which makes a supervision tree.
 

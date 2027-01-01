@@ -64,7 +64,7 @@ You have seen a new message there: `on Start`. Nobody sends it. It is the *initi
 there, or to load data that takes a while.
 
 `spawn` does not wait for it, so ten actors that each load something are initialized concurrently. That takes as long as the slowest one, and not all of them together. An actor that a
-supervisor restarts [after a crash](supervision.md) runs `on Start` again.
+supervisor restarts [after a crash](supervision.md) runs `on Start` again. The timers of its last life are gone by then, so it does not have them twice.
 
 ## Call timeouts
 

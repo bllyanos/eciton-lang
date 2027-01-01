@@ -22,6 +22,7 @@ to do about it stands under **Changed**.
 - The default of a field can use a constant: `timeout: Int = LIMIT`. The compiler said that it "gets its value further down", wherever it stood.
 - A constant that needs the default of a field before its value is there is an error. It silently got a 0, or crashed for other types than numbers.
 - `+` and other operators can follow the closing `"""` of a text.
+- A timer that an actor starts for itself, with `cast Tick on self after 1_000`, ends when the actor crashes. It went on in the restarted one, so an actor that starts a timer in `on Start` had one more after each crash. The same applies to messages without `after` that it has sent to itself. Those of other actors still stay in its mailbox.
 
 ### Better messages
 

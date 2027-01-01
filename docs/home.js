@@ -253,3 +253,18 @@ new IntersectionObserver(([entry]) => {
 isCalm.addEventListener("change", start);
 // The colours are other ones at night.
 new MutationObserver(draw).observe(document.documentElement, { attributes: true });
+
+// The window of Colony runs by itself while it is visible, and not for those who want calm. They have its buttons.
+const film = document.querySelector(".app video");
+if (film) {
+  film.controls = isCalm.matches;
+  isCalm.addEventListener("change", () => {
+    film.controls = isCalm.matches;
+    if (isCalm.matches) film.pause();
+  });
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return film.pause();
+    // A browser that does not allow it gets the buttons.
+    if (!isCalm.matches) film.play().catch((e) => { if (e.name === "NotAllowedError") film.controls = true; });
+  }, { threshold: 0.35 }).observe(film);
+}

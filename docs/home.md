@@ -96,6 +96,21 @@ The second payment went to a new till, with the same name and a clean state. No 
 
 </div></section>
 
+<section class="app"><div class="wide">
+
+## See it happen
+
+Colony is a desktop app, written in Eciton. Each of its 64 ants is an actor. Here all of them are crushed at once. Their supervisor starts
+every one again in about a millisecond, and they go back to work. The leaves that they have brought home are still there, as another actor keeps them.
+
+</div>
+<video src="media/colony.mp4" poster="media/colony.png" width="1280" height="800" muted loop playsinline controls preload="none" aria-label="The window of Colony. Ants carry pieces of leaves to their nest. Then all of them crash, and new ones come out of the nest."></video>
+<div class="wide">
+
+[The source of Colony](https://github.com/bllyanos/eciton-colony), and [the package for 3D graphics](https://github.com/bllyanos/eciton-graphics) that it uses
+
+</div></section>
+
 <section><div class="wide">
 
 ## Everything is typed, messages too

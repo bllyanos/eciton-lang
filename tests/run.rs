@@ -17,6 +17,24 @@ fn eciton(args: &[&str]) -> Ran {
     Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
 }
 
+#[test]
+fn explains_itself() {
+    let version = eciton(&["--version"]).out;
+    for flag in ["-v", "-V", "version"] { assert_eq!(eciton(&[flag]).out, version, "{flag}") }
+    let all = eciton(&["help"]);
+    assert!(all.code == 0 && all.err.is_empty() && all.out.contains("\n  build    Build an executable"), "{}", all.out);
+    for args in [&[][..], &["--help"], &["-h"]] { assert_eq!(eciton(args).out, all.out, "{args:?}") }
+    let test = eciton(&["help", "test"]);
+    assert!(test.code == 0 && test.out.contains("Usage: eciton test [options]") && test.out.contains("--only=<text>"), "{}", test.out);
+    for args in [["test", "--help"], ["test", "-h"], ["--help", "test"]] { assert_eq!(eciton(&args).out, test.out, "{args:?}") }
+    let wrong = eciton(&["test", "--onyl=x"]);
+    assert!(wrong.code == 2 && wrong.out.is_empty() && wrong.err.contains("`eciton test` cannot be used like that") && wrong.err.contains("--only=<text>"), "{}", wrong.err);
+    let unknown = eciton(&["tset"]);
+    assert_eq!((unknown.code, unknown.err.as_str()), (2, "there is no command `tset`. `eciton help` lists all of them\n"));
+    // What stands behind the file is for the program.
+    assert!(run_code("help", "import io\nimport lists\nimport system\n\nfn main() do\n  io.print(lists.length(system.args()))\nend\n").out == "0\n");
+}
+
 /// Runs code that has no file yet.
 fn run_code(name: &str, code: &str) -> Ran {
     let file = std::env::temp_dir().join(format!("eciton-run-{}-{name}.etn", std::process::id()));

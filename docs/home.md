@@ -7,7 +7,7 @@
 Eciton is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
 program crashes, that part is restarted, and everything else keeps running.
 
-<p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.11</a> <a href="https://github.com/bllyanos/eciton-lang">GitHub</a></p>
+<p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.12</a> <a href="https://github.com/bllyanos/eciton-lang">GitHub</a></p>
 </div>
 </div>
 <div class="stage" data-shape="word" aria-hidden="true"></div>

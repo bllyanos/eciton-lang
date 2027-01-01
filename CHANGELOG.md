@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.12.0 - 2027-01-02
+
 ### New
 
 - Binary patterns have floats: `<<x: F32, y: Little(F64)>>`, to construct and to destructure.

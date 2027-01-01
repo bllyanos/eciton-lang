@@ -42,7 +42,7 @@ eciton build . server
 - **The word `do` is reserved only if there are scripts.** Otherwise your program gets it like every other argument.
 - Files that a script embeds with `assets` are in the executable too. A script of a package is listed as `"orm.check"`.
 
-Eciton 0.6 and older ignore `[build]`, so write at least `eciton = "0.11"` under `[package]`.
+Eciton 0.6 and older ignore `[build]`, so write at least `eciton = "0.12"` under `[package]`.
 
 ### Cross-compiling
 
@@ -67,7 +67,7 @@ There is no Eciton for macOS and Windows yet.
 With a *multi-stage build*, one image has Eciton and builds the program, and another one only has the program:
 
 ```dockerfile
-FROM eciton:0.11 AS build
+FROM eciton:0.12 AS build
 COPY . .
 RUN eciton build . /server
 
@@ -82,7 +82,7 @@ ENTRYPOINT ["server"]
 docker build -t shop . && docker run --init -p 8080:8080 -v shop:/data shop
 ```
 
-- `ci/image.py --install` in the sources of Eciton makes the image `eciton:0.11`. It is on no server yet, so it
+- `ci/image.py --install` in the sources of Eciton makes the image `eciton:0.12`. It is on no server yet, so it
   has to be on the computer that builds. `docker save shop | ssh server docker load` copies the finished one
   to a server, without an image registry in between.
 - **Packages** are copied if they were fetched already, so `eciton fetch` before `docker build` is enough, and no

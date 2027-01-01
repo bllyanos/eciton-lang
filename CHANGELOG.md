@@ -15,6 +15,7 @@ to do about it stands under **Changed**.
 ### Changed
 
 - `terminal` also reports the right and the middle mouse button, and `Mouse` has a field `button`. Check it for `LeftButton` if an app should only react to that one.
+- Pages of `eciton docs` have a new look: black on marigold yellow, and headings in Archivo.
 - An exhaustive `match` on a `Key` or a `MouseKind` of `terminal` needs a case for `Released` and `Move`, or `_`.
 
 ### Fixed

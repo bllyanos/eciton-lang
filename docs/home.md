@@ -1,24 +1,22 @@
-<section class="sky"><canvas id="ants" aria-hidden="true"></canvas><div class="wide">
+<section class="hero"><div class="lead">
 
 # A programming language for servers that stay up
+
+<div>
 
 Eciton is statically typed and compiled, with actors, supervisors and clustering built in. When a part of your
 program crashes, that part is restarted, and everything else keeps running.
 
 <p class="next"><a href="guide/index.html">Read the book</a> <a href="guide/start.html">Install 0.11</a> <a href="https://github.com/bllyanos/eciton-lang">GitHub</a></p>
+</div>
+</div>
+<div class="stage" data-shape="word" aria-hidden="true"></div>
+<p class="note"><span><b>Eciton</b> /ˈɛsɪtɒn/, a genus of army ants that build their nest out of themselves.</span> <span id="fallen" role="status">Click the word.</span></p>
+</section>
 
-<p class="count">Each ant is an actor. Together they move what is too big for one.</p>
-</div></section>
+<section><div class="pair"><div class="says">
 
-<section class="word"><div class="wide">
-
-**Eciton** /ˈɛsɪtɒn/ *noun.* Say *ESS-ih-ton*. A genus of army ants that build their nest out of themselves: they hold on to each other, and become a bridge where there is a gap. No ant is in command. Actors are like that too: each does its small part, and together they are the program.
-
-</div></section>
-
-<section><div class="wide">
-
-## What it looks like
+## Actors share nothing
 
 An *actor* is a small process with memory of its own. Others can only send it messages: `cast` sends one and goes on,
 `call` waits for the answer. So there are no locks, and no data races.
@@ -45,11 +43,13 @@ end
 
 [Actors and message passing](guide/actors.md)
 
-</div></section>
+</div><div class="shows"><div class="stage" data-shape="count" role="img" aria-label="The count is 5"></div>
+<div class="adds"><button type="button" data-add="1">cast Add(1)</button><button type="button" data-add="10">cast Add(10)</button></div>
+</div></div></section>
 
-<section><div class="wide">
+<section><div class="pair turned"><div class="says">
 
-## Crashes are isolated, and repaired
+## A crash stays where it is
 
 A *supervisor* starts actors, and starts them again when they crash. Here a till crashes on a negative amount.
 It gets a payment of -1, and then one of 5:
@@ -94,29 +94,44 @@ The second payment went to a new till, with the same name and a clean state. No 
 
 [Supervision and fault tolerance](guide/supervision.md)
 
-</div></section>
+</div><div class="shows"><div class="stage" data-shape="tree">
+<span class="boss" style="left: 50%; top: 20%">Shop</span>
+<button type="button" data-till="1" style="left: 17%; top: 76%">Till 1<small>life 1</small></button>
+<button type="button" data-till="2" style="left: 50%; top: 76%">Till 2<small>life 1</small></button>
+<button type="button" data-till="3" style="left: 83%; top: 76%">Till 3<small>life 1</small></button>
+</div>
+<p class="hint">Click a till to crash it. Shop starts a new one.</p>
+</div></div></section>
 
-<section class="app"><div class="wide">
+<section class="app"><div class="head">
 
-## See it happen
+## 64 crashes at once
 
-Colony is a desktop app, written in Eciton. Each of its 64 ants is an actor. Here all of them are crushed at once. Their supervisor starts
-every one again in about a millisecond, and they go back to work. The leaves that they have brought home are still there, as another actor keeps them.
+<div>
+
+Colony is a desktop app, written in Eciton. Each of its ants is an actor. Here all of them are crushed, and their supervisor starts
+every one again in about a millisecond. The leaves that they have brought home are still there, as another actor keeps them.
+
+[The source of Colony](https://github.com/bllyanos/eciton-colony), and [the package for 3D graphics](https://github.com/bllyanos/eciton-graphics)
 
 </div>
+</div>
 <video src="media/colony.mp4" poster="media/colony.png" width="1280" height="800" muted loop playsinline controls preload="none" aria-label="The window of Colony. Ants carry pieces of leaves to their nest. Then all of them crash, and new ones come out of the nest."></video>
-<div class="wide">
+</section>
 
-[The source of Colony](https://github.com/bllyanos/eciton-colony), and [the package for 3D graphics](https://github.com/bllyanos/eciton-graphics) that it uses
-
-</div></section>
-
-<section><div class="wide">
+<section class="errors"><div class="wide"><div class="head">
 
 ## Everything is typed, messages too
 
+<div>
+
 The compiler knows every type, and infers most of them. It rejects a message that an actor does not handle.
 There is no `null`: a value that can be absent is an `Option`, and an operation that can fail returns a `Result`.
+
+[The type system](guide/types.md)
+
+</div>
+</div>
 
 ```eciton
 #| actor Counter do
@@ -137,11 +152,9 @@ strings.upper(name)       # error: expects String
 #| end
 ```
 
-[The type system](guide/types.md)
-
 </div></section>
 
-<section><div class="wide">
+<section><div class="pair"><div class="says">
 
 ## From one machine to a cluster
 
@@ -163,11 +176,17 @@ end
 
 [Clustering](guide/cluster.md), and [a chat on three nodes](examples/chat_cluster.md) as a whole program
 
-</div></section>
+</div><div class="shows"><div class="stage wide" data-shape="cluster">
+<button type="button" data-node="0" aria-pressed="false" style="left: 50%; top: 23%">Node 1<small>lobby, garden</small></button>
+<button type="button" data-node="1" aria-pressed="false" style="left: 20%; top: 76%">Node 2<small>kitchen, library</small></button>
+<button type="button" data-node="2" aria-pressed="false" style="left: 80%; top: 76%">Node 3<small>attic, cellar</small></button>
+</div>
+<p class="hint">Click a node to switch it off. Its rooms open again on the others, with the next message.</p>
+</div></div></section>
 
-<section><div class="wide">
+<section class="all"><div class="wide">
 
-## What is included
+## One file has all of it
 
 All of this comes with `eciton`, which is a single file. Nothing else has to be installed.
 
@@ -180,20 +199,20 @@ All of this comes with `eciton`, which is a single file. Nothing else has to be 
 
 </div></section>
 
-<section><div class="wide">
+<section class="begin"><div class="pair turned"><div class="says">
 
-## Getting started
+## Start here
 
 **Eciton is experimental.** The language still changes with every version. It runs on Linux, on x86-64 and ARM64.
 
-This creates a web server, and restarts it whenever you save a file:
+This creates a web server on `http://localhost:8080`, and restarts it whenever you save a file:
 
 ```sh
 eciton new --web shop
 cd shop
-eciton run --watch      # http://localhost:8080
+eciton run --watch
 ```
 
 <p class="next"><a href="guide/start.html">Install it</a> <a href="guide/index.html">Read the book</a> <a href="examples/users_api.html">Look at a whole program</a></p>
 
-</div></section>
+</div><div class="shows"><div class="stage" data-shape="mark" aria-hidden="true"></div></div></div></section>

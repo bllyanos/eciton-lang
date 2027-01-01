@@ -23,7 +23,7 @@ const STYLE: &str = include_str!("style.css");
 /// Also in `page.html`, where it takes the color of the page.
 const LOGO: &str = include_str!("../../logo/eciton.svg");
 const SCRIPT: &str = include_str!("script.js");
-/// The letters of headings, made of `font/serif.woff2`. It stands in the text, so all files of a site are texts.
+/// The letters of headings, made of `font/archivo.woff2`. It stands in the text, so all files of a site are texts.
 const FONT: &str = include_str!("font.css");
 
 /// Where the library is described, for pages that only have a part of it.

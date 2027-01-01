@@ -381,6 +381,7 @@ fn route(Request(path: ["chat"], ..)), do: http.websocket(socket -> spawn Guest(
 fn route(_), do: http.status(404)
 ```
 
+- `cast SendBytes(data) on socket` sends a binary message, like an image. Received messages are always text.
 - `cast Close on socket` ends it, and so does the end of `Guest`. If the client disconnects, `Guest` ends
   too, unless it has `on Down(who, reason)`.
 - `Received` always has a complete text message, of up to 10 MB. Binary messages are refused.

@@ -105,7 +105,12 @@ fn build(project: &Project, program: check::Program, to: Option<&String>, system
         files.extend(program.modules.iter().filter(|m| !m.is_library).flat_map(|m| m.texts.as_ref().map_or(vec![(m.file, m.code)], |t| t.files.clone())));
         assets.extend(program.assets.clone());
         // Some mistakes only show up here, and must not wait for the first start.
-        compile::lower(program).unwrap_or_else(|e| fail(e));
+        let lowered = compile::lower(program).unwrap_or_else(|e| fail(e));
+        for (f, own) in lowered.c.iter().filter_map(|f| Some((f, f.own.as_ref()?))) {
+            if assets.contains_key(&own.full) { continue }
+            let data = own.read().unwrap_or_else(|why| fail(format!("{}:{}: cannot take the C library `{}` along: {why}", f.file, f.line, f.library)));
+            assets.insert(own.full.clone(), data.leak());
+        }
     }
     let files: Vec<_> = files.into_iter().collect();
     for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as eciton.local.toml says") }

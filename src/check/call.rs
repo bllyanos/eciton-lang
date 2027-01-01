@@ -291,6 +291,7 @@ impl Checker<'_> {
         let missing: Vec<String> = left.iter().map(|i| shape.fields[*i]).filter(|f| f.node.is_none()).map(|f| quoted(f.name)).collect();
         if !missing.is_empty() { return self.report(loc, format!("{} is missing {}", shape.name, missing.join(", "))) }
         if shape.name == "At" && shape.def.module.is_library && let Some((_, Some(at))) = parts.iter().find(|p| p.0 == 0) { self.rule_fits(shape.def.module, at) }
+        if !left.is_empty() { self.b.f.calls.borrow_mut().insert(shape.def.defaults); }
         parts.extend(left.into_iter().map(|i| (i, None)));
         Expr { loc, ty, kind: Kind::Make(shape, parts) }
     }

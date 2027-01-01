@@ -379,6 +379,8 @@ impl<'a> Loader<'a> {
         self.project.sees(&self.project.place(&format!("{target}.etn")), Look::File);
         let hint = if name == texts::NAME {
             ". Texts in several languages are in the folder `locales`, with a file for each, like locales/en.yaml".into()
+        } else if path.split('/').next() == Some(&own) && self.package(from, &own).is_some() {
+            format!(". This project has the same name as the package `{own}`, and so hides it. Give the project another `name` in eciton.toml, and change the imports of its own files")
         } else if !path.contains('/') && self.exists(&inside(&dir, &format!("{path}.etn"))) {
             format!(". Files of this project are imported as `{own}.{path}`")
         } else {

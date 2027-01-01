@@ -157,6 +157,7 @@ struct Checker<'a> {
     wanted: Option<Ty>, // where the name stands that is looked at
     is_note: bool, // inside of an annotation
     missing: RefCell<Vec<Missing>>,
+    unread: Option<Vec<(Ref<Module>, Loc, Ty)>>, // types that data is read into, as long as nobody knows all defaults
     calls_c: Option<Vec<String>>,
     points: Vec<Point>,
     point_at: HashMap<(Str, Loc), usize>,
@@ -307,7 +308,7 @@ impl<'a> Checker<'a> {
         let mut c = Checker {
             project, assets: Assets::new(),
             errors: vec![], warnings: vec![], unused: vec![], work: modules.iter().map(|m| (*m, &m.get().program.get().body[..])).collect(), line: None, before: 0, modules, registries: vec![], constants: vec![], tests: vec![],
-            builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, here: Here::default(), is_whole: true, wanted: None, is_note: false, missing: Default::default(), calls_c: project.calls_c.clone(), points: vec![], point_at: HashMap::new(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
+            builtins: HashMap::new(), marks: Default::default(), offers: vec![], words: None, here: Here::default(), is_whole: true, wanted: None, is_note: false, missing: Default::default(), unread: None, calls_c: project.calls_c.clone(), points: vec![], point_at: HashMap::new(), m: first, b: Body::new(Ref::new(new_func("", first, Loc::default()))),
         };
         c.builtins = c.read_builtins();
         c.marks.borrow_mut().clear(); // these stand in no file
@@ -350,10 +351,17 @@ impl<'a> Checker<'a> {
         self.each(Self::declare_impl);
         self.each(Self::declare_rest);
         self.check_registries();
-        self.each(Self::defaults);
+        self.each(|c, n| if let Syntax::Type(d) = &n.kind && let Some(def) = c.own_type(d, n.loc) { c.notes_on(d, def) });
+        self.unread = Some(vec![]);
         // Those of the library first, as others can need them.
         self.work.sort_by_key(|(m, _)| !m.is_library);
         self.each(|c, n| if let Syntax::Let(l) = &n.kind { c.constant(l, n.loc) });
+        // Those can use all constants.
+        self.each(Self::defaults);
+        for (m, loc, t) in self.unread.take().unwrap_or_default() {
+            self.m = m;
+            self.reads_into(loc, t);
+        }
         let is_new = |f: &Ref<Func>| f.in_rust.is_none() && f.in_c.is_none() && f.body.get().is_none();
         for (m, _) in self.work.clone() {
             if !near.contains(&m) { continue }
@@ -459,7 +467,7 @@ impl<'a> Checker<'a> {
             Syntax::Type(t) => {
                 if !self.is_taken(t.name, loc) {
                     let params = self.type_params(&t.params, loc);
-                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, is_twice: Cell::new(false), shapes: Later::new(), shared: Later::new(), loc, notes_begin: t.notes.first().map_or(loc, |n| n.loc), notes: Later::new() };
+                    let def = TypeDef { name: t.name, module: m, is_pub: t.is_pub, form: t.form, params, is_twice: Cell::new(false), shapes: Later::new(), shared: Later::new(), loc, notes_begin: t.notes.first().map_or(loc, |n| n.loc), notes: Later::new(), defaults: Ref::new(new_func(t.name, m, loc)) };
                     let def = Ref::new(def);
                     for other in self.modules.iter().filter(|o| **o != m && !o.is_library && !m.is_library) {
                         let Some(other) = other.types.borrow().get(t.name).copied() else { continue };
@@ -982,10 +990,9 @@ impl<'a> Checker<'a> {
     fn defaults(&mut self, n: N) {
         let Syntax::Type(d) = &n.kind else { return };
         let Some(def) = self.own_type(d, n.loc) else { return };
-        self.notes_on(d, def);
         for f in def.shapes.all().iter().flat_map(|s| &s.fields) {
             let Some(node) = f.node else { continue };
-            let around = self.enter(Ref::new(new_func(d.name, self.m, n.loc)));
+            let around = self.enter(def.defaults);
             f.default.set(self.fitting(node, f.ty, &quoted(f.name)));
             self.leave(around);
         }

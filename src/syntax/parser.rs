@@ -827,6 +827,8 @@ impl Parser {
             if taking && !match kind {
                 Item::Name(_) => true,
                 Item::Bytes => unit.is_none(),
+                // Rounded as they are, floats are seldom equal to a number that somebody writes.
+                Item::Whole if matches!(unit, Some(Unit::Number { name: "F32" | "F64", .. })) => return fail(t.loc, "a float is taken out with a name, and compared after that"),
                 Item::Whole => !matches!(unit, Some(Unit::Bytes(_))),
                 Item::Other => false,
             } { return fail(t.loc, "a part of bytes is a name, `_`, an integer, or bytes as they are") }
@@ -854,8 +856,8 @@ impl Parser {
         self.expect(":", "and how this is stored, like `: U8`")?;
         let t = self.name("how this is stored")?;
         let number = |t: Token| match t.value {
-            "U8" | "U16" | "U32" | "U64" | "I8" | "I16" | "I32" | "I64" => Ok(t.value),
-            other => fail(t.loc, format!("`{other}` does not say how many bytes this takes. There are U8 to U64, I8 to I64, Little(U16), Bits(4) and Bytes(4)")),
+            "U8" | "U16" | "U32" | "U64" | "I8" | "I16" | "I32" | "I64" | "F32" | "F64" => Ok(t.value),
+            other => fail(t.loc, format!("`{other}` does not say how many bytes this takes. There are U8 to U64, I8 to I64, F32, F64, Little(U16), Bits(4) and Bytes(4)")),
         };
         let open = |p: &mut Self| p.expect("(", &format!("after `{}`", t.value));
         let close = |p: &mut Self| p.expect(")", &format!("to close `{}`", t.value));

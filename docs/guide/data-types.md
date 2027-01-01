@@ -21,7 +21,7 @@ fn main() do
 end
 ```
 
-A struct has a name and fields, and every field has a type. A field can have a default value, as `role` does, and can be left out then.
+A struct has a name and fields, and every field has a type. A field can have a default value, as `role` does, and can be left out then. The default can also be a constant or a call, which runs for every value that needs it.
 
 When you construct one, you write the names of the fields. That is more to type than `User("Ada", 36)`. But think of a function that wants a
 `from` and a `to`, both strings. If somebody mixes them up, no compiler in the world can tell. With names, everybody can see it.

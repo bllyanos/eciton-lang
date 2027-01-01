@@ -167,6 +167,7 @@ pub struct TypeDef {
     pub loc: Loc,
     pub notes_begin: Loc, // or itself
     pub notes: Later<Vec<Note>>,
+    pub defaults: Ref<Func>, // stands for what the defaults of its fields call and read
 }
 
 /// `annotation Name(value: String)`: something that can be noted about types, shapes and

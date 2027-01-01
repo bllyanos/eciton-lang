@@ -20,7 +20,8 @@ end
 | --- | --- |
 | `n: U8` to `n: U64` | an unsigned integer |
 | `n: I8` to `n: I64` | a signed integer |
-| `n: Little(U16)` | a little-endian integer. The default is big-endian |
+| `x: F32`, `x: F64` | a `Float`, in 4 or 8 bytes (IEEE 754) |
+| `n: Little(U16)`, `x: Little(F32)` | a little-endian number. The default is big-endian |
 | `n: Bits(4)` | an integer of so many bits. Together, bit fields must fill whole bytes |
 | `data: Bytes(size)` | `size` bytes |
 | `data: Bytes` | all bytes of a value, only in construction |
@@ -29,6 +30,8 @@ end
 
 - A size can use the variables of earlier segments, with `+`, `-` and `*`.
 - Input that is too short or too long does not match, and is no crash.
-- In construction, an integer that overflows its segment is a crash.
+- In construction, an integer that overflows its segment is a crash. `F32` rounds to single precision, and a number
+  that is too large becomes infinity.
+- A pattern takes a float out with a name, and cannot compare it with a literal.
 
 A fixed prefix or suffix is simpler as `b"\x89PNG" + rest`. `programs/packed.etn` shows all of this.

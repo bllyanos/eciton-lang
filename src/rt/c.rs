@@ -9,6 +9,9 @@ use crate::rt::{bytes, heap, library, text};
 use crate::syntax::{Runs, Str};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_void, CStr, CString};
+use std::io::Write;
+use std::os::fd::FromRawFd;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
@@ -48,15 +51,57 @@ impl Param {
     }
 }
 
+/// A library that a project or package brings along.
+pub struct Own {
+    /// Its path from the root of the project.
+    pub full: String,
+    pub place: PathBuf,
+    /// In a program from `eciton build`, its content. None if it is not in there.
+    pub data: Option<Option<&'static [u8]>>,
+}
+
+impl Own {
+    pub fn read(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.place).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { format!("there is no file {}", self.place.display()) } else { format!("cannot read {}: {e}", self.place.display()) })
+    }
+
+    /// Opens it, if need be from a file that is only in the memory.
+    fn open(&self) -> Result<*mut c_void, String> {
+        let open = |path: &str| {
+            let path = CString::new(path).map_err(|_| "its path has a 0 in it".to_string())?;
+            let found = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+            if found.is_null() { Err(format!("The system says: {}", why())) } else { Ok(found) }
+        };
+        let Some(data) = self.data else {
+            if !self.place.is_file() { return Err(format!("There is no file {}", self.place.display())) }
+            return open(&self.place.canonicalize().map_err(|e| e.to_string())?.to_string_lossy());
+        };
+        let data = data.ok_or("It is not in this program")?;
+        let fd = unsafe { libc::memfd_create(c"eciton-library".as_ptr(), libc::MFD_CLOEXEC) };
+        if fd < 0 { return Err(format!("The system says: {}", std::io::Error::last_os_error())) }
+        let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+        file.write_all(data).map_err(|e| format!("The system says: {e}"))?;
+        // It stays open until the end: with the same number, the system would take the next library for this one.
+        std::mem::forget(file);
+        open(&format!("/proc/self/fd/{fd}"))
+    }
+}
+
 pub struct Function {
     pub name: Str,
     pub file: Str,
     pub line: u32,
     pub library: Str,
+    pub own: Option<Own>,
     pub symbol: Str,
     pub runs: Runs,
     pub params: Vec<Param>,
     pub ret: Param,
+}
+
+impl Function {
+    /// The same name can be another file in another package.
+    fn key(&self) -> &str { self.own.as_ref().map_or(self.library, |o| &o.full) }
 }
 
 /// Calls the function at an address with words that stand in memory.
@@ -78,20 +123,27 @@ fn loaded() -> &'static [Loaded] {
 
 /// Finds what a program uses of C, before anything of it runs. Those from before are the first of them.
 pub fn load(all: &[&'static Function]) -> Result<(), String> {
-    let mut libraries: HashMap<Str, *mut c_void> = HashMap::new();
-    let mut alone: HashMap<Str, &'static Lane> = HashMap::new();
+    let mut libraries: HashMap<&str, *mut c_void> = HashMap::new();
+    let mut alone: HashMap<&str, &'static Lane> = HashMap::new();
     let mut out = loaded().to_vec();
-    alone.extend(out.iter().filter(|l| matches!(l.of.runs, Runs::One)).filter_map(|l| Some((l.of.library, l.lane?))));
+    alone.extend(out.iter().filter(|l| matches!(l.of.runs, Runs::One)).filter_map(|l| Some((l.of.key(), l.lane?))));
     for &of in &all[out.len()..] {
         let place = format!("{}:{}", of.file, of.line);
-        let library = match libraries.get(of.library) {
+        let library = match libraries.get(of.key()) {
             Some(l) => *l,
             None => {
+                let failed = |why| format!("{place}: cannot load the C library `{}`, which `{}` is in. {why}", of.library, of.name);
+                if let Some(own) = &of.own {
+                    let found = own.open().map_err(failed)?;
+                    libraries.insert(of.key(), found);
+                    found
+                } else {
                 let name = CString::new(of.library).expect("a name that the checker has seen");
                 let found = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-                if found.is_null() { return Err(format!("{place}: cannot load the C library `{}`, which `{}` is in. The system says: {}", of.library, of.name, why())) }
-                libraries.insert(of.library, found);
+                if found.is_null() { return Err(failed(format!("The system says: {}", why()))) }
+                libraries.insert(of.key(), found);
                 found
+                }
             }
         };
         let symbol = CString::new(of.symbol).expect("a name that the checker has seen");
@@ -100,7 +152,7 @@ pub fn load(all: &[&'static Function]) -> Result<(), String> {
         let lane = match of.runs {
             Runs::Here => None,
             Runs::Others => Some(&OTHERS),
-            Runs::One => Some(*alone.entry(of.library).or_insert_with(|| Box::leak(Box::new(Lane::new(1))))),
+            Runs::One => Some(*alone.entry(of.key()).or_insert_with(|| Box::leak(Box::new(Lane::new(1))))),
         };
         out.push(Loaded { of, address, thunk: None, lane });
     }

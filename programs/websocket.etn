@@ -15,6 +15,7 @@ actor Echo(socket: Address[WebSocket]) do
         cast Close on socket
         cast Send("too late") on socket
       end
+      "bytes" -> cast SendBytes(b"\x00\xff!") on socket
       _ -> cast Send(text) on socket
     end
   end

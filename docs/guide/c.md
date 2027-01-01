@@ -234,6 +234,19 @@ The name is that of the file, with its version: `libz.so.1`, and not `libz.so`, 
 installed for C development. The system has a search path, and `LD_LIBRARY_PATH` adds to it. An
 absolute path like `/opt/x/libx.so` works too. `eciton check` and `eciton build` do not load anything.
 
+### Shipping your own library
+
+A project can also bring its library along, for example a small wrapper. Write its path from the folder with the `eciton.toml`:
+
+```eciton
+extern "native/libwrapper.so" do
+  fn start() I32
+end
+```
+
+`eciton build` embeds the file, so the executable needs nothing else. Eciton does not compile C: run your C compiler
+first, and put the finished library into a package that others use. It only works on systems like the one it was made for.
+
 ## Packages
 
 A package that calls C can do everything that your program may do, and crash all of it. So a project lists

@@ -376,6 +376,7 @@ impl Pattern {
 #[derive(Clone, Debug)]
 pub enum Stored {
     Number { bits: u32, signed: bool, little: bool },
+    Float { bits: u32, little: bool },
     Bits(u32),
     /// Where they are made, all of them go in.
     Bytes(Option<Length>),

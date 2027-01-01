@@ -93,6 +93,8 @@ fn finds_mistakes() {
         ("match \"a\" do\n \"GET \" + _ -> 1\n end", "match is not exhaustive: `_` not covered"),
         ("match b\"a\" do\n \"a\" + _ -> 1\n _ -> 2\n end", "this is Bytes, which is never String"),
         ("match b\"a\" do\n <<20: Bits(4), _: Bits(4)>> -> 1\n _ -> 2\n end", "20 does not fit in 4 bits"),
+        ("match b\"a\" do\n <<1: F32>> -> 1\n _ -> 2\n end", "a float is taken out with a name"),
+        ("io.print(<<\"a\": F32>>)", "this part"),
         ("match b\"a\" do\n <<a: Bytes(1), _: Bytes(a)>> -> 1\n _ -> 2\n end", "a size is an integer, and `a` is Bytes"),
         ("match b\"a\" do\n <<a: U8, _: Bytes(2)>> -> 1\n _ -> 2\n end", "`a` is never used"),
         ("io.print(<<300: U8>>)", "300 does not fit in a U8"),
@@ -171,7 +173,7 @@ fn finds_mistakes() {
         ("spawn Listener(0, 1)", "`start` in `Listener` expects fn(Address[Socket]) Address[Connection], got Int"),
         ("spawn Socket(1, _ -> panic(\"no\"))", "`handle` in `Socket` expects Handle, got Int"),
         ("x = spawn Listener(0, s -> panic(\"no\"))\n x ! Ready()", "Listener does not accept Ready. It accepts Port, Close"),
-        ("s = http.websocket(w -> do\n w ! Look()\n panic(\"no\")\n end)\n io.print(s.status)", "WebSocket does not accept Look. It accepts Send, Close, Peer"),
+        ("s = http.websocket(w -> do\n w ! Look()\n panic(\"no\")\n end)\n io.print(s.status)", "WebSocket does not accept Look. It accepts Send, SendBytes, Close, Peer"),
         ("call Run(\"\") on (sqlite.open(\"a\"))", "messages go to actors, not Result[Address[Database], String]"),
         ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Run(\"\", (1, None, b\"a\")) on db)\n x: Result[List[Bytes], String] = call Query(\"\", [1]) on db\n io.print(x)", fine),
         ("db = results.unwrap(sqlite.open(\"a\"))\n io.print(call Run(\"\", (1, x -> 1)) on db)", "fn(Void) Int, which is in (Int, fn(Void) Int), cannot be written as data"),
@@ -965,7 +967,7 @@ fn knows_what_goes_over_to_c() {
         assert!(good, "{of_c} {more}\n  gives: {found:?}\n  wants: {want:?}");
     }
     let starts = [
-        ("extern \"/opt/libx.so\" on one thread", ""), ("extern \"libx.so\" on other threads", ""), ("extern \"lib/x.so\"", "`lib/x.so` is no name of a C library"), ("extern \"\"", "`` is no name of a C library"),
+        ("extern \"/opt/libx.so\" on one thread", ""), ("extern \"libx.so\" on other threads", ""), ("extern \"lib/x.so\"", ""), ("extern \"../x.so\"", "`../x.so` is no name of a C library"), ("extern \"lib//x.so\"", "`lib//x.so` is no name of a C library"), ("extern \"\"", "`` is no name of a C library"),
         ("extern \"libx.so\" on two threads", "expected which threads call it (one, other)"), ("extern \"libx.so\" on one threads", "expected `thread`"), ("pub extern \"libx.so\"", "the functions of a C library stay in this file"),
     ];
     for (i, (start, want)) in starts.iter().enumerate() {
@@ -1095,6 +1097,24 @@ fn with_texts(files: &[(&str, &str)], line: &str) -> Vec<String> {
     let open = files.iter().map(|(name, text)| (name.to_string(), text.to_string())).chain([("main.etn".to_string(), code)]).collect();
     let look = look(&Project { root: "/dev/null/eciton".into(), name: "a".into(), main: Some("main.etn".into()), open, ..Project::default() });
     look.errors.iter().map(|p| format!("{}:{}: {}", p.file, p.error.loc.line, p.error.message)).collect()
+}
+
+#[test]
+fn defaults_use_constants() {
+    let good = "struct S do\n a: Int = A\n b: Int = half(A)\nend\nA = half(8)\nONE = S()\nfn half(n: Int) Int, do: n / 2\nfn main(), do: io.print(ONE, S())\n";
+    assert!(mistakes_in("defaults-good", good).is_empty(), "{:?}", mistakes_in("defaults-good", good));
+    // Also through a function, and through another struct.
+    for (i, (default, by)) in [("A", "S"), ("later()", "later"), ("T().n", "T")].iter().enumerate() {
+        let code = format!("struct S do\n a: Int = {default}\nend\nstruct T do\n n: Int = A\nend\nONE = S()\nA = half(8)\nfn later() Int, do: A\nfn half(n: Int) Int, do: n / 2\nfn main(), do: io.print(ONE, T(), later())\n");
+        let found = mistakes_in(&format!("defaults-early-{i}"), &code);
+        assert!(found.len() == 1 && found[0].error.message == format!("this needs `A`, which gets its value later (used in `{by}`)"), "{found:?}");
+    }
+    // What a field is given needs no default.
+    let given = "struct S do\n a: Int = A\nend\nONE = S(a: 1)\nA = 2\nfn main(), do: io.print(ONE, S())\n";
+    assert!(mistakes_in("defaults-given", given).is_empty());
+    let read = "struct S do\n a: Int = A\nend\nA = 2\nONE: Result[S, String] = json.read(\"{}\")\nfn main(), do: io.print(ONE)\n";
+    let found = mistakes_in("defaults-read", read);
+    assert!(found.len() == 1 && found[0].error.message.contains("has a default value that is worked out each time"), "{found:?}");
 }
 
 #[test]

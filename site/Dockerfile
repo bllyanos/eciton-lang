@@ -1,6 +1,6 @@
 # From the root of the repository, with nothing in it that is not committed:
-#   git archive HEAD | docker build -f site/Dockerfile --build-arg ECITON=eciton:0.10 -t eciton-site -
-ARG ECITON=eciton:0.10
+#   git archive HEAD | docker build -f site/Dockerfile --build-arg ECITON=eciton:0.11 -t eciton-site -
+ARG ECITON=eciton:0.11
 FROM ${ECITON} AS build
 COPY . .
 RUN eciton docs . site/pages && cp install.sh site/pages/ && eciton build site /server

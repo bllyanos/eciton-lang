@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.11.0 - 2027-01-01
+
 ### New
 
 - `?` works in a test: an `Err` or a `None` fails it with the error and its line, and the test needs no `Ok()` at its end.

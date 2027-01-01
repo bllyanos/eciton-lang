@@ -1,5 +1,5 @@
-# `ci/image.py --install` in the sources of Eciton makes the image `eciton:0.10`.
-ARG ECITON=eciton:0.10
+# `ci/image.py --install` in the sources of Eciton makes the image `eciton:0.11`.
+ARG ECITON=eciton:0.11
 FROM ${ECITON} AS build
 COPY . .
 RUN eciton build . /server

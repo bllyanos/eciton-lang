@@ -218,19 +218,27 @@ impl Checker<'_> {
     /// The same for the type of a value that is there, like `7`.
     pub fn can_be_read(&mut self, loc: Loc, t: Ty) {
         self.later(move |c| {
-            if t.is(Head::Invalid) { return }
-            if let Some(part) = no_data(t, &mut vec![]) {
-                let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t},") };
-                c.report(loc, format!("{part}{whole} cannot be read from data"));
-                return;
+            let m = c.m;
+            match &mut c.unread {
+                Some(all) => all.push((m, loc, t)),
+                None => c.reads_into(loc, t),
             }
-            each_type(t, &mut vec![], &mut |def| {
-                for f in def.shapes.all().iter().flat_map(|s| &s.fields) {
-                    if f.default.get().is_some_and(|d| !d.ty.is(Head::Invalid) && !is_written_out(d)) {
-                        c.report(loc, format!("`{}` in `{}` has a default value that is worked out each time, and reading can only use one that is written out. An Option is None where it is missing", f.name, def.name));
-                    }
+        });
+    }
+
+    pub fn reads_into(&mut self, loc: Loc, t: Ty) {
+        if t.is(Head::Invalid) { return }
+        if let Some(part) = no_data(t, &mut vec![]) {
+            let whole = if same_type(part, t) { String::new() } else { format!(", which is in {t},") };
+            self.report(loc, format!("{part}{whole} cannot be read from data"));
+            return;
+        }
+        each_type(t, &mut vec![], &mut |def| {
+            for f in def.shapes.all().iter().flat_map(|s| &s.fields) {
+                if f.default.get().is_some_and(|d| !d.ty.is(Head::Invalid) && !is_written_out(d)) {
+                    self.report(loc, format!("`{}` in `{}` has a default value that is worked out each time, and reading can only use one that is written out. An Option is None where it is missing", f.name, def.name));
                 }
-            });
+            }
         });
     }
 }

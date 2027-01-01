@@ -125,6 +125,13 @@ fn explains_mistakes() {
 }
 
 #[test]
+fn a_line_goes_on_behind_a_long_text() {
+    for code in ["A = \"\"\"\n  a\n  \"\"\" + B\nB = 1\n", "fn f() do\n  x = \"\"\"\n    a\n    \"\"\" |> g()\n  x\nend\n", "A = \"\"\"\n  a\n  \"\"\"\nB = 1\n"] {
+        if let Err(e) = super::parser::parse(code) { panic!("{code}\n{}", e.message) }
+    }
+}
+
+#[test]
 fn an_error_points_at_its_place() {
     let code = "fn main() do\n\tprint(\"👋\", )\n  x = = 2\nend\n";
     let e = parse(code).err().unwrap();

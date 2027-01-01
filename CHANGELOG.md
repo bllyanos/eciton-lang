@@ -17,6 +17,16 @@ to do about it stands under **Changed**.
 - `terminal` also reports the right and the middle mouse button, and `Mouse` has a field `button`. Check it for `LeftButton` if an app should only react to that one.
 - An exhaustive `match` on a `Key` or a `MouseKind` of `terminal` needs a case for `Released` and `Move`, or `_`.
 
+### Fixed
+
+- The default of a field can use a constant: `timeout: Int = LIMIT`. The compiler said that it "gets its value further down", wherever it stood.
+- A constant that needs the default of a field before its value is there is an error. It silently got a 0, or crashed for other types than numbers.
+- `+` and other operators can follow the closing `"""` of a text.
+
+### Better messages
+
+- If a project has the same name as one of its packages, an import that fails because of that says so.
+
 ## 0.11.0 - 2027-01-01
 
 ### New

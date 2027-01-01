@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-12-31
+Last updated: 2027-01-02
 
 ## Now
 
@@ -149,6 +149,8 @@ It uses all cores.
   - An actor of the library watches its owner with `watch(owner)` and not with `monitor`, as the owner can be gone already. `http.etn` still uses `monitor` for that
   - Other programs are signalled and asked for their end only with the lock of `CHILDREN`, so a number is never used after another process has it
   - The `Drop` of what an actor holds must not wait, as somebody may have the whole world for itself: use `aside`
+- [x] For `eciton-graphics`: `F32` and `F64` in binary patterns, C libraries that belong to a package (`extern "native/x.so"`, embedded by `eciton build` and opened from memory), `SendBytes` on a WebSocket, and keys that go up and all mouse buttons in `terminal`
+- [x] Defaults of fields are checked after all constants, so they can use them. `TypeDef.defaults` is a function that stands for what they call and read: a value that is built without some fields calls it, and so `order_of_constants` sees through it. What is read from data is checked after that (`Checker.unread`)
 
 ## Next
 

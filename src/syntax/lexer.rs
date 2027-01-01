@@ -456,7 +456,10 @@ pub fn layout(tokens: &[Token]) -> Vec<Token> {
     let mut open: Vec<&str> = vec![];
     for (i, t) in tokens.iter().enumerate() {
         let inside = open.last().is_some_and(|o| *o != "do");
-        if i > 0 && t.loc.line > tokens[i - 1].loc.line && !inside && !OPEN_ENDED.contains(&tokens[i - 1].value) && !CONTINUES.contains(&t.value) {
+        if i > 0 && t.loc.line > tokens[i - 1].loc.line && !inside && !OPEN_ENDED.contains(&tokens[i - 1].value) && !CONTINUES.contains(&t.value)
+            // A text can end on another line than it begins.
+            && t.loc.line > tokens[i - 1].loc.after(tokens[i - 1].value).line
+        {
             out.push(new_line(t.loc));
         }
         match (t.kind, t.value) {

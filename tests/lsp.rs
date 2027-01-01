@@ -411,6 +411,19 @@ fn knows_packages_in_folders() {
 }
 
 #[test]
+fn a_project_hides_a_package_with_its_name() {
+    let mut e = Editor::new("hides", &[
+        ("app/eciton.toml", "[package]\nname = \"game\"\n\n[dependencies]\ngame = { path = \"../game\" }\n"),
+        ("app/src/main.etn", "import game.physics\n\nfn main(), do: physics.fall()\n"),
+        ("game/eciton.toml", "[package]\nname = \"game\"\n"), ("game/src/game.etn", ""), ("game/src/physics.etn", "pub fn fall() do\nend\n"),
+    ]);
+    e.open("app/src/main.etn");
+    let all = e.messages("app/src/main.etn");
+    assert!(all.iter().any(|m| m.contains("This project has the same name as the package `game`, and so hides it")), "{all:?}");
+    e.leave();
+}
+
+#[test]
 fn knows_protocols() {
     let code = "protocol Heard do\n  on Heard(text: String)\n  on Count() Int\nend\n\nfn tell(to: Address[Heard]) do\n  to ! He\nend\n\nfn main() do\nend\n";
     let mut e = Editor::new("protocols", &[("a.etn", code)]);

@@ -1092,6 +1092,7 @@ A streaming body while it is produced, see `http.stream`, `http.events` and `htt
 ```etn
 pub actor WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver])
   on Send(text: String)
+  on SendBytes(data: Bytes)
   on Close
   on Peer String
 ```
@@ -1101,6 +1102,7 @@ other side closes it, or when the actor of the program ends. That actor ends alo
 it, unless it handles `on Down(who, reason)`: then it is notified, and has to `stop`
 by itself. The reason is "normal" if there was no error.
 - `Send`: Sends a text message. If the other side reads more slowly, the sender has to wait (backpressure).
+- `SendBytes`: Sends a binary message, like an image. In a browser it arrives as a `Blob` or an `ArrayBuffer`, as its `binaryType` says.
 - `Close`: Closes the connection, after all messages that were sent before.
 - `Peer`: Returns the address of the other side, like `127.0.0.1:50312`.
 
@@ -2748,6 +2750,7 @@ pub type Key =
   | Insert
   | Delete
   | Function(number: Int)
+  | Released(key: Key)
 ```
 
 A key. With Shift, Ctrl or Alt, arrows and the other keys without a letter are the same as without.
@@ -2756,22 +2759,32 @@ A key. With Shift, Ctrl or Alt, arrows and the other keys without a letter are t
 - `Alt`: A character with Alt.
 - `BackTab`: Tab with Shift.
 - `Function`: `Function(1)` is F1.
+- `Released`: Only with `releases: true`: the key is not pressed any more. A character is the one without Shift, Ctrl or Alt.
 
 ```etn
 pub struct Mouse do
   kind: MouseKind
   row: Int
   column: Int
+  button: MouseButton = NoButton
 end
 ```
 
 What happened with the mouse, and where. Rows and columns count from 0.
+- `button`: The button of `Press` and `Release`. With `Move`, the one that is down, or `NoButton`.
 
 ```etn
-pub type MouseKind = Press | Release | ScrollUp | ScrollDown
+pub type MouseButton = LeftButton | MiddleButton | RightButton | NoButton
 ```
 
-Which button, or the wheel. `Press` and `Release` are about the left one.
+A button of the mouse.
+
+```etn
+pub type MouseKind = Press | Release | ScrollUp | ScrollDown | Move
+```
+
+What the mouse did.
+- `Move`: Only with `mouse_moves: true`.
 
 ```etn
 pub protocol Receiver do
@@ -2790,12 +2803,17 @@ The program has an actor for the terminal, which implements this protocol.
 pub struct Settings do
   full_screen: Bool = false
   mouse: Bool = false
+  mouse_moves: Bool = false
+  releases: Bool = false
 end
 ```
 
 How to use the terminal.
 - `full_screen`: Whether the app has a screen of its own, which is empty at first. What was there before comes back at the end.
 - `mouse`: Whether clicks come to the app. Then nobody can select text with the mouse as usual.
+- `mouse_moves`: Whether the app also gets a `Move` for each character that the mouse passes. This includes `mouse`.
+- `releases`: Whether the app also gets `Released(key)`, as for a game. It needs a terminal with the keyboard protocol of kitty, like
+kitty, foot, Ghostty and WezTerm. All others never send one.
 
 ```etn
 pub actor Terminal(settings: Settings, start: fn(Address[Terminal]) Address[Receiver])
@@ -3301,9 +3319,9 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - An arm with a guard may not apply, so exhaustiveness checking ignores it.
 - `[first | rest]` destructures a list in a pattern, and constructs one anywhere else.
 - `"GET " + path` matches a string with this prefix, and `"/users/" + id + ".json"` one with this suffix as well. One part is a variable, and may be empty. Bytes work the same: `b"\x89PNG" + rest`.
-- `<<size: U16, data: Bytes(size) | rest>>` is a binary pattern, and constructs bytes anywhere else. Segments are `U8` to `U64`, `I8` to `I64`, `Bits(4)` and `Bytes(4)`, or bytes as they are. Numbers are big-endian, and `Little(U16)` is little-endian.
+- `<<size: U16, data: Bytes(size) | rest>>` is a binary pattern, and constructs bytes anywhere else. Segments are `U8` to `U64`, `I8` to `I64`, `F32` and `F64` for a Float, `Bits(4)` and `Bytes(4)`, or bytes as they are. Numbers are big-endian, and `Little(U16)` is little-endian.
 - A size can use the segments before it, with `+`, `-` and `*`. Bytes that are too short or too long do not match, which is no crash. Without a rest, the pattern has to match all bytes. Bits have to fill whole bytes.
-- A number that overflows its segment is a crash where bytes are constructed.
+- An integer that overflows its segment is a crash where bytes are constructed. `F32` rounds to single precision, and what is too large becomes infinity. A pattern takes a float out with a name, and cannot compare it with a literal.
 - `pattern as name` also binds the whole value, with the type it had before. It can stand anywhere in a pattern. A name alone or `_` needs none.
 - `1 or 2` is an or-pattern, which matches if one of its sides does. It can stand anywhere in a pattern. Every side binds the same variables, with the same types. `as` after it binds the whole value, whichever side matched. A side that can never match does not compile.
 - The sides are tried from left to right, and a guard is evaluated again for each side that matches.
@@ -3417,7 +3435,7 @@ These have one sensible answer, so the design does not ask. An implementation ha
 - A block names a C library, as the system finds it (`"libz.so.1"`) or as an absolute path. It stands at the top level of a file, any number of times, and has at least one function. Libraries are loaded at startup, and the program does not start without them.
 - Its functions belong to their file and are never public. There they work like any other, also as first-class values and after `|>`. They have no type parameters, defaults or bodies. `as "name"` is the C symbol of a function, if it has another name.
 - A `type` in a block is an opaque pointer that only C can create. It can be compared with `==`, be a key, be sent and be stored. It has no ordering, and cannot be serialized. Other modules can use a public one.
-- These types can cross the boundary: I8 to I64 and U8 to U64, `Int` as 64 bits, `Float` as double, `F32` as float, `Bool` as bool, `String` as a null-terminated string, `Bytes` as a pointer to them, a `type` of a block, and newtypes of any of these. Nothing else can. `F32` only has this name in a block, and is a Float everywhere else.
+- These types can cross the boundary: I8 to I64 and U8 to U64, `Int` as 64 bits, `Float` as double, `F32` as float, `Bool` as bool, `String` as a null-terminated string, `Bytes` as a pointer to them, a `type` of a block, and newtypes of any of these. Nothing else can. `F32` only has this name in a block and in binary patterns, and is a Float everywhere else.
 - A pointer that can be NULL is written `Option[Stream]`. NULL from a function that does not declare it is a crash. So is a string with a `\0` in it, or one from C that is no UTF-8. A returned string is a copy, and the memory of C is untouched.
 - `Out[I32]` is an out parameter. It is omitted in the call, and its value is returned. `InOut[I32]` is also passed in. For `Out[Bytes]` a call takes the size of the buffer, and returns all of it. The return value comes first and these follow in their order, as a tuple if it is more than one value. A pointer in there has to declare that it can be NULL, and a string is not allowed there, because its ownership would be unclear.
 - A call runs on the scheduler thread and is not preempted. With `on other threads` it runs in a pool of up to 256 threads, and with `on one thread` always on the same one for this library, one call after the other. Then it only blocks the task that calls.
@@ -3986,7 +4004,7 @@ packed        = "<<" , stored , { "," , stored } , [ "|" , sum ] , ">>"   (* seg
 stored        = bytes | sum , ":" , unit ;
 unit          = number_type | "Little" , "(" , number_type , ")" | "Bits" , "(" , number ,
                 ")" | "Bytes" , [ "(" , sum , ")" ] ;
-number_type   = ( "U" | "I" ) , ( "8" | "16" | "32" | "64" ) ;
+number_type   = ( "U" | "I" ) , ( "8" | "16" | "32" | "64" ) | "F32" | "F64" ;
 condition     = "when" , or ;
 
 (* Expressions, loosest binding first *)

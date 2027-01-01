@@ -576,6 +576,34 @@ fn says_what_is_missing_of_c() {
     assert!(ran.code == 1 && ran.out.is_empty() && ran.err.contains(".etn:4: the C library `libc.so.6` has no function `nope_of_eciton`"), "{}{}", ran.out, ran.err);
 }
 
+/// Two packages with a library of the same name, and a program that takes both along.
+#[test]
+fn brings_a_c_library_along() {
+    let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-own-c", std::process::id())) };
+    for (name, n) in [("app", 1), ("other", 2)] {
+        y.put(&format!("{name}/native/x.c"), &format!("int number(void) {{ return {n}; }}\n"));
+    }
+    let make = |name: &str| Command::new("cc").args(["-shared", "-fPIC", "-o", "native/libx.so", "native/x.c"]).current_dir(y.root.join(name)).status().is_ok_and(|s| s.success());
+    let c = |runs: &str| format!("extern \"native/libx.so\"{runs} do\n  fn number() I32\nend\n\n");
+    y.put("other/eciton.toml", "[package]\nname = \"other\"\nversion = \"1.0.0\"\n");
+    y.put("other/src/other.etn", &(c(" on one thread") + "pub fn two() I32, do: number()\n"));
+    y.put("app/eciton.toml", "[package]\nname = \"app\"\ncalls_c = [\"other\"]\n\n[dependencies]\nother = { path = \"../other\" }\n");
+    y.put("app/src/main.etn", &format!("import io\nimport other\n\n{}fn main(), do: io.print(number(), other.two())\n", c("")));
+    let ran = y.eciton(&["run"]);
+    assert!(ran.code == 1 && ran.err.contains("cannot load the C library `native/libx.so`, which `number` is in. There is no file "), "{}", ran.err);
+    let ran = y.eciton(&["build", ".", "one"]);
+    assert!(ran.code == 1 && ran.err.contains("cannot take the C library `native/libx.so` along: there is no file "), "{}", ran.err);
+    if !make("app") || !make("other") { return eprintln!("skipped, as there is no C compiler here") }
+    let ran = y.eciton(&["run"]);
+    assert_eq!((ran.out.as_str(), ran.err.as_str()), ("1 2\n", ""));
+    let ran = y.eciton(&["build", ".", "one"]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    for name in ["app", "other"] { std::fs::remove_file(y.root.join(name).join("native/libx.so")).unwrap() }
+    let ran = Command::new(y.root.join("app/one")).output().unwrap();
+    assert_eq!((ran.stdout.as_slice(), ran.stderr.as_slice()), (&b"1 2\n"[..], &b""[..]));
+    std::fs::remove_dir_all(&y.root).unwrap();
+}
+
 #[test]
 fn asks_before_a_package_calls_c() {
     let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-calls-c", std::process::id())) };
@@ -1427,6 +1455,7 @@ fn websocket() {
     assert!(got.windows(4).any(|w| w == b"\x03\xebon"), "only strings: {got:?}");
     // The program closes, stops and crashes.
     assert_eq!(ask("/echo", &[frame(0x81, b"close")]).1, b"\x81\x03bye\x88\x02\x03\xe8");
+    assert_eq!(ask("/echo", &[frame(0x81, b"bytes"), frame(0x81, b"leave")]).1, b"\x82\x03\x00\xff!\x88\x02\x03\xe8");
     assert_eq!(ask("/echo", &[frame(0x81, b"leave")]).1, b"\x88\x02\x03\xe8");
     assert_eq!(ask("/echo", &[frame(0x81, b"crash")]).1, b"\x88\x02\x03\xf3");
     assert_eq!(ask("/never", &[]).1, b"");
@@ -3041,7 +3070,7 @@ fn gives_every_key_to_an_app() {
     let keys: Vec<&str> = out.split(";\n").map(|k| k.rsplit('\n').next().unwrap()).collect();
     let want = [
         "Char(\"a\")", "Char(\"é\")", "Char(\" \")", "Enter", "Backspace", "Tab", "BackTab", "ArrowUp", "ArrowDown", "ArrowRight", "PageUp", "Delete", "Function(1)", "Function(12)", "Alt(\"x\")", "Ctrl(\"t\")",
-        "Mouse { kind: Press, row: 1, column: 2 }", "Mouse { kind: ScrollDown, row: 0, column: 0 }", "lines\u{3}", "Escape", "Char(\"茶\")", "Size { rows: 30, columns: 100 }", "Ctrl(\"c\")",
+        "Mouse { kind: Press, row: 1, column: 2, button: LeftButton }", "Mouse { kind: ScrollDown, row: 0, column: 0, button: NoButton }", "lines\u{3}", "Escape", "Char(\"茶\")", "Size { rows: 30, columns: 100 }", "Ctrl(\"c\")",
     ];
     assert_eq!(keys[..want.len()], want, "{out}");
     let (_, after) = out.split_once("\x1b[?1049l").expect("the usual screen again");
@@ -3054,4 +3083,22 @@ fn gives_every_key_to_an_app() {
     assert!(is_as_before && out.contains("\x1b[?1049l"), "{out}");
     let (out, is_as_before) = in_a_terminal("asking", code, &[("Password: ", b"x")], Some(libc::SIGINT));
     assert!(is_as_before, "{out}");
+}
+
+/// What a terminal with the keyboard protocol of kitty sends.
+#[test]
+fn says_when_a_key_goes_up() {
+    let code = &KEYS.replace("io.print(\"hidden\", terminal.read_secret(\"Password: \"), terminal.is_terminal(), terminal.size())", "")
+        .replace("mouse: true", "mouse_moves: true, releases: true").replace("import time\n", "import tasks\n");
+    let typed = b"\x1b[119;;119u\x1b[119;1:2;119u\x1b[119;1:3u\x1b[97;2;65u\x1b[97;2:3u\x1b[1;1:1A\x1b[1;1:3A\x1b[5;1:3~\x1b[13u\x1b[13;1:3u\x1b[9;2u\x1b[97;3u\
+        \x1b[57441;2u\x1b[57441;1:3u\x1b[<35;3;2M\x1b[<32;3;2M\x1b[<2;1;1M\x1b[<2;1;1m\x1b[99;5u";
+    let (out, is_as_before) = in_a_terminal("releases", code, &[("another actor", typed)], None);
+    assert!(is_as_before && out.contains("\x1b[>27u") && out.contains("\x1b[<u"), "{out}");
+    let keys: Vec<&str> = out.split(";\n").map(|k| k.rsplit('\n').next().unwrap()).collect();
+    let want = [
+        "Char(\"w\")", "Char(\"w\")", "Released(Char(\"w\"))", "Char(\"A\")", "Released(Char(\"a\"))", "ArrowUp", "Released(ArrowUp)", "Released(PageUp)", "Enter", "Released(Enter)", "BackTab", "Alt(\"a\")",
+        "Mouse { kind: Move, row: 1, column: 2, button: NoButton }", "Mouse { kind: Move, row: 1, column: 2, button: LeftButton }",
+        "Mouse { kind: Press, row: 0, column: 0, button: RightButton }", "Mouse { kind: Release, row: 0, column: 0, button: RightButton }", "Ctrl(\"c\")",
+    ];
+    assert_eq!(keys[..want.len()], want, "{out}");
 }

@@ -1098,6 +1098,7 @@ extern fn end_pieces(handle: Int, maker: Address)
 extern fn listen_for_end(handle: Int, maker: Address) Bool
 extern fn hear(handle: Int, owner: Address) Option[String]
 extern fn send_text(handle: Int, text: String, owner: Address)
+extern fn send_bytes(handle: Int, data: Bytes, owner: Address)
 extern fn ping(handle: Int, owner: Address)
 extern fn close(handle: Int, code: Int, owner: Address)
 extern fn is_over(handle: Int) Bool
@@ -1644,6 +1645,9 @@ pub actor WebSocket(line: Line, start: fn(Address[WebSocket]) Address[Receiver])
 
   ## Sends a text message. If the other side reads more slowly, the sender has to wait (backpressure).
   on Send(text: String), do: send_text(line.number, text, owner)
+
+  ## Sends a binary message, like an image. In a browser it arrives as a `Blob` or an `ArrayBuffer`, as its `binaryType` says.
+  on SendBytes(data: Bytes), do: send_bytes(line.number, data, owner)
 
   ## Closes the connection, after all messages that were sent before.
   on Close(), do: close(line.number, 1000, owner)

@@ -42,6 +42,11 @@ fn numbers(<<n: U8, first: Bytes(n * 2 - 1), b"--", last: Bytes(n + 1)>>), do: "
 fn numbers(<<n: U64 | rest>>), do: "#{n} before #{rest}"
 fn numbers(_), do: "no fit"
 
+# Floats, in four or eight bytes.
+fn floats(data: Bytes) String
+fn floats(<<a: F32, b: Little(F32), c: F64, d: Little(F64) | rest>>), do: "#{a} #{b} #{c} #{d} #{rest}"
+fn floats(_), do: "no floats"
+
 # A row of parts, each with its size in front.
 fn parts(data: Bytes, found: List[Bytes]) List[Bytes]
 fn parts(<<size: U8, one: Bytes(size) | rest>>, found), do: parts(rest, lists.append(found, one))
@@ -75,6 +80,11 @@ fn main() do
   io.print(parts(b"\x01a\x00\x03bcd\x09z", []))
   io.print(odd(b"\xff\xff\xff\xff\xff\xff\xff\xff\x00"), odd(b"\x09"), odd(b"\x08"))
   io.print(<<1: Bits(1), 0: Bits(6), 3: Bits(2), 5: Bits(7), 9: Little(U16)>>)
+
+  whole = 3
+  io.print(<<1.5: F32, 1.5: Little(F32), -2: F64, whole: Little(F64)>>)
+  io.print(floats(<<0.1: F32, -1.5: Little(F32), 0.1: F64, whole: Little(F64), b"end">>), floats(b"\0\0"))
+  io.print(floats(<<1.0e300: F32, -1.0e300: Little(F32), 1.0e300: F64, -0.0: Little(F64)>>))
 
   # In a list, with the rest of it.
   match [b"a1", b"b2"] do

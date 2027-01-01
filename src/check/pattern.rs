@@ -129,6 +129,7 @@ impl Checker<'_> {
             let (t, how) = number_in(unit);
             stored.push(how.clone());
             let e = self.value(n, Some(t));
+            if matches!(how, Stored::Float { .. }) { return self.fit(e, t, "this part") }
             if let Syntax::Number(number) = &n.kind {
                 if let Stored::Bits(bits) = how { self.fits_bits(number, bits, at) }
                 fits(t, e.ty);
@@ -301,6 +302,8 @@ impl Checker<'_> {
 /// The type of a number in some bytes, and how it is stored.
 fn number_in(unit: &Unit) -> (Ty, Stored) {
     match unit {
+        Unit::Number { name: "F32", little } => (basic(Head::Float), Stored::Float { bits: 32, little: *little }),
+        Unit::Number { name: "F64", little } => (basic(Head::Float), Stored::Float { bits: 64, little: *little }),
         Unit::Number { name, little } => {
             let size = Size::named(name).expect("the parser knows them");
             (basic(Head::Sized(size)), Stored::Number { bits: size.bits, signed: size.signed, little: *little })

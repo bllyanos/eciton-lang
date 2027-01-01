@@ -16,11 +16,15 @@ static IS_CHANGED: AtomicBool = AtomicBool::new(false);
 static HAS_SCREEN: AtomicBool = AtomicBool::new(false);
 /// The program has a screen of its own, and what was there before comes back after it.
 static IS_ALONE: AtomicBool = AtomicBool::new(false);
+/// It says when a key goes up.
+static HAS_RELEASES: AtomicBool = AtomicBool::new(false);
 /// Rings when the window gets another size.
 static BELL: AtomicI32 = AtomicI32::new(-1);
 
 /// Colours, the mouse, what is pasted, the cursor, and the screen for programs.
-const BACK: &[u8] = b"\x1b[0m\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?25h";
+const BACK: &[u8] = b"\x1b[0m\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[?2004l\x1b[?25h";
+/// Takes only back what this program asked for, as a shell may have asked for the same.
+const KEYS: &[u8] = b"\x1b[<u";
 const LEAVE: &[u8] = b"\x1b[?1049l";
 
 pub fn is_there() -> bool { unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 } }
@@ -51,6 +55,7 @@ pub fn give_back() {
     if !IS_CHANGED.swap(false, Ordering::SeqCst) { return }
     unsafe {
         if HAS_SCREEN.swap(false, Ordering::SeqCst) {
+            if HAS_RELEASES.swap(false, Ordering::SeqCst) { libc::write(1, KEYS.as_ptr().cast(), KEYS.len()); }
             libc::write(1, BACK.as_ptr().cast(), BACK.len());
             if IS_ALONE.swap(false, Ordering::SeqCst) { libc::write(1, LEAVE.as_ptr().cast(), LEAVE.len()); }
         }
@@ -87,8 +92,9 @@ pub fn hide() -> Failing<Option<Hold>> {
     }).map(Some)
 }
 
-/// Every key comes at once, and nothing happens by itself. Gives what the keys come from, and what rings at another size.
-pub fn take(has_screen: bool, has_mouse: bool) -> Failing<(Hold, RawFd, RawFd)> {
+/// Every key comes at once, and nothing happens by itself. `mouse` is 0 for none, 1 for its buttons, and 2 for its moves
+/// too. Gives what the keys come from, and what rings at another size.
+pub fn take(has_screen: bool, mouse: i64, has_releases: bool) -> Failing<(Hold, RawFd, RawFd)> {
     if !is_there() { return Err("there is no terminal here".into()) }
     // The usual input belongs to other programs too, and those would not expect that nothing waits any more. So this one
     // is opened again.
@@ -112,8 +118,14 @@ pub fn take(has_screen: bool, has_mouse: bool) -> Failing<(Hold, RawFd, RawFd)> 
         libc::sigaction(libc::SIGWINCH, &action, std::ptr::null_mut());
     }
     IS_ALONE.store(has_screen, Ordering::SeqCst);
+    HAS_RELEASES.store(has_releases, Ordering::SeqCst);
     HAS_SCREEN.store(true, Ordering::SeqCst);
-    let start = [if has_screen { "\x1b[?1049h\x1b[2J\x1b[H" } else { "" }, "\x1b[?2004h", if has_mouse { "\x1b[?1000h\x1b[?1006h" } else { "" }].concat();
+    let start = [if has_screen { "\x1b[?1049h\x1b[2J\x1b[H" } else { "" }, "\x1b[?2004h", match mouse {
+        0 => "",
+        1 => "\x1b[?1000h\x1b[?1006h",
+        _ => "\x1b[?1000h\x1b[?1003h\x1b[?1006h",
+    // The keyboard protocol of kitty: all keys with their text, and when they go up. Other terminals ignore it.
+    }, if has_releases { "\x1b[>27u" } else { "" }].concat();
     unsafe { libc::write(1, start.as_ptr().cast(), start.len()) };
     Ok((hold, keys.into_raw_fd(), bell.into_raw_fd()))
 }

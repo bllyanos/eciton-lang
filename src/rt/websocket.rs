@@ -34,6 +34,7 @@ pub struct Reader {
 }
 
 const TEXT: u8 = 1;
+const BINARY: u8 = 2;
 const CLOSE: u8 = 8;
 const PING: u8 = 9;
 const PONG: u8 = 10;
@@ -58,6 +59,10 @@ fn frame(code: u8, data: &[u8]) -> Vec<u8> {
 
 pub fn text(s: &str) -> Vec<u8> {
     frame(TEXT, s.as_bytes())
+}
+
+pub fn binary(data: &[u8]) -> Vec<u8> {
+    frame(BINARY, data)
 }
 
 pub fn ping() -> Vec<u8> {
@@ -126,8 +131,8 @@ impl Reader {
             if code >= CLOSE && (!is_last || n > 125) { return bad("a control frame is short, and comes in one piece") }
             match code {
                 0 if !self.is_open => return bad("nothing has begun that could go on"),
-                TEXT | 2 if self.is_open => return bad("the last message is not complete"),
-                2 => return Err((1003, "only text messages are taken here")),
+                TEXT | BINARY if self.is_open => return bad("the last message is not complete"),
+                BINARY => return Err((1003, "only text messages are taken here")),
                 0 | TEXT | CLOSE | PING | PONG => {}
                 _ => return bad("nobody knows this kind of frame"),
             }

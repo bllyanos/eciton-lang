@@ -22,7 +22,8 @@ end
 ```
 
 - An `extern` block is a top-level declaration. A file can have several, and each has at least one function.
-- The library is a name that the dynamic linker finds, like `libz.so.1`, or an absolute path.
+- The library is a name that the dynamic linker finds, like `libz.so.1`, or an absolute path. Any other path with a
+  `/`, like `native/libx.so`, is a file of the project or package, relative to its `eciton.toml`. `eciton build` embeds it.
 - A foreign function is used like any other in its file: it is a first-class value, and can follow `|>` or
   `defer`. It has no type parameters, no body and no clauses, and is never `pub`.
 - A `type` in the block is an opaque pointer type: its values only come from C. They can be compared with `==`, be
@@ -37,7 +38,7 @@ end
 | `U8`, `U16`, `U32`, `U64` | `uint8_t`, `uint16_t`, `uint32_t` or `unsigned`, `uint64_t` or `size_t` |
 | `Int` | the same as `I64`. Also for a `size_t`, which is never that large |
 | `Float` | `double` |
-| `F32` | `float`. It only has this name in an `extern`, and is a `Float` everywhere else |
+| `F32` | `float`. It only has this name in an `extern` and in [binary patterns](packed.md), and is a `Float` everywhere else |
 | `Bool` | `bool`, and not an `int` |
 | `String` | `const char *`, null-terminated |
 | `Bytes` | `const void *`, not null-terminated |
@@ -85,8 +86,8 @@ the arguments then. If the actor ends before that, the call still completes, and
 ## Symbol resolution
 
 Every library with a reachable function is loaded at startup, before the constants are evaluated. A library or a
-symbol that is missing ends the program with exit code 1, before any of its code has run. `eciton check` and
-`eciton build` do not look for them.
+symbol that is missing ends the program with exit code 1, before any of its code has run. `eciton check` does not
+look for them, and `eciton build` only for libraries of the project and its packages.
 
 ## Rejected signatures
 

@@ -2,7 +2,7 @@
 //! what the library has, nobody can know: C does not say.
 
 use super::*;
-use crate::rt::c::{Function, Param, Way, What};
+use crate::rt::c::{Own, Function, Param, Way, What};
 
 /// Their last values are any number of values, so they are called in another way.
 const VARIADIC: &[&str] = &[
@@ -13,6 +13,9 @@ const VARIADIC: &[&str] = &[
 
 const TYPES: &str = "What does is an integer, Float, F32, Bool, String, Bytes, and a `type` from an `extern`";
 
+/// Whether a library is a file of the project or package, and not one that the system finds.
+fn is_own(library: &str) -> bool { library.contains('/') && !library.starts_with('/') }
+
 impl Checker<'_> {
     pub fn declare_c(&mut self, c: &'static syntax::C, loc: Loc) {
         let package = super::module::package_of(self.m.file);
@@ -22,8 +25,9 @@ impl Checker<'_> {
             self.report(loc, format!("the package `{package}` calls functions of C, which can do anything and take the whole program along. If you trust it, write `calls_c = [{}]` under `[package]` in the eciton.toml of the project", all.join(", ")));
         }
         let name = c.library;
-        if name.is_empty() || name.contains('\0') || name.contains('/') && !name.starts_with('/') {
-            self.report(loc, format!("`{name}` is no name of a C library. It is like `libz.so.1`, which the system finds, or a whole path that begins with /"));
+        let is_own = is_own(name);
+        if name.is_empty() || name.contains('\0') || is_own && name.split('/').any(|p| matches!(p, "" | "." | "..")) {
+            self.report(loc, format!("`{name}` is no name of a C library. It is like `libz.so.1`, which the system finds, like `native/libx.so` in the folder of the project, or a whole path that begins with /"));
         }
         for (f, symbol) in &c.functions { self.c_function(c, f, symbol.unwrap_or(f.name)) }
     }
@@ -67,7 +71,12 @@ impl Checker<'_> {
             params.push(param);
         }
         let gives = match gives[..] { [] => basic(Head::Unit), [one] => one, _ => of(Head::Tuple, gives) };
-        let made = Function { name, file: m.file, line: f.loc.line, library: c.library, symbol, runs: c.runs, params, ret };
+        let own = is_own(c.library).then(|| {
+            let home = super::module::package_of(m.file);
+            let full = if home.is_empty() { c.library.to_string() } else { format!("{home}/{}", c.library) };
+            Own { place: self.project.place(&full), data: self.project.assets.as_ref().map(|all| all.get(&full).copied()), full }
+        });
+        let made = Function { own, name, file: m.file, line: f.loc.line, library: c.library, symbol, runs: c.runs, params, ret };
         self.add_func(Func { params: takes, ret: gives, node: Some(f), in_c: Some(Ref::new(made)), ..new_func(name, m, f.loc) });
     }
 

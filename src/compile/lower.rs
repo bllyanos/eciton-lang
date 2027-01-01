@@ -1175,6 +1175,7 @@ impl Lowerer {
                     let t = match how {
                         Stored::Bytes(_) => basic(Head::Bytes),
                         Stored::Bits(_) => basic(Head::Int),
+                        Stored::Float { .. } => basic(Head::Float),
                         Stored::Number { bits, signed, .. } => basic(Head::Sized(Size { bits: *bits, signed: *signed })),
                     };
                     (self.pattern(p), self.ty(t), how.clone())
@@ -1257,11 +1258,12 @@ fn of_function() -> Ty {
 }
 
 /// How a part of some bytes is stored, as `bytes::pack` and `bytes::number` read it: how many
-/// bits, then whether they are only bits, have a sign, and begin with the lowest byte.
+/// bits, then whether they are only bits, have a sign, are a float, and begin with the lowest byte.
 pub fn how_stored(how: &Stored) -> i64 {
     match how {
         Stored::Bytes(_) => 0,
         Stored::Bits(n) => *n as i64 | bytes::BITS,
+        Stored::Float { bits, little } => *bits as i64 | bytes::FLOAT | if *little { bytes::LITTLE } else { 0 },
         Stored::Number { bits, signed, little } => *bits as i64 | if *signed { bytes::SIGNED } else { 0 } | if *little { bytes::LITTLE } else { 0 },
     }
 }

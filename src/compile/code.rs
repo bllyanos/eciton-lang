@@ -1656,7 +1656,7 @@ impl Builder<'_, '_, '_> {
                         bit = 0;
                     }
                 }
-                Stored::Number { bits, .. } => {
+                Stored::Number { bits, .. } | Stored::Float { bits, .. } => {
                     let size = self.int(*bits as i64 / 8);
                     let end = self.rt("bytes::skip", &[v, at, size]);
                     self.is_there(end, other);

@@ -1426,6 +1426,7 @@ library! {
     "http_listen_for_end" (fd, maker, _, _, _) { actors::listen_for_end(fd as i32, maker) as i64 }
     "http_take_over" (fd, _, _, _, _) { actors::take_over(fd as i32); 0 }
     "http_hear" (fd, owner, _, r, _) { option(careful(|| actors::read_socket(fd as i32, owner)).map(|s| text::make(&s)), r) }
+    "http_send_bytes" (fd, b, owner, _, _) { actors::write_socket(fd as i32, websocket::binary(bytes::data(b)), owner, false); 0 }
     "http_send_text" (fd, s, owner, _, _) { actors::write_socket(fd as i32, websocket::text(text::str(s)), owner, false); 0 }
     "http_ping" (fd, owner, _, _, _) { actors::write_socket(fd as i32, websocket::ping(), owner, false); 0 }
     "http_close" (fd, code, owner, _, _) { actors::write_socket(fd as i32, websocket::close(code as u16, ""), owner, true); 0 }
@@ -1580,10 +1581,10 @@ library! {
     }
     "terminal_is_there" (_, _, _, _, _) { terminal::is_there() as i64 }
     "terminal_size" (_, _, _, r, _) { option(terminal::size().map(|(rows, columns)| filled(shapes(r as usize)[0].fields[0].1, 0, &[rows, columns])), r) }
-    "terminal_take" (has_screen, has_mouse, _, r, _) {
+    "terminal_take" (has_screen, mouse, has_releases, r, _) {
         // What was printed before belongs on the usual screen.
         actors::flush();
-        result(terminal::take(has_screen != 0, has_mouse != 0).map(|(hold, keys, bell)| {
+        result(terminal::take(has_screen != 0, mouse, has_releases != 0).map(|(hold, keys, bell)| {
             actors::own_connection(keys);
             actors::own_connection(bell);
             actors::hold_on(hold);

@@ -93,6 +93,8 @@ fn finds_mistakes() {
         ("match \"a\" do\n \"GET \" + _ -> 1\n end", "match is not exhaustive: `_` not covered"),
         ("match b\"a\" do\n \"a\" + _ -> 1\n _ -> 2\n end", "this is Bytes, which is never String"),
         ("match b\"a\" do\n <<20: Bits(4), _: Bits(4)>> -> 1\n _ -> 2\n end", "20 does not fit in 4 bits"),
+        ("match b\"a\" do\n <<1: F32>> -> 1\n _ -> 2\n end", "a float is taken out with a name"),
+        ("io.print(<<\"a\": F32>>)", "this part"),
         ("match b\"a\" do\n <<a: Bytes(1), _: Bytes(a)>> -> 1\n _ -> 2\n end", "a size is an integer, and `a` is Bytes"),
         ("match b\"a\" do\n <<a: U8, _: Bytes(2)>> -> 1\n _ -> 2\n end", "`a` is never used"),
         ("io.print(<<300: U8>>)", "300 does not fit in a U8"),
@@ -965,7 +967,7 @@ fn knows_what_goes_over_to_c() {
         assert!(good, "{of_c} {more}\n  gives: {found:?}\n  wants: {want:?}");
     }
     let starts = [
-        ("extern \"/opt/libx.so\" on one thread", ""), ("extern \"libx.so\" on other threads", ""), ("extern \"lib/x.so\"", "`lib/x.so` is no name of a C library"), ("extern \"\"", "`` is no name of a C library"),
+        ("extern \"/opt/libx.so\" on one thread", ""), ("extern \"libx.so\" on other threads", ""), ("extern \"lib/x.so\"", ""), ("extern \"../x.so\"", "`../x.so` is no name of a C library"), ("extern \"lib//x.so\"", "`lib//x.so` is no name of a C library"), ("extern \"\"", "`` is no name of a C library"),
         ("extern \"libx.so\" on two threads", "expected which threads call it (one, other)"), ("extern \"libx.so\" on one threads", "expected `thread`"), ("pub extern \"libx.so\"", "the functions of a C library stay in this file"),
     ];
     for (i, (start, want)) in starts.iter().enumerate() {

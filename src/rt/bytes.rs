@@ -233,6 +233,7 @@ pub extern "C" fn length(op: i64, a: i64, b: i64) -> i64 {
 pub const BITS: i64 = 1 << 8;
 pub const SIGNED: i64 = 1 << 9;
 pub const LITTLE: i64 = 1 << 10;
+pub const FLOAT: i64 = 1 << 11;
 
 /// The number that begins so many bits after a place. All of it is there.
 pub extern "C" fn number(w: i64, at: i64, bit: i64, how: i64) -> i64 {
@@ -242,6 +243,7 @@ pub extern "C" fn number(w: i64, at: i64, bit: i64, how: i64) -> i64 {
     let join = |n: u128, b: &u8| n << 8 | *b as u128;
     let n = if how & LITTLE != 0 { own.iter().rev().fold(0, join) } else { own.iter().fold(0, join) };
     let n = n >> (own.len() as i64 * 8 - bit % 8 - bits) & ((1 << bits) - 1);
+    if how & FLOAT != 0 && bits == 32 { return f64::from(f32::from_bits(n as u32)).to_bits() as i64 }
     if how & SIGNED != 0 { ((n as i64) << (64 - bits)) >> (64 - bits) } else { n as i64 }
 }
 
@@ -253,6 +255,12 @@ pub fn pack(values: impl Iterator<Item = (i64, bool)>, how: &[i64]) -> Result<i6
         let bits = how & 255;
         if bits == 0 {
             out.extend_from_slice(data(w));
+            continue;
+        }
+        if how & FLOAT != 0 {
+            let n = if bits == 32 { ((f64::from_bits(w as u64) as f32).to_bits() as u64) << 32 } else { w as u64 };
+            let size = bits as usize / 8;
+            if how & LITTLE != 0 { out.extend(n.to_be_bytes()[..size].iter().rev()) } else { out.extend(&n.to_be_bytes()[..size]) }
             continue;
         }
         let n = if no_sign { w as u64 as i128 } else { w as i128 };

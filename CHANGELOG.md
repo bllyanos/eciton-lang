@@ -5,6 +5,18 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- Binary patterns have floats: `<<x: F32, y: Little(F64)>>`, to construct and to destructure.
+- A project or package can bring its C library along: `extern "native/libx.so"` is a path from the folder of its `eciton.toml`. `eciton build` embeds the library.
+- `cast SendBytes(data) on socket` sends a binary message over a WebSocket.
+- `terminal.Settings(releases: true)` tells an app with `Released(key)` when a key goes up, in terminals with the keyboard protocol of kitty. `mouse_moves: true` also sends the moves of the mouse.
+
+### Changed
+
+- `terminal` also reports the right and the middle mouse button, and `Mouse` has a field `button`. Check it for `LeftButton` if an app should only react to that one.
+- An exhaustive `match` on a `Key` or a `MouseKind` of `terminal` needs a case for `Released` and `Move`, or `_`.
+
 ## 0.11.0 - 2027-01-01
 
 ### New

@@ -9,6 +9,7 @@ mod coverage;
 mod docs;
 #[cfg(feature = "fuzz")]
 mod fuzz;
+mod help;
 mod lsp;
 mod names;
 mod new;
@@ -28,38 +29,6 @@ use std::path::Path;
 use std::process::exit;
 use std::time::Instant;
 use watch::{Look, Seen};
-
-const USAGE: &str = "usage:
-  eciton new [--web] <name>             makes a folder with a small project that runs, or with an HTTP server
-  eciton run [file.etn | folder] ...    runs a program. What follows is for the program
-  eciton build [file.etn | folder] [to]   makes it a file of its own, which runs without eciton.
-                                       --for aarch64-linux or x86_64-linux makes it for that system
-  eciton do [name] ...                  runs scripts/<name>.etn of this project, or <package>.<name>. Without a name
-                                       it says which there are
-  eciton test [folder | file_test.etn ...]   runs the tests of a project, or of some of its files. --only=guest runs
-                                       the tests with that in their name
-  eciton repl [folder]                  runs what you type, line by line. It can import the files of a project
-  eciton check [file.etn | folder]      only looks for mistakes
-  eciton format [--check] [file | folder] ...   writes files in the style of Eciton
-  eciton parse [--json] file.etn ...    shows what is in a file
-  eciton docs [folder] [to]             writes pages about it, from its comments and docs/*.md. --check only looks
-                                       for mistakes in there, and --serve shows them at http://localhost:4400
-  eciton add <git>[@version]            adds a package, like github.com/ana/greetings, to eciton.toml
-  eciton add [--local] ../folder        takes one from a folder. --local does so only on this computer
-  eciton remove [--local] <name>        takes it out again
-  eciton update [name] ...              takes the newest versions that are compatible
-  eciton fetch                          looks at every package again. run, test, check and build fetch what is missing
-  eciton top [pid] [--once] [--json]    looks into a program that runs here: its actors, messages, memory and requests
-  eciton version                        says which Eciton this is
-  eciton lsp                            answers an editor over stdin and stdout
-
-run and test also take --watch, which starts them again when a file of the program changes,
---time and --ir, to see how long it took and what Cranelift is given, and --threads=1 or more.
-Without that one, all cores are used. For run they stand before the file.
-run --profile says which functions the time went to, and writes profile.folded for https://speedscope.app.
---profile=other.folded names that file.
-test --coverage says how much of each file the tests came to. --coverage=src/users.etn or a folder shows the
-lines that they missed, and --coverage=lcov.info writes that file for other tools.";
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
 pub const STACK: usize = 512 << 20;
@@ -149,7 +118,7 @@ fn run() -> i32 {
     let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if let Some((project, scripts)) = bundle::inside() { return run_own(project, &scripts, all) }
     if all.len() == 1 && all[0] == docs::PIECE { return docs::piece() }
-    if matches!(all[..], [ref one] if ["version", "--version", "-V"].contains(&one.as_str())) {
+    if matches!(all[..], [ref one] if ["version", "--version", "-V", "-v"].contains(&one.as_str())) {
         println!("{}", release::shown());
         return 0;
     }
@@ -158,14 +127,21 @@ fn run() -> i32 {
     if let (Some(command), Some(file)) = (words.next(), words.next()) && ["run", "do"].contains(&all[command].as_str()) {
         rt::system::ARGS.set(all.split_off(file + 1)).unwrap();
     }
+    if let Some(at) = all.iter().position(|a| ["help", "--help", "-h"].contains(&a.as_str())).filter(|at| *at == 0 || all[*at] != "help") {
+        all.remove(at);
+        return help::show(all.iter().find(|a| !a.starts_with('-')).map(String::as_str));
+    }
     // The only flag whose value can stand behind it.
     let system = all.iter().position(|a| a == "--for" || a.starts_with("--for=")).filter(|_| all.iter().any(|a| a == "build")).map(|i| {
         let flag = all.remove(i);
         flag.strip_prefix("--for=").map(str::to_string).unwrap_or_else(|| if i < all.len() { all.remove(i) } else { String::new() })
     });
-    if system.as_deref() == Some("") { return usage() }
+    if system.as_deref() == Some("") { return help::wrong("build") }
     let (flags, args): (Vec<String>, Vec<String>) = all.into_iter().partition(|a| a.starts_with("--"));
-    let Some((command, args)) = args.split_first() else { return usage() };
+    let Some((command, args)) = args.split_first() else {
+        return match flags.first() { Some(flag) => help::wrong(flag), None => help::show(None) };
+    };
+    let asked = command.as_str();
     // A script runs like every other program, only that its name says where it is.
     let is_script = command == "do" && args.len() < 2;
     let command = if is_script { "run" } else { command.as_str() };
@@ -173,17 +149,17 @@ fn run() -> i32 {
     let threads = match threads.last().map(|t| t["--threads=".len()..].parse()) {
         None => cores(),
         Some(Ok(n @ 1..=1024)) => n,
-        Some(_) => return usage(),
+        Some(_) => return help::wrong(asked),
     };
     let (coverage, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--coverage" || f.starts_with("--coverage=")) && command == "test");
     let (only, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| f.starts_with("--only=") && command == "test");
     let only: Vec<&str> = only.iter().map(|f| &f["--only=".len()..]).collect();
-    if only.contains(&"") { return usage() }
+    if only.contains(&"") { return help::wrong(asked) }
     let (profile, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--profile" || f.starts_with("--profile=")) && command == "run");
     if let Some(f) = profile.last() { profile::begin(f.strip_prefix("--profile=").unwrap_or("profile.folded").into()) }
     let has = |flag: &str| flags.iter().any(|f| f == flag);
     let known: &[&str] = match command { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
-    if flags.iter().any(|f| !known.contains(&f.as_str())) { return usage() }
+    if flags.iter().any(|f| !known.contains(&f.as_str())) { return help::wrong(asked) }
     #[cfg(feature = "fuzz")]
     if command == "fuzz" { return fuzz::run(&args) }
     match command {
@@ -214,7 +190,7 @@ fn run() -> i32 {
         "run" | "check" if args.len() < 2 => {}
         "test" => {}
         "build" if args.len() < 3 => {}
-        _ => return usage(),
+        _ => return help::wrong(asked),
     }
     let path = args.first().map_or(".", |a| a);
     if is_script {
@@ -296,11 +272,6 @@ fn packages(command: &str, args: &[String], is_local: bool) -> i32 {
     if let Ok(here) = std::env::current_dir() && let Some(root) = here.ancestors().find(|d| d.join("eciton.toml").is_file()) { release::hand_over(root) }
     packages::run(command, args, is_local).unwrap_or_else(|e| fail(e));
     0
-}
-
-fn usage() -> i32 {
-    eprintln!("{USAGE}");
-    2
 }
 
 /// Finds a program: one file, or a folder with src/main.etn.

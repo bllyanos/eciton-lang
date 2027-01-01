@@ -12,12 +12,14 @@ to do about it stands under **Changed**.
 - Structs and actors of an imported module need no module in front, as the book always said: `User(name: "Ada")` and `spawn Room()`. If two imported modules have the name, the compiler asks which one is meant.
 - `eciton check` also checks files in `src/` that nobody imports, and warns about them.
 - `eciton test` prints the name of a test that runs for more than three seconds.
+- `eciton help` lists all commands in groups, and `eciton help <command>` or `eciton <command> --help` shows the options of one. A wrong option shows only the help of its command.
 
 ### Changed
 
 - `eciton check` can fail for a mistake in a file of `src/` that nobody imports. `run`, `build` and `test` still ignore it.
 - If two imported modules of the library have a type with the same name, like `Settings` in `cluster` and `terminal`, the compiler asks for the module. Before, it silently took the first one.
 - If a project asks for another installed version of Eciton, a line on standard error says which one runs.
+- `eciton -v` prints the version, like `-V` and `--version`.
 
 ### Faster
 

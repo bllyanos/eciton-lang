@@ -99,6 +99,7 @@ It uses all cores.
 
 - [x] Packages from Git: `eciton add`, `remove`, `update` and `fetch`, with `eciton.lock`. The first one is `orm`, an ORM in a repository of its own (`~/projects/eciton-orm`). The repositories of packages are called `tm-` and the name of the package, like `eciton-pg`, and the language itself is always Eciton in full
 - [x] Versions: `CHANGELOG.md`, `eciton = "0.1"` in `eciton.toml`, and `ci/release.py`
+- [x] `eciton help`: every command in `src/help.rs`, which fits into 80 columns. A new option belongs there as well
 - [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
 
 - [x] `tcp.open`: a connection that is read by asking (`pull` in `src/rt/actors.rs`), and TLS for it. The client for Postgres stands on it, `bllyanos/eciton-pg`, which is written in Eciton alone

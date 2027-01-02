@@ -1607,6 +1607,8 @@ library! {
         result(line.and_then(|l| l.ok_or("nobody typed anything".into())).map(|l| text::make(&l)), r)
     }
     "io_write" (s, _, _, _, _) { actors::write_out(text::str(s)); 0 }
+    "io_print_error" (s, _, _, _, _) { actors::print_error(text::str(s)); 0 }
+    "io_program" (_, _, _, _, _) { text::make(crate::rt::otlp::NAME.get().map_or("", |n| n)) }
     "io_read_line" (_, _, _, r, _) { option(or_crash(actors::read_input_line()).map(|s| text::make(&s)), r) }
     "io_read_all" (_, _, _, _, _) { text::make(&or_crash(actors::read_input())) }
 

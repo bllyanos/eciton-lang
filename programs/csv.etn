@@ -28,6 +28,12 @@ struct Order do
   tip: Option[Cents]
 end
 
+struct Short do
+  item: String
+  price: Decimal
+  note: Option[String]
+end
+
 fn orders(text: String) Result[List[Order], String], do: csv.read(text)
 
 fn add(sum: Decimal, order: Order) Result[Decimal, String] do
@@ -43,6 +49,15 @@ fn in_pieces(reader: Reader, data: Bytes, size: Int, done: List[List[String]]) R
   in_pieces(reader, bytes.slice(data, size, bytes.length(data)), size, done + rows)
 end
 
+# Every row by itself: one that is wrong does not hide the others.
+fn each(text: String) do
+  rows: Result[List[(Int, Result[Short, String])], String] = csv.read_each(text)
+  match rows do
+    Ok(rows) -> for (line, row) in rows do io.print(line, row) end
+    Err(why) -> io.print("nothing:", why)
+  end
+end
+
 fn main() do
   text = "\u{feff}is_paid,item, unit price ,kind,note,extra\r\nTRUE,tea,2.50,hot drink,,x\r\n\r\nfalse,\"jam, \"\"red\"\"\",\" 3 \",Food,\"two\nlines\",\n"
   all = results.unwrap(orders(text))
@@ -52,6 +67,11 @@ fn main() do
   io.print(orders(written) == Ok(all), orders(""), orders("item\n"))
   nobody: List[Order] = []
   io.print(csv.header(nobody), csv.cells(all[0]))
+
+  # A row that is wrong does not stop the others.
+  each("item,price,note\ntea,1,\"two\nlines\"\n\njam,x,\nno,1\nt\"e\"a,1,\n\"a\"b,1,\nfine,2,\n\"open,1,\nlast,3,")
+  each("item,item\n")
+  each("")
 
   # What is wrong, and where.
   start = "item,unit price,count,is_paid\n"

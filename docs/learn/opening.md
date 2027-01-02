@@ -143,7 +143,7 @@ end
 #| end
 ```
 
-With `fn main() do spawn Shop(); time.sleep(time.infinity) end` in front it runs, and two terminals can fight over a seat:
+With `fn main() do shop = spawn Shop(); link shop; time.sleep(time.infinity) end` in front it runs, and two terminals can fight over a seat:
 
 ```sh
 $ curl -X POST localhost:8080/seats/A1/hold -d ada

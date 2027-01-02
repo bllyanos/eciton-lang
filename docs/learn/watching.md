@@ -98,9 +98,12 @@ of its own, and we have just written it: it is the `Screen`, only that it sends 
 #| 
 actor Watcher(socket: Address[WebSocket]) do
   on Start do
-    topics.watch(CHANGES, change -> socket |> cast Send(json.write(change)))
+    me = self
+    topics.watch(CHANGES, change -> me |> cast Show(change))
     cast Send(json.write(call Look on halls("blue room"))) on socket
   end
+
+  on Show(change: Change), do: cast Send(json.write(change)) on socket
 
   on Received(_: String), do: None      # the page only listens
 end
@@ -128,6 +131,11 @@ The two lines of `on Start` are in an order that matters. What if they were the 
 She would look at a free A1 until she goes home. **Subscribe first, and get the snapshot after that.** Then it can happen that
 she gets a change twice, and that does no harm, because the update is *idempotent*: applying it twice has the same result as
 once. A seat that is sold twice over is sold.
+
+There is a second trap. The function that `topics.watch` gets runs in an actor of its own. If it sent to the socket directly, a
+change could arrive there *before* the snapshot, which is older and would paint over it. So it sends to the `Watcher`, and **only the
+`Watcher` sends to the socket**. It handles one message after the other, and `Show` has to wait until `Start` is done: the snapshot is
+always first.
 
 ## The one with the bad connection
 

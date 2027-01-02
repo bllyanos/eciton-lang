@@ -1118,6 +1118,25 @@ fn defaults_use_constants() {
 }
 
 #[test]
+fn says_what_was_meant() {
+    for (i, (code, want)) in [
+        ("x = 0\n while x < 3 do\n  io.print(x)\n end", "this loop never ends once it began: `x` keeps its value"),
+        ("io.print(strings.join([\"a\"], \",\"))", "There is `lists.join`"),
+        ("io.print(files.read_text(\"a\"))", "Did you mean `files.read`?"),
+        ("lists = [1]\n io.print(lists.length(lists))", "`lists` is a value here and hides the module `lists`"),
+        ("io.print(strings.upper(files.read(\"a\")))", "got Result[String, String]. It may be an error"),
+        ("io.print(User(name: \"a\").title)", "User has no field `title`. It has `name`"),
+        ("io.print(Some(1) == 1)", "never equal"),
+    ].into_iter().enumerate() {
+        let found = mistakes_in(&format!("meant-{i}"), &format!("struct User do\n name: String\nend\nfn main() do\n {code}\nend\n"));
+        assert!(found.len() == 1 && found[0].error.message.contains(want), "{code}: {found:?}");
+    }
+    for (i, code) in ["while true do\n  io.print(1)\n end", "x = 0\n while x < 3 do\n  if system.cores() > 2 do break end\n end"].into_iter().enumerate() {
+        assert_eq!(mistakes_in(&format!("loops-{i}"), &format!("fn main() do\n {code}\nend\n")), []);
+    }
+}
+
+#[test]
 fn finds_mistakes_in_texts() {
     let en = "# Hello\nhello: \"Hello, {name}!\"\ncart:\n  one: \"{count} thing\"\n  other: \"{count} things\"\n";
     let id = "cart: \"{count} barang\"\nhello: \"Halo, {name}!\"\n";

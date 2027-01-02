@@ -23,7 +23,8 @@ end
 fn main() do
   match messages_store.open(options.unwrap_or(system.env("CHAT_DB"), "/tmp/chat.db")) do
     Ok(db) -> do
-      spawn App(db)
+      app = spawn App(db)
+      link app
       log.info("listening", {"url": "http://localhost:8080"})
       time.sleep(time.infinity)
     end

@@ -155,7 +155,9 @@ An event only reaches those who are subscribed at that moment. For other needs t
 | One receiver that is known | `cast` |
 
 If you need the current state and then every change, subscribe first, and read after that. The
-other way around, you miss what changes in between.
+other way around, you miss what changes in between. And let one actor pass both on: the
+function in `topics.watch` runs in an actor of its own, so it could overtake the state that you read.
+[Watching the seats](../learn/watching.md#from-the-hall-to-the-browser) shows it.
 
 One subscriber receives about 1.3 million small values per second, and 200 values reach 10,000 subscribers in less
 than half a second, on a Ryzen 5 5600G.

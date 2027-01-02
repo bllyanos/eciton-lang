@@ -310,6 +310,8 @@ impl Checker<'_> {
             (Head::Address(_), Head::Address(None)) => ", which can be any actor".into(),
             (Head::Address(Some(p)), Head::Address(Some(a))) if p.is_protocol() => lacks(a, p).map_or(String::new(), |why| format!(". {why}")),
             (Head::Def(def), Head::Text) if def.name == "Html" && def.module.is_library => ". Write a page as `html\"...\"`".into(),
+            (_, Head::Option | Head::Result) if e.ty.now().args.first().is_some_and(|inner| fits(want, *inner)) => builtins::take_out(e.ty).into(),
+            _ if w == g => twins(want, e.ty).map_or(String::new(), |(a, b)| format!(". These are two types with one name: one is in {a}, and the other in {b}")),
             _ => String::new(),
         };
         self.report(e.loc, format!("{what} expects {w}, got {g}{hint}"))
@@ -564,4 +566,11 @@ pub struct Loop {
     pub continues: bool,
     /// The last word in there that ends the whole function.
     pub leaves: Option<Str>,
+}
+
+/// Where two types are declared that look the same and are not, or parts of them.
+fn twins(a: Ty, b: Ty) -> Option<(Str, Str)> {
+    let (a, b) = (a.now(), b.now());
+    if let (Some(x), Some(y)) = (a.def(), b.def()) && x != y && x.name == y.name { return Some((x.module.file, y.module.file)) }
+    a.args.iter().zip(b.args.iter()).find_map(|(a, b)| twins(*a, *b))
 }

@@ -7,6 +7,10 @@ pub extern fn print[A](values: A)
 ## Writes a string without a line break, for example for a prompt.
 pub extern fn write(text: String)
 
+## Writes a line to standard error, for messages that do not belong to the result of a program. So they are still seen when the output
+## goes into a file or another program. For the log of a server there is `log`.
+pub extern fn print_error(text: String)
+
 ## Reads the next line from standard input. Returns `None` at the end of the input.
 pub extern fn read_line() Option[String]
 

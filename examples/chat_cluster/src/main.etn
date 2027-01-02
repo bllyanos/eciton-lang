@@ -26,7 +26,8 @@ fn main() do
     secret: options.unwrap(system.env("CLUSTER_SECRET")),
   ))
   port: Int = json.read(options.unwrap_or(system.env("PORT"), "8080")) |> results.unwrap()
-  spawn App(port)
+  app = spawn App(port)
+  link app
   log.info("listening", {"port": port})
   time.sleep(time.infinity)
 end

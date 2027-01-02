@@ -39,7 +39,8 @@ fn run(sites: List[Site]) do
   for site in sites do
     spawn SiteGroup(site)
   end
-  spawn Web(lists.map(sites, site -> site.name))
+  web = spawn Web(lists.map(sites, site -> site.name))
+  link web
   log.info("listening", {"url": "http://localhost:8080"})
   time.sleep(time.infinity)
 end

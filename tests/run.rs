@@ -613,7 +613,7 @@ fn asks_before_a_package_calls_c() {
     y.put("app/eciton.toml", "[package]\nname = \"app\"\n");
     y.put("app/src/main.etn", "import io\nimport outer\n\nfn main(), do: io.print(outer.say())\n");
     let ran = y.eciton(&["add", &format!("file://{}/outer", y.root.display())]);
-    assert!(ran.code == 0 && ran.err.contains("  inner calls functions of C, in libnope_of_eciton.so.1. It only may if `calls_c` in eciton.toml has its name") && !ran.err.contains("outer calls"), "{}", ran.err);
+    assert!(ran.code == 0 && ran.err.contains("  inner calls functions of C, in libnope_of_eciton.so.1. To allow it, write this under [package] in eciton.toml:\n\n  calls_c = [\"inner\"]") && !ran.err.contains("outer calls"), "{}", ran.err);
     let ran = y.eciton(&["run"]);
     assert!(ran.code == 1 && ran.err.starts_with("packages/inner/src/inner.etn:1:1: the package `inner` calls functions of C") && ran.err.contains("write `calls_c = [\"inner\"]`"), "{}", ran.err);
     let allowed = y.read("app/eciton.toml").replace("name = \"app\"\n", "name = \"app\"\ncalls_c = [\"inner\"]\n");
@@ -830,6 +830,10 @@ fn takes_packages_from_git() {
     let ran = y.eciton(&["run"]);
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("greet with loud 1.1 and loud 2\n", ""));
     assert!(y.root.join("app/packages/greet/packages/loud").is_dir() && y.read("app/eciton.toml").starts_with("[package]\nname = \"app\" # mine\n\n[dependencies]\ngreet = "));
+
+    // Nobody fetches a second copy of what a package needs into it.
+    let ran = y.eciton(&["check", "packages/greet"]);
+    assert!(ran.code == 1 && ran.err.contains("is a package of the project in") && !y.root.join("app/packages/greet/packages/greet").exists(), "{}", ran.err);
 
     // A new version comes only when somebody asks, and a copy of the project gets the same as here.
     y.release("loud", "2.1.0", &[], &says("loud 2.1"));

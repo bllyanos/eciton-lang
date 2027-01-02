@@ -1,7 +1,7 @@
 Copies files.
 Slowly.
 
-Usage: [options] <from> [<to>...]
+Usage: args [options] <from> [<to>...]
 
   <from>                       What to copy.
   [<to>...]                    Where to.
@@ -31,7 +31,7 @@ wrong: there is no option --from
 wrong: there is no option -x
 Ok(Host { host: "here" })
 Err(Wrong("nothing takes `there`"))
-Usage: [options]
+Usage: args [options]
 
   -h, --host <String>
       --help           Shows this.

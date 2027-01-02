@@ -385,7 +385,8 @@ fn find_all(data: &[u8]) {
     let least = r.find(text, 0, true).is_some();
     let first = r.find(text, 0, false);
     assert_eq!(least, first.is_some());
-    let text: String = text.chars().take(3000).collect();
+    // Where nothing fits until the end, each place looks at all of the rest, with as many steps as the pattern has.
+    let text: String = text.chars().take(3000.min(150_000 / r.length())).collect();
     for found in r.all(&text) { assert!(text.get(found[0]..found[1]).is_some()) }
     assert!(regex::Regex::whole(&regex::escaped(&text.chars().take(50).collect::<String>())).unwrap().find(&text.chars().take(50).collect::<String>(), 0, true).is_some());
 }

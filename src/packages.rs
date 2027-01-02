@@ -50,6 +50,9 @@ impl Version {
     /// Versions with the same line can stand in for each other, if they are not older.
     pub fn line(self) -> (u32, u32) { (self.0, if self.0 == 0 { self.1 } else { 0 }) }
 
+    /// Only as much as says which line it is: `0.12`, or `1`.
+    pub fn short(self) -> String { if self.0 == 0 { format!("0.{}", self.1) } else { self.0.to_string() } }
+
     pub fn fits(self, wanted: Version) -> bool { self.line() == wanted.line() && self >= wanted }
 }
 
@@ -84,7 +87,7 @@ impl fmt::Display for Need {
 pub struct Manifest {
     pub name: Option<String>,
     pub version: Option<Version>,
-    pub eciton: Option<Version>, // the one it is written for
+    pub eciton: Vec<Version>, // those it is written for, or none if it does not say
     pub needs: Vec<Need>,
     pub calls_c: Vec<String>, // the packages that may call functions of C
     pub scripts: Vec<String>, // those that `eciton build` puts into the program
@@ -134,6 +137,12 @@ impl Manifest {
                 m.calls_c = names(&mut rest).filter(|_| rest.trim().is_empty() || rest.trim().starts_with('#')).ok_or_else(|| wrong("`calls_c` lists packages on one line, like [\"zlib\"]".into()))?;
                 continue;
             }
+            if section == "package" && key == "eciton" && rest.trim_start().starts_with('[') {
+                let all = names(&mut rest).filter(|all| !all.is_empty() && (rest.trim().is_empty() || rest.trim().starts_with('#'))).ok_or_else(|| wrong("`eciton` is a version, or several on one line, like [\"0.12\", \"0.13\"]".into()))?;
+                m.eciton = all.iter().map(|v| Version::read(v).ok_or_else(|| wrong(format!("`{v}` is no version. They look like `0.1.0`")))).collect::<Res<_>>()?;
+                if let Some((_, twice)) = m.eciton.iter().enumerate().find(|(i, v)| m.eciton[..*i].iter().any(|o| o.line() == v.line())) { return Err(wrong(format!("there are two versions like {twice} in `eciton`, and the older one is enough"))) }
+                continue;
+            }
             if section == "build" {
                 if key != "scripts" { return Err(wrong(format!("`{key}` means nothing here. `[build]` has `scripts`"))) }
                 m.scripts = names(&mut rest).filter(|_| rest.trim().is_empty() || rest.trim().starts_with('#')).ok_or_else(|| wrong("`scripts` lists files of `scripts/` on one line, like [\"migrate\"]".into()))?;
@@ -178,7 +187,7 @@ impl Manifest {
             match key.as_str() {
                 "name" => m.name = Some(value.clone()),
                 "version" => m.version = Some(version()?),
-                "eciton" => m.eciton = Some(version()?),
+                "eciton" => m.eciton = vec![version()?],
                 "description" | "license" | "repository" | "authors" => {}
                 _ => return Err(wrong(format!("`{key}` means nothing here. A package has `name`, `version`, `eciton`, `calls_c`, `description`, `license` and `repository`"))),
             }
@@ -297,7 +306,7 @@ fn package_in(dir: &Path, path: &str, name: &str) -> Res<Manifest> {
     let m = Manifest::of(dir).map_err(|why| format!("{path}: {why}"))?.ok_or_else(|| format!("{path} has no {FILE}, so it is no package"))?;
     let own = m.name.as_ref().ok_or_else(|| format!("{path} has no `name` in its {FILE}"))?;
     if own != name { return Err(format!("the package in {path} is called `{own}`, and not `{name}`")) }
-    if let Some(wanted) = m.eciton { crate::release::fits(wanted).map_err(|why| format!("{path}: {why}"))? }
+    crate::release::fits(&m.eciton).map_err(|why| format!("{path}: {why}"))?;
     if !dir.join(format!("src/{name}.etn")).is_file() && !dir.join(format!("{name}.etn")).is_file() { return Err(format!("{path} has no src/{name}.etn, which is what others import")) }
     Ok(m)
 }
@@ -435,6 +444,14 @@ impl Store {
             let (own, of) = (parts.next()?, parts.next().unwrap_or(""));
             Some((Version::read(whole)?, if of.is_empty() { own } else { of }.to_string()))
         }).collect())
+    }
+
+    /// The newest version that somebody can take, and rather one for this Eciton. The last ones are enough: whoever wants an older one
+    /// knows why.
+    fn best<'a>(&self, all: &'a BTreeMap<Version, String>, can: impl Fn(Version) -> bool) -> Option<(&'a Version, &'a String)> {
+        let can: Vec<_> = all.iter().rev().filter(|(v, _)| can(**v)).collect();
+        let is_for_this = |commit: &str| self.manifest(commit).is_ok_and(|m| crate::release::fits(&m.eciton).is_ok());
+        can.iter().take(20).find(|(_, commit)| is_for_this(commit)).or(can.first()).copied()
     }
 
     fn manifest(&self, commit: &str) -> Res<Manifest> {
@@ -588,7 +605,7 @@ impl Finder {
                     None => {
                         store.fetch()?;
                         let all = store.versions()?;
-                        let Some((found, commit)) = all.iter().rev().find(|(v, _)| v.fits(version)) else {
+                        let Some((found, commit)) = store.best(&all, |v| v.fits(version)) else {
                             let has = all.keys().rev().take(5).map(Version::to_string).collect::<Vec<_>>().join(", ");
                             return Err(if all.is_empty() { format!("{git} has no versions yet: they are tags of Git, like `v1.0.0`") } else { format!("{git} has no version that is compatible with {version}, which {by} needs. The newest are {has}") });
                         };
@@ -598,18 +615,19 @@ impl Finder {
                 let m = store.manifest(&one.commit)?;
                 let name = m.name.clone().ok_or_else(|| format!("{git} has no `name` in its {FILE}"))?;
                 if name != need.name { return Err(format!("{by} calls {git} `{}`, and its own name is `{name}`", need.name)) }
-                if let Some(wanted) = m.eciton && wanted.line() == crate::release::own().line() { crate::release::fits(wanted).map_err(|why| format!("{name} {}: {why}", one.version))? }
-                if let Some(wanted) = m.eciton && crate::release::fits(wanted).is_err() {
-                    let line = format!("{}.{}", wanted.0, wanted.1);
+                if m.eciton.iter().any(|w| w.line() == crate::release::own().line()) { crate::release::fits(&m.eciton).map_err(|why| format!("{name} {}: {why}", one.version))? }
+                if crate::release::fits(&m.eciton).is_err() {
+                    let newest = *m.eciton.iter().max().unwrap();
+                    let (line, all) = (newest.short(), crate::release::listed(&m.eciton));
                     store.fetch()?;
                     // The last ones are enough: whoever wants an older one knows why.
-                    let good = store.versions()?.iter().rev().take(20).find(|(_, commit)| store.manifest(commit).is_ok_and(|m| m.eciton.is_none_or(|w| crate::release::fits(w).is_ok()))).map(|(v, _)| *v);
+                    let good = store.versions()?.iter().rev().take(20).find(|(_, commit)| store.manifest(commit).is_ok_and(|m| crate::release::fits(&m.eciton).is_ok())).map(|(v, _)| *v);
                     let what = match good {
                         Some(v) if project.needs.iter().any(|n| *n == need) => format!("{name} {v} is for this one: write `version = \"{v}\"` for it in {FILE}, and look what else it changed"),
                         Some(v) => format!("{name} {v} is for this one, and {by} has to ask for it"),
                         None => format!("None of its versions is for this one yet. `eciton = \"{}\"` in {FILE} takes that Eciton, if it is installed", line),
                     };
-                    return Err(format!("{name} {} is written for Eciton {line}, and this is {}. {what}", one.version, crate::release::own()));
+                    return Err(format!("{name} {} is written for Eciton {all}, and this is {}. {what}", one.version, crate::release::own()));
                 }
                 waiting.extend(m.needs.iter().map(|n| (format!("{name} {}", one.version), n.clone())));
                 chosen.insert(k, Chosen { one: Some(one), needs: m.needs });
@@ -759,7 +777,7 @@ fn owner(root: &Path) -> Option<&Path> {
 
 pub fn ensure(root: &Path) -> Res<()> {
     let Some(m) = Manifest::of(root)? else { return Ok(()) };
-    if let Some(wanted) = m.eciton { crate::release::fits(wanted)? }
+    crate::release::fits(&m.eciton)?;
     if m.needs.is_empty() && !root.join(STATE).exists() { return Ok(()) }
     // A second copy of what it needs would stand in the way of the project around it.
     if let Some(owner) = owner(root) { return Err(format!("{} is a package of the project in {}, which has what it needs. Commands run there, and `eciton docs` shows the packages of a project too", root.display(), owner.display())) }
@@ -934,7 +952,7 @@ pub fn run(command: &str, args: &[String], is_local: bool) -> Res<()> {
     let file = root.join(FILE);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {FILE}: {e}"))?;
     let m = Manifest::read(&text)?;
-    if let Some(wanted) = m.eciton { crate::release::fits(wanted)? }
+    crate::release::fits(&m.eciton)?;
     let local = Manifest::local(&root)?;
     let changed = |new: String, finder| -> Res<()> {
         let m = Manifest::read(&new)?;
@@ -991,7 +1009,7 @@ pub fn run(command: &str, args: &[String], is_local: bool) -> Res<()> {
             store.fetch()?;
             let all = store.versions()?;
             if all.is_empty() { return Err(format!("{git} has no versions yet: they are tags of Git, like `v1.0.0`")) }
-            let Some((version, commit)) = all.iter().rev().find(|(v, _)| wanted.is_none_or(|w| v.fits(w))) else { return Err(format!("{git} has no version like {}. The newest is {}", wanted.unwrap(), all.keys().next_back().unwrap())) };
+            let Some((version, commit)) = store.best(&all, |v| wanted.is_none_or(|w| v.fits(w))) else { return Err(format!("{git} has no version like {}. The newest is {}", wanted.unwrap(), all.keys().next_back().unwrap())) };
             let name = store.manifest(commit)?.name.ok_or_else(|| format!("{git} has no `name` in its {FILE}"))?;
             if m.needs.iter().any(|n| n.name == name) { return Err(format!("`{name}` is in {FILE} already. `eciton update {name}` looks for a newer version, and another line of versions can be written in there")) }
             if m.name.as_ref() == Some(&name) { return Err(format!("this project is called `{name}` too, so an import could not say which one it means")) }
@@ -1043,7 +1061,10 @@ mod tests {
     #[test]
     fn reads_what_a_project_says() {
         let m = Manifest::read("# mine\n[package]\nname = \"hello\" # yes\nversion = '0.2'\neciton = \"0.1\"\ncalls_c = [\"a_b\", 'c'] # yes\n\n[tool.other]\nlist = [\n  1,\n]\n[dependencies]\na_b = { git = \"github.com/ana/a_b\", version = \"1.4.0\" }\n").unwrap();
-        assert_eq!((m.name.as_deref(), m.version, m.eciton), (Some("hello"), Some(Version(0, 2, 0)), Some(Version(0, 1, 0))));
+        assert_eq!((m.name.as_deref(), m.version, m.eciton), (Some("hello"), Some(Version(0, 2, 0)), vec![Version(0, 1, 0)]));
+        let several = |text: &str| Manifest::read(&format!("[package]\neciton = {text}")).map(|m| m.eciton);
+        assert_eq!(several("[\"0.12\", \"0.13.1\"] # both").unwrap(), [Version(0, 12, 0), Version(0, 13, 1)]);
+        for (text, why) in [("[]", "or several on one line"), ("[\"0.12\"", "or several on one line"), ("[\"new\"]", "`new` is no version"), ("[\"0.12\", \"0.12.1\"]", "two versions like 0.12.1")] { assert!(several(text).unwrap_err().contains(why), "{text}") }
         assert_eq!(m.calls_c, ["a_b", "c"]);
         assert_eq!(m.needs, [Need { name: "a_b".into(), source: Source::Git("github.com/ana/a_b".into(), Version(1, 4, 0)) }]);
         for (text, why) in [

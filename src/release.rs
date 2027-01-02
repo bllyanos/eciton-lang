@@ -14,12 +14,23 @@ pub fn shown() -> String {
     format!("eciton {}{commit}", own())
 }
 
-pub fn fits(wanted: Version) -> Result<(), String> {
+/// Whether this is one of those that a project or a package is written for.
+pub fn fits(wanted: &[Version]) -> Result<(), String> {
     let own = own();
-    if own.fits(wanted) { return Ok(()) }
-    let (a, b) = wanted.line();
-    let line = if a == 0 { format!("0.{b}") } else { a.to_string() };
-    Err(if own.line() == wanted.line() { format!("this needs Eciton {wanted} or a later {line}, and this is {own}") } else { format!("this is written for Eciton {line}, and this is {own}. CHANGELOG.md of Eciton says what to change. Then write `eciton = \"{own}\"` in eciton.toml") })
+    if wanted.is_empty() || wanted.iter().any(|w| own.fits(*w)) { return Ok(()) }
+    Err(match wanted.iter().find(|w| w.line() == own.line()) {
+        Some(w) => format!("this needs Eciton {w} or a later {}, and this is {own}", w.short()),
+        None => format!("this is written for Eciton {}, and this is {own}. CHANGELOG.md of Eciton says what to change. Then write `eciton = \"{own}\"` in eciton.toml", listed(wanted)),
+    })
+}
+
+/// `0.11, 0.12 and 0.13`
+pub fn listed(wanted: &[Version]) -> String {
+    let mut all: Vec<String> = wanted.iter().map(|w| w.short()).collect();
+    match all.pop() {
+        Some(last) if !all.is_empty() => format!("{} and {last}", all.join(", ")),
+        last => last.unwrap_or_default(),
+    }
 }
 
 /// Where versions stand beside each other: `~/.local/share/eciton/0.1.0/eciton`. The same version for
@@ -31,10 +42,10 @@ pub fn shelf() -> Option<PathBuf> {
 
 /// If a project is written for another Eciton that is installed too, that one goes on from here.
 pub fn hand_over(root: &Path) {
-    let Ok(Some(Manifest { eciton: Some(wanted), .. })) = Manifest::of(root) else { return };
-    if own().fits(wanted) || std::env::var_os("ECITON_HANDED_OVER").is_some() { return }
+    let Ok(Some(Manifest { eciton: wanted, .. })) = Manifest::of(root) else { return };
+    if fits(&wanted).is_ok() || std::env::var_os("ECITON_HANDED_OVER").is_some() { return }
     let all = shelf().and_then(|s| s.read_dir().ok()).into_iter().flatten().flatten();
-    let best = all.filter_map(|e| Some((Version::read(e.file_name().to_str()?)?, e.path().join("eciton")))).filter(|(v, file)| v.fits(wanted) && file.is_file()).max();
+    let best = all.filter_map(|e| Some((Version::read(e.file_name().to_str()?)?, e.path().join("eciton")))).filter(|(v, file)| wanted.iter().any(|w| v.fits(*w)) && file.is_file()).max();
     let Some((version, file)) = best else { return };
     // Not in what a program reads: that is on the standard output.
     if !std::env::args().any(|a| a == "lsp") { eprintln!("this project uses Eciton {version}, as eciton.toml says, and not {}", own()) }

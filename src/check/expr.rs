@@ -106,7 +106,7 @@ impl Checker<'_> {
             Syntax::Let(l) => self.let_be(l, loc),
             Syntax::Assign(_, value) => {
                 self.value(value, None);
-                self.report(loc, "nothing can be changed in Eciton. `with` makes a new value with another field, and `maps.put` a new map")
+                self.report(loc, "nothing can be changed in Eciton. `with` makes a new value with another field, `lists.put` a new list, and `maps.put` a new map")
             }
             Syntax::Return(value) => self.leaves(*value, loc),
             Syntax::Defer(value) => {
@@ -149,6 +149,9 @@ impl Checker<'_> {
                 let body = self.scoped(body, false, None);
                 let breaks = self.b.loops.last().unwrap().breaks;
                 self.end_loop(&body, loc);
+                if !breaks && let Some(c) = &cond && let Some(name) = stays_as_it_is(c) {
+                    return self.report(loc, format!("this loop never ends once it began: `{name}` keeps its value. A function that calls itself goes on with another one, and `for` goes through a range or a list"));
+                }
                 made(if cond.is_none() && !breaks { Head::Never } else { Head::Unit }, Kind::While(cond, body))
             }
             Syntax::For { index, name, over, body } => self.for_in(*index, name, over, body, loc),
@@ -411,7 +414,14 @@ impl Checker<'_> {
         if op == "==" || op == "!=" {
             if is_silent { return made(bool, left, right) }
             if !is_mixed && !self.alike(&mut left, &mut right, loc) && !fits(right.ty, left.ty) {
-                if self.errors.len() == before { self.report(loc, format!("{x} and {y} are never equal")); }
+                if self.errors.len() == before {
+                    let hint = match (a.head, b.head) {
+                        (Head::Option, _) | (_, Head::Option) => ". Compare it with `Some(...)`, or look into it with `match`",
+                        (Head::Result, _) | (_, Head::Result) => ". Compare it with `Ok(...)`, or look into it with `match`",
+                        _ => "",
+                    };
+                    self.report(loc, format!("{x} and {y} are never equal{hint}"));
+                }
                 return self.nothing(loc);
             }
             self.needs_equality(loc, a, &format!("what stands beside `{op}`"));
@@ -437,7 +447,7 @@ impl Checker<'_> {
             if is_order { return self.report(loc, format!("cannot compare {x} with {y}")) }
             let is_text_and_bytes = [a.head, b.head].contains(&Head::Text) && [a.head, b.head].contains(&Head::Bytes);
             let boxed = [a, b].map(builtins::take_out).into_iter().find(|h| !h.is_empty());
-            let hint = if let Some(hint) = boxed { hint } else if op == "+" && is_text_and_bytes { "; `strings.bytes` turns a string into bytes" } else if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...)" } else { "" };
+            let hint = if let Some(hint) = boxed { hint } else if op == "+" && is_text_and_bytes { "; `strings.bytes` turns a string into bytes" } else if op == "+" && (a.head == Head::Text || b.head == Head::Text) { "; convert with strings.from(...), or put the values into one string: `\"#{a} #{b}\"`" } else { "" };
             return self.report(loc, format!("cannot apply `{op}` to {x} and {y}{hint}"));
         }
         let t = left.ty.now();
@@ -774,4 +784,20 @@ impl Checker<'_> {
             None => Ok(found),
         }
     }
+}
+
+/// Whether nothing in a condition can become something else, and the first name in it. A call can give another value every time.
+fn stays_as_it_is(e: &Expr) -> Option<Str> {
+    fn names(e: &Expr, all: &mut Vec<Str>) -> bool {
+        match &e.kind {
+            Kind::Var(v) | Kind::Param(v) => { all.push(v.name); true }
+            Kind::State(s) => { all.push(s.name); true }
+            Kind::Number(_) | Kind::Text(_) | Kind::Bool(_) => true,
+            Kind::Field(of, _) | Kind::Unary(_, of) | Kind::Widen(of) => names(of, all),
+            Kind::Binary(_, a, b) => names(a, all) && names(b, all),
+            _ => false,
+        }
+    }
+    let mut all = vec![];
+    if names(e, &mut all) { all.first().copied() } else { None }
 }

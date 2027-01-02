@@ -3561,6 +3561,15 @@ pub fn write_out(text: &str) {
     flush_all(&mut out);
 }
 
+/// Writes a line for errors, after everything that was printed before it.
+pub fn print_error(line: &str) {
+    if IS_OVER.load(Ordering::SeqCst) { return }
+    let mut out = open(&OUT);
+    flush_all(&mut out);
+    // As with the output, nobody may be there to read it.
+    std::io::stderr().write_all(format!("{line}\n").as_bytes()).ok();
+}
+
 /// For whoever has nothing better to do.
 pub fn flush() {
     if HAS_OUT.load(Ordering::Relaxed) { flush_all(&mut open(&OUT)) }

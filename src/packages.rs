@@ -745,10 +745,24 @@ enum How<'a> {
 }
 
 /// Makes `packages/` fit to what the project asks for. Without anything to do this only reads three small files.
+/// The packages that a project can import, and the folders they are in.
+pub fn installed(root: &Path) -> Vec<(String, PathBuf)> {
+    let mut out: BTreeMap<String, PathBuf> = read_state(root).1.into_keys().map(|dir| (dir.clone(), root.join(dir))).collect();
+    out.extend(places(root));
+    out.into_iter().filter_map(|(at, dir)| Some((at.strip_prefix("packages/").filter(|n| !n.contains('/'))?.to_string(), dir))).collect()
+}
+
+/// The project that fetched this folder as one of its packages.
+fn owner(root: &Path) -> Option<&Path> {
+    root.ancestors().skip(1).find(|up| root.strip_prefix(up).ok().and_then(Path::to_str).is_some_and(|dir| dir.starts_with("packages/") && read_state(up).1.contains_key(dir)))
+}
+
 pub fn ensure(root: &Path) -> Res<()> {
     let Some(m) = Manifest::of(root)? else { return Ok(()) };
     if let Some(wanted) = m.eciton { crate::release::fits(wanted)? }
     if m.needs.is_empty() && !root.join(STATE).exists() { return Ok(()) }
+    // A second copy of what it needs would stand in the way of the project around it.
+    if let Some(owner) = owner(root) { return Err(format!("{} is a package of the project in {}, which has what it needs. Commands run there, and `eciton docs` shows the packages of a project too", root.display(), owner.display())) }
     bring(root, &m, &Manifest::local(root)?, How::Missing, Finder::default())
 }
 
@@ -841,7 +855,10 @@ fn bring(root: &Path, m: &Manifest, local: &Manifest, how: How, mut finder: Find
         let Some(files) = contents.get(&(place(&one.git), one.version.line())) else { continue };
         let libraries = libraries(files).into_iter().collect::<Vec<_>>().join(", ");
         if libraries.is_empty() { continue }
-        let hint = if m.calls_c.contains(&one.name) { "" } else { ". It only may if `calls_c` in eciton.toml has its name" };
+        let hint = if m.calls_c.contains(&one.name) { String::new() } else {
+            let all: Vec<String> = m.calls_c.iter().chain([&one.name]).map(|n| format!("\"{n}\"")).collect();
+            format!(". To allow it, write this under [package] in {FILE}:\n\n  calls_c = [{}]\n", all.join(", "))
+        };
         eprintln!("  {} calls functions of C, in {libraries}{hint}", one.name);
     }
     write_state(root, &stamp(m, &finder.folders, &[shared, extra].concat()), &now)

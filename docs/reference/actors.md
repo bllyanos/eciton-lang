@@ -251,4 +251,5 @@ end
 ## Deadlocks
 
 If every actor waits for another one, the program ends and reports who waits for whom. A service keeps
-`main` asleep with `time.sleep(time.infinity)`.
+`main` asleep with `time.sleep(time.infinity)`, after a `link` to its topmost supervisor. So the program ends with exit code 1
+if that one gives up, and does not go on without its actors.

@@ -167,6 +167,24 @@ App
 
 A crash propagates up only as far as it has to. Mostly, it stops one level above. In your own programs, you begin with one supervisor for all, and split it when you notice that some things belong together.
 
+Above the topmost supervisor there is only `main`. It should `link` to it, or the program stays alive when everything in it has given up:
+
+```eciton
+#| actor Till do
+#|   on Ready Bool, do: true
+#| end
+#| supervisor App do
+#|   restart one
+#|   child Till()
+#| end
+#| 
+fn main() do
+  app = spawn App()
+  link app                        # if App gives up, the program ends with exit code 1
+  time.sleep(time.infinity)
+end
+```
+
 ## Monitors
 
 Not every actor that depends on another is its supervisor. A chat room wants to know when a guest leaves, whether they said goodbye or fell off the network. With `monitor`, it is notified when the other actor ends:

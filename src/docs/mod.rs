@@ -343,6 +343,39 @@ impl Site {
         }
         pages.sort_by(|a, b| a.title.cmp(&b.title));
         if !pages.is_empty() { self.menu.push(Section { title: "Modules".into(), pages }) }
+        // Whoever writes their own contents says there what belongs into them.
+        if !self.root.join("docs/contents.md").is_file() { self.packages() }
+    }
+
+    /// The modules of the packages that the project uses, which are nowhere else for the version it has.
+    fn packages(&mut self) {
+        let mut pages = vec![];
+        for (name, dir) in crate::packages::installed(&self.root) {
+            let mut files = vec![];
+            all_files(&dir.join("src"), &name, ".etn", &mut files);
+            files.retain(|f| *f != format!("{name}/main.etn"));
+            // `game/src/game.etn` is the module `game`, and `game/src/physics.etn` is `game.physics`.
+            let mut paths: Vec<String> = files.iter().map(|f| f.trim_end_matches(".etn").to_string()).map(|p| if p == format!("{name}/{name}") { name.clone() } else { p }).collect();
+            paths.sort();
+            let code: String = paths.iter().map(|p| format!("import {}\n", p.replace('/', "."))).collect();
+            let look = Snippet::new(&code).look(&self.home).0;
+            pages.push(Entry::group(&name));
+            for path in paths {
+                let inner = path.strip_prefix(&format!("{name}/")).unwrap_or(&name);
+                let Some(m) = look.modules.iter().find(|m| [format!("packages/{name}/src/{inner}.etn"), format!("packages/{name}/{inner}.etn")].iter().any(|f| f == m.file)).copied() else { continue };
+                let title = path.replace('/', ".");
+                let page = format!("packages/{path}");
+                let text = library::markdown(m, &title, &page);
+                if !text.contains("\n## ") { continue }
+                self.source_page(m, &page);
+                self.own.insert(m.file, page.clone());
+                self.described.push(m);
+                pages.push(Entry::page(&title, &page));
+                self.pages.push(Page { path: page, title, text, file: None });
+            }
+            if matches!(pages.last(), Some(last) if last.path.is_empty()) { pages.pop(); }
+        }
+        if !pages.is_empty() { self.menu.push(Section { title: "Packages".into(), pages }) }
     }
 
     /// The code of a module as it is, for whoever wants to know how something is done.
@@ -665,7 +698,10 @@ impl Site {
         let mut s = Snippet::new(code);
         // The library is the same everywhere, whoever's pages these are.
         let home = if page.starts_with("library/") { Home::default() } else { self.home.clone() };
-        let (look, wrong) = s.look(&home);
+        let (look, mut wrong) = s.look(&home);
+        // The pages of packages are made from their comments, which are a matter of whoever wrote them.
+        let is_foreign = page.starts_with("packages/");
+        if is_foreign { wrong.clear() }
         // Hidden lines count too, when somebody looks for a mistake.
         let lines: Vec<usize> = code.lines().enumerate().filter(|(_, l)| !l.starts_with("#| ") && *l != "#|").map(|(i, _)| i).collect();
         let mut bad = vec![];
@@ -677,7 +713,7 @@ impl Site {
         let print = s.print(output);
         // What stands in the library was run when Eciton was made, in the folder that it is about.
         let is_tried = page.starts_with("library/") && !self.root.join("src/library").is_dir();
-        if wrong.is_empty() && !is_tried && !self.known.contains(&print) && let Some(why) = s.compare(&home, output) {
+        if wrong.is_empty() && !is_tried && !is_foreign && !self.known.contains(&print) && let Some(why) = s.compare(&home, output) {
             self.problems.push(format!("{}: {why}", place(line)));
             bad.push(why);
         }

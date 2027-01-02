@@ -186,6 +186,7 @@ impl Parser {
             if is("<", ">") { return Some("Eciton has no `<>`: `+` joins strings, and `!=` compares".into()) }
             if is("*", "*") { return Some("Eciton has no `**`: write `n * n`".into()) }
             if a.is("/") && b.is_one(&["/", "*"]) { return Some("comments begin with `#` in Eciton".into()) }
+            if a.is_one(&["f", "r"]) && b.kind == Tok::Text { return Some("every string takes values, so it needs no letter before it: `\"hi #{name}\"`".into()) }
             if is("%", "{") { return Some("maps look like `{\"tea\": 3}` in Eciton, without a `%`".into()) }
             if a.is("..") && b.is(".") { return Some("ranges look like `1..3` in Eciton, and the last number belongs to them".into()) }
             if a.is(":") && b.is_name() { return Some(format!("Eciton has no `:{}`: write `Ok(...)`, `Err(...)` or a variant of a type of your own", b.value)) }
@@ -204,7 +205,7 @@ impl Parser {
         None
     }
 
-    fn starts_value(&self) -> bool {
+    pub fn starts_value(&self) -> bool {
         self.tok().is_name() || matches!(self.tok().kind, Tok::Number | Tok::Text)
     }
 
@@ -217,7 +218,7 @@ impl Parser {
             return self.fail(format!("unexpected {}. A function is called with parentheses, like `{}(...)`", t.describe(), name.value));
         }
         if t.is("=") && !self.prev().is_some_and(|b| b.is("=")) { return self.fail("only one name can stand before a `=`, and what is given to it has no `=` in it") }
-        if t.is_one(&["+", "*", "/", "%", "==", "!=", "<=", ">=", "and", "or", "&&", "||"]) && self.prev().is_some_and(|b| b.kind == Tok::NewLine) {
+        if t.is_one(&["+", "*", "/", "%", "==", "!=", "<=", ">=", "and", "or", "&&", "||", "with"]) && self.prev().is_some_and(|b| b.kind == Tok::NewLine) {
             return self.fail(format!("a line cannot begin with {0}. Write it at the end of the line before, which then goes on here", t.describe()));
         }
         self.fail(format!("unexpected {}", t.describe()))
@@ -314,6 +315,7 @@ impl Parser {
         if self.at("{") { return self.fail("a block begins with `do` and ends with `end` in Eciton, without braces") }
         if self.at("in") { return self.fail("`in` belongs to `for`. `lists.contains(list, value)` says whether something is in a list, and `maps.has_key(map, key)` in a map") }
         if self.tok().is_name() && self.tok().value == "is" { return self.fail("`is` is not a word in Eciton: `==` compares values") }
+        if self.at("->") { return self.fail("the type of the result stands right after the parameters: `fn double(n: Int) Int do`") }
         if self.at("=") { return self.fail("`==` compares two values. A single `=` gives a value its name, on a line of its own") }
         if self.at(":") || self.tok().value == "then" { return self.fail("a block begins with `do` and ends with `end`") }
         self.expect("do", "to open a block")
@@ -625,12 +627,14 @@ impl Parser {
 
     fn for_in(&mut self) -> Res<N> {
         let loc = self.next().loc;
+        if self.at("(") && self.peek(2).is("=") { return self.fail("a loop takes one value after the other: `for i in 0..9 do`") }
         if self.at("(") && self.peek(2).is("in") { return self.fail("a loop has no parentheses: `for item in list do`") }
         let (mut item, mut index) = (self.names("a loop variable")?, None);
         if self.eat(",") {
             let Names::One(first) = item else { return self.fail("only the last loop variable is destructured: for i, (a, b) in ...") };
             index = Some(first);
             item = self.names("a second loop variable")?;
+            if self.at(",") { return self.fail("a loop has at most two variables, the index and the item. An item that is a tuple is destructured in parentheses: `for (a, b, c) in list do`") }
         }
         if self.at("=") { return self.fail("a loop takes one value after the other: `for i in 0..9 do`") }
         self.expect("in", "after the loop variable")?;
@@ -980,7 +984,7 @@ impl Parser {
         }
         self.no_bar()?;
         self.expect(")", "to close the pattern")?;
-        if !args.is_empty() && (open || !fields.is_empty()) { return self.fail("either all parts of a pattern have a name or none") }
+        if !args.is_empty() && (open || !fields.is_empty()) { return self.fail(if open { "a pattern with `..` names its parts: write `User(name:, ..)`, or `_` for each part that is left out" } else { "either all parts of a pattern have a name or none" }) }
         Ok(Pattern { loc: name.loc, kind: PatternKind::Shape { module, name: name.value, args, fields, open } })
     }
 

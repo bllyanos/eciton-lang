@@ -120,7 +120,8 @@ impl Parser {
         while self.at_one(signs) {
             let t = self.next();
             let op = match t.value {
-                "??" => return self.fail_at(t, "Eciton has no `??`: write `unwrap_or(value, other)`"),
+                "??" if !self.starts_value() && !self.at_one(&["(", "[", "{"]) => return self.fail_at(t, "`?` takes one thing out at a time: write `(x?)?`, or give the first one a name"),
+                "??" => return self.fail_at(t, "Eciton has no `??`: write `options.unwrap_or(value, other)`"),
                 "..<" => return self.fail_at(t, "ranges in Eciton look like `1..3`"),
                 "or" => "||",
                 "and" => "&&",

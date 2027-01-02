@@ -24,6 +24,7 @@ http.send(http.Outgoing(
 ```
 
 - **An `Err` means there was no response**, and says why. A status like 404 is a response.
+- **`http.header(page, "etag")`** returns one header of a response.
 - **`timeout` is for the whole request**, including the DNS lookup, and is 30 seconds by
   default. If a host has several addresses and one does not answer, the next one is tried 0.25 seconds later.
 - **Redirects are followed**, up to 10 times, and not with `follow: false`. Another server only gets
@@ -108,7 +109,8 @@ supervisor App do
 end
 
 fn main() do
-  spawn App()
+  app = spawn App()
+  link app
   time.sleep(time.infinity)
 end
 ```
@@ -141,7 +143,8 @@ actor Greets(lines: Address[LineSocket]) do
 end
 
 fn main() do
-  spawn Listener(7000, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+  listener = spawn Listener(7000, socket -> spawn LineSocket(socket, lines -> spawn Greets(lines)))
+  link listener
   time.sleep(time.infinity)
 end
 ```

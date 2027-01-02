@@ -3,6 +3,15 @@ Order { item: "jam, \"red\"", price: 3, count: 1, kind: Food, is_paid: false, no
 "item,unit price,count,kind,is_paid,note,tip\r\ntea,2.50,1,hot drink,true,,\r\n\"jam, \"\"red\"\"\",3,1,Food,false,\"two\nlines\",\r\n"
 true Ok([]) Ok([])
 ["item", "unit price", "count", "kind", "is_paid", "note", "tip"] ["tea", "2.50", "1", "hot drink", "true", "", ""]
+2 Ok(Short { item: "tea", price: 1, note: Some("two\nlines") })
+5 Err("price: expected a number, got \"x\"")
+6 Err("this row has 2 cells, and there are 3 columns")
+7 Err("cell 1: a quote inside of a cell. The whole cell needs quotes, and the one in there is doubled")
+8 Err("cell 1: there is something behind the closing quote")
+9 Ok(Short { item: "fine", price: 2, note: None })
+10 Err("this quote has no end")
+11 Ok(Short { item: "last", price: 3, note: None })
+nothing: line 1: there are two columns called `item`
 Err("line 2, unit price: expected a number, got \"x\"")
 Err("line 2: this row has 2 cells, and there are 4 columns")
 Err("line 2, count: expected an integer, got 1.5")
@@ -22,4 +31,4 @@ Err("line 1: this row has more than 1 MB. Maybe a quote has no end")
 Ok(20000.00) Ok(80004)
 Err("line 20002: this is bad") Err("there is no file /not/there")
 --- errors
-[a task crashed: a separator of CSV is one character and no quote or line break, and not ", ". Stopped] csv.etn:66
+[a task crashed: a separator of CSV is one character and no quote or line break, and not ", ". Stopped] csv.etn:86

@@ -116,7 +116,7 @@ fn main() do
   home = http.get(at) |> results.unwrap
   io.print(home.status, home.body, lists.contains(home.headers, ("content-length", "4")))
   old = http.get(at + "/old") |> results.unwrap
-  io.print(old.status, old.body, old.url == at + "/users/ada")
+  io.print(old.status, old.body, old.url == at + "/users/ada", http.header(old, "Content-Length"), http.header(old, "location"))
   for url in ["/none", "/raw"] do
     io.print(results.unwrap(http.get(at + url)).status)
   end

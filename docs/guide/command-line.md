@@ -25,6 +25,8 @@ end
   `eciton run --time notes.etn add milk`.
 - `system.env("PORT")` reads an environment variable, as an `Option`. `io.read_line()` returns the next line
   of standard input, and `None` at the end.
+- `io.print_error(text)` writes a line to standard error. Messages about problems belong there, because standard output may go into a file or into
+  the next program: `eciton run report.etn > report.txt`.
 - `system.current_folder()`, `system.host_name()` and `system.cores()` describe where the program runs.
 - `time.now()` is a timestamp: milliseconds since 1970. `time.date` makes a `Date` of it, in UTC or in a
   [zone](#time-zones), and `time.moment` converts back. `time.ticks()` measures how long something takes.

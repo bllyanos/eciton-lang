@@ -5,9 +5,35 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### New
+
+- `csv.read_each` decodes every row on its own, with the number of its line. A broken row does not stop the others.
+- `io.print_error` writes to standard error.
+- `http.header(response, "etag")` returns one header of a response, whatever the case of its name.
+- `eciton docs` of a project also has the modules of its packages, in the versions that the project uses. With a `docs/contents.md` of its own, it has what that asks for, as before.
+
+### Changed
+
+- The help of `args` shows the name of the program: `Usage: report [options] <file>`. `args.or_exit` writes errors to standard error.
+- Commands that compile refuse to run in a package that a project has fetched, like `eciton docs packages/game`. They fetched its dependencies a second time, and then the project did not compile any more.
+
 ### Fixed
 
+- The book told web pages to send changes of a topic straight to their WebSocket. A change could overtake the older snapshot, and the page stayed wrong until the next one. [Everybody watches](docs/learn/watching.md) shows the right way.
+- Examples link `main` to the topmost supervisor. Without that, a server whose port is taken gave up, and the program went on without it.
+
 - A program that waits for many things at once, like responses of other servers, held on to more and more free memory. Its threads now share what is free. The variable `MALLOC_ARENA_MAX` can change into how many parts it is divided.
+
+### Better messages
+
+- A loop like `while i < 10` in which nothing can change `i` is an error, as it would never end.
+- If a name is in another module, the message says where: `strings.join` leads to `lists.join`, and `read_text` to `read`.
+- A variable that hides a module is named as the reason: `lists = [1, 2]` and then `lists.length(...)`.
+- A value inside of an `Option` or a `Result`, where the value itself is wanted, comes with the ways to take it out.
+- "expects Item, got Item" says in which two files the types are declared.
+- A field that does not exist shows those that do.
+- `await`, `lambda`, `f"..."`, `x ?? y`, `f(a)??`, `fn f() -> Int`, `for (i = 0; ...)`, `for a, b, c in` and a line that begins with `with` lead to how Eciton writes it.
+- `eciton add` shows the line for `calls_c` if a package needs it.
 
 ## 0.12.0 - 2027-01-02
 

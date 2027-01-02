@@ -273,6 +273,8 @@ fn main() do
 end
 ```
 
+- `csv.read` stops at the first mistake. `csv.read_each` decodes every row on its own, and returns each with the number of its line: a file
+  from somebody else often has one broken row in thousands.
 - `csv.parse` returns the cells as strings, for files without a header.
 - Many countries write `2,50`, and separate the cells with `;`. Every function takes the separator as its last argument: `csv.read(text, ";")`.
 - For large files, `csv.fold` reads one row after the other, and `csv.line` encodes a single one. For an upload over HTTP there are

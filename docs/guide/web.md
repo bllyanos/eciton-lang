@@ -52,10 +52,14 @@ supervisor App do
 end
 
 fn main() do
-  spawn App()
+  app = spawn App()
+  link app
   time.sleep(time.infinity)
 end
 ```
+
+`link` matters when the supervisor gives up, for example because the port is taken. Then the program ends with exit code 1, and
+systemd or Docker notices. Without it, `main` would sleep on in a program that serves nobody.
 
 `HttpServerAt("127.0.0.1", 8080, route)` only listens at one address. Behind a proxy on the same machine, nobody can go
 around the proxy then.
@@ -351,6 +355,7 @@ end
 ```
 
 - **Functions are the templates.** What several pages share is a function that takes an `Html`.
+- **A fragment can be optional.** An `Option[Html]` leaves nothing there for `None`: `#{options.map(problem, text -> html"<p>#{text}</p>")}`.
 - **Attributes can be optional.** If a Bool is the whole value, it is a boolean attribute, which is there or not,
   and with `None` it is left out as well. In `aria-...`, `data-...` and those where `false` is a valid value, a
   Bool is written out.

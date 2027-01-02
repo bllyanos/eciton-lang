@@ -30,7 +30,7 @@ fn name_in_rust(module: &str, name: Str, takes: usize) -> Str {
         ("http" | "tcp", "limit_connections") => "limit_connections",
         ("http", "bind" | "bind_at" | "own" | "await" | "port_of" | "peer" | "with_receipt" | "tell_end" | "leave" | "look_again" | "let_go") => syntax::keep(format!("tcp_{name}")),
         ("http", _) => syntax::keep(format!("http_{name}")),
-        ("io", "write" | "read_line" | "read_all") => syntax::keep(format!("io_{name}")),
+        ("io", "write" | "print_error" | "read_line" | "read_all") | ("args", "program") => syntax::keep(format!("io_{name}")),
         ("log", _) if takes == 1 => syntax::keep(format!("log_{name}_plain")),
         ("log", _) => syntax::keep(format!("log_{name}")),
         ("json", "read") => "json_read",
@@ -204,7 +204,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("length", "len size count length"), ("append", "push add"), ("for_each", "each foreach"), ("filter", "select where"), ("reduce", "fold foldl fold_left inject"),
     ("contains", "includes include member has in"), ("has_key", "has contains contains_key includes exists"), ("put", "set insert add store assoc"),
     ("remove", "delete del pop dissoc"), ("upper", "to_upper upcase uppercase to_upper_case"), ("lower", "to_lower downcase lowercase to_lower_case"),
-    ("trim", "strip trim_space"), ("slice", "substring substr sub splice"), ("join", "concat implode"), ("from", "to_string of new"), ("find", "index_of index"),
+    ("trim", "strip trim_space"), ("slice", "substring substr sub splice"), ("join", "concat implode"), ("from", "to_string of new"), ("bytes", "to_bytes encode"), ("from_bytes", "decode"), ("find", "index_of index"),
     ("first", "head hd"), ("drop", "tail tl skip rest"), ("unique", "uniq dedup distinct"), ("print", "println puts log printf write_line"),
     ("parse_int", "to_int to_integer atoi"), ("parse_float", "to_float to_number"), ("starts_with", "has_prefix"), ("ends_with", "has_suffix"),
     ("unwrap_or", "get_or or_else get_or_else"), ("replace", "replace_all gsub"), ("chars", "graphemes letters"), ("get", "fetch lookup at"), ("read", "read_file"),
@@ -225,6 +225,8 @@ fn nearest(wanted: &str, all: impl Iterator<Item = Str>) -> Option<Str> {
     let far = |name: Str| {
         if !is_type && name == plain { return 0 }
         if ELSEWHERE.iter().any(|(ours, theirs)| *ours == name && theirs.split(' ').any(|t| t == plain)) { return 1 }
+        // `read_text` is `read`, if nothing is nearer.
+        if name.len() > 2 && plain.strip_prefix(name).is_some_and(|rest| rest.starts_with('_')) { return 2 }
         1 + distance(wanted, name)
     };
     // Names have no order of their own, and the message has to be the same every time.
@@ -348,6 +350,16 @@ impl Checker<'_> {
         })
     }
 
+    /// Whether another module of the library has a function with this name, like `lists.join` for `strings.join`.
+    pub fn elsewhere_in_library(&self, name: &str) -> String {
+        let has = |m: &&Ref<Module>| m.is_library && m.funcs.borrow().get(name).is_some_and(|all| all[0].is_pub);
+        let all: Vec<String> = self.modules.iter().filter(has).map(|m| format!("`{}.{name}`", m.name)).collect();
+        // A name that many have says nothing, unless one of them is for lists, which most look for.
+        let lists = format!("`lists.{name}`");
+        if all.len() > 2 && all.contains(&lists) { return format!(". There is {lists}") }
+        if all.is_empty() || all.len() > 2 { String::new() } else { format!(". There is {}", all.join(" and ")) }
+    }
+
     /// `did_you_mean` with the names that `offer` finds.
     pub fn meant(&mut self, wanted: &str, before: &str, offer: impl FnOnce(&mut Self)) -> String {
         let old = self.offers.len();
@@ -357,7 +369,11 @@ impl Checker<'_> {
     }
 
     pub fn no_field(&mut self, loc: Loc, of: Str, name: &str, all: Vec<Str>) -> Expr {
-        self.report(loc, format!("{of} has no field `{name}`{}", did_you_mean(name, "", all.into_iter())))
+        self.report(loc, {
+            let near = did_you_mean(name, "", all.iter().copied());
+            let list = || all.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ");
+            format!("{of} has no field `{name}`{}", if near.is_empty() && (1..=8).contains(&all.len()) { format!(". It has {}", list()) } else { near })
+        })
     }
 
     /// Where a function for such a value is, if somebody looks for it in the value.
@@ -373,7 +389,8 @@ impl Checker<'_> {
     /// Says that a name hides a module, if that explains a mistake.
     pub fn hides(&self, object: N, name: &str) -> String {
         let Syntax::Name(module) = object.kind else { return String::new() };
-        match self.library(module).filter(|m| m.funcs.borrow().contains_key(name)) {
+        let imported = self.m.imports.borrow().get(module).copied();
+        match imported.or_else(|| self.library(module)).filter(|m| m.funcs.borrow().contains_key(name)) {
             Some(_) => format!(". `{module}` is a value here and hides the module `{module}`, so give it another name"),
             None => String::new(),
         }

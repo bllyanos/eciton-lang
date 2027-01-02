@@ -48,6 +48,72 @@ pub fn read[A](text: String, separator: String) Result[List[A], String] do
   end
 end
 
+## Decodes every row on its own, so a broken one does not stop the others. Each comes with the number of the line where it begins. Only a
+## header that cannot be used is an `Err` for all of them.
+##
+## ```eciton
+## #| struct Order do
+## #|   item: String
+## #|   price: Decimal
+## #| end
+## orders: List[(Int, Result[Order, String])] = results.unwrap(csv.read_each("item,price\ntea,2.50\njam,cheap\n"))
+## for (line, order) in orders do
+##   match order do
+##     Ok(order) -> io.print(order.item, order.price)   # => tea 2.50
+##     Err(why) -> io.print("line #{line}: #{why}")     # => line 3: price: expected a number, got "cheap"
+##   end
+## end
+## ```
+pub fn read_each[A](text: String) Result[List[(Int, Result[A, String])], String], do: read_each(text, ",")
+
+pub fn read_each[A](text: String, separator: String) Result[List[(Int, Result[A, String])], String] do
+  checked(separator)
+  all = strings.split(strings.trim_prefix(text, "\u{feff}"), "\n") |> lists.map(line -> strings.trim_suffix(line, "\r"))
+  match rows_alone(all, 0, separator, []) do
+    [] -> Ok([])
+    [(line, first) | rest] -> do
+      header = header_of(line, results.map_err(first, why -> "line #{line}, #{why}")?)?
+      Ok(lists.map(rest, (line, cells) -> (line, results.then(cells, cells -> fitting(header, cells)))))
+    end
+  end
+end
+
+fn fitting[A](header: List[String], cells: List[String]) Result[A, String] do
+  if lists.length(cells) == lists.length(header) do build(header, cells) else Err(other_width(cells, header)) end
+end
+
+fn other_width(cells: List[String], header: List[String]) String do
+  "this row has #{lists.length(cells)} cells, and there are #{lists.length(header)} columns"
+end
+
+# All rows with their lines. After a broken one it goes on with the next line.
+fn rows_alone(all: List[String], i: Int, separator: String, done: List[(Int, Result[List[String], String])]) List[(Int, Result[List[String], String])] do
+  if i == lists.length(all) do
+    done
+  elsif all[i] == "" do
+    rows_alone(all, i + 1, separator, done)
+  else
+    match whole_row(all, i + 1, all[i], strings.count(all[i], "\"")) do
+      None -> rows_alone(all, i + 1, separator, lists.append(done, (i + 1, Err("this quote has no end"))))
+      Some((row, next_line)) -> do
+        cells = unquoted(row, separator, 0) |> results.map_err(why -> strings.trim_prefix(why, "line 0, "))
+        rows_alone(all, if results.is_ok(cells) do next_line else i + 1 end, separator, lists.append(done, (i + 1, cells)))
+      end
+    end
+  end
+end
+
+# Adds lines to a row until its last quote is closed. Returns it with the index of the line behind it.
+fn whole_row(all: List[String], i: Int, row: String, quotes: Int) Option[(String, Int)] do
+  if quotes % 2 == 0 do
+    Some((row, i))
+  elsif i == lists.length(all) or strings.length(row) > MOST do
+    None
+  else
+    whole_row(all, i + 1, row + "\n" + all[i], quotes + strings.count(all[i], "\""))
+  end
+end
+
 fn built[A](rows: List[(Int, List[String])], header: List[String], i: Int, done: List[A]) Result[List[A], String] do
   if i == lists.length(rows) do
     return Ok(done)
@@ -58,7 +124,7 @@ end
 
 fn one[A](line: Int, header: List[String], cells: List[String]) Result[A, String] do
   if lists.length(cells) != lists.length(header) do
-    return Err("line #{line}: this row has #{lists.length(cells)} cells, and there are #{lists.length(header)} columns")
+    return Err("line #{line}: #{other_width(cells, header)}")
   end
   build(header, cells) |> results.map_err(why -> "line #{line}, #{why}")
 end

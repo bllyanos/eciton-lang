@@ -23,7 +23,8 @@ end
 fn main() do
   match links_store.open(options.unwrap_or(system.env("LINKS_DB"), "/tmp/links.db")) do
     Ok(store) -> do
-      spawn App(store)
+      app = spawn App(store)
+      link app
       log.info("listening", {"url": "http://localhost:8080/links"})
       time.sleep(time.infinity)
     end

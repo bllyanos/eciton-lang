@@ -95,6 +95,7 @@ fn main() do
   io.print(system.cores() > 0, system.host_name() != "", files.exists("/proc/#{system.process_id()}"))
   io.write("no end")
   io.write(", then one\n")
+  io.print_error("a problem")
   cast Say on (spawn Late())
   code = if lists.is_empty(system.args()) do
     3

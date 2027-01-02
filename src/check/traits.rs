@@ -22,7 +22,9 @@ impl Checker<'_> {
         } else {
             let known: Vec<Str> = m.funcs.borrow().iter().filter(|(_, all)| all[0].is_pub).map(|(n, _)| *n)
                 .chain(m.globals.borrow().iter().filter(|(_, g)| g.is_pub).map(|(n, _)| *n)).collect();
-            format!("module `{}` has no `{name}`{}", m.name, builtins::did_you_mean(name, &format!("{}.", m.name), known.into_iter()))
+            let near = builtins::did_you_mean(name, &format!("{}.", m.name), known.into_iter());
+            let near = if near.is_empty() && m.is_library { self.elsewhere_in_library(name) } else { near };
+            format!("module `{}` has no `{name}`{near}", m.name)
         };
         self.report(loc, message)
     }

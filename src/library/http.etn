@@ -661,6 +661,15 @@ pub fn cookies(request: Request) Map[String, String] do
   end)
 end
 
+## Returns the value of a header in a response, whatever the case of its name, and the first one if there are several:
+## `http.header(response, "location")`. The headers of a request are a map with names in lower case: `maps.get(request.headers, "host")`.
+pub fn header(response: Response, name: String) Option[String] do
+  match lists.find(response.headers, (key, _) -> strings.lower(key) == strings.lower(name)) do
+    Some((_, value)) -> Some(value)
+    None -> None
+  end
+end
+
 ## Returns the response with a cookie to set: `http.redirect("/") |> http.with_cookie(cookie)`.
 pub fn with_cookie(response: Response, cookie: Cookie) Response do
   age = match cookie.lifetime do

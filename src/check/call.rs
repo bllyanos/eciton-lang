@@ -245,10 +245,15 @@ impl Checker<'_> {
                 let f = self.field_of(object, name, loc);
                 return self.call_value(f, nodes(list), loc);
             }
-            let hint = if self.m.funcs.borrow().contains_key(name) { format!(". Functions stand on their own: write `{name}(...)`") } else { builtins::did_you_mean(name, "", def.shared.all().iter().map(|f| f.name)) };
+            let hidden = self.hides(node, name);
+            let hint = if !hidden.is_empty() { hidden } else if self.m.funcs.borrow().contains_key(name) { format!(". Functions stand on their own: write `{name}(...)`") } else { builtins::did_you_mean(name, "", def.shared.all().iter().map(|f| f.name)) };
             return self.report(loc, format!("{} has no method `{name}`{hint}", def.name));
         }
-        let hint = self.in_library(t, name).unwrap_or_else(|| self.hides(node, name));
+        let hint = if let Head::Address(_) = t.head && syntax::is_upper(name) {
+            format!(". It is a message: `call {name}(...) on` it waits for the reply, and `cast` does not")
+        } else {
+            Some(self.hides(node, name)).filter(|h| !h.is_empty()).or_else(|| self.in_library(t, name)).unwrap_or_default()
+        };
         for a in list { self.value(a, None); }
         self.report(loc, format!("{t} has no method `{name}`{hint}"))
     }

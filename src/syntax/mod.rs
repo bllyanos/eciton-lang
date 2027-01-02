@@ -87,7 +87,7 @@ pub fn foreign_hint(word: &str) -> Option<&'static str> {
         "try" | "catch" | "except" | "rescue" => "errors are values: use Result and `?`",
         "throw" | "raise" => "errors are values: return `Err(...)`",
         "async" => "use actors",
-        "await" => "use actors: `actor !? Message()` waits for an answer",
+        "await" => "`call Message() on actor` waits for a reply, and `tasks.await(task)` for a task",
         "server" => "write `actor`",
         "class" => "write `struct`",
         "enum" => "write `type`",
@@ -107,6 +107,7 @@ pub fn foreign_hint(word: &str) -> Option<&'static str> {
         "using" => "write `defer`",
         "macro" | "comptime" => "code cannot write code",
         "range" => "ranges look like `1..3`",
+        "lambda" => "functions without a name look like `n -> n * 2`",
         _ => return None,
     })
 }

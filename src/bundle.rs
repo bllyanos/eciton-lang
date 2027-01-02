@@ -43,12 +43,15 @@ fn unpacked(data: &[u8]) -> Result<Vec<u8>, String> {
 /// The runtime that a program for this system starts with. The small one has no SQLite and no TLS.
 pub fn runtime_for(system: Option<&str>, is_small: bool) -> Result<Vec<u8>, String> {
     let version = crate::release::own();
-    let system = system.map_or_else(own_system, str::to_string);
+    let (is_asked, system) = (system.is_some(), system.map_or_else(own_system, str::to_string));
     let Some((_, machine)) = SYSTEMS.iter().find(|s| s.0 == system) else {
         return Err(format!("Eciton cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
     };
-    let (data, place) = if system == own_system() { (own_runtime(is_small)?, "the runtime beside it".to_string()) } else {
-        let file = crate::release::shelf().ok_or("there is no folder for other versions of Eciton: set HOME or XDG_DATA_HOME")?.join(format!("{version}/eciton-{system}"));
+    let shelf = crate::release::shelf().map(|s| s.join(format!("{version}/eciton-{system}")));
+    // Another one for the same system can be made for older computers.
+    let is_own = system == own_system() && !(is_asked && shelf.as_ref().is_some_and(|s| s.is_file()));
+    let (data, place) = if is_own { (own_runtime(is_small)?, "the runtime beside it".to_string()) } else {
+        let file = shelf.ok_or("there is no folder for other versions of Eciton: set HOME or XDG_DATA_HOME")?;
         let data = match std::fs::read(&file) {
             Ok(data) => data,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the Eciton {version} of that system, and there is none at {}. In the sources of Eciton, `ci/dist.py --install {system}` makes it", file.display())),

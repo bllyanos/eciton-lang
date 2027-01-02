@@ -116,7 +116,7 @@ carries on when some are lost. Actors are like that too. The command is `eciton`
 - `programs/`: programs that try out the language and the runtime, and `programs/project` is one with packages
 - `src/syntax/`: lexer and parser, compared with the parser of PL Studio in its tests
 - `src/check/`: modules, type checking, and exhaustiveness checking
-- `src/bundle.rs`: `eciton build`
+- `src/slim.rs`, `src/image.rs`, `src/bundle.rs`: `eciton build`, with the small runtime that programs begin with
 - `src/library/`: the standard library, with a file for each module
 - `src/compile/`: monomorphization, last-use analysis, code generation
 - `src/rt/`: the runtime

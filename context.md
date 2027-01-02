@@ -78,7 +78,7 @@ It uses all cores.
 - [x] Module `kv`: typed values under ordered keys, on top of `sqlite`. Written in Eciton, only the keys as bytes are in `src/rt/key.rs`
 - [x] Module `jobs`: work that does not get lost, with retries and jobs that repeat. Written in Eciton on top of `sqlite`
 - [x] Module `clib`: programs for the command line with several commands, on top of `args`
-- [x] `eciton build`: a program as a file of its own, which is Eciton with the sources behind it (`src/bundle.rs`). It still compiles at the start (0.1 s): machine code in the file would need relocations for every type and constant, and saves only that
+- [x] `eciton build`: a program as a file of its own. In front is a runtime without the compiler (`src/slim.rs`, the program `eciton-rt`), and behind it the machine code with all that the runtime has to know (`src/image.rs`, written by `src/pack.rs`, put together in `src/program.rs` and `src/bundle.rs`). `eciton run` loads the same `Image` at once. The code never changes: whatever only a running program knows, like the address of a function of the runtime or a constant, stands in a slot behind it. There is no crate for loading it, as `link` in `src/compile/code.rs` needs few kinds of relocations. Released ones have two runtimes inside, and the smaller one has no SQLite and no TLS (feature `small`, `is_in_small` in `src/rt/library.rs`). `tests/as_built.py` runs all tests of whole programs through it
 - [x] The old `File` value is gone, with `files.open(path)`, `read_all`, `read_line`, `write_line` and `close`, which crashed when something went wrong. An open file is always an actor, and PL Studio has the choice "An open file"
 - [x] Forms and cookies: `validations.form`, `http.cookies`, `http.with_cookie`, `urls.encode`, and `kv.update_for` for limits. `examples/reminders` needed them
 - [x] A pattern looks for a shape in the type of its value, so modules can have shapes with the same name. `Err(users.NotFound)` says it outright, and making a value takes the module where the name alone is not clear
@@ -117,7 +117,7 @@ It uses all cores.
 - [x] HTTP/2 (RFC 9113) in the server, without a new crate: h2spec passes 147 of 147 over TLS, and 146 on a plain port, which also has to take HTTP/1.1
 - [x] Actors that sleep in the middle of a function only keep what is used of their stack: 2.8 KB instead of 5.5 KB, as much as in Erlang
 - [x] Packages from a folder, for everybody or only here (`folders` and `places` in `src/packages.rs`, `Project::place`)
-- [x] `assets` (`src/check/assets.rs`): files that are a part of the program. In a built one they stand behind the sources (`src/bundle.rs`, format 2)
+- [x] `assets` (`src/check/assets.rs`): files that are a part of the program, as constants
 - [x] `eciton build --for`, and `ci/dist.py`, which makes Eciton for `x86_64-linux` and `aarch64-linux` on an old glibc (2.25)
 - [x] The simulator and the spec of PL Studio have the whole library, from its own sources
 - [x] `on Start` (`News::Start` in `serve`, `src/rt/actors.rs`), names that take tuples apart in lambdas and loops, and what was missing in `strings`, `lists`, `maps`, `options` and `results`
@@ -132,7 +132,7 @@ It uses all cores.
 - [x] What strangers send: a review of everything that reads it, with 13 mistakes that are fixed, `tests/hostile/run.py`, which does all of it again, and `tests/fuzz.py`, which throws broken input at 12 parts of Eciton and learns from where it comes by. Both belong to `ci/run.py`
 - [x] Limits for connections, at all and from one address
 - [x] A guide for trouble: every command in it was tried, with SQLite and PostgreSQL 17, and the rules with `promtool`
-- [x] `eciton do` and `[build] scripts` (`src/scripts.rs`): programs in `scripts/`, also inside of what `eciton build` makes. Each is compiled with a `main` of its own, and the executable has the files of all
+- [x] `eciton do` and `[build] scripts` (`src/scripts.rs`): programs in `scripts/`, also inside of what `eciton build` makes. Each is compiled with a `main` of its own, and the executable has an image for each
 - [x] `observer` and `cluster.watch_reports`: the numbers of `eciton top` for other nodes, over a topic of all nodes (`Reporter` in `src/library/cluster.etn`, `report` in `src/rt/metrics.rs`)
 - [x] A crash says which actor, in which handler, and who called whom (`src/chain.rs`), as text and as attributes of logs
 - [x] Why actors crashed, by place (`note_crash` in `src/rt/metrics.rs`), for reports and `eciton top --json`

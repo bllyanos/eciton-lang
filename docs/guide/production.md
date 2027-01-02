@@ -7,11 +7,15 @@ wrong](trouble.md).
 
 ## Building an executable
 
-`eciton build examples/users_api` writes `users_api`, a standalone executable of about 12 MB that needs neither Eciton nor
+`eciton build examples/users_api` writes `users_api`, a standalone executable of about 7 MB that needs neither Eciton nor
 the sources. `eciton build <program> <file>` gives it another name.
 
-- It is Eciton itself with the sources appended, and compiles them when it starts, which takes about
-  0.1 s. So anybody who has the file can also read the sources.
+- It has the machine code of the program and a small runtime, and starts within a few milliseconds. A program that uses neither
+  SQLite nor the network nor `log` gets a smaller runtime, and is about 3.5 MB.
+- The sources are not in it. Names of functions, files and types are, so crashes say where they happened. Text in
+  the code is readable too, so a secret does not belong there.
+- It runs on every processor of its CPU architecture. `eciton run` uses what your processor can do on top of that, so a program that
+  only computes can be a little faster there.
 - It runs on the same operating system and CPU architecture as the Eciton that built it, or on [another
   one](#cross-compiling) if you say so.
 - All arguments are for the program. `ECITON_THREADS=2` limits its threads.
@@ -52,8 +56,8 @@ eciton build --for x86_64-linux examples/users_api      # Intel and AMD
 ```
 
 This needs Eciton for the target platform, in the same version, as `~/.local/share/eciton/<version>/eciton-aarch64-linux`.
-With the sources of Eciton and Docker, you can build it with `ci/dist.py --install aarch64-linux`. Nothing
-else changes: the program is compiled on the target machine when it starts, and not here.
+With the sources of Eciton and Docker, you can build it with `ci/dist.py --install aarch64-linux`. Your
+program is compiled here, and the runtime comes from that file.
 
 **An older Linux** may refuse a program, and say that a version of `GLIBC` is not found. A program needs a
 glibc that is not older than the one its Eciton was made with. What `ci/dist.py` makes needs only

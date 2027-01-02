@@ -128,7 +128,10 @@ makes it wrong.
 as much memory as a photo. For most programs the work ends here.
 
 If it does not for yours, a room can end when its last visitor leaves. All that is worth keeping is in the database, and `unless
-taken` starts a new one for the next visitor. Nobody outside notices, as they only ever knew the name.
+taken` starts a new one for the next visitor.
+
+There is one catch. Somebody can come in at the very moment when the room ends, and their `call` fails. So whoever enters has to
+[try again](../guide/registries.md#actors-that-stop-by-themselves). It happens rarely, which makes it worse: no test finds it, and a busy evening does.
 
 ## The picture
 

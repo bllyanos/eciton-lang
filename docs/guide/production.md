@@ -217,6 +217,7 @@ end
 | `SSL_CERT_FILE` | the certificates that requests to other servers trust |
 | `ECITON_SHUTDOWN_TIMEOUT` | the timeout of a graceful shutdown, in milliseconds |
 | `ECITON_THREADS` | how many threads a built program has |
+| `MALLOC_ARENA_MAX` | into how many parts the free memory is divided, by default one per thread and one more. Fewer need less memory, and more can be a little faster |
 | `ECITON_MEMORY` | how much memory the program may have, in bytes, where the [limits](#resource-limits) depend on it |
 
 ## Observability

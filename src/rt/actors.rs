@@ -3816,6 +3816,7 @@ pub fn run(main: Entry, is_test: bool, threads: usize) -> (i32, String) {
     let w = world();
     let id = w.insert("main", None, Job::Main(main), Parcel { words: [].into(), _heap: None }, None, Restart::Never);
     w.start(id);
+    share_arenas(threads);
     let workers: Vec<_> = (0..threads.max(1)).map(|i| std::thread::Builder::new().stack_size(c::STACK).spawn(move || work(i)).expect("a thread")).collect();
     if !is_test { heed_signals() }
     while w.over.is_none() { held.wait_for(&OVER) }
@@ -4295,6 +4296,16 @@ fn give_back() {
     stack::cool();
     #[cfg(target_env = "gnu")]
     unsafe { libc::malloc_trim(0) };
+}
+
+/// The allocator gives almost every thread an arena of its own, up to eight for each core, and none of them uses what is free in
+/// another one. Threads that help come and go, and each time memory stayed behind in one more arena. So there are only as
+/// many as threads that run actors, and one for the beginning of the program. `MALLOC_ARENA_MAX` still says otherwise.
+fn share_arenas(threads: usize) {
+    #[cfg(target_env = "gnu")]
+    if std::env::var_os("MALLOC_ARENA_MAX").is_none() {
+        unsafe { libc::mallopt(libc::M_ARENA_MAX, threads.max(1) as i32 + 1) };
+    }
 }
 
 /// The stacks that one thread keeps at hand, for actors that rest. They are warm, and

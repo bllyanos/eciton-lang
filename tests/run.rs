@@ -2124,12 +2124,16 @@ end
     };
     // HTTP/2 without TLS: the preface, no settings, and `GET http /hash` as stream 1.
     let mut many = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0\0\0\x0e\x01\x05\0\0\0\x01\x82\x86".to_vec();
-    many.extend(b"\0\x05:path\x05/hash");
+    many.extend(b"\0\x05:path\x05/hash\0\x0a:authority\x01a");
     let len = many.len() - (24 + 9 + 9);
     many[24 + 9 + 2] = len as u8;
     // So many that all cores have work for far more than a second.
     let each = 40 * std::thread::available_parallelism().unwrap().get();
-    let clients: Vec<_> = (0..each).flat_map(|_| [begin(b"GET /hash HTTP/1.1\r\nhost: a\r\n\r\n"), begin(&many)]).collect();
+    let clients: Vec<_> = (0..each).flat_map(|i| {
+        // Linux lets those wait for a second or three who come while too many others do, and then the first are still here.
+        if i % 32 == 31 { std::thread::sleep(std::time::Duration::from_millis(10)) }
+        [begin(b"GET /hash HTTP/1.1\r\nhost: a\r\n\r\n"), begin(&many)]
+    }).collect();
     std::thread::sleep(std::time::Duration::from_millis(300));
     drop(clients);
     let length = ask("hash");

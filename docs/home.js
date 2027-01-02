@@ -1,12 +1,12 @@
-// The colony of the front page. Some thousand ants form what the text is about: a word, a number, a tree, a cluster. They walk with the reader,
-// from one shape to the next, and a click makes those below the mouse crash. Only the browser does this, and no server.
+// The shapes of the front page: a word, a number, a tree, a cluster. They are solid and stand still. What crashes breaks into
+// pieces, and new ones take their places. Only the browser does this, and no server.
 "use strict";
 (() => {
   const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
   const places = [...document.querySelectorAll(".stage")];
   if (!places.length) return;
 
-  // ---- what they form. Each one draws on a canvas, and the ants stand where it is black.
+  // ---- what is shown. Each one draws on a canvas, in the color that it has already.
   const counted = { value: 5 };
   const lives = [1, 1, 1];
   const nodes = [{ rooms: ["lobby", "garden"], is_up: true }, { rooms: ["kitchen", "library"], is_up: true }, { rooms: ["attic", "cellar"], is_up: true }];
@@ -60,10 +60,9 @@
     },
     cluster: (pen, w, h) => {
       const r = radius(w, h, 0.17);
-      const up = nodes.filter((n) => n.is_up).length;
       CLUSTER.forEach(([x, y], n) => {
         if (!nodes[n].is_up) return;
-        ring(pen, x * w, y * h, r, r * (up === 3 ? 0.3 : 0.46));
+        ring(pen, x * w, y * h, r, r * 0.3);
         CLUSTER.slice(n + 1).forEach(([x2, y2], m) => {
           if (nodes[n + 1 + m].is_up) road(pen, x * w, y * h, x2 * w, y2 * h, r * 1.2, r * 1.2, r * 0.18);
         });
@@ -83,313 +82,164 @@
     },
   };
 
-  // ---- the ants
-  const MANY = innerWidth < 700 ? 1300 : 3000;
-  const WALKS = 0, STANDS = 1, FALLS = 2, WAITS = 3, MARCHES = 4;
-  const all = (fill) => new Float32Array(MANY).fill(fill || 0);
-  const x = all(), y = all(), angle = all(), size = all(1), seen = all(1), toX = all(), toY = all(), toAngle = all(), pace = all(), phase = all(), rest = all(), speedX = all(), speedY = all();
-  const state = new Uint8Array(MANY), part = new Int16Array(MANY).fill(-1);
-  const random = (from, to) => from + Math.random() * (to - from);
-  for (let i = 0; i < MANY; i++) { pace[i] = random(0.75, 1.3); phase[i] = random(0, 100); }
-
-  let wide = 0, high = 0, top = scrollY, current = null, length = 14, ready = false;
-  let mouseX = -1e4, mouseY = -1e4;
-  const sheet = document.createElement("canvas"), draft = document.createElement("canvas");
-  sheet.id = "colony";
-  sheet.setAttribute("aria-hidden", "true");
-
-  // The points of a shape, in pixels of the page, with about as many as there are ants.
-  function points(place) {
-    const box = place.getBoundingClientRect(), w = Math.round(box.width), h = Math.round(box.height);
-    if (w < 20 || h < 20) return { list: [], gap: 8 };
-    draft.width = w; draft.height = h;
-    const pen = draft.getContext("2d", { willReadFrequently: true });
-    shapes[place.dataset.shape](pen, w, h);
-    const data = pen.getImageData(0, 0, w, h).data;
-    let area = 0;
-    for (let n = 3; n < data.length; n += 16) if (data[n] > 127) area += 4;
-    const gap = Math.max(Math.sqrt(area / (MANY * 0.95)), innerWidth < 700 ? 4.2 : 5);
-    const list = [], left = box.left, above = box.top + scrollY;
-    for (let row = 0, py = gap / 2; py < h; py += gap * 0.87, row++) {
-      for (let px = gap / 2 + (row % 2) * gap / 2; px < w; px += gap) {
-        const qx = px + random(-0.28, 0.28) * gap, qy = py + random(-0.28, 0.28) * gap;
-        const at = (Math.floor(qy) * w + Math.floor(qx)) * 4 + 3;
-        if (qx >= 0 && qy >= 0 && data[at] > 127) list.push([left + qx, above + qy, circle(place.dataset.shape, qx, qy, w, h)]);
-      }
-    }
-    return { list, gap };
-  }
-
-  // The number of the circle that a point belongs to.
+  // The number of the circle that a point belongs to, which is the nearest one.
   function circle(shape, px, py, w, h) {
     const centers = shape === "tree" ? TREE : shape === "cluster" ? CLUSTER : [];
-    const r = radius(w, h, shape === "tree" ? 0.16 : 0.22);
-    return centers.findIndex(([cx, cy]) => Math.hypot(px - cx * w, py - cy * h) < r);
+    const r = radius(w, h, shape === "tree" ? 0.18 : 0.22);
+    const far = centers.map(([cx, cy]) => Math.hypot(px - cx * w, py - cy * h)), least = Math.min(...far);
+    return least < r ? far.indexOf(least) : -1;
   }
 
-  // Gives every ant a place in a shape. Whoever is near a free one takes that, so only as many walk as have to.
-  function form(place) {
-    current = place;
-    const { list, gap } = points(place);
-    length = Math.min(Math.max(gap * 1.75, 9), 19);
-    for (let n = list.length - 1; n > 0; n--) { const m = Math.floor(Math.random() * (n + 1)); [list[n], list[m]] = [list[m], list[n]]; }
-    const cell = gap * 1.5, cells = new Map();
-    const free = [];
-    for (let i = 0; i < MANY; i++) {
-      if (state[i] === FALLS || state[i] === WAITS) { free.push(i); continue; }
-      const key = Math.floor(x[i] / cell) + ":" + Math.floor(y[i] / cell);
-      if (cells.has(key)) cells.get(key).push(i); else cells.set(key, [i]);
+  // ---- a stage cuts its shape into squares. At rest they touch, and nobody sees them.
+  const AROUND = 110; // pixels around a stage, for what flies off
+  const HOME = 0, FALLS = 1, COMES = 2;
+  const random = (from, to) => from + Math.random() * (to - from);
+  const stages = new Map();
+
+  function open(place) {
+    const sheet = document.createElement("canvas");
+    sheet.setAttribute("aria-hidden", "true");
+    place.prepend(sheet);
+    const stage = { place, sheet, pen: sheet.getContext("2d"), pieces: [], leaving: [], picture: null, isShown: false, isRunning: false, before: 0 };
+    stages.set(place, stage);
+    return stage;
+  }
+
+  // Draws the shape, and lists the squares that have something in them.
+  function cut(stage) {
+    const sharp = Math.min(2, devicePixelRatio || 1), w = stage.place.clientWidth, h = stage.place.clientHeight;
+    const unit = Math.round((innerWidth < 700 ? 13 : 22) * sharp);
+    const picture = document.createElement("canvas");
+    picture.width = Math.round((w + 2 * AROUND) * sharp); picture.height = Math.round((h + 2 * AROUND) * sharp);
+    const pen = picture.getContext("2d", { willReadFrequently: true });
+    pen.scale(sharp, sharp);
+    pen.translate(AROUND, AROUND);
+    pen.fillStyle = pen.strokeStyle = getComputedStyle(document.body).getPropertyValue("--shape").trim();
+    shapes[stage.place.dataset.shape](pen, w, h);
+    const data = pen.getImageData(0, 0, picture.width, picture.height).data, pieces = [];
+    for (let y = 0; y < picture.height; y += unit) for (let x = 0; x < picture.width; x += unit) {
+      let sum = 0;
+      for (let qy = y; qy < Math.min(y + unit, picture.height); qy++) for (let qx = x; qx < Math.min(x + unit, picture.width); qx++) sum = (sum * 31 + data[(qy * picture.width + qx) * 4 + 3]) % 1000000007;
+      if (!sum) continue;
+      const left = (x + unit / 2) / sharp - AROUND, above = (y + unit / 2) / sharp - AROUND;
+      pieces.push({ x, y, unit, sum, picture, left, above, group: circle(stage.place.dataset.shape, left, above, w, h), state: HOME, dx: 0, dy: 0, angle: 0, size: 1, seen: 1, wait: 0, age: 0 });
     }
-    const open = [];
-    for (const p of list) {
-      const near = cells.get(Math.floor(p[0] / cell) + ":" + Math.floor(p[1] / cell));
-      if (near && near.length) send(near.pop(), p); else open.push(p);
+    return { picture, pieces, sharp };
+  }
+
+  const falls = (piece, wait) => Object.assign(piece, { state: FALLS, wait, vx: random(-150, 150), vy: random(-260, -20), turn: random(-5, 5) });
+  const comes = (piece, from, wait) => Object.assign(piece, { state: COMES, wait, age: 0, fromX: from[0] - piece.left, fromY: from[1] - piece.above, fromAngle: random(-1.6, 1.6), seen: 0 });
+
+  // Shows what the shape is now. Squares that look as before stay where they are.
+  function form(stage, isSudden) {
+    const { picture, pieces, sharp } = cut(stage);
+    const old = new Map(stage.pieces.map((p) => [p.x + ":" + p.y, p]));
+    stage.picture = picture; stage.sharp = sharp;
+    if (stage.sheet.width !== picture.width || stage.sheet.height !== picture.height) { stage.sheet.width = picture.width; stage.sheet.height = picture.height; }
+    if (isSudden || isCalm.matches) stage.leaving = [];
+    else {
+      for (const p of pieces) {
+        const was = old.get(p.x + ":" + p.y);
+        if (was && was.sum === p.sum && was.state === HOME) { old.delete(p.x + ":" + p.y); continue; }
+        comes(p, [p.left + random(-50, 50), p.above + random(40, 100)], 0.12 + random(0, 0.22) + Math.max(0, p.left) / stage.place.clientWidth * (stage.isShown ? 0.1 : 0.6));
+      }
+      for (const p of old.values()) if (p.state === HOME || p.state === COMES) stage.leaving.push(falls(p, 0));
     }
-    for (const left of cells.values()) free.push(...left);
-    for (let n = free.length - 1; n > 0; n--) { const m = Math.floor(Math.random() * (n + 1)); [free[n], free[m]] = [free[m], free[n]]; }
-    free.forEach((i, n) => {
-      if (n < open.length) send(i, open[n]);
-      else { state[i] = MARCHES; part[i] = -1; seen[i] = n - open.length < 110 ? 1 : 0; }
-    });
-    if (isCalm.matches) { settle(); draw(); }
+    stage.pieces = pieces;
+    stage.isShown = true;
+    run(stage);
   }
 
-  function send(i, [px, py, group]) {
-    toX[i] = px; toY[i] = py; part[i] = group; toAngle[i] = random(0, 6.283);
-    if (state[i] === FALLS || state[i] === WAITS) return;
-    if (state[i] === MARCHES) seen[i] = 1;
-    // Nobody walks for longer than it takes to read a line.
-    if (y[i] < top - 700) y[i] = top - random(20, 500);
-    if (y[i] > top + high + 700) y[i] = top + high + random(20, 500);
-    state[i] = WALKS;
-  }
-
-  function settle() {
-    for (let i = 0; i < MANY; i++) {
-      if (state[i] === MARCHES) { seen[i] = 0; continue; }
-      x[i] = toX[i]; y[i] = toY[i]; angle[i] = toAngle[i]; state[i] = STANDS; seen[i] = 1; size[i] = length;
-    }
-  }
-
-  // ---- crashes. Who falls comes back from `from` after a moment, as a new one.
-  let fallen = 0;
-  function crash(which, from, pause) {
+  // ---- crashes. New pieces come from `from`, or from where the old ones were.
+  function crash(stage, which, from, pause) {
     let count = 0;
-    for (let i = 0; i < MANY; i++) {
-      if (state[i] === FALLS || state[i] === WAITS || state[i] === MARCHES || !which(i)) continue;
-      const way = random(0, 6.283), fast = random(30, 260);
-      speedX[i] = Math.cos(way) * fast; speedY[i] = Math.sin(way) * fast;
-      state[i] = FALLS; rest[i] = pause + random(0, 0.5);
-      back[i] = from;
+    for (const p of stage.pieces) {
+      if (p.state !== HOME || !which(p)) continue;
       count++;
+      if (isCalm.matches) continue;
+      stage.leaving.push(falls({ ...p }, 0));
+      comes(p, from || [p.left + random(-30, 30), p.above + random(-70, -20)], pause + random(0, 0.3));
     }
-    fallen += count;
-    if (isCalm.matches) { settle(); draw(); }
+    run(stage);
     return count;
   }
-  const back = new Array(MANY).fill(null);
 
-  // ---- time
-  let before = 0, time = 0;
-  function move(passed) {
-    time += passed;
-    const soft = 1 - Math.exp(-passed * 9), slow = 1 - Math.exp(-passed * 5);
-    const edge = wide - (wide < 700 ? 9 : 26), lap = high + 240;
-    for (let i = 0; i < MANY; i++) {
-      size[i] += (length - size[i]) * slow;
-      const s = state[i];
-      if (s === STANDS) {
-        // They hold on to each other, and make room for the mouse.
-        let px = toX[i] + Math.sin(time * 2.1 * pace[i] + phase[i]) * 0.7, py = toY[i] + Math.cos(time * 1.7 * pace[i] + phase[i] * 2) * 0.7;
-        const dx = px - mouseX, dy = py - mouseY, far = dx * dx + dy * dy;
-        if (far < 4900) { const d = Math.sqrt(far) || 1, by = (70 - d) * 0.75; px += dx / d * by; py += dy / d * by; }
-        x[i] += (px - x[i]) * soft; y[i] += (py - y[i]) * soft;
-        angle[i] += Math.sin(time * 1.3 * pace[i] + phase[i]) * 0.004;
-        if (Math.random() < 0.00012) { toAngle[i] = angle[i] + random(-1.5, 1.5); }
-      } else if (s === WALKS) {
-        const dx = toX[i] - x[i], dy = toY[i] - y[i], far = Math.hypot(dx, dy);
-        if (far < 5) { state[i] = STANDS; continue; }
-        const fast = Math.min(Math.max(far * 3.1, 120), 2400) * pace[i];
-        const way = Math.atan2(dy, dx) + Math.sin(phase[i] + time * 3 + far * 0.012) * Math.min(0.85, far / 320);
-        let off = way - angle[i];
-        off -= Math.round(off / 6.28319) * 6.28319;
-        angle[i] += off * Math.min(1, passed * 14);
-        const go = far < 50 ? Math.atan2(dy, dx) : angle[i], by = Math.min(far, fast * passed);
-        x[i] += Math.cos(go) * by; y[i] += Math.sin(go) * by;
-        phase[i] += by * 0.012;
-      } else if (s === FALLS) {
-        x[i] += speedX[i] * passed; y[i] += speedY[i] * passed;
-        speedX[i] *= 1 - passed * 4; speedY[i] *= 1 - passed * 4;
-        angle[i] += speedX[i] * passed * 0.05;
-        seen[i] -= passed * 1.5;
-        if (seen[i] <= 0) { seen[i] = 0; state[i] = WAITS; }
-      } else if (s === WAITS) {
-        rest[i] -= passed;
-        if (rest[i] > 0) continue;
-        const from = back[i] && back[i]();
-        if (from) { x[i] = from[0] + random(-9, 9); y[i] = from[1] + random(-9, 9); }
-        else { x[i] = Math.random() < 0.5 ? -20 : wide + 20; y[i] = toY[i] + random(-160, 160); }
-        seen[i] = 1; size[i] = 2; state[i] = WALKS;
-      } else {
-        // Nobody needs them now: they march along the edge of the page, always where it is visible.
-        const way = phase[i] * 97.3 + time * 62 * pace[i];
-        const lane = way - Math.floor((way - top + 120) / lap) * lap;
-        const px = edge + Math.sin(lane * 0.011) * 7 + Math.sin(phase[i] * 9) * 4;
-        if (Math.abs(lane - y[i]) > 300 || Math.abs(px - x[i]) < 6) { x[i] = px; y[i] = lane; } else { x[i] += (px - x[i]) * slow; y[i] += (lane - y[i]) * slow; }
-        angle[i] = 1.5708 - Math.cos(lane * 0.011) * 0.08;
-      }
+  // ---- time. A stage draws only while something moves in it.
+  function run(stage) {
+    if (isCalm.matches) return draw(stage);
+    if (stage.isRunning) return;
+    stage.isRunning = true;
+    stage.before = performance.now();
+    requestAnimationFrame((now) => step(stage, now));
+  }
+
+  function step(stage, now) {
+    const passed = Math.min(0.05, Math.max(0, now - stage.before) / 1000);
+    stage.before = now;
+    for (const p of stage.leaving) {
+      p.vy += 1100 * passed;
+      p.dx += p.vx * passed; p.dy += p.vy * passed;
+      p.angle += p.turn * passed;
+      p.seen -= passed * 1.7;
     }
-  }
-
-  // ---- the picture: one call draws all of them
-  const gl = sheet.getContext("webgl2", { alpha: true, antialias: false, premultipliedAlpha: true });
-  if (!gl) { document.body.classList.add("plain"); return; }
-  const data = new Float32Array(MANY * 6);
-  let uSize, uInk, buffer;
-
-  // An ant that looks to the right, four times with other legs.
-  function pictures() {
-    const cell = 128, c = document.createElement("canvas");
-    c.width = cell * 4; c.height = cell;
-    const pen = c.getContext("2d");
-    pen.fillStyle = pen.strokeStyle = "#fff";
-    pen.lineCap = pen.lineJoin = "round";
-    for (let f = 0; f < 4; f++) {
-      pen.save();
-      pen.translate(cell * f + 64, 64);
-      const egg = (ex, ey, rx, ry) => { pen.beginPath(); pen.ellipse(ex, ey, rx, ry, 0, 0, 7); pen.fill(); };
-      egg(-32, 0, 23, 15); egg(-5, 0, 5, 5); egg(9, 0, 13, 8); egg(35, 0, 13, 12);
-      const swing = Math.sin(f * Math.PI / 2) * 9;
-      pen.lineWidth = 5.4;
-      [[17, 26], [9, 2], [0, -24]].forEach(([hip, foot], n) => [-1, 1].forEach((side) => {
-        const by = (n + (side > 0 ? 1 : 0)) % 2 ? swing : -swing;
-        pen.beginPath(); pen.moveTo(hip, side * 5); pen.lineTo(hip + foot * 0.55 + by * 0.5, side * 29); pen.lineTo(hip + foot + by, side * 50); pen.stroke();
-      }));
-      pen.lineWidth = 4;
-      [-1, 1].forEach((side) => { pen.beginPath(); pen.moveTo(43, side * 6); pen.lineTo(48, side * 22); pen.lineTo(61, side * (26 + swing * 0.3)); pen.stroke(); });
-      pen.restore();
+    stage.leaving = stage.leaving.filter((p) => p.seen > 0);
+    let moving = stage.leaving.length;
+    for (const p of stage.pieces) {
+      if (p.state !== COMES) continue;
+      moving++;
+      if (p.wait > 0) { p.wait -= passed; continue; }
+      p.age = Math.min(1, p.age + passed / 0.55);
+      const left = (1 - p.age) ** 3;
+      p.dx = p.fromX * left; p.dy = p.fromY * left; p.angle = p.fromAngle * left; p.size = 1 - 0.6 * left; p.seen = Math.min(1, p.age * 4);
+      if (p.age === 1) p.state = HOME;
     }
-    return c;
+    draw(stage);
+    if (moving) requestAnimationFrame((next) => step(stage, next)); else stage.isRunning = false;
   }
 
-  function prepare() {
-    const shader = (kind, text) => { const s = gl.createShader(kind); gl.shaderSource(s, "#version 300 es\nprecision highp float;\n" + text); gl.compileShader(s); return s; };
-    const program = gl.createProgram();
-    gl.attachShader(program, shader(gl.VERTEX_SHADER, `
-      in vec4 aAnt; in vec2 aLook; uniform vec2 uSize; out vec2 vAt; out float vSeen;
-      void main() {
-        vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-        vec2 p = (corner - 0.5) * aAnt.w;
-        float c = cos(aAnt.z), s = sin(aAnt.z);
-        vec2 at = aAnt.xy + vec2(c * p.x - s * p.y, s * p.x + c * p.y);
-        gl_Position = vec4(at / uSize * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
-        vAt = vec2((corner.x + aLook.x) / 4.0, corner.y); vSeen = aLook.y;
-      }`));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
-      in vec2 vAt; in float vSeen; uniform sampler2D uAnt; uniform vec3 uInk; out vec4 color;
-      void main() { float a = smoothstep(0.12, 0.62, texture(uAnt, vAt).a) * vSeen; color = vec4(uInk * a, a); }`));
-    gl.linkProgram(program);
-    gl.useProgram(program);
-    uSize = gl.getUniformLocation(program, "uSize"); uInk = gl.getUniformLocation(program, "uInk");
-    buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    [["aAnt", 4, 0], ["aLook", 2, 16]].forEach(([name, count, from]) => {
-      const at = gl.getAttribLocation(program, name);
-      gl.enableVertexAttribArray(at);
-      gl.vertexAttribPointer(at, count, gl.FLOAT, false, 24, from);
-      gl.vertexAttribDivisor(at, 1);
-    });
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pictures());
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  }
-
-  let ink = [0, 0, 0];
-  function colors() {
-    const found = getComputedStyle(document.body).getPropertyValue("--ants").trim();
-    ink = [1, 3, 5].map((n) => parseInt(found.slice(n, n + 2), 16) / 255);
-  }
-
-  function draw() {
-    let count = 0;
-    for (let i = 0; i < MANY; i++) {
-      const py = y[i] - top;
-      if (seen[i] <= 0 || py < -30 || py > high + 30) continue;
-      const o = count++ * 6, moving = state[i] === WALKS || state[i] === MARCHES;
-      data[o] = x[i]; data[o + 1] = py; data[o + 2] = angle[i]; data[o + 3] = size[i] * 1.25;
-      data[o + 4] = Math.floor(moving ? time * 16 * pace[i] + phase[i] : phase[i]) & 3; data[o + 5] = seen[i];
+  function draw(stage) {
+    const { pen, sheet, sharp } = stage;
+    pen.setTransform(1, 0, 0, 1, 0, 0);
+    pen.globalAlpha = 1;
+    pen.clearRect(0, 0, sheet.width, sheet.height);
+    if (stage.pieces.every((p) => p.state === HOME)) pen.drawImage(stage.picture, 0, 0);
+    else for (const p of stage.pieces) if (p.state === HOME) pen.drawImage(p.picture, p.x, p.y, p.unit, p.unit, p.x, p.y, p.unit, p.unit);
+    for (const list of [stage.leaving, stage.pieces]) for (const p of list) {
+      if (p.state === HOME || p.seen <= 0) continue;
+      const c = Math.cos(p.angle) * p.size, s = Math.sin(p.angle) * p.size, half = p.unit / 2;
+      pen.setTransform(c, s, -s, c, p.x + half + p.dx * sharp, p.y + half + p.dy * sharp);
+      pen.globalAlpha = p.seen;
+      pen.drawImage(p.picture, p.x, p.y, p.unit, p.unit, -half, -half, p.unit, p.unit);
     }
-    gl.viewport(0, 0, sheet.width, sheet.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    if (!count) return;
-    gl.uniform2f(uSize, wide, high);
-    gl.uniform3fv(uInk, ink);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 6);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-  }
-
-  function step(now) {
-    if (isCalm.matches) return;
-    top = scrollY;
-    move(Math.min(0.05, (now - before) / 1000));
-    before = now;
-    draw();
-    requestAnimationFrame(step);
   }
 
   // ---- what the reader does
-  function look() {
-    let best = null, most = 0;
-    for (const p of places) {
-      const box = p.getBoundingClientRect();
-      const visible = (Math.min(box.bottom, high) - Math.max(box.top, 0)) / Math.min(box.height, high);
-      if (visible > most) { most = visible; best = p; }
-    }
-    if (best && best !== current && most > 0.3) form(best);
-  }
-
-  function resize() {
-    const sharp = Math.min(2, devicePixelRatio || 1);
-    wide = document.documentElement.clientWidth; high = innerHeight; top = scrollY;
-    sheet.width = Math.round(wide * sharp); sheet.height = Math.round(high * sharp);
-    sheet.style.height = high + "px";
-    if (ready && current) form(current);
-    if (ready) { look(); draw(); }
-  }
-
-  const middle = (place, [cx, cy]) => () => { const b = place.getBoundingClientRect(); return [b.left + cx * b.width, b.top + scrollY + cy * b.height]; };
+  const middle = (place, [cx, cy]) => [cx * place.clientWidth, cy * place.clientHeight];
   const say = (name, text) => { const e = document.querySelector(name); if (e) e.textContent = text; };
-  const some = (n, one) => `${n.toLocaleString("en")} ${one}${n === 1 ? "" : "s"}`;
+  let fallen = 0;
 
-  addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { mouseX = e.clientX; mouseY = e.clientY + scrollY; } }, { passive: true });
-  document.addEventListener("pointerleave", () => { mouseX = mouseY = -1e4; });
-  document.querySelector(".front main").addEventListener("click", (e) => {
-    if (e.target.closest("a, button, pre, video, p, h1, h2")) return;
-    const px = e.clientX, py = e.clientY + scrollY;
-    if (crash((i) => state[i] === STANDS ? Math.hypot(toX[i] - px, toY[i] - py) < 85 : Math.hypot(x[i] - px, y[i] - py) < 40, null, 0.25)) say("#fallen", `${some(fallen, "ant")} crashed, and a new one came for each.`);
-  });
+  places.forEach((place) => place.addEventListener("click", (e) => {
+    const stage = stages.get(place);
+    if (!stage || e.target.closest("button")) return;
+    const box = place.getBoundingClientRect(), px = e.clientX - box.left, py = e.clientY - box.top, reach = innerWidth < 700 ? 42 : 85;
+    fallen += crash(stage, (p) => Math.hypot(p.left - px, p.above - py) < reach, null, 0.45);
+    if (fallen) say("#fallen", `${fallen.toLocaleString("en")} pieces crashed, and a new one came for each.`);
+  }));
 
   document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => {
     counted.value = (counted.value + Number(b.dataset.add)) % 1000;
     const place = document.querySelector('[data-shape="count"]');
     place.setAttribute("aria-label", `The count is ${counted.value}`);
-    form(place);
+    if (stages.has(place)) form(stages.get(place));
   }));
 
   document.querySelectorAll("[data-till]").forEach((b) => b.addEventListener("click", () => {
     const n = Number(b.dataset.till), place = b.closest(".stage");
-    if (b.disabled) return;
-    if (current !== place) form(place);
+    if (b.disabled || !stages.has(place)) return;
     b.disabled = true;
     b.querySelector("small").textContent = "crashed";
-    crash((i) => part[i] === n, middle(place, TREE[0]), 0.35);
-    setTimeout(() => { b.disabled = false; b.querySelector("small").textContent = `life ${++lives[n - 1]}`; }, 900);
+    crash(stages.get(place), (p) => p.group === n, middle(place, TREE[0]), 0.4);
+    setTimeout(() => { b.disabled = false; b.querySelector("small").textContent = `life ${++lives[n - 1]}`; }, 1000);
   }));
 
   const nodeButtons = [...document.querySelectorAll("[data-node]")];
@@ -405,41 +255,24 @@
       nodes[n].rooms.splice(0).forEach((room, k) => others[k % others.length].rooms.push(room));
     } else nodes[n].is_up = true;
     showNodes();
-    form(place);
+    if (stages.has(place)) form(stages.get(place));
   }));
 
-  // ---- the window of Colony runs while it is visible, and not for those who want calm. They have its buttons.
-  const film = document.querySelector(".app video");
-  if (film) {
-    film.controls = isCalm.matches;
-    new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return film.pause();
-      // A browser that does not allow it gets the buttons.
-      if (!isCalm.matches) film.play().catch((e) => { if (e.name === "NotAllowedError") film.controls = true; });
-    }, { threshold: 0.3 }).observe(film);
-  }
-
-  // ---- begin
-  document.body.prepend(sheet);
-  prepare();
-  colors();
-  new MutationObserver(() => { colors(); draw(); }).observe(document.documentElement, { attributes: true });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { colors(); draw(); });
-  sheet.addEventListener("webglcontextlost", (e) => e.preventDefault());
-  sheet.addEventListener("webglcontextrestored", prepare);
-  isCalm.addEventListener("change", () => { if (isCalm.matches) { settle(); draw(); } else { before = performance.now(); requestAnimationFrame(step); } });
-  addEventListener("scroll", () => { look(); if (isCalm.matches) { top = scrollY; draw(); } }, { passive: true });
+  // ---- begin. A shape is put together when it comes into view for the first time.
+  const again = () => stages.forEach((stage) => { if (stage.isShown) form(stage, true); });
+  new MutationObserver(again).observe(document.documentElement, { attributes: true });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", again);
+  isCalm.addEventListener("change", again);
   Promise.race([document.fonts.load(FACE, "ECITON0123456789"), new Promise((done) => setTimeout(done, 1500))]).then(() => {
-    resize();
-    // They come from all sides.
-    for (let i = 0; i < MANY; i++) {
-      const way = random(0, 6.283), far = Math.max(wide, high) * random(0.55, 1.1);
-      x[i] = wide / 2 + Math.cos(way) * far; y[i] = top + high / 2 + Math.sin(way) * far; angle[i] = way + 3.14; size[i] = 14;
-    }
-    ready = true;
-    look();
-    new ResizeObserver(resize).observe(document.documentElement);
-    before = performance.now();
-    if (!isCalm.matches) requestAnimationFrame(step);
+    const seen = new IntersectionObserver((entries) => entries.forEach(({ isIntersecting, target }) => {
+      if (!isIntersecting) return;
+      seen.unobserve(target);
+      form(open(target));
+    }), { threshold: 0.25 });
+    places.forEach((place) => seen.observe(place));
+    let width = innerWidth;
+    new ResizeObserver(again).observe(document.querySelector(".front main"));
+    // The height of a stage can depend on the height of the window.
+    addEventListener("resize", () => { if (innerWidth === width) again(); width = innerWidth; });
   });
 })();

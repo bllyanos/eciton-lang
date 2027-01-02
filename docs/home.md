@@ -103,22 +103,6 @@ The second payment went to a new till, with the same name and a clean state. No 
 <p class="hint">Click a till to crash it. Shop starts a new one.</p>
 </div></div></section>
 
-<section class="app"><div class="head">
-
-## 64 crashes at once
-
-<div>
-
-Colony is a desktop app, written in Eciton. Each of its ants is an actor. Here all of them are crushed, and their supervisor starts
-every one again in about a millisecond. The leaves that they have brought home are still there, as another actor keeps them.
-
-[The source of Colony](https://github.com/bllyanos/eciton-colony), and [the package for 3D graphics](https://github.com/bllyanos/eciton-graphics)
-
-</div>
-</div>
-<video src="media/colony.mp4" poster="media/colony.png" width="1280" height="800" muted loop playsinline controls preload="none" aria-label="The window of Colony. Ants carry pieces of leaves to their nest. Then all of them crash, and new ones come out of the nest."></video>
-</section>
-
 <section class="errors"><div class="wide"><div class="head">
 
 ## Everything is typed, messages too

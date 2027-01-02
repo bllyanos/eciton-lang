@@ -29,6 +29,10 @@ pub fn fail(what: impl std::fmt::Display) -> ! {
 fn run() -> i32 {
     // Seen through, the compiler would leave out what Eciton looks for in here.
     let takes = std::hint::black_box(program::TAKES);
-    let Some(program) = program::Bundle::inside() else { fail(format!("there is no program behind this runtime, which {}", &takes["eciton ".len()..])) };
+    let program = match program::Bundle::inside() {
+        Ok(Some(program)) => program,
+        Ok(None) => fail(format!("this is only the runtime of a program, and there is none behind it ({takes})")),
+        Err(e) => fail(format!("this program cannot read its own file: {e}")),
+    };
     program.run(std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect())
 }

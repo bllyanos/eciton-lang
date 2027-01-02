@@ -11,7 +11,8 @@ wrong](trouble.md).
 the sources. `eciton build <program> <file>` gives it another name.
 
 - It has the machine code of the program and a small runtime, and starts within a few milliseconds. A program that uses neither
-  SQLite nor the network nor `log` gets a smaller runtime, and is about 3.5 MB.
+  SQLite nor the network nor `log` gets a smaller runtime, and is about 3.5 MB. Its
+  [metrics](#metrics) can only go to a collector with `http://`, as TLS is not in there.
 - The sources are not in it. Names of functions, files and types are, so crashes say where they happened. Text in
   the code is readable too, so a secret does not belong there.
 - It runs on every processor of its CPU architecture, also on old ones and in virtual machines.

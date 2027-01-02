@@ -72,19 +72,18 @@ fn place(file: &mut File) -> std::io::Result<Option<(u64, usize, usize)>> {
 impl Bundle {
     /// The program behind the one that runs. Nothing of it is in the memory before somebody reads it, and the system can
     /// forget it again, as it is still in the file.
-    pub fn inside() -> Option<Bundle> {
+    pub fn inside() -> std::io::Result<Option<Bundle>> {
         // On Linux this also works if somebody has replaced the file.
-        let mut file = File::open("/proc/self/exe").ok()?;
-        let (start, pool, head) = place(&mut file).ok()??;
+        let mut file = File::open("/proc/self/exe")?;
+        let Some((start, pool, head)) = place(&mut file)? else { return Ok(None) };
         let size = start as usize + pool + head;
         let all = unsafe { libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
-        if all == libc::MAP_FAILED { return None }
+        if all == libc::MAP_FAILED { return Err(std::io::Error::last_os_error()) }
         let all: Data = &unsafe { std::slice::from_raw_parts(all as *const u8, size) }[start as usize..];
         let (pool, rest) = all.split_at(pool);
-        let mut bundle = Bundle::get(&mut Reader { rest, pool });
+        let bundle = Bundle::get(&mut Reader { rest, pool });
         POOL.set(pool).unwrap();
-        bundle.name.shrink_to_fit();
-        Some(bundle)
+        Ok(Some(bundle))
     }
 
     /// Itself, or one of its scripts if somebody asks for one. Without any scripts, `do` is a word like all others.

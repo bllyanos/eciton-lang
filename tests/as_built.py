@@ -14,11 +14,14 @@ if args[:1] != ['run'] or any(not f.startswith('--threads=') for f in flags): os
 
 folder = tempfile.mkdtemp(prefix='eciton-as-built-')
 file = os.path.join(folder, 'program')
-done = subprocess.run([real, 'build', *(args[1:2] or ['.']), file], stdout=subprocess.PIPE, text=True)
-if done.returncode:
-    sys.stdout.write(done.stdout)
+done = subprocess.run([real, 'build', *(args[1:2] or ['.']), file], capture_output=True, text=True)
+if done.returncode or not os.path.exists(file):
+    # It says itself why it does not work.
     os.rmdir(folder)
-    sys.exit(done.returncode)
+    os.execv(real, [real, *sys.argv[1:]])
+# Only who builds needs to know that.
+sys.stderr.write(''.join(l for l in done.stderr.splitlines(True) if not l.endswith('as eciton.local.toml says\n')))
+sys.stderr.flush()
 # Nobody has to clear it away, whatever ends the program.
 program = os.open(file, os.O_RDONLY)
 os.remove(file)

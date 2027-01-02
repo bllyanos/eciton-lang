@@ -52,5 +52,5 @@ pub mod world;
 pub mod yaml;
 mod zone;
 
-/// Only programs that never connect to anything get the small runtime.
-const NO_TLS: &str = "this program has no TLS inside";
+/// Nothing that a program with the small runtime calls needs it. But what is set from outside can: where its metrics go.
+const NO_TLS: &str = "`eciton build` left TLS out of this program, as it uses neither the network nor `log`. A collector at an address with http:// works, and with a message from `log` in the program also one with https://";

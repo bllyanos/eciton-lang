@@ -1108,6 +1108,13 @@ fn builds_programs() {
         assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
     }
 
+    // The same program is the same file, whoever builds it.
+    let twice = [0, 1].map(|_| {
+        assert!(build("programs/own_rules.etn").status.success());
+        std::fs::read(&file).unwrap()
+    });
+    assert!(twice[0] == twice[1]);
+
     // Over an older one, with words that Eciton itself would take, and a crash with its place.
     let code = "import io\nimport system\n\nfn main() do\n  io.print(system.args())\n  panic(\"no\")\nend\n";
     std::fs::write(folder.join("words.etn"), code).unwrap();

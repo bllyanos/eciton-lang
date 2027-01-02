@@ -123,15 +123,14 @@ def main():
     if level != 'texts' and together(*builds):
         eciton = os.path.join(OUT, 'release', 'eciton')
         examples = sorted(e for e in os.listdir(os.path.join(folder, 'examples')) if os.path.exists(os.path.join(folder, 'examples', e, 'eciton.toml')))
-        # The same programs again, each as a file from `eciton build`. These need something that only `eciton run` does.
+        # The same programs again, each as a file from `eciton build`.
         built = dict(ECITON=eciton, ECITON_TOOL=os.path.join(folder, 'tests', 'as_built.py'))
-        others = [w for name in ['brings_a_c_library_along', 'knows_which_eciton_a_project_needs', 'takes_packages_from_folders'] for w in ('--skip', name)]
         together(
             of('tests of the compiler', 'cargo', 'test', '--locked', '--release', '--bin', 'eciton', **strict),
             of('tests of the language server', 'cargo', 'test', '--locked', '--release', '--test', 'lsp', **strict),
             of('tests of whole programs', 'cargo', 'test', '--locked', '--release', '--test', 'run', **strict),
             of('tests of several nodes', 'cargo', 'test', '--locked', '--release', '--test', 'cluster', **strict),
-            of('whole programs, built', 'cargo', 'test', '--locked', '--release', '--test', 'run', '--', *others, **strict, **built),
+            of('whole programs, built', 'cargo', 'test', '--locked', '--release', '--test', 'run', **strict, **built),
             of('several nodes, built', 'cargo', 'test', '--locked', '--release', '--test', 'cluster', **strict, **built),
             of('documentation', eciton, 'docs', '--check', '.'),
             *[of(f'memory that stays, {i} of 4', sys.executable, 'tests/leaks/run.py', eciton, f'{i}/4') for i in range(1, 5)],

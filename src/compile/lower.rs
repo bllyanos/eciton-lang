@@ -8,7 +8,7 @@ use crate::rt::bytes::{self, Around};
 use crate::rt::rules::{Limit, Rule};
 use crate::rt::values::{Form, Names, Shape};
 use crate::syntax::{self, Number, Restart, Str};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// A type, and maybe a shape and a field in it.
 type Place = (usize, Option<usize>, Option<usize>);
@@ -80,7 +80,7 @@ pub struct Lowerer {
     globals: HashMap<Ref<check::Global>, usize>,
     numbers: HashMap<Ref<check::Global>, i64>, // constants that are one word in the source, so nobody has to look them up
     global_types: Vec<usize>,
-    kept_defaults: HashMap<(usize, usize, usize), usize>, // the constant for a type, a shape and a field
+    kept_defaults: BTreeMap<(usize, usize, usize), usize>, // the constant for a type, a shape and a field
     places: HashMap<Place, i64>, // of types, shapes and fields that something looks at
     annotations: HashMap<Ref<check::Annotation>, i64>,
     notes: Vec<(i64, i64, usize)>,
@@ -120,7 +120,7 @@ impl Lowerer {
     pub fn new() -> Lowerer {
         let mut l = Lowerer {
             forms: vec![], form_at: HashMap::new(), closure_at: HashMap::new(), functions: vec![], function_at: HashMap::new(),
-            gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), numbers: HashMap::new(), global_types: vec![], kept_defaults: HashMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], schemas: Default::default(), c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], made: vec![], done: 0, instances: vec![], needed: vec![], stack: vec![], endless: None,
+            gathering_at: HashMap::new(), default_at: HashMap::new(), queue: vec![], globals: HashMap::new(), numbers: HashMap::new(), global_types: vec![], kept_defaults: BTreeMap::new(), places: HashMap::new(), annotations: HashMap::new(), notes: vec![], rules: None, rules_at: vec![], schemas: Default::default(), c: vec![], first: vec![], actors: HashMap::new(), all_actors: vec![], made: vec![], done: 0, instances: vec![], needed: vec![], stack: vec![], endless: None,
         };
         // The runtime makes values of these types by itself. Unit has to be the first.
         for h in OWN { l.ty(basic(h)); }

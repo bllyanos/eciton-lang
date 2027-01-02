@@ -110,6 +110,7 @@ pub struct Compiler {
     label_at: HashMap<Label, u32>,
     known: HashMap<FuncId, (Str, chain::Kind, usize)>, // for the chain of a crash: the name, and the file
     region: Option<Region>, // for all that come later too
+    page: usize,
 }
 
 /// Compiles a program, and gets the runtime ready for it. It ends here if a C library is missing.
@@ -141,12 +142,12 @@ impl Compiler {
         Compiler {
             isa, signatures: vec![], places: vec![], end: 0, slots: vec![], slot_of: HashMap::new(), runtime, funcs: vec![], ids: vec![], wraps: BTreeMap::new(), thunks: BTreeMap::new(),
             entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, waiting: vec![], code: vec![], labels: vec![Label::default(); 2],
-            label_at: HashMap::new(), known: HashMap::new(), region: None,
+            label_at: HashMap::new(), known: HashMap::new(), region: None, page: PAGE,
         }
     }
 
-    /// One that others can be added to. Calls do not reach further than 2 GB. Only addresses are taken.
-    pub fn that_grows() -> Self { Compiler { region: Some(Region::new(1 << 31)), ..Compiler::new(false, None) } }
+    /// One that others can be added to. It only takes addresses, and memory once there is code.
+    pub fn that_grows() -> Self { Compiler { region: Some(Region::that_grows()), page: image::own_page(), ..Compiler::new(false, None) } }
 
     fn thunk_signature(&self) -> Signature {
         let mut sig = Signature::new(self.isa.default_call_conv());
@@ -229,7 +230,7 @@ impl Compiler {
             self.places[m.id.0 as usize] = Some(start + code.len());
             code.extend(&m.code);
         }
-        let slots_at = (start + code.len()).next_multiple_of(PAGE);
+        let slots_at = (start + code.len()).next_multiple_of(self.page);
         let functions = made.into_iter().map(|m| {
             let own = self.place(m.id);
             for (offset, mut how, target, beyond) in m.targets {
@@ -247,7 +248,7 @@ impl Compiler {
             let (name, kind, file) = self.known.remove(&m.id).unwrap_or(("", chain::Kind::Named, 0));
             image::Function { start: own, size: m.code.len(), name, kind, file, calls: m.calls }
         }).collect();
-        self.end = (slots_at + self.slots.len() * 8).next_multiple_of(PAGE);
+        self.end = (slots_at + self.slots.len() * 8).next_multiple_of(self.page);
         (code, slots_at, functions)
     }
 
@@ -280,6 +281,7 @@ impl Compiler {
 
     /// Fails if a C library is missing.
     pub fn add(&mut self, mut p: Program) -> Result<Compiled, String> {
+        if self.region.as_ref().is_some_and(|r| !r.has_room(self.end)) { return Err("there is no room for more code. Start again to go on".into()) }
         c::load(&p.c)?;
         image::set_types(std::mem::take(&mut p.forms), &p.rules);
         let image = self.image(&mut p);

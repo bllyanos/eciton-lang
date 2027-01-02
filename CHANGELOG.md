@@ -12,6 +12,7 @@ to do about it stands under **Changed**.
 ### Changed
 
 - An executable no longer contains the sources of the program. Names of functions, files and types are still in it, for the messages of crashes.
+- An executable that uses neither the network nor `log` has no TLS inside. If `OTEL_EXPORTER_OTLP_ENDPOINT` is set for it, that has to begin with `http://`.
 - `eciton build --for` compiles on your computer. It needs the Eciton of the other system in this version, as before.
 
 ## 0.13.0 - 2027-01-02

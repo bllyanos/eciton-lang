@@ -142,7 +142,7 @@ impl Pack for Own {
     fn put(&self, w: &mut Writer) {
         self.full.put(w);
         let data = self.data.flatten().map(Cow::Borrowed).unwrap_or_else(|| self.read().unwrap_or_else(|why| crate::fail(why)).into());
-        data.put(w);
+        Some(data).put(w);
     }
     fn get(r: &mut Reader) -> Self {
         let full = String::get(r);
@@ -158,10 +158,23 @@ pub struct Region {
 
 unsafe impl Send for Region {}
 
-/// Code and slots have to be on different pages, as nothing that runs can be written. No system has larger ones.
+/// Code and slots have to be on different pages, as nothing that runs can be written. No system has larger ones, so this
+/// is for files that go to other computers.
 pub const PAGE: usize = 1 << 16;
 
+/// How large they are here.
+pub fn own_page() -> usize { unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize } }
+
+/// How far a call reaches, and so how much code there can be at most.
+const REACH: usize = if cfg!(target_arch = "aarch64") { 1 << 27 } else { 1 << 31 };
+
 impl Region {
+    /// For code that comes bit by bit.
+    pub fn that_grows() -> Region { Region::new(REACH) }
+
+    /// Whether there is room behind this place, for more than anybody writes at once.
+    pub fn has_room(&self, at: At) -> bool { at + (REACH >> 4) < self.size }
+
     pub fn new(size: usize) -> Region {
         let (access, flags) = (libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE);
         let base = unsafe { libc::mmap(std::ptr::null_mut(), size, access, flags, -1, 0) };
@@ -178,7 +191,7 @@ impl Region {
 
     fn allow(&self, at: At, size: usize, how: i32) {
         if size == 0 { return }
-        assert!(at % PAGE == 0 && at + size <= self.size, "a program has no more than {} MB of code", self.size >> 20);
+        assert!(at % own_page() == 0 && at + size <= self.size, "a program has no more than {} MB of code", self.size >> 20);
         if unsafe { libc::mprotect(self.base.add(at).cast(), size, how) } != 0 { crate::fail(format!("this system does not let the program run its code: {}", std::io::Error::last_os_error())) }
     }
 

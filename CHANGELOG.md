@@ -28,7 +28,7 @@ to do about it stands under **Changed**.
 
 - The book told web pages to send changes of a topic straight to their WebSocket. A change could overtake the older snapshot, and the page stayed wrong until the next one. [Everybody watches](docs/learn/watching.md) shows the right way.
 - Examples link `main` to the topmost supervisor. Without that, a server whose port is taken gave up, and the program went on without it.
-
+- Hashes of passwords were still computed for clients that had gone away. After a flood of log-ins, the log-ins of others waited for all of them. Now such a request ends before its hash, if it waited for longer than a second. In the metrics it has the status 499.
 - A program that waits for many things at once, like responses of other servers, held on to more and more free memory. Its threads now share what is free. The variable `MALLOC_ARENA_MAX` can change into how many parts it is divided.
 
 ### Better messages

@@ -1344,7 +1344,8 @@ library! {
     }
     "http_works_on" (fd, number, who, _, _) { actors::works_on(fd as i32, number, who, false); 0 }
     "http_hands_on" (fd, number, who, _, _) { actors::works_on(fd as i32, number, who, true); 0 }
-    "http_ended_one" (fd, who, _, _, _) { actors::ended_one(fd as i32, who); 0 }
+    "http_ended_one" (fd, who, status, _, _) { actors::ended_one(fd as i32, who, status as u16); 0 }
+    "http_answers" (fd, _, _, _, _) { actors::answers(fd as i32); 0 }
     "http_write_one" (fd, number, response, _, _) { actors::write_one(fd as i32, number, word(response, 0) as u16, &headers_of(response), bytes::data(word(response, 2))); 0 }
     "http_begin_one" (fd, number, response, _, _) { actors::begin_one(fd as i32, number, word(response, 0) as u16, &headers_of(response), size_of(response)) as i64 }
     "http_has_maker" (fd, number, maker, _, _) { actors::has_maker(fd as i32, number, maker); 0 }

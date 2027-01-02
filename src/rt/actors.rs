@@ -351,6 +351,7 @@ struct Mine {
     connections: Rare<Vec<RawFd>>,
     exchanges: Rare<Vec<(i64, Exchange)>>, // with other servers, that go on
     held: Rare<Vec<Box<dyn Any + Send>>>, // see `hold`
+    answers: Option<(RawFd, u32)>, // the connection, and its serial, whose request it works on
     receipt: bool, // for the next message it sends
     listens: bool, // to a topic
     serving: Option<(usize, u64)>,
@@ -2257,22 +2258,37 @@ pub fn aside(f: impl FnOnce() + Send + 'static) {
 }
 
 /// The same for the hash of a password, which keeps a core busy and needs much memory. More at the same time than
-/// there are cores would not be faster. What waits for actors that ended meanwhile is left out: otherwise a flood of log-ins
-/// would hold up the others long after everybody gave up.
+/// there are cores would not be faster. What waits for actors that ended meanwhile is left out, and so is what waits for a
+/// client that went away: otherwise a flood of log-ins would hold up the others long after everybody gave up. Then the
+/// actor of the request ends too. A client may also say that it sends nothing more, and still wait, which looks the
+/// same. So this only looks after `PATIENCE`, when many wait.
 pub fn hashing<T: Send + 'static>(what: &'static str, f: impl FnOnce() -> T + Send + 'static) -> T {
     static HASHERS: Pool = Pool::new("eciton-hashes");
-    let id = me().id;
+    const PATIENCE: Duration = Duration::from_secs(1);
+    let (id, answers, since) = (me().id, me().answers, Instant::now());
     let done = handed_in(what, |give| {
         let (number, call) = shared(|| (world().number, actor(id).unwrap().calls));
         HASHERS.run(std::thread::available_parallelism().map_or(1, |n| n.get()), Box::new(move |can_run| {
-            let is_wanted = {
+            let (is_wanted, has_left) = {
                 let _lock = lock();
-                !unsafe { WORLD }.is_null() && world().number == number && actor(id).is_some_and(|a| !a.is_gone && a.calls == call)
+                let is_wanted = !unsafe { WORLD }.is_null() && world().number == number && actor(id).is_some_and(|a| !a.is_gone && a.calls == call);
+                (is_wanted, is_wanted && since.elapsed() >= PATIENCE && answers.is_some_and(has_left))
             };
-            give(if is_wanted { tried(can_run, f) } else { Err("nobody waits for it any more") })
+            give(if has_left { None } else if is_wanted { Some(tried(can_run, f)) } else { Some(Err("nobody waits for it any more")) })
         }));
     });
+    let Some(done) = done else { hang_up() };
     done.unwrap_or_else(|why| crash(format!("cannot wait for {what}: {why}")))
+}
+
+/// From here on, this actor works on a request that came over this connection.
+pub fn answers(fd: RawFd) {
+    me().answers = shared(|| seen().connections.get(fd).map(|c| (fd, unsafe { (*c).serial })));
+}
+
+/// Whether the other side of a connection is gone, or sends nothing more. Only for whoever has the lock, so nobody closes it.
+fn has_left((fd, serial): (RawFd, u32)) -> bool {
+    world().connections.get(fd).is_none_or(|c| unsafe { (*c).serial } != serial) || net::has_left(fd)
 }
 
 fn tried<T>(can_run: bool, f: impl FnOnce() -> T) -> Result<T, &'static str> {
@@ -3274,10 +3290,10 @@ pub fn works_on(fd: RawFd, stream: i64, actor: i64, makes: bool) {
     if let Who::Id(id) = who(actor) { with_many(fd, |s| s.works_on(stream as u32, id, makes)) }
 }
 
-/// And now it is gone. If that was before the answer, there is one now.
-pub fn ended_one(fd: RawFd, actor: i64) {
+/// And now it is gone. If that was before the answer, there is one now, with this status.
+pub fn ended_one(fd: RawFd, actor: i64, status: u16) {
     let Who::Id(id) = who(actor) else { return };
-    if let Some(stream) = with_many(fd, |s| s.ended(id)) { write_one(fd, stream.into(), 500, &[], http::phrase(500).as_bytes()) }
+    if let Some(stream) = with_many(fd, |s| s.ended(id)) { write_one(fd, stream.into(), status, &[], http::phrase(status).as_bytes()) }
 }
 
 pub fn write_one(fd: RawFd, stream: i64, status: u16, headers: &[(&str, &str)], body: &[u8]) {
@@ -4966,7 +4982,7 @@ impl Actor {
     fn new(name: &'static str, place: Option<Place>, job: Job, args: Parcel, parent: Option<usize>, restart: Restart) -> Box<Actor> {
         let mine = Box::new(Mine {
             id: 0, whole: null_mut(), job, place, args, taken: Rare::default(), unread: AtomicUsize::new(0), given: [].into(), ctx: Ctx { stack_limit: 0, fuel: 0, state: null_mut(), place: 0, top: NO_TOP, link: null() }, heap: Heap::new(), state: [].into(),
-            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), held: Rare::default(), receipt: false, listens: false, serving: None, asked: None, ending: None, crash: None, works_on: "", large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
+            next: vec![], yielder: std::ptr::null(), later: vec![], files: Rare::default(), databases: Rare::default(), connections: Rare::default(), exchanges: Rare::default(), held: Rare::default(), answers: None, receipt: false, listens: false, serving: None, asked: None, ending: None, crash: None, works_on: "", large: None, is_large: false, has_begun: false, is_done: false, trace: None, deadline: None,
         });
         let mut a = Box::new(Actor {
             name, parent, restart, joined: false, starter: 0, grip: AtomicBool::new(false), is_gone: false, mine, life: None, lives: 0, is_ready: false, is_drowsy: false, dormant: false, waits: None, asleep: false,

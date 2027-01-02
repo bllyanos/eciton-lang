@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.13.0 - 2027-01-02
+
 ### New
 
 - `eciton help` looks things up without a network, for the installed version: `eciton help lists`, `eciton help lists.map`, or words like `eciton help "random number"`. In a project, it also knows the packages. `eciton help language` prints the whole language on one page.

@@ -6,7 +6,7 @@
 # It downloads a release from GitHub, compares its SHA-256, and puts the program `eciton` into ~/.local/bin.
 # It needs no root, and changes nothing else. To remove it, delete that file.
 #
-#     ECITON_VERSION=0.12.0      another version
+#     ECITON_VERSION=0.13.0      another version
 #     ECITON_BIN=/some/folder   another folder
 
 set -eu
@@ -15,7 +15,7 @@ fail() { echo "install.sh: $*" >&2; exit 1; }
 
 # All of it is in a function, so nothing runs if the download of this script breaks off.
 main() {
-  version=${ECITON_VERSION:-0.12.0}
+  version=${ECITON_VERSION:-0.13.0}
   bin=${ECITON_BIN:-${HOME:?}/.local/bin}
   name=eciton-$version-x86_64-linux
   from=https://github.com/bllyanos/eciton-lang/releases/download/v$version

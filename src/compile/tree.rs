@@ -78,6 +78,8 @@ pub enum Op {
     Text(Str),
     Bytes(&'static [u8]),
     Decimal(String),
+    /// Where these stand, one behind the other.
+    Numbers(Vec<i64>),
     /// The flag says that nobody reads it afterwards, so its value can be handed on.
     Var(usize, bool),
     State(usize, bool),
@@ -374,7 +376,7 @@ fn each_part(op: &mut Op, f: &mut dyn FnMut(&mut Expr)) {
         f(&mut a.body);
     });
     match op {
-        Op::Int(_) | Op::Text(_) | Op::Bytes(_) | Op::Decimal(_) | Op::Var(..) | Op::State(..) | Op::Global(_) | Op::Own | Op::Function(_)
+        Op::Int(_) | Op::Text(_) | Op::Bytes(_) | Op::Decimal(_) | Op::Numbers(_) | Op::Var(..) | Op::State(..) | Op::Global(_) | Op::Own | Op::Function(_)
         | Op::Registered(_) | Op::Stop | Op::Note(_) | Op::Break | Op::Continue => {}
         Op::Lambda(_, all) | Op::Call(_, all) | Op::Runtime(_, all) | Op::C(_, all) | Op::Block(all) => all.iter_mut().for_each(f),
         Op::CallValue(a, all) | Op::With(a, _, all) => {

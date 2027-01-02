@@ -805,6 +805,11 @@ macro_rules! library {
                 _ => None,
             }
         }
+
+        /// The same name, as it stands here.
+        pub fn name(name: &str) -> Option<&'static str> {
+            match name { $($name => Some($name),)* _ => None }
+        }
     };
 }
 
@@ -1727,9 +1732,9 @@ library! {
     }
     "random_float" (_, _, _, _, _) { of_float(system::random_float()) }
     "bytes_pack" (parts, how, _, _, t) {
-        let how = unsafe { &*(how as *const Vec<i64>) };
         let no_sign = |t: usize| matches!(ty(base(t)).form, Form::Sized { signed: false, .. });
         let values = shapes(t as usize)[0].fields.iter().enumerate().map(|(i, f)| (word(parts, i), no_sign(f.1)));
+        let how = unsafe { std::slice::from_raw_parts(how as *const i64, shapes(t as usize)[0].fields.len()) };
         bytes::pack(values, how).unwrap_or_else(|why| crash(why))
     }
     "random_bytes" (n, _, _, _, _) {
@@ -1745,6 +1750,14 @@ fn node((name, id): &(String, String), t: usize) -> i64 {
     w
 }
 
+// For a processor that cannot round on its own.
+unsafe extern "C" {
+    fn ceil(x: f64) -> f64;
+    fn floor(x: f64) -> f64;
+    fn trunc(x: f64) -> f64;
+    fn rint(x: f64) -> f64;
+}
+
 /// Name, address, and how many words it takes. All give one back.
 pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
     macro_rules! table { ($($f:path, $n:literal;)*) => { vec![$((stringify!($f), $f as *const u8, $n)),*] } }
@@ -1757,6 +1770,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         new_map, 2; map::put, 3; map::remove, 2; list::put, 3; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
         own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 4; spawn_function, 2; delegate, 3;
+        ceil, 1; floor, 1; trunc, 1; rint, 1;
         send, 6; ask, 6; watch, 2; receive, 1; c::call, 3;
     }
 }

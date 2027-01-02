@@ -970,8 +970,7 @@ impl Lowerer {
             Kind::Map(entries) => Op::Map(entries.iter().map(|(k, v)| (self.expr(k), self.expr(v))).collect()),
             Kind::Tuple(items) => Op::Make(0, self.all(items).into_iter().enumerate().collect()),
             Kind::Packed(tuple, stored) => {
-                let how: &'static Vec<i64> = Box::leak(Box::new(stored.iter().map(how_stored).collect()));
-                let how = Expr { ty: self.ty(basic(Head::Int)), op: Op::Int(how as *const Vec<i64> as i64), line };
+                let how = Expr { ty: self.ty(basic(Head::Int)), op: Op::Numbers(stored.iter().map(how_stored).collect()), line };
                 Op::Runtime("bytes_pack", vec![*self.part(tuple), how])
             }
             Kind::Template(parts) => Op::Runtime("template", self.all(parts)),

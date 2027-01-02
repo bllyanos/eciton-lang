@@ -10,9 +10,11 @@ mod docs;
 #[cfg(feature = "fuzz")]
 mod fuzz;
 mod help;
+mod image;
 mod lsp;
 mod names;
 mod new;
+mod pack;
 mod packages;
 mod profile;
 mod release;

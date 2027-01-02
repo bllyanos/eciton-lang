@@ -58,6 +58,8 @@ enum Step {
 
 #[derive(Clone)]
 pub struct Regex {
+    /// As it was written.
+    pub source: String,
     steps: Vec<Step>,
     /// The groups, the whole first, with their names.
     pub groups: Vec<Option<String>>,
@@ -422,7 +424,7 @@ impl Regex {
         maker.steps.push(Step::Done);
         let mut start = String::new();
         start_of(&node, &mut start);
-        Ok(Regex { steps: maker.steps, groups: p.groups, start })
+        Ok(Regex { source: pattern.into(), steps: maker.steps, groups: p.groups, start })
     }
 
     #[cfg(feature = "fuzz")]

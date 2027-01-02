@@ -2045,6 +2045,77 @@ impl Http2 {
     }
 }
 
+/// Clients that ask for the hash of a password and go away do not hold up whoever comes after them.
+#[test]
+fn computes_no_hashes_for_clients_that_left() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let code = r##"
+import bytes
+import crypto
+import http
+import io
+import time
+
+registry count: Count
+
+actor Count() do
+  state n: Int = 0
+  on Add(), do: next with (n: n + 1)
+  on Get() Int, do: n
+end
+
+fn route(request: Request) Response
+fn route(Request(path: ["hash"], ..)) do
+  key = crypto.derive_key("secret", b"salt", 600_000)
+  cast Add on count("main")
+  http.text("#{bytes.length(key)}")
+end
+fn route(_), do: http.text("#{call Get on count("main")}")
+
+fn main() do
+  spawn Count() as count("main")
+  server = spawn HttpServer(0, route)
+  io.print("#{call Port on server}")
+  time.sleep(time.infinity)
+end
+"##;
+    let file = std::env::temp_dir().join(format!("eciton-run-{}-left.etn", std::process::id()));
+    std::fs::write(&file, code).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut port = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
+    let port = port.trim().parse::<u16>().unwrap();
+    let begin = |data: &[u8]| {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(std::time::Duration::from_secs(50))).unwrap();
+        s.write_all(data).unwrap();
+        s
+    };
+    let ask = |path: &str| {
+        let mut got = String::new();
+        begin(format!("GET /{path} HTTP/1.1\r\nhost: a\r\nconnection: close\r\n\r\n").as_bytes()).read_to_string(&mut got).unwrap();
+        assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+        got.rsplit("\r\n").next().unwrap().to_string()
+    };
+    // HTTP/2 without TLS: the preface, no settings, and `GET http /hash` as stream 1.
+    let mut many = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0\0\0\x0e\x01\x05\0\0\0\x01\x82\x86".to_vec();
+    many.extend(b"\0\x05:path\x05/hash");
+    let len = many.len() - (24 + 9 + 9);
+    many[24 + 9 + 2] = len as u8;
+    // So many that all cores have work for far more than a second.
+    let each = 40 * std::thread::available_parallelism().unwrap().get();
+    let clients: Vec<_> = (0..each).flat_map(|_| [begin(b"GET /hash HTTP/1.1\r\nhost: a\r\n\r\n"), begin(&many)]).collect();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    drop(clients);
+    let length = ask("hash");
+    let made: usize = ask("").parse().unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(length, "32");
+    assert!(made > 1 && made < each, "{made} hashes for {each} clients of each kind");
+}
+
 /// Everything a route can do, with HTTP/2: over TLS, where both sides agree on it, and without.
 #[test]
 fn speaks_http2() {

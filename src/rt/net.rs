@@ -96,6 +96,12 @@ pub fn wait(time: Option<Duration>, tell: impl FnMut(News)) {
     }).for_each(tell);
 }
 
+/// Whether the other side closed this connection, at least for what it sends. What is still to be read stays.
+pub fn has_left(fd: RawFd) -> bool {
+    let mut one = libc::pollfd { fd, events: libc::POLLRDHUP, revents: 0 };
+    unsafe { libc::poll(&mut one, 1, 0) > 0 }
+}
+
 /// Whoever waits for news stops waiting.
 pub fn ring() {
     let one = 1u64;

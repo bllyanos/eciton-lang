@@ -239,6 +239,9 @@ crypto.is_password("wrong", stored)              # => false
 
 - `crypto.hash_password` returns a different hash every time, and takes time and memory on purpose: about
   20 ms and 19 MB.
+- Only as many hashes are computed at the same time as there are cores. The others wait, and if a client goes away
+  meanwhile, its request ends there, without a hash, and nothing behind that line runs. So
+  do not hash in the middle of changes that belong together.
 - `crypto.is_outdated(stored)` says whether the hash was made with weaker parameters than those of today. Then
   store a new one when the user logs in, as only then the password is known:
 

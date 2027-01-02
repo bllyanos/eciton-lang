@@ -10,10 +10,12 @@ to do about it stands under **Changed**.
 - `csv.read_each` decodes every row on its own, with the number of its line. A broken row does not stop the others.
 - `io.print_error` writes to standard error.
 - `http.header(response, "etag")` returns one header of a response, whatever the case of its name.
+- A package can work with several versions of Eciton: `eciton = ["0.12", "0.13"]` in its `eciton.toml`. Eciton 0.12 and older cannot read such a list.
 - `eciton docs` of a project also has the modules of its packages, in the versions that the project uses. With a `docs/contents.md` of its own, it has what that asks for, as before.
 
 ### Changed
 
+- `eciton add` and `eciton update` prefer the newest version of a package that is for this Eciton over a newer one that is not.
 - The help of `args` shows the name of the program: `Usage: report [options] <file>`. `args.or_exit` and `clib.run` write errors to standard error.
 - Commands that compile refuse to run in a package that a project has fetched, like `eciton docs packages/game`. They fetched its dependencies a second time, and then the project did not compile any more.
 

@@ -991,20 +991,29 @@ fn knows_which_eciton_a_project_needs() {
     assert_eq!((y.eciton(&["run"]).out.as_str(), y.eciton(&["version"]).out.starts_with(&format!("eciton {own}"))), ("1\n", true));
     // A package that is too old, and then one that has a newer version.
     let hats = |version: &str, eciton: &str| {
-        y.put("hats/eciton.toml", &format!("[package]\nname = \"hats\"\nversion = \"{version}\"\neciton = \"{eciton}\"\n"));
+        y.put("hats/eciton.toml", &format!("[package]\nname = \"hats\"\nversion = \"{version}\"\neciton = {eciton}\n"));
         y.put("hats/src/hats.etn", "pub fn all() Int, do: 1\n");
         y.git(&["init", "-q", "hats"]);
         y.git(&["-C", "hats", "add", "."]);
         y.git(&["-C", "hats", "commit", "-q", "-m", version]);
         y.git(&["-C", "hats", "tag", &format!("v{version}")]);
     };
-    hats("1.0.0", "0.0.7");
+    hats("1.0.0", "\"0.0.7\"");
     y.put("app/eciton.toml", &format!("[package]\nname = \"app\"\neciton = \"{own}\"\n\n[dependencies]\nhats = {{ git = \"file://{}/hats\", version = \"1.0.0\" }}\n", y.root.display()));
     let ran = y.eciton(&["update"]);
     assert!(ran.code == 1 && ran.err.contains(&format!("hats 1.0.0 is written for Eciton 0.0, and this is {own}. None of its versions is for this one yet")), "{}", ran.err);
-    hats("2.0.0", own);
+    hats("2.0.0", &format!("[\"0.0.7\", \"{own}\"]"));
     let ran = y.eciton(&["update"]);
     assert!(ran.code == 1 && ran.err.contains("hats 2.0.0 is for this one: write `version = \"2.0.0\"` for it in eciton.toml"), "{}", ran.err);
+    // The newest that works here, and not one for a later Eciton.
+    hats("2.1.0", "[\"900.0\", \"901.0\"]");
+    y.put("app/eciton.toml", &format!("[package]\nname = \"app\"\neciton = \"{own}\"\n"));
+    let ran = y.eciton(&["add", &format!("file://{}/hats", y.root.display())]);
+    assert!(ran.code == 0 && ran.err.contains("+ hats 2.0.0"), "{}", ran.err);
+    hats("3.0.0", "[\"900.0\", \"901.0\"]");
+    y.put("app/eciton.toml", &format!("[package]\nname = \"app\"\n\n[dependencies]\nhats = {{ git = \"file://{}/hats\", version = \"3.0.0\" }}\n", y.root.display()));
+    let ran = y.eciton(&["update"]);
+    assert!(ran.code == 1 && ran.err.contains("hats 3.0.0 is written for Eciton 900 and 901, and this is") && ran.err.contains("hats 2.0.0 is for this one"), "{}", ran.err);
     y.put("app/eciton.toml", "[package]\nname = \"app\"\neciton = \"0.0.7\"\n");
     let ran = y.eciton(&["run"]);
     assert!(ran.code == 1 && ran.err.starts_with(&format!("this is written for Eciton 0.0, and this is {own}")), "{}", ran.err);

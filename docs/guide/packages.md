@@ -96,4 +96,19 @@ git tag v1.4.0
 git push origin v1.4.0
 ```
 
+`eciton` in its `eciton.toml` says for which version it is written. If its tests also pass with a newer one, it can name both, and nobody
+has to wait for a new version of the package to move on:
+
+```toml
+[package]
+name = "greetings"
+version = "1.4.0"
+eciton = ["0.12", "0.13"]
+```
+
+- Only write down what you have tested. An older Eciton can stand in a [folder of its own](projects.md), and
+  `~/.local/share/eciton/0.12.0/eciton test` runs the tests with it.
+- `eciton add` and `eciton update` take the newest version of a package that works with the Eciton that runs them.
+- For a project, one version is enough.
+
 Its `tests/`, `examples/` and hidden files are not copied into the projects that use it.

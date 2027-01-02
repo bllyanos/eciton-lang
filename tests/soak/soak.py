@@ -197,7 +197,10 @@ def part(after, before):
         ends = [m[k] for m, n in zip(ms, ms[1:]) if n['promised'] < m['promised']] + [last[k]]
         return sum(ends)
     print(f'deals promised      {whole("promised"):>12,}, found again {whole("kept"):,}, still to look at {last["unchecked"]:,}')
-    for k in ['lost', 'wrong_total', 'wrong_answers', 'failed_jobs']: print(f'{k:<20}{whole(k):>12}{"" if not whole(k) else "   <-- this has to be 0"}')
+    # Some are always just being looked at. Those that are missing in every one of the last minutes were forgotten by the customers.
+    forgotten = min(m['promised'] - m['kept'] - m['lost'] - m['unchecked'] for m in ms[-60:])
+    for k, n in [*((k, whole(k)) for k in ['lost', 'wrong_total', 'wrong_answers', 'failed_jobs']), ('never looked at', forgotten)]:
+        print(f'{k:<20}{n:>12}{"" if not n else "   <-- this has to be 0"}')
     for p in dict.fromkeys(p for m in ms for p in m['problems']): print('   ', p)
     reasons = {}
     for m in ms:

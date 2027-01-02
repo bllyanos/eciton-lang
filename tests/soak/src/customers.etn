@@ -163,9 +163,10 @@ actor Checker() do
   end
 end
 
+# Whoever takes slips has to look at them, as nobody else has them then. So it only takes some if there is a round left.
 fn look(rounds: Int) do
-  old = call Older(30_000, 1_000) on notes("all")
-  if rounds > 0 and not lists.is_empty(old) do
+  old = if rounds > 0 do call Older(30_000, 1_000) on notes("all") else [] end
+  if not lists.is_empty(old) do
     match look_at(old) do
       Ok() -> look(rounds - 1)
       Err(why) -> do
@@ -183,14 +184,16 @@ fn look_at(old: List[Slip]) Result[Void, String] do
   missing: bank.Keys = json.read(ask("POST", "/missing", json.write(bank.Keys(keys: lists.map(old, s -> s.key))))?)?
   is_missing = maps.from(lists.map(missing.keys, k -> (k, true)))
   gone = lists.filter(old, s -> maps.has_key(is_missing, s.key))
-  late = lists.filter(gone, s -> time.ticks() - s.at > PATIENCE) |> lists.map(s -> s.key)
+  # One moment for both, or a slip that gets too old in between is in neither.
+  now = time.ticks()
+  late = lists.filter(gone, s -> now - s.at > PATIENCE) |> lists.map(s -> s.key)
   fine = lists.filter(old, s -> not maps.has_key(is_missing, s.key)) |> lists.map(s -> s.key)
   ask("POST", "/forget", json.write(bank.Keys(keys: fine)))?
   cast Kept(lists.length(fine)) on notes("all")
   if not lists.is_empty(late) do
     cast Lost(late) on notes("all")
   end
-  wait = lists.filter(gone, s -> time.ticks() - s.at <= PATIENCE)
+  wait = lists.filter(gone, s -> now - s.at <= PATIENCE)
   if not lists.is_empty(wait) do
     cast Again(wait) on notes("all")
   end

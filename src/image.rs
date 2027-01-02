@@ -134,20 +134,14 @@ impl Pack for Regex {
 impl Pack for Own {
     fn put(&self, w: &mut Writer) {
         self.full.put(w);
-        self.data.flatten().put(w);
+        let data = self.data.flatten().map(Cow::Borrowed).unwrap_or_else(|| self.read().unwrap_or_else(|why| crate::fail(why)).into());
+        data.put(w);
     }
     fn get(r: &mut Reader) -> Self {
         let full = String::get(r);
         Own { place: (&full).into(), full, data: Some(Option::get(r)) }
     }
 }
-
-/// What a processor has to be able to do to run a program from `eciton build`, beside what all of this kind can. On
-/// x86-64 that is all since 2009, which Linux calls x86-64-v2.
-#[cfg(target_arch = "x86_64")]
-pub const NEEDS: &[&str] = &["sse3", "ssse3", "sse4.1", "sse4.2", "popcnt"];
-#[cfg(not(target_arch = "x86_64"))]
-pub const NEEDS: &[&str] = &[];
 
 /// Memory that code is put into. Everything in it is near enough for a call.
 pub struct Region {
@@ -271,6 +265,7 @@ pub fn load(image: Image, region: &Region) -> Compiled {
 
 impl Whole {
     /// Fails if a C library is missing.
+    #[allow(dead_code)] // only `eciton-rt` has a whole one
     pub fn load(self) -> Result<Compiled, String> {
         c::load(&self.c)?;
         set_types(self.forms, &self.rules);

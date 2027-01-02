@@ -6,9 +6,19 @@ license = "MIT OR Apache-2.0"
 description = "A small, statically typed language with actors built in"
 repository = "https://github.com/bllyanos/eciton-lang"
 publish = false
+default-run = "eciton"
+
+[[bin]]
+name = "eciton"
+path = "src/main.rs"
+
+[[bin]] # what programs from `eciton build` begin with
+name = "eciton-rt"
+path = "src/slim.rs"
+test = false
 
 [dependencies]
-cranelift-codegen = "0.139.1"
+cranelift-codegen = { version = "0.139.1", features = ["x86", "arm64"] } # for `eciton build --for`
 cranelift-frontend = "0.139.1"
 cranelift-native = "0.139.1"
 corosensei = "0.3"

@@ -287,7 +287,7 @@ pub fn module(project: &Project, home: &str) -> Result<Module, Problem> {
     // Only a name could be a mistake in there, and those were looked at.
     let program = syntax::parse(source).or_else(|e| fail(first.file, e.loc.line, format!("Eciton made a mistake with these texts: {}", e.message)))?;
     let program = &*Box::leak(Box::new(program));
-    Ok(made_from(NAME, first.file, first.code, program, source, all.iter().map(|l| (l.file, l.code)).collect()))
+    Ok(made_from(NAME, first.file, first.code, program, source))
 }
 
 fn in_forms(t: &Text, tag: &str, is_plural: bool) -> String {

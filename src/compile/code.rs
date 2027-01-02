@@ -114,19 +114,19 @@ pub struct Compiler {
 
 /// Compiles a program, and gets the runtime ready for it. It ends here if a C library is missing.
 pub fn compile(program: Program, dump: bool) -> Compiled {
-    Compiler::new(dump, false).add(program).unwrap_or_else(|why| crate::fail(why))
+    Compiler::new(dump, None).add(program).unwrap_or_else(|why| crate::fail(why))
 }
 
-/// Compiles a program for a file, and for other computers than this one.
-pub fn build(mut p: Program) -> Whole {
+/// Compiles a program for a file, for any computer of a system like `x86_64-linux`.
+pub fn build(mut p: Program, system: &str) -> Whole {
     let (forms, rules) = (p.forms.clone(), p.rules.clone());
     image::set_types(std::mem::take(&mut p.forms), &p.rules);
-    let image = Compiler::new(false, true).image(&mut p);
+    let image = Compiler::new(false, Some(system)).image(&mut p);
     Whole { forms, rules, c: p.c, image }
 }
 
 impl Compiler {
-    pub fn new(dump: bool, is_for_others: bool) -> Self {
+    pub fn new(dump: bool, system: Option<&str>) -> Self {
         let mut flags = settings::builder();
         flags.set("opt_level", "speed").unwrap();
         // It takes a fifth of the time and only finds mistakes of this file, so the tests ask for it.
@@ -134,11 +134,8 @@ impl Compiler {
         flags.set("enable_verifier", if checks { "true" } else { "false" }).unwrap();
         flags.set("preserve_frame_pointers", "true").unwrap(); // real tail calls need them
         flags.set("is_pic", "true").unwrap(); // whatever is not in the code comes out of a slot
-        let mut isa = cranelift_native::builder().unwrap();
-        if is_for_others {
-            isa = isa::lookup(isa.triple().clone()).unwrap();
-            for f in crate::image::NEEDS { isa.enable(&format!("has_{}", f.replace(['.', '_'], ""))).unwrap() }
-        }
+        // A file has to run on every processor of its kind, and not only on one like this.
+        let isa = system.map_or_else(|| cranelift_native::builder().unwrap(), |s| isa::lookup_by_name(&s.replace("-linux", "-unknown-linux-gnu")).unwrap());
         let isa = isa.finish(settings::Flags::new(flags)).unwrap();
         let runtime = library::functions().into_iter().map(|(name, _, n)| (name, n)).collect();
         Compiler {
@@ -149,7 +146,7 @@ impl Compiler {
     }
 
     /// One that others can be added to. Calls do not reach further than 2 GB. Only addresses are taken.
-    pub fn that_grows() -> Self { Compiler { region: Some(Region::new(1 << 31)), ..Compiler::new(false, false) } }
+    pub fn that_grows() -> Self { Compiler { region: Some(Region::new(1 << 31)), ..Compiler::new(false, None) } }
 
     fn thunk_signature(&self) -> Signature {
         let mut sig = Signature::new(self.isa.default_call_conv());

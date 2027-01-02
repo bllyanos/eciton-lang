@@ -15,7 +15,7 @@ mod folders;
 pub mod heap;
 mod client;
 mod guests;
-mod gzip;
+pub mod gzip;
 pub mod crypto;
 mod http;
 mod http2;

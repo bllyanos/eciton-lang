@@ -128,7 +128,8 @@ pub struct Program {
     pub registries: Vec<Ref<Registry>>,
     pub warnings: Vec<Problem>,
     pub shown: HashMap<Str, String>, // files with another name for people
-    pub assets: Assets,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub assets: Assets, // the same as in the code
     pub points: Vec<Point>,
 }
 

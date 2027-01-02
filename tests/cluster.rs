@@ -2,8 +2,10 @@
 //! `tests/cluster/node.etn` for what they understand. The way between two nodes can be cut.
 
 mod collector;
+mod tool;
 
 use collector::Collector;
+use tool::tool;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -48,7 +50,7 @@ impl Node {
         let file = folder.join("node.etn");
         std::fs::write(&file, code).unwrap();
         let find: Vec<String> = find.iter().map(|p| format!("127.0.0.1:{p}")).collect();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "--threads=2"]).arg(&file)
+        let mut child = Command::new(tool()).args(["run", "--threads=2"]).arg(&file)
             .env("NODE", name).env("PORT", port.to_string()).env("FIND", find.join(",")).env("SECRET", SECRET).envs(env.iter().copied())
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let (send, lines) = channel();
@@ -320,7 +322,7 @@ fn lets_nobody_in_without_the_secret() {
 
     let file = std::env::temp_dir().join(format!("eciton-cluster-{}-short.etn", std::process::id()));
     std::fs::write(&file, "import cluster\n\nfn main(), do: cluster.join(cluster.Settings(find: cluster.fixed([]), secret: \"short\"))\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).output().unwrap();
+    let out = Command::new(tool()).arg("run").arg(&file).output().unwrap();
     std::fs::remove_file(file).unwrap();
     assert!(String::from_utf8_lossy(&out.stderr).contains("the secret of a cluster has at least 16 letters"), "{out:?}");
 }
@@ -364,7 +366,7 @@ fn shows_what_happens() {
     for there in ["Echo.Name", "Echo.Tell"] { assert_eq!((&one(there)["traceId"], &one(there)["parentSpanId"]), (&one("ask there")["traceId"], &one("ask there")["spanId"])) }
 
     let top = |more: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["top", &a.child.id().to_string(), more]).env("XDG_RUNTIME_DIR", &folder).output().unwrap();
+        let out = Command::new(tool()).args(["top", &a.child.id().to_string(), more]).env("XDG_RUNTIME_DIR", &folder).output().unwrap();
         String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap()
     };
     let seen: serde_json::Value = serde_json::from_str(&top("--json")).unwrap();

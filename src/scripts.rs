@@ -4,6 +4,7 @@
 
 use crate::check::Project;
 use crate::packages::{self, is_name, Manifest};
+use crate::program;
 use std::path::Path;
 
 pub const FOLDER: &str = "scripts";
@@ -48,22 +49,15 @@ fn all(project: &Project) -> Vec<String> {
     files
 }
 
-/// The names, and what each is for: the first line of its first comment.
-fn listed(files: &[String], code: impl Fn(&str) -> String) -> String {
-    let names: Vec<String> = files.iter().filter_map(|f| name_of(f)).collect();
-    let width = names.iter().map(String::len).max().unwrap_or(0);
-    let lines = names.iter().zip(files).map(|(name, file)| {
-        let code = code(file);
-        let about = code.lines().next().and_then(|l| l.strip_prefix("# ")).unwrap_or("");
-        format!("  {name:width$}  {about}").trim_end().to_string()
-    });
-    lines.collect::<Vec<_>>().join("\n")
+/// The name of a script, and what it is for: the first line of its first comment.
+pub fn about(project: &Project, file: &str) -> (String, String) {
+    let code = std::fs::read_to_string(project.place(file)).unwrap_or_default();
+    (name_of(file).unwrap_or_default(), code.lines().next().and_then(|l| l.strip_prefix("# ")).unwrap_or("").into())
 }
 
-fn unknown(name: &str, files: &[String], place: &str) -> String {
+fn unknown(name: &str, files: &[String]) -> String {
     let names: Vec<String> = files.iter().filter_map(|f| name_of(f)).collect();
-    let rest = if names.is_empty() { "no scripts".into() } else { names.join(", ") };
-    format!("there is no script `{name}`. {place} has {rest}")
+    program::unknown(name, &names.iter().map(String::as_str).collect::<Vec<_>>(), "This project")
 }
 
 /// The script that `eciton do` runs, or the list of all if there is no name.
@@ -72,10 +66,10 @@ pub fn find(root: &Path, name: Option<&String>) -> Result<Project, String> {
     let files = all(&project);
     let Some(name) = name else {
         if files.is_empty() { return Err(format!("there are no scripts yet. {FOLDER}/seed.etn is what `eciton do seed` runs")) }
-        println!("{}", listed(&files, |f| std::fs::read_to_string(project.place(f)).unwrap_or_default()));
+        println!("{}", program::listed(&files.iter().map(|f| about(&project, f)).collect::<Vec<_>>()));
         std::process::exit(0)
     };
-    let file = file_of(name).filter(|f| files.contains(f)).ok_or_else(|| unknown(name, &files, "This project"))?;
+    let file = file_of(name).filter(|f| files.contains(f)).ok_or_else(|| unknown(name, &files))?;
     project.main = Some(file);
     Ok(project)
 }
@@ -84,22 +78,7 @@ pub fn find(root: &Path, name: Option<&String>) -> Result<Project, String> {
 pub fn to_build(project: &Project) -> Result<Vec<String>, String> {
     let all = all(project);
     let asked = Manifest::of(&project.root)?.unwrap_or_default().scripts;
-    asked.iter().map(|name| file_of(name).filter(|f| all.contains(f)).ok_or_else(|| format!("eciton.toml, `[build]`: {}", unknown(name, &all, "This project")))).collect()
-}
-
-/// What a program from `eciton build` runs: itself, or one of its scripts if somebody asks for one. Without
-/// any scripts, `do` is a word like all others.
-pub fn inside(project: &mut Project, files: &[String], args: &mut Vec<String>) -> Result<(), String> {
-    if files.is_empty() || args.first().is_none_or(|a| a != "do") { return Ok(()) }
-    let Some(name) = args.get(1) else {
-        println!("{}", listed(files, |f| project.open.get(f).cloned().unwrap_or_default()));
-        std::process::exit(0)
-    };
-    // It does not start the program instead: that is not what somebody wanted.
-    let file = file_of(name).filter(|f| files.contains(f)).ok_or_else(|| unknown(name, files, "This program"))?;
-    project.main = Some(file);
-    args.drain(..2);
-    Ok(())
+    asked.iter().map(|name| file_of(name).filter(|f| all.contains(f)).ok_or_else(|| format!("eciton.toml, `[build]`: {}", unknown(name, &all)))).collect()
 }
 
 #[cfg(test)]

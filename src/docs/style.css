@@ -73,7 +73,6 @@ header { position: sticky; top: 0; z-index: 10; display: flex; align-items: stre
 .dim { display: none; }
 
 /* By day the bar is a strip of the yellow sheet that the front page is. */
-:root:not(.is-dark) header { --paper: #ffc803; --ink: #1d1806; --strong: #0d0b04; --soft: #443807; --faint: #5f4e08; --accent: #0d0b04; --brand: #0d0b04; --raised: rgb(13 11 4 / .08); --wash: rgb(13 11 4 / .14); --line: transparent; --shade: transparent; }
 :root:not(.is-dark) header .drop { --paper: #fff; --raised: #fff3c9; --line: #e6e2d6; --shade: rgb(30 24 4 / .14); }
 
 /* ---- both sides */

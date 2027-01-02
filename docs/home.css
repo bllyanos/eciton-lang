@@ -1,7 +1,7 @@
-/* The page in front: one sheet of yellow, and solid shapes that show what the text is about. Two colors, which change places at night. */
-.front { --paper: #ffc803; --side: #ffc803; --raised: rgb(13 11 4 / .07); --line: rgb(13 11 4 / .22); --ink: #1d1806; --strong: #0d0b04; --soft: #443807; --faint: #5f4e08; --accent: #0d0b04; --brand: #0d0b04; --wash: rgb(13 11 4 / .1); --wrong: #9c1006; --shade: transparent; --shape: #0d0b04; --glass: rgb(255 200 3 / .86); --keyword: #0d0b04; --type: #0d0b04; --text: #443807; --number: #0d0b04; --function: #0d0b04; }
-:root.is-dark .front { --paper: #0f0d07; --side: #0f0d07; --raised: rgb(255 200 3 / .09); --line: rgb(255 200 3 / .26); --ink: #ecd58a; --strong: #ffc803; --soft: #c9b061; --faint: #a8924a; --accent: #ffc803; --brand: #ffc803; --wash: rgb(255 200 3 / .14); --wrong: #ff8d73; --shape: #ffc803; --glass: rgb(15 13 7 / .86); --keyword: #ffc803; --type: #ffe28a; --text: #c9b061; --number: #ffe28a; --function: #ffe28a; }
-.front { font-family: var(--plain); font-size: 1.125rem; }
+/* The page in front: the colors of the other pages, and solid shapes in yellow that show what the text is about. */
+.front { --shape: #e9b93a; }
+:root.is-dark .front { --shape: #d9ad3c; }
+.front { font-family: var(--plain); font-size: 1.0625rem; line-height: 1.6; }
 .front header { border-bottom-color: transparent; }
 .front #font { display: none; }
 .front .raised { border: 0; box-shadow: none; background: none; }
@@ -10,10 +10,10 @@
 .front main { overflow-x: clip; }
 .front .here { display: none; }
 .front a { text-decoration-thickness: 2px; text-underline-offset: .22em; }
-.front section { padding: 9rem 2.1rem; }
-.front h1, .front h2 { margin: 0; font-weight: 800; font-stretch: 110%; letter-spacing: -.035em; }
-.front h1 { font-size: clamp(2.5rem, 5.6vw, 5.9rem); line-height: .95; }
-.front h2 { font-size: clamp(2.1rem, 4.5vw, 4.6rem); line-height: .97; }
+.front section { padding: 6.5rem 2.1rem; }
+.front h1, .front h2 { margin: 0; font-weight: 750; font-stretch: 105%; letter-spacing: -.025em; text-wrap: balance; }
+.front h1 { font-size: clamp(2.1rem, 4vw, 3.6rem); line-height: 1.06; }
+.front h2 { font-size: clamp(1.6rem, 2.5vw, 2.3rem); line-height: 1.14; }
 .front section p { max-width: 34rem; text-wrap: pretty; }
 
 /* The word */
@@ -22,8 +22,8 @@
 .lead h1 { max-width: 11.5em; }
 .lead p { margin: 0 0 1.1rem; }
 .lead p:last-child { margin-bottom: .4rem; }
-.hero .stage { flex: 1; min-height: 15rem; max-height: 34vw; margin: 2.6rem 2.2rem 1.6rem 0; }
-.front .hero .note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 2rem; max-width: none; margin: 0; padding-right: 2.2rem; font-size: 1rem; color: var(--soft); }
+.hero .stage { flex: 1; min-height: 15rem; max-height: 26vw; margin: 2.6rem 2.2rem 1.6rem 0; }
+.front .hero .note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 2rem; max-width: none; margin: 0; padding-right: 2.2rem; font-size: .95rem; color: var(--soft); }
 
 .front .next { display: flex; flex-wrap: wrap; gap: .6rem 1.7rem; font-weight: 600; }
 .next a { transition: text-underline-offset .2s var(--ease); }
@@ -32,11 +32,11 @@
 /* Text on one side, and its shape on the other */
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem 5rem; align-items: center; max-width: 96rem; margin: 0 auto; padding-right: 2.2rem; }
 .pair.turned > .says { order: 2; }
-.pair h2 { margin-bottom: 1.6rem; }
+.pair h2 { margin-bottom: 1.1rem; }
 .stage { position: relative; }
-.pair .stage { height: min(38rem, 72svh); }
-.pair .stage.wide { height: min(36rem, 70svh); }
-.stage button { position: absolute; translate: -50% -50%; display: block; padding: .5rem; border: 0; background: none; font: 600 1.02rem/1.2 var(--plain); color: var(--strong); text-align: center; white-space: nowrap; }
+.pair .stage { height: min(32rem, 62svh); }
+.pair .stage.wide { height: min(32rem, 62svh); }
+.stage button { position: absolute; translate: -50% -50%; display: block; width: max-content; padding: .5rem; border: 0; background: none; font: 600 1rem/1.2 var(--plain); color: var(--strong); text-align: center; white-space: nowrap; }
 .stage button:hover { text-decoration: underline 2px; text-underline-offset: .2em; }
 .stage button:disabled { color: var(--wrong); text-decoration: none; cursor: default; }
 .stage button[aria-pressed="true"] { opacity: .75; }
@@ -47,33 +47,33 @@
 .adds button { padding: .7rem 1.1rem; border: 0; border-radius: 0; background: var(--strong); color: var(--paper); font: 500 .95rem/1.2 var(--mono); transition: translate .1s; }
 .adds button:hover { text-decoration: underline; text-underline-offset: .25em; }
 .adds button:active { translate: 0 2px; }
-.front .hint { max-width: none; margin: 1.2rem 0 0; font-size: 1rem; text-align: center; color: var(--soft); }
+.front .hint { max-width: none; margin: 1.2rem 0 0; font-size: .95rem; text-align: center; color: var(--soft); }
 
 /* Code stands on the sheet, without a frame. What matters is heavy. */
-.front pre, .front .shell, .front pre.output { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: clamp(.84rem, 1.12vw, 1.02rem); line-height: 1.62; color: var(--ink); }
+.front pre, .front .shell, .front pre.output { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: .92rem; line-height: 1.62; color: var(--ink); }
 .front pre .k { font-weight: 700; }
 .front pre .c, .front pre .m { color: var(--soft); }
 .front pre .e { font-weight: 700; }
 .front .box { margin: 2rem 0 1.6rem; }
-.front .box + pre.output { width: max-content; max-width: 100%; margin: -.4rem 0 1.8rem; padding: .5rem .9rem; background: var(--strong); color: var(--paper); }
+.front .box + pre.output { width: max-content; max-width: 100%; margin: -.4rem 0 1.8rem; padding: .5rem .9rem; border-radius: .3rem; background: var(--raised); }
 .front .copy { display: none; }
 
-/* Errors, as large as they deserve */
-.front .errors pre { font-size: clamp(.84rem, 1.75vw, 1.6rem); line-height: 1.55; }
+/* Errors */
+.front .errors pre { font-size: clamp(.84rem, 1.2vw, 1.05rem); line-height: 1.6; }
 .errors .wide, .all .wide { max-width: 96rem; margin: 0 auto; padding-right: 2.2rem; }
-.errors .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 5rem; align-items: end; margin-bottom: 3rem; }
+.errors .head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 5rem; align-items: end; margin-bottom: 2rem; }
 .errors .head p { margin: 0 0 .6rem; }
 
 /* What is included, as an index */
-.all table { display: table; width: 100%; margin: 3.4rem 0 0; }
+.all table { display: table; width: 100%; margin: 2rem 0 0; }
 .all thead { display: none; }
-.all tr { border-top: 2px solid var(--strong); }
-.all td { padding: 1.3rem 1rem 1.6rem 0; border: 0; font-size: 1.18rem; line-height: 1.6; }
-.all td:first-child { width: 34%; font: 800 clamp(1.5rem, 2.6vw, 2.5rem)/1 var(--head); font-stretch: 110%; letter-spacing: -.03em; color: var(--strong); }
+.all tr { border-top: 1px solid var(--line); }
+.all td { padding: 1rem 1rem 1.1rem 0; border: 0; font-size: 1.0625rem; line-height: 1.6; }
+.all td:first-child { width: 26%; font: 700 1.2rem/1.5 var(--head); letter-spacing: -.01em; color: var(--strong); }
 .all td a { text-decoration-thickness: 1px; }
 
 .front .begin { padding-bottom: 5rem; }
-.front .begin pre { font-size: clamp(1rem, 1.7vw, 1.5rem); line-height: 1.7; }
+.front .begin pre { font-size: 1.05rem; line-height: 1.7; }
 .front footer { margin: 0; padding: 1.4rem 2.1rem; color: var(--faint); }
 
 @media (max-width: 62rem) {
@@ -82,8 +82,8 @@
   .pair .stage { height: min(26rem, 92vw); }
 }
 @media (max-width: 52rem) {
-  .front { font-size: 1.05rem; }
-  .front section { padding: 5rem 1.1rem; }
+  .front { font-size: 1rem; }
+  .front section { padding: 4rem 1.1rem; }
   .front .hero { padding: 1.8rem 1.1rem 1rem; }
   .hero .stage { flex: none; height: 38vw; min-height: 0; max-height: none; margin: 2.4rem .9rem 1.6rem 0; }
   .pair, .errors .wide, .all .wide, .front .hero .note { padding-right: 1rem; }

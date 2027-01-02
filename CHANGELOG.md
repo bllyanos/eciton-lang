@@ -5,6 +5,8 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+## 0.13.1 - 2027-01-02
+
 ### New
 
 - `eciton build` writes machine code. An executable has neither the compiler nor the sources in it any more: it is about 7 MB and not 20, or 3.5 MB if the program uses neither SQLite nor the network nor `log`. It starts in a few milliseconds, as nothing is compiled then, and needs less memory: `examples/users_api` 9 MB and not 39 after its start. It is as fast as before.

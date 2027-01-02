@@ -14,6 +14,8 @@ is not older than the one it was made with, and this way 2.27 of 2018 is enough.
 Nothing is installed here but two images of Docker, `eciton-dist` and `eciton-dist-test`.
 """
 import argparse, hashlib, json, os, re, shlex, shutil, subprocess, sys
+sys.dont_write_bytecode = True
+import runtimes
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(HOME, 'target', 'dist')
@@ -70,11 +72,17 @@ def build(system, more):
     }
     if 'CARGO_BUILD_JOBS' in os.environ: env['CARGO_BUILD_JOBS'] = os.environ['CARGO_BUILD_JOBS']
     folders = [(source, '/source:ro'), (os.path.join(OUT, 'cargo'), '/cargo'), (os.path.join(OUT, 'build'), '/build')]
-    done = container('eciton-dist', [*more, '--workdir=/source'], folders, env, 'cargo', 'build', '--release', '--locked', '--quiet', '--target', target)
+    cargo = lambda *what: container('eciton-dist', [*more, '--workdir=/source'], folders, env, 'cargo', 'build', '--locked', '--quiet', '--target', target, *what).returncode == 0
+    both = []
+    is_right = cargo('--release', '--bin', 'eciton')
+    for what in runtimes.BUILDS:
+        is_right = is_right and cargo(*what)
+        if is_right: both.append(runtimes.packed(os.path.join(OUT, 'build', target, 'slim', 'eciton-rt')))
     shutil.rmtree(source)
-    if done.returncode: sys.exit(f'{system} could not be built')
+    if not is_right: sys.exit(f'{system} could not be built')
     out = os.path.join(OUT, f'eciton-{version}-{system}')
     shutil.copy2(os.path.join(OUT, 'build', target, 'release', 'eciton'), out)
+    runtimes.add(out, *both)
     data = open(out, 'rb').read()
     open(out + '.sha256', 'w').write(f'{hashlib.sha256(data).hexdigest()}  {os.path.basename(out)}\n')
     glibc = max((tuple(map(int, v.split(b'.'))) for v in re.findall(rb'GLIBC_(\d+\.\d+)', data)))
@@ -94,7 +102,7 @@ def test(system, file, more):
         os.chmod(start, 0o755)
     # Without the system's own support for foreign programs, no emulated one can start another that is not
     # `eciton` itself. And what the emulator holds counts as memory of the program.
-    skipped = [w for name in ['builds', 'docs', 'packages_from_folders', 'asks_before_a_package_calls_c', 'gives_memory_back', 'sleeps_with_little'] for w in ('--skip', name)] if emulator else []
+    skipped = [w for name in ['builds', 'runs_scripts', 'processes', 'docs', 'packages_from_folders', 'asks_before_a_package_calls_c', 'gives_memory_back', 'sleeps_with_little'] for w in ('--skip', name)] if emulator else []
     folders = [(HOME, HOME + ':ro'), (start, os.path.join(HOME, 'target', 'ci', 'release', 'eciton') + ':ro')]
     return container('eciton-dist-test', [*more, f'--workdir={HOME}'], folders, {'HOME': '/tmp'}, tests[0], '--test-threads=2', *skipped).returncode == 0
 

@@ -118,20 +118,24 @@ def main():
         eciton = os.path.join(OUT, 'release', 'eciton')
         if step('build', 'cargo', 'build', '--locked', '--release', **strict): step('documentation', eciton, 'docs', '--check', '.')
     builds = [of('build, and the tests', 'cargo', 'test', '--locked', '--release', '--no-run', **strict)]
-    if not a.quick: builds.append(of('build for stress', 'cargo', 'build', '--locked', '--release', '--features', 'scatter', CARGO_TARGET_DIR=os.path.join(OUT, 'scatter'), **strict))
+    if not a.quick: builds.append(of('build for stress', 'cargo', 'build', '--locked', '--release', '--bin', 'eciton', '--features', 'scatter', CARGO_TARGET_DIR=os.path.join(OUT, 'scatter'), **strict))
     if not a.quick: builds.append(of('build for broken input', sys.executable, 'tests/fuzz.py', '--build', CARGO_TARGET_DIR=os.path.join(OUT, 'fuzz')))
     if level != 'texts' and together(*builds):
         eciton = os.path.join(OUT, 'release', 'eciton')
         examples = sorted(e for e in os.listdir(os.path.join(folder, 'examples')) if os.path.exists(os.path.join(folder, 'examples', e, 'eciton.toml')))
+        # The same programs again, each as a file from `eciton build`.
+        built = dict(ECITON=eciton, ECITON_TOOL=os.path.join(folder, 'tests', 'as_built.py'))
         together(
             of('tests of the compiler', 'cargo', 'test', '--locked', '--release', '--bin', 'eciton', **strict),
             of('tests of the language server', 'cargo', 'test', '--locked', '--release', '--test', 'lsp', **strict),
             of('tests of whole programs', 'cargo', 'test', '--locked', '--release', '--test', 'run', **strict),
             of('tests of several nodes', 'cargo', 'test', '--locked', '--release', '--test', 'cluster', **strict),
+            of('whole programs, built', 'cargo', 'test', '--locked', '--release', '--test', 'run', **strict, **built),
+            of('several nodes, built', 'cargo', 'test', '--locked', '--release', '--test', 'cluster', **strict, **built),
             of('documentation', eciton, 'docs', '--check', '.'),
             *[of(f'memory that stays, {i} of 4', sys.executable, 'tests/leaks/run.py', eciton, f'{i}/4') for i in range(1, 5)],
             of('memory that stays, with TLS', sys.executable, 'tests/leaks/run.py', eciton, 'ws_bye,ws_cut,stream_cut,events_cut,big_cut,body_cut,bad_request,hello', TLS='1'),
-            of('what others would do to it', sys.executable, 'tests/hostile/run.py', eciton),
+            of('what others would do to it', sys.executable, 'tests/hostile/run.py', built['ECITON_TOOL'], ECITON=eciton),
             of('style', eciton, 'format', '--check', 'src', 'examples', 'programs'),
             of('licenses', sys.executable, 'ci/licenses.py', '--check'),
             *[of(f'example {e}', eciton, 'test', f'examples/{e}') for e in examples],

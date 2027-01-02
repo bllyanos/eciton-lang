@@ -8,7 +8,7 @@
 use std::ffi::{c_int, c_void};
 use std::sync::RwLock;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
     Named,
     Lambda, // it is called like the function around it

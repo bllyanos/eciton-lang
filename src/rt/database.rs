@@ -230,6 +230,7 @@ pub fn close(number: i64) {
 
 /// Closes everything, as the program ends. What runs right now has a moment to get done.
 pub fn close_all() {
+    if cfg!(feature = "small") { return }
     let doors = DOORS.lock().unwrap().take().unwrap_or_default();
     *TURNS.lock().unwrap() = None;
     let pools: Vec<Arc<Pool>> = doors.into_values().filter(|d| d.lease.is_none()).map(|d| d.pool).collect();

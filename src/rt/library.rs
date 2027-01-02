@@ -793,17 +793,40 @@ fn awaited(task: i64, limit: i64, t: i64) -> i64 {
     result(actors::outcome(number_of(task), limit, shapes(t as usize)[0].fields[0].1), t)
 }
 
+/// How the functions begin that are not in the small runtime. They need SQLite or TLS, or send what somebody sets from
+/// outside to an address that may need TLS.
+const ONLY_WHOLE: &[&str] = &["sqlite_", "http_", "tcp_", "cluster_", "log_", "traces_", "metrics_"];
+
+/// Whether the small runtime has a function too. The linker leaves out whatever only leads to the others.
+pub const fn is_in_small(name: &str) -> bool {
+    let (name, mut i) = (name.as_bytes(), 0);
+    while i < ONLY_WHOLE.len() {
+        let (start, mut same) = (ONLY_WHOLE[i].as_bytes(), 0);
+        while same < start.len() && same < name.len() && name[same] == start[same] { same += 1 }
+        if same == start.len() { return false }
+        i += 1;
+    }
+    true
+}
+
+const fn is_here(name: &str) -> bool { !cfg!(feature = "small") || is_in_small(name) }
+
 macro_rules! library {
     ($($name:literal ($a:pat, $b:pat, $c:pat, $r:pat, $t:pat) $body:block)*) => {
         /// The functions that are written here and not in Eciton, by their name.
         pub fn find(name: &str) -> Option<Std> {
             match name {
-                $($name => {
+                $($name if const { is_here($name) } => {
                     extern "C" fn f($a: i64, $b: i64, $c: i64, $r: i64, $t: i64) -> i64 $body
                     Some(f)
                 })*
                 _ => None,
             }
+        }
+
+        /// The same name, as it stands here.
+        pub fn name(name: &str) -> Option<&'static str> {
+            match name { $($name => Some($name),)* _ => None }
         }
     };
 }
@@ -1727,9 +1750,9 @@ library! {
     }
     "random_float" (_, _, _, _, _) { of_float(system::random_float()) }
     "bytes_pack" (parts, how, _, _, t) {
-        let how = unsafe { &*(how as *const Vec<i64>) };
         let no_sign = |t: usize| matches!(ty(base(t)).form, Form::Sized { signed: false, .. });
         let values = shapes(t as usize)[0].fields.iter().enumerate().map(|(i, f)| (word(parts, i), no_sign(f.1)));
+        let how = unsafe { std::slice::from_raw_parts(how as *const i64, shapes(t as usize)[0].fields.len()) };
         bytes::pack(values, how).unwrap_or_else(|why| crash(why))
     }
     "random_bytes" (n, _, _, _, _) {
@@ -1745,6 +1768,14 @@ fn node((name, id): &(String, String), t: usize) -> i64 {
     w
 }
 
+// For a processor that cannot round on its own.
+unsafe extern "C" {
+    fn ceil(x: f64) -> f64;
+    fn floor(x: f64) -> f64;
+    fn trunc(x: f64) -> f64;
+    fn rint(x: f64) -> f64;
+}
+
 /// Name, address, and how many words it takes. All give one back.
 pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
     macro_rules! table { ($($f:path, $n:literal;)*) => { vec![$((stringify!($f), $f as *const u8, $n)),*] } }
@@ -1757,6 +1788,7 @@ pub fn functions() -> Vec<(&'static str, *const u8, usize)> {
         new_map, 2; map::put, 3; map::remove, 2; list::put, 3; map::next, 2; at_key, 3; key_at, 2; value_at, 2;
         next_state, 2; set_global, 2; later_mark, 0; put_off, 1; run_later, 1;
         own_address, 0; address, 2; registered, 2; plan, 3; plan_child, 4; spawn, 4; spawn_function, 2; delegate, 3;
+        ceil, 1; floor, 1; trunc, 1; rint, 1;
         send, 6; ask, 6; watch, 2; receive, 1; c::call, 3;
     }
 }

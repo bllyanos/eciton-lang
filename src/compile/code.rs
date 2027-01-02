@@ -8,24 +8,24 @@ use super::lower::how_stored;
 use crate::chain;
 use crate::profile::{self, Label};
 use crate::check::{Length, Stored};
-use crate::rt::actors::{self, HEAP_AT, Entry, Handler, Spec, Super};
+use crate::image::{self, At, Compiled, Image, Region, Slot, Whole, PAGE};
+use crate::rt::actors::{HEAP_AT, Super};
 use crate::rt::bytes::Around;
 use crate::rt::heap::{self, Heap, Kind};
-use crate::rt::values::{self, base, shapes, ty, Form};
+use crate::rt::values::{base, shapes, ty, Form};
 use crate::rt::c::{self, What, Way};
-use crate::rt::{bytes, decimal, library, list, text};
+use crate::rt::{bytes, library, list};
 use crate::syntax::Str;
 use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
 use cranelift_codegen::ir::types::{F32, F64, I16, I32, I64, I8};
-use cranelift_codegen::ir::{AbiParam, Block, BlockArg, FuncRef, InstBuilder, InstructionData, MemFlagsData, Opcode, Signature, SourceLoc, StackSlot, StackSlotData, StackSlotKind, TrapCode, Value, ValueDef};
+use cranelift_codegen::binemit::Reloc;
+use cranelift_codegen::ir::{self, AbiParam, Block, BlockArg, ExternalName, FuncRef, GlobalValue, GlobalValueData, InstBuilder, InstructionData, LibCall, MemFlagsData, Opcode, Signature, SourceLoc, StackSlot, StackSlotData, StackSlotKind, TrapCode, UserExternalName, Value, ValueDef};
 use cranelift_codegen::control::ControlPlane;
-use cranelift_codegen::isa::CallConv;
+use cranelift_codegen::isa::{self, CallConv, OwnedTargetIsa};
 use cranelift_codegen::settings::{self, Configurable};
-use cranelift_codegen::{Context, MachBufferFinalized};
+use cranelift_codegen::{Context, MachBufferFinalized, RelocTarget};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variable};
-use cranelift_jit::{ArenaMemoryProvider, JITBuilder, JITModule};
-use cranelift_module::{FuncId, Linkage, Module, ModuleReloc};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::mem::offset_of;
 use std::sync::Mutex;
@@ -58,14 +58,46 @@ fn trusted() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
+/// The number of a function that gets machine code.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct FuncId(u32);
+
+/// What an address in the machine code leads to. Slots and functions have these as their namespaces there.
+const FUNCTIONS: u32 = 0;
+const SLOTS: u32 = 1;
+
+enum Target {
+    /// So far from the start of the same function.
+    Within(u32),
+    Function(FuncId),
+    Slot(usize),
+    /// The processor has no instruction for it.
+    C(LibCall),
+}
+
+/// A function in machine code, which does not know yet where it is going to be.
+struct Made {
+    id: FuncId,
+    label: u32,
+    align: usize,
+    code: Vec<u8>,
+    targets: Vec<(u32, Reloc, Target, i64)>, // where in the code, how it is written there, and how far beyond
+    calls: Box<[(u32, u32)]>,
+}
+
 /// Every program that comes later is added to the ones before, see `eciton repl`.
 pub struct Compiler {
-    module: JITModule,
-    runtime: HashMap<&'static str, FuncId>,
+    isa: OwnedTargetIsa,
+    signatures: Vec<Signature>, // of everything with a FuncId
+    places: Vec<Option<At>>,
+    end: At, // of all that was made so far
+    slots: Vec<Slot>, // of the program that is being added
+    slot_of: HashMap<Slot, usize>,
+    runtime: HashMap<&'static str, usize>, // with how many arguments each has
     funcs: Vec<Function>,
     ids: Vec<FuncId>,
-    wraps: HashMap<usize, (i64, FuncId)>, // functions as values, and how those are called
-    thunks: HashMap<usize, FuncId>, // by how many arguments
+    wraps: BTreeMap<usize, FuncId>, // functions as values, and how those are called
+    thunks: BTreeMap<usize, FuncId>, // by how many arguments
     entries: HashMap<Option<usize>, FuncId>,
     to_c: Vec<FuncId>,
     made: HashSet<FuncId>, // of the wraps and thunks
@@ -73,48 +105,74 @@ pub struct Compiler {
     supervisors: HashMap<usize, usize>, // which function plans them
     dump: bool,
     waiting: Vec<(FuncId, Context, u32)>, // functions that have no machine code yet, with their labels
-    code: Vec<(FuncId, usize, u32)>, // for a profile: how long each is, and its label
+    code: Vec<(At, usize, u32)>, // for a profile: where each is, how long, and its label
     labels: Vec<Label>,
     label_at: HashMap<Label, u32>,
     known: HashMap<FuncId, (Str, chain::Kind, usize)>, // for the chain of a crash: the name, and the file
-}
-
-pub struct Compiled {
-    pub main: Option<Entry>,
-    pub tests: Vec<(Str, Str, Entry)>, // with their files
-    pub constants: Entry,
+    region: Option<Region>, // for all that come later too
+    page: usize,
 }
 
 /// Compiles a program, and gets the runtime ready for it. It ends here if a C library is missing.
 pub fn compile(program: Program, dump: bool) -> Compiled {
-    let mut c = Compiler::new(dump, false);
-    let out = c.add(program).unwrap_or_else(|why| crate::fail(why));
-    std::mem::forget(c); // the code has to stay
-    out
+    Compiler::new(dump, None).add(program).unwrap_or_else(|why| crate::fail(why))
+}
+
+/// Compiles a program for a file, for any computer of a system like `x86_64-linux`.
+pub fn build(mut p: Program, system: &str) -> Whole {
+    let (forms, rules) = (p.forms.clone(), p.rules.clone());
+    image::set_types(std::mem::take(&mut p.forms), &p.rules);
+    let image = Compiler::new(false, Some(system)).image(&mut p);
+    Whole { forms, rules, c: p.c, image }
 }
 
 impl Compiler {
-    pub fn new(dump: bool, grows: bool) -> Self {
+    pub fn new(dump: bool, system: Option<&str>) -> Self {
         let mut flags = settings::builder();
         flags.set("opt_level", "speed").unwrap();
         // It takes a fifth of the time and only finds mistakes of this file, so the tests ask for it.
         let checks = cfg!(debug_assertions) || std::env::var_os("ECITON_VERIFY").is_some();
         flags.set("enable_verifier", if checks { "true" } else { "false" }).unwrap();
         flags.set("preserve_frame_pointers", "true").unwrap(); // real tail calls need them
-        let isa = cranelift_native::builder().unwrap().finish(settings::Flags::new(flags)).unwrap();
-        let mut builder = JITBuilder::with_isa(isa, cranelift_module::default_libcall_names());
-        // What comes later has to be near what is there, as calls only reach 2 GB. Only addresses are taken.
-        if grows { builder.memory_provider(Box::new(ArenaMemoryProvider::new_with_size(1 << 30).unwrap_or_else(|e| crate::fail(format!("there is no memory for programs: {e}"))))); }
-        let functions = library::functions();
-        for (name, address, _) in &functions { builder.symbol(*name, *address); }
-        let mut module = JITModule::new(builder);
-        let runtime = functions.into_iter().map(|(name, _, n)| {
-            let mut sig = module.make_signature();
-            sig.params = vec![AbiParam::new(I64); n];
-            sig.returns = vec![AbiParam::new(I64)];
-            (name, module.declare_function(name, Linkage::Import, &sig).unwrap())
-        }).collect();
-        Compiler { module, runtime, funcs: vec![], ids: vec![], wraps: HashMap::new(), thunks: HashMap::new(), entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, waiting: vec![], code: vec![], labels: vec![Label::default(); 2], label_at: HashMap::new(), known: HashMap::new() }
+        flags.set("is_pic", "true").unwrap(); // whatever is not in the code comes out of a slot
+        // A file has to run on every processor of its kind, and not only on one like this.
+        let isa = system.map_or_else(|| cranelift_native::builder().unwrap(), |s| isa::lookup_by_name(&s.replace("-linux", "-unknown-linux-gnu")).unwrap());
+        let isa = isa.finish(settings::Flags::new(flags)).unwrap();
+        let runtime = library::functions().into_iter().map(|(name, _, n)| (name, n)).collect();
+        Compiler {
+            isa, signatures: vec![], places: vec![], end: 0, slots: vec![], slot_of: HashMap::new(), runtime, funcs: vec![], ids: vec![], wraps: BTreeMap::new(), thunks: BTreeMap::new(),
+            entries: HashMap::new(), to_c: vec![], made: HashSet::new(), files: vec![String::new()], supervisors: HashMap::new(), dump, waiting: vec![], code: vec![], labels: vec![Label::default(); 2],
+            label_at: HashMap::new(), known: HashMap::new(), region: None, page: PAGE,
+        }
+    }
+
+    /// One that others can be added to. It only takes addresses, and memory once there is code.
+    pub fn that_grows() -> Self { Compiler { region: Some(Region::that_grows()), page: image::own_page(), ..Compiler::new(false, None) } }
+
+    fn thunk_signature(&self) -> Signature {
+        let mut sig = Signature::new(self.isa.default_call_conv());
+        sig.params = vec![AbiParam::new(I64); 3];
+        sig.returns = vec![AbiParam::new(I64)];
+        sig
+    }
+
+    fn declare(&mut self, signature: Signature) -> FuncId {
+        self.signatures.push(signature);
+        self.places.push(None);
+        FuncId(self.places.len() as u32 - 1)
+    }
+
+    fn in_func(&self, id: FuncId, func: &mut ir::Function) -> FuncRef {
+        let signature = func.import_signature(self.signatures[id.0 as usize].clone());
+        let name = func.declare_imported_user_function(UserExternalName { namespace: FUNCTIONS, index: id.0 });
+        func.import_function(ir::ExtFuncData { name: ExternalName::user(name), signature, colocated: true, patchable: false })
+    }
+
+    fn slot(&mut self, slot: Slot) -> usize {
+        *self.slot_of.entry(slot).or_insert_with_key(|s| {
+            self.slots.push(s.clone());
+            self.slots.len() - 1
+        })
     }
 
     fn label(&mut self, label: Label) -> u32 {
@@ -125,17 +183,28 @@ impl Compiler {
     }
 
     /// Makes machine code of all functions that wait for it, on several cores. That is where most of the time goes.
-    fn make_all(&mut self) -> Vec<(FuncId, usize, Box<[(u32, u32)]>)> {
+    fn make_all(&mut self) -> Vec<Made> {
         let waiting: Vec<_> = std::mem::take(&mut self.waiting).into_iter().map(|w| Mutex::new(Some(w))).collect();
-        let (isa, next, names) = (self.module.isa(), AtomicUsize::new(0), self.module.declarations());
+        let (isa, next) = (&*self.isa, AtomicUsize::new(0));
         let work = || {
             let (mut out, mut control) = (vec![], ControlPlane::default());
             while let Some(one) = waiting.get(next.fetch_add(1, Relaxed)) {
                 let (id, mut context, label) = one.lock().unwrap().take().unwrap();
-                if let Err(e) = context.compile(isa, &mut control) { panic!("{}: {:?}", names.get_function_decl(id).linkage_name(id), e.inner) }
+                if let Err(e) = context.compile(isa, &mut control) { panic!("function {}: {:?}", id.0, e.inner) }
                 let code = context.compiled_code().unwrap();
-                let relocs: Vec<_> = code.buffer.relocs().iter().map(|r| ModuleReloc::from_mach_reloc(r, &context.func, id)).collect();
-                out.push((id, label, code.buffer.min_alignment as u64, code.code_buffer().to_vec(), relocs, lines_of_calls(&code.buffer)));
+                let targets = code.buffer.relocs().iter().map(|r| {
+                    let target = match &r.target {
+                        RelocTarget::Label(at) => Target::Within(at.as_offset()),
+                        RelocTarget::ExternalName(ExternalName::User(name)) => match &context.func.params.user_named_funcs()[*name] {
+                            UserExternalName { namespace: FUNCTIONS, index } => Target::Function(FuncId(*index)),
+                            UserExternalName { index, .. } => Target::Slot(*index as usize),
+                        },
+                        RelocTarget::ExternalName(ExternalName::LibCall(f)) => Target::C(*f),
+                        other => panic!("nobody knows what {other:?} is"),
+                    };
+                    (r.offset, r.kind, target, r.addend)
+                }).collect();
+                out.push(Made { id, label, align: code.buffer.min_alignment as usize, code: code.code_buffer().to_vec(), targets, calls: lines_of_calls(&code.buffer) });
             }
             out
         };
@@ -146,22 +215,49 @@ impl Compiler {
             let own = work();
             others.into_iter().flat_map(|t| t.join().unwrap()).chain(own).collect::<Vec<_>>()
         });
-        made.sort_by_key(|m| m.0);
-        let made = made.into_iter().map(|(id, label, align, bytes, relocs, calls)| {
-            self.module.define_function_bytes(id, align, &bytes, &relocs).unwrap();
-            if profile::is_on() { self.code.push((id, bytes.len(), label)) }
-            (id, bytes.len(), calls)
-        }).collect();
+        made.sort_by_key(|m| m.id);
         // The other threads leave a lot of free memory behind, which would stay with the program.
         drop(waiting);
         unsafe { libc::malloc_trim(0) };
         made
     }
 
+    /// Gives every function its place, and then writes into the code how far it is to all that it uses.
+    fn link(&mut self, made: Vec<Made>) -> (Vec<u8>, At, Vec<image::Function>) {
+        let (start, mut code) = (self.end, vec![]);
+        for m in &made {
+            code.resize(code.len().next_multiple_of(m.align.max(16)), 0);
+            self.places[m.id.0 as usize] = Some(start + code.len());
+            code.extend(&m.code);
+        }
+        let slots_at = (start + code.len()).next_multiple_of(self.page);
+        let functions = made.into_iter().map(|m| {
+            let own = self.place(m.id);
+            for (offset, mut how, target, beyond) in m.targets {
+                if let Target::Function(_) = target { how = take_address(&mut code[own - start..], offset as usize, how) }
+                let to = match target {
+                    Target::Within(at) => own + at as usize,
+                    Target::Function(id) => self.place(id),
+                    Target::Slot(i) => slots_at + i * 8,
+                    Target::C(f) => slots_at + self.slot(Slot::Runtime(name_in_c(f))) * 8,
+                };
+                let at = own + offset as usize;
+                write_way(&mut code[at - start..], how, at as i64, to as i64, beyond);
+            }
+            if profile::is_on() { self.code.push((own, m.code.len(), m.label)) }
+            let (name, kind, file) = self.known.remove(&m.id).unwrap_or(("", chain::Kind::Named, 0));
+            image::Function { start: own, size: m.code.len(), name, kind, file, calls: m.calls }
+        }).collect();
+        self.end = (slots_at + self.slots.len() * 8).next_multiple_of(self.page);
+        (code, slots_at, functions)
+    }
+
+    fn place(&self, id: FuncId) -> At { self.places[id.0 as usize].expect("a function that has its code") }
+
     /// Says where everything went.
-    fn hand_over(&mut self) {
-        let mut places: Vec<_> = self.code.iter().map(|(id, size, label)| {
-            let start = self.module.get_finalized_function(*id) as usize;
+    fn hand_over(&mut self, region: &Region) {
+        let mut places: Vec<_> = self.code.iter().map(|(at, size, label)| {
+            let start = region.at(*at) as usize;
             (start, start + size, *label)
         }).collect();
         places.sort();
@@ -170,8 +266,7 @@ impl Compiler {
 
     /// Of a compiled function with n arguments. A context goes in front.
     fn signature(&self, n: usize) -> Signature {
-        let mut sig = self.module.make_signature();
-        sig.call_conv = CallConv::Tail;
+        let mut sig = Signature::new(CallConv::Tail);
         sig.params = vec![AbiParam::new(I64); n + 1];
         sig.returns = vec![AbiParam::new(I64)];
         sig
@@ -186,30 +281,39 @@ impl Compiler {
 
     /// Fails if a C library is missing.
     pub fn add(&mut self, mut p: Program) -> Result<Compiled, String> {
+        if self.region.as_ref().is_some_and(|r| !r.has_room(self.end)) { return Err("there is no room for more code. Start again to go on".into()) }
         c::load(&p.c)?;
-        values::set_types(std::mem::take(&mut p.forms), &p.rules);
-        let find = |f: fn(&Form) -> bool| values::types().iter().position(|t| f(&t.form)).unwrap();
-        text::set_type(find(|f| matches!(f, Form::Text)));
-        decimal::set_type(find(|f| matches!(f, Form::Decimal)));
+        image::set_types(std::mem::take(&mut p.forms), &p.rules);
+        let image = self.image(&mut p);
+        let region = self.region.take().unwrap_or_else(|| Region::new(self.end));
+        if profile::is_on() { self.hand_over(&region) }
+        let out = image::load(image, &region);
+        self.region = Some(region);
+        Ok(out)
+    }
+
+    /// The types have to be known already.
+    fn image(&mut self, p: &mut Program) -> Image {
+        (self.slots, self.slot_of) = (vec![], HashMap::new());
         self.supervisors = p.actors.iter().enumerate().filter(|(_, a)| a.sup.is_some()).map(|(i, a)| (i, a.init.unwrap())).collect();
         let old = self.funcs.len();
-        self.funcs.extend(p.functions);
+        self.funcs.append(&mut p.functions);
         for i in old..self.funcs.len() {
             let f = &self.funcs[i];
             let sig = self.signature(f.params + (f.closure > 0) as usize);
-            self.ids.push(self.module.declare_function(&format!("{i} {}", f.name), Linkage::Local, &sig).unwrap());
+            let id = self.declare(sig);
+            self.ids.push(id);
         }
         let mut again = FunctionBuilderContext::new();
         for i in old..self.funcs.len() { self.function(i, &p.shown, &mut again) }
         for (n, id) in self.thunks.clone() { if self.made.insert(id) { self.define_thunk(n, id, &mut again) } }
-        let wraps: Vec<_> = self.wraps.iter().map(|(i, (w, id))| (*i, *w, *id)).filter(|w| self.made.insert(w.2)).collect();
-        for (i, _, id) in &wraps { self.wrapper(*i, *id, &mut again) }
+        for (i, id) in self.wraps.clone() { if self.made.insert(id) { self.wrapper(i, id, &mut again) } }
 
         // The runtime calls these.
         let mut entry = |c: &mut Self, i: usize| c.entry(Some(i), &mut again);
         let constants = entry(self, p.constants);
         let main = p.main.map(|i| entry(self, i));
-        let tests: Vec<_> = p.tests.into_iter().map(|(name, file, i)| (name, file, entry(self, i))).collect();
+        let tests: Vec<_> = std::mem::take(&mut p.tests).into_iter().map(|(name, file, i)| (name, file, entry(self, i))).collect();
         let actors: Vec<_> = p.actors.iter().map(|a| {
             // A supervisor plans what to start, and compiled code calls that itself. Nothing
             // ever runs in a protocol.
@@ -223,46 +327,43 @@ impl Compiler {
             }
         }
         let invoke = self.entry(None, &mut again);
-        for (i, f) in p.c.iter().enumerate().skip(self.to_c.len()) {
-            let id = self.to_c(i, f, &mut again);
+        for f in p.c.iter().skip(self.to_c.len()) {
+            let id = self.to_c(f, &mut again);
             self.to_c.push(id);
         }
+        let start = self.end;
         let made = self.make_all();
-        self.module.finalize_definitions().unwrap();
-        chain::add(made.into_iter().map(|(id, size, calls)| {
-            let (name, kind, file) = self.known.remove(&id).unwrap_or(("", chain::Kind::Named, 0));
-            chain::Code { start: self.module.get_finalized_function(id) as usize, size, name, kind, file, calls }
-        }).collect());
-        if profile::is_on() { self.hand_over() }
-
-        let get = |id: FuncId| unsafe { std::mem::transmute::<*const u8, Entry>(self.module.get_finalized_function(id)) };
-        for (_, w, id) in wraps { heap::set(w, 0, self.module.get_finalized_function(id) as i64) }
-        let specs = p.actors.into_iter().zip(actors).map(|(a, (init, handlers))| Spec {
-            name: a.name.into(), home: a.home, is_quiet: a.is_quiet, params: a.params, state: a.state, init: get(init),
-            handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| Handler { name: h.name, params: h.params, ret: h.ret, run: get(id) }).collect(),
-            keeps: a.keeps,
-            sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
-        }).collect();
-        c::set_thunks(self.to_c.iter().map(|id| unsafe { std::mem::transmute::<*const u8, c::Thunk>(self.module.get_finalized_function(*id)) }).collect());
-        library::set_notes(p.notes);
-        actors::set_program(actors::Program {
-            specs, registries: p.registries.into_iter().map(|r| actors::Registry { name: r.0.to_string(), holds: r.1, across: r.2 }).collect(), files: self.files.iter().map(|f| p.shown.get(f.as_str()).unwrap_or(f).clone()).collect(),
-            globals: p.globals, constants: get(constants), invoke: get(invoke), address: p.address, down: p.down,
-        });
-        Ok(Compiled { main: main.map(get), tests: tests.into_iter().map(|(n, f, id)| (n, f, get(id))).collect(), constants: get(constants) })
+        let (code, slots_at, functions) = self.link(made);
+        // Until now these only knew which function it is.
+        let mut slots = std::mem::take(&mut self.slots);
+        for slot in &mut slots { if let Slot::Function(i) = slot { *i = self.place(self.wraps[i]) } }
+        Image {
+            start, code: code.into(), slots_at, slots, functions,
+            specs: std::mem::take(&mut p.actors).into_iter().zip(actors).map(|(a, (init, handlers))| image::Spec {
+                name: a.name.into(), home: a.home, is_quiet: a.is_quiet, params: a.params, state: a.state, init: self.place(init),
+                handlers: a.handlers.into_iter().zip(handlers).map(|(h, id)| image::Handler { name: h.name, params: h.params, ret: h.ret, run: self.place(id) }).collect(),
+                keeps: a.keeps,
+                sup: a.sup.map(|s| Super { strategy: s.strategy.into(), count: s.count, per: s.per }),
+            }).collect(),
+            registries: std::mem::take(&mut p.registries).into_iter().map(|r| (r.0.to_string(), r.1, r.2)).collect(),
+            files: self.files.iter().map(|f| p.shown.get(f.as_str()).unwrap_or(f).clone()).collect(),
+            globals: std::mem::take(&mut p.globals), notes: std::mem::take(&mut p.notes), thunks: self.to_c.iter().map(|id| self.place(*id)).collect(),
+            constants: self.place(constants), invoke: self.place(invoke), address: p.address, down: p.down,
+            main: main.map(|id| self.place(id)), tests: tests.into_iter().map(|(n, f, id)| (n, f, self.place(id))).collect(),
+        }
     }
 
     /// Lets the runtime call any function with so many arguments, which stand in memory.
     fn thunk(&mut self, n: usize) -> FuncId {
-        *self.thunks.entry(n).or_insert_with(|| {
-            let sig = thunk_signature(&self.module);
-            self.module.declare_function(&format!("thunk {n}"), Linkage::Local, &sig).unwrap()
-        })
+        if let Some(id) = self.thunks.get(&n) { return *id }
+        let id = self.declare(self.thunk_signature());
+        self.thunks.insert(n, id);
+        id
     }
 
     fn define_thunk(&mut self, n: usize, id: FuncId, again: &mut FunctionBuilderContext) {
         let mut context = Context::new();
-        context.func.signature = thunk_signature(&self.module);
+        context.func.signature = self.thunk_signature();
         let mut b = FunctionBuilder::new(&mut context.func, again);
         let start = b.create_block();
         b.append_block_params_for_function_params(start);
@@ -277,7 +378,7 @@ impl Compiler {
         end_link(&mut b, ctx, link);
         b.ins().return_(&[out]);
         b.seal_all_blocks();
-        b.finalize(self.module.target_config());
+        b.finalize(self.isa.frontend_config());
         self.waiting.push((id, context, 0));
     }
 
@@ -286,11 +387,10 @@ impl Compiler {
     fn entry(&mut self, i: Option<usize>, again: &mut FunctionBuilderContext) -> FuncId {
         if let Some(id) = self.entries.get(&i) { return *id }
         let mut context = Context::new();
-        context.func.signature.call_conv = self.module.isa().default_call_conv();
+        context.func.signature.call_conv = self.isa.default_call_conv();
         context.func.signature.params = vec![AbiParam::new(I64); 2];
         context.func.signature.returns = vec![AbiParam::new(I64)];
-        let name = i.map_or("invoke".into(), |i| format!("entry {i}"));
-        let id = self.module.declare_function(&name, Linkage::Local, &context.func.signature).unwrap();
+        let id = self.declare(context.func.signature.clone());
         self.entries.insert(i, id);
         let mut b = FunctionBuilder::new(&mut context.func, again);
         let start = b.create_block();
@@ -302,7 +402,7 @@ impl Compiler {
         let call = if let Some(i) = i {
             let mut args = vec![ctx];
             for p in 0..self.funcs[i].params { args.push(b.ins().load(I64, trusted(), at, p as i32 * 8)) }
-            let f = self.module.declare_func_in_func(self.ids[i], b.func);
+            let f = self.in_func(self.ids[i], b.func);
             b.ins().call(f, &args)
         } else {
             let f = b.ins().load(I64, trusted(), at, 0);
@@ -314,20 +414,20 @@ impl Compiler {
         end_link(&mut b, ctx, link);
         b.ins().return_(&[out]);
         b.seal_all_blocks();
-        b.finalize(self.module.target_config());
+        b.finalize(self.isa.frontend_config());
         self.waiting.push((id, context, 0));
         id
     }
 
     /// Lets the runtime call a function of C, whose arguments stand in memory. A word that is
     /// smaller for C is made so, and one that comes back is filled up again.
-    fn to_c(&mut self, i: usize, f: &c::Function, again: &mut FunctionBuilderContext) -> FuncId {
-        let own = self.module.isa().default_call_conv();
+    fn to_c(&mut self, f: &c::Function, again: &mut FunctionBuilderContext) -> FuncId {
+        let own = self.isa.default_call_conv();
         let mut context = Context::new();
         context.func.signature = Signature::new(own);
         context.func.signature.params = vec![AbiParam::new(I64); 2];
         context.func.signature.returns = vec![AbiParam::new(I64)];
-        let id = self.module.declare_function(&format!("c {i} {}", f.symbol), Linkage::Local, &context.func.signature).unwrap();
+        let id = self.declare(context.func.signature.clone());
         let mut b = FunctionBuilder::new(&mut context.func, again);
         let start = b.create_block();
         b.append_block_params_for_function_params(start);
@@ -370,7 +470,7 @@ impl Compiler {
         };
         b.ins().return_(&[out]);
         b.seal_all_blocks();
-        b.finalize(self.module.target_config());
+        b.finalize(self.isa.frontend_config());
         self.waiting.push((id, context, 0));
         id
     }
@@ -399,7 +499,7 @@ impl Compiler {
         let vars: Vec<Variable> = f.vars.iter().map(|_| b.declare_var(I64)).collect();
         let puts_off = puts_off(&f.body);
         let mut g = Builder {
-            b, c: self, label, ctx: args[0], f: &f, vars, refs: HashMap::new(), scopes: vec![vec![]], temps: vec![], loops: vec![], mark: None, file,
+            b, c: self, label, ctx: args[0], f: &f, vars, refs: HashMap::new(), words: HashMap::new(), scopes: vec![vec![]], temps: vec![], loops: vec![], mark: None, file,
         };
         let given = &args[1 + is_closure as usize..];
         for (v, a) in given.iter().enumerate() { g.define(v, *a) }
@@ -422,7 +522,7 @@ impl Compiler {
         };
         g.leave(out);
         g.b.seal_all_blocks();
-        let config = g.c.module.target_config();
+        let config = g.c.isa.frontend_config();
         g.b.finalize(config);
         if self.dump { eprintln!("; {}\n{}", f.name, context.func.display()) }
         if file != 0 { self.known.insert(self.ids[i], (f.name, if is_closure { chain::Kind::Lambda } else { chain::Kind::Named }, file)); }
@@ -430,13 +530,13 @@ impl Compiler {
     }
 
     /// A function that takes nothing along, as a value that never goes.
-    fn wrap(&mut self, i: usize) -> i64 {
-        if let Some((w, _)) = self.wraps.get(&i) { return *w }
-        let sig = self.signature(self.funcs[i].params + 1);
-        let id = self.module.declare_function(&format!("value {i}"), Linkage::Local, &sig).unwrap();
-        let w = forever(|| heap::new(Kind::Parts, 0, 0, 8));
-        self.wraps.insert(i, (w, id));
-        w
+    fn wrap(&mut self, i: usize) -> Slot {
+        if !self.wraps.contains_key(&i) {
+            let sig = self.signature(self.funcs[i].params + 1);
+            let id = self.declare(sig);
+            self.wraps.insert(i, id);
+        }
+        Slot::Function(i)
     }
 
     /// Function values get themselves as their first argument, which this one leaves out.
@@ -449,10 +549,10 @@ impl Compiler {
         b.switch_to_block(start);
         let mut args = b.block_params(start).to_vec();
         args.remove(1);
-        let f = self.module.declare_func_in_func(self.ids[i], b.func);
+        let f = self.in_func(self.ids[i], b.func);
         b.ins().return_call(f, &args);
         b.seal_all_blocks();
-        b.finalize(self.module.target_config());
+        b.finalize(self.isa.frontend_config());
         self.waiting.push((id, context, profile::HIDDEN));
     }
 }
@@ -502,21 +602,63 @@ fn in_c(what: What) -> Option<AbiParam> {
     })
 }
 
-fn thunk_signature(module: &JITModule) -> Signature {
-    let mut sig = Signature::new(module.isa().default_call_conv());
-    sig.params = vec![AbiParam::new(I64); 3];
-    sig.returns = vec![AbiParam::new(I64)];
-    sig
+fn around_in(a: &Around) -> Slot { Slot::Around { is_text: a.is_text, before: a.before, after: a.after } }
+
+/// What an instruction that the processor does not have is called in C.
+fn name_in_c(f: LibCall) -> &'static str {
+    match f {
+        LibCall::CeilF64 => "ceil",
+        LibCall::FloorF64 => "floor",
+        LibCall::TruncF64 => "trunc",
+        LibCall::NearestF64 => "rint",
+        _ => panic!("nothing in here needs {f}"),
+    }
 }
 
-/// Makes something that belongs to the program.
-fn forever(f: impl FnOnce() -> i64) -> i64 {
-    static mut LASTING: heap::Heap = heap::Heap::new();
-    heap::with_heap(&raw mut LASTING, || {
-        let w = f();
-        heap::head(w).count = heap::FOREVER;
-        w
-    })
+/// An instruction that loads an address from a slot becomes one that computes it, as a function is near and has no slot.
+fn take_address(code: &mut [u8], at: usize, how: Reloc) -> Reloc {
+    match how {
+        // `mov` to `lea`
+        Reloc::X86GOTPCRel4 => {
+            assert_eq!(code[at - 2], 0x8b);
+            code[at - 2] = 0x8d;
+            how
+        }
+        // `ldr x, [y]` to `add x, y, 0`
+        Reloc::Aarch64Ld64GotLo12Nc => {
+            let old = u32::from_le_bytes(code[at..at + 4].try_into().unwrap());
+            assert_eq!(old >> 10, 0xf940_0000 >> 10);
+            code[at..at + 4].copy_from_slice(&(0x9100_0000 | old & 0x3ff).to_le_bytes());
+            Reloc::Aarch64AddAbsLo12Nc
+        }
+        _ => how,
+    }
+}
+
+/// Writes the way from one place to another into an instruction.
+fn write_way(code: &mut [u8], how: Reloc, at: i64, to: i64, beyond: i64) {
+    let way = to + beyond - at;
+    match how {
+        Reloc::X86PCRel4 | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 | Reloc::X86GOTPCRel4 => {
+            code[..4].copy_from_slice(&i32::try_from(way).expect("a way of less than 2 GB").to_le_bytes());
+        }
+        _ => {
+            // On ARM it stands in between the other bits of an instruction.
+            let pages = ((to + beyond) >> 12) - (at >> 12);
+            let bits = match how {
+                Reloc::Arm64Call => {
+                    assert!((-1 << 27..1 << 27).contains(&way), "a call of more than 128 MB");
+                    (way >> 2) as u32 & 0x3ff_ffff
+                }
+                Reloc::Aarch64AdrGotPage21 | Reloc::Aarch64AdrPrelPgHi21 => (pages as u32 & 3) << 29 | (pages as u32 & 0x1f_fffc) << 3,
+                Reloc::Aarch64AddAbsLo12Nc => ((to + beyond) as u32 & 0xfff) << 10,
+                Reloc::Aarch64Ld64GotLo12Nc => ((to + beyond) as u32 & 0xff8) << 7,
+                _ => panic!("nobody knows how to write {how:?}"),
+            };
+            let old = u32::from_le_bytes(code[..4].try_into().unwrap());
+            code[..4].copy_from_slice(&(old | bits).to_le_bytes());
+        }
+    }
 }
 
 fn puts_off(e: &Expr) -> bool {
@@ -564,6 +706,7 @@ struct Builder<'a, 'c, 'f> {
     f: &'f Function,
     vars: Vec<Variable>,
     refs: HashMap<FuncId, FuncRef>,
+    words: HashMap<usize, GlobalValue>, // what stands in slots
     scopes: Vec<Vec<usize>>,
     temps: Vec<(Value, usize)>, // values that wait for the rest of an expression
     loops: Vec<Loop>,
@@ -586,12 +729,34 @@ impl Builder<'_, '_, '_> {
         self.b.ins().store(trusted(), v, w, part(i));
     }
 
-    fn rt(&mut self, name: &str, args: &[Value]) -> Value {
-        let id = *self.c.runtime.get(name).unwrap_or_else(|| panic!("the runtime has no {name}"));
-        let f = self.func(id);
-        self.leads_to(name);
-        let call = self.b.ins().call(f, args);
+    /// The word in a slot, which is only known once the program is loaded.
+    fn slotted(&mut self, slot: Slot) -> Value {
+        let i = self.c.slot(slot);
+        let func = &mut *self.b.func;
+        let word = *self.words.entry(i).or_insert_with(|| {
+            let name = func.declare_imported_user_function(UserExternalName { namespace: SLOTS, index: i as u32 });
+            func.create_global_value(GlobalValueData::Symbol { name: ExternalName::user(name), offset: 0.into(), colocated: false, tls: false })
+        });
+        self.b.ins().symbol_value(I64, word)
+    }
+
+    /// Calls a function of the runtime, which takes so many words.
+    fn leave_to(&mut self, slot: Slot, args: &[Value]) -> Value {
+        let mut sig = Signature::new(self.c.isa.default_call_conv());
+        sig.params = vec![AbiParam::new(I64); args.len()];
+        sig.returns = vec![AbiParam::new(I64)];
+        let sig = self.b.import_signature(sig);
+        let code = self.slotted(slot);
+        let call = self.b.ins().call_indirect(sig, code, args);
         self.b.inst_results(call)[0]
+    }
+
+    fn rt(&mut self, name: &str, args: &[Value]) -> Value {
+        let (name, count) = self.c.runtime.get_key_value(name).unwrap_or_else(|| panic!("the runtime has no {name}"));
+        let (name, count) = (*name, *count);
+        assert_eq!(args.len(), count, "{name}");
+        self.leads_to(name);
+        self.leave_to(Slot::Runtime(name), args)
     }
 
     /// Has to come before every call that leaves compiled code, as a profile finds the way back with it.
@@ -606,7 +771,7 @@ impl Builder<'_, '_, '_> {
 
     fn func(&mut self, id: FuncId) -> FuncRef {
         if let Some(r) = self.refs.get(&id) { return *r }
-        let r = self.c.module.declare_func_in_func(id, self.b.func);
+        let r = self.c.in_func(id, self.b.func);
         self.refs.insert(id, r);
         r
     }
@@ -864,17 +1029,15 @@ impl Builder<'_, '_, '_> {
         match &e.op {
             Op::Int(n) => owned(self.int(*n)),
             Op::Text(s) => {
-                let w = forever(|| text::make(s));
-                Val { v: self.int(w), owned: false }
+                Val { v: self.slotted(Slot::Text(s)), owned: false }
             }
             Op::Bytes(b) => {
-                let w = forever(|| bytes::forever(b));
-                Val { v: self.int(w), owned: false }
+                Val { v: self.slotted(Slot::Bytes(b)), owned: false }
             }
             Op::Decimal(s) => {
-                let w = forever(|| decimal::Decimal::parse(s).unwrap().write());
-                Val { v: self.int(w), owned: false }
+                Val { v: self.slotted(Slot::Decimal(s.clone())), owned: false }
             }
+            Op::Numbers(all) => owned(self.slotted(Slot::Numbers(all.clone()))),
             Op::Var(v, handed) => {
                 let value = self.b.use_var(self.vars[*v]);
                 if *handed && ty(e.ty).counted {
@@ -907,7 +1070,7 @@ impl Builder<'_, '_, '_> {
                 self.nothing()
             }
             Op::Global(i) => {
-                let all = self.int(&raw const actors::GLOBALS as i64);
+                let all = self.slotted(Slot::Globals);
                 let all = self.b.ins().load(I64, trusted(), all, 0);
                 Val { v: self.b.ins().load(I64, trusted(), all, *i as i32 * 8), owned: false }
             }
@@ -921,7 +1084,7 @@ impl Builder<'_, '_, '_> {
             Op::Own => owned(self.rt("own_address", &[])),
             Op::Function(i) => {
                 let w = self.c.wrap(*i);
-                Val { v: self.int(w), owned: false }
+                Val { v: self.slotted(w), owned: false }
             }
             Op::Lambda(i, along) => {
                 let values = self.owned(along);
@@ -1167,13 +1330,13 @@ impl Builder<'_, '_, '_> {
             Op::SpawnFunction(f, name) => {
                 let v = self.expr(f, false);
                 let v = self.own(v, f.ty);
-                let name = self.int(forever(|| text::make(name)));
+                let name = self.slotted(Slot::Text(name));
                 owned(self.rt("spawn_function", &[v, name]))
             }
             Op::Delegate(f, name, t) => {
                 let v = self.expr(f, false);
                 let v = self.own(v, f.ty);
-                let (name, t) = (self.int(forever(|| text::make(name))), self.int(*t as i64));
+                let (name, t) = (self.slotted(Slot::Text(name)), self.int(*t as i64));
                 self.rt("delegate", &[v, name, t]);
                 self.nothing()
             }
@@ -1607,7 +1770,7 @@ impl Builder<'_, '_, '_> {
                 names.push(Named { name: *name, value: v, part: Taken::All });
             }
             Pattern::Join(around, part) => {
-                let how = self.int(*around as *const Around as i64);
+                let how = self.slotted(around_in(around));
                 let same = self.rt("bytes::is_around", &[v, how]);
                 self.only_if(same, other);
                 if let Pattern::Bind(name) = **part { names.push(Named { name, value: v, part: Taken::Between(around) }) }
@@ -1719,7 +1882,7 @@ impl Builder<'_, '_, '_> {
                 self.rt("list::rest", &[n.value, start])
             }
             Taken::Between(around) => {
-                let how = self.int(around as *const Around as i64);
+                let how = self.slotted(around_in(around));
                 self.rt("bytes::between", &[n.value, how])
             }
             Taken::Bytes(from, to) => self.rt("bytes::part", &[n.value, from, to]),
@@ -2113,9 +2276,9 @@ impl Builder<'_, '_, '_> {
         let list: Vec<&Expr> = args.iter().collect();
         match name {
             "print" | "template" | "html" => {
-                let types: &'static [i64] = Box::leak(args.iter().map(|a| a.ty as i64).collect::<Vec<_>>().into_boxed_slice());
+                let types = Slot::Numbers(args.iter().map(|a| a.ty as i64).collect());
                 return owned(self.borrowing(&list, line, |g, v| {
-                    let (p, types, n) = (g.slots(v), g.int(types.as_ptr() as i64), g.int(v.len() as i64));
+                    let (p, types, n) = (g.slots(v), g.slotted(types), g.int(v.len() as i64));
                     g.rt(name, &[p, types, n])
                 }));
             }
@@ -2160,8 +2323,7 @@ impl Builder<'_, '_, '_> {
             _ => {}
         }
         let known = if name.len() <= 3 && name.starts_with(['U', 'I']) { "size" } else { name };
-        let f = library::find(known).unwrap_or_else(|| panic!("the library has no {name}"));
-        let code = f as usize as i64;
+        let known = library::name(known).unwrap_or_else(|| panic!("the library has no {name}"));
         let out = self.borrowing(&list, line, |g, v| {
             let zero = g.int(0);
             let mut all = v.to_vec();
@@ -2170,14 +2332,8 @@ impl Builder<'_, '_, '_> {
             // `inspect` also shows the name of a newtype, which can have rules. The values for a statement come last.
             let typed = if name.starts_with("sqlite_") { args.last() } else { args.first() };
             all.push(g.int(typed.map_or(0, |a| if name == "inspect" || name.starts_with("validations_") { a.ty } else { base(a.ty) }) as i64));
-            let mut sig = g.c.module.make_signature();
-            sig.params = vec![AbiParam::new(I64); 5];
-            sig.returns = vec![AbiParam::new(I64)];
-            let sig = g.b.import_signature(sig);
-            let code = g.int(code);
             g.leads_to(name);
-            let call = g.b.ins().call_indirect(sig, code, &all);
-            g.b.inst_results(call)[0]
+            g.leave_to(Slot::Library(known), &all)
         });
         if name == "panic" || name == "system_exit" {
             self.b.ins().trap(TrapCode::unwrap_user(1));
@@ -2197,4 +2353,23 @@ fn item_of(t: usize) -> usize {
 
 fn map_of(t: usize) -> Option<(usize, usize)> {
     match ty(t).form { Form::Map(k, v) => Some((k, v)), _ => None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As an assembler for ARM writes them, since nothing else here runs on one.
+    #[test]
+    fn finds_functions_on_arm() {
+        let (at, to) = (0x1_0ffc, 0x3_2344);
+        let mut code: Vec<u8> = [0x9000_0003u32, 0xf940_0063, 0x9400_0000].iter().flat_map(|i| i.to_le_bytes()).collect();
+        for (i, how) in [Reloc::Aarch64AdrGotPage21, Reloc::Aarch64Ld64GotLo12Nc, Reloc::Arm64Call].into_iter().enumerate() {
+            let how = take_address(&mut code, i * 4, how);
+            write_way(&mut code[i * 4..], how, (at + i * 4) as i64, to, 0);
+        }
+        let all: Vec<u32> = code.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        // adrp x3, 0x32000; add x3, x3, 0x344; bl 0x32344
+        assert_eq!(all, [0xd000_0103, 0x910d_1063, 0x9400_84d0]);
+    }
 }

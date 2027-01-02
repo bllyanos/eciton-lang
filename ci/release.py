@@ -10,7 +10,7 @@ the end it says how to push. The result is in `target/dist`, and also where proj
 """
 import datetime, hashlib, os, platform, re, shutil, subprocess, sys
 sys.dont_write_bytecode = True # a folder more, and ci/publish.py says that something is not committed
-import run
+import run, runtimes
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(HOME)
@@ -68,11 +68,16 @@ shutil.rmtree(copy, ignore_errors=True)
 os.makedirs(copy)
 subprocess.run(f'git archive {tag} | tar -xm -C "{copy}"', shell=True, check=True)
 env = {**os.environ, 'CARGO_TARGET_DIR': os.path.join(HOME, 'target', 'ci'), 'ECITON_COMMIT': git('rev-parse', '--short', 'HEAD')}
-subprocess.run(['cargo', 'build', '--release', '--locked'], cwd=copy, env=env, check=True)
+subprocess.run(['cargo', 'build', '--release', '--locked', '--bin', 'eciton'], cwd=copy, env=env, check=True)
+both = []
+for what in runtimes.BUILDS:
+    subprocess.run(['cargo', 'build', '--locked', *what], cwd=copy, env=env, check=True)
+    both.append(runtimes.packed('target/ci/slim/eciton-rt'))
 shutil.rmtree(copy)
 name = f'eciton-{version}-{platform.machine()}-linux'
 out = os.path.join('target', 'dist', name)
 subprocess.run(['strip', '-o', out, 'target/ci/release/eciton'], check=True)
+runtimes.add(out, *both)
 open(out + '.sha256', 'w').write(f'{hashlib.sha256(open(out, "rb").read()).hexdigest()}  {name}\n')
 shelf = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'eciton', version)
 os.makedirs(shelf, exist_ok=True)

@@ -6,7 +6,6 @@ use crate::rt::actors::{self, crash};
 use crate::rt::heap::{is_object, word};
 use crate::rt::values::shapes;
 use crate::rt::{bytes, heap, library, text};
-use crate::syntax::{Runs, Str};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_void, CStr, CString};
 use std::io::Write;
@@ -15,6 +14,20 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
+
+/// Code has names and texts that stay as long as the program.
+type Str = &'static str;
+
+/// Which thread calls the functions of a C library.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// The one that the actor runs in.
+    Here,
+    /// `on other threads`
+    Others,
+    /// `on one thread`: always the same.
+    One,
+}
 
 /// What a value is for C.
 #[derive(Clone, Copy, PartialEq, Debug)]

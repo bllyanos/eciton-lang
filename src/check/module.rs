@@ -209,8 +209,8 @@ pub fn new(name: Str, file: Str, code: Str, program: &'static syntax::Program, i
 }
 
 /// A module that the compiler wrote, and what it is made of.
-pub fn made_from(name: Str, file: Str, code: Str, program: &'static syntax::Program, source: Str, files: Vec<(Str, Str)>) -> Module {
-    Module { texts: Some(Texts { source, files }), ..new(name, file, code, program, false) }
+pub fn made_from(name: Str, file: Str, code: Str, program: &'static syntax::Program, source: Str) -> Module {
+    Module { texts: Some(Texts { source }), ..new(name, file, code, program, false) }
 }
 
 /// The folder of the package that a file belongs to. Empty for the project itself.

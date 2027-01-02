@@ -252,6 +252,7 @@ fn trusted() -> Result<Arc<ClientConfig>, String> {
 }
 
 fn config(file: &str) -> Result<Arc<ClientConfig>, String> {
+    if cfg!(feature = "small") { return Err(super::NO_TLS.into()) }
     let wrong = |e: &dyn std::fmt::Display| format!("cannot read the certificates in {file}: {e}");
     let mut roots = RootCertStore::empty();
     // Some systems keep old ones that nobody can use any more.

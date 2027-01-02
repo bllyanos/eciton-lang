@@ -43,7 +43,6 @@ pub struct Module {
 /// What the module `texts` comes from. Its `file` is the first of them.
 pub struct Texts {
     pub source: Str, // the functions, which nobody wrote
-    pub files: Vec<(Str, Str)>, // with what is in them
 }
 
 /// Another name for a type.

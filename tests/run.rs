@@ -2,7 +2,9 @@
 //! `tests/expected`: first the output, then what went to the error output.
 
 mod collector;
+mod tool;
 use collector::{attribute, Collector};
+use tool::tool;
 use std::process::Command;
 
 struct Ran {
@@ -12,7 +14,7 @@ struct Ran {
 }
 
 fn eciton(args: &[&str]) -> Ran {
-    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").env("ECITON_VERIFY", "1").output().unwrap();
+    let out = Command::new(tool()).args(args).current_dir(env!("CARGO_MANIFEST_DIR")).env("SSL_CERT_FILE", "tests/tls/ca.pem").env("ECITON_VERIFY", "1").output().unwrap();
     let text = |bytes| String::from_utf8(bytes).unwrap();
     Ran { code: out.status.code().expect("no crash of the tool itself"), out: text(out.stdout), err: text(out.stderr) }
 }
@@ -234,7 +236,7 @@ fn main() do
 end
 "#).unwrap();
     for how in ["exit", "wait"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).arg(how).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(tool()).arg("run").arg(&file).arg(how).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let pids: Vec<&str> = line.split_whitespace().collect();
@@ -281,7 +283,7 @@ fn main() do
   end
 end
 "#).unwrap();
-    let run = |kind: &str, at: &str| Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).args([kind, at]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let run = |kind: &str, at: &str| Command::new(tool()).arg("run").arg(&file).args([kind, at]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     // It either listens or ends with an error.
     let first_line = |child: &mut std::process::Child| {
         let mut line = String::new();
@@ -343,7 +345,7 @@ end
         use std::io::BufRead;
         let temp = dir.join(how);
         std::fs::create_dir(&temp).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).arg(how).env("TMPDIR", &temp).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        let mut child = Command::new(tool()).arg("run").arg(&file).arg(how).env("TMPDIR", &temp).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
         let mut line = String::new();
         let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
         out.read_line(&mut line).unwrap();
@@ -382,7 +384,7 @@ end
     let file = std::env::temp_dir().join(format!("eciton-run-{}-input.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
     let run = |flags: &[&str], args: &[&str], input: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").args(flags).arg(&file).args(args)
+        let mut child = Command::new(tool()).arg("run").args(flags).arg(&file).args(args)
             .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
@@ -395,7 +397,7 @@ end
 
 /// The lines without the time, which is at the start of each.
 fn logged(settings: &[(&str, &str)]) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_eciton"));
+    let mut command = Command::new(tool());
     for name in ["LOG_LEVEL", "LOG_FORMAT", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "CRASHES"] { command.env_remove(name); }
     let out = command.args(["run", "programs/logs.etn"]).envs(settings.iter().copied()).output().unwrap();
     assert!(out.stdout.is_empty());
@@ -505,10 +507,10 @@ fn looks_into_a_program() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("many.etn");
     std::fs::write(&file, "import io\nimport time\n\nactor Idle do\n  on Get() Int, do: 1\n  on Slow(), do: time.sleep(60_000)\nend\n\nfn main() do\n  for _ in 1..20_000 do\n    some = spawn Idle()\n    _ = call Get on some\n  end\n  one = spawn Idle()\n  for _ in 1..8 do\n    cast Slow on one\n  end\n  time.sleep(50)\n  io.print(\"ready\")\n  time.sleep(time.infinity)\nend\n").unwrap();
-    let mut program = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut program = Command::new(tool()).arg("run").arg(&file).env("XDG_RUNTIME_DIR", &dir).stdout(std::process::Stdio::piped()).spawn().unwrap();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(program.stdout.take().unwrap()), &mut String::new()).unwrap();
     let top = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("top").args(args).env("XDG_RUNTIME_DIR", &dir).output().unwrap();
+        let out = Command::new(tool()).arg("top").args(args).env("XDG_RUNTIME_DIR", &dir).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap())
     };
     let pid = program.id().to_string();
@@ -555,7 +557,7 @@ fn library_of_c(name: &str) -> Option<std::path::PathBuf> {
 fn calls_c() {
     let Some(dir) = library_of_c("c") else { return };
     let want = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/expected/c.txt")).unwrap();
-    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).env("LD_LIBRARY_PATH", &dir).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    let run = |args: &[&str]| Command::new(tool()).args(args).env("LD_LIBRARY_PATH", &dir).current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
     for threads in ["--threads=1", "--threads=4"] {
         let ran = run(&["run", threads, "programs/c.etn"]);
         let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
@@ -698,7 +700,7 @@ fn runs_scripts() {
     assert_eq!((ran.out.as_str(), ran.err.as_str()), ("store [\"1.sql\"] [\"--now\", \"x\"]\n", ""));
     assert_eq!(y.eciton(&["do", "tools.hello"]).out, "hi\n");
     // It runs in the folder of the project, wherever somebody stands.
-    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["do", "seed"]).current_dir(y.root.join("app/src")).output().unwrap();
+    let out = Command::new(tool()).args(["do", "seed"]).current_dir(y.root.join("app/src")).output().unwrap();
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "Ok(\"one\")\n");
     for name in ["sed", "tools.no", "../seed", "src/main"] {
         let ran = y.eciton(&["do", name]);
@@ -835,7 +837,7 @@ impl Yard {
     }
 
     fn eciton(&self, args: &[&str]) -> Ran {
-        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).current_dir(self.root.join("app")).env("XDG_CACHE_HOME", self.root.join("cache")).env("XDG_DATA_HOME", self.root.join("data")).output().unwrap();
+        let out = Command::new(tool()).args(args).current_dir(self.root.join("app")).env("XDG_CACHE_HOME", self.root.join("cache")).env("XDG_DATA_HOME", self.root.join("data")).output().unwrap();
         Ran { code: out.status.code().unwrap(), out: String::from_utf8(out.stdout).unwrap(), err: String::from_utf8(out.stderr).unwrap() }
     }
 
@@ -913,7 +915,7 @@ fn takes_packages_from_git() {
     assert_eq!((y.read("app/packages/own/own.etn"), y.root.join("app/packages/loud").exists()), (says("own"), false));
 
     // A package is a project too, without a main.
-    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["check", "greet"]).current_dir(&y.root).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+    let out = Command::new(tool()).args(["check", "greet"]).current_dir(&y.root).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     std::fs::remove_dir_all(&y.root).unwrap();
 }
@@ -996,7 +998,7 @@ fn takes_packages_from_folders() {
     package("site", "", "");
     y.put("site/src/main.etn", "import io\nimport pages\n\nfn main(), do: io.print(pages.say())\n");
     let site = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(args).current_dir(y.root.join("site/src")).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
+        let out = Command::new(tool()).args(args).current_dir(y.root.join("site/src")).env("XDG_CACHE_HOME", y.root.join("cache")).output().unwrap();
         (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
     assert!(site(&["add", "../../nobody"]).1.contains("there is no folder ../../nobody"));
@@ -1063,7 +1065,7 @@ fn knows_which_eciton_a_project_needs() {
 /// Whoever reads what a program prints can go away. The program goes on.
 #[test]
 fn goes_on_when_nobody_reads() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/crashes.etn"]).current_dir(env!("CARGO_MANIFEST_DIR"))
+    let mut child = Command::new(tool()).args(["run", "programs/crashes.etn"]).current_dir(env!("CARGO_MANIFEST_DIR"))
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     drop((child.stdout.take(), child.stderr.take()));
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -1090,7 +1092,7 @@ fn start_built(file: &std::path::Path, args: &[&str], folder: &std::path::Path) 
 
 #[test]
 fn builds_programs() {
-    let eciton = || Command::new(env!("CARGO_BIN_EXE_eciton"));
+    let eciton = || Command::new(tool());
     let folder = std::env::temp_dir().join(format!("eciton-run-{}-build", std::process::id()));
     let elsewhere = folder.join("elsewhere");
     std::fs::create_dir_all(elsewhere.join("src")).unwrap();
@@ -1106,6 +1108,13 @@ fn builds_programs() {
         assert_eq!((own.status, &own.stdout, &own.stderr), (wanted.status, &wanted.stdout, &wanted.stderr));
     }
 
+    // The same program is the same file, whoever builds it.
+    let twice = [0, 1].map(|_| {
+        assert!(build("programs/own_rules.etn").status.success());
+        std::fs::read(&file).unwrap()
+    });
+    assert!(twice[0] == twice[1]);
+
     // Over an older one, with words that Eciton itself would take, and a crash with its place.
     let code = "import io\nimport system\n\nfn main() do\n  io.print(system.args())\n  panic(\"no\")\nend\n";
     std::fs::write(folder.join("words.etn"), code).unwrap();
@@ -1114,6 +1123,11 @@ fn builds_programs() {
     assert_eq!(String::from_utf8_lossy(&own.stdout), "[\"run\", \"--time\", \"x\"]\n");
     assert_eq!(own.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&own.stderr).contains("words.etn:6"), "{}", String::from_utf8_lossy(&own.stderr));
+
+    // Nobody can read the sources out of it, and it does not run without them because they are near.
+    let made = std::fs::read(&file).unwrap();
+    let has = |text: &str| made.windows(text.len()).any(|w| w == text.as_bytes());
+    assert!(has("words.etn") && !has("io.print(system.args())") && !has("pub fn"));
 
     // What it did not make itself stays as it is.
     std::fs::remove_file(&file).unwrap();
@@ -1131,7 +1145,7 @@ fn builds_for_other_systems() {
     let shelf = folder.join("eciton").join(env!("CARGO_PKG_VERSION"));
     std::fs::create_dir_all(&shelf).unwrap();
     let build = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("build").args(args).arg("programs/fib.etn").arg(folder.join("fib")).current_dir(env!("CARGO_MANIFEST_DIR")).env("XDG_DATA_HOME", &folder).output().unwrap();
+        let out = Command::new(tool()).arg("build").args(args).arg("programs/fib.etn").arg(folder.join("fib")).current_dir(env!("CARGO_MANIFEST_DIR")).env("XDG_DATA_HOME", &folder).output().unwrap();
         (out.status.success(), String::from_utf8(out.stderr).unwrap())
     };
     let own = std::env::consts::ARCH;
@@ -1146,19 +1160,30 @@ fn builds_for_other_systems() {
     assert!(build(&[&format!("--for={own}-linux")]).0);
     assert!(start_built(&folder.join("fib"), &[], &folder).status.success());
 
-    let eciton = std::fs::read(env!("CARGO_BIN_EXE_eciton")).unwrap();
     let there = shelf.join(format!("eciton-{other}"));
-    std::fs::write(&there, &eciton).unwrap();
+    std::fs::write(&there, "no runtime").unwrap();
+    refuses(&["--for", other], "has no runtime for programs in it");
+    // An Eciton as `ci/dist.py` makes it, with these two runtimes.
+    let puts = |whole: &[u8], small: &[u8]| {
+        let packed = [whole, small].map(|data| {
+            std::fs::write(folder.join("plain"), data).unwrap();
+            Command::new("gzip").arg("-1c").arg(folder.join("plain")).output().unwrap().stdout
+        });
+        let lengths = [0, 1].map(|i| (packed[i].len() as u64).to_le_bytes());
+        std::fs::write(&there, [b"eciton", &packed[0][..], &packed[1], &lengths[0], &lengths[1], b"eciton runtime 1"].concat()).unwrap();
+    };
+    let runtime = std::fs::read(env!("CARGO_BIN_EXE_eciton-rt")).unwrap();
+    puts(&runtime, &runtime);
     refuses(&["--for", other], &format!("is no program for {other}"));
     // The number of the other processor stands here. Nobody can run this, but it is put together.
-    let mut foreign = eciton;
+    let mut foreign = runtime;
     foreign[18] = if own == "x86_64" { 183 } else { 62 };
-    std::fs::write(&there, &foreign[..100_000]).unwrap();
-    refuses(&["--for", other], "is not Eciton");
-    std::fs::write(&there, &foreign).unwrap();
+    puts(&foreign[..100_000], &foreign);
+    refuses(&["--for", other], "is not of Eciton");
+    puts(&foreign, &[&foreign[..], b"small"].concat());
     assert_eq!(build(&["--for", other]), (true, String::new()));
     let made = std::fs::read(folder.join("fib")).unwrap();
-    assert!(made[18] == foreign[18] && made.ends_with(b"eciton bundle 3\n"));
+    assert!(made[18] == foreign[18] && made.ends_with(b"eciton bundle 4\n"));
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -1214,7 +1239,7 @@ end
     std::fs::create_dir_all(&folder).unwrap();
     let (file, db) = (folder.join("jobs.etn"), folder.join("jobs.db"));
     std::fs::write(&file, code).unwrap();
-    let start = |mode: &str| { let mut c = Command::new(env!("CARGO_BIN_EXE_eciton")); c.arg("run").args([&file, &db]).arg(mode).env_remove("LOG_FORMAT").env_remove("LOG_LEVEL"); c };
+    let start = |mode: &str| { let mut c = Command::new(tool()); c.arg("run").args([&file, &db]).arg(mode).env_remove("LOG_FORMAT").env_remove("LOG_LEVEL"); c };
     let mut child = start("first").stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
@@ -1456,7 +1481,7 @@ fn formats_files() {
     std::fs::create_dir_all(dir.join("packages")).unwrap();
     for (name, code) in [("a.etn", "x=1"), ("b.etn", "x = 1\n"), ("c.etn", "x = = 1"), ("packages/d.etn", "x=1"), ("e.txt", "x=1")] { std::fs::write(dir.join(name), code).unwrap() }
     let run = |args: &[&str]| {
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_eciton")).arg("format").args(args).current_dir(&dir).output().unwrap();
+        let out = std::process::Command::new(tool()).arg("format").args(args).current_dir(&dir).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap())
     };
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
@@ -1472,7 +1497,7 @@ fn formats_files() {
 #[test]
 fn websocket() {
     use std::io::{BufRead, BufReader, Read, Write};
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/websocket.etn"])
+    let mut child = std::process::Command::new(tool()).args(["run", "programs/websocket.etn"])
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut port = String::new();
     let mut out = BufReader::new(child.stdout.take().unwrap());
@@ -1690,7 +1715,7 @@ end
 fn websocket_over_tls() {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
     use std::io::{BufRead, BufReader, Read, Write};
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/websocket.etn"])
+    let mut child = std::process::Command::new(tool()).args(["run", "programs/websocket.etn"])
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut port = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
@@ -1781,7 +1806,7 @@ end
     let file = std::env::temp_dir().join(format!("eciton-run-{}-wss.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
     let ran = |trusted: &str| {
-        let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).env("SSL_CERT_FILE", format!("{folder}/{trusted}.pem")).output().unwrap();
+        let out = Command::new(tool()).args(["run", file.to_str().unwrap()]).env("SSL_CERT_FILE", format!("{folder}/{trusted}.pem")).output().unwrap();
         String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
     };
     // After the long text comes its echo, then `close` is answered with `bye`.
@@ -1839,7 +1864,7 @@ end
     let file = std::env::temp_dir().join(format!("eciton-run-{}-news.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
     for threads in ["--threads=1", "--threads=3"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", threads, file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(tool()).args(["run", threads, file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut port = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
         let open = || {
@@ -1902,7 +1927,7 @@ fn renews_certificates() {
     let file = dir.join("papers.etn");
     let code = "import http\nimport io\nimport time\n\nfn route(_: Request) Response do\n  time.sleep(300)\n  http.text(\"hello\")\nend\n\nfn main() do\n  web = spawn HttpsServer(0, route, http.Certificate(chain: \"DIR/at.pem\", key: \"DIR/at.key\"))\n  io.print(call Port on web)\n  time.sleep(time.infinity)\nend\n";
     std::fs::write(&file, code.replace("DIR", dir.to_str().unwrap())).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(tool()).arg("run").arg(&file).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     let mut log = BufReader::new(child.stderr.take().unwrap());
     let mut port = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
@@ -2081,7 +2106,7 @@ end
 "##;
     let file = std::env::temp_dir().join(format!("eciton-run-{}-left.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(tool()).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut port = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut port).unwrap();
     let port = port.trim().parse::<u16>().unwrap();
@@ -2196,7 +2221,7 @@ end
 "##;
     let file = std::env::temp_dir().join(format!("eciton-run-{}-http2.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("run").arg(&file).current_dir(env!("CARGO_MANIFEST_DIR")).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut child = Command::new(tool()).arg("run").arg(&file).current_dir(env!("CARGO_MANIFEST_DIR")).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
     let mut out = BufReader::new(child.stdout.take().unwrap()).lines().map(|l| l.unwrap().parse::<u16>());
     let (plain, secret) = (out.next().unwrap().unwrap(), out.next().unwrap().unwrap());
     let open = |port: u16| {
@@ -2364,7 +2389,7 @@ end
 "##;
     let file = std::env::temp_dir().join(format!("eciton-run-{}-limits.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "--threads=2", file.to_str().unwrap()]).output().unwrap();
+    let out = Command::new(tool()).args(["run", "--threads=2", file.to_str().unwrap()]).output().unwrap();
     std::fs::remove_file(file).unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "fine\n", "{}", String::from_utf8_lossy(&out.stderr));
 }
@@ -2401,7 +2426,7 @@ end
     use std::io::{BufRead, BufReader};
     let file = std::env::temp_dir().join(format!("eciton-run-{}-quiet.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(tool()).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
     // Without the file of Eciton itself, which the system can drop whenever it likes.
@@ -2446,7 +2471,7 @@ end
 "##.replace("import strings\n", "import results\nimport strings\n");
     let file = std::env::temp_dir().join(format!("eciton-run-{}-sleep.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(tool()).args(["run", file.to_str().unwrap()]).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines().map(Result::unwrap);
     assert_eq!(lines.next().unwrap(), "they sleep");
     let held = || std::fs::read_to_string(format!("/proc/{}/status", child.id())).unwrap().lines().find_map(|l| l.strip_prefix("RssAnon:")?.trim().trim_end_matches(" kB").parse::<usize>().ok()).unwrap() / 1024;
@@ -2468,7 +2493,7 @@ end
 fn ends_well() {
     use std::io::{BufRead, BufReader, Read, Write};
     let start = |args: &[&str], patience: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "programs/ending.etn"]).args(args).env("ECITON_SHUTDOWN_TIMEOUT", patience)
+        let mut child = Command::new(tool()).args(["run", "programs/ending.etn"]).args(args).env("ECITON_SHUTDOWN_TIMEOUT", patience)
             .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let mut port = String::new();
@@ -2575,7 +2600,7 @@ fn makes_projects() {
 fn typed(text: &str, args: &[&str]) -> (i32, String) {
     use std::io::{Read, Write};
     let (mut from, to) = std::io::pipe().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
+    let mut child = Command::new(tool()).arg("repl").args(args).current_dir(env!("CARGO_MANIFEST_DIR"))
         .stdin(std::process::Stdio::piped()).stdout(to.try_clone().unwrap()).stderr(to).spawn().unwrap();
     child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
     let mut out = String::new();
@@ -2599,7 +2624,7 @@ fn edits_lines_in_a_terminal() {
     let (mut ours, mut theirs) = (0, 0);
     assert_eq!(unsafe { libc::openpty(&mut ours, &mut theirs, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
     let (mut ours, theirs) = unsafe { (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
+    let mut child = Command::new(tool()).arg("repl").stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs).spawn().unwrap();
     let (mut seen, mut is_asked) = (String::new(), false);
     let mut some = [0; 1000];
     // Reading fails when nobody has the other side any more.
@@ -2774,7 +2799,7 @@ fn main() do
   time.sleep(time.infinity)
 end
 "#);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args(["run", "--profile=busy.folded", "busy.etn"]).current_dir(&y.root)
+    let mut child = Command::new(tool()).args(["run", "--profile=busy.folded", "busy.etn"]).current_dir(&y.root)
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     Lines::of(child.stdout.take().unwrap()).until("2");
     assert!(Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap().success());
@@ -2804,7 +2829,7 @@ fn starts_again_when_a_file_changes() {
     }
     let y = Yard { root: std::env::temp_dir().join(format!("eciton-run-{}-watch", std::process::id())) };
     let start = |command: &str| -> (Watching, Lines, Lines) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_eciton")).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new(tool()).args([command, "--watch", "app"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let (out, err) = (Lines::of(child.stdout.take().unwrap()), Lines::of(child.stderr.take().unwrap()));
         (Watching(child), out, err)
     };
@@ -2882,7 +2907,7 @@ end
     out.until("2 passed, 0 failed");
     end(child);
     // Only one file, which starts again when what it imports changes.
-    let mut one = Watching(Command::new(env!("CARGO_BIN_EXE_eciton")).args(["test", "--watch", "--only=greets", "app/tests/words_test.etn"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
+    let mut one = Watching(Command::new(tool()).args(["test", "--watch", "--only=greets", "app/tests/words_test.etn"]).current_dir(&y.root).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
     let out = Lines::of(one.0.stdout.take().unwrap());
     out.until("1 passed, 0 failed");
     y.put("app/tests/words_test.etn", "import app.words\nimport assert\n\ntest \"greets\" do\n  assert.is_true(words.hello() == \"hey\")\nend\n\ntest \"greets twice\" do\nend\n");
@@ -3112,7 +3137,7 @@ fn in_a_terminal(name: &str, code: &str, steps: &[(&str, &[u8])], ends: Option<i
     let before = settings();
     let file = std::env::temp_dir().join(format!("eciton-terminal-{}-{name}.etn", std::process::id()));
     std::fs::write(&file, code).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_eciton"));
+    let mut command = Command::new(tool());
     command.arg("run").arg(&file).stdin(theirs.try_clone().unwrap()).stdout(theirs.try_clone().unwrap()).stderr(theirs.try_clone().unwrap());
     unsafe { command.pre_exec(|| { libc::setsid(); libc::ioctl(0, libc::TIOCSCTTY as _, 0); Ok(()) }) };
     let mut child = command.spawn().unwrap();

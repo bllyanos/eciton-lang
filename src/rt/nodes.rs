@@ -84,6 +84,7 @@ impl ClientCertVerifier for Same {
 impl Key {
     /// Takes a moment on purpose: whoever asks a node for its key could try secrets at home.
     pub fn new(secret: &str) -> Result<Key, String> {
+        if cfg!(feature = "small") { return Err(super::NO_TLS.into()) }
         if secret.len() < SHORTEST { return Err(format!("the secret of a cluster has at least {SHORTEST} letters, as `openssl rand -hex 32` makes them")) }
         let seed = crypto::argon2id(secret, b"a cluster of Eciton", (19_456, 2, 1), 32).ok_or("no key can be made of this secret")?;
         let pair = Ed25519KeyPair::from_seed_unchecked(&seed).map_err(|e| e.to_string())?;

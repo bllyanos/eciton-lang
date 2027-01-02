@@ -6,12 +6,20 @@ license = "MIT OR Apache-2.0"
 description = "A small, statically typed language with actors built in"
 repository = "https://github.com/bllyanos/eciton-lang"
 publish = false
+default-run = "eciton"
+
+[[bin]]
+name = "eciton"
+path = "src/main.rs"
+
+[[bin]] # what programs from `eciton build` begin with
+name = "eciton-rt"
+path = "src/slim.rs"
+test = false
 
 [dependencies]
-cranelift-codegen = "0.139.1"
+cranelift-codegen = { version = "0.139.1", features = ["x86", "arm64"] } # for `eciton build --for`
 cranelift-frontend = "0.139.1"
-cranelift-jit = "0.139.1"
-cranelift-module = "0.139.1"
 cranelift-native = "0.139.1"
 corosensei = "0.3"
 libc = "0.2"
@@ -23,8 +31,23 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [features]
+small = [] # the runtime without SQLite and TLS, for programs that need neither
 scatter = [] # for tests/stress.py: see src/rt/actors.rs
 fuzz = [] # for tests/fuzz.py: see src/fuzz.rs
 
 [profile.release]
 debug = 1
+
+# For the runtime that is in every program. It takes minutes, and only `ci/dist.py` needs it.
+[profile.slim]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+debug = 0
+strip = true
+
+# What others wrote is not where the time goes, but for SQLite.
+[profile.slim.package."*"]
+opt-level = "s"
+[profile.slim.package.libsqlite3-sys]
+opt-level = 3

@@ -1,109 +1,87 @@
-//! `eciton build`: a program as a file of its own. It is this program again, with the sources of
-//! the other one behind it, which it compiles when it starts, and the files it has in `assets`.
+//! `eciton build`: a program as a file of its own. It is a small runtime with the machine code of the program behind it.
+//!
+//! The runtime is in `eciton` itself: `ci/dist.py` puts it behind the released one. In development it lies beside it.
 
-use crate::check::{Assets, Project};
+use crate::program::{MARK, TAKES};
+use crate::rt::gzip;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-/// What the file ends with, after the length of what is behind the program.
-const MARK: &[u8; 16] = b"eciton bundle 3\n";
-const END: usize = 8 + MARK.len();
+/// What an Eciton ends with that has its two runtimes behind it: the whole one and the small one, both packed with
+/// gzip, and then their lengths.
+const HAS: &[u8; 16] = b"eciton runtime 1";
 
-/// Stands in every Eciton, so another one can tell whether it understands what is put behind it.
-const TAKES: &str = concat!("eciton ", env!("CARGO_PKG_VERSION"), " takes programs 3");
-/// The systems there can be an Eciton for, and their numbers in an ELF file.
+/// The systems there can be a runtime for, and their numbers in an ELF file.
 const SYSTEMS: &[(&str, u8)] = &[("x86_64-linux", 62), ("aarch64-linux", 183)];
 
-/// Where this program itself is. On Linux that also works if somebody has replaced the file.
-fn own_file() -> std::io::Result<File> {
-    if cfg!(target_os = "linux") { File::open("/proc/self/exe") } else { File::open(std::env::current_exe()?) }
+pub fn own_system() -> String { format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS) }
+
+/// One of the runtimes behind an Eciton.
+fn packed_in(data: &[u8], is_small: bool) -> Option<&[u8]> {
+    let (rest, small) = data.strip_suffix(HAS)?.split_last_chunk::<8>()?;
+    let (rest, whole) = rest.split_last_chunk::<8>()?;
+    let (rest, small) = rest.split_at_checked(rest.len().checked_sub(u64::from_le_bytes(*small) as usize)?)?;
+    if is_small { return Some(small) }
+    rest.get(rest.len().checked_sub(u64::from_le_bytes(*whole) as usize)?..)
 }
 
-/// The sources behind a program, if there are any.
-fn behind(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
-    let size = file.seek(SeekFrom::End(0))?;
-    if size < END as u64 { return Ok(None) }
-    let mut end = [0; END];
-    file.seek(SeekFrom::End(-(END as i64)))?;
-    file.read_exact(&mut end)?;
-    // Those of an older Eciton start with the same words, and can be written over.
-    if end[8..22] != MARK[..14] { return Ok(None) }
-    let length = u64::from_le_bytes(end[..8].try_into().unwrap());
-    let Some(start) = (size - END as u64).checked_sub(length) else { return Ok(None) };
-    file.seek(SeekFrom::Start(start))?;
-    let mut data = vec![0; length as usize];
-    file.read_exact(&mut data)?;
-    Ok(Some(data))
+fn own_runtime(is_small: bool) -> Result<Vec<u8>, String> {
+    // On Linux this also works if somebody has replaced the file.
+    let data = std::fs::read("/proc/self/exe").map_err(|e| format!("cannot read Eciton itself: {e}"))?;
+    if let Some(packed) = packed_in(&data, is_small) { return unpacked(packed) }
+    let beside = std::env::current_exe().map_err(|e| format!("cannot tell where Eciton is: {e}"))?;
+    if is_small && let Ok(data) = std::fs::read(beside.with_file_name("eciton-rt-small")) { return Ok(data) }
+    let place = beside.with_file_name("eciton-rt");
+    std::fs::read(&place).map_err(|e| format!("this Eciton has no runtime for programs inside, and {} cannot be read: {e}. `cargo build --release` makes both", place.display()))
 }
 
-/// The program that is in this file, if it was made by `eciton build`, and the files of its scripts.
-pub fn inside() -> Option<(Project, Vec<String>)> {
-    let mut rest: &'static [u8] = behind(&mut own_file().ok()?).ok()??.leak();
-    let mut next = || {
-        let (length, after) = rest.split_at_checked(8)?;
-        let (data, after) = after.split_at_checked(u64::from_le_bytes(length.try_into().ok()?) as usize)?;
-        rest = after;
-        Some(data)
-    };
-    let text = |data: &[u8]| String::from_utf8(data.into()).ok();
-    let (name, main) = (text(next()?)?, text(next()?)?);
-    let (mut open, mut assets) = (std::collections::HashMap::new(), Assets::new());
-    // Three lists, with nothing between them.
-    let mut scripts = vec![];
-    while let Some(file) = next().filter(|f| !f.is_empty()) { scripts.push(text(file)?); }
-    while let Some(file) = next().filter(|f| !f.is_empty()) { open.insert(text(file)?, text(next()?)?); }
-    while let Some(file) = next() { assets.insert(text(file)?, next()?); }
-    // Nothing can be in this folder, so no file from outside gets into the program.
-    Some((Project { root: "/dev/null/eciton".into(), name, main: Some(main), open, assets: Some(assets), ..Project::default() }, scripts))
+fn unpacked(data: &[u8]) -> Result<Vec<u8>, String> {
+    gzip::unpack(data, 1 << 30).map_err(|why| format!("the runtime in Eciton is damaged: {why}"))
 }
 
-/// The Eciton that a program for this system starts with. For its own system that is this one, unless
-/// there is another, which can be made for older computers.
-pub fn eciton_for(system: Option<&str>) -> Result<Vec<u8>, String> {
-    let own = || {
-        let mut data = vec![];
-        own_file().and_then(|mut f| f.read_to_end(&mut data)).map_err(|e| format!("cannot read Eciton itself: {e}"))?;
-        Ok(data)
-    };
-    let Some(system) = system else { return own() };
+/// The runtime that a program for this system starts with. The small one has no SQLite and no TLS.
+pub fn runtime_for(system: Option<&str>, is_small: bool) -> Result<Vec<u8>, String> {
+    let version = crate::release::own();
+    let (is_asked, system) = (system.is_some(), system.map_or_else(own_system, str::to_string));
     let Some((_, machine)) = SYSTEMS.iter().find(|s| s.0 == system) else {
         return Err(format!("Eciton cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
     };
-    let version = crate::release::own();
-    let file = crate::release::shelf().ok_or("there is no folder for other versions of Eciton: set HOME or XDG_DATA_HOME")?.join(format!("{version}/eciton-{system}"));
-    let data = match std::fs::read(&file) {
-        Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && system == format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS) => return own(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the Eciton {version} of that system, and there is none at {}. In the sources of Eciton, `ci/dist.py --install {system}` makes it", file.display())),
-        Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+    let shelf = crate::release::shelf().map(|s| s.join(format!("{version}/eciton-{system}")));
+    // Another one for the same system can be made for older computers.
+    let is_own = system == own_system() && !(is_asked && shelf.as_ref().is_some_and(|s| s.is_file()));
+    let (data, place) = if is_own { (own_runtime(is_small)?, "the runtime beside it".to_string()) } else {
+        let file = shelf.ok_or("there is no folder for other versions of Eciton: set HOME or XDG_DATA_HOME")?;
+        let data = match std::fs::read(&file) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the Eciton {version} of that system, and there is none at {}. In the sources of Eciton, `ci/dist.py --install {system}` makes it", file.display())),
+            Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
+        };
+        let packed = packed_in(&data, is_small).ok_or_else(|| format!("{} has no runtime for programs in it. `ci/dist.py --install {system}` in the sources of Eciton makes the right one", file.display()))?;
+        (unpacked(packed)?, file.display().to_string())
     };
-    if !data.starts_with(b"\x7fELF\x02\x01") || data.get(18..20) != Some(&[*machine, 0]) { return Err(format!("{} is no program for {system}", file.display())) }
-    // Seen through, the compiler would take it apart, and it would stand nowhere.
-    let takes = std::hint::black_box(TAKES).as_bytes();
-    if !data.windows(takes.len()).any(|w| w == takes) || data.ends_with(MARK) { return Err(format!("{} is not Eciton {version}. `ci/dist.py --install {system}` in its sources makes the right one", file.display())) }
+    if !data.starts_with(b"\x7fELF\x02\x01") || data.get(18..20) != Some(&[*machine, 0]) { return Err(format!("{place} is no program for {system}")) }
+    if !data.windows(TAKES.len()).any(|w| w == TAKES.as_bytes()) { return Err(format!("{place} is not of Eciton {version}")) }
     Ok(data)
 }
 
-/// Writes a program into a file that needs nothing else to run. It begins with this Eciton.
-pub fn write(project: &Project, scripts: &[String], files: &[(&str, &str)], assets: &Assets, mut data: Vec<u8>, to: &Path) -> Result<u64, String> {
+/// Whether a file is from `eciton build`, also from an older one.
+fn is_built(file: &mut File) -> std::io::Result<bool> {
+    let mut end = [0; MARK.len()];
+    if file.seek(SeekFrom::End(0))? < end.len() as u64 { return Ok(false) }
+    file.seek(SeekFrom::End(-(end.len() as i64)))?;
+    file.read_exact(&mut end)?;
+    Ok(end[..14] == MARK[..14])
+}
+
+/// Writes a program into a file that needs nothing else to run.
+pub fn write(mut data: Vec<u8>, program: &[u8], to: &Path) -> Result<u64, String> {
     if let Ok(mut old) = File::open(to) {
-        let is_ours = to.is_file() && behind(&mut old).is_ok_and(|b| b.is_some());
+        let is_ours = to.is_file() && is_built(&mut old).unwrap_or(false);
         if !is_ours { return Err(format!("{} is there already, and not from `eciton build`. Give another name: eciton build <program> <file>", to.display())) }
     }
     strip(&mut data);
-    let start = data.len();
-    let mut put = |part: &[u8]| { data.extend((part.len() as u64).to_le_bytes()); data.extend(part) };
-    put(project.name.as_bytes());
-    put(project.main.as_deref().unwrap_or("").as_bytes());
-    for file in scripts { put(file.as_bytes()) }
-    put(b"");
-    for (file, code) in files { put(file.as_bytes()); put(code.as_bytes()) }
-    put(b"");
-    for (file, data) in assets { put(file.as_bytes()); put(data) }
-    let length = (data.len() - start) as u64;
-    data.extend(length.to_le_bytes());
-    data.extend(MARK);
+    data.extend(program);
     // Under another name first, so nobody ever sees half a program, and one that runs goes on.
     let mut part = to.as_os_str().to_owned();
     part.push(format!(".part{}", std::process::id()));

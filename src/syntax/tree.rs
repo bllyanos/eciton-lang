@@ -134,16 +134,7 @@ pub struct C {
     pub functions: Vec<(Fn, Option<Str>)>, // with their names in C, if those are others
 }
 
-/// Which thread calls the functions of a C library.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Runs {
-    /// The one that the actor runs in.
-    Here,
-    /// `on other threads`
-    Others,
-    /// `on one thread`: always the same.
-    One,
-}
+pub use crate::rt::c::Runs;
 
 #[derive(Clone)]
 pub struct Param {

@@ -15,7 +15,7 @@ mod folders;
 pub mod heap;
 mod client;
 mod guests;
-mod gzip;
+pub mod gzip;
 pub mod crypto;
 mod http;
 mod http2;
@@ -51,3 +51,6 @@ mod websocket;
 pub mod world;
 pub mod yaml;
 mod zone;
+
+/// Nothing that a program with the small runtime calls needs it. But what is set from outside can: where its metrics go.
+const NO_TLS: &str = "`eciton build` left TLS out of this program, as it uses neither the network nor `log`. A collector at an address with http:// works, and with a message from `log` in the program also one with https://";

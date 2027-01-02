@@ -46,7 +46,7 @@ struct Repl {
 impl Repl {
     fn new(project: &'static Project) -> (Repl, compile::Compiled) {
         let (talk, program) = Talk::new(project);
-        let (mut lowerer, mut compiler) = (Lowerer::new(), Compiler::new(false, true));
+        let (mut lowerer, mut compiler) = (Lowerer::new(), Compiler::that_grows());
         let start = lowerer.add(program).and_then(|p| compiler.add(p)).unwrap_or_else(|e| crate::fail(e));
         (Repl { talk, lowerer, compiler, steps: VecDeque::new(), running: None, input: Input::new() }, start)
     }

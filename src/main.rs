@@ -10,11 +10,16 @@ mod docs;
 #[cfg(feature = "fuzz")]
 mod fuzz;
 mod help;
+mod image;
 mod lsp;
 mod names;
 mod new;
+#[cfg_attr(not(test), allow(dead_code))] // only `eciton-rt` reads
+mod pack;
 mod packages;
 mod profile;
+#[allow(dead_code)] // the other half is for `eciton-rt`
+mod program;
 mod release;
 mod repl;
 mod rt;
@@ -29,6 +34,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::process::exit;
 use std::time::Instant;
+use program::cores;
 use watch::{Look, Seen};
 
 /// Deep trees need a deep stack. Only what is used of it takes memory.
@@ -46,26 +52,6 @@ pub fn fail(what: impl std::fmt::Display) -> ! {
     exit(1)
 }
 
-/// Runs the program that `eciton build` put into this file.
-fn run_own(mut project: Project, scripts: &[String], mut args: Vec<String>) -> i32 {
-    scripts::inside(&mut project, scripts, &mut args).unwrap_or_else(|e| fail(e));
-    rt::system::ARGS.set(args).unwrap();
-    let threads = match std::env::var("ECITON_THREADS").map(|t| t.parse()) {
-        Err(_) => cores(),
-        Ok(Ok(n @ 1..=1024)) => n,
-        Ok(_) => fail("ECITON_THREADS has to be a number from 1 to 1024"),
-    };
-    let program = check::check(&project).unwrap_or_else(|problems| {
-        show(&project, &problems, "");
-        exit(1)
-    });
-    start(&project, compile::compile(compile::lower(program).unwrap_or_else(|e| fail(e)), false), threads)
-}
-
-fn cores() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get())
-}
-
 /// What a program is called: a file on its own by its name, and else the project.
 fn own_name(project: &Project) -> String {
     let main = project.main.as_deref().unwrap_or("");
@@ -73,56 +59,42 @@ fn own_name(project: &Project) -> String {
     own.unwrap_or(project.name.clone())
 }
 
-pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i32 {
-    rt::otlp::NAME.set(own_name(project)).unwrap();
-    rt::metrics::start();
-    let (code, problem) = rt::actors::run(program.main.unwrap(), false, threads);
-    if !problem.is_empty() { rt::actors::say_why(&problem) }
-    profile::report();
-    // What is left has a few seconds to go out.
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    rt::traces::close(until);
-    rt::log::close(until);
-    rt::metrics::close(until);
-    code
-}
+pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i32 { program::start(own_name(project), program, threads) }
 
 fn build(project: &Project, program: check::Program, to: Option<&String>, system: Option<&str>) -> i32 {
-    let eciton = bundle::eciton_for(system).unwrap_or_else(|e| fail(e));
+    // Whether there is one does not have to wait for the compiler.
+    let whole = bundle::runtime_for(system, false).unwrap_or_else(|e| fail(e));
     let to = to.cloned().unwrap_or_else(|| own_name(project));
+    let compiled = |program: check::Program| {
+        let program = compile::lower(program).unwrap_or_else(|e| fail(e));
+        for (f, own) in program.c.iter().filter_map(|f| Some((f, f.own.as_ref()?))) {
+            if let Err(why) = own.read() { fail(format!("{}:{}: cannot take the C library `{}` along: {why}", f.file, f.line, f.library)) }
+        }
+        compile::build(program, system.unwrap_or(&bundle::own_system()))
+    };
     // They belong to the project, and not to a single file of it.
     let scripts = if project.main.as_deref() == Some("src/main.etn") { scripts::to_build(project).unwrap_or_else(|e| fail(e)) } else { vec![] };
-    let mut all = vec![program];
-    for file in &scripts {
+    let main = compiled(program);
+    let scripts: Vec<_> = scripts.into_iter().map(|file| {
         let script = Project { root: project.root.clone(), name: project.name.clone(), main: Some(file.clone()), calls_c: project.calls_c.clone(), ..Project::default() };
-        all.push(check::check(&script).unwrap_or_else(|problems| {
+        let program = check::check(&script).unwrap_or_else(|problems| {
             show(&script, &problems, "");
             exit(1)
-        }));
-        show(&script, &all.last().unwrap().warnings, "warning: ");
-    }
-    let (mut files, mut assets) = (std::collections::BTreeMap::new(), check::Assets::new());
-    for program in all {
-        files.extend(program.modules.iter().filter(|m| !m.is_library).flat_map(|m| m.texts.as_ref().map_or(vec![(m.file, m.code)], |t| t.files.clone())));
-        assets.extend(program.assets.clone());
-        // Some mistakes only show up here, and must not wait for the first start.
-        let lowered = compile::lower(program).unwrap_or_else(|e| fail(e));
-        for (f, own) in lowered.c.iter().filter_map(|f| Some((f, f.own.as_ref()?))) {
-            if assets.contains_key(&own.full) { continue }
-            let data = own.read().unwrap_or_else(|why| fail(format!("{}:{}: cannot take the C library `{}` along: {why}", f.file, f.line, f.library)));
-            assets.insert(own.full.clone(), data.leak());
-        }
-    }
-    let files: Vec<_> = files.into_iter().collect();
+        });
+        show(&script, &program.warnings, "warning: ");
+        let (name, about) = scripts::about(project, &file);
+        (name, about, compiled(program))
+    }).collect();
     for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as eciton.local.toml says") }
-    let size = bundle::write(project, &scripts, &files, &assets, eciton, Path::new(&to)).unwrap_or_else(|e| fail(e));
+    let is_small = [&main].into_iter().chain(scripts.iter().map(|s| &s.2)).all(|p| p.image.fits_small());
+    let runtime = if is_small { bundle::runtime_for(system, true).unwrap_or_else(|e| fail(e)) } else { whole };
+    let size = bundle::write(runtime, &program::bytes(&own_name(project), main, scripts), Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0
 }
 
 fn run() -> i32 {
     let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-    if let Some((project, scripts)) = bundle::inside() { return run_own(project, &scripts, all) }
     if all.len() == 1 && all[0] == docs::PIECE { return docs::piece() }
     if matches!(all[..], [ref one] if ["version", "--version", "-V", "-v"].contains(&one.as_str())) {
         println!("{}", release::shown());

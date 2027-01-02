@@ -5,5 +5,6 @@ mod lower;
 mod schema;
 mod tree;
 
-pub use code::{compile, Compiled, Compiler};
+pub use code::{build, compile, Compiler};
+pub use crate::image::Compiled;
 pub use lower::{lower, Lowerer};

@@ -1117,6 +1117,11 @@ fn builds_programs() {
     assert_eq!(own.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&own.stderr).contains("words.etn:6"), "{}", String::from_utf8_lossy(&own.stderr));
 
+    // Nobody can read the sources out of it, and it does not run without them because they are near.
+    let made = std::fs::read(&file).unwrap();
+    let has = |text: &str| made.windows(text.len()).any(|w| w == text.as_bytes());
+    assert!(has("words.etn") && !has("io.print(system.args())") && !has("pub fn"));
+
     // What it did not make itself stays as it is.
     std::fs::remove_file(&file).unwrap();
     std::fs::write(&file, "mine").unwrap();
@@ -1148,19 +1153,30 @@ fn builds_for_other_systems() {
     assert!(build(&[&format!("--for={own}-linux")]).0);
     assert!(start_built(&folder.join("fib"), &[], &folder).status.success());
 
-    let eciton = std::fs::read(tool()).unwrap();
     let there = shelf.join(format!("eciton-{other}"));
-    std::fs::write(&there, &eciton).unwrap();
+    std::fs::write(&there, "no runtime").unwrap();
+    refuses(&["--for", other], "has no runtime for programs in it");
+    // An Eciton as `ci/dist.py` makes it, with these two runtimes.
+    let puts = |whole: &[u8], small: &[u8]| {
+        let packed = [whole, small].map(|data| {
+            std::fs::write(folder.join("plain"), data).unwrap();
+            Command::new("gzip").arg("-1c").arg(folder.join("plain")).output().unwrap().stdout
+        });
+        let lengths = [0, 1].map(|i| (packed[i].len() as u64).to_le_bytes());
+        std::fs::write(&there, [b"eciton", &packed[0][..], &packed[1], &lengths[0], &lengths[1], b"eciton runtime 1"].concat()).unwrap();
+    };
+    let runtime = std::fs::read(env!("CARGO_BIN_EXE_eciton-rt")).unwrap();
+    puts(&runtime, &runtime);
     refuses(&["--for", other], &format!("is no program for {other}"));
     // The number of the other processor stands here. Nobody can run this, but it is put together.
-    let mut foreign = eciton;
+    let mut foreign = runtime;
     foreign[18] = if own == "x86_64" { 183 } else { 62 };
-    std::fs::write(&there, &foreign[..100_000]).unwrap();
-    refuses(&["--for", other], "is not Eciton");
-    std::fs::write(&there, &foreign).unwrap();
+    puts(&foreign[..100_000], &foreign);
+    refuses(&["--for", other], "is not of Eciton");
+    puts(&foreign, &[&foreign[..], b"small"].concat());
     assert_eq!(build(&["--for", other]), (true, String::new()));
     let made = std::fs::read(folder.join("fib")).unwrap();
-    assert!(made[18] == foreign[18] && made.ends_with(b"eciton bundle 3\n"));
+    assert!(made[18] == foreign[18] && made.ends_with(b"eciton bundle 4\n"));
     std::fs::remove_dir_all(folder).unwrap();
 }
 

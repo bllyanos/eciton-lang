@@ -86,7 +86,9 @@ def chosen():
     if m:=re.fullmatch(r'(\d)/(\d)',want): return (list(R)+I)[int(m[1])-1::int(m[2])]
     return [x for x in list(R)+I if not want or x in want.split(',')]
 maps=open(f'/proc/{p.pid}/maps').read().splitlines()
-exe=os.path.realpath(eciton); base=int([l for l in maps if l.endswith(exe)][0].split('-')[0],16)
+exe=os.path.realpath(eciton); base=int([l for l in maps if l.endswith((exe,'/program (deleted)'))][0].split('-')[0],16)
+# What `tests/as_built.py` starts begins with this one, which still has its names.
+if 'ECITON' in os.environ: exe=os.path.join(os.path.dirname(os.environ['ECITON']),'eciton-rt')
 cache={}
 def names(at):
     a=[int(x,16)-base for x in at.split()]; a=[x for x in a if 0<x<1<<28]

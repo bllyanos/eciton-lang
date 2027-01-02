@@ -31,8 +31,23 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [features]
+small = [] # the runtime without SQLite and TLS, for programs that need neither
 scatter = [] # for tests/stress.py: see src/rt/actors.rs
 fuzz = [] # for tests/fuzz.py: see src/fuzz.rs
 
 [profile.release]
 debug = 1
+
+# For the runtime that is in every program. It takes minutes, and only `ci/dist.py` needs it.
+[profile.slim]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+debug = 0
+strip = true
+
+# What others wrote is not where the time goes, but for SQLite.
+[profile.slim.package."*"]
+opt-level = "s"
+[profile.slim.package.libsqlite3-sys]
+opt-level = 3

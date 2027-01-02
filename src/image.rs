@@ -87,6 +87,13 @@ pub struct Image {
     pub tests: Vec<(&'static str, &'static str, At)>,
 }
 
+impl Image {
+    /// Whether the small runtime has all that this calls.
+    pub fn fits_small(&self) -> bool {
+        self.slots.iter().all(|s| if let Slot::Library(name) = s { library::is_in_small(name) } else { true })
+    }
+}
+
 /// What `eciton build` writes, and the runtime has to know before it loads an image.
 pub struct Whole {
     pub forms: Vec<Form>,

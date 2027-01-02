@@ -62,7 +62,8 @@ fn own_name(project: &Project) -> String {
 pub fn start(project: &Project, program: compile::Compiled, threads: usize) -> i32 { program::start(own_name(project), program, threads) }
 
 fn build(project: &Project, program: check::Program, to: Option<&String>, system: Option<&str>) -> i32 {
-    let runtime = bundle::runtime_for(system).unwrap_or_else(|e| fail(e));
+    // Whether there is one does not have to wait for the compiler.
+    let whole = bundle::runtime_for(system, false).unwrap_or_else(|e| fail(e));
     let to = to.cloned().unwrap_or_else(|| own_name(project));
     let compiled = |program: check::Program| {
         let program = compile::lower(program).unwrap_or_else(|e| fail(e));
@@ -74,7 +75,7 @@ fn build(project: &Project, program: check::Program, to: Option<&String>, system
     // They belong to the project, and not to a single file of it.
     let scripts = if project.main.as_deref() == Some("src/main.etn") { scripts::to_build(project).unwrap_or_else(|e| fail(e)) } else { vec![] };
     let main = compiled(program);
-    let scripts = scripts.into_iter().map(|file| {
+    let scripts: Vec<_> = scripts.into_iter().map(|file| {
         let script = Project { root: project.root.clone(), name: project.name.clone(), main: Some(file.clone()), calls_c: project.calls_c.clone(), ..Project::default() };
         let program = check::check(&script).unwrap_or_else(|problems| {
             show(&script, &problems, "");
@@ -85,6 +86,8 @@ fn build(project: &Project, program: check::Program, to: Option<&String>, system
         (name, about, compiled(program))
     }).collect();
     for (name, path) in packages::local_folders(&project.root) { eprintln!("`{name}` in there is the folder {path}, as eciton.local.toml says") }
+    let is_small = [&main].into_iter().chain(scripts.iter().map(|s| &s.2)).all(|p| p.image.fits_small());
+    let runtime = if is_small { bundle::runtime_for(system, true).unwrap_or_else(|e| fail(e)) } else { whole };
     let size = bundle::write(runtime, &program::bytes(&own_name(project), main, scripts), Path::new(&to)).unwrap_or_else(|e| fail(e));
     println!("{to}  {:.1} MB", size as f64 / 1e6);
     0

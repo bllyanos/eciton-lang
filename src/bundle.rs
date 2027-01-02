@@ -8,7 +8,8 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-/// What an Eciton ends with that has a runtime behind it, after the length of that, which is packed with gzip.
+/// What an Eciton ends with that has its two runtimes behind it: the whole one and the small one, both packed with
+/// gzip, and then their lengths.
 const HAS: &[u8; 16] = b"eciton runtime 1";
 
 /// The systems there can be a runtime for, and their numbers in an ELF file.
@@ -16,17 +17,22 @@ const SYSTEMS: &[(&str, u8)] = &[("x86_64-linux", 62), ("aarch64-linux", 183)];
 
 pub fn own_system() -> String { format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS) }
 
-/// The runtime behind an Eciton.
-fn packed_in(data: &[u8]) -> Option<&[u8]> {
-    let (rest, length) = data.strip_suffix(HAS)?.split_last_chunk::<8>()?;
-    rest.get(rest.len().checked_sub(u64::from_le_bytes(*length) as usize)?..)
+/// One of the runtimes behind an Eciton.
+fn packed_in(data: &[u8], is_small: bool) -> Option<&[u8]> {
+    let (rest, small) = data.strip_suffix(HAS)?.split_last_chunk::<8>()?;
+    let (rest, whole) = rest.split_last_chunk::<8>()?;
+    let (rest, small) = rest.split_at_checked(rest.len().checked_sub(u64::from_le_bytes(*small) as usize)?)?;
+    if is_small { return Some(small) }
+    rest.get(rest.len().checked_sub(u64::from_le_bytes(*whole) as usize)?..)
 }
 
-fn own_runtime() -> Result<Vec<u8>, String> {
+fn own_runtime(is_small: bool) -> Result<Vec<u8>, String> {
     // On Linux this also works if somebody has replaced the file.
     let data = std::fs::read("/proc/self/exe").map_err(|e| format!("cannot read Eciton itself: {e}"))?;
-    if let Some(packed) = packed_in(&data) { return unpacked(packed) }
-    let place = std::env::current_exe().map_err(|e| format!("cannot tell where Eciton is: {e}"))?.with_file_name("eciton-rt");
+    if let Some(packed) = packed_in(&data, is_small) { return unpacked(packed) }
+    let beside = std::env::current_exe().map_err(|e| format!("cannot tell where Eciton is: {e}"))?;
+    if is_small && let Ok(data) = std::fs::read(beside.with_file_name("eciton-rt-small")) { return Ok(data) }
+    let place = beside.with_file_name("eciton-rt");
     std::fs::read(&place).map_err(|e| format!("this Eciton has no runtime for programs inside, and {} cannot be read: {e}. `cargo build --release` makes both", place.display()))
 }
 
@@ -34,21 +40,21 @@ fn unpacked(data: &[u8]) -> Result<Vec<u8>, String> {
     gzip::unpack(data, 1 << 30).map_err(|why| format!("the runtime in Eciton is damaged: {why}"))
 }
 
-/// The runtime that a program for this system starts with.
-pub fn runtime_for(system: Option<&str>) -> Result<Vec<u8>, String> {
+/// The runtime that a program for this system starts with. The small one has no SQLite and no TLS.
+pub fn runtime_for(system: Option<&str>, is_small: bool) -> Result<Vec<u8>, String> {
     let version = crate::release::own();
     let system = system.map_or_else(own_system, str::to_string);
     let Some((_, machine)) = SYSTEMS.iter().find(|s| s.0 == system) else {
         return Err(format!("Eciton cannot build for `{system}`, only for {}", SYSTEMS.iter().map(|s| s.0).collect::<Vec<_>>().join(" and ")));
     };
-    let (data, place) = if system == own_system() { (own_runtime()?, "the runtime beside it".to_string()) } else {
+    let (data, place) = if system == own_system() { (own_runtime(is_small)?, "the runtime beside it".to_string()) } else {
         let file = crate::release::shelf().ok_or("there is no folder for other versions of Eciton: set HOME or XDG_DATA_HOME")?.join(format!("{version}/eciton-{system}"));
         let data = match std::fs::read(&file) {
             Ok(data) => data,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(format!("a program for {system} needs the Eciton {version} of that system, and there is none at {}. In the sources of Eciton, `ci/dist.py --install {system}` makes it", file.display())),
             Err(e) => return Err(format!("cannot read {}: {e}", file.display())),
         };
-        let packed = packed_in(&data).ok_or_else(|| format!("{} has no runtime for programs in it. `ci/dist.py --install {system}` in the sources of Eciton makes the right one", file.display()))?;
+        let packed = packed_in(&data, is_small).ok_or_else(|| format!("{} has no runtime for programs in it. `ci/dist.py --install {system}` in the sources of Eciton makes the right one", file.display()))?;
         (unpacked(packed)?, file.display().to_string())
     };
     if !data.starts_with(b"\x7fELF\x02\x01") || data.get(18..20) != Some(&[*machine, 0]) { return Err(format!("{place} is no program for {system}")) }

@@ -793,12 +793,30 @@ fn awaited(task: i64, limit: i64, t: i64) -> i64 {
     result(actors::outcome(number_of(task), limit, shapes(t as usize)[0].fields[0].1), t)
 }
 
+/// How the functions begin that are not in the small runtime. They need SQLite or TLS, or send what somebody sets from
+/// outside to an address that may need TLS.
+const ONLY_WHOLE: &[&str] = &["sqlite_", "http_", "tcp_", "cluster_", "log_", "traces_", "metrics_"];
+
+/// Whether the small runtime has a function too. The linker leaves out whatever only leads to the others.
+pub const fn is_in_small(name: &str) -> bool {
+    let (name, mut i) = (name.as_bytes(), 0);
+    while i < ONLY_WHOLE.len() {
+        let (start, mut same) = (ONLY_WHOLE[i].as_bytes(), 0);
+        while same < start.len() && same < name.len() && name[same] == start[same] { same += 1 }
+        if same == start.len() { return false }
+        i += 1;
+    }
+    true
+}
+
+const fn is_here(name: &str) -> bool { !cfg!(feature = "small") || is_in_small(name) }
+
 macro_rules! library {
     ($($name:literal ($a:pat, $b:pat, $c:pat, $r:pat, $t:pat) $body:block)*) => {
         /// The functions that are written here and not in Eciton, by their name.
         pub fn find(name: &str) -> Option<Std> {
             match name {
-                $($name => {
+                $($name if const { is_here($name) } => {
                     extern "C" fn f($a: i64, $b: i64, $c: i64, $r: i64, $t: i64) -> i64 $body
                     Some(f)
                 })*

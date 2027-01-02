@@ -51,3 +51,6 @@ mod websocket;
 pub mod world;
 pub mod yaml;
 mod zone;
+
+/// Only programs that never connect to anything get the small runtime.
+const NO_TLS: &str = "this program has no TLS inside";

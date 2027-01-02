@@ -13,7 +13,7 @@ is not older than the one it was made with, and this way 2.27 of 2018 is enough.
 
 Nothing is installed here but two images of Docker, `eciton-dist` and `eciton-dist-test`.
 """
-import argparse, hashlib, json, os, re, shlex, shutil, subprocess, sys
+import argparse, gzip, hashlib, json, os, re, shlex, shutil, struct, subprocess, sys
 
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(HOME, 'target', 'dist')
@@ -70,11 +70,18 @@ def build(system, more):
     }
     if 'CARGO_BUILD_JOBS' in os.environ: env['CARGO_BUILD_JOBS'] = os.environ['CARGO_BUILD_JOBS']
     folders = [(source, '/source:ro'), (os.path.join(OUT, 'cargo'), '/cargo'), (os.path.join(OUT, 'build'), '/build')]
-    done = container('eciton-dist', [*more, '--workdir=/source'], folders, env, 'cargo', 'build', '--release', '--locked', '--quiet', '--target', target)
+    cargo = lambda *what: container('eciton-dist', [*more, '--workdir=/source'], folders, env, 'cargo', 'build', '--locked', '--quiet', '--target', target, *what).returncode == 0
+    runtimes = []
+    is_right = cargo('--release', '--bin', 'eciton')
+    for features in [], ['--features', 'small']:
+        # What programs from `eciton build` begin with, see src/bundle.rs.
+        is_right = is_right and cargo('--profile', 'slim', '--bin', 'eciton-rt', *features)
+        if is_right: runtimes.append(gzip.compress(open(os.path.join(OUT, 'build', target, 'slim', 'eciton-rt'), 'rb').read(), 9, mtime=0))
     shutil.rmtree(source)
-    if done.returncode: sys.exit(f'{system} could not be built')
+    if not is_right: sys.exit(f'{system} could not be built')
     out = os.path.join(OUT, f'eciton-{version}-{system}')
     shutil.copy2(os.path.join(OUT, 'build', target, 'release', 'eciton'), out)
+    with open(out, 'ab') as f: f.write(b''.join(runtimes) + b''.join(struct.pack('<Q', len(r)) for r in runtimes) + b'eciton runtime 1')
     data = open(out, 'rb').read()
     open(out + '.sha256', 'w').write(f'{hashlib.sha256(data).hexdigest()}  {os.path.basename(out)}\n')
     glibc = max((tuple(map(int, v.split(b'.'))) for v in re.findall(rb'GLIBC_(\d+\.\d+)', data)))

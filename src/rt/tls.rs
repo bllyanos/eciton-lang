@@ -29,6 +29,7 @@ pub struct Papers {
 
 impl Papers {
     pub fn read(certificate: &str, key: &str, protocols: &'static [&'static [u8]]) -> Result<Papers, String> {
+        if cfg!(feature = "small") { return Err(super::NO_TLS.into()) }
         // Before they are read: what changes in the meantime is read again.
         let stamp = stamp(certificate, key);
         let config = config(certificate, key, protocols)?;

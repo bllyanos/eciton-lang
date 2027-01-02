@@ -100,6 +100,8 @@ It uses all cores.
 - [x] Packages from Git: `eciton add`, `remove`, `update` and `fetch`, with `eciton.lock`. The first one is `orm`, an ORM in a repository of its own (`~/projects/eciton-orm`). The repositories of packages are called `tm-` and the name of the package, like `eciton-pg`, and the language itself is always Eciton in full
 - [x] Versions: `CHANGELOG.md`, `eciton = "0.1"` in `eciton.toml`, and `ci/release.py`
 - [x] `eciton help`: every command in `src/help.rs`, which fits into 80 columns. A new option belongs there as well
+- [x] For coding agents: `eciton help <name or words>` (`src/docs/lookup.rs`, made from the same Markdown as the pages), `docs/reference/language.md` is inside of the binary, `llms.txt` from `docs/llms.md` and the menu, `--json` of `check` and `test`, `AGENTS.md` by `eciton new`. Left of issue 85: a bench with hidden tests
+- [x] If a file cannot be read, `unreadable` in `src/check/mod.rs` collects the syntax errors of all files. `syntax::mistakes` goes on at the next line that begins a declaration
 - [x] `ci/run.py`: every check in one command. Only by hand: `ci/github.yml` is the same for GitHub, and turned off
 
 - [x] `tcp.open`: a connection that is read by asking (`pull` in `src/rt/actors.rs`), and TLS for it. The client for Postgres stands on it, `bllyanos/eciton-pg`, which is written in Eciton alone

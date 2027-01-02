@@ -183,7 +183,7 @@ pub fn missing_import(message: &str) -> Option<&str> {
 
 /// Reads and checks a program.
 pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
-    let (mut c, main) = look_at(project).map_err(|p| vec![p])?;
+    let (mut c, main) = look_at(project).map_err(|p| unreadable(project, p))?;
     if !c.errors.is_empty() {
         c.errors.truncate(MOST_ERRORS);
         return Err(c.errors);
@@ -192,11 +192,28 @@ pub fn check(project: &Project) -> Result<Program, Vec<Problem>> {
     Ok(Program { shown, assets: c.assets, modules: c.modules, main, tests: c.tests, constants: c.constants, registries: c.registries, warnings: c.warnings, points: c.points })
 }
 
+/// A program is only checked when all of it can be read. So if one file cannot, this looks for all mistakes of that kind at once, in the
+/// other files of the project too.
+fn unreadable(project: &Project, first: Problem) -> Vec<Problem> {
+    let code_of = |file: &str| project.open.get(file).cloned().or_else(|| std::fs::read_to_string(project.place(file)).ok());
+    let in_file = |file: Str| -> Vec<Problem> { code_of(file).map(|code| syntax::mistakes(syntax::keep(code))).unwrap_or_default().into_iter().map(|error| Problem { file, error }).collect() };
+    // Texts are in files of another kind.
+    let mut all = if first.file.ends_with(".etn") { in_file(first.file) } else { vec![] };
+    // It is about something else, like an import.
+    if all.is_empty() { return vec![first] }
+    let mut files: Vec<String> = project.main.iter().chain(&project.also).chain(&project.own).chain(&project.tests).cloned().collect();
+    files.sort();
+    files.dedup();
+    for file in files { if file != first.file { all.extend(in_file(syntax::keep(file))) } }
+    all.truncate(MOST_ERRORS);
+    all
+}
+
 /// Reads and checks a program for an editor.
 pub fn look(project: &Project) -> Look {
     match look_at(project) {
         Ok((c, _)) => Look { errors: c.errors, warnings: c.warnings, modules: c.modules, marks: c.marks.into_inner(), offers: c.offers, words: c.words, here: c.here, is_whole: c.is_whole },
-        Err(p) => Look { errors: vec![p], ..Look::default() },
+        Err(p) => Look { errors: unreadable(project, p), ..Look::default() },
     }
 }
 

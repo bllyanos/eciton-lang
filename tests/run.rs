@@ -35,6 +35,41 @@ fn explains_itself() {
     assert!(run_code("help", "import io\nimport lists\nimport system\n\nfn main() do\n  io.print(lists.length(system.args()))\nend\n").out == "0\n");
 }
 
+#[test]
+fn tells_others_as_json() {
+    let root = std::env::temp_dir().join(format!("eciton-run-{}-json", std::process::id()));
+    let at = root.join("shop");
+    let path = at.to_str().unwrap();
+    assert_eq!(eciton(&["new", path]).code, 0);
+    assert!(std::fs::read_to_string(at.join("AGENTS.md")).unwrap().contains(&format!("written in Eciton {}", env!("CARGO_PKG_VERSION").rsplit_once('.').unwrap().0)));
+    let json = |args: &[&str]| {
+        let ran = eciton(args);
+        (ran.code, serde_json::from_str::<serde_json::Value>(&ran.out).unwrap_or_else(|e| panic!("{e}: {}", ran.out)), ran.err)
+    };
+    assert_eq!(json(&["check", "--json", path]), (0, serde_json::json!({ "ok": true, "problems": [] }), String::new()));
+    std::fs::write(at.join("tests/a_test.etn"), "import assert\nimport io\n\ntest \"a\" do\n  io.print(\"noise\")\n  assert.equal(1, 2)\nend\n").unwrap();
+    let (code, told, err) = json(&["test", "--json", path]);
+    assert_eq!((code, &told["ok"], &told["passed"], &told["failed"], err.as_str()), (1, &false.into(), &1.into(), &1.into(), "noise\n"), "{told}");
+    assert!(told["tests"][0]["name"] == "a" && told["tests"][0]["ok"] == false && told["tests"][0]["message"].as_str().unwrap().starts_with("expected 2, got 1\nat "), "{told}");
+    // Every mistake in the syntax, one for each declaration, and in all files.
+    std::fs::write(at.join("src/main.etn"), "fn a() do\n  x = = 1\nend\n\nfn b() do\n  y = 2 +\nend\n\nfn main() do\nend\n").unwrap();
+    std::fs::write(at.join("src/greetings.etn"), "fn g() -> Int, do: 1\n").unwrap();
+    let (code, told, _) = json(&["check", "--json", path]);
+    let places: Vec<String> = told["problems"].as_array().unwrap().iter().map(|p| format!("{}:{} {}", p["file"].as_str().unwrap(), p["line"], p["severity"].as_str().unwrap())).collect();
+    assert_eq!((code, places), (1, ["src/main.etn:2 error", "src/main.etn:7 error", "src/greetings.etn:1 error"].map(String::from).to_vec()), "{told}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn looks_things_up() {
+    let map = eciton(&["help", "lists.map"]);
+    assert!(map.code == 0 && map.out.starts_with("# lists.map(") && map.out.contains("fn map["), "{}", map.out);
+    assert!(eciton(&["help", "language"]).out.contains("\n## Actors\n"));
+    assert!(eciton(&["help", "random", "number"]).out.contains("random."));
+    let none = eciton(&["help", "nothing_like_that"]);
+    assert!(none.code == 2 && none.out.is_empty() && none.err.contains("nothing here is called `nothing_like_that`"), "{}", none.err);
+}
+
 /// Runs code that has no file yet.
 fn run_code(name: &str, code: &str) -> Ran {
     let file = std::env::temp_dir().join(format!("eciton-run-{}-{name}.etn", std::process::id()));

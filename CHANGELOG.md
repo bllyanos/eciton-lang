@@ -7,6 +7,11 @@ to do about it stands under **Changed**.
 
 ### New
 
+- `eciton help` looks things up without a network, for the installed version: `eciton help lists`, `eciton help lists.map`, or words like `eciton help "random number"`. In a project, it also knows the packages. `eciton help language` prints the whole language on one page.
+- `eciton check --json` and `eciton test --json` print what they find as JSON.
+- `eciton new` writes an `AGENTS.md` for coding agents.
+- `eciton docs` makes an `llms.txt` with a link to every page as Markdown. `docs/llms.md` replaces what stands at its top.
+- The docs have [the whole language on one page](docs/reference/language.md), [Coming from another language](docs/guide/coming-from.md) and [With an AI agent](docs/guide/ai-agents.md), with a prompt to copy.
 - `csv.read_each` decodes every row on its own, with the number of its line. A broken row does not stop the others.
 - `io.print_error` writes to standard error.
 - `http.header(response, "etag")` returns one header of a response, whatever the case of its name.
@@ -28,6 +33,7 @@ to do about it stands under **Changed**.
 
 ### Better messages
 
+- All syntax errors are shown at once, in all files that the command looks at, and not only the first one.
 - A loop like `while i < 10` in which nothing can change `i` is an error, as it would never end.
 - If a name is in another module, the message says where: `strings.join` leads to `lists.join`, and `read_text` to `read`.
 - A variable that hides a module is named as the reason: `lists = [1, 2]` and then `lists.length(...)`.

@@ -8,7 +8,7 @@ use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 const COMMON: &[(&str, &str)] = &[
-    ("eciton.toml", include_str!("eciton.toml")), (".gitignore", include_str!("gitignore")),
+    ("eciton.toml", include_str!("eciton.toml")), (".gitignore", include_str!("gitignore")), ("AGENTS.md", include_str!("AGENTS.md")),
     (".dockerignore", include_str!("dockerignore")), ("Dockerfile", include_str!("Dockerfile")),
 ];
 const PLAIN: &[(&str, &str)] = &[
@@ -39,7 +39,7 @@ pub fn run(path: &str, is_web: bool) -> Result<(), String> {
     let (a, b) = release::own().line();
     let version = format!("{a}.{b}");
     for (file, text) in COMMON.iter().chain(if is_web { WEB } else { PLAIN }) {
-        let text = text.replace("app_name", name).replace("eciton:0.0", &format!("eciton:{version}")).replace("eciton = \"0.0\"", &format!("eciton = \"{version}\""));
+        let text = text.replace("app_name", name).replace("eciton:0.0", &format!("eciton:{version}")).replace("eciton = \"0.0\"", &format!("eciton = \"{version}\"")).replace("Eciton 0.0", &format!("Eciton {version}"));
         // The order of the imports depends on the name.
         let text = if file.ends_with(".etn") { syntax::format(syntax::keep(text)).map_err(|e| e.message)? } else { text };
         let at = folder.join(file);

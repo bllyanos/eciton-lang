@@ -25,6 +25,7 @@ mod top;
 mod watch;
 
 use check::{Problem, Project};
+use serde_json::{json, Value};
 use std::path::Path;
 use std::process::exit;
 use std::time::Instant;
@@ -134,7 +135,8 @@ fn run() -> i32 {
     }
     if let Some(at) = all.iter().position(|a| ["help", "--help", "-h"].contains(&a.as_str())).filter(|at| *at == 0 || all[*at] != "help") {
         all.remove(at);
-        return help::show(all.iter().find(|a| !a.starts_with('-')).map(String::as_str));
+        let words: Vec<&str> = all.iter().filter(|a| !a.starts_with('-')).map(String::as_str).collect();
+        return if at == 0 { help::show(&words) } else { help::show(&words[..words.len().min(1)]) };
     }
     // The only flag whose value can stand behind it.
     let system = all.iter().position(|a| a == "--for" || a.starts_with("--for=")).filter(|_| all.iter().any(|a| a == "build")).map(|i| {
@@ -144,7 +146,7 @@ fn run() -> i32 {
     if system.as_deref() == Some("") { return help::wrong("build") }
     let (flags, args): (Vec<String>, Vec<String>) = all.into_iter().partition(|a| a.starts_with("--"));
     let Some((command, args)) = args.split_first() else {
-        return match flags.first() { Some(flag) => help::wrong(flag), None => help::show(None) };
+        return match flags.first() { Some(flag) => help::wrong(flag), None => help::show(&[]) };
     };
     let asked = command.as_str();
     // A script runs like every other program, only that its name says where it is.
@@ -163,7 +165,7 @@ fn run() -> i32 {
     let (profile, flags): (Vec<String>, Vec<String>) = flags.into_iter().partition(|f| (f == "--profile" || f.starts_with("--profile=")) && command == "run");
     if let Some(f) = profile.last() { profile::begin(f.strip_prefix("--profile=").unwrap_or("profile.folded").into()) }
     let has = |flag: &str| flags.iter().any(|f| f == flag);
-    let known: &[&str] = match command { "run" | "test" => &["--time", "--ir", "--watch"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
+    let known: &[&str] = match command { "run" => &["--time", "--ir", "--watch"], "test" => &["--time", "--ir", "--watch", "--json"], "check" => &["--json"], "parse" => &["--json"], "format" | "fmt" => &["--check"], "new" => &["--web"], "docs" => &["--check", "--serve"], "top" => &["--once", "--json"], "add" | "remove" => &["--local"], _ => &[] };
     if flags.iter().any(|f| !known.contains(&f.as_str())) { return help::wrong(asked) }
     #[cfg(feature = "fuzz")]
     if command == "fuzz" { return fuzz::run(&args) }
@@ -234,11 +236,11 @@ fn run() -> i32 {
     let program = match program {
         Ok(program) => program,
         Err(problems) => {
-            show(&project, &problems, "");
+            if has("--json") { println!("{}", as_json(&project, &problems, &[])) } else { show(&project, &problems, "") }
             return 1;
         }
     };
-    show(&project, &program.warnings, "warning: ");
+    if has("--json") && command == "check" { println!("{}", as_json(&project, &[], &program.warnings)) } else { show(&project, &program.warnings, "warning: ") }
     if command == "check" {
         if project.main.as_deref() == Some("src/main.etn") { scripts::to_build(&project).unwrap_or_else(|e| fail(e)); }
         return 0;
@@ -259,7 +261,7 @@ fn run() -> i32 {
     let compiled = begin.elapsed();
     if let Some(gate) = gate { gate.wait() }
     let begin = Instant::now();
-    let code = if command == "test" { test(program.tests, threads) } else { start(&project, program, threads) };
+    let code = if command == "test" { test(program.tests, threads, has("--json")) } else { start(&project, program, threads) };
     if project.measures { coverage::report(&project, points, &wanted).unwrap_or_else(|e| fail(e)) }
     if has("--time") {
         eprintln!("compiled in {compiled:.2?}, ran in {:.2?}, used at most {} MB", begin.elapsed(), most_memory() / 1024);
@@ -378,13 +380,34 @@ fn show(project: &Project, list: &[Problem], kind: &str) {
     }
 }
 
+/// The same for other programs, like editors and coding agents.
+fn as_json(project: &Project, errors: &[Problem], warnings: &[Problem]) -> Value {
+    let all: Vec<Value> = errors.iter().map(|p| (p, "error")).chain(warnings.iter().map(|p| (p, "warning"))).map(|(p, severity)| {
+        json!({ "file": project.shown(p.file), "line": p.error.loc.line, "column": p.error.loc.col, "severity": severity, "message": p.error.message })
+    }).collect();
+    json!({ "ok": errors.is_empty(), "problems": all })
+}
+
+/// The output for somebody who reads JSON. What the program itself prints goes to the error output from then on.
+fn kept_apart() -> std::fs::File {
+    use std::os::fd::FromRawFd;
+    unsafe {
+        let own = libc::dup(1);
+        if own < 0 || libc::dup2(2, 1) < 0 { fail("cannot divide the output") }
+        std::fs::File::from_raw_fd(own)
+    }
+}
+
 const SLOW: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Every test runs in a program of its own.
-pub fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 {
+pub fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize, as_json: bool) -> i32 {
+    let mut out = as_json.then(kept_apart);
+    let mut told = vec![];
     let (mut failed, count, mut last) = (0, tests.len(), "");
     for (name, file, entry) in tests {
-        if file != last { println!("{file}") }
+        if file != last && !as_json { println!("{file}") }
+        let begin = Instant::now();
         last = file;
         let (done, is_done) = std::sync::mpsc::channel::<()>();
         let shown = name.to_string();
@@ -395,11 +418,21 @@ pub fn test(tests: Vec<(&str, &str, rt::actors::Entry)>, threads: usize) -> i32 
         let (code, problem) = rt::actors::run(entry, true, threads);
         drop(done);
         let _ = teller.join();
+        if code != 0 { failed += 1 }
+        let problem = problem.trim_start_matches("main crashed: ");
+        if as_json {
+            told.push(json!({ "file": file, "name": name, "ok": code == 0, "milliseconds": begin.elapsed().as_millis() as u64, "message": problem.lines().map(str::trim_start).collect::<Vec<_>>().join("\n") }));
+            continue;
+        }
         println!("  {}  {name}", if code == 0 { "ok    " } else { "FAILED" });
         if code != 0 {
-            failed += 1;
-            problem.trim_start_matches("main crashed: ").lines().for_each(|l| println!("          {}", l.trim_start()));
+            problem.lines().for_each(|l| println!("          {}", l.trim_start()));
         }
+    }
+    if let Some(out) = &mut out {
+        use std::io::Write;
+        let _ = writeln!(out, "{}", json!({ "ok": failed == 0, "passed": count - failed, "failed": failed, "tests": told }));
+        return (failed > 0) as i32;
     }
     println!("{} passed, {failed} failed", count - failed);
     (failed > 0) as i32

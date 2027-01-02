@@ -35,6 +35,26 @@ pub fn parse_piece(code: Str, line: u32) -> Res<()> {
     Ok(())
 }
 
+/// What begins a line that stands on its own, so reading can go on there after a mistake.
+const BEGINNINGS: &[&str] = &["fn ", "pub ", "actor ", "struct ", "type ", "newtype ", "protocol ", "trait ", "impl ", "supervisor ", "registry ", "test ", "extern ", "annotation "];
+
+/// Every mistake in the syntax of a file, and not only the first: one for each declaration at most.
+pub fn mistakes(code: Str) -> Vec<Error> {
+    let Err(first) = parse(code) else { return vec![] };
+    let code = code.strip_prefix('\u{feff}').unwrap_or(code);
+    let mut starts = vec![0];
+    starts.extend(code.match_indices('\n').map(|(i, _)| i + 1));
+    let mut all = vec![first];
+    // Lines are counted from 1, so this looks below the mistake.
+    while let Some(line) = (all.last().unwrap().loc.line as usize..starts.len()).find(|l| BEGINNINGS.iter().any(|b| code[starts[*l]..].starts_with(b))) {
+        match parse_piece(&code[starts[line]..], line as u32 + 1) {
+            Err(e) if e.loc.line as usize > line && all.len() < 20 => all.push(e),
+            _ => break,
+        }
+    }
+    all
+}
+
 /// Keeps absurd input from using up the stack.
 const MOST_NESTING: usize = 2000;
 

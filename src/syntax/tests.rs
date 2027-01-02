@@ -25,6 +25,15 @@ fn reads_the_examples() {
 }
 
 #[test]
+fn finds_every_mistake() {
+    let lines = |code: &'static str| super::mistakes(code).iter().map(|e| e.loc.line).collect::<Vec<_>>();
+    assert!(lines("fn a(), do: 1\n").is_empty());
+    assert_eq!(lines("fn a() do\n x = = 1\n y = = 2\nend\n\nfn b(), do: 1\nfn c(_), do: )\npub fn d(), do: 1 1\n"), [2, 7, 8]);
+    // An `end` too few is one mistake, and what comes after it is none.
+    assert_eq!(lines("fn a() do\n if true do\n  1\nend\n\nfn b(), do: 1\n\nfn c(), do: 2\n").len(), 1);
+}
+
+#[test]
 fn explains_mistakes() {
     deep(|| {
         for (code, want) in [

@@ -1,11 +1,11 @@
-/* The page in front: the colors of the other pages, and solid shapes in yellow that show what the text is about. */
-.front { --shape: #e9b93a; }
-:root.is-dark .front { --shape: #d9ad3c; }
+/* The page in front: the colors of the other pages, over water that is written in letters (home.js). Yellow is only in young rings. */
+.front { --shape: #c4900c; }
+:root.is-dark .front { --shape: #e9b93a; }
 .front { font-family: var(--plain); font-size: 1.0625rem; line-height: 1.6; }
 .front header { border-bottom-color: transparent; }
 .front #font { display: none; }
 .front .raised { border: 0; box-shadow: none; background: none; }
-.stage > canvas { position: absolute; top: -110px; left: -110px; width: calc(100% + 220px); height: calc(100% + 220px); max-width: none; pointer-events: none; }
+.stage > canvas { position: absolute; top: 0; left: 0; max-width: none; pointer-events: none; }
 .front .columns { position: relative; z-index: 1; }
 .front main { overflow-x: clip; }
 .front .here { display: none; }
@@ -16,14 +16,18 @@
 .front h2 { font-size: clamp(1.6rem, 2.5vw, 2.3rem); line-height: 1.14; }
 .front section p { max-width: 34rem; text-wrap: pretty; }
 
-/* The word */
-.front .hero { display: flex; flex-direction: column; min-height: calc(100svh - var(--bar)); padding: 2.4rem 2.1rem 1.4rem; }
+/* The water begins behind the text, and has the whole width */
+.front .hero { position: relative; display: flex; flex-direction: column; min-height: calc(100svh - var(--bar)); padding: 2.4rem 2.1rem 1.4rem; }
 .lead { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 1rem 3rem; align-items: end; }
 .lead h1 { max-width: 11.5em; }
 .lead p { margin: 0 0 1.1rem; }
 .lead p:last-child { margin-bottom: .4rem; }
-.hero .stage { flex: 1; min-height: 15rem; max-height: 26vw; margin: 2.6rem 2.2rem 1.6rem 0; }
-.front .hero .note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 2rem; max-width: none; margin: 0; padding-right: 2.2rem; font-size: .95rem; color: var(--soft); }
+.hero .stage { position: absolute; inset: 0; overflow: hidden; }
+.lead, .front .hero .note { position: relative; z-index: 1; }
+.front .hero .note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 2rem; max-width: none; margin: auto 0 0; padding: 0 2.2rem 0 0; font-size: .95rem; color: var(--soft); }
+@media (prefers-reduced-motion: reduce) { .hero .try { display: none; } }
+/* Without JavaScript, a picture of the same water */
+.hero .stage .still { width: max-content; margin: 3rem auto; font: 500 min(2.05vw, .95rem)/1.75 var(--mono); color: var(--faint); }
 
 .front .next { display: flex; flex-wrap: wrap; gap: .6rem 1.7rem; font-weight: 600; }
 .next a { transition: text-underline-offset .2s var(--ease); }
@@ -33,7 +37,7 @@
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem 5rem; align-items: center; max-width: 96rem; margin: 0 auto; padding-right: 2.2rem; }
 .pair.turned > .says { order: 2; }
 .pair h2 { margin-bottom: 1.1rem; }
-.stage { position: relative; }
+.stage { position: relative; overflow: hidden; }
 .pair .stage { height: min(32rem, 62svh); }
 .pair .stage.wide { height: min(32rem, 62svh); }
 .stage button { position: absolute; translate: -50% -50%; display: block; width: max-content; padding: .5rem; border: 0; background: none; font: 600 1rem/1.2 var(--plain); color: var(--strong); text-align: center; white-space: nowrap; }
@@ -85,7 +89,7 @@
   .front { font-size: 1rem; }
   .front section { padding: 4rem 1.1rem; }
   .front .hero { padding: 1.8rem 1.1rem 1rem; }
-  .hero .stage { flex: none; height: 38vw; min-height: 0; max-height: none; margin: 2.4rem .9rem 1.6rem 0; }
+  .hero .stage .still { margin: 3rem -.9rem; }
   .pair, .errors .wide, .all .wide, .front .hero .note { padding-right: 1rem; }
   .stage button, .stage .boss { font-size: .9rem; }
   .stage small { font-size: .74rem; }

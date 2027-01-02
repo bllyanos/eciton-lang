@@ -20,7 +20,7 @@ pub use dump::json;
 pub use format::format;
 pub use lexer::{ignored_lines, is_upper, pieces, Kind as TokenKind, IGNORE, KEYWORDS};
 pub use outline::outline;
-pub use parser::{parse, parse_from};
+pub use parser::{mistakes, parse, parse_from};
 pub use recover::{declarations, is_readable, recover};
 pub use tree::*;
 

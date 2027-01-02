@@ -3,6 +3,7 @@
 //! checked, its links have to lead somewhere, and it becomes HTML.
 
 mod library;
+mod lookup;
 mod paint;
 mod run;
 mod serve;
@@ -85,6 +86,7 @@ struct Site {
     right: BTreeSet<String>,
 }
 
+pub use lookup::lookup;
 pub use run::{piece, PIECE};
 
 pub fn run(args: &[String], only_checks: bool, serves: bool) -> i32 {
@@ -289,7 +291,7 @@ impl Site {
         if let Some(front) = self.pages.iter_mut().find(|p| p.file.as_deref() == Some(FRONT)) { front.title = self.name.clone() }
         let mut forgotten = vec![];
         all_files(&self.root.join("docs"), "docs", ".md", &mut forgotten);
-        for file in forgotten.iter().filter(|f| *f != "docs/contents.md" && *f != FRONT && !self.pages.iter().any(|p| p.file.as_ref() == Some(f))) {
+        for file in forgotten.iter().filter(|f| *f != "docs/contents.md" && *f != "docs/llms.md" && *f != FRONT && !self.pages.iter().any(|p| p.file.as_ref() == Some(f))) {
             self.problems.push(format!("docs/contents.md: {file} is not in there, so nobody finds it"));
         }
     }
@@ -349,31 +351,20 @@ impl Site {
 
     /// The modules of the packages that the project uses, which are nowhere else for the version it has.
     fn packages(&mut self) {
-        let mut pages = vec![];
-        for (name, dir) in crate::packages::installed(&self.root) {
-            let mut files = vec![];
-            all_files(&dir.join("src"), &name, ".etn", &mut files);
-            files.retain(|f| *f != format!("{name}/main.etn"));
-            // `game/src/game.etn` is the module `game`, and `game/src/physics.etn` is `game.physics`.
-            let mut paths: Vec<String> = files.iter().map(|f| f.trim_end_matches(".etn").to_string()).map(|p| if p == format!("{name}/{name}") { name.clone() } else { p }).collect();
-            paths.sort();
-            let code: String = paths.iter().map(|p| format!("import {}\n", p.replace('/', "."))).collect();
-            let look = Snippet::new(&code).look(&self.home).0;
-            pages.push(Entry::group(&name));
-            for path in paths {
-                let inner = path.strip_prefix(&format!("{name}/")).unwrap_or(&name);
-                let Some(m) = look.modules.iter().find(|m| [format!("packages/{name}/src/{inner}.etn"), format!("packages/{name}/{inner}.etn")].iter().any(|f| f == m.file)).copied() else { continue };
-                let title = path.replace('/', ".");
-                let page = format!("packages/{path}");
-                let text = library::markdown(m, &title, &page);
-                if !text.contains("\n## ") { continue }
-                self.source_page(m, &page);
-                self.own.insert(m.file, page.clone());
-                self.described.push(m);
-                pages.push(Entry::page(&title, &page));
-                self.pages.push(Page { path: page, title, text, file: None });
-            }
-            if matches!(pages.last(), Some(last) if last.path.is_empty()) { pages.pop(); }
+        let mut pages: Vec<Entry> = vec![];
+        let mut last = String::new();
+        for (package, path, m) in package_modules(&self.home) {
+            let title = path.replace('/', ".");
+            let page = format!("packages/{path}");
+            let text = library::markdown(m, &title, &page);
+            if !text.contains("\n## ") { continue }
+            if last != package { pages.push(Entry::group(&package)) }
+            last = package;
+            self.source_page(m, &page);
+            self.own.insert(m.file, page.clone());
+            self.described.push(m);
+            pages.push(Entry::page(&title, &page));
+            self.pages.push(Page { path: page, title, text, file: None });
         }
         if !pages.is_empty() { self.menu.push(Section { title: "Packages".into(), pages }) }
     }
@@ -506,6 +497,20 @@ impl Site {
         self.library.iter().chain(&self.described).find_map(|m| part(*m, text))
     }
 
+    /// What an AI agent reads first: where the pages are, as Markdown. See https://llmstxt.org.
+    fn for_agents(&self) -> String {
+        let mut out = format!("# {}\n\nEvery page is there as Markdown.\n", self.name);
+        if let Ok(text) = std::fs::read_to_string(self.root.join("docs/llms.md")) { out = text }
+        for section in &self.menu {
+            let pages: Vec<&Entry> = section.pages.iter().filter(|p| !p.path.is_empty() && !p.path.starts_with("examples/") && self.pages.iter().any(|q| q.path == p.path)).collect();
+            if pages.is_empty() { continue }
+            if !section.title.is_empty() { out += &format!("\n## {}\n", section.title) }
+            out.push('\n');
+            for p in pages { out += &format!("- [{}]({}.md)\n", p.title, p.path) }
+        }
+        out
+    }
+
     fn make(&mut self) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for page in std::mem::take(&mut self.pages) {
@@ -527,6 +532,7 @@ impl Site {
         for file in ["home.css", "home.js"] {
             if let Ok(text) = std::fs::read_to_string(self.root.join("docs").join(file)) { out.insert(file.into(), text); }
         }
+        out.insert("llms.txt".into(), self.for_agents());
         out.insert("search.js".into(), format!("window.PAGES = {};\n", Value::from(std::mem::take(&mut self.index))));
         out
     }
@@ -811,6 +817,27 @@ impl Site {
             .replace("{tabs}", &tabs).replace("{crumb}", &crumb).replace("{kind}", kind).replace("{alone}", if own.len() < 2 { " alone" } else { "" }).replace("{menu}", &menu).replace("{side}", &side).replace("{steps}", &steps).replace("{source}", &source)
             .replace("{stamp}", &self.stamp()).replace("{version}", env!("CARGO_PKG_VERSION")).replace("{body}", body)
     }
+}
+
+/// What can be imported from the packages of a project: the package, its module as in `game/physics`, and what is in there.
+fn package_modules(home: &Home) -> Vec<(String, String, Ref<Module>)> {
+    let mut out = vec![];
+    for (name, dir) in crate::packages::installed(&home.root) {
+        let mut files = vec![];
+        all_files(&dir.join("src"), &name, ".etn", &mut files);
+        files.retain(|f| *f != format!("{name}/main.etn"));
+        // `game/src/game.etn` is the module `game`, and `game/src/physics.etn` is `game.physics`.
+        let mut paths: Vec<String> = files.iter().map(|f| f.trim_end_matches(".etn").to_string()).map(|p| if p == format!("{name}/{name}") { name.clone() } else { p }).collect();
+        paths.sort();
+        let code: String = paths.iter().map(|p| format!("import {}\n", p.replace('/', "."))).collect();
+        let look = Snippet::new(&code).look(home).0;
+        for path in paths {
+            let inner = path.strip_prefix(&format!("{name}/")).unwrap_or(&name);
+            let files = [format!("packages/{name}/src/{inner}.etn"), format!("packages/{name}/{inner}.etn")];
+            if let Some(m) = look.modules.iter().find(|m| files.iter().any(|f| f == m.file)) { out.push((name.clone(), path, *m)) }
+        }
+    }
+    out
 }
 
 fn all_files(folder: &Path, name: &str, ending: &str, out: &mut Vec<String>) {

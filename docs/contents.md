@@ -9,6 +9,9 @@
 - [Hello, world!](guide/hello.md)
 - [Hello, project!](guide/first-project.md)
 
+- [Coming from another language](guide/coming-from.md)
+- [With an AI agent](guide/ai-agents.md)
+
 ### [Project: a deploy pipeline](guide/deploy-pipeline.md)
 
 ### [Common programming concepts](guide/common.md)
@@ -105,6 +108,8 @@
 - [Address](types/addresses.md)
 
 ## Reference
+
+- [The whole language on one page](reference/language.md)
 
 ### Lexical structure
 

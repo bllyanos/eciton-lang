@@ -52,5 +52,5 @@ pub fn piece() -> i32 {
             return 1;
         }
     };
-    if program.main.is_some() { crate::start(&project, program, 1) } else { crate::test(program.tests, 1) }
+    if program.main.is_some() { crate::start(&project, program, 1) } else { crate::test(program.tests, 1, false) }
 }

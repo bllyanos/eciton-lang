@@ -14,6 +14,7 @@ const LOCAL: (&str, &str) = ("--local", "only on this computer, in eciton.local.
 const THREADS: (&str, &str) = ("--threads=<n>", "use this many threads, instead of one for each core");
 const WATCH: (&str, &str) = ("--watch", "start again whenever a file of the program changes");
 const TIME: (&str, &str) = ("--time", "show how long it took, and the memory it used");
+const JSON: (&str, &str) = ("--json", "print it as JSON");
 const IR: (&str, &str) = ("--ir", "show what the compiler gives to Cranelift");
 
 const GROUPS: &[(&str, &[Command])] = &[
@@ -31,12 +32,12 @@ const GROUPS: &[(&str, &[Command])] = &[
         Command { name: "test", usage: &["test [options] [folder | files]"], what: "Run tests", more: "", options: &[
             ("--only=<text>", "run only the tests with this text in their name"), WATCH,
             ("--coverage", "show how much of each file the tests ran"), ("--coverage=<path>", "show the lines they missed in a file or a folder"), ("--coverage=lcov.info", "write that file for other tools"),
-            THREADS, TIME, IR,
+            JSON, THREADS, TIME, IR,
         ] },
-        Command { name: "check", usage: &["check [file | folder]"], what: "Find mistakes without running anything", more: "", options: &[] },
+        Command { name: "check", usage: &["check [file | folder]"], what: "Find mistakes without running anything", more: "", options: &[JSON] },
         Command { name: "format", usage: &["format [--check] [files | folders]"], what: "Format code", more: "", options: &[("--check", "change nothing, and fail if a file needs it")] },
         Command { name: "docs", usage: &["docs [options] [folder] [output]"], what: "Generate documentation", more: "It is made from the comments in the code and from docs/*.md.", options: &[("--check", "only look for mistakes"), ("--serve", "show it at http://localhost:4400")] },
-        Command { name: "parse", usage: &["parse [--json] <files>"], what: "Print the syntax tree of a file", more: "", options: &[("--json", "print it as JSON")] },
+        Command { name: "parse", usage: &["parse [--json] <files>"], what: "Print the syntax tree of a file", more: "", options: &[JSON] },
     ]),
     ("Packages", &[
         Command { name: "add", usage: &["add <repository>[@version]", "add [--local] <folder>"], what: "Add a package", more: "For example: eciton add github.com/ana/greetings", options: &[LOCAL] },
@@ -47,7 +48,7 @@ const GROUPS: &[(&str, &[Command])] = &[
     ("Other", &[
         Command { name: "lsp", usage: &["lsp"], what: "Start the language server for editors", more: "It speaks over standard input and output.", options: &[] },
         Command { name: "version", usage: &["version"], what: "Print the version", more: "", options: &[] },
-        Command { name: "help", usage: &["help [command]"], what: "Explain a command", more: "", options: &[] },
+        Command { name: "help", usage: &["help [command]", "help <module | name | words>", "help language"], what: "Explain a command, or look something up", more: "For example: eciton help lists.map, or eciton help \"random number\".\nIn a project, it also knows the packages.", options: &[] },
     ]),
 ];
 
@@ -62,7 +63,7 @@ fn all() -> String {
         out += &format!("\n{group}:\n");
         for c in *commands { out += &format!("  {:<9}{}\n", c.name, c.what) }
     }
-    out + "\n`eciton help <command>` shows its options.\n"
+    out + "\n`eciton help <command>` shows its options, and `eciton help lists.map` looks\nsomething up.\n"
 }
 
 fn about(c: &Command) -> String {
@@ -76,15 +77,29 @@ fn about(c: &Command) -> String {
     out
 }
 
-/// For somebody who asked.
-pub fn show(name: Option<&str>) -> i32 {
-    let Some(name) = name else {
+/// For somebody who asked, about a command or about something in the library.
+pub fn show(words: &[&str]) -> i32 {
+    let Some(first) = words.first() else {
         print!("{}", all());
         return 0;
     };
-    let Some(command) = named(name) else { return wrong(name) };
-    print!("{}", about(command));
-    0
+    if words.len() == 1 && let Some(command) = named(first) {
+        print!("{}", about(command));
+        return 0;
+    }
+    let asked = words.join(" ");
+    let here = std::env::current_dir().ok();
+    let root = here.as_deref().and_then(|d| d.ancestors().find(|d| d.join("eciton.toml").is_file()));
+    match crate::docs::lookup(&asked, root) {
+        Some(text) => {
+            print!("{text}");
+            0
+        }
+        None => {
+            eprintln!("nothing here is called `{asked}`, or has these words. `eciton help` lists the commands, `eciton help lists` shows a module, and `eciton help language` the whole language");
+            2
+        }
+    }
 }
 
 /// For somebody who wrote something that Eciton does not know.

@@ -77,10 +77,13 @@ pub fn or_exit(Err(Help(text))), do: leave(text, 0)
 pub fn or_exit(Err(Wrong(problem))), do: leave("#{problem}\nTry --help", 2)
 
 ## Returns the text that `--help` shows.
-pub fn help[A](of: Type[A]) String do
+pub fn help[A](of: Type[A]) String, do: help(of, program())
+
+## Returns that text for a program that has another name, or for one of its subcommands: `args.help(Add, "notes add")`.
+pub fn help[A](of: Type[A], program: String) String do
   parts = lists.map(reflection.fields(of), part)
   placed = lists.filter(parts, p -> p.is_placed)
-  usage = lists.join(["Usage:"] + lists.filter([program()], name -> name != "") + ["[options]"] + lists.map(placed, usage_of), " ")
+  usage = lists.join(["Usage:"] + lists.filter([program], name -> name != "") + ["[options]"] + lists.map(placed, usage_of), " ")
   own = if takes_help(parts, "-h") do "-h, --help" else "    --help" end
   first = lists.map(placed, p -> (usage_of(p), about(p)))
   others = lists.map(lists.filter(parts, p -> not p.is_placed), p -> (named(p), about(p)))

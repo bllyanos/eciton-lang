@@ -14,7 +14,7 @@ to do about it stands under **Changed**.
 
 ### Changed
 
-- The help of `args` shows the name of the program: `Usage: report [options] <file>`. `args.or_exit` writes errors to standard error.
+- The help of `args` shows the name of the program: `Usage: report [options] <file>`. `args.or_exit` and `clib.run` write errors to standard error.
 - Commands that compile refuse to run in a package that a project has fetched, like `eciton docs packages/game`. They fetched its dependencies a second time, and then the project did not compile any more.
 
 ### Fixed

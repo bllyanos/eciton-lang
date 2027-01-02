@@ -52,7 +52,7 @@ pub fn command[A](name: String, of: Type[A], run: fn(A) Result[Void, String]) Co
   Command(name:, about: strings.replace(reflection.docs(of), "\n", " "), start: (program, words) -> do
     match args.parse(of, words) do
       Ok(options) -> run(options) |> results.map_err(reason -> Failed(reason))
-      Err(Help(text)) -> Err(Asked(strings.replace(text, "Usage:", "Usage: #{program} #{name}")))
+      Err(Help(_)) -> Err(Asked(args.help(of, "#{program} #{name}")))
       Err(Wrong(problem)) -> Err(Misused("#{problem}\nTry #{program} #{name} --help"))
     end
   end)
@@ -108,6 +108,6 @@ fn pad(text: String, width: Int) String do
 end
 
 fn leave(text: String, code: Int) Option[Void] do
-  io.print(text)
+  if code == 0 do io.print(text) else io.print_error(text) end
   system.exit(code)
 end

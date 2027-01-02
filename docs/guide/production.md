@@ -14,8 +14,7 @@ the sources. `eciton build <program> <file>` gives it another name.
   SQLite nor the network nor `log` gets a smaller runtime, and is about 3.5 MB.
 - The sources are not in it. Names of functions, files and types are, so crashes say where they happened. Text in
   the code is readable too, so a secret does not belong there.
-- It runs on every processor of its CPU architecture. `eciton run` uses what your processor can do on top of that, so a program that
-  only computes can be a little faster there.
+- It runs on every processor of its CPU architecture, also on old ones and in virtual machines.
 - It runs on the same operating system and CPU architecture as the Eciton that built it, or on [another
   one](#cross-compiling) if you say so.
 - All arguments are for the program. `ECITON_THREADS=2` limits its threads.

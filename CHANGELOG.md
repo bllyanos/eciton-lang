@@ -7,12 +7,11 @@ to do about it stands under **Changed**.
 
 ### New
 
-- `eciton build` writes machine code. An executable has neither the compiler nor the sources in it any more: it is about 7 MB and not 20, or 3.5 MB if the program uses neither SQLite nor the network nor `log`. It starts in a few milliseconds and not in 0.1 s or more.
+- `eciton build` writes machine code. An executable has neither the compiler nor the sources in it any more: it is about 7 MB and not 20, or 3.5 MB if the program uses neither SQLite nor the network nor `log`. It starts in a few milliseconds, as nothing is compiled then, and needs less memory: `examples/users_api` 9 MB and not 39 after its start. It is as fast as before.
 
 ### Changed
 
 - An executable no longer contains the sources of the program. Names of functions, files and types are still in it, for the messages of crashes.
-- Executables run on every processor of their architecture. Floating point rounding (`floor`, `ceil`, `round`) is a little slower there than with `eciton run`, which uses all that your processor can do.
 - `eciton build --for` compiles on your computer. It needs the Eciton of the other system in this version, as before.
 
 ## 0.13.0 - 2027-01-02

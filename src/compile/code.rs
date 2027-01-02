@@ -232,13 +232,8 @@ impl Compiler {
         let slots_at = (start + code.len()).next_multiple_of(PAGE);
         let functions = made.into_iter().map(|m| {
             let own = self.place(m.id);
-            for (offset, how, target, beyond) in m.targets {
-                if let (Target::Function(_), Reloc::X86GOTPCRel4) = (&target, how) {
-                    // It loads from a slot, but a function is near, so its address is enough: `mov` becomes `lea`.
-                    let op = &mut code[own - start + offset as usize - 2];
-                    assert_eq!(*op, 0x8b);
-                    *op = 0x8d;
-                }
+            for (offset, mut how, target, beyond) in m.targets {
+                if let Target::Function(_) = target { how = take_address(&mut code[own - start..], offset as usize, how) }
                 let to = match target {
                     Target::Within(at) => own + at as usize,
                     Target::Function(id) => self.place(id),
@@ -615,6 +610,26 @@ fn name_in_c(f: LibCall) -> &'static str {
         LibCall::TruncF64 => "trunc",
         LibCall::NearestF64 => "rint",
         _ => panic!("nothing in here needs {f}"),
+    }
+}
+
+/// An instruction that loads an address from a slot becomes one that computes it, as a function is near and has no slot.
+fn take_address(code: &mut [u8], at: usize, how: Reloc) -> Reloc {
+    match how {
+        // `mov` to `lea`
+        Reloc::X86GOTPCRel4 => {
+            assert_eq!(code[at - 2], 0x8b);
+            code[at - 2] = 0x8d;
+            how
+        }
+        // `ldr x, [y]` to `add x, y, 0`
+        Reloc::Aarch64Ld64GotLo12Nc => {
+            let old = u32::from_le_bytes(code[at..at + 4].try_into().unwrap());
+            assert_eq!(old >> 10, 0xf940_0000 >> 10);
+            code[at..at + 4].copy_from_slice(&(0x9100_0000 | old & 0x3ff).to_le_bytes());
+            Reloc::Aarch64AddAbsLo12Nc
+        }
+        _ => how,
     }
 }
 
@@ -2336,4 +2351,23 @@ fn item_of(t: usize) -> usize {
 
 fn map_of(t: usize) -> Option<(usize, usize)> {
     match ty(t).form { Form::Map(k, v) => Some((k, v)), _ => None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As an assembler for ARM writes them, since nothing else here runs on one.
+    #[test]
+    fn finds_functions_on_arm() {
+        let (at, to) = (0x1_0ffc, 0x3_2344);
+        let mut code: Vec<u8> = [0x9000_0003u32, 0xf940_0063, 0x9400_0000].iter().flat_map(|i| i.to_le_bytes()).collect();
+        for (i, how) in [Reloc::Aarch64AdrGotPage21, Reloc::Aarch64Ld64GotLo12Nc, Reloc::Arm64Call].into_iter().enumerate() {
+            let how = take_address(&mut code, i * 4, how);
+            write_way(&mut code[i * 4..], how, (at + i * 4) as i64, to, 0);
+        }
+        let all: Vec<u32> = code.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        // adrp x3, 0x32000; add x3, x3, 0x344; bl 0x32344
+        assert_eq!(all, [0xd000_0103, 0x910d_1063, 0x9400_84d0]);
+    }
 }

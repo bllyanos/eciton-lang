@@ -6,6 +6,7 @@ import log
 import maps
 import options
 import system
+import tasks
 import time
 
 pub TELLERS = 20
@@ -70,8 +71,17 @@ end
 pub fn sum(teller: Int, numbers: List[Int]) Int, do: call Sum(numbers) on tellers("#{teller}") within 5_000
 
 ## Asks for a seat, wherever it is.
-pub fn seat(number: Int) Int do
-  number = number % NAMES
-  seat = spawn Seat(number) as seats("#{number}") unless taken
-  call Number on seat within 5_000
+pub fn seat(number: Int) Int, do: seat(number % NAMES, 3)
+
+# A seat can leave at the very moment when somebody asks it. Then the next try starts a new one.
+fn seat(number: Int, tries: Int) Int do
+  answer = tasks.await(tasks.async(() -> do
+    seat = spawn Seat(number) as seats("#{number}") unless taken
+    call Number on seat within 5_000
+  end), 6_000)
+  match answer do
+    Ok(n) -> n
+    Err(_) when tries > 1 -> seat(number, tries - 1)
+    Err(why) -> panic(why)
+  end
 end

@@ -1,5 +1,5 @@
 # One file in a small image, as every program in Eciton can run.
-ARG ECITON=0.8
+ARG ECITON=0.12
 FROM eciton:${ECITON} AS build
 COPY . .
 RUN eciton build . /soak

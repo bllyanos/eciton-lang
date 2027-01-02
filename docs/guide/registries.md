@@ -56,6 +56,44 @@ end
 `unless taken` starts a room only if the name is free. The lookup and the registration are one atomic step, so there is no race condition, and there are never two lobbies. This one line is a pattern that you will use often: *start it if it is not
 there, then talk to it*.
 
+## Actors that stop by themselves
+
+Some actors are only there while somebody needs them, and `stop` after a while. `unless taken` starts a new one, but between the `spawn` and the `call` the old one can still stop. Then the `call` crashes with `Seat stopped before it
+answered`, or with `nobody is registered as seats("7")`. A `cast` at that moment is lost, and nobody hears of it.
+
+If that matters, use a `call`, and try again when it fails. In a [task](tasks.md), the crash becomes an `Err`:
+
+```eciton
+import tasks
+
+registry seats: Seat
+
+actor Seat(number: Int) do
+  on Start, do: cast Leave on self after 10_000
+  on Number() Int, do: number
+  on Leave, do: stop
+end
+
+fn ask(number: Int, tries: Int) Result[Int, String] do
+  answer = tasks.await(tasks.async(() -> do
+    spawn Seat(number) as seats("#{number}") unless taken
+    call Number on seats("#{number}")
+  end))
+  match answer do
+    Err(_) when tries > 1 -> ask(number, tries - 1)
+    _ -> answer
+  end
+end
+
+fn main() do
+  io.print(ask(7, 3))      # => Ok(7)
+end
+```
+
+The first try may have arrived, for example if only the reply was late. So this is for messages that may be processed twice. And if memory is not short, let the actor stay: an idle one needs a few kilobytes, and has no such moment.
+
+## Names and addresses
+
 An actor knows its own address as `self`, and `rooms("lobby").name` gives the name back. The names can even be the same on [several machines](cluster.md).
 
 ## Do I need an actor at all?

@@ -5,6 +5,10 @@ to do about it stands under **Changed**.
 
 ## Unreleased
 
+### Fixed
+
+- A program that waits for many things at once, like responses of other servers, held on to more and more free memory. Its threads now share what is free. The variable `MALLOC_ARENA_MAX` can change into how many parts it is divided.
+
 ## 0.12.0 - 2027-01-02
 
 ### New
